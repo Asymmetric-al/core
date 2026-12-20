@@ -19,7 +19,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
   () => {
     const TA = randomUUID();
 
-    const k = Object.fromEntries(
+    const k = Object.fromEntries<string>(
       [
         "pWorker",
         "pTo",
@@ -30,7 +30,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
         "pSplitOwn",
         "dSplit",
       ].map((key) => [key, randomUUID()]),
-    ) as Record<string, string>;
+    );
 
     const user: Record<string, string> = {};
     const db = new Client({ connectionString: database });

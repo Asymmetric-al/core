@@ -145,7 +145,16 @@ export function runEveBuild({
   mode: explicitMode,
   spawn = spawnSync,
   resolveProductionGovernance = defaultResolveProductionGovernance,
-} = {}) {
+} = /**
+ * @type {{
+ *   environment?: NodeJS.ProcessEnv,
+ *   args?: readonly string[],
+ *   service?: boolean,
+ *   mode?: "artifacts" | "full",
+ *   spawn?: typeof spawnSync,
+ *   resolveProductionGovernance?: (env: NodeJS.ProcessEnv) => {allowed: boolean, reason: string} | null
+ * }}
+ */ ({})) {
   if (
     args.some((arg) => ["--full", "--artifacts", "--service"].includes(arg))
   ) {

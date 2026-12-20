@@ -8,23 +8,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { donorRequest, forwarded, resetOnMode, SITE_A } from "./fixtures";
 
-import type { Answer } from "./fixtures";
+import type { AdmissionState } from "./fixtures";
 
 const RELEASE_ID = "x-asym-release-id";
 const FORGED = "00000000-0000-4000-8000-0000000000ff";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A public path must never ask for a user while stripping a forged release ID. An empty session can answer getUser locally, invisible to the name lookup transport.

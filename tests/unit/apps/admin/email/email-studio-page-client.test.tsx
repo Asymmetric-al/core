@@ -84,10 +84,14 @@ const editorHandle = vi.hoisted(() => {
 
 const editorMount = vi.hoisted(() => ({ count: 0 }));
 
-const editorReadyControl = vi.hoisted(() => ({
+const editorReadyControl = vi.hoisted<{
+  defer: boolean;
+  nestedReady: boolean;
+  fireReady: null | (() => void);
+}>(() => ({
   defer: false,
   nestedReady: false,
-  fireReady: null as null | (() => void),
+  fireReady: null,
 }));
 
 let toastStart = 0;

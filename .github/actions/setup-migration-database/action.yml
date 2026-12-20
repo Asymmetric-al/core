@@ -15,6 +15,7 @@ runs:
     - name: Install dependencies
       shell: bash
       run: |
+        node scripts/verify/bun-version.mjs --runtime
         bun ci --no-cache --backend=copyfile
         bash scripts/github/canvas-prebuild.sh verify
     - name: Install PostgreSQL client

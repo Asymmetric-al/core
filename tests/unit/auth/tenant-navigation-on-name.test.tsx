@@ -11,6 +11,8 @@ import { Component, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockNavigationEntry } from "./navigation-entry";
+
 const nav = {
   pathname: "/",
   back: vi.fn(),
@@ -86,20 +88,8 @@ async function load() {
 }
 
 function loadDocumentAt(pathname: string) {
-  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation"
-      ? [
-          {
-            entryType: "navigation",
-            startTime: 0,
-            duration: 0,
-            toJSON() {
-              return { name: this.name };
-            },
-            name: `http://localhost:3330/admin${pathname === "/" ? "" : pathname}`,
-          },
-        ]
-      : [],
+  mockNavigationEntry(
+    `http://localhost:3330/admin${pathname === "/" ? "" : pathname}`,
   );
 }
 

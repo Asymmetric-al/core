@@ -107,8 +107,11 @@ function documentSchema(
   });
 
   return z.fromJSONSchema({
-    ...properties[field.name],
-    $defs: { ...entityDefinitions, ...Object.fromEntries(definitions) },
+    ...z.record(z.string(), z.unknown()).parse(properties[field.name]),
+    $defs: {
+      ...entityDefinitions,
+      ...schemaDefinitions.parse(Object.fromEntries(definitions)),
+    },
   });
 }
 

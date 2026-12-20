@@ -50,7 +50,7 @@ const teedResultSchema = z.object({
 type Stage = z.infer<typeof stageSchema>;
 
 const EXPECTED_STAGES: { id: string; script: string }[] = [
-  { id: "runtime", script: "verify:node-version" },
+  { id: "runtime", script: "verify:runtime" },
   { id: "format", script: "format:check" },
   { id: "skills-verify", script: "skills:verify" },
   { id: "verify-phase25-spec", script: "verify:phase25-spec" },
@@ -72,6 +72,7 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
   { id: "verify-typescript-programs", script: "verify:typescript-programs" },
   { id: "lint", script: "lint" },
   { id: "verify-comments", script: "verify:comments" },
+  { id: "verify-ui-suppressions", script: "verify:ui-suppressions" },
   { id: "verify-service-role-clients", script: "verify:service-role-clients" },
   { id: "verify-data-boundary", script: "verify:data-boundary" },
   {
@@ -93,11 +94,6 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
   { id: "oracles", script: "test:oracles" },
 ];
 
-// The fast profile keeps the full profile's order. It leaves out the stages
-// that took more than a few seconds alone (skills:verify 183 s, verify:eslint
-// 54 s, verify:comments 15 s), and the unit, acceptance and build stages that
-// required CI runs on every PR. verify:shadcn-diff, which no CI job runs,
-// stays and runs only when the push changes its inputs.
 const FAST_STAGE_IDS = [
   "runtime",
   "format",
@@ -112,6 +108,7 @@ const FAST_STAGE_IDS = [
   "verify-module-mocks",
   "verify-typescript-programs",
   "lint",
+  "verify-ui-suppressions",
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
@@ -134,6 +131,7 @@ const SCOPED_STAGE_IDS = [
   "verify-oracles",
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
+  "verify-ui-suppressions",
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
@@ -201,6 +199,12 @@ const STAGE_INPUT_SAMPLES = {
     "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
   ],
+  "verify-ui-suppressions": [
+    "scripts/lib/quality-base.mjs",
+    "scripts/verify/ui-suppressions.mjs",
+    "tooling/eslint-config/lint.mjs",
+    "tooling/eslint-config/suppressions.json",
+  ],
   "verify-service-role-clients": [
     "apps/admin/lib/admin-access.ts",
     "packages/api/src/donate/guest/intake-route.ts",
@@ -265,7 +269,10 @@ const AFFECTED_FILTERS = [
 
 const everyFileExists = () => true;
 
-function fastStages(changedFiles: string[] | null, exists = everyFileExists) {
+function fastStages(
+  changedFiles: string[] | null,
+  exists: (file: string) => boolean = everyFileExists,
+) {
   return z.array(stageSchema).parse(
     getFastStages({
       changedFiles,
@@ -349,8 +356,8 @@ describe("ci-preflight contract", () => {
       branch: "feature/example",
       changedFiles: ["bun.lock"],
     })
-      .map((entry: Stage) => entry.script)
-      .filter((script: string) => script.startsWith("build"));
+      .map((entry) => entry.script)
+      .filter((script) => script.startsWith("build"));
 
     expect(builds).toEqual(["build", "build:factory-console"]);
   });
@@ -561,14 +568,14 @@ describe("ci-preflight contract", () => {
     );
 
     expect(preflightSource).not.toContain("verify:shadcn-diff");
-    const stages = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const stages = getPreflightStages(FULL_DOCS_CHANGE);
     expect(stages.map((entry: Stage) => entry.script)).not.toContain(
       "verify:shadcn-diff",
     );
   });
 
   it("applies CI Supabase placeholders to build, unit and acceptance tests", () => {
-    const stages = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const stages = getPreflightStages(FULL_DOCS_CHANGE);
     const build = stage(stages, "build");
     expect(Object.keys(build.env ?? {})).toEqual(
       expect.arrayContaining([
@@ -590,6 +597,26 @@ describe("ci-preflight contract", () => {
 });
 
 describe("fast pre-push profile", () => {
+  it("verifies the actual runtime and protects the UI ledger before pushing", () => {
+    const { scripts } = packageJsonSchema.parse(
+      JSON.parse(readFileSync("package.json", "utf-8")),
+    );
+
+    expect(scripts["verify:runtime"]).toBe(
+      "node scripts/verify/bun-version.mjs --runtime",
+    );
+    expect(scripts["verify:ui-suppressions"]).toBe(
+      "node scripts/verify/ui-suppressions.mjs --require-base",
+    );
+
+    for (const files of [null, [], ["README.md"]]) {
+      expect(stage(fastStages(files), "runtime")).toEqual({
+        id: "runtime",
+        script: "verify:runtime",
+      });
+    }
+  });
+
   it("runs the cheap deterministic stages in the full profile's order (D-18: WP6 part 2b adds the CMS override inventory)", () => {
     expect(fastStages(["apps/donor/app/page.tsx"]).map((s) => s.id)).toEqual(
       FAST_STAGE_IDS,
@@ -668,9 +695,11 @@ describe("fast pre-push profile", () => {
     expect(format.script).toBeUndefined();
     expect(format.runs).toEqual([
       {
+        command: "node",
         args: [
-          "run",
-          "format:check",
+          "tooling/quality/format.mts",
+          "--changed",
+          "--",
           "./apps/donor/app/page.tsx",
           "./README.md",
           "./--write",
@@ -692,6 +721,9 @@ describe("fast pre-push profile", () => {
 
   it.each([
     "oxfmt.config.mts",
+    "tooling/quality/format.mts",
+    "tooling/quality/targets.mts",
+    "packages/ui/.gitignore",
     "scripts/lib/format-options.mts",
     "scripts/lib/format-source.mts",
     ".prettierignore",
@@ -808,17 +840,7 @@ describe("fast pre-push profile", () => {
 });
 
 describe("fast profile lint scoped to the change", () => {
-  const RESIDUAL = [
-    "node_modules/eslint/bin/eslint.js",
-    "--no-config-lookup",
-    "--config",
-    "tooling/quality/eslint-residual.config.mjs",
-    "--no-inline-config",
-    "--exit-on-fatal-error",
-    "--no-warn-ignored",
-    "--max-warnings",
-    "0",
-  ];
+  const RESIDUAL = ["tooling/quality/eslint-bridge.mjs", "residual-files"];
 
   const QUERY_AFFECTED = {
     args: [
@@ -922,6 +944,23 @@ describe("fast profile lint scoped to the change", () => {
     ]);
   });
 
+  it.each([
+    "eslint-suppressions.json",
+    "apps/donor/eslint-suppressions.json",
+    "apps/admin/.eslintignore",
+    "packages/api/oxlint-suppressions.json",
+    "packages/lib/.gitignore",
+    ".gitignore",
+  ])(
+    "checks discovery and lints the entire repository when %s changes",
+    (file) => {
+      expect(stage(fastStages([file]), "lint").runs).toEqual([
+        { args: ["run", "verify:eslint"] },
+        { args: ["run", "lint"] },
+      ]);
+    },
+  );
+
   it("lints the whole repository when lint configuration or shared tooling changes", () => {
     for (const file of [
       "oxlint.config.mts",
@@ -934,7 +973,6 @@ describe("fast profile lint scoped to the change", () => {
       "apps/donor/eslint.config.mjs",
       "apps/admin/eslint-ui.config.mjs",
       "apps/admin/.eslintrc.cjs",
-      "apps/admin/.eslintignore",
       "apps/admin/tsconfig.json",
       "apps/admin/tsconfig.app.strict.json",
       "tsconfig.root.json",
@@ -993,9 +1031,9 @@ describe("fast profile lint scoped to the change", () => {
     expect(fastStages(["apps/admin/a.ts"]).map((s) => s.id)).not.toContain(
       "verify-comments",
     );
-    expect(
-      (getPreflightStages(FULL_DOCS_CHANGE) as Stage[]).map((s) => s.id),
-    ).toContain("verify-comments");
+    expect(getPreflightStages(FULL_DOCS_CHANGE).map((s) => s.id)).toContain(
+      "verify-comments",
+    );
     expect(
       jobSteps("lint").some((step) =>
         step.includes("run: bun run verify:comments"),
@@ -1085,6 +1123,7 @@ describe("fast profile stages scoped to their inputs", () => {
 
     const required = gated.flatMap((job) => {
       const [header, ...steps] = jobLines(job).split(/^ {6}- /m);
+      assert.isDefined(header, job);
 
       // A job that can skip itself or report success after failing does not
       // count, whatever its steps run.
@@ -1106,7 +1145,7 @@ describe("fast profile stages scoped to their inputs", () => {
     );
 
     expect(scoped.map((candidate) => candidate.id)).toEqual(SCOPED_STAGE_IDS);
-    const full = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const full = getPreflightStages(FULL_DOCS_CHANGE);
 
     for (const { id } of scoped) {
       const { script } = stage(full, id);
@@ -1165,7 +1204,7 @@ describe("preflight arguments and output", () => {
   });
 
   it("gives every failed stage a command that re-runs it alone", () => {
-    const full = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const full = getPreflightStages(FULL_DOCS_CHANGE);
     expect(rerunCommand(stage(full, "verify-eslint"), "full")).toBe(
       "bun run verify:eslint",
     );
@@ -1185,7 +1224,7 @@ describe("preflight arguments and output", () => {
       "bun run ci:preflight -- --fast --only typecheck",
     );
     expect(rerunCommand(stage(fast, "runtime"), "fast")).toBe(
-      "bun run verify:node-version",
+      "bun run verify:runtime",
     );
   });
 

@@ -12,6 +12,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
+import { resolveLintBackend } from "./compiler-identity.mjs";
+import { partiallyStaged, partitionTargets } from "./targets.mts";
 
 const root = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
 
@@ -41,7 +43,7 @@ function isOutside(absolute: string) {
   );
 }
 
-function repoPath(input: string) {
+export function repoPath(input: string) {
   const absolute = path.resolve(input);
   let ancestor = absolute;
 
@@ -125,7 +127,7 @@ function directoryLinkTarget(name: string) {
   return path.relative(root, target).split(path.sep).join("/") || ".";
 }
 
-function checkFixScope(paths: string[]) {
+export function checkFixScope(paths: string[]) {
   // A supplied path that is, or passes through, a link is refused outright: the scan below lists
   // entries through Git, which omits ignored files behind such an alias.
   for (const name of paths) {
@@ -210,6 +212,12 @@ function checkFixScope(paths: string[]) {
       }
     }
   }
+
+  const [partial] = partiallyStaged(root, paths);
+
+  if (partial) {
+    throw new Error(`Refusing to rewrite partially staged file: ${partial}`);
+  }
 }
 
 export const toolFailure =
@@ -258,6 +266,39 @@ type SourceDiagnostic = {
   severity: "warning" | "error";
   code?: string;
 };
+
+const automaticRepairs = new Set([
+  "anti-slop(require-readable-spacing)",
+  "eslint(prefer-const)",
+  "import(newline-after-import)",
+  "import(no-mutable-exports)",
+  "vitest(padding-around-test-blocks)",
+]);
+
+function repairTargets(targets: string[], diagnostics: SourceDiagnostic[]) {
+  const candidates = new Set<string>();
+  const manual = new Set<string>();
+
+  for (const { filename, code, message } of diagnostics) {
+    const file = path.normalize(filename).split(path.sep).join("/");
+
+    if (!targets.some((name) => file === name || file.startsWith(`${name}/`))) {
+      throw new Error(`Cannot match diagnostic to a fix target: ${file}`);
+    }
+
+    if (
+      (code && automaticRepairs.has(code)) ||
+      (code === "eslint(object-shorthand)" &&
+        message === "Expected property shorthand.")
+    ) {
+      candidates.add(file);
+    } else {
+      manual.add(file);
+    }
+  }
+
+  return [...candidates].filter((file) => !manual.has(file));
+}
 
 function sourceDiagnostic(value: unknown): value is SourceDiagnostic {
   if (
@@ -560,7 +601,70 @@ function runOxlint(args: string[], env: NodeJS.ProcessEnv, json: boolean) {
   }
 }
 
-export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
+function reportSelection(
+  targets: string[],
+  output: NodeJS.WriteStream,
+  count: number | undefined,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+) {
+  const requested = [...new Set(targets)].filter((name) => name !== ".");
+
+  if (
+    requested.length === 0 ||
+    (requested.length === count &&
+      requested.every((name) => statSync(path.join(root, name)).isFile()))
+  ) {
+    return;
+  }
+
+  const listing = spawnSync(
+    bin("oxlint"),
+    [
+      ...args,
+      "--debug=files",
+      "--no-error-on-unmatched-pattern",
+      "--",
+      ...targets,
+    ],
+    {
+      cwd: root,
+      env,
+      encoding: "utf-8",
+      shell: false,
+      maxBuffer: constants.MAX_STRING_LENGTH,
+    },
+  );
+
+  if (listing.error || listing.status !== 0 || listing.stderr) {
+    throw (
+      listing.error ??
+      new Error(listing.stderr || "Cannot verify the selected lint paths")
+    );
+  }
+
+  const files = listing.stdout
+    .split(/\r?\n/u)
+    .filter(Boolean)
+    .map((file) => file.split(path.sep).join("/"));
+
+  if (files.length !== count) {
+    throw new Error(`Oxlint listed ${files.length} files but checked ${count}`);
+  }
+
+  for (const target of requested) {
+    if (
+      !files.some((file) => file === target || file.startsWith(`${target}/`))
+    ) {
+      output.write(`Oxlint skipped: ${target}\n`);
+    }
+  }
+}
+
+export function run(
+  argv: string[],
+  { backendPath }: { backendPath?: string } = {},
+) {
   try {
     const paths: string[] = [];
     let typed = false;
@@ -618,11 +722,13 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     };
 
     if (typed) {
-      if (!existsSync(backendPath)) {
-        throw new Error(`Missing TSRS lint backend: ${backendPath}`);
+      const backend = backendPath ?? resolveLintBackend(root);
+
+      if (!existsSync(backend)) {
+        throw new Error(`Missing TSRS lint backend: ${backend}`);
       }
 
-      env.OXLINT_TSGOLINT_PATH = backendPath;
+      env.OXLINT_TSGOLINT_PATH = backend;
       env.TSRS_FAST = "0";
     }
 
@@ -641,7 +747,8 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
       );
     }
 
-    const targets = paths.length ? paths : ["."];
+    let targets = paths.length ? paths : ["."];
+    const feedback = fix && !json ? process.stdout : process.stderr;
 
     // Always name the format: under GitHub Actions Oxlint otherwise switches to its `github`
     // reporter, which drops the tool-failure text classified below.
@@ -664,52 +771,46 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     // hostile tree: a path swapped for a link after the check still reaches Oxlint. Hooks and CI never pass --fix.
     if (fix) {
       checkFixScope(targets);
+
+      if (targets.includes(".")) {
+        throw new Error("Name specific files or subdirectories to fix");
+      }
+
+      const { included, ignored } = partitionTargets(root, targets);
+
+      if (!included.length) {
+        throw new Error(
+          `All fix targets are ignored by Git: ${ignored.join(", ")}`,
+        );
+      }
+
+      for (const file of ignored) {
+        feedback.write(`Oxlint skipped: ${file}\n`);
+      }
+
+      targets = included;
       const preview = lint(targets, "json");
+      const safe = repairTargets(targets, preview.diagnostics);
 
-      const manual = preview.diagnostics
-        .filter(({ code }) => code === "vitest(prefer-expect-resolves)")
-        .map(({ filename }) =>
-          path.normalize(filename).split(path.sep).join("/"),
-        );
+      if (safe.length) {
+        checkFixScope(safe);
+        lint(safe, "json", true);
+      } else if (json) {
+        reportSelection(targets, feedback, preview.files, args, env);
+        preview.print();
 
-      if (manual.length) {
-        const covers = (name: string, file: string) =>
-          name === "." || file === name || file.startsWith(`${name}/`);
-
-        const unmatched = manual.find(
-          (file) => !targets.some((name) => covers(name, file)),
-        );
-
-        if (unmatched !== undefined) {
-          preview.print();
-
-          throw new Error(
-            `Cannot match protected assertion to a fix target: ${unmatched}`,
-          );
-        }
-
-        const safe = targets.filter(
-          (name) => !manual.some((file) => covers(name, file)),
-        );
-
-        if (safe.length) {
-          lint(safe, "json", true);
-        } else if (json) {
-          preview.print();
-
-          return preview.status;
-        }
-
-        fix = false;
+        return preview.status;
       }
     }
 
-    const result = lint(targets, json ? "json" : "default", fix);
+    const result = lint(targets, json ? "json" : "default");
     result.print();
 
     if ((paths.length === 0 || paths.includes(".")) && result.files === 0) {
       throw new Error("The root lint run matched no file");
     }
+
+    reportSelection(targets, feedback, result.files, args, env);
 
     return result.status;
   } catch (error) {

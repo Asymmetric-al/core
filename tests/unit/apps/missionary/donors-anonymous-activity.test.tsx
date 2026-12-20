@@ -36,7 +36,7 @@ import {
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const mocks = vi.hoisted(() => ({
-  rows: [] as Donor[],
+  rows: new Array<Donor>(),
   transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
 

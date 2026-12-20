@@ -21,7 +21,7 @@ import {
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({ rows: [] as Donor[] }));
+const fixture = vi.hoisted<{ rows: Donor[] }>(() => ({ rows: [] }));
 
 // jsdom has no scrollIntoView; the stacked layout scrolls the opened partner
 // into view in real browsers.
@@ -167,18 +167,12 @@ test.each([1440, 390])(
     await waitFor(() =>
       expect(screen.queryByRole("tabpanel", { name: "Overview" })).toBeNull(),
     );
+    expect(screen.getByRole("button", { name: "Note" })).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Note", exact: true }),
-    ).toBeTruthy();
-    expect(
-      screen
-        .getByRole("link", { name: "Call", exact: true })
-        .getAttribute("href"),
+      screen.getByRole("link", { name: "Call" }).getAttribute("href"),
     ).toBe("tel:555-0100");
     expect(
-      screen
-        .getByRole("link", { name: "Email", exact: true })
-        .getAttribute("href"),
+      screen.getByRole("link", { name: "Email" }).getAttribute("href"),
     ).toBe("mailto:giving-fixture@example.test");
     fireEvent.click(screen.getByRole("button", { name: "Partner actions" }));
     await expect(

@@ -10,5 +10,7 @@ export type PolicyReportMediaType = (typeof POLICY_REPORT_MEDIA_TYPES)[number];
 export function isPolicyReportMediaType(
   type: string | undefined,
 ): type is PolicyReportMediaType {
-  return (POLICY_REPORT_MEDIA_TYPES as readonly string[]).includes(type ?? "");
+  const mediaTypes: readonly string[] = POLICY_REPORT_MEDIA_TYPES;
+
+  return mediaTypes.includes(type ?? "");
 }
