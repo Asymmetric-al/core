@@ -99,7 +99,7 @@ The local preflight has two profiles in one script
 
 | Command                                     | Profile                         | Who runs it                                                                                   |
 | ------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
-| `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production`                             |
+| `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production` (do not run it before one)  |
 | `bun run ci:preflight`                      | full                            | The factory's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
@@ -280,9 +280,8 @@ without the network:
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
 5. `verify:down-sql-ownership`, `verify:migration-expand-only` (scoped)
 6. `verify:module-mocks`, `verify:typescript-programs`
-7. `lint`, the repository lint (`bun run lint`, uncached from the root, as
-   pull-request CI runs it)
-8. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
+7. `lint`, scoped to the change (see below)
+8. `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
 9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`),
@@ -297,6 +296,27 @@ required `integrity` or `lint` job. `tests/unit/scripts/ci-preflight.contract.te
 fails unless the list above names each fast stage by its script, in the
 profile's order.
 
+The lint stage runs the parts of `bun run lint` on what the push changed:
+
+- typed Oxlint (`node tooling/quality/lint.mts --typed <files>`) and the
+  residual ESLint pass on the changed JavaScript and TypeScript files that
+  still exist (the residual pass adds `--no-warn-ignored`, so a changed file
+  its configuration ignores is not a warning);
+- the TanStack Query pass (`turbo run lint:query --affected`, with
+  `TURBO_SCM_BASE=origin/develop`, as typecheck) in the affected workspaces;
+- the UI bridge (`bun run lint:ui <workspaces>`) in each UI workspace whose
+  code, stylesheets or `components.json` changed, and in all six when
+  `packages/ui` changed.
+
+It runs the whole `bun run lint` instead when the push changes
+`oxlint.config.mts`, `oxfmt.config.mts`, anything under `tooling/quality/` or
+`tooling/eslint-config/` or `tooling/typescript-config/`, any `package.json`,
+`bun.lock`, an ESLint configuration file (`*eslint*.config.*`, `.eslintrc*`,
+`.eslintignore`) or any `tsconfig*.json`, and when the branch diff is unknown
+or empty. A push that changes no JavaScript or TypeScript file and no UI
+bridge input skips lint. Required CI's `lint` job runs the whole-repository
+lint on every pull request.
+
 It leaves out the stages that are slow. Required CI covers each of them on
 every pull request:
 
@@ -305,6 +325,7 @@ every pull request:
 | `skills:verify`                    | 183 s alone on a loaded Windows host          | `integrity` job (required through `ci-gate`)        |
 | `verify:supabase-client-inventory` | 65 s alone on the same host                   | `integrity` job (required through `ci-gate`)        |
 | `verify:eslint`                    | 54 s alone on the same host                   | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | 15 s; reads the whole repository              | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                               | `build` job when the compilation plan selects apps  |
 | `test:unit`                        | The longest stage                             | `test-unit` job (required through `ci-gate`)        |
 | `test:acceptance`                  | Runs after the unit suite in the full profile | `acceptance-tests` job (required through `ci-gate`) |
