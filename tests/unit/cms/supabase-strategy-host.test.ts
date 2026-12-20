@@ -59,7 +59,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A8(b): Web Studio's two server-client site
     async (url, name) => {
       const resolve = createWebStudioCallerResolver({
         createSupabaseClient,
-        readWebStudioCookie: async () => null,
+        readWebStudioCookie: async () => ({ kind: "absent" }),
       });
 
       await resolve({

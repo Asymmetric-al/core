@@ -552,7 +552,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("set local role service_role");
           const r = await db.query(sql, params);
 
-          return { code: null as string | null, message: "", rows: r.rows };
+          return { code: null, message: "", rows: r.rows };
         } catch (error) {
           const err = readPgFailure(error);
 
