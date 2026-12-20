@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import {
+  readColumn,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { pgError } from "../issue-2680/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const SEEDS = {
@@ -61,7 +68,7 @@ const STAFF_READ: Table[] = [
   "staged_gifts",
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the deny-policy database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -70,12 +77,14 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671: a policy named for denying signed-in callers denies them whatever permissive policy is added later, and no policy claims a denial it does not make",
   { timeout: 120_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function inTx(body: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await body();
       } finally {
@@ -85,11 +94,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function seed(table: Table, tenant = randomUUID()) {
       await db.query("set local session_replication_role = replica");
-      const row = (await db.query(SEEDS[table], [tenant])).rows[0] as {
-        id: string;
-      };
+
+      const id = readText(
+        readColumn((await db.query(SEEDS[table], [tenant])).rows[0], "id"),
+      );
+
       await db.query("set local session_replication_role = origin");
-      return row.id;
+
+      return id;
     }
 
     async function signedIn<T>(
@@ -97,18 +109,25 @@ describe.skipIf(!ADMIN_URL)(
       who: { user: string; tenant: string; assignment: string } | null = null,
     ): Promise<{ value: T | null; code: string | null }> {
       const user = who?.user ?? randomUUID();
+
       const session = who
         ? await fixtureSessionId(db, "authenticated", who.user, who.tenant)
         : undefined;
+
+      const claims = new Map([
+        ["sub", user],
+        ["role", "authenticated"],
+      ]);
+
+      if (session) {
+        claims.set("session_id", session);
+      }
+
       await db.query("savepoint signed_in");
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
         [
-          JSON.stringify({
-            sub: user,
-            role: "authenticated",
-            ...(session ? { session_id: session } : {}),
-          }),
+          JSON.stringify(Object.fromEntries(claims)),
           who
             ? JSON.stringify({
                 "x-asym-tenant": who.tenant,
@@ -118,14 +137,17 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query("set local role authenticated");
+
       try {
         const value = await body();
         await db.query("reset role");
         await db.query("release savepoint signed_in");
+
         return { value, code: null };
       } catch (error) {
         await db.query("rollback to savepoint signed_in");
-        return { value: null, code: (error as { code?: string }).code ?? "?" };
+
+        return { value: null, code: pgError(error).code ?? "?" };
       }
     }
 
@@ -144,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
             order by 1, 2`,
           [tables],
         )
-        .then((r) => r.rows);
+        .then((r) => readRows(r.rows));
 
     it("no permissive policy in the catalog is constant false, and the five deny policies that are their table's only signed-in policy stand restrictive under their own names, roles and commands", async () => {
       const permissiveFalse = await db.query(
@@ -157,8 +179,11 @@ describe.skipIf(!ADMIN_URL)(
             and coalesce(pg_catalog.pg_get_expr(p.polwithcheck, p.polrelid), 'false') = 'false'
           order by 1, 2`,
       );
+
       expect(permissiveFalse.rows).toEqual([]);
-      expect(await signedInPolicies(DENY_ONLY.map((d) => d.table))).toEqual(
+      await expect(
+        signedInPolicies(DENY_ONLY.map((d) => d.table)),
+      ).resolves.toEqual(
         DENY_ONLY.map((d) => ({
           table: d.table,
           policy: d.policy,
@@ -181,11 +206,12 @@ describe.skipIf(!ADMIN_URL)(
           order by 1, 2`,
         [DENY_ONLY.map((d) => `public.${d.table}`)],
       );
+
       expect(held.rows).toEqual([]);
     });
 
     it("the three tables staff read keep crm staff read as their one signed-in policy, with no deny that denied nothing, and signed-in callers hold no write privilege on them, by table or by column", async () => {
-      expect(await signedInPolicies(STAFF_READ)).toEqual(
+      await expect(signedInPolicies(STAFF_READ)).resolves.toEqual(
         STAFF_READ.map((table) => ({
           table,
           policy: "crm staff read",
@@ -197,6 +223,7 @@ describe.skipIf(!ADMIN_URL)(
           check: null,
         })),
       );
+
       const writes = await db.query(
         `select table_name, grantee, privilege_type
            from information_schema.column_privileges
@@ -211,6 +238,7 @@ describe.skipIf(!ADMIN_URL)(
             and a.privilege_type <> 'SELECT'`,
         [STAFF_READ],
       );
+
       expect(writes.rows).toEqual([]);
     });
 
@@ -223,15 +251,18 @@ describe.skipIf(!ADMIN_URL)(
             `create policy "probe admits every signed-in read" on public.${table} for select to authenticated using (true)`,
           );
           await db.query(`grant select on public.${table} to authenticated`);
-          const seen = await signedIn(
-            async () =>
+
+          const seen = await signedIn(async () =>
+            readRow(
               (
                 await db.query(
                   `select count(*)::int as n from public.${table} where id = $1`,
                   [id],
                 )
               ).rows[0],
+            ),
           );
+
           expect(seen).toEqual({ value: { n: 0 }, code: null });
         }),
     );
@@ -245,7 +276,9 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.tenants (id, name, slug) values ($1::uuid, 'Deny probe', 'deny-probe-' || $1::text)",
             [tenant],
           );
-          const people = [randomUUID(), randomUUID()];
+          const staffUser = randomUUID();
+          const donorUser = randomUUID();
+          const people = [staffUser, donorUser];
           await db.query(
             "insert into auth.users (id, email, email_confirmed_at) select u, u::text || '@example.test', now() from unnest($1::uuid[]) as u",
             [people],
@@ -254,37 +287,52 @@ describe.skipIf(!ADMIN_URL)(
             "delete from authz.memberships where user_id = any($1::uuid[])",
             [people],
           );
-          const staffAssignment = (
-            await db.query(
-              "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values ($1, $2, 'staff', 'finance', true) returning id",
-              [people[0], tenant],
-            )
-          ).rows[0].id as string;
-          const donorAssignment = (
-            await db.query(
-              "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'donor', true) returning id",
-              [people[1], tenant],
-            )
-          ).rows[0].id as string;
+
+          const staffAssignment = readText(
+            readColumn(
+              (
+                await db.query(
+                  "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values ($1, $2, 'staff', 'finance', true) returning id",
+                  [staffUser, tenant],
+                )
+              ).rows[0],
+              "id",
+            ),
+          );
+
+          const donorAssignment = readText(
+            readColumn(
+              (
+                await db.query(
+                  "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'donor', true) returning id",
+                  [donorUser, tenant],
+                )
+              ).rows[0],
+              "id",
+            ),
+          );
+
           const id = await seed(table, tenant);
+
           const read = () =>
             db
               .query(`select id from public.${table} where id = $1`, [id])
-              .then((r) => r.rows);
-          expect(
-            await signedIn(read, {
-              user: people[0]!,
+              .then((r) => readRows(r.rows));
+
+          await expect(
+            signedIn(read, {
+              user: staffUser,
               tenant,
               assignment: staffAssignment,
             }),
-          ).toEqual({ value: [{ id }], code: null });
-          expect(
-            await signedIn(read, {
-              user: people[1]!,
+          ).resolves.toEqual({ value: [{ id }], code: null });
+          await expect(
+            signedIn(read, {
+              user: donorUser,
               tenant,
               assignment: donorAssignment,
             }),
-          ).toEqual({ value: [], code: null });
+          ).resolves.toEqual({ value: [], code: null });
         }),
     );
   },

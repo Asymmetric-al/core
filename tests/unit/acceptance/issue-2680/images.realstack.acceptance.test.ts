@@ -1077,10 +1077,11 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     const commentAuthors = async (caller: Who | null, post: string) =>
-      asCommentAuthors(db, await read(caller, commentsForReaderSql(post)), [
-        "user_id",
-        "display_name",
-      ]);
+      await asCommentAuthors(
+        db,
+        await read(caller, commentsForReaderSql(post)),
+        ["user_id", "display_name"],
+      );
 
     it("item 12: whoever may read an approved partners-only update reads its commenters' names; nobody else does (AL-2671: through post_comments_for_reader, so the update's worker and its reviewer, who may read a waiting update, read its comments with no name)", () =>
       inSavepoint(async () => {

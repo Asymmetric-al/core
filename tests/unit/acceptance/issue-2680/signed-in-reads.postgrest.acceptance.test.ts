@@ -91,7 +91,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(response.status, `${who} reading comments`).toBe(200);
 
-      return fx.body(response);
+      return await fx.body(response);
     };
 
     it.each(["donor", "missionary", "admin"] as const)(

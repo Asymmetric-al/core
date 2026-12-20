@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { pgError } from "../issue-2680/harness";
+import { readRows, readText } from "../issue-2681/postgres-result";
 
 const UNCALLED = [
   "public.assert_amount_columns_multiple_of_100()",
@@ -16,14 +18,14 @@ const UNCALLED = [
   "public.increment_post_prayer_count(uuid)",
 ];
 
-const EXACT_GRANTEES: Record<string, string[]> = {
+const EXACT_GRANTEES = {
   "get_user_post_interactions(uuid,uuid[])": ["authenticated", "postgres"],
   "normalize_email(text)": ["postgres", "service_role", "tenant_guard"],
   "set_pdf_template_native_updated_at()": ["postgres"],
   "set_support_hub_updated_at()": ["postgres"],
   "set_support_workspace_updated_at()": ["postgres"],
   "set_workflow_dispatch_updated_at()": ["postgres"],
-};
+} satisfies Record<string, string[]>;
 
 const TRIGGER_TABLES = [
   {
@@ -51,7 +53,7 @@ const TRIGGER_TABLES = [
   },
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the function-grant database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -60,12 +62,14 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671: no function in public is executable by PUBLIC; one nothing calls is dropped, and one with callers is executable by exactly the roles they use",
   { timeout: 120_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function inTx(body: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await body();
       } finally {
@@ -75,15 +79,18 @@ describe.skipIf(!ADMIN_URL)(
 
     async function as(role: string, sql: string, params: unknown[] = []) {
       await db.query("savepoint as_role");
+
       try {
         await db.query(`set local role ${role}`);
         const r = await db.query(sql, params);
         await db.query("reset role");
         await db.query("release savepoint as_role");
-        return { rows: r.rows as Record<string, unknown>[], code: null };
+
+        return { rows: readRows(r.rows), code: null };
       } catch (error) {
         await db.query("rollback to savepoint as_role");
-        return { rows: [], code: (error as { code?: string }).code ?? "?" };
+
+        return { rows: [], code: pgError(error).code ?? "?" };
       }
     }
 
@@ -95,6 +102,7 @@ describe.skipIf(!ADMIN_URL)(
             and pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE')
           order by 1`,
       );
+
       expect(open.rows).toEqual([]);
     });
 
@@ -103,6 +111,7 @@ describe.skipIf(!ADMIN_URL)(
         "select f as fn from unnest($1::text[]) as f where pg_catalog.to_regprocedure(f) is not null order by 1",
         [UNCALLED],
       );
+
       expect(left.rows).toEqual([]);
     });
 
@@ -118,8 +127,11 @@ describe.skipIf(!ADMIN_URL)(
           order by 1`,
         [Object.keys(EXACT_GRANTEES).map((fn) => `public.${fn}`)],
       );
+
       expect(
-        Object.fromEntries(acl.rows.map((r) => [r.fn, r.grantees])),
+        Object.fromEntries(
+          readRows(acl.rows).map((r) => [readText(r.fn), r.grantees]),
+        ),
       ).toEqual(EXACT_GRANTEES);
     });
 
@@ -127,27 +139,31 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const call =
           "select public.normalize_email(' Probe@Example.Test ') as e";
-        for (const role of ["service_role", "tenant_guard"])
-          expect(await as(role, call), role).toEqual({
+
+        for (const role of ["service_role", "tenant_guard"]) {
+          await expect(as(role, call), role).resolves.toEqual({
             rows: [{ e: "probe@example.test" }],
             code: null,
           });
-        for (const role of ["anon", "authenticated"])
-          expect(await as(role, call), role).toEqual({
+        }
+
+        for (const role of ["anon", "authenticated"]) {
+          await expect(as(role, call), role).resolves.toEqual({
             rows: [],
             code: "42501",
           });
+        }
       }));
 
     it("a generated column that normalizes an email still evaluates when service_role inserts a row", () =>
       inTx(async () => {
         await db.query("set local session_replication_role = replica");
-        expect(
-          await as(
+        await expect(
+          as(
             "service_role",
             "insert into public.legacy_account_invitations (tenant_id, donor_id, email) values (gen_random_uuid(), gen_random_uuid(), ' Probe@Example.Test ') returning email_normalized",
           ),
-        ).toEqual({
+        ).resolves.toEqual({
           rows: [{ email_normalized: "probe@example.test" }],
           code: null,
         });
@@ -164,11 +180,13 @@ describe.skipIf(!ADMIN_URL)(
             [tenant],
           );
           await db.query(seed, [tenant, before]);
+
           const updated = await as(
             "service_role",
             `update public.${table} set tenant_id = tenant_id where tenant_id = $1 returning updated_at > $2::timestamptz as stamped`,
             [tenant, before],
           );
+
           expect(updated).toEqual({ rows: [{ stamped: true }], code: null });
         }),
     );

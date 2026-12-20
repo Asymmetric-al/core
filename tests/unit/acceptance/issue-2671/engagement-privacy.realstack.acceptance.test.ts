@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { pgError } from "../issue-2680/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const REACTIONS = ["post_likes", "post_prayers", "post_fires"] as const;
@@ -22,7 +32,7 @@ const PEOPLE: Record<
   SB: { org: "B", role: "staff", name: "Bo Staff" },
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the engagement privacy database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -31,8 +41,9 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671: a member learns no other member's reactions and no commenter's login id; reactions are read by their owner, the organization's staff and the update's worker",
   { timeout: 120_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     type World = {
@@ -44,20 +55,28 @@ describe.skipIf(!ADMIN_URL)(
 
     async function inWorld(body: (w: World) => Promise<void>) {
       await db.query("begin");
+
       try {
         const org = { A: randomUUID(), B: randomUUID() };
-        for (const tenant of Object.values(org))
+
+        for (const tenant of Object.values(org)) {
           await db.query(
             "insert into public.tenants (id, name, slug) values ($1::uuid, 'Engagement probe', 'engagement-probe-' || $1::text)",
             [tenant],
           );
-        const user = {} as Record<Who, string>;
-        const assignment = {} as Record<Who, string>;
-        for (const [who, person] of Object.entries(PEOPLE) as [
-          Who,
-          (typeof PEOPLE)[Who],
-        ][]) {
-          user[who] = randomUUID();
+        }
+
+        const user = {
+          D1: randomUUID(),
+          D2: randomUUID(),
+          W1: randomUUID(),
+          W2: randomUUID(),
+          S: randomUUID(),
+          SB: randomUUID(),
+        } satisfies Record<Who, string>;
+
+        const enrol = async (who: Who) => {
+          const person = PEOPLE[who];
           await db.query(
             "insert into auth.users (id, email, email_confirmed_at) values ($1::uuid, $1::text || '@example.test', now())",
             [user[who]],
@@ -69,24 +88,36 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("delete from authz.memberships where user_id = $1", [
             user[who],
           ]);
-          assignment[who] = (
-            await db.query(
-              "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values ($1, $2, $3, $4, true) returning id",
-              [
-                user[who],
-                org[person.org],
-                person.role,
-                person.role === "staff" ? "finance" : null,
-              ],
-            )
-          ).rows[0].id as string;
-        }
+
+          const membership = await db.query(
+            "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values ($1, $2, $3, $4, true) returning id",
+            [
+              user[who],
+              org[person.org],
+              person.role,
+              person.role === "staff" ? "finance" : null,
+            ],
+          );
+
+          return readText(readColumn(membership.rows[0], "id"));
+        };
+
+        const assignment = {
+          D1: await enrol("D1"),
+          D2: await enrol("D2"),
+          W1: await enrol("W1"),
+          W2: await enrol("W2"),
+          S: await enrol("S"),
+          SB: await enrol("SB"),
+        } satisfies Record<Who, string>;
+
         const post = { P1: randomUUID(), P2: randomUUID() };
         await db.query("set local session_replication_role = replica");
+
         for (const [key, author] of [
           ["P1", "W1"],
           ["P2", "W2"],
-        ] as const)
+        ] as const) {
           await db.query(
             `insert into public.posts (id, tenant_id, content, status, visibility, review_state, worker_withheld, author_user_id,
                                        like_count, prayer_count, fires_count, comment_count)
@@ -95,6 +126,8 @@ describe.skipIf(!ADMIN_URL)(
               ? [post.P1, org.A, user[author], 2, 2, 1, 2]
               : [post.P2, org.A, user[author], 1, 1, 1, 0],
           );
+        }
+
         for (const [table, who, key] of [
           ["post_likes", "D1", "P1"],
           ["post_likes", "D2", "P1"],
@@ -104,11 +137,13 @@ describe.skipIf(!ADMIN_URL)(
           ["post_prayers", "D1", "P2"],
           ["post_fires", "D2", "P1"],
           ["post_fires", "D1", "P2"],
-        ] as const)
+        ] as const) {
           await db.query(
             `insert into public.${table} (tenant_id, post_id, user_id) values ($1, $2, $3)`,
             [org.A, post[key], user[who]],
           );
+        }
+
         await db.query(
           "insert into public.post_comments (tenant_id, post_id, user_id, content, created_at) values ($1, $2, $3, 'from d1', now() - interval '2 minutes'), ($1, $2, $4, 'from d2', now() - interval '1 minute')",
           [org.A, post.P1, user.D1, user.D2],
@@ -126,12 +161,14 @@ describe.skipIf(!ADMIN_URL)(
       body: () => Promise<T>,
     ): Promise<{ value: T | null; code: string | null }> {
       const tenant = w.org[PEOPLE[who].org];
+
       const session = await fixtureSessionId(
         db,
         "authenticated",
         w.user[who],
         tenant,
       );
+
       await db.query("savepoint signed_in");
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
@@ -148,14 +185,17 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query("set local role authenticated");
+
       try {
         const value = await body();
         await db.query("reset role");
         await db.query("release savepoint signed_in");
+
         return { value, code: null };
       } catch (error) {
         await db.query("rollback to savepoint signed_in");
-        return { value: null, code: (error as { code?: string }).code ?? "?" };
+
+        return { value: null, code: pgError(error).code ?? "?" };
       }
     }
 
@@ -165,7 +205,12 @@ describe.skipIf(!ADMIN_URL)(
           `select post_id::text, user_id::text from public.${table} where post_id = any($1::uuid[]) order by post_id, user_id`,
           [keys.map((k) => w.post[k])],
         )
-        .then((r) => r.rows as { post_id: string; user_id: string }[]);
+        .then((r) =>
+          readRows(r.rows).map((row) => ({
+            post_id: readText(row.post_id),
+            user_id: readText(row.user_id),
+          })),
+        );
 
     const seeded = (w: World, table: string, keys: ("P1" | "P2")[]) =>
       reactionsOn(w, table, keys);
@@ -175,9 +220,11 @@ describe.skipIf(!ADMIN_URL)(
       (table) =>
         inWorld(async (w) => {
           const all = await seeded(w, table, ["P1", "P2"]);
+
           const seen = await as(w, "D1", () =>
             reactionsOn(w, table, ["P1", "P2"]),
           );
+
           expect(seen).toEqual({
             value: all.filter((r) => r.user_id === w.user.D1),
             code: null,
@@ -190,9 +237,9 @@ describe.skipIf(!ADMIN_URL)(
       (table) =>
         inWorld(async (w) => {
           const onP1 = await seeded(w, table, ["P1"]);
-          expect(
-            await as(w, "W1", () => reactionsOn(w, table, ["P1", "P2"])),
-          ).toEqual({ value: onP1, code: null });
+          await expect(
+            as(w, "W1", () => reactionsOn(w, table, ["P1", "P2"])),
+          ).resolves.toEqual({ value: onP1, code: null });
         }),
     );
 
@@ -201,12 +248,12 @@ describe.skipIf(!ADMIN_URL)(
       (table) =>
         inWorld(async (w) => {
           const all = await seeded(w, table, ["P1", "P2"]);
-          expect(
-            await as(w, "S", () => reactionsOn(w, table, ["P1", "P2"])),
-          ).toEqual({ value: all, code: null });
-          expect(
-            await as(w, "SB", () => reactionsOn(w, table, ["P1", "P2"])),
-          ).toEqual({ value: [], code: null });
+          await expect(
+            as(w, "S", () => reactionsOn(w, table, ["P1", "P2"])),
+          ).resolves.toEqual({ value: all, code: null });
+          await expect(
+            as(w, "SB", () => reactionsOn(w, table, ["P1", "P2"])),
+          ).resolves.toEqual({ value: [], code: null });
         }),
     );
 
@@ -218,8 +265,9 @@ describe.skipIf(!ADMIN_URL)(
               "select post_id::text, user_liked, user_prayed, user_fired from public.get_user_post_interactions($1, $2::uuid[]) order by post_id",
               [w.user[subject], [w.post.P1, w.post.P2]],
             )
-            .then((r) => r.rows);
-        expect(await as(w, "D1", () => call("D1"))).toEqual({
+            .then((r) => readRows(r.rows));
+
+        await expect(as(w, "D1", () => call("D1"))).resolves.toEqual({
           value: [
             {
               post_id: w.post.P1,
@@ -236,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
           ].sort((a, b) => a.post_id.localeCompare(b.post_id)),
           code: null,
         });
-        expect(await as(w, "D1", () => call("D2"))).toEqual({
+        await expect(as(w, "D1", () => call("D2"))).resolves.toEqual({
           value: [],
           code: null,
         });
@@ -250,14 +298,16 @@ describe.skipIf(!ADMIN_URL)(
               .query("select * from public.post_comments_for_reader($1)", [
                 w.post.P1,
               ])
-              .then((r) => r.rows),
+              .then((r) => readRows(r.rows)),
           );
+
           expect(comments.code, who).toBeNull();
+          assert.isNotNull(comments.value);
           expect(
-            comments.value!.map((row) => Object.keys(row).sort()),
+            comments.value.map((row) => Object.keys(row).sort()),
             who,
           ).toEqual(
-            Array(2).fill(
+            Array.from({ length: 2 }, () =>
               [
                 "author_avatar_url",
                 "author_name",
@@ -271,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
           expect(
-            comments.value!.map((row) => [row.content, row.author_name]),
+            comments.value.map((row) => [row.content, row.author_name]),
             who,
           ).toEqual([
             ["from d1", "Dee One"],
@@ -290,45 +340,54 @@ describe.skipIf(!ADMIN_URL)(
                   ($6, $2, $3, $4, 'first tie', now())`,
           [randomUUID(), w.org.A, w.post.P1, w.user.D1, later, earlier],
         );
+
         const result = await as(w, "W1", () =>
-          db.query(
-            "select content, created_at from public.post_comments_for_reader($1)",
-            [w.post.P1],
-          ),
+          db
+            .query(
+              "select content, created_at from public.post_comments_for_reader($1)",
+              [w.post.P1],
+            )
+            .then((r) => readRows(r.rows)),
         );
+
         expect(result.code).toBeNull();
-        expect(result.value!.rows.map((row) => row.content)).toEqual([
+        assert.isNotNull(result.value);
+        expect(result.value.map((row) => row.content)).toEqual([
           "from d1",
           "from d2",
           "first tie",
           "second tie",
           "undated",
         ]);
-        expect(result.value!.rows.at(-1)?.created_at).toBeNull();
+        expect(result.value.at(-1)?.created_at).toBeNull();
       }));
 
     it("no comment row or commenter row a donor or worker receives carries another member's login id", () =>
       inWorld(async (w) => {
         for (const who of ["D1", "W1"] as const) {
           const logins = await as(w, who, async () => [
-            ...(
-              await db.query(
-                "select user_id::text as id from public.post_comments where post_id = $1",
-                [w.post.P1],
-              )
-            ).rows,
-            ...(
-              await db.query(
-                "select user_id::text as id from public.post_comment_authors($1)",
-                [w.post.P1],
-              )
-            ).rows,
-          ]);
-          expect(logins.code, who).toBeNull();
-          expect(
-            (logins.value as { id: string }[]).filter(
-              (row) => row.id !== w.user[who],
+            ...readRows(
+              (
+                await db.query(
+                  "select user_id::text as id from public.post_comments where post_id = $1",
+                  [w.post.P1],
+                )
+              ).rows,
             ),
+            ...readRows(
+              (
+                await db.query(
+                  "select user_id::text as id from public.post_comment_authors($1)",
+                  [w.post.P1],
+                )
+              ).rows,
+            ),
+          ]);
+
+          expect(logins.code, who).toBeNull();
+          assert.isNotNull(logins.value);
+          expect(
+            logins.value.filter((row) => row.id !== w.user[who]),
             who,
           ).toEqual([]);
         }
@@ -336,32 +395,32 @@ describe.skipIf(!ADMIN_URL)(
 
     it("staff of the organization still read the comments with their authors' login ids, for moderation", () =>
       inWorld(async (w) => {
-        expect(
-          await as(w, "S", () =>
+        await expect(
+          as(w, "S", () =>
             db
               .query(
                 "select user_id::text from public.post_comments where post_id = $1 order by created_at",
                 [w.post.P1],
               )
-              .then((r) => r.rows.map((row) => row.user_id)),
+              .then((r) => readRows(r.rows).map((row) => row.user_id)),
           ),
-        ).toEqual({ value: [w.user.D1, w.user.D2], code: null });
+        ).resolves.toEqual({ value: [w.user.D1, w.user.D2], code: null });
       }));
 
     it("the counts each screen shows are the update's counters, the same for every caller", () =>
       inWorld(async (w) => {
-        for (const who of ["D1", "D2", "W1", "W2", "S"] as const)
-          expect(
-            await as(w, who, () =>
+        for (const who of ["D1", "D2", "W1", "W2", "S"] as const) {
+          await expect(
+            as(w, who, () =>
               db
                 .query(
                   "select like_count, prayer_count, fires_count, comment_count from public.posts where id = $1",
                   [w.post.P1],
                 )
-                .then((r) => r.rows),
+                .then((r) => readRows(r.rows)),
             ),
             who,
-          ).toEqual({
+          ).resolves.toEqual({
             value: [
               {
                 like_count: 2,
@@ -372,6 +431,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
             code: null,
           });
+        }
       }));
   },
 );

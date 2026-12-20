@@ -592,7 +592,10 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     const commentAuthors = async (caller: Who, post: string) =>
-      asCommentAuthors(db, await read(caller, commentsForReaderSql(post)));
+      await asCommentAuthors(
+        db,
+        await read(caller, commentsForReaderSql(post)),
+      );
 
     it("S7: the member comment read (post_comments_for_reader since AL-2671) answers nothing for a waiting update or a withheld one", () =>
       inSavepoint(async () => {
