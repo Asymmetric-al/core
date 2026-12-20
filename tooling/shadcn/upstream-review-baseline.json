@@ -2160,7 +2160,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "localSha256": "449588840111a7dd65ce5f56d5d83f3e2cee99e3a8b2e43213141c0b2aa027a5",
+      "localSha256": "f31d02374da98aef95bdd3716f8ae86110a54c950157ecec9591492d8db5849e",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": ["packages/ui/styles/globals.css", "docs/ai/rules/frontend.md"]
     }
@@ -2568,7 +2568,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "sha256": "449588840111a7dd65ce5f56d5d83f3e2cee99e3a8b2e43213141c0b2aa027a5"
+      "sha256": "f31d02374da98aef95bdd3716f8ae86110a54c950157ecec9591492d8db5849e"
     },
     {
       "path": "tests/e2e/ui-sdk-pattern-conformance.spec.ts",
