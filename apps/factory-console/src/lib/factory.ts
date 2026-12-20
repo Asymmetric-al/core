@@ -881,6 +881,13 @@ export type IssueSummary = {
   updatedAt: string | null;
 };
 
+export function countsAgainstCapacity(issue: IssueSummary) {
+  return (
+    issue.admitted &&
+    (!TERMINAL_STATUSES.includes(issue.status) || issue.lease?.live === true)
+  );
+}
+
 export type FactoryState = {
   factory: FactoryDoc | null;
   scope: ScopeDoc | null;
