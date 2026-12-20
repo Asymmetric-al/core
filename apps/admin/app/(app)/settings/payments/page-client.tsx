@@ -375,8 +375,9 @@ export default function PaymentAccountsPage() {
 
     if (!reason) {
       toast.error("Reason required", {
-        description:
-          "Enter a brief audit reason before starting Stripe onboarding.",
+        description: restricted
+          ? "Enter a brief reason to request a Stripe link."
+          : "Enter a brief audit reason before starting Stripe onboarding.",
       });
 
       return;
@@ -588,6 +589,7 @@ export default function PaymentAccountsPage() {
 
               const actionLabel = onboardingActionLabel(current, intent);
               const inputId = `onboard-reason-${entity.id}`;
+              const restricted = current?.status === "restricted";
               const taxIdInputId = `tax-id-${entity.id}`;
               const taxIdDescriptionId = `tax-id-desc-${entity.id}`;
               const taxIdReasonInputId = `tax-id-reason-${entity.id}`;
@@ -756,9 +758,17 @@ export default function PaymentAccountsPage() {
 
                     {canStartOnboarding ? (
                       <Field>
-                        <FieldLabel htmlFor={inputId}>Audit reason</FieldLabel>
+                        <FieldLabel htmlFor={inputId}>
+                          {restricted
+                            ? "Reason for requesting a Stripe link"
+                            : "Audit reason"}
+                        </FieldLabel>
                         <Input
                           id={inputId}
+                          required
+                          aria-describedby={
+                            restricted ? `${inputId}-description` : undefined
+                          }
                           value={reasons[entity.id] ?? ""}
                           onChange={(event) =>
                             setReasons((prev) => ({
@@ -766,9 +776,19 @@ export default function PaymentAccountsPage() {
                               [entity.id]: event.target.value,
                             }))
                           }
-                          placeholder="e.g. Initial Stripe Connect onboarding for US entity"
+                          placeholder={
+                            restricted
+                              ? "e.g. Update verification details"
+                              : "e.g. Initial Stripe Connect onboarding for US entity"
+                          }
                           disabled={submitting}
                         />
+                        {restricted ? (
+                          <FieldDescription id={`${inputId}-description`}>
+                            Only the original onboarding reason is saved in the
+                            audit log.
+                          </FieldDescription>
+                        ) : null}
                       </Field>
                     ) : null}
                   </CardContent>

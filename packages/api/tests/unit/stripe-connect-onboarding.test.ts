@@ -811,6 +811,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
 
     for (const body of [
       { ...DEFAULT_POST_BODY, ...REMEDIATION },
+      { ...REMEDIATION, reason: "  " },
       {
         ...REMEDIATION,
         restricted_binding: { id: "", legal_entity_id: ENTITY_ID },

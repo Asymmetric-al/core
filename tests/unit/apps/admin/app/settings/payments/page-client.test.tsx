@@ -346,21 +346,40 @@ describe("Mission Control payment accounts screen", () => {
       );
   }
 
-  async function resolveRequirements() {
+  async function renderRestrictedAccount() {
     render(<PaymentAccountsPage />);
-
     await screen.findByText("Restricted (v1)");
-    fireEvent.change(screen.getByLabelText("Audit reason"), {
-      target: { value: "Stripe restricted card payments" },
+
+    const reason = screen.getByRole("textbox", {
+      name: "Reason for requesting a Stripe link",
+      description:
+        "Only the original onboarding reason is saved in the audit log.",
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Resolve Stripe requirements" }),
-    );
+
+    const resolve = screen.getByRole("button", {
+      name: "Resolve Stripe requirements",
+    });
+
+    return { reason, resolve };
   }
 
-  it("ISM-21: offers a restricted binding a hosted Stripe link to resolve its requirements", async () => {
+  it("ISM-21: requires a reason and offers a restricted binding a hosted Stripe link to resolve its requirements", async () => {
     mockRemediation(restricted.id, restricted.provider_account_ref);
-    await resolveRequirements();
+    const { reason, resolve } = await renderRestrictedAccount();
+
+    fireEvent.click(resolve);
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(toast.getHistory().slice(historyStart)).toContainEqual(
+      expect.objectContaining({
+        title: "Reason required",
+        description: "Enter a brief reason to request a Stripe link.",
+      }),
+    );
+
+    fireEvent.change(reason, {
+      target: { value: "Stripe restricted card payments" },
+    });
+    fireEvent.click(resolve);
     await waitFor(() => {
       expect(mocks.loadDocument).toHaveBeenCalledWith(
         "https://connect.stripe.com/setup/restricted-link",
@@ -392,7 +411,11 @@ describe("Mission Control payment accounts screen", () => {
       mocks.fetch.mockResolvedValueOnce(
         Response.json({ error: "Unavailable" }, { status: 503 }),
       );
-      await resolveRequirements();
+      const { reason, resolve } = await renderRestrictedAccount();
+      fireEvent.change(reason, {
+        target: { value: "Stripe restricted card payments" },
+      });
+      fireEvent.click(resolve);
       await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
       expect(mocks.loadDocument).not.toHaveBeenCalled();
     },
