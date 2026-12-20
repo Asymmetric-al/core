@@ -18,6 +18,7 @@ import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
 } from "../../../../apps/missionary/app/donors/use-donors-page-view";
+import { buildMissionaryDonorRows } from "../../../../packages/api/src/missionary-portal/donors";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
@@ -27,6 +28,39 @@ const fixture = vi.hoisted(() => ({ rows: [] as Donor[] }));
 // into view in real browsers.
 if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
+}
+
+function projectedGiftActivities(donorId: string) {
+  const [projected] = buildMissionaryDonorRows({
+    workerId: "giving-fixture-missionary",
+    donors: [
+      {
+        id: donorId,
+        named_to_worker: true,
+        donor_is_restricted_party: false,
+      },
+    ],
+    pledges: [],
+    activities: [
+      { title: "Null details", gift_type: null, status: null },
+      { title: "Empty details", gift_type: "", status: "" },
+      { title: "Blank details", gift_type: "  ", status: "  " },
+      { title: "Imported gift", gift_type: "recurring", status: "done" },
+      { title: "Reversed gift", gift_type: "unknown", status: "reversed" },
+      { title: "Confirmed gift", gift_type: "online", status: "Succeeded" },
+    ].map((activity) => ({
+      ...activity,
+      id: activity.title,
+      donor_id: donorId,
+      type: "gift",
+      created_at: "2026-02-01T12:00:00Z",
+      amount: 1234,
+    })),
+  });
+
+  assert.isDefined(projected);
+
+  return projected.activities;
 }
 
 function SelectPartner() {
@@ -87,9 +121,10 @@ beforeEach(() => {
           status: "Failed",
         },
         {
-          id: "giving-fixture-online",
+          id: "giving-fixture-missing",
           type: "gift",
-          title: "Online gift fixture",
+          title: "Gift without details",
+          gift_type: "  ",
           date: "2026-02-05T12:00:00Z",
           amount: 7500,
           currency: "USD",
@@ -101,6 +136,7 @@ beforeEach(() => {
           currency: null,
           date: "2026-01-02T12:00:00Z",
         },
+        ...projectedGiftActivities("giving-fixture-partner"),
       ],
       recurring_donations: [],
       has_active_pledge: false,
@@ -151,15 +187,33 @@ test.each([1440, 390])(
     const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
     await expect(giving.findByText("Bank gift fixture")).resolves.toBeTruthy();
     expect(giving.getByText("Mar 11, 2026")).toBeTruthy();
-    expect(giving.getByText("Bank Transfer")).toBeTruthy();
-    expect(giving.getByText("$125.50")).toBeTruthy();
-    expect(giving.getByText("Failed")).toBeTruthy();
-    expect(giving.getByText("Online gift fixture")).toBeTruthy();
     expect(giving.getByText("Feb 5, 2026")).toBeTruthy();
-    expect(giving.getByText("Online")).toBeTruthy();
+
     // Exact amounts keep their cents, as the donor app shows them.
-    expect(giving.getByText("$75.00")).toBeTruthy();
-    expect(giving.getByText("Succeeded")).toBeTruthy();
+    for (const [name, method, amount, status] of [
+      [/Bank gift fixture/, "Bank Transfer", "$125.50", "Failed"],
+      [/Gift without details/, "Unavailable", "$75.00", "Unavailable"],
+      [/Null details/, "Unavailable", "Unavailable", "Unavailable"],
+      [/Empty details/, "Unavailable", "Unavailable", "Unavailable"],
+      [/Blank details/, "Unavailable", "Unavailable", "Unavailable"],
+      [/Imported gift/, "Unavailable", "Unavailable", "Completed"],
+      [/Reversed gift/, "Unavailable", "Unavailable", "reversed"],
+      [/Confirmed gift/, "Online", "Unavailable", "Succeeded"],
+    ] as const) {
+      const gift = giving.getByRole(width === 390 ? "article" : "row", {
+        name,
+      });
+
+      const cells = within(gift).getAllByRole(
+        width === 390 ? "definition" : "gridcell",
+      );
+
+      expect(
+        cells.slice(2).map((cell) => cell.textContent),
+        name.source,
+      ).toEqual([method, amount, status]);
+    }
+
     expect(
       giving.queryByText("Non-gift fixture must stay outside giving"),
     ).toBeNull();

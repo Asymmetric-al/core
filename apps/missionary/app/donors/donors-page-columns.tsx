@@ -216,12 +216,16 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Method" />
       ),
-      cell: ({ row }) => (
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          {row.original.gift_type && getGiftTypeIcon(row.original.gift_type)}
-          {row.original.gift_type || "Online"}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const method = row.original.gift_type?.trim();
+
+        return (
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            {method && getGiftTypeIcon(method)}
+            {method || "Unavailable"}
+          </span>
+        );
+      },
     },
     {
       accessorKey: "amount",
@@ -245,18 +249,26 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />
       ),
-      cell: ({ row }) => (
-        <Badge
-          className={cn(
-            "font-semibold rounded-full uppercase tracking-widest border-0",
-            row.original.status === "Failed"
-              ? "bg-destructive/10 text-destructive"
-              : "bg-primary/10 text-primary",
-          )}
-        >
-          {row.original.status || "Succeeded"}
-        </Badge>
-      ),
+      cell: ({ row }) => {
+        const status = row.original.status?.trim();
+
+        if (!status) {
+          return <span className="text-muted-foreground">Unavailable</span>;
+        }
+
+        return (
+          <Badge
+            className={cn(
+              "font-semibold rounded-full uppercase tracking-widest border-0",
+              status === "Failed"
+                ? "bg-destructive/10 text-destructive"
+                : "bg-primary/10 text-primary",
+            )}
+          >
+            {status}
+          </Badge>
+        );
+      },
     },
   ];
 }
