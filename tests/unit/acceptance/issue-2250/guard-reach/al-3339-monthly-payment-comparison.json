@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-3339: the entered tenant checks invoice ownership before classifying or adopting a payment from the same account and mode."
+  ],
+  "entries": ["private.is_monthly_payment(uuid,text,boolean,text) EXECUTE"]
+}

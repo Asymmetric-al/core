@@ -7136,6 +7136,40 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       stripeRequest.mockImplementation(refuseStripeRead);
     }
   });
+
+  it("keeps only invoice-shaped references from listed payment details for monthly comparison", async () => {
+    stripeReads({
+      paymentIntents: {
+        list: vi.fn(async () => ({
+          data: ["in_Abc123", "order_123", "in_invalid value"].map(
+            (reference, index) => ({
+              ...guardPayment(`pi_listed${index}`),
+              payment_details: {
+                order_reference: reference,
+                customer_reference: "private",
+              },
+            }),
+          ),
+          has_more: false,
+        })),
+      },
+    });
+
+    const page = await paymentReaderFor("sk_test_schedule_reader").list(
+      "acct_alpha1",
+      { createdGte: 1_890_000_000 },
+    );
+
+    expect(page.payments).toEqual([
+      {
+        ...guardPayment("pi_listed0"),
+        paid_at: null,
+        invoice_reference: "in_Abc123",
+      },
+      { ...guardPayment("pi_listed1"), paid_at: null },
+      { ...guardPayment("pi_listed2"), paid_at: null },
+    ]);
+  });
 });
 
 describe("AL-2728: the money schedule sends, reads and counts as it did before its lint repair", () => {

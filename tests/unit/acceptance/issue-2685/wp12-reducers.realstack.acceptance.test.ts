@@ -2089,6 +2089,249 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    async function compareRenewal(
+      side: Side,
+      pi: string,
+      reference?: string,
+      age = 7200,
+    ) {
+      const account = readRowId(
+        (
+          await rows(
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id=$1 AND provider_account_id=$2 AND NOT livemode",
+            [side.tenant, side.account],
+          )
+        )[0],
+      );
+
+      const now = Math.floor(Date.now() / 1000);
+
+      const payment = {
+        id: pi,
+        object: "payment_intent",
+        status: "succeeded",
+        amount: 7000,
+        amount_received: 7000,
+        currency: "usd",
+        livemode: false,
+        created: now - 7200,
+        paid_at: now - age,
+        invoice_reference: reference,
+      };
+
+      const page = {
+        payments: [payment],
+        complete: true,
+        next_cursor: null,
+        listed_at: now,
+        created_gte: now - 30 * 86_400,
+        starting_after: null,
+      };
+
+      expect(
+        outcomeOf(
+          await asService(
+            "SELECT public.compare_provider_payments($1,$2) AS r",
+            [account, JSON.stringify(page)],
+          ),
+        ),
+      ).toMatchObject({ outcome: "compared", compared: 1 });
+
+      return await rows(
+        "SELECT id,kind FROM public.payment_event_cases WHERE tenant_id=$1 AND payment_object_id=$2",
+        [side.tenant, pi],
+      );
+    }
+
+    async function signedRenewal(side: Side, pi: string, invoice: string) {
+      const event = await storeEvent(db, side, {
+        type: "payment_intent.succeeded",
+        pi,
+        amount: 7000,
+        payload: (e) => {
+          const object = readRow(readRow(e.data).object);
+          object.payment_details = { order_reference: invoice };
+
+          return e;
+        },
+      });
+
+      await expect(work(db, event.id)).resolves.toMatchObject({
+        outcome: "handled_by_invoice",
+        invoice_id: invoice,
+      });
+
+      return event.id;
+    }
+
+    function adoptAsOneTime(
+      admin: Staff,
+      side: Side,
+      id: string,
+      event: string | null,
+    ) {
+      return asCaller(
+        db,
+        admin,
+        "SELECT public.resolve_parked_provider_work('event_case',$1,0,'adopt','Checked provider payment',true,$2,$3) AS r",
+        [id, event, JSON.stringify([{ fund_id: side.fund, amount: 7000 }])],
+      );
+    }
+
+    it.each(["listing", "event"])(
+      "a payment linked by %s stays in review and the late monthly invoice books one gift",
+      (source) =>
+        inTx(db, async () => {
+          const { A, B } = await seedTwoTenants(db);
+          const c = await commitment(A, { status: "active" });
+          const invoice = invoiceObject(c, { cycle: 1 });
+          const pi = sid("pi");
+          await invoiceEvent(A, "invoice.finalized", invoice);
+          const admin = await staff(db, A, "admin");
+
+          const event =
+            source === "event" ? await signedRenewal(A, pi, invoice.id) : null;
+
+          const reference = source === "listing" ? invoice.id : undefined;
+          await expect(compareRenewal(A, pi, reference, 30)).resolves.toEqual(
+            [],
+          );
+          const cases = await compareRenewal(A, pi, reference);
+          expect(cases).toMatchObject([{ kind: "effect_missing_in_core" }]);
+          await expect(compareRenewal(A, pi)).resolves.toEqual(cases);
+          await expect(tasksOf(A)).resolves.toMatchObject([
+            { issue_type: "payment_comparison_case" },
+          ]);
+          const id = readRowId(cases[0]);
+
+          const expectRefusal = (proof: string | null) =>
+            expect(adoptAsOneTime(admin, A, id, proof)).resolves.toMatchObject({
+              ok: false,
+              code: "55000",
+              message: "Monthly payments require invoice review",
+            });
+
+          await expectRefusal(event);
+          const alternate = await storeEvent(db, A, { pi, amount: 7000 });
+          await expect(work(db, alternate.id)).resolves.toMatchObject({
+            outcome: "handled_by_invoice",
+          });
+          await expectRefusal(alternate.id);
+          await expect(invoiceRow(A, invoice.id)).resolves.toMatchObject({
+            status: "open",
+            pi_id: null,
+          });
+          await expect(giftsOf(A)).resolves.toEqual([]);
+          await expect(
+            compareRenewal(B, pi, invoice.id),
+          ).resolves.toMatchObject([{ kind: "unmatched_payment" }]);
+
+          const applyPaid = () =>
+            invoiceEvent(
+              A,
+              "invoice.paid",
+              { ...invoice, amount_paid: 7000 },
+              paymentsOf(invoice.id, pi),
+            );
+
+          await applyPaid();
+          await expect(applyPaid()).resolves.toMatchObject({
+            outcome: "already_recorded",
+          });
+          await expect(giftsOf(A)).resolves.toMatchObject([
+            { is_recurring: true, pi },
+          ]);
+          await expect(
+            asCaller(
+              db,
+              admin,
+              "SELECT public.resolve_parked_provider_work('event_case',$1,0,'abandon','Confirmed late invoice gift',true,null,null) AS r",
+              [id],
+            ),
+          ).resolves.toMatchObject({
+            ok: true,
+            rows: [{ r: { outcome: "abandoned" } }],
+          });
+        }),
+    );
+
+    it("a later listing protects an earlier snapshot during the grace period without duplicating review", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const invoice = invoiceObject(c, { cycle: 1 });
+        await invoiceEvent(A, "invoice.finalized", invoice);
+        const admin = await staff(db, A, "admin");
+        const pi = sid("pi");
+        const cases = await compareRenewal(A, pi, undefined, 30);
+        expect(cases).toMatchObject([{ kind: "unmatched_payment" }]);
+
+        await expect(compareRenewal(A, pi, invoice.id, 30)).resolves.toEqual(
+          cases,
+        );
+        await expect(
+          adoptAsOneTime(admin, A, readRowId(cases[0]), null),
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
+        await expect(compareRenewal(A, pi)).resolves.toEqual(cases);
+        await expect(giftsOf(A)).resolves.toEqual([]);
+        await expect(invoiceRow(A, invoice.id)).resolves.toMatchObject({
+          status: "open",
+          pi_id: null,
+        });
+
+        const down = migrationBody(
+          "supabase/migrations/rollback_20270312010000_al3339_monthly_payment_comparison.sql",
+        );
+
+        await expect(db.query(down)).rejects.toMatchObject({
+          code: "55000",
+          message: "Listed invoice references exist, repair forward",
+        });
+      }));
+
+    it("an earlier unmatched case cannot offer or adopt signed renewal evidence, even through another delivery", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const invoice = invoiceObject(c, { cycle: 1 });
+        await invoiceEvent(A, "invoice.created", invoice);
+        const admin = await staff(db, A, "admin");
+        const pi = sid("pi");
+        const cases = await compareRenewal(A, pi);
+        expect(cases).toMatchObject([{ kind: "unmatched_payment" }]);
+        const id = readRowId(cases[0]);
+        const signed = await signedRenewal(A, pi, invoice.id);
+        const other = await storeEvent(db, A, { pi, amount: 7000 });
+
+        const page = outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.parked_provider_work(null,null,50) AS r",
+          ),
+        );
+
+        if (!Array.isArray(page.items)) {
+          throw new TypeError("Expected parked provider work items");
+        }
+
+        const item = readRow(page.items[0]);
+        expect(item.id).toBe(id);
+        expect(item.evidenceEventId).toBeUndefined();
+
+        for (const event of [signed, other.id]) {
+          await expect(
+            adoptAsOneTime(admin, A, id, event),
+          ).resolves.toMatchObject({ ok: false, code: "55000" });
+        }
+
+        await expect(invoiceRow(A, invoice.id)).resolves.toMatchObject({
+          status: "draft",
+          pi_id: null,
+        });
+        await expect(giftsOf(A)).resolves.toEqual([]);
+      }));
+
     it("a refunded renewal and a disputed renewal each find their gift, and a renewal's payment raises no unmatched-payment task", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
