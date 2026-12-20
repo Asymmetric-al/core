@@ -1,7 +1,18 @@
 ## AL-3339 ISM-27 — Workflow mail summaries
 
-| Function                                | Security | EXECUTE grantees (exact)            |
-| --------------------------------------- | -------- | ----------------------------------- |
-| `public.admin_workflow_run_summaries()` | DEFINER  | `postgres` (owner), `authenticated` |
+| Function                                               | Security | EXECUTE grantees (exact)            |
+| ------------------------------------------------------ | -------- | ----------------------------------- |
+| `public.admin_workflow_run_summaries()`                | DEFINER  | `postgres` (owner), `authenticated` |
+| `private.receipt_request_work(uuid, uuid, uuid, text)` | DEFINER  | `postgres` (owner), `tenant_guard`  |
+| `private.preserve_receipt_dispatch_outcome()`          | INVOKER  | `postgres` (owner)                  |
+| `private.record_attachment_retry_outcome()`            | DEFINER  | `postgres` (owner)                  |
 
-Migration `supabase/migrations/20270269010000_al3339_workflow_mail_summaries.sql` replaces the reader in place. It retains the selected tenant and `admin.dashboard.access` checks, the 50-request limit, the result columns and the existing grants. It reads invitation and receipt delivery outcomes for the matching dispatch and distinguishes an attachment retry from the original inbound message. No recipient details, provider errors or dispatch context leave the function.
+Migration `supabase/migrations/20270269010000_al3339_workflow_mail_summaries.sql` retains the existing reader and receipt worker signatures, ownership and grants. The reader keeps the selected tenant, `admin.dashboard.access` check, 50-request limit and result columns. It projects the matching invitation, receipt and attachment retry outcomes without returning mail content, recipient details or provider errors.
+
+The receipt worker stores an explicit stop decision when it releases the pinned request. The receipt trigger preserves a failure or expired lease when another request replaces it. The attachment trigger runs as `postgres` to retain the result of the exact tenant, message and retry attempt without granting the command role access to the private table. Both trigger functions have an empty search path and owner-only execution. The forced-RLS table `private.workflow_mail_outcomes` holds only tenant, dispatch and a bounded outcome, with a cascading same-tenant foreign key. It has no policies or caller grants. No recovery or delivery command reads these records.
+
+### Rollback and reactivation
+
+For an in-place rollback, restore `public.admin_workflow_run_summaries()` from `20270144010000` and `private.receipt_request_work(uuid, uuid, uuid, text)` from `20270223010000` with `CREATE OR REPLACE FUNCTION`. Remove the two triggers before their trigger functions in the same transaction. Keep the private table and its retention constraints. Requests handled while evidence capture is disabled can lack a terminal outcome.
+
+Before reactivating, verify the retained table against `20270269010000`, including its columns, outcome check, tenant and dispatch keys, cascading dispatch deletion, owner, forced RLS, absence of policies and owner-only privileges. Confirm the worker is restored and both triggers and trigger functions are absent. In a forward migration, apply only the worker patch, trigger functions and their revokes, triggers and reader from that migration, in one transaction with the original lock timeout. Skip the table creation and initial grants. Stop if the retained schema or permissions differ. Fresh installs use the complete migration.
