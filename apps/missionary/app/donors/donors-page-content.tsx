@@ -1,6 +1,7 @@
 "use client";
 
 import { PausedOverlays } from "@asym/missionary/components/paused-overlays";
+import { SessionUnavailable } from "@asym/missionary/components/session-read-failure";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -38,8 +39,10 @@ export function DonorsPageContent() {
   const [rendered, setRendered] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [inUse, setInUse] = React.useState(false);
+  const unavailable = !status.notSetUp && status.unavailable;
+  const hidesPage = status.notSetUp || unavailable;
 
-  if (!rendered && !status.notSetUp) {
+  if (!rendered && !hidesPage) {
     setRendered(true);
   }
 
@@ -61,16 +64,26 @@ export function DonorsPageContent() {
           <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
       ) : null}
+      {unavailable ? (
+        <div className="flex flex-col gap-6">
+          <PageHeader title="Partners" />
+          <SessionUnavailable
+            readFailed={status.sessionReadFailed}
+            subject="your partners"
+            notice="Your partners are unavailable in this account."
+          />
+        </div>
+      ) : null}
       {rendered ? (
         <div
-          hidden={status.notSetUp}
+          hidden={hidesPage}
           onFocusCapture={() => {
             if (!inUse) {
               setInUse(true);
             }
           }}
         >
-          <PausedOverlays value={status.notSetUp}>
+          <PausedOverlays value={hidesPage}>
             <DonorsPageView />
           </PausedOverlays>
         </div>

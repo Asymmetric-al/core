@@ -28,6 +28,7 @@ export type ReadSessionUser = () => Promise<SessionUser | null>;
 export interface SubscribeToClientAuthStateOptions {
   includeProfile?: boolean;
   logger?: Pick<Console, "warn">;
+  onReadFailed?: (failed: boolean) => void;
 }
 
 export interface SignOutClientSessionOptions {
@@ -113,7 +114,8 @@ function clearClientQueryCache(logger: Pick<Console, "warn">) {
 type SessionReadOutcome =
   | { kind: "authenticated"; state: ClientAuthState }
   | { kind: "signed_out"; state: ClientAuthState }
-  | { kind: "unavailable"; state: ClientAuthState };
+  | { kind: "unavailable"; state: ClientAuthState }
+  | { kind: "failed"; state: ClientAuthState };
 
 function isolateQueryCacheForOutcome(
   outcome: SessionReadOutcome,
@@ -121,7 +123,7 @@ function isolateQueryCacheForOutcome(
   previousSignal: string | null | undefined,
   readSignal: string | null | undefined,
 ) {
-  if (outcome.kind === "unavailable") {
+  if (outcome.kind === "unavailable" || outcome.kind === "failed") {
     return;
   }
 
@@ -222,7 +224,7 @@ async function fetchClientAuthOutcome(
     }
 
     if (!response.ok) {
-      return { kind: "unavailable", state: createSignedOutState() };
+      return { kind: "failed", state: createSignedOutState() };
     }
 
     const body: unknown = await response.json();
@@ -245,8 +247,14 @@ async function fetchClientAuthOutcome(
       state: { user: body.user, profile, loading: false },
     };
   } catch {
-    return { kind: "unavailable", state: createSignedOutState() };
+    return { kind: "failed", state: createSignedOutState() };
   }
+}
+
+const sessionReloads = new Set<() => Promise<void>>();
+
+export async function retryClientAuthState() {
+  await Promise.all([...sessionReloads].map((reload) => reload()));
 }
 
 export async function loadClientAuthState(
@@ -290,7 +298,12 @@ export function subscribeToClientAuthState(
     }
 
     isolateQueryCacheForOutcome(outcome, logger, previousSignal, readSignal);
+    options.onReadFailed?.(outcome.kind === "failed");
     onState(outcome.state);
+  }
+
+  function reload() {
+    return load().catch(reportLoadFailure);
   }
 
   function recheck() {
@@ -313,6 +326,7 @@ export function subscribeToClientAuthState(
   }
 
   load().catch(reportLoadFailure);
+  sessionReloads.add(reload);
 
   if (typeof window !== "undefined") {
     window.addEventListener("focus", recheck);
@@ -322,6 +336,7 @@ export function subscribeToClientAuthState(
 
   return () => {
     active = false;
+    sessionReloads.delete(reload);
 
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", recheck);

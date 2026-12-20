@@ -192,6 +192,17 @@ own password.
    admission and `GET`/`HEAD /api/auth/session`, each with its `x-asym-*`
    headers stripped. The password route stays refused there.
 
+9. **A session read that fails is not an empty account.** A client session
+   read answered with a status other than success or `401`, or that fails on
+   the network, settles signed out with `readFailed` set (`useAuth`); a scope
+   refusal does not set it. It leaves the query cache and browser storage as
+   they were, and `retryClientAuthState` reads the session again in place for
+   every open subscription, with no document reload, so unsaved drafts stay.
+   The missionary pages that read data for the profile (Partners, Tasks,
+   Analytics, the giving page) show "We couldn't load …" with Try again for a
+   failed read, and their "unavailable in this account" notice for a session
+   with no profile, never an empty list or zero counts (AL-3338, UI-010).
+
 ## Consequences
 
 - Until N4's second pull request, the provider's own limits see the server's

@@ -82,6 +82,8 @@ interface UseTasksReturn {
   loading: boolean;
   error: string | null;
   notSetUp: boolean;
+  unavailable: boolean;
+  sessionReadFailed: boolean;
   markNotSetUp: () => void;
   filters: TaskFilters;
   setFilters: (filters: TaskFilters) => void;
@@ -167,7 +169,7 @@ function taskPayloadFromFormData(
 
 export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
   const { donorId, autoFetch = true, askAgain = true } = options;
-  const { profile } = useAuth();
+  const { profile, loading: authLoading, readFailed } = useAuth();
   const mountedRef = useRef(true);
   const initialFetchDone = useRef(false);
   const requestSequence = useRef(0);
@@ -254,10 +256,10 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
   useEffect(() => {
     if (autoFetch && profile?.id && !initialFetchDone.current) {
       fetchTasks().catch(() => undefined);
-    } else if (!profile?.id && !initialFetchDone.current) {
+    } else if (!authLoading && !profile?.id && !initialFetchDone.current) {
       setLoading(false);
     }
-  }, [fetchTasks, autoFetch, profile?.id]);
+  }, [fetchTasks, autoFetch, authLoading, profile?.id]);
 
   useAskAgainWhile(notSetUp && askAgain, readTasks);
 
@@ -680,6 +682,8 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     loading,
     error,
     notSetUp,
+    unavailable: !authLoading && !profile?.id,
+    sessionReadFailed: readFailed,
     markNotSetUp,
     filters,
     setFilters,

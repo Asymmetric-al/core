@@ -192,16 +192,17 @@ test("2884 F8: a delete refused as not set up leaves no stale delete error behin
   ).toBeNull();
 });
 
-test("the mounted Tasks page focuses the refusal after the session check has exposed the empty page", async () => {
+test("the mounted Tasks page stays loading through the session check and announces a first-read refusal, with no empty page in between (AL-3338 UI-010; was: the session check exposed an empty page)", async () => {
   const { first, read } = startFirstRead();
   const page = render(<TasksPage />);
   const region = screen.getByTestId("worker-record-status");
   expect(region.textContent).toBe("");
   await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  expect(screen.queryByText("No tasks yet")).toBeNull();
   await act(async () => first.resolve(refusal()));
   const notice = await screen.findByTestId("worker-record-not-set-up");
-  await waitFor(() => expect(document.activeElement).toBe(notice));
+  expect(document.activeElement).not.toBe(notice);
   expect(screen.getByTestId("worker-record-status")).toBe(region);
-  expect(region.textContent).toBe("");
+  expect(region.textContent).not.toBe("");
   expect(page.getAllByTestId("worker-record-status")).toHaveLength(1);
 });

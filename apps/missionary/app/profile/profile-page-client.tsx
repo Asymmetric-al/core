@@ -5,6 +5,7 @@ import {
   MISSIONARY_SETTINGS_HEADER_VT_NAME,
   useWithinViewTransitionRouteLayer,
 } from "@asym/lib/view-transitions";
+import { SessionReadFailure } from "@asym/missionary/components/session-read-failure";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -133,7 +134,9 @@ export function ProfilePageClient() {
 
   let profileBody: ReactNode;
 
-  if (unavailable) {
+  if (unavailable && vm.sessionReadFailed && !vm.readRevoked) {
+    profileBody = <SessionReadFailure subject="your giving page" />;
+  } else if (unavailable) {
     profileBody = (
       <p ref={unavailableNotice} tabIndex={-1} className="outline-none">
         {UNAVAILABLE}

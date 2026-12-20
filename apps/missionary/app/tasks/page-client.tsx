@@ -8,6 +8,7 @@ import {
   PausableDropdownMenu,
   PausedOverlays,
 } from "@asym/missionary/components/paused-overlays";
+import { SessionUnavailable } from "@asym/missionary/components/session-read-failure";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
 import { TaskRow } from "@asym/missionary/components/task-row";
@@ -1249,11 +1250,14 @@ export function TasksPageView({
     markNotSetUp,
   } = useTasksPageController(source);
 
+  const unavailable = !notSetUp && source.unavailable;
+  const hidesPage = notSetUp || unavailable;
+
   const [rendered, setRendered] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [inUse, setInUse] = useState(false);
 
-  if (!rendered && !notSetUp) {
+  if (!rendered && !hidesPage) {
     setRendered(true);
   }
 
@@ -1275,16 +1279,26 @@ export function TasksPageView({
           <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
       ) : null}
+      {unavailable ? (
+        <div className="flex flex-col gap-6 pb-20">
+          <PageHeader title="Tasks" />
+          <SessionUnavailable
+            readFailed={source.sessionReadFailed}
+            subject="your tasks"
+            notice="Your tasks are unavailable in this account."
+          />
+        </div>
+      ) : null}
       {rendered ? (
         <div
-          hidden={notSetUp}
+          hidden={hidesPage}
           onFocusCapture={() => {
             if (!inUse) {
               setInUse(true);
             }
           }}
         >
-          <PausedOverlays value={notSetUp}>
+          <PausedOverlays value={hidesPage}>
             <div className="flex flex-col gap-6 pb-20">
               <PageHeader
                 title="Tasks"

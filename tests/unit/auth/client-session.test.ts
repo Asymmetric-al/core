@@ -603,3 +603,71 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
     }
   });
 });
+
+describe("a session read that fails (AL-3338 UI-010)", () => {
+  it("marks a 503 or a network failure as failed, not a scope refusal or a signed-in answer, and reads again in place on retry", async () => {
+    const user = { id: "user-1", email: null };
+
+    const answers: (() => Promise<Response>)[] = [
+      async () => Response.json({ user: null }, { status: 503 }),
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+      async () =>
+        new Response(null, {
+          status: 401,
+          headers: { "x-asym-scope-refused": "1" },
+        }),
+      async () => Response.json({ user, profile: null }),
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
+    );
+
+    const { retryClientAuthState, subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+
+    const failed: boolean[] = [];
+    const users: (string | null)[] = [];
+    const clearsBefore = cache.clear.mock.calls.length;
+
+    const stop = subscribeToClientAuthState(
+      (state) => {
+        users.push(state.user?.id ?? null);
+      },
+      {
+        onReadFailed: (value) => {
+          failed.push(value);
+        },
+      },
+    );
+
+    try {
+      await vi.waitFor(() => expect(failed).toEqual([true]));
+      expect(cache.read()).toBe("retained");
+
+      await retryClientAuthState();
+      expect(failed).toEqual([true, true]);
+
+      await retryClientAuthState();
+      expect(failed).toEqual([true, true, false]);
+
+      await retryClientAuthState();
+      expect(failed).toEqual([true, true, false, false]);
+      expect(users).toEqual([null, null, null, "user-1"]);
+      expect(cache.clear).toHaveBeenCalledTimes(clearsBefore);
+    } finally {
+      stop();
+    }
+
+    await retryClientAuthState();
+    expect(answers).toEqual([]);
+  });
+});
