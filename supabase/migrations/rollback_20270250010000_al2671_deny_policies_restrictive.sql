@@ -1,7 +1,7 @@
--- Rollback of 20270158010000_al2671_deny_policies_restrictive.sql: the eight
+-- Rollback of 20270250010000_al2671_deny_policies_restrictive.sql: the eight
 -- deny policies return as permissive policies for their former commands, and
 -- authenticated holds SELECT again on the three tables it held it on, as
--- 20270158010000 found them.
+-- 20270250010000 found them.
 
 BEGIN;
 

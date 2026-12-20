@@ -1,4 +1,4 @@
--- Rollback of 20270158030000_al2671_editor_images_care_only.sql: the two
+-- Rollback of 20270250030000_al2671_editor_images_care_only.sql: the two
 -- editor-folder write policies take their tenant segment from
 -- authz.caller_tenant_ids() again, as 20261119135300 wrote them, and the
 -- member-care helper is dropped.

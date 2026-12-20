@@ -6,7 +6,7 @@
 | `public.post_comment_authors(uuid)`               | INVOKER  | `postgres` (owner), `authenticated` |
 | `authz.post_comment_author_names(uuid)`           | DEFINER  | `postgres` (owner)                  |
 
-Migration `20270158040000_al2671_engagement_privacy.sql` stops a member from learning another member's reactions or a commenter's login id.
+Migration `20270250040000_al2671_engagement_privacy.sql` stops a member from learning another member's reactions or a commenter's login id.
 
 - **Reactions.** `public.get_user_post_interactions(uuid, uuid[])` is replaced with its marks unchanged. It reads the caller's own reactions, and answers nothing unless its first argument is the caller, so the argument no longer chooses whose reactions are read. The feed passes the caller's own id, on the caller's token. `authenticated` alone keeps it.
 - **Comments.** The [expansion reader](al-2671-comment-reader-expand.md) and its exact grants survive the contract and its rollback. Apply this contract only after the [release checks](../../ops/release-job.md#member-comments-al-2671) confirm that all pre-reader builds and rollback targets have retired.

@@ -141,7 +141,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
     ]);
   }
 
-  const contract = "20270158040000_al2671_engagement_privacy.sql";
+  const contract = "20270250040000_al2671_engagement_privacy.sql";
 
   async function expectContract() {
     await expectReaderThread();

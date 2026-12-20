@@ -21,7 +21,7 @@
 --    Owners keep reading and deleting their own earlier uploads.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-engagement-privacy-and-policy-hygiene-editor-images.md.
--- Rollback: rollback_20270158030000_al2671_editor_images_care_only.sql.
+-- Rollback: rollback_20270250030000_al2671_editor_images_care_only.sql.
 --
 -- Check begins
 -- SELECT policyname, with_check

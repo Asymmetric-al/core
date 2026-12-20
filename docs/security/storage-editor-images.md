@@ -103,7 +103,7 @@ Storage access or the `/api/media/<id>` custody proxy. Earlier historical
 migration behavior (`public = true` at `#2407` PR a and WP2b) is preserved
 only when replaying up to those historical migrations.
 
-**Since AL-2671 (`20270158030000_al2671_editor_images_care_only.sql`).** The
+**Since AL-2671 (`20270250030000_al2671_editor_images_care_only.sql`).** The
 two write policies admit only the class that reaches the uploading editor.
 The editor is mounted on Mission Control's care screens, and its route admits
 only the `care.access` capability, which only the `member_care` staff role
@@ -117,7 +117,7 @@ staff row and a current staff session. A donor, a missionary and staff of
 every other role are refused (`42501`); another organization's folder and
 another member's folder stay refused. The read and delete policies are
 unchanged, so an owner still reads and deletes their own earlier uploads.
-Rollback: `supabase/migrations/rollback_20270158030000_al2671_editor_images_care_only.sql`
+Rollback: `supabase/migrations/rollback_20270250030000_al2671_editor_images_care_only.sql`
 restores `authz.caller_tenant_ids()` in both write policies and drops the
 helper. The real-stack suite is
 `tests/unit/acceptance/issue-2671/editor-images-care-only.realstack.acceptance.test.ts`.

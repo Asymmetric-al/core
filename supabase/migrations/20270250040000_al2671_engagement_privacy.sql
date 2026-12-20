@@ -40,7 +40,7 @@
 --    longer executes it, as only the postgres-owned definer above calls it.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-engagement-privacy-and-policy-hygiene-engagement.md.
--- Rollback: rollback_20270158040000_al2671_engagement_privacy.sql.
+-- Rollback: rollback_20270250040000_al2671_engagement_privacy.sql.
 --
 -- Check begins
 -- SELECT tablename, policyname, qual

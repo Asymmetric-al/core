@@ -82,7 +82,7 @@ After the migration, on any database whatever its default privileges:
   commenter linked to a restricted or high-risk Party in any organization, or
   a worker with no sole row in the post's organization, has no photo and is
   named only by an alias or not at all. Since AL-2671
-  (`20270158040000_al2671_engagement_privacy.sql`, grants unchanged) it
+  (`20270250040000_al2671_engagement_privacy.sql`, grants unchanged) it
   answers no row, because it keyed each commenter by login id. A member reads
   comments, with their authors' names and no login id, through
   `public.post_comments_for_reader(uuid)`, a `postgres`-owned definer that

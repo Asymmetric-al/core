@@ -40,7 +40,7 @@
 --    AND pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE');
 -- Check ends
 --
--- Rollback: rollback_20270158020000_al2671_public_function_execute.sql.
+-- Rollback: rollback_20270250020000_al2671_public_function_execute.sql.
 
 BEGIN;
 

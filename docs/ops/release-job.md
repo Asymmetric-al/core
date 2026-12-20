@@ -3186,7 +3186,7 @@ Verify the applied migration list includes `20270158000000` and the
 recorded Supabase head is at least that version. Identify a tested reader
 deployment for each app as its rollback target. Stop on any mismatch.
 
-Migration `20270158040000_al2671_engagement_privacy.sql` requires the
+Migration `20270250040000_al2671_engagement_privacy.sql` requires the
 authenticated reader and rejects an older recorded head. Only a disposable
 replay with no recorded heads can start without a previous release. The job
 records heads **before** app promotion, so the SQL check cannot prove that
@@ -3210,7 +3210,7 @@ the missing prerequisite before retrying.
 - For failed promotion or application rollback keep the contract and serve
   only the tested reader builds. A pre-reader build would silently lose
   comments. If the database change itself must be reversed, use
-  `rollback_20270158040000_al2671_engagement_privacy.sql` through the
+  `rollback_20270250040000_al2671_engagement_privacy.sql` through the
   reviewed database recovery procedure. It keeps the reader and its grant,
   restores the prior member and naming access, and reopens the reaction and
   login exposure. Withdraw privacy sign-off and recheck populated reads

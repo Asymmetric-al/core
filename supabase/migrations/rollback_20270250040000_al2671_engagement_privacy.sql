@@ -1,9 +1,9 @@
--- Rollback of 20270158040000_al2671_engagement_privacy.sql: the three
+-- Rollback of 20270250040000_al2671_engagement_privacy.sql: the three
 -- reaction read policies keep only their tenant and parent-update
 -- conditions again, as 20261127070100 wrote them;
 -- public.get_user_post_interactions(uuid, uuid[]) reads p_user_id's
 -- reactions again, as 20260223120000 wrote it, with the grant
--- 20270158020000 gave it; "post_comments tenant read" is recreated as
+-- 20270250020000 gave it; "post_comments tenant read" is recreated as
 -- 20261127070100 wrote it. The expansion reader and its grants stay intact.
 -- public.post_comment_authors(uuid) names commenters again, as
 -- 20261129070000 wrote it; and authenticated executes

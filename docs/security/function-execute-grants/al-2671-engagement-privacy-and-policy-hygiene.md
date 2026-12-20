@@ -17,7 +17,7 @@
 | `public.set_pdf_template_native_updated_at()`     | INVOKER  | `postgres` (owner)                                 |
 | `public.set_workflow_dispatch_updated_at()`       | INVOKER  | `postgres` (owner)                                 |
 
-Migration `20270158020000_al2671_public_function_execute.sql` leaves no function in `public` that `PUBLIC` may execute. Fourteen kept the default ACL, so `anon` could call them.
+Migration `20270250020000_al2671_public_function_execute.sql` leaves no function in `public` that `PUBLIC` may execute. Fourteen kept the default ACL, so `anon` could call them.
 
 - **Dropped.** The seven post counters of the first schema and its one-off amount check have no caller: no trigger, generated column, policy, function body, application code or script names them, and `public.react_to_ministry_update` keeps the counters itself. They are dropped without `CASCADE`.
 - **Feed interactions.** The feed reads `public.get_user_post_interactions` on the reader's own token, so `authenticated` alone keeps it.

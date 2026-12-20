@@ -40,7 +40,7 @@
 --  ORDER BY 1, 2;
 -- Check ends
 --
--- Rollback: rollback_20270158010000_al2671_deny_policies_restrictive.sql.
+-- Rollback: rollback_20270250010000_al2671_deny_policies_restrictive.sql.
 
 BEGIN;
 

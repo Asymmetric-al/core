@@ -1,6 +1,6 @@
--- Rollback of 20270158020000_al2671_public_function_execute.sql: the eight
+-- Rollback of 20270250020000_al2671_public_function_execute.sql: the eight
 -- dropped functions return with their former definitions, and PUBLIC may
--- execute all fourteen again, as 20270158020000 found them.
+-- execute all fourteen again, as 20270250020000 found them.
 
 BEGIN;
 
