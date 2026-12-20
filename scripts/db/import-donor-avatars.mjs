@@ -1,11 +1,10 @@
-import { pathToFileURL } from "node:url";
-
 import { createDatabaseClient } from "../lib/database-client.mts";
 
 import {
   assertMatchingDonorAvatarTarget,
   runLegacyDonorAvatarBackfill,
 } from "../../packages/api/src/storage/donor-avatar-backfill.ts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export { assertMatchingDonorAvatarTarget } from "../../packages/api/src/storage/donor-avatar-backfill.ts";
 
@@ -209,10 +208,7 @@ async function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

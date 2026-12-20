@@ -1,24 +1,16 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 
-const scriptPath = import.meta.filename;
 const STABLE_BUN_VERSION = /^\d+\.\d+\.\d+$/;
 const ENGINES_NODE_RANGE = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/;
 const RELEASED_NODE_VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/;
-
-function resolveExistingPath(filePath) {
-  try {
-    return realpathSync(filePath);
-  } catch {
-    return path.resolve(filePath);
-  }
-}
 
 function candidateBunPaths() {
   const candidates = process.env.BUN_BINARY ? [process.env.BUN_BINARY] : [];
@@ -404,9 +396,7 @@ export function main(root = defaultRepoRoot) {
   console.log(`Bun version OK: bun@${installed}`);
 }
 
-const isDirectRun =
-  Boolean(process.argv[1]) &&
-  resolveExistingPath(process.argv[1]) === resolveExistingPath(scriptPath);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   if (process.argv.slice(2).includes("--runtime")) {

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { isProtectedDeployment } from "../packages/env/src/target-env.ts";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const DEFAULT_ENV = {
   ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -271,10 +272,7 @@ function getEnv(commandParts = []) {
 }
 
 const commandParts = getCommandParts();
-const scriptPath = import.meta.filename;
-
-const isDirectExecution =
-  process.argv[1] && path.resolve(process.argv[1]) === scriptPath;
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
   if (commandParts.length === 0) {

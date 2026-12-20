@@ -138,7 +138,7 @@ export const updateOrganizationFundBodySchema = z
       body.name !== undefined ||
       body.publicNote !== undefined ||
       body.restrictionClass !== undefined,
-    { message: "At least one fund field must be provided." },
+    { error: "At least one fund field must be provided." },
   );
 
 export const visibilityBodySchema = z.object({

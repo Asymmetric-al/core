@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import {
   citationProblems,
@@ -21,6 +21,7 @@ import {
   ownedSource,
   readOracleFile,
 } from "./lib/oracle-source.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -391,9 +392,7 @@ export async function main(
   return 0;
 }
 
-const isMain =
-  typeof process.argv[1] === "string" &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+const isMain = invokedDirectly(import.meta.url);
 
 if (isMain) {
   process.exit(await main(process.argv.slice(2)));

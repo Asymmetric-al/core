@@ -48,6 +48,7 @@ import path from "node:path";
 import { DATABASE_URL_ROUTING_KEYS } from "../../packages/env/src/database-url.mjs";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
@@ -904,7 +905,7 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   let code;
 
   try {

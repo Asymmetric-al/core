@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -883,7 +884,7 @@ export async function main(
   }
 }
 
-if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+if (invokedDirectly(import.meta.url)) {
   let code: number;
 
   try {

@@ -15,7 +15,7 @@ import type {
 const safeUrlSchema = z
   .url()
   .refine((value) => new URL(value).hostname === "github.com", {
-    message: "Engineering monitor evidence must link to github.com.",
+    error: "Engineering monitor evidence must link to github.com.",
   });
 
 const evidenceBaseSchema = z.object({

@@ -27,14 +27,17 @@ baselined pass, and for the simplest setup that does it.
 
 ## What Changes
 
-- **One root quality policy.** Ultracite 8.3.2 presets on Oxlint 1.96.0, in one
-  root configuration file used by every command, hook and editor. A lint run
+- **One root quality policy.** Ultracite 8.3.2 presets on Oxlint 1.96.0 (1.98.0
+  since decision 6.21, below), in one root configuration file used by every command, hook and editor. A lint run
   fails on warnings, and a crashing rule is a tool failure, never a pass.
-- **Typed lint on TSRS.** TSRS `7.1.0-beta.tsrs7` is the only installed
+- **Typed lint on TSRS.** TSRS `7.1.0-beta.tsrs7` (7.1.0 since decision 6.21,
+  which also makes it the type checker of every gate) is the only installed
   typed-lint backend, selected by a small launcher. A check shows that it is
   the program that executes, on Windows and Ubuntu.
 - **Compiler on TypeScript 7.1 beta.** The native compiler checks all 14
-  product workspaces (E102), root configuration, scripts and tooling.
+  product workspaces (E102), root configuration, scripts and tooling. Since
+  decision 6.21 the pin is 7.1.2, and TSRS 7.1.0, which ports it, runs those
+  checks.
   Classic `typescript@6.0.3` stays for the API, parser and editor consumers.
 - **BREAKING (workflow): Core retires its direct use of Prettier and the general ESLint rules.**
   Oxfmt 0.81.0 formats Core with Prettier's current style kept. ESLint keeps
@@ -60,6 +63,14 @@ baselined pass, and for the simplest setup that does it.
   around mock detection, a loosened test or a removed runtime check. Repairs
   that change emitted code are made test-first, and each is reviewed by a model
   other than its author.
+- **Amendment of 19 December 2026 (decision 6.21): a newer cohort and TSRS as the
+  type checker.** The owner moved the cohort to Oxlint 1.98.0, TSRS 7.1.0 and
+  TypeScript 7.1.2, the version TSRS 7.1.0 ports, and made TSRS the type checker
+  of every type-check gate through a small launcher. Microsoft's compiler 7.1.2
+  stays for the Next builds, editors and type tests; Ultracite 8.3.2 and Oxfmt
+  0.81.0 stay. Bun moves from 1.4.3 to 1.5.0. The cohort qualification of design
+  L1 ran on Ubuntu; its native Windows half gave no result and is recorded as not run
+  (design, amendments of 19 December 2026; evidence E139).
 
 ## Non-goals
 
@@ -85,7 +96,8 @@ baselined pass, and for the simplest setup that does it.
   section 10, decision 6.13).
 - A move to a stable TypeScript 7.1 compiler or to newer tool releases. The
   compiler stays at the 7.1 beta and the upgraded cohort is frozen through the
-  repairs (decision 6.16).
+  repairs (decision 6.16). Amended on 19 December 2026: after the repairs the
+  owner decided that move (decision 6.21, above).
 - Owning the pre-push profile, the structure of CI jobs or the agent edit hook,
   which the changes in pull request #2726 own. This change updates the
   commands those gates call, and makes the edit hook name a tool that is not
@@ -135,7 +147,8 @@ None.
 - **Dependencies:** adds `ultracite`, `oxlint`, `oxfmt`, `tsrs`,
   `@tanstack/eslint-plugin-query` and `eslint-plugin-playwright`; moves 17
   TypeScript pins to 7.1.0-beta; removes the direct Prettier dependency and
-  every general ESLint plugin and shared config.
+  every general ESLint plugin and shared config. Since decision 6.21 the
+  TypeScript pins are 7.1.2, Oxlint is 1.98.0, TSRS is 7.1.0 and Bun is 1.5.0.
 - **Root configuration:** `oxlint.config.mts`, `oxfmt.config.mts`,
   `.prettierignore`, and compiled programs for root configuration, scripts and
   tooling.
@@ -158,7 +171,9 @@ None.
 ## Rollback
 
 Each layer rolls back on its own. The compiler returns to 7.0.2 in one forward
-commit that keeps the fixtures and repairs. The typed-lint backend has a
+commit that keeps the fixtures and repairs; since decision 6.21 that commit
+returns the cohort to the 7.1.0-beta pins and keeps the type-check launcher
+(design L8, amendment of 19 December 2026). The typed-lint backend has a
 documented pinned replacement. The formatter cutover can be reverted before
 its formatting commit; after it, problems are fixed forward. The linter cutover
 is one pull request, and repairs made since stay valid under ESLint. Section 9

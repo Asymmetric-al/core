@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import {
   invoke,
+  launcherFiles,
   policyFiles,
   removeFixture,
   root,
@@ -49,7 +50,7 @@ beforeAll(() => {
   );
 
   // Exercise the public launcher with the full policy, including rules that still have pending repairs.
-  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
+  for (const file of [...policyFiles, ...launcherFiles]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }

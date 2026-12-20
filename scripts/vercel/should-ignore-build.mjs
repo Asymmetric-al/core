@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const APPS = Object.freeze({
   admin: {
@@ -278,8 +278,6 @@ function runCli(argv) {
   return decision.build ? 1 : 0;
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = runCli(process.argv.slice(2));
 }

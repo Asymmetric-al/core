@@ -4,6 +4,11 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import {
+  compileNativeOverlay,
+  nativeMessageText,
+} from "../../../setup/native-compiler";
+
 const DATABASE = fileURLToPath(
   new URL("../../../../packages/database/", import.meta.url),
 );
@@ -188,45 +193,69 @@ const NARROWING = path.resolve(HOOKS, "member-care-narrowing-probe.ts");
 const CONTROL = path.resolve(HOOKS, "member-care-control-probe.ts");
 const DEPRECATED = path.resolve(HOOKS, "member-care-deprecated-probe.ts");
 
-let diagnostics: Diagnostics;
+const PROBES = new Map([
+  [
+    NARROWING,
+    IMPORTS + HOOK_CASES.map((hookCase) => narrowingProbe(hookCase)).join(""),
+  ],
+  [
+    CONTROL,
+    CONTROL_IMPORTS +
+      HOOK_CASES.map((hookCase) => controlProbe(hookCase)).join(""),
+  ],
+  [
+    DEPRECATED,
+    CONTROL_IMPORTS +
+      HOOK_CASES.map((hookCase) => deprecatedFieldProbe(hookCase)).join(""),
+  ],
+]);
 
-beforeAll(() => {
-  diagnostics = compile(
-    new Map([
-      [
-        NARROWING,
-        IMPORTS +
-          HOOK_CASES.map((hookCase) => narrowingProbe(hookCase)).join(""),
-      ],
-      [
-        CONTROL,
-        CONTROL_IMPORTS +
-          HOOK_CASES.map((hookCase) => controlProbe(hookCase)).join(""),
-      ],
-      [
-        DEPRECATED,
-        CONTROL_IMPORTS +
-          HOOK_CASES.map((hookCase) => deprecatedFieldProbe(hookCase)).join(""),
-      ],
+function compileNative(sources: ReadonlyMap<string, string>): Diagnostics {
+  const { diagnostics } = compileNativeOverlay({
+    config: path.join(DATABASE, "tsconfig.json"),
+    compilerOptions: { noEmit: true, incremental: false, declaration: false },
+    roots: [...sources.keys()],
+    files: sources,
+  });
+
+  return new Map(
+    [...sources.keys()].map((fileName) => [
+      fileName,
+      diagnostics
+        .filter((diagnostic) => diagnostic.file === fileName)
+        .map((diagnostic) => nativeMessageText(diagnostic, "\n")),
     ]),
   );
-}, 120_000);
+}
 
 describe("each public care hook keeps every variant of the query result, so its status flags narrow its fields", () => {
-  it("narrows error, status and the error flags at every hook, with the projected data and the directory's extras typed", () => {
-    expect(diagnostics.get(NARROWING)).toEqual([]);
-  });
+  describe.each([
+    ["the classic compiler", compile],
+    ["the native compiler", compileNative],
+  ])("under %s", (_compiler, run) => {
+    let diagnostics: Diagnostics;
 
-  it("still refuses to read a pending result's error as an Error at every hook (control)", () => {
-    const refused = diagnostics.get(CONTROL) ?? [];
-    expect(refused).toHaveLength(HOOK_CASES.length);
+    beforeAll(() => {
+      diagnostics = run(PROBES);
+    }, 120_000);
 
-    for (const message of refused) {
-      expect(message).toMatch(/Type 'null' is not assignable to type 'Error'/);
-    }
-  });
+    it("narrows error, status and the error flags at every hook, with the projected data and the directory's extras typed", () => {
+      expect(diagnostics.get(NARROWING)).toEqual([]);
+    });
 
-  it("exposes isInitialLoading as a boolean at every hook", () => {
-    expect(diagnostics.get(DEPRECATED)).toEqual([]);
+    it("still refuses to read a pending result's error as an Error at every hook (control)", () => {
+      const refused = diagnostics.get(CONTROL) ?? [];
+      expect(refused).toHaveLength(HOOK_CASES.length);
+
+      for (const message of refused) {
+        expect(message).toMatch(
+          /Type 'null' is not assignable to type 'Error'/,
+        );
+      }
+    });
+
+    it("exposes isInitialLoading as a boolean at every hook", () => {
+      expect(diagnostics.get(DEPRECATED)).toEqual([]);
+    });
   });
 });

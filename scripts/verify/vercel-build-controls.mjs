@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 const DEFAULT_TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
@@ -17,7 +18,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     projectId: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
     rootDirectory: "apps/admin",
     vercelConfigPath: "apps/admin/vercel.json",
-    installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+    installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
     buildCommand: "cd ../.. && bun run build:admin",
     ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs admin",
   }),
@@ -26,7 +27,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     projectId: "prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL",
     rootDirectory: "apps/donor",
     vercelConfigPath: "apps/donor/vercel.json",
-    installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+    installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
     buildCommand: "cd ../.. && bun run build:donor",
     ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs donor",
   }),
@@ -35,7 +36,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     projectId: "prj_6tXSJKsdv2JpK70GKkg9HIg5hiYN",
     rootDirectory: "apps/missionary",
     vercelConfigPath: "apps/missionary/vercel.json",
-    installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+    installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
     buildCommand: "cd ../.. && bun run build:missionary",
     ignoreCommand:
       "node ../../scripts/vercel/should-ignore-build.mjs missionary",
@@ -560,8 +561,6 @@ async function main() {
   }
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

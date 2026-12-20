@@ -928,6 +928,9 @@ export const tenantNavigationPlugin = {
 /**
  * Flat-config entries for one workspace (from its own eslint.config.mjs), or
  * for every covered workspace (from the root config).
+ *
+ * @param {{ workspace?: string, rootDir?: string }} [options] The one workspace
+ *   to configure, and the checkout its adapter links resolve in.
  */
 export function tenantNavigationConfig({
   workspace,

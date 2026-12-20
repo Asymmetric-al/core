@@ -7,13 +7,13 @@
 //
 //   bun run verify:runtime-connection-strings
 import { spawnSync } from "node:child_process";
-import path from "node:path";
 
 import { EXPECTED_PROJECTS } from "./vercel-build-controls.mjs";
 import {
   FORBIDDEN_RUNTIME_ENV_NAMES,
   PROJECTS,
 } from "./vercel-production-readiness.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 const MAX_SHARED_ENV_PAGES = 100;
@@ -474,6 +474,6 @@ export function main({
   }
 }
 
-if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main();
 }

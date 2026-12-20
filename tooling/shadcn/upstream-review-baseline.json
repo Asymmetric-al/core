@@ -1236,8 +1236,8 @@
       "path": "components/shadcn/select.tsx",
       "diffComponent": "select",
       "owners": ["select"],
-      "localSha256": "fc520210ea4472aef65584d1047e29ee4e8c6732552a477efa4d1c6a71166d01",
-      "diffSha256": "17984b9c8004aa030667c8451989f723bfd9a10760bb8e913fd80336c69263f8",
+      "localSha256": "fe12ccb038f1eb22d937c020b418d7ff595e93c0062ca28f06193a5834cf71e6",
+      "diffSha256": "19892c145be17cc4b3de3bfcf12739ce7dd52cdbe194a07087dd9a7ba9f5b98a",
       "reason": "Preserve typed nullable Select root, SelectControlLabel and below-trigger positioning default; upstream removes those seams and enables overlapping alignItemWithTrigger. Core preserves functional className state callbacks through mergeBaseUIClassName. Select shares its trigger through context so the listbox, which Base UI leaves unnamed, takes the trigger's aria-label or aria-labelledby (else the trigger id) unless the caller named it; SelectTrigger still forwards the caller's ref. The trigger context shares wrapLabels so long values can wrap in both the trigger and popup.",
       "proofs": [
         "packages/ui/components/shadcn/select.tsx",
@@ -2468,7 +2468,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/select.tsx",
-      "sha256": "fc520210ea4472aef65584d1047e29ee4e8c6732552a477efa4d1c6a71166d01"
+      "sha256": "fe12ccb038f1eb22d937c020b418d7ff595e93c0062ca28f06193a5834cf71e6"
     },
     {
       "path": "packages/ui/components/shadcn/separator.tsx",

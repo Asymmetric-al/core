@@ -174,6 +174,9 @@ console.log(output);`,
   const script = "scripts/verify/shadcn-diff.mjs";
   mkdirSync(path.join(root, path.dirname(script)), { recursive: true });
   copyFileSync(script, path.join(root, script));
+  const helper = "scripts/lib/invoked-directly.mjs";
+  mkdirSync(path.join(root, path.dirname(helper)), { recursive: true });
+  copyFileSync(helper, path.join(root, helper));
   const temp = path.join(root, "temp");
   mkdirSync(temp);
 

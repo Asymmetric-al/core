@@ -1,5 +1,7 @@
 # Handoff: the quality-toolchain migration (AL-2728)
 
+**Status (17 December 2026).** `final-handoff.md` supersedes this file as the handoff of record. This file is kept as history for two reasons: section 6 is the only place that quotes the owner's decisions, which `design.md`, `tasks.md` and `evidence.md` cite by ID, and section 0 records the merge order those documents refer to. Its figures, its order and its next steps are not current; where it and `final-handoff.md` disagree, `final-handoff.md` is right. **Amendment of 17 December 2026 (delegated owner decision D7):** the instruction to delete this file at close-out is withdrawn, because deleting it would orphan those references.
+
 First written on 20 November 2026, when the owner paused the work. Rewritten on 1 December 2026 for the agent that
 resumes it, after develop had moved about 2,300 commits. The pause is over: the stack it waited for has merged.
 
@@ -18,8 +20,8 @@ once (E86). Evidence E85 to E88 records the state of develop at `5ad471c58`. UP-
 Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7, not to the newest releases, because of two upstream
 regressions (decision 6.15, E91). The owner's decisions of the same day are 6.13 and 6.16 to 6.19 (section 6).
 
-The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this file at close-out; the final
-handoff of task CL-1 replaces it.
+The 20 November version of this file is in the git history at `ac61fe5bd`. This file is kept at close-out (amendment of
+17 December 2026, see the status note); `final-handoff.md` supersedes it.
 
 ## 0. Current state and order (12 December 2026)
 
@@ -549,6 +551,7 @@ This section is current. **Status on 10 December 2026.**
 | 6.18 | **Owner.** How long the donor overview's "A gift didn't go through" alert stays | LC-0 (#3144) | Taken on 10 December 2026. The owner's words: "Do modern best practice." The resulting decision: a failed gift dated D is shown from D through D+45 and removed at the start of D+46, counted in local calendar days, so a clock change neither shortens nor lengthens the window. #3144 implements it (`FAILED_WINDOW_DAYS` in `overview-model.ts`, with day-45 and day-46 tests across both clock changes in America/New_York). It changes what a donor sees and lands inside LC-0 as an owner-authorized exception to the proposal's follow-up rule |
 | 6.19 | **Owner.** Report the two upstream regressions of 6.15 | None | Taken on 10 December 2026. The owner's words: "Yes go ahead. Be sure it hasn't been posted before. Make sure you are correct and accurate before you do it and don't come off as AI slop." The resulting action, done the same day after verification and a search for duplicates: oxc-project/tsrs#1359 (the `no-base-to-string` memory growth from 7.1.0-beta.tsrs8), and a comment on the existing oxc-project/oxc#30960 (the Oxlint 1.97.0 JS plugin crash; the fix is oxc-project/oxc#30961). A fixed release does not by itself end the freeze of 6.16 |
 | 6.20 | The scope of a parity rule that a preset also turns on, and what becomes of the findings it hid | PS-1 | Taken on 11 December 2026 in three rulings by independent arbiters, after the coordinator's recommendation: such a rule keeps its preset's scope, with ESLint's paths as a floor. The `prefer-const`, `import/no-duplicates` and `react/jsx-key` findings are repaired. Nineteen rule and workspace pairs are listed once in the pending list, each capped at its measured count and none on a parity path; the 16 React pairs are deleted before LC-1, and the three others by close-out. A deleted one-time entry is refused if it is added back; a test pins the fixed list row for row, so restoring one means editing the script and that pin. Design L5 (the amendments of 11 December 2026), E96 to E98. |
+| 6.21 | **Owner.** Move the cohort of 6.16 to TSRS 7.1.0, TypeScript 7.1.2 and Oxlint 1.98.0, run every type check on TSRS, and move Bun to 1.5.0 | The upgrade pull requests | Taken on 19 December 2026. The owner's words: "continue and fully implement this tsrs@7.1 and also update fully to bun 1.5", and, asked to approve it as an amendment to the frozen cohort and the proposal's non-goal and to say whether L1's qualification still applies: "Yes I approve. do it all". It amends 6.16, design L1 and L3 and the proposal's non-goal of newer releases; Ultracite 8.3.2 and Oxfmt 0.81.0 stay. TSRS 7.1.0 ports TypeScript 7.1.2, which the workspaces and the root native alias pin. Every type-check script runs TSRS in reference mode through `tooling/quality/typecheck.mts`, and Microsoft's compiler stays for Next builds, editors and the type tests. Oxlint 1.98.0 counts every separator as non-interactive, as eslint-plugin-jsx-a11y does; a focusable separator is a window splitter, a widget in WAI-ARIA 1.2, so `jsx-a11y/no-noninteractive-tabindex` counts `separator` as interactive beside its default `tabpanel`. L1's qualification runs in full: E91's two reproducers, VR-1 to VR-5 and VR-8 on Windows and Ubuntu, a pending list that gains no entry, and L8's rollback rehearsal. It ran on Ubuntu; its native Windows half gave no result and is recorded as not run (E139) |
 
 Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
 `tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local
@@ -799,7 +802,7 @@ script no longer runs ESLint. So a check run after step 1 or step 7 cannot show 
 - Run VR-12 on a fresh install, then hold the independent final review.
 - Write the final handoff. Validate and reconcile the OpenSpec change: design section 5 step 4 and E64 get a
   superseded note, and the comment baseline belongs to `ban-source-comments`, outside "No Baseline Remains".
-- Delete this file.
+- Keep this file, with its status note (amendment of 17 December 2026).
 
 ## 8. Resuming
 

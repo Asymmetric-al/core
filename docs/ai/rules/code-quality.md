@@ -1,10 +1,12 @@
 # Code Quality, Linting, Formatting, and Comments
 
-Core uses Ultracite `8.3.2` presets, Oxlint `1.96.0` with TSRS
-`7.1.0-beta.tsrs7` for typed lint, Oxfmt `0.81.0` and three narrow ESLint
-bridges. Workspaces and the root `@typescript/native` alias use
-`typescript@7.1.0-beta` for compilation. The root `typescript@6.0.3` package
-supplies the compiler API, parser tooling and editor SDK.
+Core uses Ultracite `8.3.2` presets, Oxlint `1.98.0` with TSRS `7.1.0` for
+typed lint, Oxfmt `0.81.0` and three narrow ESLint bridges. TSRS also runs
+every type check, through `tooling/quality/typecheck.mts`. Workspaces and the
+root `@typescript/native` alias pin `typescript@7.1.2`, the release TSRS
+`7.1.0` ports, for Next builds, editors and the type tests. The root
+`typescript@6.0.3` package supplies the compiler API, parser tooling and editor
+SDK.
 
 For lint and formatting diagnostics or policy changes, load the
 [Core Ultracite skill](../skills/ultracite/SKILL.md). Use the root Bun scripts.
@@ -17,8 +19,27 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   combining Ultracite core and anti-slop with scoped React, Next.js and
   Vitest rules, five TanStack Query rules and Playwright. Core adds
   `no-restricted-imports` tiers, `core/no-comments`, `core-testing/no-mock-evasion`,
-  `own-api/no-direct-call` and `tenant-navigation/*`. Keep reasons for
-  overrides and ignores in config data. `bun run verify:eslint` rejects
+  `core-testing/no-test-seam`, `own-api/no-direct-call` and `tenant-navigation/*`.
+  `core-testing/no-test-seam` lets only tests use the seven test seams listed
+  in `tooling/quality/no-mock-evasion.mjs`, which build a stand-in auth or
+  tenant reader or swap a resource for a whole async context; outside the
+  test paths only the file that defines a seam may use it. The rule goes by
+  a seam's name where the source spells it: an import, an export, a member
+  access or a destructured key. A name built at run time (`mod[name]`,
+  `Reflect.get`), a type-only position and an `export *` pass it, so review
+  owns those. Keep reasons for
+  adaptations, overrides and ignores in config data. The reason of an
+  adaptation, an override or an omitted Landmines rule starts with the id
+  it cites. `reasons.sources` in `oxlint.config.mts` condenses each cited
+  design section, decision and task of the archived change
+  `2026-12-19-adopt-ultracite-quality-toolchain`.
+  `tests/unit/scripts/quality-policy-reasons.test.ts` fails on a `Design`,
+  `Decision`, `PL-` or `TS-` id the register does not hold, on an entry no
+  reason cites, and on a key that is neither one of the archived ids the
+  test lists nor an `AL-###` issue; it does not look up an `AL-###` or
+  `ADR-###` id that an override cites. A new adaptation cites the `AL-###`
+  issue that records its decision and adds that issue to `reasons.sources`
+  with what was decided and why. `bun run verify:eslint` rejects
   per-workspace `eslint.config.mjs` files. It rejects an `.eslintignore`
   file in every folder it checks, because Oxlint reads one at every level.
   It fails for each tracked JavaScript or TypeScript file that a
@@ -67,16 +88,16 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 ## Daily Commands
 
-| Command                                                            | Scope and behavior                                                                                                                                               |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run lint`                                                     | Authoritative uncached root gate: typed Oxlint (`lint.mts --typed`) + `lint:residual` + `lint:query` + `lint:ui`. Set `CORE_LINT_PARALLEL=1` on shared machines. |
-| `bun run lint:fast -- <paths...>`                                  | Untyped Oxlint on explicit paths for rapid edit feedback.                                                                                                        |
-| `bun run fix -- <paths...>`                                        | Applies Oxlint `--fix` and Oxfmt `--write` to explicit paths (refuses the repository root). Always run `bun run typecheck` after auto-fixes.                     |
-| `bun run format` / `bun run format:check`                          | Formats or checks formatting with Oxfmt across the repository (or explicit paths).                                                                               |
-| `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                       |
-| `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                   |
-| `bun run verify:comments`                                          | Runs the independent comment-count ratchet (`tooling/eslint-config/comment-baseline.json`); `core/no-comments` runs in Oxlint.                                   |
-| `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and `typecheck:programs` (root config, scripts and tooling). Central tests have lint context only.                         |
+| Command                                                            | Scope and behavior                                                                                                                                                                           |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run lint`                                                     | Authoritative uncached root gate: typed Oxlint (`lint.mts --typed`) + `lint:residual` + `lint:query` + `lint:ui`. Set `CORE_LINT_PARALLEL=1` on shared machines.                             |
+| `bun run lint:fast -- <paths...>`                                  | Untyped Oxlint on explicit paths for rapid edit feedback.                                                                                                                                    |
+| `bun run fix -- <paths...>`                                        | Applies Oxlint `--fix` and Oxfmt `--write` to explicit paths (refuses the repository root). Always run `bun run typecheck` after auto-fixes.                                                 |
+| `bun run format` / `bun run format:check`                          | Formats or checks formatting with Oxfmt across the repository (or explicit paths).                                                                                                           |
+| `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                                                   |
+| `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                                               |
+| `bun run verify:comments`                                          | Runs the independent comment-count ratchet (`tooling/eslint-config/comment-baseline.json`); `core/no-comments` runs in Oxlint.                                                               |
+| `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and `typecheck:programs` (root config, scripts, tooling and the Base UI fixture), all through the TSRS launcher. Central tests have lint context only. |
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace

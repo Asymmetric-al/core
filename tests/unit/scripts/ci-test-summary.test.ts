@@ -243,6 +243,10 @@ function reporterFixture() {
   cpSync("scripts/verify", path.join(root, "scripts/verify"), {
     recursive: true,
   });
+  cpSync(
+    "scripts/lib/invoked-directly.mjs",
+    path.join(root, "scripts/lib/invoked-directly.mjs"),
+  );
   symlinkSync(
     path.resolve("node_modules"),
     path.join(root, "node_modules"),

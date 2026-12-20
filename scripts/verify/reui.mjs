@@ -11,6 +11,7 @@ import {
 } from "../lib/mcp-session.mjs";
 
 import { encodeMcpHeader, mcpToolHeaders } from "../lib/mcp-http-headers.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -617,6 +618,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

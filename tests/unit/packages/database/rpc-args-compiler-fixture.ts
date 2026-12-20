@@ -1,13 +1,18 @@
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
 
-import {
-  FIXTURE_PATHS,
-  inNativeScratch,
-  runNativeCompiler,
-} from "./generated-client-fixture";
+import { inNativeScratch } from "../../../setup/native-compiler";
+import { FIXTURE_PATHS, runNativeCompiler } from "./generated-client-fixture";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
@@ -167,67 +172,62 @@ export function compileNativeFiles(
         !path.relative(folder, relativePath).startsWith(`..${path.sep}`),
     );
 
-  return inNativeScratch(
-    path.relative(REPO_ROOT, path.dirname(import.meta.dirname)),
-    (scratch) => {
-      for (const folder of copiedFolders) {
-        cpSync(absolute(folder), path.join(scratch, folder), {
-          recursive: true,
-        });
-      }
+  return inNativeScratch(realpathSync(tmpdir()), (scratch) => {
+    for (const folder of copiedFolders) {
+      cpSync(absolute(folder), path.join(scratch, folder), {
+        recursive: true,
+      });
+    }
 
-      const placed = Object.entries(files).map(([relativePath, text]) => ({
-        file: path.join(
-          scratch,
-          copied(relativePath) ? relativePath : path.basename(relativePath),
-        ),
-        relativePath,
-        text,
-      }));
+    const placed = Object.entries(files).map(([relativePath, text]) => ({
+      file: path.join(scratch, relativePath),
+      relativePath,
+      text,
+    }));
 
-      for (const { file, text } of placed) {
-        writeFileSync(file, text);
-      }
+    for (const { file, text } of placed) {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    }
 
-      const paths = Object.fromEntries(
-        Object.entries(FIXTURE_PATHS).map(([alias, targets]) => [
-          alias,
-          targets.map((target) => {
-            const relativeTarget = path.relative(REPO_ROOT, target);
+    const paths = Object.fromEntries(
+      Object.entries(FIXTURE_PATHS).map(([alias, targets]) => [
+        alias,
+        targets.map((target) => {
+          const relativeTarget = path.relative(REPO_ROOT, target);
 
-            return copied(relativeTarget)
-              ? path.join(scratch, relativeTarget)
-              : target;
-          }),
-        ]),
+          return copied(relativeTarget)
+            ? path.join(scratch, relativeTarget)
+            : target;
+        }),
+      ]),
+    );
+
+    const { diagnostics, programFiles } = runNativeCompiler(
+      scratch,
+      placed.map(({ file }) => file),
+      paths,
+    );
+
+    const trackedInProgram = standIns.filter((relativePath) =>
+      programFiles.has(path.join(REPO_ROOT, relativePath)),
+    );
+
+    if (trackedInProgram.length > 0) {
+      throw new Error(
+        `The native program still reads the tracked ${trackedInProgram.join(", ")}`,
       );
+    }
 
-      const { diagnostics, programFiles } = runNativeCompiler(
-        scratch,
-        placed.map(({ file }) => file),
-        paths,
-      );
-
-      const trackedInProgram = standIns.filter((relativePath) =>
-        programFiles.has(path.join(REPO_ROOT, relativePath)),
-      );
-
-      if (trackedInProgram.length > 0) {
-        throw new Error(
-          `The native program still reads the tracked ${trackedInProgram.join(", ")}`,
-        );
-      }
-
-      return diagnostics.flatMap(({ file, line, code, message }) =>
-        placed
-          .filter((entry) => entry.file === file)
-          .map(({ relativePath }) => ({
-            file: relativePath,
-            line,
-            code,
-            message,
-          })),
-      );
-    },
-  );
+    return diagnostics.flatMap(({ file, line, code, message }) =>
+      placed
+        .filter((entry) => entry.file === file)
+        .map(({ relativePath }) => ({
+          file: relativePath,
+          line,
+          code,
+          message,
+        })),
+    );
+  });
 }

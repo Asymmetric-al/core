@@ -2,9 +2,10 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TEAM = "team_YrLB8jJARcRH0jnF1HPpPGTB";
@@ -231,10 +232,7 @@ function main() {
   console.log("Prebuilt preview URL captured; local Vercel state removed.");
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     main();
   } catch (error) {

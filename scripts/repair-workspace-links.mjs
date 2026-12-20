@@ -15,6 +15,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const __dirname = import.meta.dirname;
 
@@ -245,8 +246,7 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
   return { repaired };
 }
 
-const isDirectRun =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   const repoRoot = path.resolve(__dirname, "..");

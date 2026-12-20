@@ -8,9 +8,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { failureSummaryReporters } from "./failure-summary-reporter.cjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const ACCEPTANCE_DIR = "tests/unit/acceptance";
 
@@ -219,9 +220,7 @@ export function runAcceptanceTests({
   }
 }
 
-const isMain =
-  typeof process.argv[1] === "string" &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+const isMain = invokedDirectly(import.meta.url);
 
 if (isMain) {
   process.exit(runAcceptanceTests());

@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 
 import { repairWorkspaceLinks } from "../repair-workspace-links.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -510,8 +511,7 @@ function debugPrerender() {
   return 0;
 }
 
-const isDirectExecution =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
   if (process.argv.includes("--debug-prerender")) {

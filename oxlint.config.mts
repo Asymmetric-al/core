@@ -100,6 +100,16 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   },
   {
     reason:
+      "Decision 6.21: a focusable separator is a window splitter, which WAI-ARIA 1.2 counts as a widget, so it keeps its tab stop beside the rule's default tabpanel, while every other non-interactive tab stop stays an error; Oxlint 1.98.0 counts every separator as non-interactive, as eslint-plugin-jsx-a11y does.",
+    rules: {
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { roles: ["tabpanel", "separator"] },
+      ],
+    },
+  },
+  {
+    reason:
       "Design 4.2: a function may name a module constant or class declared below it, because it runs after the module has loaded, while a use in the same scope stays an error; == null is Core's test for null or undefined.",
     rules: {
       "no-use-before-define": ["error", { variables: false, classes: false }],
@@ -589,7 +599,9 @@ const enabled = (rules: DummyRuleMap) =>
   Object.entries(rules)
     .filter(
       ([, value]) =>
-        value && (Array.isArray(value) ? value[0] : value) !== "off",
+        value !== undefined &&
+        value !== 0 &&
+        (Array.isArray(value) ? value[0] : value) !== "off",
     )
     .map(([name]) => fullName(name));
 
@@ -870,6 +882,17 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
+      "AL-2728: only tests may use the seams that build a stand-in reader or swap a resource for a whole async context, so no first-party file outside the test paths uses one except the file that defines it.",
+    override: {
+      files: ["apps", "packages", "scripts", "tooling"].map(
+        (area) => `${area}/${source}`,
+      ),
+      excludeFiles: tests,
+      rules: { "core-testing/no-test-seam": "error" },
+    },
+  },
+  {
+    reason:
       "Design 4.2: the recommended Playwright rules apply only to browser spec and test files.",
     override: { files: e2e, rules: playwrightRules },
   },
@@ -1010,11 +1033,14 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design L3: no tsconfig.json covers the root configuration files, so TSRS would check them against a non-strict inferred program; typed rules are off there and tsconfig.root.json typechecks them.",
+      "AL-3309: Playwright declares webServer.env with string values while its runner unsets an inherited variable for a key set to undefined, and these three configs clear inherited variables that way, so the assertion is the only form that keeps what their dev servers receive.",
     override: {
-      files: [typescript],
-      excludeFiles: ["*/**"],
-      rules: off(typedRules),
+      files: [
+        "playwright.auth-mail.config.ts",
+        "playwright.guest-giving.config.ts",
+        "playwright.public-release.config.ts",
+      ],
+      rules: { "typescript/no-unsafe-type-assertion": "off" },
     },
   },
 ];
@@ -1025,7 +1051,43 @@ const category = {
   categories: { correctness: "off" },
 } satisfies { reason: string; categories: RuleCategories };
 
+const sources = {
+  "Design 4.1":
+    "Anti-slop rules: each anti-slop rule has a scope and a repair, its scope is a starting proposal rather than an exemption, and a rule stays on in the test and script profiles unless a recorded reason would hold for a new, clean file of that kind (L6).",
+  "Design 4.2":
+    "Adaptations to the Ultracite preset: Core turns a preset rule off or configures it when its repair changes behavior with no defect to show for it, when it contradicts a Core convention or another rule, when it is an arbitrary metric or style, or when it weakens tests, keeps each adaptation in the final override block with its reason as data (L2), and scopes the React, Next, Vitest and Playwright presets to the files they inspect.",
+  "Design 4.3":
+    "Import boundaries: four tiers of bans, composed as the union of the bans that apply to a path because a later no-restricted-imports setting replaces an earlier one: packages never import apps and motion/react is imported only in packages/lib/motion (tier 0), apps import no other app, no raw Twenty client and no direct @tanstack/react-table (tier 1), the UI layer imports no @supabase/* and no admin or server database client (tier 2), and route handlers import no Supabase client except the health route's probe (tier 3). Across tiers 0 and 1, fulfilSitePublish is imported only by the admin publish endpoint and by unit tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers, and every first-party unit test carries tier 1's other bans. Every incumbent ban is ported with its file-specific exceptions (the motion modules, Payload's admin UI, the table boundary and the vendored grid files, the health route, the public-content contract), and the motion modules retain the publish ban while they import motion directly.",
+  "Design 4.4":
+    "TanStack libraries: Query runs five rules in Oxlint and two on the ESLint bridge, the table engine is reached only through its boundary, and a repair in a file that imports a TanStack library runs that library's existing suites, so keys, invalidation, cancellation and the shared table adapter keep working.",
+  "Design 4.5":
+    "Repairs: no finding is repaired with any, a disguised assertion or cast helper, an always-true guard, a boilerplate directive reason, a way around mock detection, a loosened negative test or a removed runtime check, and MK-1 closes the known ways around mock detection with the stock vi method deny list and one small JS-plugin rule before any mock is repaired.",
+  "Design L2":
+    "One lint config: oxlint.config.mts is the only lint policy, every ignore, adaptation and scoped override carries its reason as data the config reads rather than as a source comment, the vendored ReUI grid files get no new-policy rule, and in JavaScript the typed rules, the type-only anti-slop rules and the rules for syntax only TypeScript has are off because they have no types to work with or cannot report.",
+  "Design L5":
+    "Existing violations: at the linter cutover the root policy and the ESLint bridges preserve every incumbent error rule in its scope, the parity blocks are built from tooling/quality/parity-rules.json, and a rule the repository enforces is never pending on the paths where it is enforced.",
+  "Design L10":
+    "Native plugins and ESLint bridges: Oxlint loads Core's own rules, own-api/no-direct-call, the tenant-navigation rules and core/no-comments, keeping their workspace selectors, helper exclusions, adapter links and per-file comment allowances, while the rules Oxlint cannot yet carry stay on three narrow ESLint bridges.",
+  "Decision 6.1":
+    "The owner's decision turns anti-slop/require-safety-comment-for-type-assertion off as a Core adaptation, because it only demands a SAFETY comment that the comment ban forbids, while typescript/no-unsafe-type-assertion, no-chained-type-assertions and no-widen-then-assert still catch unsafe casts and a necessary one carries a disable directive that states its invariant and a tracking reference.",
+  "Decision 6.7":
+    "typescript/no-deprecated, which upstream names as the successor of react/no-deprecated, is cleared in the four app workspaces so that it covers the apps, and react/no-deprecated stays on the ESLint bridge in its app scopes because native lifecycle checks alone miss legacy APIs (design L10).",
+  "Decision 6.8":
+    "react/hook-use-state joins the group that preserves Core's conventions, because Core's useState naming does not follow it, the useSyncExternalStore clock avoids it anyway, and keeping it would mean repairing two accepted sites again.",
+  "Decision 6.13":
+    "The owner decided on 10 December 2026 not to adopt Ultracite's Landmines preset wholesale: each Landmines rule is taken on its own merits by current best practice, adopted only with zero findings or with its repairs in the same change, and a rule that is not adopted is recorded off with a one-line reason.",
+  "Decision 6.14":
+    "A deliberate no-op is an arrow that returns undefined: unicorn/no-useless-undefined is set with checkArrowFunctionBody false and no-empty-function stays on to catch unfinished functions, while a redundant return undefined or = undefined stays an error.",
+  "Decision 6.21":
+    "The owner moved the toolchain to TSRS 7.1.0, TypeScript 7.1.2, Oxlint 1.98.0 and Bun 1.5.0 on 19 December 2026, and since Oxlint 1.98.0 counts every separator as non-interactive while a focusable separator is a window splitter, a widget in WAI-ARIA 1.2, jsx-a11y/no-noninteractive-tabindex counts separator as interactive beside its default tabpanel.",
+  "PL-0":
+    "Task PL-0 lists every rule the incumbent ESLint configs enforced at error, with its scope and its Oxlint equivalent, bridge or stated gap, and sees one seeded violation per rule fail through Oxlint before ESLint is retired (tooling/quality/eslint-parity.json).",
+  "TS-3":
+    "Task TS-3 runs the root, scripts and tooling programs in typecheck and the same-repository CI unit matrix, with the tracked-file inventory, strict central-test lint contexts and typed controls in place (design L9).",
+} satisfies Record<string, string>;
+
 export const reasons = {
+  sources,
   landmines: {
     "landmines-structure/colocated-tests":
       "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",

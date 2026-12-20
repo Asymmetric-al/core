@@ -17,6 +17,7 @@ import { expect } from "vitest";
 import { z } from "zod";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { compileNativeOverlay } from "../../../setup/native-compiler";
 import { isString } from "../../helpers/workflow-values";
 
 export const CAP_DIR = "packages/auth/capabilities";
@@ -273,26 +274,19 @@ export async function thrown(...args: unknown[]) {
   throw new Error(`expected a throw, got ${JSON.stringify(result)}`);
 }
 
-/**
- * Type-checks the capability files plus virtual fixture files placed in
- * CAP_DIR, with optional in-memory rewrites of real files. Returns diagnostics.
- */
-export function typecheck(
+const AUTH_CONFIG = "packages/auth/tsconfig.json";
+
+const CHECK_OPTIONS = {
+  noUnusedLocals: false,
+  noUnusedParameters: false,
+  noEmit: true,
+  incremental: false,
+};
+
+function capabilityInputs(
   virtual: Record<string, string>,
-  rewrite: Record<string, (src: string) => string> = {},
+  rewrite: Record<string, (src: string) => string>,
 ) {
-  const cfg = ts.readConfigFile("packages/auth/tsconfig.json", (file) =>
-    ts.sys.readFile(file),
-  );
-
-  const { options: base } = ts.parseJsonConfigFileContent(
-    cfg.config,
-    ts.sys,
-    path.resolve("packages/auth"),
-  );
-
-  const off = { noUnusedLocals: false, noUnusedParameters: false };
-  const options = { ...base, ...off, noEmit: true, incremental: false };
   const files = new Map<string, string>();
 
   for (const [f, src] of Object.entries(virtual)) {
@@ -303,6 +297,25 @@ export function typecheck(
     files.set(path.resolve(f), edit(read(f)));
   }
 
+  const roots = MODULES.map((m) => path.resolve(CAP_DIR, `${m}.ts`));
+
+  return { files, roots: [...roots.filter(existsSync), ...files.keys()] };
+}
+
+function capabilityProgram(
+  virtual: Record<string, string>,
+  rewrite: Record<string, (src: string) => string>,
+) {
+  const cfg = ts.readConfigFile(AUTH_CONFIG, (file) => ts.sys.readFile(file));
+
+  const { options: base } = ts.parseJsonConfigFileContent(
+    cfg.config,
+    ts.sys,
+    path.resolve("packages/auth"),
+  );
+
+  const options = { ...base, ...CHECK_OPTIONS };
+  const { files, roots } = capabilityInputs(virtual, rewrite);
   const get = (f: string) => files.get(path.resolve(f));
   const host = ts.createCompilerHost(options);
   const getSourceFile = host.getSourceFile.bind(host);
@@ -320,23 +333,71 @@ export function typecheck(
     return ts.createSourceFile(f, text, lang);
   };
 
-  const roots = MODULES.map((m) => path.resolve(CAP_DIR, `${m}.ts`));
-  const all = [...roots.filter(existsSync), ...files.keys()];
-  const program = ts.createProgram(all, options, host);
+  return ts.createProgram(roots, options, host);
+}
 
-  return ts.getPreEmitDiagnostics(program).map((d) => ({
+function located(d: ts.Diagnostic) {
+  return {
     file: path.relative(".", d.file?.fileName ?? "."),
     line: 1 + (d.file?.getLineAndCharacterOfPosition(d.start ?? 0).line ?? -1),
+    code: d.code,
+  };
+}
+
+/**
+ * Type-checks the capability files plus virtual fixture files placed in
+ * CAP_DIR, with optional in-memory rewrites of real files. Returns diagnostics.
+ */
+export function typecheck(
+  virtual: Record<string, string>,
+  rewrite: Record<string, (src: string) => string> = {},
+) {
+  return ts
+    .getPreEmitDiagnostics(capabilityProgram(virtual, rewrite))
+    .map(located);
+}
+
+export function nativeTypecheck(
+  virtual: Record<string, string>,
+  rewrite: Record<string, (src: string) => string> = {},
+) {
+  const { files, roots } = capabilityInputs(virtual, rewrite);
+
+  const { diagnostics } = compileNativeOverlay({
+    config: path.resolve(AUTH_CONFIG),
+    compilerOptions: CHECK_OPTIONS,
+    roots,
+    files,
+  });
+
+  return diagnostics.map((d) => ({
+    file: path.relative(".", d.file),
+    line: d.line,
     code: d.code,
   }));
 }
 
+export function syntaxErrorsAfter(file: string, edit: (src: string) => string) {
+  return capabilityProgram({}, { [file]: edit })
+    .getSyntacticDiagnostics()
+    .map(located);
+}
+
 export const inCapDir = (d: { file: string }) =>
-  path.dirname(d.file) === CAP_DIR;
+  path.dirname(d.file) === path.normalize(CAP_DIR);
 
 /** Capability-file diagnostics after an in-memory edit of `file` (baseline must be clean). */
-export function errorsAfter(file: string, edit: (src: string) => string) {
-  expect(typecheck({}).filter(inCapDir), "baseline compiles clean").toEqual([]);
+export function errorsAfter(
+  file: string,
+  edit: (src: string) => string,
+  check = typecheck,
+) {
+  expect(check({}).filter(inCapDir), "baseline compiles clean").toEqual([]);
 
-  return typecheck({}, { [file]: edit }).filter(inCapDir);
+  return check({}, { [file]: edit }).filter(inCapDir);
 }
+
+export const COMPILERS: [string, typeof typecheck][] = [
+  ["the classic compiler", typecheck],
+  ["the native compiler", nativeTypecheck],
+];

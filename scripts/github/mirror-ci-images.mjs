@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const MIRROR_REGISTRY = "ghcr.io/asymmetric-al/";
 const REGISTRY_HOST = "ghcr.io";
@@ -177,11 +177,7 @@ export function mirrorImages(file, env) {
   }
 }
 
-const invokedDirectly =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === import.meta.filename;
-
-if (invokedDirectly) {
+if (invokedDirectly(import.meta.url)) {
   const [file] = process.argv.slice(2);
 
   try {

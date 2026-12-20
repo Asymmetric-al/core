@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -640,8 +641,7 @@ function main() {
   );
 }
 
-const isDirectRun =
-  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   main();

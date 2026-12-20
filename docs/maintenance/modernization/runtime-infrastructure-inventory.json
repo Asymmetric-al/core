@@ -952,15 +952,15 @@
     {
       "kind": "container-image",
       "name": "Bun scanner build stage",
-      "version": "1.4.3",
-      "selector": "oven/bun:1.4.3@sha256:ec06c3b6cea04192ae6770c434f668ca41d343ad19fa6472216c7b48be39c598",
+      "version": "1.5.0",
+      "selector": "oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8",
       "sourcePath": ".oss-scanner/Dockerfile",
       "line": 2,
-      "upstream": "https://github.com/oven-sh/bun/releases/tag/bun-v1.4.3",
+      "upstream": "https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0",
       "owner": "Core security and infrastructure maintainers",
       "state": "implemented-awaiting-infrastructure-checkpoint-qualification",
-      "disposition": "verified-maintained-compatibility-dependency",
-      "verification": "Exact rebuilt image and offline runner passed PostgreSQL17.11 migrations, selected SQL/RLS,227 mocked unit tests, all three normal browser/denial smokes and one explicit donor demo check. See runtime-infrastructure-qualification.json; OS inventory is scanner-os-packages.json.",
+      "disposition": "upgraded",
+      "verification": "Moved from 1.4.3 to 1.5.0 with the repository Bun pin (AL-2728); the selector is the image-index digest Docker Hub served on 19 December 2026. The rebuilt-image qualification has not been rerun on this image; the 1.4.3 results in runtime-infrastructure-qualification.json are dated evidence for the previous image. OS inventory is scanner-os-packages.json.",
       "recheck": "Runtime, OS base, PostgreSQL, frozen lockfile, browser or scanner helper changes require rebuilt-image qualification."
     },
     {

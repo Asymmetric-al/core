@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it, test } from "vitest";
@@ -10,39 +9,53 @@ import config, {
   reasons,
 } from "../../../oxlint.config.mts";
 
-const change = new URL(
-  "../../../openspec/changes/adopt-ultracite-quality-toolchain/",
-  import.meta.url,
-);
-
-const design = readFileSync(new URL("design.md", change), "utf-8");
-const tasks = readFileSync(new URL("tasks.md", change), "utf-8");
-const decisions = readFileSync(new URL("pause-handoff.md", change), "utf-8");
+const { sources } = reasons;
 
 const everySource = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 
 const citation =
   /^(Design \d+\.\d+|Design L\d+|Decision 6\.\d+|PL-\d+(?: F\d+)?|TS-\d+|AL-\d+|ADR-\d+)(?: tier \d+)?: (.+)$/u;
 
-const escaped = (id: string) => id.replaceAll(".", String.raw`\.`);
+const recorded = /^(?:Design|Decision|PL-|TS-)/u;
 
-function defined(cited: string): boolean {
-  const [kind = "", id = ""] = cited.split(" ");
+const source = (cited: string) => cited.replace(/ F\d+$/u, "");
 
-  if (kind === "Design") {
-    return new RegExp(`^### ${escaped(id)}[. ]`, "mu").test(design);
-  }
+const defined = (cited: string) =>
+  !recorded.test(cited) || Object.hasOwn(sources, source(cited));
 
-  if (kind === "Decision") {
-    return new RegExp(`^\\| ${escaped(id)} \\|`, "mu").test(decisions);
-  }
+const cites = (reason: string) => citation.exec(reason)?.[1] ?? "";
 
-  if (/^(?:PL|TS)-\d+$/u.test(kind)) {
-    return tasks.includes(`**${kind}**`);
-  }
+const archived = new Set([
+  "Design 4.1",
+  "Design 4.2",
+  "Design 4.3",
+  "Design 4.4",
+  "Design 4.5",
+  "Design L2",
+  "Design L3",
+  "Design L5",
+  "Design L10",
+  "Decision 6.1",
+  "Decision 6.7",
+  "Decision 6.8",
+  "Decision 6.13",
+  "Decision 6.14",
+  "Decision 6.21",
+  "PL-0",
+  "TS-3",
+]);
 
-  return true;
-}
+const unrecordable = (keys: string[]) =>
+  keys.filter((key) => !archived.has(key) && !/^AL-\d+$/u.test(key));
+
+const adaptationCitation = /^(?:Design 4\.2|Decision 6\.\d+|AL-\d+)$/u;
+
+const ungrounded = (stated: string[]) =>
+  stated.filter(
+    (reason) =>
+      !adaptationCitation.test(cites(reason)) ||
+      !Object.hasOwn(sources, cites(reason)),
+  );
 
 function problems(reason: string): string[] {
   const sentence =
@@ -65,7 +78,7 @@ function problems(reason: string): string[] {
     ...sentence,
     ...(defined(cited)
       ? []
-      : [`cites ${cited}, which the change never defines`]),
+      : [`cites ${cited}, which reasons.sources never defines`]),
     ...(text.split(/\s+/u).length < 6
       ? ["explains itself in fewer than six words"]
       : []),
@@ -116,7 +129,7 @@ describe("root lint policy reasons", () => {
     expect(reasons.category.reason).toMatch(/^Design 4\.2: /u);
   });
 
-  it("grounds every adaptation in design 4.2 or a recorded decision, once", () => {
+  it("grounds every adaptation, once, in design 4.2 or a decision the register records", () => {
     const names = reasons.adaptations.flatMap((group) =>
       Object.keys(group.rules),
     );
@@ -126,11 +139,7 @@ describe("root lint policy reasons", () => {
     expect(new Set(names).size).toBe(names.length);
     expect(new Set(stated).size).toBe(stated.length);
     expect(unclear(reasons.adaptations)).toEqual([]);
-    expect(
-      stated.filter(
-        (reason) => !/^(?:Design 4\.2|Decision 6\.\d+): /u.test(reason),
-      ),
-    ).toEqual([]);
+    expect(ungrounded(stated)).toEqual([]);
   });
 
   it("applies exactly the written adaptations to every source file in one block, with the parity-only rules off", () => {
@@ -215,4 +224,76 @@ test("records a distinct decision for every optional Landmines rule outside the 
   expect(new Set(explanations).size).toBe(omitted.length);
   expect(explanations.flatMap(problems)).toEqual([]);
   expect(JSON.stringify(config)).not.toContain("landmines-");
+});
+
+describe("the register of cited sources", () => {
+  const everyReason = [
+    reasons.category.reason,
+    ...reasons.adaptations.map((group) => group.reason),
+    ...reasons.overrides.map((entry) => entry.reason),
+    ...Object.values(reasons.landmines),
+  ];
+
+  it("records exactly the design sections, decisions and tasks the reasons cite, and each adaptation's issue", () => {
+    const needed = new Set([
+      ...everyReason.flatMap((reason) => {
+        const cited = cites(reason);
+
+        return recorded.test(cited) ? [source(cited)] : [];
+      }),
+      ...reasons.adaptations.map((group) => cites(group.reason)),
+    ]);
+
+    expect(Object.keys(sources).toSorted()).toEqual([...needed].toSorted());
+  });
+
+  it("holds no id but those the archived change defined and Core issues", () => {
+    expect(unrecordable(Object.keys(sources))).toEqual([]);
+    expect(
+      unrecordable([
+        "Design 4.3",
+        "Design 4.6",
+        "Decision 6.30",
+        "PL-9",
+        "TS-33",
+        "ADR-3",
+        "AL-12",
+      ]),
+    ).toEqual(["Design 4.6", "Decision 6.30", "PL-9", "TS-33", "ADR-3"]);
+  });
+
+  it("keeps each recorded source trimmed, distinct, closed with a period and at least twelve words long", () => {
+    const texts = Object.values(sources);
+
+    expect(new Set(texts).size).toBe(texts.length);
+    expect(
+      Object.entries(sources).filter(
+        ([, text]) =>
+          text.trim() !== text ||
+          !text.endsWith(".") ||
+          text.split(/\s+/u).length < 12,
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuses a reason that cites a source the register does not record", () => {
+    expect(
+      problems("Decision 6.99: a decision that no record defines anywhere."),
+    ).toEqual(["cites Decision 6.99, which reasons.sources never defines"]);
+    expect(
+      problems("Design 9.9: a design section that no record defines anywhere."),
+    ).toEqual(["cites Design 9.9, which reasons.sources never defines"]);
+    expect(
+      problems("PL-99 F1: a parity task that no record defines anywhere."),
+    ).toEqual(["cites PL-99 F1, which reasons.sources never defines"]);
+  });
+
+  it("refuses an adaptation whose issue the register does not record", () => {
+    expect(
+      ungrounded([
+        "AL-1: an adaptation whose decision no register entry records.",
+        "Design 4.5: repairs never ground an adaptation of the preset.",
+      ]),
+    ).toHaveLength(2);
+  });
 });

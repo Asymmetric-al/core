@@ -10,9 +10,9 @@
 //     through spawnPsql (the URL is the whole target, every ambient PG*
 //     setting is dropped, the password travels in PGPASSWORD) and exits with
 //     psql's status.
-import path from "node:path";
 
 import { isLoopbackDatabaseUrl, spawnPsql } from "./psql.mjs";
+import { invokedDirectly } from "./invoked-directly.mjs";
 
 const COMMANDS = new Set(["admit", "psql"]);
 
@@ -57,6 +57,6 @@ export function localDatabaseCommand(argv, env = process.env) {
   return result.status ?? 1;
 }
 
-if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = localDatabaseCommand(process.argv.slice(2));
 }

@@ -88,6 +88,39 @@ describe("shared Base UI composition", () => {
     expect(ref.current).toBeNull();
   });
 
+  it("forwards a select trigger callback ref and runs the cleanup it returns", () => {
+    const attached: (HTMLButtonElement | null)[] = [];
+    let cleanups = 0;
+
+    const view = render(
+      <Select>
+        <SelectTrigger
+          ref={(element) => {
+            attached.push(element);
+
+            return () => {
+              cleanups += 1;
+            };
+          }}
+          aria-label="Choose city"
+        >
+          City
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="rome">Rome</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Choose city" });
+
+    expect(attached.length).toBeGreaterThan(0);
+    expect(new Set(attached)).toEqual(new Set([trigger]));
+    view.unmount();
+    expect(new Set(attached)).toEqual(new Set([trigger]));
+    expect(cleanups).toBe(attached.length);
+  });
+
   it.each([
     ["Badge", Badge],
     ["BreadcrumbLink", BreadcrumbLink],

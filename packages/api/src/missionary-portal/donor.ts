@@ -62,7 +62,7 @@ const donorUpdateSchema = z
   .partial()
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
-    message: "Change at least one field",
+    error: "Change at least one field",
   });
 
 type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;

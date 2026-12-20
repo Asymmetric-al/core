@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import formatter from "../oxfmt.config.mts";
 import { SourceFormatError, formatSource } from "./lib/format-source.mts";
@@ -13,6 +13,7 @@ import {
   mayHoldComments,
   parseSource,
 } from "./lib/source-comments.mjs";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -320,7 +321,7 @@ export async function runDeleteComments({
         ? { removed, formatted }
         : null;
     } catch (error_) {
-      if (error_ instanceof SourceFormatError) {
+      if (error_ instanceof SourceFormatError && error_.kind === "formatter") {
         throw error_;
       }
 
@@ -358,10 +359,7 @@ export async function runDeleteComments({
   return 1;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exitCode = await runDeleteComments({ args: process.argv.slice(2) });
   } catch (error) {

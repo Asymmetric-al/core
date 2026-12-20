@@ -26,7 +26,11 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
-import type { Database, RpcFunctionName } from "@asym/database/types";
+import type {
+  Database,
+  RpcClient,
+  RpcFunctionName,
+} from "@asym/database/types";
 
 const reviewResultSchema = z.object({
   createdAt: z.string(),
@@ -51,7 +55,8 @@ async function command<FnName extends RpcFunctionName>(
   fn: FnName,
   args: Database["public"]["Functions"][FnName]["Args"],
 ): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
-  const { data, error } = await commandClient(sessionClient).rpc(fn, args);
+  const functions: RpcClient = commandClient(sessionClient);
+  const { data, error } = await functions.rpc(fn, args);
 
   if (error) {
     launchRefusal(error);
