@@ -291,12 +291,8 @@ describe("partner detail", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
 
-    expect(
-      screen.getByRole("link", { name: "Call", exact: true }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "Email", exact: true }),
-    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Call" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Email" })).toBeTruthy();
     await expect(
       screen.findByRole("button", { name: /Post/ }),
     ).resolves.toBeTruthy();
