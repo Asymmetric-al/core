@@ -1792,10 +1792,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     }
 
     Promise.resolve(refreshPendingFollowRequestCount()).catch(() => undefined);
-    const name = request?.name ?? "They";
-    toast.success(
-      approved ? `${name} can now follow your updates` : "Request declined",
-    );
+    toast.success(approved ? "Request accepted" : "Request declined");
   };
 
   const heldUpdate = editingPostId
