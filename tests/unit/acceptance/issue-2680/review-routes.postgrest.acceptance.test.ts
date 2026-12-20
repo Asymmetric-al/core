@@ -341,6 +341,57 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
     });
 
+    it("keeps simultaneous submissions in a stable order across the 100-update boundary", async () => {
+      const inserted = await fx.db.query(
+        `insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, content, status, review_state, visibility, created_at)
+         select $1, $2, $3, 'Field report', 'published', 'submitted', 'public', now()
+         from generate_series(1, 101) returning id`,
+        [TA, ids.mi, user.missionary],
+      );
+
+      const expected = inserted.rows.map(readRowId).sort().reverse();
+
+      const page = async (offset: number) => {
+        currentCaller = reviewer();
+
+        const response = await moderationFeed(
+          call(
+            "admin",
+            `/api/admin/posts?reviewState=submitted&status=published&limit=100&offset=${offset}`,
+          ),
+        );
+
+        const body = readRow(await response.json());
+        expect(response.status, JSON.stringify(body)).toBe(200);
+
+        return { ids: postIds(body.posts), total: body.total };
+      };
+
+      try {
+        await expect(page(0)).resolves.toEqual({
+          ids: expected.slice(0, 100),
+          total: 101,
+        });
+        await expect(page(100)).resolves.toEqual({
+          ids: expected.slice(100),
+          total: 101,
+        });
+        await fx.db.query("delete from public.posts where id = $1", [
+          expected[100],
+        ]);
+        await expect(page(100)).resolves.toEqual({ ids: [], total: 100 });
+        await fx.db.query("delete from public.posts where id = $1", [
+          expected[99],
+        ]);
+        await expect(page(100)).resolves.toEqual({ ids: [], total: 99 });
+      } finally {
+        await fx.db.query(
+          "delete from public.posts where id = any($1::uuid[])",
+          [expected],
+        );
+      }
+    });
+
     it("a missionary's partners-only update waits for review, reaches only a following donor once another person approves it, leaves when the follow goes, and leaves every feed when its author withdraws it", async () => {
       await follow("approved");
       currentCaller = member(
