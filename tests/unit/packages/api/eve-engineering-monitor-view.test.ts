@@ -70,13 +70,15 @@ describe("Eve engineering monitor admin view", () => {
       ],
     });
 
-    const sessionClient = createFakeSupabaseClient(async (input) => {
+    const sessionClient = createFakeSupabaseClient(async (input, init) => {
       const { pathname, searchParams } = postgrestRequestUrl(input);
       const table = pathname.slice("/rest/v1/".length);
       expect(searchParams.get("tenant_id")).toBe(`eq.${TENANT}`);
 
       if (table === "eve_engineering_findings") {
-        return Response.json([]);
+        return new Headers(init?.headers).get("prefer")?.includes("count=exact")
+          ? Response.json([], { headers: { "content-range": "*/0" } })
+          : Response.json([]);
       }
 
       if (table === "eve_engineering_monitor_runs") {
@@ -125,6 +127,7 @@ describe("Eve engineering monitor admin view", () => {
       tenantId: TENANT,
     });
 
+    expect(view.findings).toEqual([]);
     expect(view.recentRuns).toHaveLength(50);
     expect(new Set(view.recentRuns.map((item) => item.monitorId))).toEqual(
       new Set(["busy"]),
