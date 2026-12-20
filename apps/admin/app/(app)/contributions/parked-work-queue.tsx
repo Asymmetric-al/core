@@ -34,7 +34,7 @@ const endpoint = "/api/admin/contribution-operations/parked";
 type Action = "adopt" | "retry" | "abandon";
 
 const actionLabel: Record<Action, string> = {
-  adopt: "Adopt collection",
+  adopt: "Record verified payment as a gift",
   retry: "Retry operation",
   abandon: "Abandon operation",
 };
