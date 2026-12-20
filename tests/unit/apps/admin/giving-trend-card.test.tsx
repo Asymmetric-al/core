@@ -47,6 +47,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.querySelector("#recharts_measurement_span")?.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -189,6 +190,29 @@ describe("GivingTrendCard", () => {
       ).toBe(`November 2025${expected}`);
     },
   );
+
+  it("names the chart's keyboard stop with the figure's title and keeps arrow-key months", async () => {
+    render(<GivingTrendCard trend={trend()} />);
+
+    const chart = await screen.findByRole(
+      "application",
+      { name: "Net giving by month" },
+      { timeout: 10_000 },
+    );
+
+    expect(chart.tagName.toLowerCase()).toBe("svg");
+    expect(chart.getAttribute("tabindex")).toBe("0");
+    expect(
+      screen
+        .getByRole("figure", { name: "Net giving by month" })
+        .contains(chart),
+    ).toBe(true);
+
+    fireEvent.focus(chart);
+    await expect(screen.findByText("November 2025")).resolves.toBeTruthy();
+    fireEvent.keyDown(chart, { key: "ArrowRight" });
+    await expect(screen.findByText("December 2025")).resolves.toBeTruthy();
+  });
 
   it("says when currencies are mixed instead of charting a sum", () => {
     const mixed = trend({ currency: null, currencies: ["CAD", "USD"] });

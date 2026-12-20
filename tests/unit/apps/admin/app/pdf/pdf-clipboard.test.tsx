@@ -379,9 +379,7 @@ describe("PDF Studio clipboard feedback", () => {
           .getByRole("button", { name: "Download" })
           .hasAttribute("disabled"),
       ).toBe(false);
-      fireEvent.click(
-        screen.getByRole("button", { name: "Copy", exact: true }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
       expect(writeText).toHaveBeenCalledExactlyOnceWith(
         "<main>Document source</main>",
       );

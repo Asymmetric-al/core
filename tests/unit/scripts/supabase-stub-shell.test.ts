@@ -1,8 +1,17 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 
 import { z } from "zod";
 
@@ -62,6 +71,10 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       running.stdout?.on("data", onData);
       running.once("exit", onExit);
     });
+  });
+
+  beforeEach(() => {
+    allowUnitLoopback(baseUrl);
   });
 
   afterAll(async () => {

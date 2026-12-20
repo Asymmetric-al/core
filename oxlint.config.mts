@@ -7,7 +7,6 @@ import next from "ultracite/oxlint/next";
 import react from "ultracite/oxlint/react";
 import vitest from "ultracite/oxlint/vitest";
 
-import fixtureProgram from "./tests/fixtures/base-ui-compliance/tsconfig.json" with { type: "json" };
 import { ownApiWorkspaces } from "./tooling/eslint-config/own-api.mjs";
 import {
   tenantNavigationConfig,
@@ -24,6 +23,7 @@ const apps = ["admin", "donor", "factory-console", "missionary"].map(
 
 const e2e = [
   "tests/e2e",
+  "tests/perf",
   "tests/fixtures/base-ui-compliance/specs",
   "apps/factory-console/tests/e2e",
 ].map((dir) => `${dir}/**/*.{spec,test}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`);
@@ -627,73 +627,6 @@ export const policyRules = new Set([
   ...profiles.flatMap((profile) => enabled({ ...profile, ...adaptations })),
 ]);
 
-const fixtureDirectory = "tests/fixtures/base-ui-compliance";
-
-const typedRules = [
-  "await-thenable",
-  "consistent-return",
-  "consistent-type-exports",
-  "dot-notation",
-  "no-array-delete",
-  "no-base-to-string",
-  "no-confusing-void-expression",
-  "no-deprecated",
-  "no-duplicate-type-constituents",
-  "no-floating-promises",
-  "no-for-in-array",
-  "no-generated-empty-object-type",
-  "no-implied-eval",
-  "no-meaningless-void-operator",
-  "no-misused-promises",
-  "no-misused-spread",
-  "no-mixed-enums",
-  "no-redundant-type-constituents",
-  "no-unnecessary-boolean-literal-compare",
-  "no-unnecessary-condition",
-  "no-unnecessary-qualifier",
-  "no-unnecessary-template-expression",
-  "no-unnecessary-type-arguments",
-  "no-unnecessary-type-assertion",
-  "no-unnecessary-type-conversion",
-  "no-unnecessary-type-parameters",
-  "no-unsafe-argument",
-  "no-unsafe-assignment",
-  "no-unsafe-call",
-  "no-unsafe-class-instance-assignment",
-  "no-unsafe-enum-assignment",
-  "no-unsafe-enum-comparison",
-  "no-unsafe-member-access",
-  "no-unsafe-return",
-  "no-unsafe-type-assertion",
-  "no-unsafe-unary-minus",
-  "no-useless-default-assignment",
-  "non-nullable-type-assertion-style",
-  "only-throw-error",
-  "prefer-find",
-  "prefer-includes",
-  "prefer-nullish-coalescing",
-  "prefer-optional-chain",
-  "prefer-promise-reject-errors",
-  "prefer-readonly",
-  "prefer-readonly-parameter-types",
-  "prefer-reduce-type-parameter",
-  "prefer-regexp-exec",
-  "prefer-return-this-type",
-  "prefer-string-starts-ends-with",
-  "promise-function-async",
-  "related-getter-setter-pairs",
-  "require-array-sort-compare",
-  "require-await",
-  "restrict-plus-operands",
-  "restrict-template-expressions",
-  "return-await",
-  "strict-boolean-expressions",
-  "strict-void-return",
-  "switch-exhaustiveness-check",
-  "unbound-method",
-  "use-unknown-in-catch-callback-variable",
-].map((name) => `typescript/${name}`);
-
 const jsSyntaxRules = new Set([
   "typescript/ban-ts-comment",
   "typescript/ban-tslint-comment",
@@ -898,7 +831,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.4: the five native TanStack Query rules apply to all TypeScript.",
+      "Design 4.4: the five native TanStack Query rules apply to all TypeScript, while prefer-query-options stays optional because creating an options object for a one-off query adds no cache-key or invalidation check (AL-3300).",
     override: { files: [typescript], rules: queryRules },
   },
   {
@@ -913,17 +846,6 @@ const scoped: Reasoned[] = [
     reason:
       "Design L2: in JavaScript the typed rules and the type-only anti-slop rules have no types to work with, and the rules for syntax only TypeScript has cannot report.",
     override: { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
-  },
-  {
-    reason:
-      "TS-3: these Vite fixtures have no TypeScript program; syntax and framework rules still apply.",
-    override: {
-      files: [`${fixtureDirectory}/*.{ts,tsx}`],
-      excludeFiles: fixtureProgram.include.map(
-        (glob) => `${fixtureDirectory}/${glob}`,
-      ),
-      rules: off(typedRules),
-    },
   },
   {
     reason:
@@ -1082,8 +1004,6 @@ const sources = {
     "The owner moved the toolchain to TSRS 7.1.0, TypeScript 7.1.2, Oxlint 1.98.0 and Bun 1.5.0 on 19 December 2026, and since Oxlint 1.98.0 counts every separator as non-interactive while a focusable separator is a window splitter, a widget in WAI-ARIA 1.2, jsx-a11y/no-noninteractive-tabindex counts separator as interactive beside its default tabpanel.",
   "PL-0":
     "Task PL-0 lists every rule the incumbent ESLint configs enforced at error, with its scope and its Oxlint equivalent, bridge or stated gap, and sees one seeded violation per rule fail through Oxlint before ESLint is retired (tooling/quality/eslint-parity.json).",
-  "TS-3":
-    "Task TS-3 runs the root, scripts and tooling programs in typecheck and the same-repository CI unit matrix, with the tracked-file inventory, strict central-test lint contexts and typed controls in place (design L9).",
 } satisfies Record<string, string>;
 
 export const reasons = {

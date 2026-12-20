@@ -29,13 +29,13 @@ TypeScript 7 is already in use.
    `rootDir`/`outDir`. Keep package exports as public runtime boundaries.
 7. After shared configuration or compiler changes, run the affected workspace and AST checks,
    tests and builds under the CI gate section of `docs/ai/rules/general.md`.
-8. Root configuration, `scripts/`, `tooling/` and the Base UI browser fixture
-   program compile in `typecheck:programs`; central tests have lint-context
-   programs, not a compile gate. Add a program or a tsconfig only with its entry in
-   `scripts/verify/typescript-programs.mts`; `bun run verify:typescript-programs`
-   fails when a file's programs disagree with `tooling/quality/program-inventory.json`
-   or a file outside `tests/` leaves every compiled program without a named
-   reason. The guide's "Programs outside the workspaces" section has the details.
+8. Root configuration, scripts, tooling and active central tests compile
+   in `typecheck:programs`. Give each active test one checked root. Keep
+   Node, browser and application globals in their own test programs. Register
+   new configs in `scripts/verify/typescript-programs.mts` and the root
+   program test. Run `bun run verify:typescript-programs` to check coverage
+   and exact paths for exceptions against `tooling/quality/program-inventory.json`.
+   See “Programs outside the workspaces” in the TypeScript guide.
 
 ## Guardrails
 

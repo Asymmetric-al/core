@@ -1,11 +1,9 @@
-import {
+import fs, {
   mkdtempSync,
   mkdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
-  readFileSync,
-  readdirSync,
   lstatSync,
   realpathSync,
   existsSync,
@@ -124,18 +122,15 @@ describe("repairWorkspaceLinks", () => {
     writeFileSync(hollowBuildInfo, "{}");
 
     const { repaired } = repairWorkspaceLinks(repoRoot, {
-      existsSync,
-      lstatSync,
-      mkdirSync,
-      readFileSync,
-      readdirSync,
+      ...fs,
       renameSync() {
-        const error = new Error("resource busy or locked");
-        (error as NodeJS.ErrnoException).code = "EBUSY";
+        const error: NodeJS.ErrnoException = new Error(
+          "resource busy or locked",
+        );
+
+        error.code = "EBUSY";
         throw error;
       },
-      rmSync,
-      symlinkSync,
     });
 
     expect(repaired).toHaveLength(0);
@@ -175,16 +170,10 @@ describe("repairWorkspaceLinks", () => {
     writeFileSync(hollowBuildInfo, "{}");
 
     const { repaired } = repairWorkspaceLinks(repoRoot, {
-      existsSync,
-      lstatSync,
-      mkdirSync,
-      readFileSync,
-      readdirSync,
-      renameSync,
-      rmSync,
+      ...fs,
       symlinkSync() {
-        const error = new Error("Symlinks are disabled");
-        (error as NodeJS.ErrnoException).code = "EPERM";
+        const error: NodeJS.ErrnoException = new Error("Symlinks are disabled");
+        error.code = "EPERM";
         throw error;
       },
     });
@@ -205,6 +194,7 @@ describe("repairWorkspaceLinks", () => {
 
     expect(() =>
       repairWorkspaceLinks(repoRoot, {
+        ...fs,
         existsSync(filePath) {
           if (isString(filePath) && filePath.includes(".repair-backup-")) {
             return true;
@@ -212,13 +202,6 @@ describe("repairWorkspaceLinks", () => {
 
           return existsSync(filePath);
         },
-        lstatSync,
-        mkdirSync,
-        readFileSync,
-        readdirSync,
-        renameSync,
-        rmSync,
-        symlinkSync,
       }),
     ).toThrow("Could not find an available backup path");
   });

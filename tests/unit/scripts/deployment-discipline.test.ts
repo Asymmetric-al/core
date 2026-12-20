@@ -9,6 +9,7 @@ import {
   validateLocalVercelConfig,
   validateVercelProjectSettings,
 } from "../../../scripts/verify/deployment-discipline.mjs";
+import { REQUIRED_CHECKS } from "../helpers/required-ci-checks";
 
 const deploymentChecks = z
   .array(z.object({ ok: z.boolean(), label: z.string() }))
@@ -82,6 +83,61 @@ const branchProtectionRule = {
   requiredDeploymentEnvironments: [],
 };
 
+const developContexts = Object.values(REQUIRED_CHECKS).flat();
+
+const queueRule = {
+  type: "merge_queue",
+  parameters: {
+    merge_method: "MERGE",
+    max_entries_to_build: 3,
+    min_entries_to_merge: 1,
+    max_entries_to_merge: 5,
+    min_entries_to_merge_wait_minutes: 1,
+    grouping_strategy: "ALLGREEN",
+    check_response_timeout_minutes: 120,
+  },
+};
+
+const repo = "Asymmetric-al/core";
+
+const activeQueue = {
+  ...queueRule,
+  ruleset_id: 29_991_479,
+  ruleset_source: repo,
+  ruleset_source_type: "Repository",
+};
+
+const ruleset = {
+  id: 29_991_479,
+  target: "branch",
+  source_type: "Repository",
+  source: repo,
+  enforcement: "active",
+  bypass_actors: [],
+  conditions: { ref_name: { include: ["refs/heads/develop"], exclude: [] } },
+  rules: [queueRule],
+};
+
+const queue = { repo, activeRules: [activeQueue], ruleset };
+
+const queuedStatus = {
+  strict: false,
+  checks: developContexts.map((context) => ({ context, app_id: 15_368 })),
+};
+
+const queuedDevelop = {
+  branch: "develop",
+  branchRule: branchProtectionRule,
+  protection: {
+    allow_force_pushes: { enabled: false },
+    required_pull_request_reviews: { required_approving_review_count: 0 },
+    required_status_checks: queuedStatus,
+  },
+  requiredApprovingReviewCount: 0,
+  requiredContexts: developContexts,
+  queue,
+};
+
 const vercelSettings = {
   link: {
     productionBranch: "production",
@@ -97,6 +153,152 @@ const vercelSettings = {
 };
 
 describe("deployment discipline verifier", () => {
+  it("accepts the enforced all-green develop queue in place of strict checks", () => {
+    expect(failedLabels(validateGitHubBranchProtection(queuedDevelop))).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ["missing queue proof", {}],
+    ["no active queue", { ...queue, activeRules: [] }],
+    ["ambiguous queues", { ...queue, activeRules: [activeQueue, activeQueue] }],
+    [
+      "additional ruleset checks",
+      {
+        ...queue,
+        activeRules: [
+          activeQueue,
+          {
+            type: "required_status_checks",
+            parameters: { required_status_checks: [{ context: "other-job" }] },
+          },
+        ],
+      },
+    ],
+    ["another repository", { ...queue, repo: "elsewhere/core" }],
+    [
+      "only the last entry must pass",
+      {
+        ...queue,
+        activeRules: [
+          {
+            ...activeQueue,
+            parameters: {
+              ...queueRule.parameters,
+              grouping_strategy: "HEADGREEN",
+            },
+          },
+        ],
+      },
+    ],
+    ["different ruleset", { ...queue, ruleset: { ...ruleset, id: 15 } }],
+    ["missing ruleset", { ...queue, ruleset: null }],
+    [
+      "evaluation only",
+      { ...queue, ruleset: { ...ruleset, enforcement: "evaluate" } },
+    ],
+    [
+      "unreadable bypass list",
+      { ...queue, ruleset: { ...ruleset, bypass_actors: undefined } },
+    ],
+    [
+      "bypass actor",
+      {
+        ...queue,
+        ruleset: {
+          ...ruleset,
+          bypass_actors: [{ actor_type: "RepositoryRole" }],
+        },
+      },
+    ],
+    ["removed queue", { ...queue, ruleset: { ...ruleset, rules: [] } }],
+    [
+      "branch target missing",
+      { ...queue, ruleset: { ...ruleset, conditions: {} } },
+    ],
+  ])("blocks non-strict develop with %s", (_, evidence) => {
+    const checks = validateGitHubBranchProtection({
+      ...queuedDevelop,
+      queue: evidence,
+    });
+
+    expect(failedLabels(checks)).toEqual([
+      "develop requires up-to-date status checks",
+    ]);
+  });
+
+  it.each([
+    ["unknown strict setting", { ...queuedStatus, strict: undefined }],
+    ["context names only", { strict: false, contexts: developContexts }],
+    [
+      "extra required job",
+      {
+        ...queuedStatus,
+        checks: [...queuedStatus.checks, { app_id: 15_368, context: "extra" }],
+      },
+    ],
+    [
+      "a missing job",
+      {
+        ...queuedStatus,
+        checks: queuedStatus.checks.filter(
+          ({ context }) => context !== "local-supabase-auth-mail-b",
+        ),
+      },
+    ],
+    [
+      "invalid job data",
+      { ...queuedStatus, checks: [...queuedStatus.checks.slice(1), null] },
+    ],
+    [
+      "another app",
+      {
+        ...queuedStatus,
+        checks: queuedStatus.checks.map((check) => ({ ...check, app_id: 1 })),
+      },
+    ],
+  ])("rejects queue proof with %s", (_, status) => {
+    const checks = validateGitHubBranchProtection({
+      ...queuedDevelop,
+      protection: {
+        ...queuedDevelop.protection,
+        required_status_checks: status,
+      },
+    });
+
+    expect(failedLabels(checks)).toContain(
+      "develop requires up-to-date status checks",
+    );
+  });
+
+  it("never substitutes a develop queue for strict production checks", () => {
+    const checks = validateGitHubBranchProtection({
+      ...queuedDevelop,
+      branch: "production",
+    });
+
+    expect(failedLabels(checks)).toEqual([
+      "production requires up-to-date status checks",
+    ]);
+  });
+
+  it("checks force pushes and reviews even with a valid queue", () => {
+    const checks = validateGitHubBranchProtection({
+      ...queuedDevelop,
+      branchRule: { ...branchProtectionRule, allowsForcePushes: true },
+      protection: {
+        ...queuedDevelop.protection,
+        required_pull_request_reviews: null,
+      },
+    });
+
+    expect(failedLabels(checks)).toEqual([
+      "develop force pushes disabled",
+      "develop requires 0 approving reviews",
+    ]);
+  });
+
   it("keeps the required production E2E gate bounded for CI spend control", () => {
     const workflow = readFileSync(
       ".github/workflows/ci-integration.yml",

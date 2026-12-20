@@ -43,7 +43,6 @@ const verifierSourcePath = path.join(
   "bun-version.mjs",
 );
 
-/** Official stable pin verified from the Bun v1.5.0 release (GitHub `bun-v1.5.0`) and its notes. */
 const VERIFIED_STABLE_BUN = "1.5.0";
 const PINNED_TURBO = "2.11.10";
 
@@ -129,7 +128,7 @@ function writeIsolatedWorkflow(
   );
 }
 
-function spawnVerifier(scriptPath: string, env?: NodeJS.ProcessEnv) {
+function spawnVerifier(scriptPath: string, env?: Partial<NodeJS.ProcessEnv>) {
   return spawnSync(process.execPath, [scriptPath], {
     encoding: "utf-8",
     env: env ? { ...process.env, ...env } : process.env,
@@ -241,6 +240,9 @@ describe("Bun toolchain pin sync", () => {
         `bunx bun@${VERIFIED_STABLE_BUN} install --cwd ../.. --frozen-lockfile`,
       );
       expect(vercelConfig.installCommand).not.toContain("--save-text-lockfile");
+      expect(buildCommand).toBe(
+        `cd ../.. && bunx bun@${VERIFIED_STABLE_BUN} run build:${app}`,
+      );
       expect(buildCommand, `${app} buildCommand`).not.toMatch(/--bun\b/);
 
       const appPackage = z
@@ -392,6 +394,48 @@ describe("workflow setup-bun step ownership", () => {
   const badStep =
     '      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: "9.9.9"\n';
 
+  it("validates a local composite at each caller with its own inherited Bun pin", () => {
+    const root = writePinFixture({
+      packageManager: "bun@1.4.0",
+      bunVersion: "1.4.0",
+    });
+
+    const workflow = path.join(root, ".github/workflows/ci.yml");
+
+    const action = path.join(
+      root,
+      ".github/actions/setup-migration-database/action.yml",
+    );
+
+    const call =
+      "    steps:\n      - uses: ./.github/actions/setup-migration-database\n";
+
+    mkdirSync(path.dirname(workflow), { recursive: true });
+    mkdirSync(path.dirname(action), { recursive: true });
+    writeFileSync(workflow, prefix + call);
+    const header = "runs:\n  using: composite\n  steps:\n";
+    writeFileSync(action, header + badStep);
+    expect(
+      collectGitHubWorkflowBunPinDrift(root, "1.4.0").join("\n"),
+    ).toContain("setup-migration-database");
+    writeFileSync(action, header + pinnedStep);
+    expect(collectGitHubWorkflowBunPinDrift(root, "1.4.0")).toEqual([]);
+    writeFileSync(
+      workflow,
+      `jobs:\n  check:\n    runs-on: ubuntu-latest\n${call}`,
+    );
+    expect(
+      collectGitHubWorkflowBunPinDrift(root, "1.4.0").join("\n"),
+    ).toContain("no BUN_VERSION");
+    writeFileSync(
+      action,
+      `${header}      - uses: ./.github/actions/setup-migration-database\n`,
+    );
+    expect(
+      collectGitHubWorkflowBunPinDrift(root, "1.4.0").join("\n"),
+    ).toContain("cycle");
+  });
+
   it("rejects a wrong setup pin masked by a commented env pin", () => {
     expect(
       drift(
@@ -509,6 +553,63 @@ describe("workflow setup-bun step ownership", () => {
 });
 
 describe("bun-version.mjs CLI", () => {
+  it("checks workspace manifest drift without installed dependencies", () => {
+    const { repoRoot } = writeIsolatedVerifier({
+      packageManager: `bun@${VERIFIED_STABLE_BUN}`,
+      bunVersion: VERIFIED_STABLE_BUN,
+    });
+
+    const script = "scripts/verify/bun-lock-drift.mjs";
+    copyFileSync(script, path.join(repoRoot, script));
+    const manifest = { name: "app", dependencies: { example: "1.0.0" } };
+    mkdirSync(path.join(repoRoot, "apps/app"), { recursive: true });
+    writeFileSync(
+      path.join(repoRoot, "package.json"),
+      JSON.stringify({ name: "core", workspaces: ["apps/*"] }),
+    );
+    const app = path.join(repoRoot, "apps/app/package.json");
+    writeFileSync(app, JSON.stringify(manifest));
+    writeFileSync(
+      path.join(repoRoot, "bun.lock"),
+      JSON.stringify({
+        lockfileVersion: 1,
+        workspaces: { "": { name: "core" }, "apps/app": manifest },
+      }),
+    );
+    const verified = spawnVerifier(path.join(repoRoot, script));
+    expect(verified.status, verified.stderr).toBe(0);
+    writeFileSync(
+      app,
+      JSON.stringify({ ...manifest, dependencies: { example: "2.0.0" } }),
+    );
+    const drift = spawnVerifier(path.join(repoRoot, script));
+    expect(drift.status).toBe(1);
+    expect(drift.stderr).toContain("apps/app/package.json");
+  });
+
+  it.each(["normal", "runtime"])(
+    "rejects a mismatched Bun runner after a Node shim changes PATH (%s)",
+    (mode) => {
+      const flags = mode === "runtime" ? ["--runtime"] : [];
+
+      const result = spawnSync(
+        process.execPath,
+        [verifierSourcePath, ...flags],
+        {
+          encoding: "utf-8",
+          env: {
+            ...process.env,
+            npm_config_user_agent: "bun/1.4.5 npm/? node/v26.3.0",
+          },
+        },
+      );
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("1.4.5");
+      expect(result.stderr).toContain(VERIFIED_STABLE_BUN);
+    },
+  );
+
   it("validates workflow pins before dependency installation", () => {
     const { repoRoot, scriptPath } = writeIsolatedVerifier({
       packageManager: `bun@${VERIFIED_STABLE_BUN}`,
@@ -650,6 +751,39 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
         : process.env,
     });
   }
+
+  it.skipIf(process.platform === "win32")(
+    "verifies the selected PATH install regardless of alternate Bun candidates",
+    () => {
+      const shadow = fakeRuntimeDir({ bun: "1.4.5" });
+
+      const actual = spawnSync("bun", ["--print", "process.execPath"], {
+        encoding: "utf-8",
+      }).stdout.trim();
+
+      const failed = spawnVerifier(verifierSourcePath, {
+        BUN_BINARY: actual,
+        PATH: `${shadow}${path.delimiter}${process.env.PATH}`,
+      });
+
+      expect(failed.status).toBe(1);
+      expect(failed.stderr).toContain("1.4.5");
+
+      const passed = spawnVerifier(verifierSourcePath, {
+        BUN_BINARY: path.join(shadow, "bun"),
+      });
+
+      expect(passed.status).toBe(0);
+
+      const missing = spawnVerifier(verifierSourcePath, {
+        BUN_BINARY: actual,
+        PATH: fakeRuntimeDir({}),
+      });
+
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toContain("not installed or not on PATH");
+    },
+  );
 
   it("reads the Node.js range from package.json engines", () => {
     expect(readEnginesNode(repositoryRoot)).toBe(nodeRange);

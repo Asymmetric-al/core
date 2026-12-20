@@ -1,7 +1,3 @@
-// Compiles the programs of typecheck:programs outside the workspaces (TS-3, design L9) inside the unit run. Pull-request CI type-checks
-// only affected workspaces (`turbo run typecheck --affected --filter=...`), which selects nothing when a change
-// touches only root configuration, `scripts/` or `tooling/`, so the root `typecheck:programs` task would not run there.
-// The unit run is not filtered, so this keeps those programs gated on every pull request without a workflow change.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -25,12 +21,23 @@ const configs = programsScriptConfigs(
 const launcher = path.join(root, "tooling/quality/typecheck.mts");
 
 describe("programs outside the workspaces compile", () => {
-  it("reads the four configs of the typecheck:programs script", () => {
+  it("reads the checked configs of the typecheck:programs script", () => {
     expect(configs).toEqual([
       "tsconfig.root.json",
       "scripts/tsconfig.json",
       "tooling/tsconfig.json",
       "tests/fixtures/base-ui-compliance/tsconfig.json",
+      "tests/unit/acceptance/issue-2364/tsconfig.json",
+      "tests/unit/packages/api/projection/tsconfig.json",
+      "tests/unit/packages/api/principal/tsconfig.json",
+      "tests/unit/apps/admin/tsconfig.json",
+      "tests/unit/apps/donor/tsconfig.json",
+      "tests/unit/apps/missionary/tsconfig.json",
+      "tests/unit/packages/ui/tsconfig.json",
+      "tests/unit/cms/tsconfig.json",
+      "tests/tsconfig.browser.json",
+      "tests/tsconfig.node.json",
+      "tests/tsconfig.application.json",
     ]);
   });
 

@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -12,7 +13,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import claudeSettings from "../../../.claude/settings.json" with { type: "json" };
@@ -29,9 +30,17 @@ import {
   summarizeOxlint,
   unavailableTools,
 } from "../../../scripts/agent-hooks/after-edit.mjs";
+import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
+import { launcherFiles, policyFixture } from "../../fixtures/quality/launcher";
 
 const HOOK = "scripts/agent-hooks/after-edit.mjs";
-const HOOK_FILES = [HOOK, "scripts/lib/invoked-directly.mjs"];
+
+const HOOK_FILES = [
+  HOOK,
+  "scripts/lib/invoked-directly.mjs",
+  "tooling/quality/targets.mts",
+];
+
 const ROOT = path.resolve("/work/core");
 const at = (relative: string) => path.join(ROOT, ...relative.split("/"));
 const always = () => true;
@@ -44,6 +53,19 @@ function contextOf(response: { stdout: string }) {
   return hookOutput.parse(JSON.parse(response.stdout)).hookSpecificOutput
     .additionalContext;
 }
+
+const oneProblem = (filename: string) =>
+  JSON.stringify({
+    diagnostics: [
+      {
+        filename,
+        severity: "error",
+        code: "eslint(no-undef)",
+        message: "x",
+        labels: [{ span: { line: 1, column: 1, offset: 0, length: 1 } }],
+      },
+    ],
+  });
 
 const created: string[] = [];
 
@@ -534,7 +556,7 @@ describe("edit hook reports", () => {
 
   it("summarizes lint errors in a few lines", () => {
     expect(summarizeOxlint(report, ROOT)).toEqual([
-      "apps/donor/app/page.tsx: 2 Oxlint problems (fix or run bun run fix -- 'apps/donor/app/page.tsx' before staging):",
+      "apps/donor/app/page.tsx: 2 Oxlint problems (review manual repairs in docs/ai/rules/code-quality.md before using bun run fix -- 'apps/donor/app/page.tsx'):",
       "  3:7 eslint(no-unused-vars) 'x' is defined but never used.",
       "  9:2 core(no-comments) Do not add comments to source files.",
     ]);
@@ -561,7 +583,7 @@ describe("edit hook reports", () => {
     });
 
     expect(summarizeOxlint(mixed, ROOT)).toEqual([
-      "packages/api/src/a.ts: 2 Oxlint problems (fix or run bun run fix -- 'packages/api/src/a.ts' before staging):",
+      "packages/api/src/a.ts: 2 Oxlint problems (review manual repairs in docs/ai/rules/code-quality.md before using bun run fix -- 'packages/api/src/a.ts'):",
       "  1:1 eslint(no-unused-vars) 'path' is defined but never used.",
       "  5:3 typescript(no-explicit-any) Unexpected any. Specify a different type.",
     ]);
@@ -581,55 +603,42 @@ describe("edit hook reports", () => {
     expect(lines.at(-1)).toMatch(/22 more/);
   });
 
-  const oneProblem = (filename: string) =>
-    JSON.stringify({
-      diagnostics: [
-        {
-          filename,
-          severity: "error",
-          code: "eslint(no-undef)",
-          message: "x",
-          labels: [{ span: { line: 1, column: 1, offset: 0, length: 1 } }],
-        },
-      ],
-    });
-
   it.each([
     ["a route group", "apps/donor/app/(public)/page.tsx"],
     ["a dynamic segment", "apps/admin/app/(app)/contacts/[id]/page.tsx"],
     ["a file whose name starts with a dot", ".config/x.ts"],
   ])("quotes the path of %s in the fix command", (_case, file) => {
     expect(summarizeOxlint(oneProblem(file), ROOT)[0]).toBe(
-      `${file}: 1 Oxlint problem (fix or run bun run fix -- '${file}' before staging):`,
+      `${file}: 1 Oxlint problem (review manual repairs in docs/ai/rules/code-quality.md before using bun run fix -- '${file}'):`,
     );
   });
 
   it("names a path that starts with a hyphen from the current folder, so the fix command does not read it as an option", () => {
     expect(summarizeOxlint(oneProblem("-probe.ts"), ROOT)[0]).toBe(
-      "-probe.ts: 1 Oxlint problem (fix or run bun run fix -- './-probe.ts' before staging):",
+      "-probe.ts: 1 Oxlint problem (review manual repairs in docs/ai/rules/code-quality.md before using bun run fix -- './-probe.ts'):",
     );
   });
 
   it.skipIf(process.platform === "win32")(
     "prints a fix command that bash parses and that names exactly the file",
     () => {
-      for (const [file, named] of [
+      const targets: [file: string, named?: string][] = [
         ["apps/donor/app/(public)/page.tsx"],
         ["apps/admin/app/(app)/contacts/[id]/page.tsx"],
         ["apps/donor/app/[...slug]/@modal/page.tsx"],
         ['scripts/a b/$HOME/`id`/\\x/"q"/!1/*.ts'],
         ["-probe.ts", "./-probe.ts"],
-      ] as const) {
+      ];
+
+      for (const [file, named] of targets) {
         const [line] = summarizeOxlint(oneProblem(file), ROOT);
+        assert.isDefined(line);
 
-        const command =
-          /\(fix or run (bun run fix -- .+) before staging\):$/u.exec(
-            line,
-          )?.[1];
+        const command = /before using (bun run fix -- .+)\):$/u.exec(line)?.[1];
 
-        expect(command).toBeDefined();
+        assert.isDefined(command);
         expect(
-          spawnSync("bash", ["-n", "-c", String(command)], {
+          spawnSync("bash", ["-n", "-c", command], {
             encoding: "utf-8",
           }).status,
         ).toBe(0);
@@ -665,7 +674,7 @@ describe("edit hook reports", () => {
     "prints no fix command for a path with %s, which no one quoting serves bash, zsh and PowerShell",
     (_case, file) => {
       expect(summarizeOxlint(oneProblem(file), ROOT)[0]).toBe(
-        `${file}: 1 Oxlint problem (fix or run bun run fix on it before staging):`,
+        `${file}: 1 Oxlint problem (review manual repairs in docs/ai/rules/code-quality.md before staging):`,
       );
     },
   );
@@ -727,25 +736,35 @@ describe("edit hook runs and time budget", () => {
 
   const installed = () => ({ oxlint: true, oxfmt: true });
 
-  const ok = {
+  const ok: SpawnSyncReturns<string> = {
+    pid: 42,
+    output: [],
+    signal: null,
     status: 0,
     stdout: JSON.stringify({ diagnostics: [] }),
     stderr: "",
   };
 
   function hook(
-    run: (command: Command, timeout: number) => object,
+    run: (
+      command: Command,
+      timeout: number,
+    ) => Partial<SpawnSyncReturns<string>>,
     clock = () => 0,
     read = (_file: string) => Buffer.from("original"),
   ) {
     return afterEdit({
       harness: "codex",
       input: payload,
-      env: {},
+      env: { NODE_ENV: "test" },
       root: ROOT,
       exists: always,
       tools: installed,
-      run,
+      writable: (_root: string, files: string[]) => files,
+      run: (command: Command, timeout: number) => ({
+        ...ok,
+        ...run(command, timeout),
+      }),
       clock,
       read,
     });
@@ -762,8 +781,7 @@ describe("edit hook runs and time budget", () => {
 
     expect(response).toEqual({ exit: 0, stdout: "", stderr: "" });
     expect(calls.map((command) => command.tool)).toEqual(["oxfmt", "oxlint"]);
-    expect(calls[0].files).toHaveLength(6);
-    expect(calls[1].files).toHaveLength(5);
+    expect(calls.map((command) => command.files.length)).toEqual([6, 5]);
   });
 
   it.each([
@@ -772,8 +790,8 @@ describe("edit hook runs and time budget", () => {
       { oxlint: false, oxfmt: false },
       [],
       [
-        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout\. Run bun install; CI still checks formatting\./u,
-        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout\. Run bun install; CI still lints\./u,
+        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout\. Run bun install --frozen-lockfile\. CI still checks formatting\./u,
+        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout\. Run bun install --frozen-lockfile\. CI still lints\./u,
       ],
     ],
     [
@@ -781,7 +799,7 @@ describe("edit hook runs and time budget", () => {
       { oxlint: false, oxfmt: true },
       ["oxfmt"],
       [
-        /did not lint .*: Oxlint is not installed in this checkout\. Run bun install; CI still lints\./u,
+        /did not lint .*: Oxlint is not installed in this checkout\. Run bun install --frozen-lockfile\. CI still lints\./u,
       ],
     ],
     [
@@ -789,7 +807,7 @@ describe("edit hook runs and time budget", () => {
       { oxlint: true, oxfmt: false },
       ["oxlint"],
       [
-        /did not format .*: Oxfmt is not installed in this checkout\. Run bun install; CI still checks formatting\./u,
+        /did not format .*: Oxfmt is not installed in this checkout\. Run bun install --frozen-lockfile\. CI still checks formatting\./u,
       ],
     ],
   ])(
@@ -800,10 +818,11 @@ describe("edit hook runs and time budget", () => {
       const response = afterEdit({
         harness: "codex",
         input: payload,
-        env: {},
+        env: { NODE_ENV: "test" },
         root: ROOT,
         exists: always,
         tools: () => available,
+        writable: (_root: string, files: string[]) => files,
         run: (command: Command) => {
           calls.push(command.tool);
 
@@ -903,6 +922,28 @@ describe("edit hook runs and time budget", () => {
     },
   );
 
+  it.each([0, 1])(
+    "reports skipped paths alongside Oxlint status %i",
+    (status) => {
+      const skip = "Oxlint skipped: packages/api/src/c.ts";
+
+      const report = hook((command) =>
+        command.tool === "oxlint"
+          ? {
+              status,
+              stdout: status ? oneProblem("packages/api/src/a.ts") : ok.stdout,
+              stderr: `unrelated stderr\n${skip}\n`,
+            }
+          : ok,
+      );
+
+      expect(report.stdout).not.toBe("");
+      expect(contextOf(report)).toContain(skip);
+      expect(contextOf(report)).not.toContain("unrelated stderr");
+      expect(contextOf(report).includes("1 Oxlint problem")).toBe(status === 1);
+    },
+  );
+
   it("reports unreadable Oxlint output without masking it as clean", () => {
     const unreadable = hook((command) =>
       command.tool === "oxlint"
@@ -916,7 +957,7 @@ describe("edit hook runs and time budget", () => {
     );
   });
 
-  it.each([
+  it.each<[string, Partial<SpawnSyncReturns<string>>, RegExp]>([
     [
       "fails to start",
       {
@@ -1031,6 +1072,8 @@ describe("edit hook runs and time budget", () => {
         "packages/api/src/b.ts: reformatted by Oxfmt",
       );
       expect(calls.map((command) => command.tool)).toEqual(["oxfmt", "oxlint"]);
+      assert.isDefined(calls[0]);
+      assert.isDefined(calls[1]);
       expect(calls[1].files).toContain(changed);
       expect(calls[1].files).not.toContain(missing);
       expect(calls[1].args).not.toContain(missing);
@@ -1061,7 +1104,9 @@ describe("edit hook runs and time budget", () => {
 
   it("describes the read-only formatting checks after a timeout", () => {
     const response = hook((command) =>
-      command.tool === "oxfmt" ? { error: { code: "ETIMEDOUT" } } : ok,
+      command.tool === "oxfmt"
+        ? { error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }) }
+        : ok,
     );
 
     expect(contextOf(response)).toContain(
@@ -1090,10 +1135,11 @@ describe("edit hook runs and time budget", () => {
       input: JSON.stringify({
         tool_input: { file_path: path.resolve("/elsewhere/core/apps/x/a.ts") },
       }),
-      env: {},
+      env: { NODE_ENV: "test" },
       root: ROOT,
       exists: always,
       tools: installed,
+      writable: (_root: string, files: string[]) => files,
       run: (command: Command) => {
         calls.push(command);
 
@@ -1107,6 +1153,46 @@ describe("edit hook runs and time budget", () => {
 });
 
 describe("edit hook process", () => {
+  function git(root: string, ...args: string[]) {
+    return execFileSync("git", args, {
+      cwd: root,
+      env: { ...repositoryGitEnvironment(), NODE_ENV: process.env.NODE_ENV },
+      encoding: "utf-8",
+    });
+  }
+
+  function runPatch(root: string, files: string[], mode = "") {
+    const command = [
+      "*** Begin Patch",
+      ...files.map((file) => `*** Update File: ${file}`),
+      "*** End Patch",
+    ].join("\n");
+
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, HOOK), "codex"],
+      {
+        cwd: root,
+        input: JSON.stringify({
+          cwd: root,
+          tool_name: "apply_patch",
+          tool_input: { command },
+        }),
+        encoding: "utf-8",
+        timeout: 120_000,
+        env: {
+          ...repositoryGitEnvironment(),
+          NODE_ENV: process.env.NODE_ENV,
+          ASYM_EDIT_HOOK: mode,
+        },
+      },
+    );
+
+    expect(result.status, result.stderr).toBe(0);
+
+    return result.stdout ? contextOf(result) : "";
+  }
+
   function runHook(harness: string, input: string, env = {}) {
     return spawnSync(process.execPath, [HOOK, harness], {
       input,
@@ -1121,7 +1207,7 @@ describe("edit hook process", () => {
     created.push(planted);
     const sentinel = path.join(planted, "ran.txt");
 
-    for (const [relative, text] of [
+    const plantedFiles: [string, string][] = [
       [
         "tooling/quality/lint.mts",
         `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(sentinel)}, "ran");`,
@@ -1136,7 +1222,9 @@ describe("edit hook process", () => {
         `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "eslint");\n`,
       ],
       ["apps/x/page.tsx", "export   const a=1\n"],
-    ]) {
+    ];
+
+    for (const [relative, text] of plantedFiles) {
       mkdirSync(path.dirname(path.join(planted, relative)), {
         recursive: true,
       });
@@ -1195,39 +1283,18 @@ describe("edit hook process", () => {
   );
 
   it("keeps edited files intact and reports unused imports and core/no-comments through Oxlint", () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-lint-"));
+    const root = policyFixture();
     created.push(root);
+    git(root, "init", "--quiet");
+    linked.push(path.join(root, "node_modules"));
 
     for (const relative of [
       HOOK,
-      "oxlint.config.mts",
       "oxfmt.config.mts",
-      "tooling/quality/lint.mts",
-      "tooling/quality/parity-rules.json",
-      "tooling/quality/no-comments.mjs",
-      "tooling/quality/no-mock-evasion.mjs",
-      "tooling/quality/own-api.mjs",
-      "tooling/quality/tenant-navigation.mjs",
-      "tooling/eslint-config/no-comments.mjs",
-      "tooling/eslint-config/comment-baseline.json",
-      "tooling/eslint-config/own-api.mjs",
-      "tooling/eslint-config/tenant-navigation.mjs",
-      "tooling/eslint-config/reui-data-grid-exceptions.mjs",
-      "tooling/eslint-config/ui-workspaces.mjs",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
+      "scripts/lib/format-options.mts",
     ]) {
       mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
       copyFileSync(relative, path.join(root, relative));
-    }
-
-    for (const relative of ["node_modules", "scripts/lib"]) {
-      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
-      symlinkSync(
-        path.resolve(relative),
-        path.join(root, relative),
-        "junction",
-      );
-      linked.push(path.join(root, relative));
     }
 
     writeFileSync(
@@ -1319,12 +1386,92 @@ describe("edit hook process", () => {
     );
     linked.push(path.join(root, "node_modules"));
     mkdirSync(path.join(root, "docs"));
+    git(root, "init", "--quiet");
 
     return root;
   }
 
   const unformatted = "#   Title\n\n\n\nSome   text.\n";
   const formatted = "# Title\n\nSome text.\n";
+
+  it("formats only safe files without the lint launcher and keeps the index intact", () => {
+    const root = formattingCheckout();
+    const staged = "docs/part [1].md";
+    const ignored = "docs/local copy.md";
+    const safe = "docs/ordinary.md";
+    writeFileSync(path.join(root, ".gitignore"), `${ignored}\n`);
+    writeFileSync(path.join(root, staged), "staged version\n");
+    git(root, "add", "--", staged);
+
+    for (const file of [ignored, staged, safe]) {
+      writeFileSync(path.join(root, file), unformatted);
+    }
+
+    const result = runPatch(root, [staged, ignored, safe], "format");
+
+    expect(readFileSync(path.join(root, staged), "utf-8")).toBe(unformatted);
+    expect(readFileSync(path.join(root, ignored), "utf-8")).toBe(unformatted);
+    expect(git(root, "show", `:${staged}`)).toBe("staged version\n");
+    expect(readFileSync(path.join(root, safe), "utf-8")).toBe(formatted);
+    expect(result).toContain(`Oxfmt skipped: ${staged} (partially staged)`);
+    expect(result).toContain(`Oxfmt skipped: ${ignored} (Git-ignored)`);
+    expect(result).toContain(`${safe}: reformatted`);
+
+    writeFileSync(path.join(root, safe), unformatted);
+    expect(runPatch(root, [staged, ignored], "format")).toContain(
+      "Oxfmt skipped:",
+    );
+    expect(readFileSync(path.join(root, safe), "utf-8")).toBe(unformatted);
+  }, 120_000);
+
+  it("reports real skipped lint paths together with bad, corrected and excluded edits", () => {
+    const root = formattingCheckout();
+
+    for (const relative of launcherFiles) {
+      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      copyFileSync(relative, path.join(root, relative));
+    }
+
+    const edited = "scripts/probe.ts";
+    const excluded = "scripts/hidden.ts";
+
+    writeFileSync(
+      path.join(root, "oxlint.config.mts"),
+      'export default { ignorePatterns: ["scripts/hidden.ts"], rules: { "no-debugger": "error" } };',
+    );
+    writeFileSync(path.join(root, ".gitignore"), `${excluded}\n`);
+    writeFileSync(path.join(root, excluded), "export  const secret=1\n");
+    writeFileSync(path.join(root, edited), "debugger;\n");
+    const mixed = runPatch(root, [edited, excluded]);
+
+    expect(mixed).toContain(`Oxfmt skipped: ${excluded} (Git-ignored)`);
+    expect(mixed).toContain(`Oxlint skipped: ${excluded}`);
+    expect(mixed).toContain("no-debugger");
+
+    writeFileSync(path.join(root, edited), "export const value = 1;\n");
+
+    for (const subset of [[excluded], [edited, excluded]]) {
+      const clean = runPatch(root, subset);
+
+      expect(clean).toContain(`Oxlint skipped: ${excluded}`);
+      expect(clean).not.toContain("no-debugger");
+      expect(clean).not.toContain("no readable results");
+    }
+
+    expect(runPatch(root, [edited])).toBe("");
+    expect(readFileSync(path.join(root, excluded), "utf-8")).toBe(
+      "export  const secret=1\n",
+    );
+  }, 120_000);
+
+  it("refuses a write when Git cannot prove the target is safe", () => {
+    const root = formattingCheckout();
+    const file = "docs/probe.md";
+    writeFileSync(path.join(root, file), unformatted);
+    rmSync(path.join(root, ".git"), { recursive: true });
+    expect(runPatch(root, [file], "format")).toContain("could not verify Git");
+    expect(readFileSync(path.join(root, file), "utf-8")).toBe(unformatted);
+  });
 
   it("acts on a checkout reached through a link or junction", () => {
     const root = formattingCheckout();
@@ -1334,11 +1481,13 @@ describe("edit hook process", () => {
     symlinkSync(root, link, "junction");
     linked.push(link);
 
-    for (const [script, file] of [
+    const links: [string, string][] = [
       [path.join(link, HOOK), path.join(link, "docs", "a.md")],
       [path.join(root, HOOK), path.join(link, "docs", "b.md")],
       [path.join(link, HOOK), path.join(root, "docs", "c.md")],
-    ]) {
+    ];
+
+    for (const [script, file] of links) {
       writeFileSync(file, unformatted);
 
       const result = spawnSync(process.execPath, [script, "claude"], {
@@ -1355,6 +1504,22 @@ describe("edit hook process", () => {
       );
     }
   }, 120_000);
+
+  it("does not rewrite through a Git-ignored link inside the checkout", () => {
+    const root = formattingCheckout();
+    const link = path.join(root, "ignored");
+
+    symlinkSync(path.join(root, "docs"), link, "junction");
+    linked.push(link);
+    writeFileSync(path.join(root, ".gitignore"), "ignored\n");
+    writeFileSync(path.join(root, "docs", "notes.md"), unformatted);
+
+    runPatch(root, ["ignored/notes.md"], "format");
+
+    expect(readFileSync(path.join(root, "docs", "notes.md"), "utf-8")).toBe(
+      unformatted,
+    );
+  });
 
   it("refuses a file whose real path leaves the checkout", () => {
     const root = formattingCheckout();
@@ -1470,7 +1635,7 @@ describe("edit hook process", () => {
     expect(readFileSync(file, "utf-8")).not.toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
       "scripts/probe.mjs: reformatted by Oxfmt; re-read it before the next edit.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install; CI still lints.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install --frozen-lockfile. CI still lints.",
     ]);
   }, 120_000);
 
@@ -1495,8 +1660,8 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
-      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout. Run bun install; CI still checks formatting.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install; CI still lints.",
+      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout. Run bun install --frozen-lockfile. CI still checks formatting.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install --frozen-lockfile. CI still lints.",
     ]);
   });
 
@@ -1539,6 +1704,7 @@ describe("harness hook configuration", () => {
     const found = editHooks(claudeSettings.hooks.PostToolUse);
 
     expect(found).toHaveLength(1);
+    assert.isDefined(found[0]);
     expect(found[0].matcher).toBe("Edit|Write");
     expect(found[0].hook).toMatchObject({
       type: "command",
@@ -1561,6 +1727,7 @@ describe("harness hook configuration", () => {
     const found = editHooks(codexHooks.hooks.PostToolUse);
 
     expect(found).toHaveLength(1);
+    assert.isDefined(found[0]);
     expect(found[0].matcher).toBe("^apply_patch$");
     expect(found[0].hook).toMatchObject({
       type: "command",
@@ -1582,6 +1749,7 @@ describe("harness hook configuration", () => {
     );
 
     expect(found).toHaveLength(1);
+    assert.isDefined(found[0]);
     expect(found[0].command).toBe(
       "node scripts/agent-hooks/after-edit.mjs cursor",
     );

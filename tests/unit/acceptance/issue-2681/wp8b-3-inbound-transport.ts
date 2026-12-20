@@ -87,6 +87,7 @@ export function dispatchTransport(
                 "mail_delivery_apply_event",
                 "mark_tenant_email_settings_inbound_proven",
                 "inbound_email_record_body",
+                "inbound_email_record_routing_failure",
                 "inbound_email_record_attachments",
                 "inbound_email_release_dispatch",
                 "inbound_email_route_to_support_hub",
