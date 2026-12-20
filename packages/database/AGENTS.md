@@ -6,7 +6,7 @@
 - No product module makes a browser database client: no Data API, Auth API or Realtime from a page (`bun run verify:data-boundary` refuses one). Storage on the project's own host, by path, is the one named exception.
 - Do not add feature-local table reads in apps; add or extend a route and its hook.
 - Schema and RLS changes belong in `supabase/migrations` with `supabase/AGENTS.md` — not ad-hoc SQL in this package.
-- Generated database types must stay aligned with migrations. Do not hand-edit generated output as the source of truth.
+- Generated database types must stay aligned with migrations. Do not hand-edit generated output as the source of truth. Regenerate with `bun run db:types` (needs Docker); the required `local-supabase` job fails on a stale file (`bun run db:types --check`, #3298).
 - TanStack DB + Supabase integration guidance: `docs/guides/development/tanstack-integration.md`. Inspect installed versions before coding, and do not add a TanStack package the workspace does not already use without an explicit request.
 
 ## Triggers

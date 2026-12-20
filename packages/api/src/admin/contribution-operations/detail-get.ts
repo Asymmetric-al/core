@@ -26,6 +26,11 @@ import type { OperationRouteContext } from "../../shared/with-operation";
 
 const CLOSED_STAGED_GIFT_STATUSES = new Set(["refunded", "voided", "failed"]);
 
+const RECEIPT_REFUSALS = [
+  "corrected_receipt_file_unavailable",
+  "receipt_delivery_requires_review",
+] as const;
+
 async function contributionIdOf(
   routeContext: OperationRouteContext | undefined,
 ): Promise<string> {
@@ -101,10 +106,8 @@ export const GET = withOperation(
 
       const refusal =
         attempt?.status === "not_sent" &&
-        attempt.recipient_id === detail.donor?.id &&
-        (attempt.error_code === "corrected_receipt_file_unavailable" ||
-          attempt.error_code === "receipt_delivery_requires_review")
-          ? attempt.error_code
+        attempt.recipient_id === detail.donor?.id
+          ? RECEIPT_REFUSALS.find((code) => code === attempt.error_code)
           : undefined;
 
       const matchesSuppression =
