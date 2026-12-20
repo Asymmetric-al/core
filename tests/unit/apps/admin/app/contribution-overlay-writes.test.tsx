@@ -8,6 +8,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   waitFor,
   within,
 } from "@testing-library/react";
@@ -33,6 +34,7 @@ import { RECEIPT_QUEUED_MESSAGE } from "../../../../../apps/admin/app/(app)/cont
 import {
   ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
   contributionDetailQueryKey,
+  useContributionDetail,
 } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { QueryObserver } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { UnknownOutcomeError } from "../../../../../apps/admin/features/mission-control/route-answer";
@@ -687,10 +689,17 @@ function queuedAnswer() {
   });
 }
 
+type HubReceiptState = "queued" | "sending" | "sent" | null;
+
+type StateForRead = (
+  read: number,
+) => HubReceiptState | Promise<HubReceiptState>;
+
 function stubReceiptRoutes(input: {
   attemptForRead: (read: number) => Attempt;
   factsVersion?: number;
   receiptState?: "sent" | "failed";
+  stateForRead?: StateForRead;
   previouslyAccepted?: true;
   answer?: () => Response;
 }) {
@@ -712,17 +721,22 @@ function stubReceiptRoutes(input: {
 
       const answer = receiptDetailAnswer(input.attemptForRead(reads));
 
+      const state = input.stateForRead
+        ? await input.stateForRead(reads)
+        : (input.receiptState ?? "sent");
+
       return Response.json({
         ...answer,
         contribution: {
           ...answer.contribution,
-          ...(input.factsVersion === undefined ||
+          ...(state === null ||
+          input.factsVersion === undefined ||
           input.factsVersion === 0 ||
           Number.isNaN(input.factsVersion)
             ? undefined
             : {
                 receiptState: {
-                  state: input.receiptState ?? "sent",
+                  state,
                   previouslyAccepted: input.previouslyAccepted,
                   factsVersion: input.factsVersion,
                   receiptNumber: 18,
@@ -1046,33 +1060,12 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
     });
   }
 
-  function stubHubReceipt(stateForRead: (read: number) => "queued" | "sent") {
-    let reads = 0;
-
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        reads += 1;
-        const answer = receiptDetailAnswer(null);
-
-        return Response.json({
-          ...answer,
-          contribution: {
-            ...answer.contribution,
-            receiptState: {
-              state: stateForRead(reads),
-              factsVersion: 1,
-              receiptNumber: 18,
-              attemptedAt: null,
-              nextAttemptAt: null,
-              reason: null,
-            },
-          },
-        });
-      }),
-    );
-
-    return { reads: () => reads };
+  function stubHubReceipt(stateForRead: StateForRead) {
+    return stubReceiptRoutes({
+      attemptForRead: () => null,
+      factsVersion: 1,
+      stateForRead,
+    });
   }
 
   function openCrmGiftHistory() {
@@ -1092,6 +1085,134 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
 
     return { reads: () => reads, unsubscribe };
   }
+
+  it("replaces the slow CRM read from Send once when two gift views see delivery", async ({
+    onTestFinished,
+  }) => {
+    usePollTimers();
+    const client = getQueryClient();
+    const queryKey = [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "donor-1"];
+    const delayed = gate();
+    const sendReads: AbortSignal[] = [];
+    let delivered = false;
+    let freshReads = 0;
+
+    const history = (receiptStatus: string) => ({
+      giftHistory: [{ donationId: DONATION_ID, shared: { receiptStatus } }],
+    });
+
+    client.setQueryData(queryKey, history("not_sent"));
+
+    const crm = new QueryObserver(client, {
+      queryKey,
+      staleTime: 30_000,
+      queryFn: async ({ signal }) => {
+        if (!delivered) {
+          sendReads.push(signal);
+          await delayed.opened;
+
+          return history("pending");
+        }
+
+        freshReads += 1;
+
+        return history("sent");
+      },
+    });
+
+    onTestFinished(crm.subscribe(() => {}));
+
+    const routes = stubReceiptRoutes({
+      attemptForRead: () =>
+        delivered ? { id: NEW_DELIVERY_ID, status: "sent" } : null,
+      factsVersion: 1,
+      stateForRead: (read) => {
+        if (read === 1) {
+          return null;
+        }
+
+        if (read === 2) {
+          return "queued";
+        }
+
+        return delivered ? "sent" : "sending";
+      },
+    });
+
+    const view = renderOverlay();
+    fireEvent.click(await view.findByRole("button", { name: "Send receipt" }));
+    await waitFor(() => expect(routes.reads()).toBe(2));
+
+    const inline = renderHook(
+      () => useContributionDetail(DONATION_ID.toUpperCase()),
+      {
+        wrapper: QueryProvider,
+      },
+    );
+
+    await waitFor(() =>
+      expect(inline.result.current.data?.receiptState?.state).toBe("queued"),
+    );
+    const started = sendReads.length;
+    expect(sendReads.filter((signal) => !signal.aborted)).toHaveLength(1);
+
+    await settle(HUB_POLL_MS);
+    await waitFor(() =>
+      expect(inline.result.current.data?.receiptState?.state).toBe("sending"),
+    );
+    expect(sendReads).toHaveLength(started);
+
+    delivered = true;
+    await settle(HUB_POLL_MS);
+    await waitFor(() =>
+      expect(inline.result.current.data?.receiptState?.state).toBe("sent"),
+    );
+    expect(crm.getCurrentResult().data).toEqual(history("sent"));
+    expect(sendReads.every((signal) => signal.aborted)).toBe(true);
+    delayed.open();
+    await settle(HUB_POLL_MS * 20);
+
+    expect(crm.getCurrentResult().data).toEqual(history("sent"));
+    expect(freshReads).toBe(1);
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false);
+  });
+
+  it("ignores a late sent answer from a cancelled gift poll", async ({
+    onTestFinished,
+  }) => {
+    usePollTimers();
+    const delayed = gate();
+    const crm = openCrmGiftHistory();
+    onTestFinished(crm.unsubscribe);
+
+    const routes = stubHubReceipt(async (read) => {
+      if (read === 1) {
+        return "queued";
+      }
+
+      await delayed.opened;
+
+      return "sent";
+    });
+
+    const { result } = renderHook(() => useContributionDetail(DONATION_ID), {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() =>
+      expect(result.current.data?.receiptState?.state).toBe("queued"),
+    );
+    await settle(HUB_POLL_MS);
+    expect(routes.reads()).toBe(2);
+    await getQueryClient().cancelQueries({
+      queryKey: contributionDetailQueryKey(DONATION_ID),
+    });
+    delayed.open();
+    await settle(1);
+
+    expect(result.current.data?.receiptState?.state).toBe("queued");
+    expect(crm.reads()).toBe(1);
+  });
 
   it("reads the CRM gift history again once, when the Hub receipt leaves queued (red: it kept saying Receipt queued after the gift said sent)", async () => {
     usePollTimers();

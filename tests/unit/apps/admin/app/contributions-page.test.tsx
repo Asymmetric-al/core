@@ -63,6 +63,8 @@ const repoRoot = new NodeURL("../../../../../", import.meta.url);
 
 type WorkspaceProps = React.ComponentProps<typeof Workspace>;
 
+const abortSignal: unknown = expect.any(AbortSignal);
+
 const contributions = vi.fn<() => WorkspaceProps["contributionsQuery"]>();
 const attention = vi.fn<() => WorkspaceProps["needsAttentionQuery"]>();
 
@@ -1044,6 +1046,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000123",
         {
           headers: new Headers({ accept: "application/json" }),
+          signal: abortSignal,
           credentials: "same-origin",
           cache: "no-store",
         },
@@ -1177,6 +1180,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000124",
       {
         headers: new Headers({ accept: "application/json" }),
+        signal: abortSignal,
         credentials: "same-origin",
         cache: "no-store",
       },

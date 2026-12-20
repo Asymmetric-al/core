@@ -206,6 +206,8 @@ function CrmProviders({ children }: { children: React.ReactNode }) {
 const DONOR_RECORD_ID = "record-donor-1";
 const DONATION_ID = "00000000-0000-4000-8000-00000000d001";
 
+const abortSignal: unknown = expect.any(AbortSignal);
+
 const crmGridRow = {
   id: DONOR_RECORD_ID,
   recordType: "individual",
@@ -723,6 +725,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         {
           credentials: "same-origin",
           headers: new Headers({ accept: "application/json" }),
+          signal: abortSignal,
           cache: "no-store",
         },
       );
