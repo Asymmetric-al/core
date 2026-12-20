@@ -771,6 +771,44 @@ describe("CRM records workspace", () => {
     ).toBeTruthy();
   });
 
+  it("keeps loaded records beside a failed refresh, with a working Retry", async () => {
+    seed(
+      gridState({
+        rows: [makeRow(0)],
+        tableError: Object.assign(
+          new Error("Failed to load CRM records (503)"),
+          { status: 503 },
+        ),
+      }),
+    );
+    renderWorkspace();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't refresh CRM records");
+    expect(alert.textContent).toContain(
+      "Showing the CRM records loaded before.",
+    );
+    expect(recordButtons()).toHaveLength(1);
+    const before = recordRequests.mock.calls.length;
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(recordRequests.mock.calls.length).toBeGreaterThan(before),
+    );
+  });
+
+  it("withdraws loaded records when CRM access has ended", async () => {
+    seed(
+      gridState({
+        rows: [makeRow(0)],
+        tableError: Object.assign(new Error("Forbidden"), { status: 403 }),
+      }),
+    );
+    renderWorkspace();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Access required");
+    expect(screen.queryByRole("button", { name: /^Record person/ })).toBeNull();
+    expect(screen.queryByText("Couldn't refresh CRM records")).toBeNull();
+  });
+
   it("keeps the donor report when only a search or filter is empty", async () => {
     // The report ignores search and filters, so it still has rows to export.
     seed(

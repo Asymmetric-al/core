@@ -100,6 +100,10 @@
       "types": "./document-storage.ts",
       "default": "./document-storage.ts"
     },
+    "./load-failure": {
+      "types": "./load-failure.ts",
+      "default": "./load-failure.ts"
+    },
     "./own-api": {
       "types": "./own-api.ts",
       "default": "./own-api.ts"

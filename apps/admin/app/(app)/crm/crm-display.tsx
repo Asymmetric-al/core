@@ -92,6 +92,21 @@ export function crmPanelError(
   };
 }
 
+export function crmRefreshNotice(
+  error: Error | null | undefined,
+  { resource, onRetry }: { resource: string; onRetry: () => void },
+): { title: string; message: string; onRetry: () => void } | null {
+  if (!error) {
+    return null;
+  }
+
+  return {
+    title: `Couldn't refresh ${resource}`,
+    message: `Showing the ${resource} loaded before. ${crmLoadErrorMessage(error)}`,
+    onRetry,
+  };
+}
+
 /** "Oct 31, 2026", or null for a missing or unparseable value. */
 export function formatCrmDate(value: string | null | undefined): string | null {
   if (!value) {

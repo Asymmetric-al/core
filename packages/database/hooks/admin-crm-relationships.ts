@@ -8,6 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import { readLoadFailure } from "../load-failure";
 
 import type {
   CrmRelationshipRow,
@@ -275,16 +276,21 @@ async function fetchCrmRelationships({
   );
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to load CRM relationships (${response.status})`,
+    throw Object.assign(
+      new Error(
+        await readErrorText(
+          response,
+          `Failed to load CRM relationships (${response.status})`,
+        ),
       ),
+      { status: response.status },
     );
   }
 
   return pageSchema.parse(await response.json());
 }
+
+const NO_RELATIONSHIPS: CrmRelationshipRow[] = [];
 
 export function useAdminCrmRelationshipsGrid() {
   const [search, setSearch] = React.useState("");
@@ -350,6 +356,14 @@ export function useAdminCrmRelationshipsGrid() {
       : { relationships, hasIncompleteRows: true as const };
   }, [relationshipsQuery.data]);
 
+  const failure = readLoadFailure(relationshipsQuery.error, {
+    hasRows: grid.relationships.length > 0,
+  });
+
+  const shownGrid = failure.blocking
+    ? { relationships: NO_RELATIONSHIPS, hasIncompleteRows: false as const }
+    : grid;
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
 
   const loadMore = React.useCallback(() => {
@@ -372,15 +386,15 @@ export function useAdminCrmRelationshipsGrid() {
     onRefresh: relationshipsQuery.refetch,
     onSearchChange: setSearch,
     onSortingChange: setSorting,
-    ...grid,
-    report: firstPage?.report ?? null,
+    ...shownGrid,
+    refreshError: failure.retained,
+    report: failure.blocking ? null : (firstPage?.report ?? null),
     rollback: firstPage?.rollback,
     search,
     sorting,
-    tableError:
-      relationshipsQuery.error instanceof Error
-        ? relationshipsQuery.error
-        : null,
-    totalCount: relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null,
+    tableError: failure.blocking,
+    totalCount: failure.blocking
+      ? null
+      : (relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null),
   };
 }

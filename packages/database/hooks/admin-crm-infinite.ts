@@ -9,6 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
+import { readLoadFailure } from "../load-failure";
 
 import { readListFilter, readTextFilter } from "./column-filters";
 import { useGridStaging } from "./use-grid-staging";
@@ -208,15 +209,20 @@ async function fetchCrmPage({
   if (!response.ok) {
     const { error } = await readErrorBody(response);
 
-    throw new Error(
-      error === undefined || error === ""
-        ? `Failed to load CRM records (${response.status})`
-        : error,
+    throw Object.assign(
+      new Error(
+        error === undefined || error === ""
+          ? `Failed to load CRM records (${response.status})`
+          : error,
+      ),
+      { status: response.status },
     );
   }
 
   return pageSchema.parse(await response.json());
 }
+
+const NO_CRM_ROWS: CrmGridRow[] = [];
 
 export function useAdminCrmRecordsInfiniteGrid(
   options: {
@@ -325,6 +331,14 @@ export function useAdminCrmRecordsInfiniteGrid(
       : { rows, hasIncompleteRows: true as const };
   }, [loadedRowsQuery.data]);
 
+  const failure = readLoadFailure(infiniteQuery.error, {
+    hasRows: flattenedRows.length > 0,
+  });
+
+  const shownGrid = failure.blocking
+    ? { rows: NO_CRM_ROWS, hasIncompleteRows: false as const }
+    : grid;
+
   const { refetch: refetchRecords } = infiniteQuery;
 
   const refresh = React.useCallback(async () => {
@@ -334,9 +348,9 @@ export function useAdminCrmRecordsInfiniteGrid(
   return {
     columnFilters,
     hasMore: infiniteQuery.hasNextPage ?? false,
-    isError: infiniteQuery.isError,
+    isError: failure.blocking !== null,
     isFetchingMore: infiniteQuery.isFetchingNextPage,
-    isLoading: infiniteQuery.isPending && grid.rows.length === 0,
+    isLoading: infiniteQuery.isPending && shownGrid.rows.length === 0,
     loadMore: () => {
       if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
         runDetached(infiniteQuery.fetchNextPage());
@@ -345,9 +359,9 @@ export function useAdminCrmRecordsInfiniteGrid(
     onFiltersChange: setColumnFilters,
     onRefresh: refresh,
     onSortingChange: setSorting,
-    ...grid,
+    ...shownGrid,
+    refreshError: failure.retained,
     sorting,
-    tableError:
-      infiniteQuery.error instanceof Error ? infiniteQuery.error : null,
+    tableError: failure.blocking,
   };
 }

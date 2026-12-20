@@ -4,7 +4,10 @@ import {
   crmRecordAvatarTransitionName,
   crmRecordTitleTransitionName,
 } from "@asym/lib/view-transitions";
-import { DataGridSearch } from "@asym/ui/components/data-grid-panel";
+import {
+  DataGridRefreshNotice,
+  DataGridSearch,
+} from "@asym/ui/components/data-grid-panel";
 import {
   Avatar,
   AvatarFallback,
@@ -46,6 +49,7 @@ import {
 import { crmRecordsCountLabel } from "./records-grid";
 
 import type { CrmGridRow } from "./types";
+import type { DataGridPanelError } from "@asym/ui/components/data-grid-panel";
 import type { ReactNode } from "react";
 
 const UNKNOWN_STATUS = "unknown";
@@ -362,6 +366,7 @@ export function KanbanView({
   onLoadMore,
   isLoading = false,
   error = null,
+  refreshError = null,
   onRetry,
   actions,
 }: {
@@ -378,6 +383,7 @@ export function KanbanView({
   onLoadMore?: () => void;
   isLoading?: boolean;
   error?: Error | null;
+  refreshError?: DataGridPanelError | null;
   onRetry?: () => void;
   /** Refresh and export, as the table's toolbar has them. */
   actions?: ReactNode;
@@ -525,6 +531,9 @@ export function KanbanView({
             {actions}
           </div>
         </div>
+        {refreshError && !error ? (
+          <DataGridRefreshNotice error={refreshError} />
+        ) : null}
         {body}
       </section>
     </Card>

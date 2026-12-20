@@ -2,6 +2,7 @@
 
 import { adminContributionsListAnswerSchema } from "@asym/api/admin/contributions/answers";
 import type { AdminContributionsListAnswer } from "@asym/api/admin/contributions/answers";
+import { readLoadFailure } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
@@ -201,6 +202,8 @@ export function useAdminContributions(): AdminContributionsList {
     [pages],
   );
 
+  const failure = readLoadFailure(query.error, { hasRows });
+
   const retryOlder = useCallback(() => {
     runDetached(fetchNextPage({ cancelRefetch: false }));
   }, [fetchNextPage]);
@@ -212,30 +215,28 @@ export function useAdminContributions(): AdminContributionsList {
   // While a retry is in flight the issue clears, so the hub shows progress
   // rather than a stale failure.
   const loadIssue = useMemo<ContributionsLoadIssue | null>(() => {
-    if (!queryFailed || !hasRows || isFetching) {
+    if (failure.retained === null || isFetching) {
       return null;
     }
 
     const message =
-      query.error?.message?.trim() || "Could not load contributions.";
+      failure.retained.message.trim() || "Could not load contributions.";
 
     return isFetchNextPageError
       ? { kind: "older", message, onRetry: retryOlder }
       : { kind: "refresh", message, onRetry: retryRefresh };
   }, [
-    hasRows,
+    failure.retained,
     isFetchNextPageError,
     isFetching,
-    query.error,
-    queryFailed,
     retryOlder,
     retryRefresh,
   ]);
 
   return {
-    data: rows,
+    data: failure.blocking ? undefined : rows,
     isPending: query.isPending,
-    isError: queryFailed && !hasRows,
+    isError: failure.blocking !== null,
     error: query.error,
     refetch,
     // A retried older page counts as loading even before the failure clears.

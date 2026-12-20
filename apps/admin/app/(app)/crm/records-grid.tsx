@@ -61,6 +61,7 @@ import {
   crmInitials,
   crmPanelError,
   crmRecordOwner,
+  crmRefreshNotice,
   formatCrmDate,
   formatCrmMoneyCents,
   toCrmLabel,
@@ -555,6 +556,7 @@ export function CrmRecordsGrid({
     onFiltersChange,
     onRefresh,
     onSortingChange,
+    refreshError,
     rows,
     sorting,
     tableError,
@@ -652,6 +654,12 @@ export function CrmRecordsGrid({
         label="CRM records"
         isLoading={isLoading}
         error={crmPanelError(tableError, {
+          resource: "CRM records",
+          onRetry: () => {
+            runDetached(onRefresh());
+          },
+        })}
+        refreshError={crmRefreshNotice(refreshError, {
           resource: "CRM records",
           onRetry: () => {
             runDetached(onRefresh());

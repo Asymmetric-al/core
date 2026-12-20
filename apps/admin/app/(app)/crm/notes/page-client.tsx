@@ -89,6 +89,7 @@ import {
   CrmRefreshButton,
   CrmSkipLink,
   crmPanelError,
+  crmRefreshNotice,
   isCrmPermissionError,
   formatCrmDate,
 } from "../crm-display";
@@ -498,6 +499,7 @@ export function CrmNotesWorkspace({
     onSortingChange,
     search,
     sorting,
+    refreshError,
     tableError: queryError,
     totalCount,
   } = grid;
@@ -654,6 +656,12 @@ export function CrmNotesWorkspace({
               })}
               // An access denial reads "Access required", without a Retry.
               error={crmPanelError(tableError, {
+                resource: "CRM notes",
+                onRetry: () => {
+                  runDetached(onRefresh());
+                },
+              })}
+              refreshError={crmRefreshNotice(refreshError, {
                 resource: "CRM notes",
                 onRetry: () => {
                   runDetached(onRefresh());

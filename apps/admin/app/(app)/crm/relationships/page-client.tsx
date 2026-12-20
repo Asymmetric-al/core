@@ -86,6 +86,7 @@ import {
   CrmSkipLink,
   CrmStatusBadge,
   crmPanelError,
+  crmRefreshNotice,
   formatCrmDate,
   formatCrmMoneyCents,
 } from "../crm-display";
@@ -635,6 +636,7 @@ export default function CrmRelationshipsPageClient() {
     report,
     search,
     sorting,
+    refreshError,
     tableError: queryError,
     totalCount,
   } = useAdminCrmRelationshipsGrid();
@@ -835,6 +837,12 @@ export default function CrmRelationshipsPageClient() {
             })}
             // An access denial reads "Access required", without a Retry.
             error={crmPanelError(tableError, {
+              resource: "CRM relationships",
+              onRetry: () => {
+                runDetached(onRefresh());
+              },
+            })}
+            refreshError={crmRefreshNotice(refreshError, {
               resource: "CRM relationships",
               onRetry: () => {
                 runDetached(onRefresh());

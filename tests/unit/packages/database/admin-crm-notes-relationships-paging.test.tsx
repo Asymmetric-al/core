@@ -458,9 +458,14 @@ describe("CRM HTTP contracts", () => {
 
     await waitFor(() =>
       expect(result.current).toEqual({
-        records: new Error("Failed to load CRM records (401)"),
-        notes: new Error("Forbidden"),
-        relationships: new Error("Failed to load CRM relationships (401)"),
+        records: Object.assign(new Error("Failed to load CRM records (401)"), {
+          status: 401,
+        }),
+        notes: Object.assign(new Error("Forbidden"), { status: 403 }),
+        relationships: Object.assign(
+          new Error("Failed to load CRM relationships (401)"),
+          { status: 401 },
+        ),
         report: new Error("Failed to load CRM report (401)"),
       }),
     );
@@ -539,8 +544,9 @@ describe("CRM HTTP contracts", () => {
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     act(() => result.current.loadMore());
     await waitFor(() =>
-      expect(result.current.tableError).toBeInstanceOf(Error),
+      expect(result.current.refreshError).toBeInstanceOf(Error),
     );
+    expect(result.current.tableError).toBeNull();
     expect(result.current.notes).toStrictEqual([note]);
     expect(result.current.hasIncompleteRows).toBe(false);
   });

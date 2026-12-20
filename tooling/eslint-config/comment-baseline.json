@@ -727,7 +727,7 @@
   "packages/database/hooks/missionary-portal.ts": 4,
   "packages/database/http/parse-json-response.ts": 1,
   "packages/database/own-api.ts": 8,
-  "packages/database/providers/query-client.ts": 4,
+  "packages/database/providers/query-client.ts": 1,
   "packages/database/query-keys.ts": 4,
   "packages/database/request-scope-headers.ts": 7,
   "packages/database/scope-reload-notice.tsx": 9,

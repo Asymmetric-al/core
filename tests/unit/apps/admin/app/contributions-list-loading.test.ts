@@ -321,4 +321,27 @@ describe("useAdminContributions", () => {
     expect(result.current.isError).toBe(false);
     expect(result.current.data?.map((row) => row.id)).toEqual(["g1", "g2"]);
   });
+
+  it.each([401, 403])(
+    "withdraws the loaded gifts when a refresh is refused (%i)",
+    async (status) => {
+      fetchMock.mockResolvedValueOnce(
+        okJson(page(["g1", "g2"], { hasMore: false, nextCursor: null })),
+      );
+
+      const { result } = renderListHook();
+      await waitFor(() => expect(result.current.data).toHaveLength(2));
+
+      fetchMock.mockImplementation(async () =>
+        Response.json({ error: "Forbidden" }, { status }),
+      );
+      await act(async () => {
+        await result.current.refetch();
+      });
+
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(result.current.data).toBeUndefined();
+      expect(result.current.loadIssue).toBeNull();
+    },
+  );
 });

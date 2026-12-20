@@ -38,7 +38,7 @@ import React, {
   useState,
 } from "react";
 
-import { CrmSkipLink } from "./crm-display";
+import { CrmSkipLink, crmRefreshNotice } from "./crm-display";
 import {
   crmUrlStateKey,
   readCrmUrlState,
@@ -332,6 +332,12 @@ function CrmResultsSection({
           onLoadMore={gridState.loadMore}
           isLoading={gridState.isLoading}
           error={gridState.tableError}
+          refreshError={crmRefreshNotice(gridState.refreshError, {
+            resource: "CRM records",
+            onRetry: () => {
+              runDetached(gridState.onRefresh());
+            },
+          })}
           onRetry={() => {
             runDetached(gridState.onRefresh());
           }}
@@ -467,6 +473,7 @@ export function CrmWorkspace({
         ...records,
         rows: NO_RECORDS,
         isError: true,
+        refreshError: null,
         tableError:
           records.tableError ??
           new Error("The record list is incomplete. Retry to load it again."),
