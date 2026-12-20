@@ -230,6 +230,33 @@ jobs:
       - name: Verify the local stack suites
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         run: node scripts/github/run-local-stack-suites.mjs
+      # #3298: a migration must not merge without regenerated types. The check
+      # replays the chain into its own container of the service image above and
+      # asks the pinned CLI for the types. The CLI pulls its postgres-meta
+      # image, which the stack start leaves out, so a failed attempt is tried
+      # again; stale types are not, because another attempt cannot change them.
+      - name: The committed database types equal a regeneration from the migrations (#3298)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          max_attempts=3
+          for attempt in $(seq 1 "${max_attempts}"); do
+            if bun run db:types --check 2>&1 | tee "${RUNNER_TEMP}/db-types-check.log"; then
+              exit 0
+            fi
+            if grep -q "Generated Supabase types are stale" "${RUNNER_TEMP}/db-types-check.log"; then
+              echo "Run bun run db:types and commit packages/database/types/supabase.generated.ts" >&2
+              exit 1
+            fi
+            if [[ "${attempt}" -lt "${max_attempts}" ]]; then
+              delay="$((15 * attempt))"
+              echo "db:types --check failed (attempt ${attempt}/${max_attempts}); waiting ${delay}s" >&2
+              sleep "${delay}"
+            fi
+          done
+          exit 1
       - &chromium
         name: Install Playwright Chromium
         id: chromium

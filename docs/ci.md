@@ -271,7 +271,10 @@ repository; when it is empty, every scoped stage runs. Every stage runs
 without the network:
 
 1. `verify:node-version`
-2. `format:check` (Oxfmt) on the changed files that still exist
+2. `format:check` (Oxfmt) on the changed files that still exist, or on the
+   whole repository when the push changes a formatter input (the Oxfmt
+   configuration, `.gitignore`, `.prettierignore` or an EditorConfig file) or
+   the change list is empty
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
@@ -282,7 +285,10 @@ without the network:
 8. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
-9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`)
+9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`),
+   then `bun run typecheck:programs` when the push changes a TypeScript or
+   tsconfig file outside `apps/` and `packages/`, which the affected filter
+   does not select
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
@@ -929,6 +935,12 @@ Three jobs start in parallel on independent stacks. `local-supabase` runs the re
 - _The email round trips of WP0b and WP1.4:_ a password recovery email in each
   app, and a sign-up confirmation that lands signed in on the host it was asked
   from, on two hosts of the donor portal.
+- _The generated database types (#3298):_ `bun run db:types --check` replays
+  the chain into its own container of the job's Postgres image and fails when
+  `packages/database/types/supabase.generated.ts` differs from a regeneration.
+  The step retries a failed attempt twice, because the pinned CLI pulls its
+  `postgres-meta` image there; it does not retry stale types. The fast
+  pre-push profile does not run it: it needs Docker.
 - _The release job's replay against the image (WP1.6):_ the job replays the
   chain on plain Postgres as the release job does
   (`scripts/verify/supabase-migrations.mjs --hosted-defaults`) and fails

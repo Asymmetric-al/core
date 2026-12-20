@@ -202,6 +202,17 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     );
   });
 
+  it("fails the job when the committed database types differ from a regeneration from the migrations (#3298)", () => {
+    const types = step("db:types --check");
+    expect(types).toBeDefined();
+    expect(types).toContain("bun run db:types --check");
+    expect(types).toContain("Generated Supabase types are stale");
+    expect(types).not.toContain("continue-on-error");
+    expect(at("db:types --check")).toBeGreaterThan(
+      at("schema-fingerprint.mjs compare"),
+    );
+  });
+
   // Review H8: nothing may skip the comparison or excuse its failure.
   it("gives the comparison step no condition and no continue-on-error, and the job no continue-on-error", () => {
     const compare = step("schema-fingerprint.mjs compare");

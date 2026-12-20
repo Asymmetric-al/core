@@ -293,6 +293,26 @@ export const everyTenantNameIsDecided: Same<
       expect(errors).toEqual([]);
     });
 
+    it("knows every argument name that mentions an organization, so a tenant id under such a name fails here until it is renamed as a tenant id or decided not to be one", () => {
+      const probe = (pattern: string) => `
+type LiteralKey<K> = K extends string ? (string extends K ? never : K) : never;
+type ArgumentName = {
+  [F in keyof Fns]: Fns[F]["Args"] extends infer A
+    ? A extends unknown
+      ? LiteralKey<keyof A>
+      : never
+    : never;
+}[keyof Fns];
+export const everyOrganizationNameIsDecided: Same<
+  Extract<ArgumentName, \`\${string}${pattern}\${string}\`>,
+  never
+> = true;
+`;
+
+      expect(compileProbe(probe("org")).errors).toEqual([]);
+      expect(compileProbe(probe("host")).errors).not.toEqual([]);
+    });
+
     it("finds no argument typed any or unknown, member by member, so a hand edit of a single argument fails here", () => {
       const probe = (expected: string) => `
 import type { Database } from "@asym/database/types";

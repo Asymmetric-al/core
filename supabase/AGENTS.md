@@ -28,6 +28,7 @@ Use this doc when a task touches:
 6. New objects in `public` get no default grant: `postgres`'s default privileges there grant nothing to `anon` or `authenticated` (`20261117034926`). Each migration grants exactly what it needs, by name, and a table grant to either role needs a policy that admits it; the catalog gate fails one that none admits.
 7. Run migration + seed + count checks before finalizing. CI (`.github/workflows/ci-integration.yml`) also runs `node scripts/verify/supabase-migrations.mjs` (`bun run verify:supabase-migrations`; needs `DATABASE_URL` for a disposable Postgres), which applies the migrations, refuses any index they leave invalid in a schema they own, and runs the tenant RLS catalog gate: every public tenant table needs RLS enabled and forced plus a policy or a reviewed entry in `docs/security/rls-deny-by-default-exceptions.json`, every request-callable `SECURITY DEFINER` function in a request-USAGE schema must call an approved caller-resolution helper or be listed in `docs/security/definer-caller-check-exceptions.json`, and every request-role `storage.objects` policy must constrain `bucket_id` to literal bucket names and bind a path segment to `authz.caller_tenant_ids()`.
 8. A new migration takes no long lock on a large table, or carries a reviewed header: see "Locks on large tables" below.
+9. A function argument that carries a tenant id has `tenant` in its name (`p_tenant_id`). The generated types keep it non-null by that name (`scripts/db/sql-argument-rules.mts`); under any other name it would accept null. `tests/unit/packages/database/rpc-args-compiler.test.ts` fails on a new argument name that mentions a tenant or an organization until it is decided.
 
 ## Keep the running release working
 
@@ -109,6 +110,9 @@ The migration writes `disposable` only on a database whose profiles, donors and 
   because `supabase/seed.sql` deletes every organization's rows. A hosted
   database is seeded only by the release job's one-off first rebuild
   (`docs/ops/release-job.md`).
+- Generated types: after a migration that changes `public`, run `bun run db:types` (needs Docker) and commit
+  `packages/database/types/supabase.generated.ts`. `bun run db:types --check` fails when the committed file is
+  stale; the required `local-supabase` job runs it on every pull request (#3298).
 - Row-count verification:
   - `bash ./scripts/seed-demo.sh verify`
 
