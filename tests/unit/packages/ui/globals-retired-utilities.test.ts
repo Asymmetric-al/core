@@ -10,23 +10,51 @@ const sheet = postcss.parse(
   ),
 );
 
-const selectorLists: string[][] = [];
-const keyframes = new Set<string>();
-const customProperties = new Set<string>();
+const selectors = new Set<string>();
+const touchTargets: string[][] = [];
+const keyframes = new Map<string, Map<string, string>>();
+const customProperties = new Map<string, string>();
 
 sheet.walkRules((rule) => {
-  selectorLists.push(rule.selectors);
+  for (const selector of rule.selectors) {
+    selectors.add(selector);
+  }
+});
+
+sheet.walkAtRules("media", (media) => {
+  if (media.params !== "(pointer: coarse)") {
+    return;
+  }
+
+  media.walkRules((rule) => {
+    if (
+      rule.nodes.some(
+        (node) =>
+          node.type === "decl" &&
+          node.prop === "min-height" &&
+          node.value === "var(--touch-target-min)",
+      )
+    ) {
+      touchTargets.push(rule.selectors);
+    }
+  });
 });
 
 sheet.walkAtRules("keyframes", (rule) => {
-  keyframes.add(rule.params);
+  const heights = new Map<string, string>();
+
+  rule.walkRules((frame) => {
+    frame.walkDecls("height", (declaration) => {
+      heights.set(frame.selector, declaration.value);
+    });
+  });
+
+  keyframes.set(rule.params, heights);
 });
 
 sheet.walkDecls(/^--/, (declaration) => {
-  customProperties.add(declaration.prop);
+  customProperties.set(declaration.prop, declaration.value);
 });
-
-const selectors = new Set(selectorLists.flat());
 
 const RETIRED_SELECTORS = [
   ".gap-responsive-xs",
@@ -112,14 +140,19 @@ describe("packages/ui globals.css retired utilities (AL-3337)", () => {
     expect(selectors.has(selector)).toBe(true);
   });
 
-  it("keeps the Base UI collapsible override of tw-animate-css", () => {
-    expect(keyframes.has("collapsible-down")).toBe(true);
-    expect(keyframes.has("collapsible-up")).toBe(true);
-    expect(customProperties.has("--animate-collapsible-down")).toBe(true);
+  it.each([
+    ["collapsible-down", "0", "var(--collapsible-panel-height)"],
+    ["collapsible-up", "var(--collapsible-panel-height)", "0"],
+  ])("animates %s with the Base UI panel height", (name, from, to) => {
+    expect(keyframes.get(name)?.get("from")).toBe(from);
+    expect(keyframes.get(name)?.get("to")).toBe(to);
+    expect(customProperties.get(`--animate-${name}`)?.split(/\s+/)[0]).toBe(
+      name,
+    );
   });
 
   it("keeps the inline-link opt-out in the coarse-pointer minimum", () => {
-    const controls = selectorLists.find((list) =>
+    const controls = touchTargets.find((list) =>
       list.includes('[role="button"]'),
     );
 
@@ -128,7 +161,7 @@ describe("packages/ui globals.css retired utilities (AL-3337)", () => {
   });
 
   it("keeps the sidebar menu button class in the coarse-pointer minimum", () => {
-    const navigation = selectorLists.find((list) => list.includes("nav a"));
+    const navigation = touchTargets.find((list) => list.includes("nav a"));
 
     expect(navigation).toContain(".sidebar-menu-button");
   });
