@@ -11082,7 +11082,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-automations.test.ts",
     "scope": "test",
-    "line": 56,
+    "line": 57,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11091,7 +11091,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-automations.test.ts",
     "scope": "test",
-    "line": 383,
+    "line": 414,
     "column": 17,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11100,7 +11100,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-automations.test.ts",
     "scope": "test",
-    "line": 408,
+    "line": 439,
     "column": 17,
     "kind": "call",
     "name": "createFakeSupabaseClient",
