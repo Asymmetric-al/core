@@ -627,6 +627,77 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("a saved-route listing cannot take the attempt claimed by staff after routing", () =>
+      inTx(async () => {
+        const { TA, inboundA2 } = allIds;
+        const staff = { sub: "UDEV", headers: scope("TA", "mDev") };
+
+        const worker = async (sql: string) => {
+          const reply = await asKeep(
+            "service_role",
+            {},
+            `select public.${sql} as res`,
+          );
+
+          expect(reply.code, reply.message).toBeNull();
+
+          return readRow(reply.rows[0]?.res);
+        };
+
+        const record = (status: string, attempts: number) =>
+          worker(
+            `inbound_email_record_attachments('${TA}', '${inboundA2}', '${status}', ${attempts}, null, 'inbound_attachments_provider_error')`,
+          );
+
+        await expect(record("failed", 1)).resolves.toMatchObject({
+          updated: true,
+        });
+
+        const saved = await asKeep(
+          "authenticated",
+          staff,
+          `select public.support_save_inbound_route_and_resume('${TA}', '${inboundA2}', '${INBOX_A1}', 'recipient', 'unknown-a@example.org', false) as res`,
+        );
+
+        expect(saved.code, saved.message).toBeNull();
+        expect(readColumn(saved.rows[0]?.res, "status")).toBe("saved");
+
+        const routed = await worker(
+          `inbound_email_route_to_support_hub('${TA}', '${inboundA2}', '${INBOX_A1}', 'donor-a2@example.org', null, array['unknown-a@example.org'], '{}', '{}', 'Test', null, null, '{}', 'Body', null, now())`,
+        );
+
+        expect(routed.outcome).toBe("routed");
+        await expect(
+          worker(
+            `inbound_email_link_support_message('${TA}', '${inboundA2}', '${readText(routed.conversation_id)}', '${readText(routed.message_id)}')`,
+          ),
+        ).resolves.toMatchObject({ linked: true });
+
+        const retry = await asKeep(
+          "authenticated",
+          staff,
+          `select public.support_request_inbound_retry('${TA}', '${inboundA2}', 'attachments') as res`,
+        );
+
+        expect(retry.code, retry.message).toBeNull();
+        expect(retry.rows[0]?.res).toMatchObject({
+          status: "retry_dispatched",
+          request: {
+            idempotency_key: `inbound-email-retry/${inboundA2}/attachments/attempt-1`,
+          },
+        });
+
+        for (const status of ["failed", "none", "available"]) {
+          await expect(
+            record(`unless_retrying:${status}`, 2),
+          ).resolves.toMatchObject({ updated: false });
+        }
+
+        await expect(record("failed", 2)).resolves.toMatchObject({
+          updated: true,
+        });
+      }));
+
     it("only the next attachment attempt can record a result, even after a lost acknowledgement", () =>
       inTx(async () => {
         const { TA, TB, inboundA2 } = allIds;

@@ -808,7 +808,12 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
 
               workerRpc(pathname.slice("/rest/v1/rpc/".length), args);
 
-              return Response.json({ status: args.p_status, updated: true });
+              const status = z
+                .string()
+                .parse(args.p_status)
+                .replace(/^unless_retrying:/, "");
+
+              return Response.json({ status, updated: true });
             }
 
             refused.push(`${request.method} ${request.url}`);
@@ -920,7 +925,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         expect.objectContaining({
           p_expected_tenant_id: TENANT_A,
           p_inbound_email_id: ROW_ID,
-          p_status: "failed",
+          p_status: "unless_retrying:failed",
           p_error: "inbound_attachments_provider_error",
         }),
       );
