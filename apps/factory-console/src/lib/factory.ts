@@ -710,6 +710,7 @@ export const DESTRUCTIVE: ReadonlySet<string> = new Set([
   "factory:stop",
   "factory:drain",
   "issue:stop",
+  "issue:adopt-policy",
   // It ends the held run when the engine reports it paused or failed.
   "issue:recover-native",
   "cancel-run",
