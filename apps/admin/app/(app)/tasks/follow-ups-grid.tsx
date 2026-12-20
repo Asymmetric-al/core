@@ -217,7 +217,7 @@ export function FollowUpsGrid({
             </EmptyTitle>
             <EmptyDescription>
               {items.length === 0
-                ? "Receipt resends that failed, payment reviews and payment account problems you can act on appear here."
+                ? "Failed receipt resends, payment reviews and payment account problems appear here."
                 : "Try a different search. Only the loaded follow-ups are searched."}
             </EmptyDescription>
           </EmptyHeader>

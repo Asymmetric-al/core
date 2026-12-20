@@ -1646,6 +1646,16 @@ describe.skipIf(!ADMIN_URL)(
           status: "disconnected",
           version: 1,
         });
+
+        const outstanding = await db.query(
+          `SELECT issue_type FROM public.mission_control_attention_items
+            WHERE tenant_id = $1 AND status = 'open'`,
+          [fx.tenantA],
+        );
+
+        expect(outstanding.rows).toEqual([
+          { issue_type: "payment_account_disconnected" },
+        ]);
       }));
 
     it("R33: a stale attempt is refused before the winner's replay; the winner replays idempotently; one account works one event at a time", () =>

@@ -1732,7 +1732,7 @@ describe.skipIf(!ADMIN_URL)(
             issue_type: "receipt_failed",
             urgency: "critical",
             summary:
-              "A bulk receipt resend could not be queued for this gift. Open the contribution and send the receipt again.",
+              "A bulk resend could not queue this receipt. Staff with permission to manage receipts can retry from the contribution.",
             details: { contributionId: posted.intake.donationId },
           },
         ]);

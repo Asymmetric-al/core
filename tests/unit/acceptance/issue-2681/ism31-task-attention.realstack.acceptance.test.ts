@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
@@ -12,11 +13,12 @@ import {
   claimEvent,
   inTx,
   role,
+  secondEntityBinding,
   seedTwoTenants,
   staff,
-} from "../issue-2681/wp8a-rest2a-harness";
-import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
-import { readRow, readText } from "../issue-2681/postgres-result";
+} from "./wp8a-rest2a-harness";
+import type { Side, Staff } from "./wp8a-rest2a-harness";
+import { readRow, readText } from "./postgres-result";
 import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
@@ -25,11 +27,24 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 
 const db = new Client({ connectionString: ADMIN_URL });
 
+const migration = "20270261010000_al3339_ism31_task_attention.sql";
+
+function migrationBody(file: string) {
+  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
+  const body = /^BEGIN;\s*([\s\S]+)\nCOMMIT;\s*$/m.exec(sql)?.[1];
+
+  if (!body) {
+    throw new Error(`Missing migration transaction in ${file}`);
+  }
+
+  return body;
+}
+
 const DISCONNECTED =
-  "The payment account was disconnected. New gifts are refused, Core makes no further calls on it, and its monthly gifts are outside Core's control. Review payment settings.";
+  "A payment account was disconnected. Core cannot accept new gifts through that account. The provider may still charge donors for monthly gifts outside Core. Review payment settings.";
 
 const RESTRICTED =
-  "The payment provider restricted the payment account, so new gifts are refused. Payments, refunds and disputes are still recorded. Review the account in payment settings.";
+  "The provider restricted a payment account. Core cannot accept new gifts through that account. Payments, refunds and disputes are still recorded. Review payment settings.";
 
 const LEAKED_SOURCE_DETAIL =
   /acct_|evt_|binding version|according to the provider/;
@@ -207,6 +222,78 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(read(adminA)).resolves.toEqual([]);
         await expect(taskStatus(task)).resolves.toBe("open");
+      }));
+
+    it("shows only the current restriction for each binding, even when the current item is dismissed or the task closes", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const other = await secondEntityBinding(db, A);
+
+        const separate = await accountEvent(
+          { ...A, ...other, entity: A.otherEntity },
+          "inactive",
+        );
+
+        const first = await accountEvent(A, "inactive");
+        await accountEvent(A, "active");
+        const second = await accountEvent(A, "inactive");
+
+        expect(second.task_id).not.toBe(first.task_id);
+        await expect(read(admin)).resolves.toEqual([
+          expect.objectContaining({ taskId: second.task_id }),
+          expect.objectContaining({ taskId: separate.task_id }),
+        ]);
+
+        await db.query(
+          "update public.mission_control_attention_items set status='dismissed', dismissed_at=now() where task_id=$1",
+          [second.task_id],
+        );
+        await db.query(
+          "update public.mission_control_tasks set urgency='critical' where id in ($1, $2)",
+          [first.task_id, second.task_id],
+        );
+        await expect(read(admin)).resolves.toEqual([
+          expect.objectContaining({ taskId: separate.task_id }),
+        ]);
+
+        await accountEvent(A, "active");
+        const third = await accountEvent(A, "inactive");
+        await expect(read(admin)).resolves.toEqual([
+          expect.objectContaining({ taskId: third.task_id }),
+          expect.objectContaining({ taskId: separate.task_id }),
+        ]);
+        await db.query(
+          "update public.mission_control_tasks set status='completed', completed_at=clock_timestamp() where id=$1",
+          [third.task_id],
+        );
+        await expect(read(admin)).resolves.toEqual([
+          expect.objectContaining({ taskId: separate.task_id }),
+        ]);
+      }));
+
+    it("backfills only the current restriction and never falls back to an earlier open task", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        await accountEvent(A, "inactive");
+        await accountEvent(A, "active");
+        const current = await accountEvent(A, "inactive");
+
+        await db.query(migrationBody(`rollback_${migration}`));
+        await expect(read(admin)).resolves.toEqual([]);
+        await db.query(migrationBody(migration));
+        await expect(read(admin)).resolves.toEqual([
+          expect.objectContaining({ taskId: current.task_id }),
+        ]);
+
+        await db.query(migrationBody(`rollback_${migration}`));
+        await db.query(
+          "update public.mission_control_tasks set status='completed', completed_at=clock_timestamp() where id=$1",
+          [current.task_id],
+        );
+        await db.query(migrationBody(migration));
+        await expect(read(admin)).resolves.toEqual([]);
       }));
 
     it("replaces a restricted item with a critical disconnected one that only the source closing its task ends, and never undoes a dismissal", () =>

@@ -241,7 +241,7 @@ test("sends a payment account follow-up to payment settings and names what the e
   expect(screen.getByText("Nothing needs follow-up")).toBeTruthy();
   expect(
     screen.getByText(
-      "Receipt resends that failed, payment reviews and payment account problems you can act on appear here.",
+      "Failed receipt resends, payment reviews and payment account problems appear here.",
     ),
   ).toBeTruthy();
 });
