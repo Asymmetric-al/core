@@ -886,6 +886,29 @@ test.each(["0", "0.00", "-5", "1.234", "abc", "1e3", "12.", ".5x", "5 5"])(
   },
 );
 
+test("enforces the posted gift limit after converting to minor units", async () => {
+  const fetchMock = show(vi.fn(), { ...gift, revision: 0, requests: [] });
+  const amount = await screen.findByLabelText("Amount (USD)");
+  fireEvent.change(amount, { target: { value: "9999999999999.99" } });
+  expect(screen.getByText("Change amount: $9,999,999,999,999.99")).toBeTruthy();
+  fireEvent.change(amount, { target: { value: "10000000000000" } });
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Reviewed amount" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+  );
+  const submit = screen.getByRole("button", { name: "Submit for approval" });
+  expect(submit).toHaveProperty("disabled", true);
+  expect(
+    screen.getByText("Enter an amount of $9,999,999,999,999.99 or less."),
+  ).toBeTruthy();
+  const form = submit.closest("form");
+  assert.isNotNull(form);
+  fireEvent.submit(form);
+  expect(postedBodies(fetchMock)).toHaveLength(0);
+});
+
 test("uses the gift's own minor unit for a zero-decimal currency", async () => {
   const fetchMock = show(
     vi.fn(async () => Response.json({ id: requestId, status: "pending" })),

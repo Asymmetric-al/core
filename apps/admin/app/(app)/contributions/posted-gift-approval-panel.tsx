@@ -128,11 +128,25 @@ function parseProposalAmount(value: string, currency: string): number | null {
   }
 }
 
-function amountInputProblem(currency: string): string {
+const MAX_POSTED_CHANGE_MINOR_UNITS = 999_999_999_999_999;
+
+function amountInputProblem(
+  value: string,
+  currency: string,
+  amountCents: number | null,
+): string | null {
   const code = currency.toUpperCase();
 
   if (!isSupportedCurrency(currency)) {
     return `Amount changes are not available for ${code} gifts.`;
+  }
+
+  if (amountCents !== null && amountCents > MAX_POSTED_CHANGE_MINOR_UNITS) {
+    return `Enter an amount of ${formatCents(MAX_POSTED_CHANGE_MINOR_UNITS, currency)} or less.`;
+  }
+
+  if (amountCents !== null || !value.trim()) {
+    return null;
   }
 
   const exponent = minorUnitExponent(currency);
@@ -540,12 +554,9 @@ function RequestForm({
     ? parseProposalAmount(value, gift.currency)
     : null;
 
-  const amountProblem =
-    numeric &&
-    amountCents === null &&
-    (value.trim() || !isSupportedCurrency(gift.currency))
-      ? amountInputProblem(gift.currency)
-      : null;
+  const amountProblem = numeric
+    ? amountInputProblem(value, gift.currency, amountCents)
+    : null;
 
   let amountDescription: string | undefined;
 
@@ -565,7 +576,7 @@ function RequestForm({
   const valid =
     (!lineAction || Boolean(allocation) || gift.lines.length === 0) &&
     (numeric
-      ? amountCents !== null
+      ? amountCents !== null && amountProblem === null
       : action === "imported_void" || Boolean(value.trim()));
 
   const make = useMutation({
