@@ -1,4 +1,4 @@
-## AL-3339 ISM-31 payment account and receipt task attention
+## AL-3339 ISM31 payment account and receipt follow-ups
 
 | Function                                    | Security | EXECUTE grantees (exact) |
 | ------------------------------------------- | -------- | ------------------------ |
