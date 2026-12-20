@@ -634,6 +634,7 @@ export type FrameWorld = {
   paths: {
     worker: string;
     project: string;
+    organization: string;
     restricted: string;
     restrict: string;
   };
@@ -827,6 +828,7 @@ export async function seedFrameWorld(
   const paths = {
     worker: "/frames-worker",
     project: "/frames-project",
+    organization: "/frames-ministry",
     restricted: "/frames-restricted-link",
     restrict: "/frames-to-restrict",
   };
@@ -863,6 +865,24 @@ export async function seedFrameWorld(
       blocks: [],
     }),
     { subject: { kind: "project", fund: funds.project } },
+  );
+  await page(
+    paths.organization,
+    pageBody({
+      title: "Building a school",
+      path: paths.organization,
+      family: "project",
+      fundId: funds.org,
+      blocks: [
+        {
+          blockType: "call-to-action",
+          headline: "Join the project",
+          buttonLabel: "Give today",
+          buttonHref: `/checkout?fund_id=${funds.org}`,
+        },
+      ],
+    }),
+    { subject: { kind: "project", fund: funds.org } },
   );
   await page(
     paths.restricted,

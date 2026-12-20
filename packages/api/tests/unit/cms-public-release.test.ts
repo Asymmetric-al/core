@@ -213,6 +213,22 @@ describe("readPublicRelease", () => {
     expect(state.lives).toEqual([defaultConfig.cacheLife.max]);
   });
 
+  it.each(["/checkout?fund_id=00000000-0000-4000-8000-0000000000d1", ""])(
+    "never caches a fund link projection (%s) across a visibility change",
+    async (buttonHref) => {
+      const blocks = [{ blockType: "call-to-action", buttonHref }];
+      state.answer = {
+        data: [{ body: { ...BODY, blocks, hasFundReferences: true } }],
+        error: null,
+      };
+      await expect(
+        readPublicRelease(HOST, "/about-us", R1, S1, GEN),
+      ).resolves.toMatchObject({ blocks });
+      expect(state.lives).toEqual([{ stale: 0, revalidate: 0, expire: 0 }]);
+      expect(state.tags).toEqual([]);
+    },
+  );
+
   it("refuses a row of another Site or another generation and keeps nothing", async () => {
     state.admitAnswer = {
       data: [

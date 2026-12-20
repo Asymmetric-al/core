@@ -173,6 +173,23 @@ describe.skipIf(!required && !(url && anon && database))(
         expect(hostA3Generation).not.toBe(hostAGeneration);
       });
 
+      it.each(["/p-closed", "/f-hidden"])(
+        "keeps the release of %s when giving becomes unavailable",
+        async (path) => {
+          const result = await admit(id.hosts.a, path);
+          expect(result.error).toBeNull();
+          expect(result.data).toEqual([
+            {
+              tenant_id: id.TA,
+              release_id: seeded.releases[path],
+              listed: true,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
+            },
+          ]);
+        },
+      );
+
       it.each<[string, () => string | null, string | null]>([
         ["an unknown name", () => id.hosts.unknown, "/"],
         ["a ready name", () => id.hosts.ready, "/"],
@@ -200,8 +217,8 @@ describe.skipIf(!required && !(url && anon && database))(
         ],
         ["a worker marked do not publish", () => id.hosts.a, "/w-dnp"],
         ["a worker not yet reviewed", () => id.hosts.a, "/w-unreviewed"],
-        ["a closed project", () => id.hosts.a, "/p-closed"],
-        ["a hidden fund", () => id.hosts.a, "/f-hidden"],
+        ["a foreign fund", () => id.hosts.a, "/f-foreign"],
+        ["a missing fund", () => id.hosts.a, "/f-missing"],
         ["no name", () => null, "/"],
       ])("answers %s with the same empty list", async (_label, host, path) => {
         const answer = await admit(host(), path);

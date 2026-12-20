@@ -10,6 +10,7 @@ export type WebStudioReleaseHeadRead = {
   head: {
     id: string;
     status: "live" | "withdrawn";
+    hasUnavailableFund: boolean | null;
     path: string | null;
     releaseId: string | null;
     headRevision: number;
@@ -30,6 +31,8 @@ interface ReleaseHeadMetadata {
   sourceUpdatedAt: string | null;
   publishedAt: string | null;
 }
+
+const fundAvailabilityAnswer = z.object({ data: z.boolean(), error: z.null() });
 
 const liveHostRpcAnswerSchema = z.object({
   data: z.array(z.object({ host: z.string().nullable().optional() })),
@@ -112,6 +115,7 @@ export async function readWebStudioReleaseHead(
   }
 
   const rawHead = headRes.data;
+  let hasUnavailableFund: boolean | null = false;
 
   let releaseInfo: ReleaseHeadMetadata = {
     reach: null,
@@ -121,12 +125,25 @@ export async function readWebStudioReleaseHead(
   };
 
   if (rawHead?.release_id) {
-    const relRes = await client
-      .from("site_releases")
-      .select("id, reach, doc_version_id, doc_updated_at, published_at")
-      .eq("tenant_id", input.tenantId)
-      .eq("id", rawHead.release_id)
-      .maybeSingle();
+    const [relRes, fundCheck] = await Promise.all([
+      client
+        .from("site_releases")
+        .select("id, reach, doc_version_id, doc_updated_at, published_at")
+        .eq("tenant_id", input.tenantId)
+        .eq("id", rawHead.release_id)
+        .maybeSingle(),
+      rawHead.status === "live"
+        ? client.rpc("web_studio_release_fund_unavailable", {
+            p_tenant_id: input.tenantId,
+            p_release_id: rawHead.release_id,
+          })
+        : null,
+    ]);
+
+    if (fundCheck) {
+      const checked = fundAvailabilityAnswer.safeParse(fundCheck);
+      hasUnavailableFund = checked.success ? checked.data.data : null;
+    }
 
     if (relRes.error) {
       return { ok: false };
@@ -165,6 +182,7 @@ export async function readWebStudioReleaseHead(
         ? {
             id: rawHead.id.toLowerCase(),
             status: rawHead.status === "live" ? "live" : "withdrawn",
+            hasUnavailableFund,
             path: rawHead.path ?? null,
             releaseId:
               rawHead.release_id === null

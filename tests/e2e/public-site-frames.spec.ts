@@ -380,3 +380,50 @@ test("every call to give the frames and the home page's list draw addresses chec
     expect(address).not.toMatch(/[?&]fund=/);
   }
 });
+
+test("hiding a fund after publication keeps the page, removes both Give links without a checkout fallback and recovers on relisting", async ({
+  page,
+}) => {
+  const activeDb = requireDb();
+  const { tenant, host, funds, paths } = requireWorld();
+  const url = at(paths.organization);
+  const article = page.getByRole("article");
+  const target = `/checkout?fund_id=${funds.org}`;
+
+  const showFund = async () => {
+    expect((await page.goto(url))?.status()).toBe(200);
+    await expect(
+      article.getByRole("link", { name: "Give today" }),
+    ).toHaveAttribute("href", target);
+    await expect(
+      article.getByRole("link", { name: `Give to ${FRAME_WORDS.orgFund}` }),
+    ).toHaveAttribute("href", target);
+  };
+
+  const setVisibility = async (visibility: "hidden" | "listed") => {
+    await activeDb.query(
+      "UPDATE public.funds SET public_visibility = $3 WHERE tenant_id = $1 AND id = $2",
+      [tenant, funds.org, visibility],
+    );
+  };
+
+  await showFund();
+  await setVisibility("hidden");
+
+  try {
+    expect(await checkoutTakes(activeDb, host, [{ fund_id: funds.org }])).toBe(
+      false,
+    );
+    expect((await page.goto(url))?.status()).toBe(200);
+    await expect(
+      article.getByRole("heading", { name: "Building a school" }),
+    ).toBeVisible();
+    await expect(article.getByText(FRAME_WORDS.orgNote)).toHaveCount(0);
+    await expect(article.getByRole("link")).toHaveCount(0);
+    expect(await giveAddresses(article)).toEqual([]);
+  } finally {
+    await setVisibility("listed");
+  }
+
+  await showFund();
+});

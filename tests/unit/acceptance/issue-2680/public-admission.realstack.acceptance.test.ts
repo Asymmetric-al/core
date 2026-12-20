@@ -170,28 +170,23 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("refuses a closed project, then admits it once the fund reopens, with no republish", async () => {
-      await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([]);
-      await db.query("savepoint reopen");
+    it("keeps the same release when a referenced organization fund closes", async () => {
+      const live = await admit(id.hosts.a, "/f-open");
+      expect(live).toHaveLength(1);
+      await db.query("savepoint close_fund");
 
       try {
         await db.query(
-          "update public.funds set is_active = true where id = $1",
-          [id.funds.closed],
+          "update public.funds set is_active = false where id = $1",
+          [id.funds.open],
         );
-        await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([
-          {
-            tenant_id: id.TA,
-            release_id: seeded.releases["/p-closed"],
-            listed: true,
-          },
-        ]);
+        await expect(admit(id.hosts.a, "/f-open")).resolves.toEqual(live);
       } finally {
-        await db.query("rollback to savepoint reopen");
+        await db.query("rollback to savepoint close_fund");
       }
     });
 
-    describe("the servable subject is the publish check's subject", () => {
+    describe("serving and publishing enforce the same subject safety", () => {
       const workerSets = () => ({
         none: [],
         ok: [id.workers.ok],
@@ -219,6 +214,8 @@ describe.skipIf(!ADMIN_URL)(
         highRiskWorker: [id.funds.highRiskWorker],
         dnpWorker: [id.funds.dnpWorker],
         unreviewedWorker: [id.funds.unreviewedWorker],
+        hiddenAndRestricted: [id.funds.hidden, id.funds.restrictedWorker],
+        closedAndFee: [id.funds.closed, seeded.feeFund],
         openAndClosed: [id.funds.open, id.funds.closed],
         openTwiceAndNull: [id.funds.open, id.funds.open, null],
       });
@@ -249,7 +246,16 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      it("agrees with check_publish_worker_safety on every worker, fund and reach", async () => {
+      it.each(["closed", "hidden"] as const)(
+        "publishing still refuses a %s organization fund",
+        async (state) => {
+          await expect(
+            publishCheckRefusal([], [id.funds[state]], "listed"),
+          ).resolves.toBe("fund_closed_or_hidden");
+        },
+      );
+
+      it("only publishing needs an open, visible organization fund, even in mixed references", async () => {
         const results: string[] = [];
         const refusals = new Set<string>();
 
@@ -257,7 +263,15 @@ describe.skipIf(!ADMIN_URL)(
           for (const [f, funds] of Object.entries(fundSets())) {
             for (const reach of ["listed", "link_only"]) {
               const refusal = await publishCheckRefusal(workers, funds, reach);
-              const publishes = refusal === null;
+
+              const availableFunds = funds.filter(
+                (fund) => fund !== id.funds.closed && fund !== id.funds.hidden,
+              );
+
+              const expectedRefusal =
+                availableFunds.length === funds.length
+                  ? refusal
+                  : await publishCheckRefusal(workers, availableFunds, reach);
 
               const servable = readRequiredRow(
                 (
@@ -272,9 +286,9 @@ describe.skipIf(!ADMIN_URL)(
                 refusals.add(refusal);
               }
 
-              if (servable !== publishes) {
+              if (servable !== (expectedRefusal === null)) {
                 results.push(
-                  `${w} ${f} ${reach}: publish ${publishes}, serve ${servable}`,
+                  `${w} ${f} ${reach}: expected refusal ${expectedRefusal}, serve ${servable}`,
                 );
               }
             }

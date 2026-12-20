@@ -108,6 +108,8 @@ export const ADMITTED_PATHS = [
   "/w-ok",
   "/w-restricted-link",
   "/f-open",
+  "/p-closed",
+  "/f-hidden",
   "/f-worker",
 ] as const;
 
@@ -117,8 +119,8 @@ export const REFUSED_PATHS = [
   "/w-dnp",
   "/w-unreviewed",
   "/w-missing",
-  "/p-closed",
-  "/f-hidden",
+  "/f-foreign",
+  "/f-missing",
   "/f-fee",
 ] as const;
 
@@ -396,6 +398,8 @@ export async function seedAdmission(
     "/f-open": { ...A, funds: [id.funds.open] },
     "/f-worker": { ...A, funds: [id.funds.worker], workers: [id.workers.ok] },
     "/f-hidden": { ...A, funds: [id.funds.hidden] },
+    "/f-foreign": { ...A, funds: [id.funds.foreign] },
+    "/f-missing": { ...A, funds: [randomUUID()] },
     "/f-fee": { ...A, funds: [feeFund] },
   } satisfies Record<string, Omit<Page, "path">>;
 

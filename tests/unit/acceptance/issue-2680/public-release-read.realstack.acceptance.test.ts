@@ -106,11 +106,87 @@ describe.skipIf(!ADMIN_URL)(
       "reads %s's body with its Site's name, its path and the release admission answers",
       async (path) => {
         const release = releaseFor(seeded.releases, path);
+
+        const marker = readRequiredRow(bodies[release]).marker;
+
+        const withFunds = [
+          "/p-closed",
+          "/f-open",
+          "/f-hidden",
+          "/f-worker",
+        ].includes(path);
+
+        const expected = withFunds
+          ? { marker, hasFundReferences: true }
+          : { marker };
+
         await expect(body(id.hosts.a, path, release)).resolves.toEqual([
-          { body: { marker: readRequiredRow(bodies[release]).marker } },
+          { body: expected },
         ]);
       },
     );
+
+    it("hides only unavailable Give links and the bound ID, then restores the original links without republishing", async () => {
+      const path = "/support";
+      const fund = id.funds.open;
+      const give = `/checkout?fund_id=${fund}`;
+      const other = `/checkout?fund_id=${id.funds.worker}`;
+
+      const content = {
+        title: "School",
+        fundId: fund,
+        blocks: [
+          { primaryCtaHref: give, primaryCtaLabel: "Give" },
+          { buttonHref: `https://${id.hosts.a}/checkout?%66und_id=${fund}` },
+          { buttonHref: other },
+          { buttonHref: "/about-us" },
+        ],
+        content: { root: { children: [{ fields: { url: give } }] } },
+      };
+
+      await db.query("savepoint visibility");
+
+      try {
+        const release = await insertRelease(db, id, {
+          tenant: id.TA,
+          site: id.sites.a,
+          kind: "page",
+          path,
+          subject: { kind: "project", fund },
+          funds: [id.funds.worker],
+          body: content,
+        });
+
+        const visible = [{ body: { ...content, hasFundReferences: true } }];
+        await expect(body(id.hosts.a, path, release)).resolves.toEqual(visible);
+        await db.query(
+          "update public.funds set public_visibility = 'hidden' where id = $1",
+          [fund],
+        );
+        await expect(body(id.hosts.a, path, release)).resolves.toEqual([
+          {
+            body: {
+              title: "School",
+              hasFundReferences: true,
+              blocks: [
+                { primaryCtaHref: "", primaryCtaLabel: "Give" },
+                { buttonHref: "" },
+                { buttonHref: other },
+                { buttonHref: "/about-us" },
+              ],
+              content: { root: { children: [{ fields: { url: "" } }] } },
+            },
+          },
+        ]);
+        await db.query(
+          "update public.funds set public_visibility = 'direct_link_only' where id = $1",
+          [fund],
+        );
+        await expect(body(id.hosts.a, path, release)).resolves.toEqual(visible);
+      } finally {
+        await db.query("rollback to savepoint visibility");
+      }
+    });
 
     it("reads the same body to authenticated and service_role", async () => {
       const release = releaseFor(seeded.releases, "/about-us");

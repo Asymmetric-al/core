@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -1080,6 +1081,11 @@ export function NativeCollectionEditView({
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
 
+  const fundUnavailable =
+    releaseHead.confirmedHead?.status === "live"
+      ? releaseHead.confirmedHead.hasUnavailableFund
+      : false;
+
   const publicPreviewURL = usePublishedPageURL(
     studioConfig,
     releaseHead.confirmedHead,
@@ -1185,6 +1191,16 @@ export function NativeCollectionEditView({
             slugOrIdentifier={model.slugOrIdentifier}
             studioConfig={studioConfig}
           />
+
+          {fundUnavailable || fundUnavailable === null ? (
+            <Alert variant="warning">
+              <AlertDescription>
+                {fundUnavailable
+                  ? "A fund in the published version is closed or hidden. Visitors can’t give to it. Check the fund or update the link before publishing again."
+                  : "We couldn’t check whether funds in the published version are available. Reload to try again."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           <NativeDocumentWorkspaceSettingsDialog
             open={settingsOpen}

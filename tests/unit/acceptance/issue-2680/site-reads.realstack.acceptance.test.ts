@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
+import type { UUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
 import { readCoreLinkTargets } from "@asym/lib/payments/checkout-designations";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
+  asRole,
+  who,
+  lit,
   pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -75,7 +80,15 @@ describe.skipIf(!ADMIN_URL)(
       unknown: `unknown.${id.TA}.example.org`,
     };
 
-    const publisher = { user: id.UST, assignment: id.mST };
+    const publisherId = z.custom<UUID>(
+      (value) => z.uuid().safeParse(value).success,
+    );
+
+    const publisher = {
+      user: publisherId.parse(id.UST),
+      assignment: publisherId.parse(id.mST),
+    };
+
     const sites = { a: "", a2: randomUUID(), b: "" };
 
     const hidden = {
@@ -238,7 +251,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
       sites.a = await placeSite(id.TA, "Hope A", hosts.a);
-      sites.a2 = await placeSite(id.TA, "A second", hosts.a2, sites.a2);
+      await placeSite(id.TA, "A second", hosts.a2, sites.a2);
       sites.b = await placeSite(id.TB, "Mission B", hosts.b);
 
       await db.query(
@@ -456,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("keeps the name and drops the menu when the live menu references a closed organization fund", async () => {
+      it("keeps the menu and removes only the closed fund link", async () => {
         const answer = await aside(async () => {
           const closed = randomUUID();
           await db.query(
@@ -483,7 +496,16 @@ describe.skipIf(!ADMIN_URL)(
             site: siteId,
             path: null,
             kind: "navigation",
-            body: MENU_A,
+            body: {
+              ...MENU_A,
+              items: [
+                ...MENU_A.items,
+                {
+                  label: "Give to this fund",
+                  href: `/checkout?fund_id=${closed}`,
+                },
+              ],
+            },
             funds: [closed],
           });
 
@@ -491,7 +513,86 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(answer).toEqual({
-          rows: [{ name: "Closed fund Site", navigation: null }],
+          rows: [
+            {
+              name: "Closed fund Site",
+              navigation: {
+                ...MENU_A,
+                items: [
+                  ...MENU_A.items,
+                  { label: "Give to this fund", href: "" },
+                ],
+              },
+            },
+          ],
+        });
+      });
+    });
+
+    it("reports only a live release’s unavailable fund to Web Studio editors of its organization", async () => {
+      await aside(async () => {
+        const fund = randomUUID();
+        await db.query(
+          `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility)
+           values ($1, $2, $2, 'School', true, 'organization', 'direct_link_only')`,
+          [fund, id.TA],
+        );
+
+        const release = await insertRelease(db, publisher, {
+          tenant: id.TA,
+          site: sites.a,
+          path: "/school",
+          kind: "page",
+          subject: { kind: "project", fund },
+        });
+
+        const read = asRole(db, id);
+
+        const sql = (tenant: string) =>
+          `select public.web_studio_release_fund_unavailable(${lit(tenant)}, ${lit(release)}) as unavailable`;
+
+        const editor = who(id, "UST", "mST", "TA");
+        const check = () => read("authenticated", editor, sql(id.TA));
+        await expect(check()).resolves.toMatchObject({
+          code: null,
+          rows: [{ unavailable: false }],
+        });
+        await db.query(
+          "update public.funds set public_visibility = 'hidden' where id = $1",
+          [fund],
+        );
+        await expect(check()).resolves.toMatchObject({
+          code: null,
+          rows: [{ unavailable: true }],
+        });
+        await expect(
+          read("authenticated", editor, sql(id.TB)),
+        ).resolves.toMatchObject({
+          code: null,
+          rows: [{ unavailable: false }],
+        });
+        await expect(
+          read("authenticated", who(id, "UBS", "mBS", "TB"), sql(id.TA)),
+        ).resolves.toMatchObject({
+          code: null,
+          rows: [{ unavailable: false }],
+        });
+        await expect(
+          read("authenticated", who(id, "UMN", "mMN", "TA"), sql(id.TA)),
+        ).resolves.toMatchObject({
+          code: null,
+          rows: [{ unavailable: false }],
+        });
+        await expect(read("anon", {}, sql(id.TA))).resolves.toMatchObject({
+          code: "42501",
+        });
+        await db.query(
+          "update public.site_release_heads set status = 'withdrawn', release_id = null, withdrawal_cause='manual' where release_id = $1",
+          [release],
+        );
+        await expect(check()).resolves.toMatchObject({
+          code: null,
+          rows: [{ unavailable: false }],
         });
       });
     });
@@ -937,7 +1038,7 @@ describe.skipIf(!ADMIN_URL)(
           return {
             away: await status(away),
             own: await status(own),
-            secondMenu: await status(releases["a2 menu"]),
+            secondMenu: await status(readText(releases["a2 menu"])),
             counted,
             gone: before - (await live()),
           };
@@ -1081,7 +1182,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("withdraws the pages of either Site that link to a home refused only by a closed organization fund it references, with no subject", async () => {
+      it("keeps links from either Site to a home whose organization fund has closed", async () => {
         const result = await inCase(async () => {
           await db.query(
             `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
@@ -1109,7 +1210,7 @@ describe.skipIf(!ADMIN_URL)(
           return { own: await status(own), away: await status(away) };
         });
 
-        expect(result).toEqual({ own: "withdrawn", away: "withdrawn" });
+        expect(result).toEqual({ own: "live", away: "live" });
       });
 
       it("holds a fund close, a party or worker change and a publication until it commits", async () => {
