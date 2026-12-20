@@ -251,7 +251,7 @@ test("names approved followers as the readers who lose a partners-only update", 
 
   expect(
     within(dialog).getByText(
-      "Supporters whose follow request you approved will no longer see it, and its reactions and comments will be lost.",
+      "Approved followers will no longer see it, and its reactions and comments will be lost.",
     ),
   ).toBeTruthy();
 });

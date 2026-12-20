@@ -239,7 +239,7 @@ export function PostComposerActions({
                   Public · shown in supporters’ Updates feeds
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="partners">
-                  Partners only · supporters whose follow request you approved
+                  Partners only · approved followers
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
@@ -328,7 +328,7 @@ function PostComposerCard({
     composerDescription = "Your changes show once you publish.";
   } else if (vm.postPrivacy === "partners") {
     composerDescription =
-      "Only supporters whose follow request you approved see it in their Updates feed.";
+      "Only approved followers see this in their Updates feed after publication and approval.";
   }
 
   return (
@@ -679,7 +679,7 @@ function deleteDescription(pending: Post | null) {
 
   const readers =
     pending && normalizeVisibility(pending.visibility) === "partners"
-      ? "Supporters whose follow request you approved"
+      ? "Approved followers"
       : "Supporters";
 
   return `${readers} will no longer see it, and its reactions and comments will be lost.`;
