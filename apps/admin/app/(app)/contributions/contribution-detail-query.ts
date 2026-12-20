@@ -9,10 +9,11 @@ import {
 import { ownApiFetch } from "@asym/database/own-api";
 import { receiptDeliveryPollDelay } from "@asym/api/admin/contribution-shared";
 import type { ReceiptDeliveryStateName } from "@asym/api/admin/contribution-shared";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
+import { runDetached } from "../_lib/route-guards";
 import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "./use-admin-contributions";
 
 import type { ViewerProjectedContributionDetail } from "@asym/api/admin/contribution-operations";
@@ -94,6 +95,51 @@ export async function invalidateContributionOperationQueries(
   ]);
 }
 
+const RECEIPT_PROJECTION_QUERY_KEYS = [
+  ADMIN_CONTRIBUTIONS_QUERY_KEY,
+  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+  ADMIN_CRM_RECORDS_QUERY_KEY,
+] as const;
+
+function receiptInFlight(state: ReceiptDeliveryStateName | null) {
+  return state === "queued" || state === "sending";
+}
+
+function useRereadProjectionsWhenReceiptSettles(
+  donationId: string | null,
+  state: ReceiptDeliveryStateName | null,
+) {
+  const queryClient = useQueryClient();
+
+  const seen = useRef<{
+    donationId: string | null;
+    state: ReceiptDeliveryStateName | null;
+  }>({ donationId, state });
+
+  useEffect(() => {
+    const before = seen.current;
+
+    seen.current = { donationId, state };
+
+    if (
+      before.donationId === donationId &&
+      receiptInFlight(before.state) &&
+      !receiptInFlight(state)
+    ) {
+      runDetached(
+        Promise.all(
+          RECEIPT_PROJECTION_QUERY_KEYS.map((queryKey) =>
+            queryClient.invalidateQueries(
+              { queryKey },
+              { cancelRefetch: false },
+            ),
+          ),
+        ),
+      );
+    }
+  }, [donationId, queryClient, state]);
+}
+
 async function fetchContributionDetail(
   donationId: string,
 ): Promise<ViewerProjectedContributionDetail> {
@@ -133,7 +179,7 @@ export function useContributionDetail(donationId: string | null) {
     since: number;
   }>({ state: null, since: 0 });
 
-  return useQuery({
+  const detail = useQuery({
     enabled: Boolean(validDonationId),
     queryFn: () => {
       if (!validDonationId) {
@@ -152,4 +198,11 @@ export function useContributionDetail(donationId: string | null) {
     refetchOnWindowFocus: false,
     staleTime: 30_000,
   });
+
+  useRereadProjectionsWhenReceiptSettles(
+    validDonationId && canonicalGiftId(validDonationId),
+    detail.data?.receiptState?.state ?? null,
+  );
+
+  return detail;
 }

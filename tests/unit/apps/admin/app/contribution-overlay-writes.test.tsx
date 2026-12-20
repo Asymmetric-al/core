@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { SHARED_PAYMENT_STATUS_LABELS } from "@asym/api/admin/contribution-shared";
+import { ADMIN_CRM_RECORD_DETAIL_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
@@ -33,6 +34,7 @@ import {
   ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
   contributionDetailQueryKey,
 } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
+import { QueryObserver } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { UnknownOutcomeError } from "../../../../../apps/admin/features/mission-control/route-answer";
 import {
   NOT_CONFIRMED,
@@ -1031,5 +1033,112 @@ describe("a linked resend is queued", () => {
     expect(retry).toBe(first);
     expect(reopened).toEqual(expect.stringMatching(UUID));
     expect(reopened).not.toBe(first);
+  });
+});
+
+describe("a queued receipt that settles while the gift is open (ISM-17)", () => {
+  const HUB_POLL_MS = 5000;
+
+  function usePollTimers() {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+  }
+
+  function stubHubReceipt(stateForRead: (read: number) => "queued" | "sent") {
+    let reads = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        reads += 1;
+        const answer = receiptDetailAnswer(null);
+
+        return Response.json({
+          ...answer,
+          contribution: {
+            ...answer.contribution,
+            receiptState: {
+              state: stateForRead(reads),
+              factsVersion: 1,
+              receiptNumber: 18,
+              attemptedAt: null,
+              nextAttemptAt: null,
+              reason: null,
+            },
+          },
+        });
+      }),
+    );
+
+    return { reads: () => reads };
+  }
+
+  function openCrmGiftHistory() {
+    let reads = 0;
+
+    const observer = new QueryObserver(getQueryClient(), {
+      queryKey: [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "record-1"],
+      queryFn: () => {
+        reads += 1;
+
+        return { giftHistory: [] };
+      },
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+
+    const unsubscribe = observer.subscribe(() => {});
+
+    return { reads: () => reads, unsubscribe };
+  }
+
+  it("reads the CRM gift history again once, when the Hub receipt leaves queued (red: it kept saying Receipt queued after the gift said sent)", async () => {
+    usePollTimers();
+    const crm = openCrmGiftHistory();
+    await waitFor(() => expect(crm.reads()).toBe(1));
+
+    const routes = stubHubReceipt((read) => (read >= 2 ? "sent" : "queued"));
+    renderOverlay();
+    await waitFor(() => expect(routes.reads()).toBe(1));
+    expect(crm.reads()).toBe(1);
+
+    await settle(HUB_POLL_MS);
+    await waitFor(() => expect(routes.reads()).toBe(2));
+    await waitFor(() => expect(crm.reads()).toBe(2));
+
+    await settle(HUB_POLL_MS * 20);
+    expect(routes.reads()).toBe(2);
+    expect(crm.reads()).toBe(2);
+    crm.unsubscribe();
+  });
+
+  it("leaves the CRM gift history alone while the Hub receipt stays queued", async () => {
+    usePollTimers();
+    const crm = openCrmGiftHistory();
+    await waitFor(() => expect(crm.reads()).toBe(1));
+
+    const routes = stubHubReceipt(() => "queued");
+    renderOverlay();
+    await waitFor(() => expect(routes.reads()).toBe(1));
+
+    await settle(HUB_POLL_MS);
+    await waitFor(() => expect(routes.reads()).toBe(2));
+    await settle(HUB_POLL_MS * 2);
+    expect(crm.reads()).toBe(1);
+    crm.unsubscribe();
+  });
+
+  it("does not read the CRM gift history again for a gift opened with its receipt already sent", async () => {
+    usePollTimers();
+    const crm = openCrmGiftHistory();
+    await waitFor(() => expect(crm.reads()).toBe(1));
+
+    const routes = stubHubReceipt(() => "sent");
+    renderOverlay();
+    await waitFor(() => expect(routes.reads()).toBe(1));
+    await settle(HUB_POLL_MS * 2);
+    expect(crm.reads()).toBe(1);
+    crm.unsubscribe();
   });
 });
