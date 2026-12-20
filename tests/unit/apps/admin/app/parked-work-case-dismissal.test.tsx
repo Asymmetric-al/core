@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { z } from "zod";
 import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
@@ -98,8 +99,8 @@ test("staff can dismiss a reconciliation case with a reason, and the decision ca
 
   const sent = request.mock.calls.find(([, init]) => init?.method === "POST");
   assert.isDefined(sent);
-  const body = sent[1]?.body;
-  assert.isString(body);
+  const body = z.string().parse(sent[1]?.body);
+
   expect(JSON.parse(body)).toEqual({
     kind: "event_case",
     id: reconciliationCase.id,
