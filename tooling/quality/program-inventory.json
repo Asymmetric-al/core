@@ -14,9 +14,9 @@
     "evidence": "Documentation evidence and source probes, kept as recorded.",
     "vendored": "Unpacked third-party distributions."
   },
-  "trackedFiles": 6153,
+  "trackedFiles": 6154,
   "counts": {
-    "compiled": 5975,
+    "compiled": 5976,
     "compiled-elsewhere": 0,
     "negative-fixture": 4,
     "evidence": 2,
@@ -28,7 +28,7 @@
       "config": "apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/admin)",
-      "trackedMembers": 1881,
+      "trackedMembers": 1882,
       "importedOnly": 988,
       "reason": "Workspace program."
     },
@@ -196,8 +196,8 @@
       "config": "tests/unit/apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1685,
-      "importedOnly": 1280,
+      "trackedMembers": 1686,
+      "importedOnly": 1281,
       "reason": "Admin tests: Admin's options, @/ and @payload-config (E40, E45)."
     },
     {
@@ -373,7 +373,7 @@
     },
     {
       "path": "apps/admin/**",
-      "files": 893,
+      "files": 894,
       "class": "compiled",
       "roots": "apps/admin/tsconfig.json",
       "kind": ""
