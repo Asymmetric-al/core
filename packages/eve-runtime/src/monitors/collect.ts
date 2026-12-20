@@ -337,7 +337,7 @@ async function collectSecurityAlerts(
   return [...dependencyEvidence, ...scanningEvidence];
 }
 
-async function readPullRequestFilenames(
+async function readPullRequestProtectedAreas(
   github: EveMonitorGithubReader,
   number: number,
   headSha: string,
@@ -356,7 +356,9 @@ async function readPullRequestFilenames(
     }
   }
 
-  if (pages > 1) {
+  const protectedAreas = detectEveGithubProtectedAreas([...filenames]);
+
+  if (pages > 1 || protectedAreas.length > 0) {
     const current = pullRequestRevision.parse(await github(path));
 
     if (
@@ -369,7 +371,7 @@ async function readPullRequestFilenames(
     }
   }
 
-  return [...filenames];
+  return protectedAreas;
 }
 
 async function collectProtectedPullRequests(
@@ -390,13 +392,11 @@ async function collectProtectedPullRequests(
       continue;
     }
 
-    const filenames = await readPullRequestFilenames(
+    const protectedAreas = await readPullRequestProtectedAreas(
       github,
       pull.number,
       pull.head.sha,
     );
-
-    const protectedAreas = detectEveGithubProtectedAreas(filenames);
 
     if (protectedAreas.length === 0) {
       continue;

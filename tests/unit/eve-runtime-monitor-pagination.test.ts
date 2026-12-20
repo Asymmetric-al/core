@@ -124,6 +124,31 @@ describe("Eve protected-area monitor", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("rechecks the head of a one-page PR before reporting it", async () => {
+    const { requests, result } = collectFiles(
+      () => [{ filename: "AGENTS.md" }],
+      { sha: "abc123", changedFiles: 1 },
+    );
+
+    await expect(result).resolves.toMatchObject([
+      { matchedRules: ["agent_instructions"], targetRevision: "abc123" },
+    ]);
+    expect(requests).toEqual([
+      `${root}/pulls?state=open&per_page=1`,
+      `${root}/pulls/42/files?per_page=100&page=1`,
+      `${root}/pulls/42`,
+    ]);
+  });
+
+  it("does not report a one-page PR whose head moved after listing", async () => {
+    const { result } = collectFiles(() => [{ filename: "AGENTS.md" }], {
+      sha: "new-head",
+      changedFiles: 1,
+    });
+
+    await expect(result).rejects.toThrow(/stale/u);
+  });
+
   it.each([
     { sha: "new-head", changedFiles: 101 },
     { sha: "abc123", changedFiles: 102 },
