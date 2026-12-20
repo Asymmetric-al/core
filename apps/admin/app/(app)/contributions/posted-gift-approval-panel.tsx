@@ -9,12 +9,23 @@ import type {
   PostedChangesView,
   PostedChangeView,
 } from "@asym/api/admin/contribution-operations/types";
+import {
+  isSupportedCurrency,
+  minorUnitExponent,
+  parseMoneyToMinorUnits,
+} from "@asym/api/money";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
+import { formatCents } from "@asym/missionary/components/money-units";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
-import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import {
   Select,
@@ -103,13 +114,41 @@ const postedErrorPayloadSchema = z.object({
   error: z.string().optional(),
 });
 
+function parseProposalAmount(value: string, currency: string): number | null {
+  if (!isSupportedCurrency(currency)) {
+    return null;
+  }
+
+  try {
+    const units = parseMoneyToMinorUnits(value, currency);
+
+    return units > 0 ? units : null;
+  } catch {
+    return null;
+  }
+}
+
+function amountInputProblem(currency: string): string {
+  const code = currency.toUpperCase();
+
+  if (!isSupportedCurrency(currency)) {
+    return `Amount changes are not available for ${code} gifts.`;
+  }
+
+  const exponent = minorUnitExponent(currency);
+  const example = exponent === 0 ? "1250" : `12.${"5".padEnd(exponent, "0")}`;
+
+  return `Enter an amount above zero in ${code}, like ${example}.`;
+}
+
 function buildPostedChangeProposal(
   action: PostedChangeAction,
   value: string,
   allocation: string | undefined,
+  amountCents: number | null,
 ): PostedChangeProposal {
   if (action === "refund" || action === "amount_correction") {
-    return { amountCents: Number(value) };
+    return { amountCents: amountCents ?? 0 };
   }
 
   if (action === "fund_correction") {
@@ -159,9 +198,10 @@ function postedChangeActionLabels(
 function proposalValueFieldLabel(
   action: PostedChangeAction,
   numeric: boolean,
+  currency: string,
 ): string {
   if (numeric) {
-    return "Amount in cents";
+    return `Amount (${currency.toUpperCase()})`;
   }
 
   if (action === "designation_correction") {
@@ -316,10 +356,7 @@ function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
     case "refund": {
-      return new Intl.NumberFormat(undefined, {
-        style: "currency",
-        currency: gift.currency,
-      }).format(request.proposal.amountCents / 100);
+      return formatCents(request.proposal.amountCents, gift.currency);
     }
 
     case "fund_correction": {
@@ -498,12 +535,37 @@ function RequestForm({
   const allocation = lineId || singleLine?.id;
 
   const numeric = action === "refund" || action === "amount_correction";
-  const proposal = buildPostedChangeProposal(action, value, allocation);
+
+  const amountCents = numeric
+    ? parseProposalAmount(value, gift.currency)
+    : null;
+
+  const amountProblem =
+    numeric &&
+    amountCents === null &&
+    (value.trim() || !isSupportedCurrency(gift.currency))
+      ? amountInputProblem(gift.currency)
+      : null;
+
+  let amountDescription: string | undefined;
+
+  if (numeric) {
+    amountDescription = amountProblem
+      ? `${id}-value-error`
+      : `${id}-value-preview`;
+  }
+
+  const proposal = buildPostedChangeProposal(
+    action,
+    value,
+    allocation,
+    amountCents,
+  );
 
   const valid =
     (!lineAction || Boolean(allocation) || gift.lines.length === 0) &&
     (numeric
-      ? /^[1-9][0-9]{0,14}$/.test(value)
+      ? amountCents !== null
       : action === "imported_void" || Boolean(value.trim()));
 
   const make = useMutation({
@@ -663,9 +725,9 @@ function RequestForm({
           </Select>
         </Field>
         {action !== "imported_void" && (
-          <Field>
+          <Field data-invalid={Boolean(amountProblem)}>
             <FieldLabel htmlFor={`${id}-value`}>
-              {proposalValueFieldLabel(action, numeric)}
+              {proposalValueFieldLabel(action, numeric, gift.currency)}
             </FieldLabel>
             {action === "fund_correction" ||
             action === "anonymity_correction" ? (
@@ -703,9 +765,24 @@ function RequestForm({
               <Input
                 id={`${id}-value`}
                 disabled={make.isPending}
-                inputMode={numeric ? "numeric" : "text"}
+                inputMode={numeric ? "decimal" : "text"}
+                aria-invalid={Boolean(amountProblem)}
+                aria-describedby={amountDescription}
                 value={value}
                 onChange={(e) => edit(() => setValue(e.target.value))}
+              />
+            )}
+            {numeric && !amountProblem && (
+              <FieldDescription id={`${id}-value-preview`} aria-live="polite">
+                {amountCents === null
+                  ? `Enter the amount in ${gift.currency.toUpperCase()}.`
+                  : `${titles[action]}: ${formatCents(amountCents, gift.currency)}`}
+              </FieldDescription>
+            )}
+            {numeric && (
+              <FieldError
+                id={`${id}-value-error`}
+                errors={amountProblem ? [{ message: amountProblem }] : []}
               />
             )}
           </Field>
