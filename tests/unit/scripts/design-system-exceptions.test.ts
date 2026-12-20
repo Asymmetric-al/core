@@ -9,10 +9,6 @@ import { compile } from "tailwindcss";
 import { describe, expect, it, test } from "vitest";
 
 import {
-  ChartLegend,
-  ChartTooltip,
-} from "../../../packages/ui/components/primitives/chart-wrappers";
-import {
   ChartContainer,
   ChartLegendContent,
 } from "../../../packages/ui/components/shadcn/chart";
@@ -77,10 +73,6 @@ const runtimeCases = [
   {
     file: "packages/ui/components/shadcn/rich-text-editor/image-node-view.tsx",
     properties: ["width"],
-  },
-  {
-    file: "packages/ui/components/primitives/ripple-button.tsx",
-    properties: ["top", "left"],
   },
   {
     file: "packages/missionary/components/task-kanban-board.tsx",
@@ -308,13 +300,6 @@ describe("scoped design-system runtime boundaries", () => {
 
     for (const value of ["var(--chart-1)", "var(--chart-2)"]) {
       const surfaces = [
-        createElement(ChartLegend, {
-          items: [{ label: "Giving", color: value }],
-        }),
-        createElement(ChartTooltip, {
-          active: true,
-          payload: [{ name: "Giving", fill: value }],
-        }),
         createElement(ChartContainer, {
           config: { giving: { label: "Giving" } },
           children: createElement(ChartLegendContent, {

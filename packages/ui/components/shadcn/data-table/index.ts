@@ -27,13 +27,11 @@ export {
 
 export {
   useDataTableUrlState,
-  createDataTableSearchParams,
   useDataTableKeyboard,
   getKeyboardNavigationStyles,
   useColumnResizing,
   ColumnResizeHandle,
   getColumnResizingTableOptions,
-  useDataTableWithLiveQuery,
   useDataTableVirtualization,
   resolveVirtualizationConfig,
   getVirtualPadding,
@@ -47,7 +45,6 @@ export type {
   DataTableUrlStateOptions,
   DataTableUrlState,
   KeyboardNavigationOptions,
-  KeyboardNavigationState,
   UseDataTableKeyboardReturn,
   UseDataTableStateOptions,
   UseDataTableStateReturn,
@@ -78,13 +75,10 @@ export type {
   DataTableCellVariant,
   DataTableFilterOption,
   DataTableFilterField,
-  DataTableAdvancedFilterField,
-  DataTableRowMutationAction,
   DataTableInteractiveRowAction,
   VirtualizationConfig,
   DataTableConfig,
   DataTableUrlStateConfig,
-  DataTableState,
   Column,
   ColumnDef,
   Row,
@@ -93,12 +87,7 @@ export type {
   VisibilityState,
 } from "./types";
 
-export {
-  DEFAULT_PAGE_SIZES,
-  DEFAULT_COLUMN_SIZE,
-  MIN_COLUMN_SIZE,
-  MAX_COLUMN_SIZE,
-} from "./types";
+export { DEFAULT_PAGE_SIZES } from "./types";
 
 export {
   TextCell,
@@ -140,9 +129,6 @@ export {
   FilterBuilder,
   ActiveFilters,
   FilterRow,
-  DateRangeFilter,
-  QuickDateFilter,
-  DATE_RANGE_PRESETS,
   FilterTextInput,
   FilterNumberInput,
   FilterCurrencyInput,
@@ -161,12 +147,10 @@ export {
   getDefaultValue,
   createFilterCondition,
   createEmptyFilterState,
-  createFilterGroup,
   filterGroupsOf,
   filterStateOfGroups,
   serializeFilter,
   deserializeFilter,
-  isFilterActive,
   countActiveFilters,
 } from "./filters";
 
@@ -182,7 +166,6 @@ export type {
   FilterConditionGroup,
   AdvancedFilterState,
   SavedFilter,
-  DateRangePreset,
   UseAdvancedFilterOptions,
   UseAdvancedFilterReturn,
 } from "./filters";

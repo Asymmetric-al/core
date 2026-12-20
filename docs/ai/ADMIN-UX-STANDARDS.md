@@ -184,7 +184,7 @@ config={{
 }}
 ```
 
-`DataTableWrapper` already supplies these defaults. Current CRM, Notes, and Relationships retain their explicit table-only mode and manual operations. Verify horizontal scrolling and action reachability instead of forcing cards onto every dense table.
+Current CRM, Notes, and Relationships retain their explicit table-only mode and manual operations. Verify horizontal scrolling and action reachability instead of forcing cards onto every dense table.
 
 ### Behavior and Columns
 

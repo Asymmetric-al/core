@@ -1,9 +1,7 @@
 import type {
   CellData,
-  Row,
   RowData,
   TableFeatures,
-  ColumnSizingState,
   VisibilityState,
   ColumnFiltersState,
   PaginationState,
@@ -48,18 +46,6 @@ export interface DataTableFilterField<TData> {
   placeholder?: string;
   variant?: DataTableFilterVariant;
   options?: DataTableFilterOption[];
-}
-
-export interface DataTableAdvancedFilterField<
-  TData,
-> extends DataTableFilterField<TData> {
-  isMulti?: boolean;
-}
-
-/** Legacy row mutation descriptor (not the toolbar row-actions menu). */
-export interface DataTableRowMutationAction<TData extends RowData> {
-  row: Row<TData>;
-  type: "update" | "delete";
 }
 
 /** Toolbar / menu actions on a row (table buttons, dropdown, cards). */
@@ -136,16 +122,7 @@ export interface DataTableUrlStateConfig {
   searchColumnKey?: string;
 }
 
-export interface DataTableState {
-  columnSizing?: ColumnSizingState;
-  columnVisibility?: VisibilityState;
-}
-
 export const DEFAULT_PAGE_SIZES = [10, 20, 30, 50, 100] as const;
-
-export const DEFAULT_COLUMN_SIZE = 150;
-export const MIN_COLUMN_SIZE = 50;
-export const MAX_COLUMN_SIZE = 500;
 
 declare module "@tanstack/react-table" {
   // v9 adds TFeatures as the FIRST generic parameter on ColumnMeta. The

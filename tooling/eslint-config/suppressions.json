@@ -234,16 +234,6 @@
       "count": 1
     }
   },
-  "packages/ui/components/brand-logo.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 4
-    }
-  },
-  "packages/ui/components/logo-svg.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 7
-    }
-  },
   "packages/ui/components/ministry-update/comments-dialog.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 1
@@ -274,48 +264,11 @@
   "packages/ui/components/primitives/map.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 2
-    },
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/chart-missionary-metrics.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 2
-    },
-    "shadcn/no-restyle": {
-      "count": 4
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 1
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/dropdown-language.tsx": {
-    "shadcn/no-restyle": {
-      "count": 21
     }
   },
   "packages/ui/components/shadcn-studio/blocks/dropdown-profile.tsx": {
     "shadcn/no-restyle": {
       "count": 7
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/menu-dropdown.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/menu-navigation.tsx": {
-    "shadcn/no-restyle": {
-      "count": 24
-    },
-    "shadcn/require-static-classes": {
-      "count": 1
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/metrics-card-parts.tsx": {
-    "shadcn/no-restyle": {
-      "count": 4
     }
   },
   "packages/ui/components/shadcn/calendar.tsx": {
@@ -444,19 +397,6 @@
   "packages/ui/components/shadcn/data-table/data-table-view-options.tsx": {
     "shadcn/no-restyle": {
       "count": 8
-    }
-  },
-  "packages/ui/components/shadcn/data-table/data-table-wrapper.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 8
-    }
-  },
-  "packages/ui/components/shadcn/data-table/filters/date-range-filter.tsx": {
-    "shadcn/no-restyle": {
-      "count": 18
     }
   },
   "packages/ui/components/shadcn/data-table/filters/filter-value-inputs.tsx": {

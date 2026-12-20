@@ -2,9 +2,9 @@
  * Layout values for code that needs them in JavaScript: breakpoints (the
  * Tailwind defaults, sm 640 to 2xl 1536), container, spacing, touch-target
  * sizes (44px minimum per Apple HIG, 48px recommended per Material Design),
- * fluid type built on CSS `clamp()`, and responsive class maps. Re-exported by
- * `packages/ui/lib/responsive.ts`. For styling, prefer Tailwind utilities and
- * the CSS tokens in `packages/ui/styles/globals.css`.
+ * fluid type built on CSS `clamp()`, and responsive class maps. For styling,
+ * prefer Tailwind utilities and the CSS tokens in
+ * `packages/ui/styles/globals.css`.
  */
 
 export const BREAKPOINTS = {

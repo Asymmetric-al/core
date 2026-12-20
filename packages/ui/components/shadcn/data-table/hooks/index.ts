@@ -1,7 +1,4 @@
-export {
-  useDataTableUrlState,
-  createDataTableSearchParams,
-} from "./use-data-table-url-state";
+export { useDataTableUrlState } from "./use-data-table-url-state";
 
 export type {
   DataTableUrlStateOptions,
@@ -15,7 +12,6 @@ export {
 
 export type {
   KeyboardNavigationOptions,
-  KeyboardNavigationState,
   UseDataTableKeyboardReturn,
 } from "./use-data-table-keyboard";
 
@@ -26,8 +22,6 @@ export type { UseColumnResizingReturn } from "./use-column-resizing";
 export { getColumnResizingTableOptions } from "./column-resizing-options";
 
 export type { ColumnResizingOptions } from "./column-resizing-options";
-
-export { useDataTableWithLiveQuery } from "./use-data-table-live-query";
 
 export {
   useDataTableVirtualization,

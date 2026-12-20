@@ -1623,16 +1623,6 @@
       ]
     },
     {
-      "path": "components/shadcn/map.tsx",
-      "localSha256": "a5cf0442c16cbbeeb4949194f1b92358d098546313c327f1cfd90cdbbc4ab236",
-      "reason": "Core-owned public re-export adapter for map.tsx; it is not an installed official registry component and its implementation remains under shared primitive ownership.",
-      "proofs": [
-        "packages/ui/components/shadcn/map.tsx",
-        "packages/ui/AGENTS.md",
-        "packages/ui/components/primitives/map.tsx"
-      ]
-    },
-    {
       "path": "components/shadcn/meter.tsx",
       "localSha256": "de5ba112fb844340a1eedca7a74e218a148b4ced3a64e814a7c4cefbc4601d5a",
       "reason": "Base UI Meter controlled-value wrapper with state callback classes; not present in the official installed-component inventory. Preserve its shared public seam and assess changes through Core tests.",
@@ -1690,26 +1680,6 @@
         "packages/ui/components/shadcn/page-shell.tsx",
         "packages/ui/AGENTS.md",
         "packages/ui/components/primitives/page-shell.tsx"
-      ]
-    },
-    {
-      "path": "components/shadcn/responsive-container.tsx",
-      "localSha256": "f3ec9554993ec283780baa09cab0835379f2d54c81c9f933af7161bfd19494c0",
-      "reason": "Core-owned public re-export adapter for responsive-container.tsx; it is not an installed official registry component and its implementation remains under shared primitive ownership.",
-      "proofs": [
-        "packages/ui/components/shadcn/responsive-container.tsx",
-        "packages/ui/AGENTS.md",
-        "packages/ui/components/primitives/responsive-container.tsx"
-      ]
-    },
-    {
-      "path": "components/shadcn/ripple-button.tsx",
-      "localSha256": "611bfecfe88534695755c5f4d3a0bfeecb4b444a3fda8025983a2ebf9dcbd585",
-      "reason": "Core-owned public re-export adapter for ripple-button.tsx; it is not an installed official registry component and its implementation remains under shared primitive ownership.",
-      "proofs": [
-        "packages/ui/components/shadcn/ripple-button.tsx",
-        "packages/ui/AGENTS.md",
-        "packages/ui/components/primitives/ripple-button.tsx"
       ]
     },
     {
@@ -1861,7 +1831,7 @@
     },
     {
       "path": "packages/ui/components/primitives/chart-wrappers.tsx",
-      "localSha256": "32ef3df5b226c4be4de45dbf4324d178f2c73e05480521edb376ec61be46ada6",
+      "localSha256": "460424442e4407bcc2ead41d328a409cdd202dc5c14a2cf6bd01296c997dc140",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/chart-wrappers.tsx",
@@ -1915,7 +1885,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "8bc795a5203675c667b662dea262c8d05baaf7f0d1b8b9ffdf2afef759819e6b",
+      "localSha256": "38bf93dced7586cd6c679fafde8b674e9ba89188f1a61bc554b923de3b299f43",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -1937,24 +1907,6 @@
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/page-shell.tsx",
-        "docs/ai/rules/frontend.md"
-      ]
-    },
-    {
-      "path": "packages/ui/components/primitives/responsive-container.tsx",
-      "localSha256": "2717ca78fd76458f011b4dc5820a36e5879aa58c83d3b7b906178cb9e47440f2",
-      "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
-      "proofs": [
-        "packages/ui/components/primitives/responsive-container.tsx",
-        "docs/ai/rules/frontend.md"
-      ]
-    },
-    {
-      "path": "packages/ui/components/primitives/ripple-button.tsx",
-      "localSha256": "c30aac4295a4768d4e97eedd076910e41672fed81b5e9e59bb86dd0be5779de1",
-      "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
-      "proofs": [
-        "packages/ui/components/primitives/ripple-button.tsx",
         "docs/ai/rules/frontend.md"
       ]
     },
@@ -2184,7 +2136,7 @@
     },
     {
       "path": "packages/ui/components/primitives/chart-wrappers.tsx",
-      "sha256": "32ef3df5b226c4be4de45dbf4324d178f2c73e05480521edb376ec61be46ada6"
+      "sha256": "460424442e4407bcc2ead41d328a409cdd202dc5c14a2cf6bd01296c997dc140"
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",
@@ -2208,7 +2160,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "8bc795a5203675c667b662dea262c8d05baaf7f0d1b8b9ffdf2afef759819e6b"
+      "sha256": "38bf93dced7586cd6c679fafde8b674e9ba89188f1a61bc554b923de3b299f43"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2217,14 +2169,6 @@
     {
       "path": "packages/ui/components/primitives/page-shell.tsx",
       "sha256": "1f1b617c8bb3321b23cf206d10db22c52cbfd1f9e1be1df62a86c01a8bea3c2e"
-    },
-    {
-      "path": "packages/ui/components/primitives/responsive-container.tsx",
-      "sha256": "2717ca78fd76458f011b4dc5820a36e5879aa58c83d3b7b906178cb9e47440f2"
-    },
-    {
-      "path": "packages/ui/components/primitives/ripple-button.tsx",
-      "sha256": "c30aac4295a4768d4e97eedd076910e41672fed81b5e9e59bb86dd0be5779de1"
     },
     {
       "path": "packages/ui/components/primitives/tanstack-form.tsx",
@@ -2320,7 +2264,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/data-table/index.ts",
-      "sha256": "0af51f20cbe425a35303836f007cb52a1134b1e322f2671e82f736765edd6cfe"
+      "sha256": "2531d1106f4faa1f5b371fff7a35fc983a73cc61150bcccb72c10cadcb7c69e3"
     },
     {
       "path": "packages/ui/components/shadcn/dialog.tsx",
@@ -2399,10 +2343,6 @@
       "sha256": "2d029283ddd3ba7989a3627afb5958d15b357191fd070f1dc58e2551408f88ff"
     },
     {
-      "path": "packages/ui/components/shadcn/map.tsx",
-      "sha256": "a5cf0442c16cbbeeb4949194f1b92358d098546313c327f1cfd90cdbbc4ab236"
-    },
-    {
       "path": "packages/ui/components/shadcn/menubar.tsx",
       "sha256": "a9b55204c50c7afe1c745fa271b5e3809fc89908924091ff2d572e237074312f"
     },
@@ -2447,16 +2387,8 @@
       "sha256": "398389d2ce5b7838d1803995c26a0d86b54e7e61c2283a4f0b684c547519c31c"
     },
     {
-      "path": "packages/ui/components/shadcn/responsive-container.tsx",
-      "sha256": "f3ec9554993ec283780baa09cab0835379f2d54c81c9f933af7161bfd19494c0"
-    },
-    {
       "path": "packages/ui/components/shadcn/rich-text-editor/index.ts",
       "sha256": "6d944aeab9a5c31418681cf03b0c4551b7c1fb43941ae269cd7184c1fa363a75"
-    },
-    {
-      "path": "packages/ui/components/shadcn/ripple-button.tsx",
-      "sha256": "611bfecfe88534695755c5f4d3a0bfeecb4b444a3fda8025983a2ebf9dcbd585"
     },
     {
       "path": "packages/ui/components/shadcn/scroll-area.tsx",
