@@ -261,22 +261,38 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
         ]),
       ),
     );
-    const { view, input } = await openSearch(["admin.reports.view"]);
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
     await view.findByRole("option", { name: /Reports Outreach/ });
 
     fireEvent.change(input, { target: { value: "General Fund" } });
-    expect(
-      view.getByRole("option", { selected: true, name: /General Fund/ }),
-    ).toBeTruthy();
+
+    const general = view.getByRole("option", {
+      selected: true,
+      name: /General Fund/,
+    });
+
+    expect(input.getAttribute("aria-activedescendant")).toBe(general.id);
     fireEvent.change(input, { target: { value: "Reports" } });
     const page = view.getByRole("option", { name: "Reports", selected: true });
     expect(view.getAllByRole("option")[0]).toBe(page);
+    expect(input.getAttribute("aria-activedescendant")).toBe(page.id);
     expect(view.getByRole("option", { name: /Reports Outreach/ })).toBeTruthy();
     fireEvent.change(input, { target: { value: "" } });
     expect(view.getAllByRole("option")[0]?.textContent).toContain(
       "Reports Outreach",
     );
     expect(view.queryByRole("option", { name: /General Fund/ })).toBeNull();
+
+    const pin = view.getByRole("option", {
+      selected: true,
+      name: /Reports Outreach/,
+    });
+
+    expect(input.getAttribute("aria-activedescendant")).toBe(pin.id);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      "/contributions?fundId=reports",
+    );
   });
 
   it("opens an exact sub-page name before a fund prefix", async () => {

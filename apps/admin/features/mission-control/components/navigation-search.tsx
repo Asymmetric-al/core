@@ -16,10 +16,12 @@ import {
   CommandItem,
   CommandList,
   commandScore,
+  useCommandState,
 } from "@asym/ui/components/shadcn/command";
 import { Kbd } from "@asym/ui/components/shadcn/kbd";
 import { Landmark, Search } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import {
   ALL_TIME_PERIOD,
@@ -95,12 +97,63 @@ function rankGroup(
 }
 
 interface NavigationResultsProps {
+  inputRef: RefObject<HTMLInputElement | null>;
   items: NavItem[];
   query: string;
   onSelect: (href: string) => void;
 }
 
+function NavigationOption({
+  command,
+  inputRef,
+  onSelect,
+}: Pick<NavigationResultsProps, "inputRef" | "onSelect"> & {
+  command: NavigationCommand;
+}) {
+  const optionRef = useRef<HTMLDivElement>(null);
+  const selected = useCommandState((state) => state.value === command.href);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    const option = optionRef.current;
+
+    if (!selected || !input || !option) {
+      return () => undefined;
+    }
+
+    input.setAttribute("aria-activedescendant", option.id);
+
+    return () => input.removeAttribute("aria-activedescendant");
+  }, [inputRef, selected]);
+
+  return (
+    <CommandItem
+      ref={optionRef}
+      value={command.href}
+      onSelect={() => onSelect(command.href)}
+    >
+      <command.icon aria-hidden />
+      {command.fund ? (
+        <span className="flex min-w-0 flex-col wrap-anywhere">
+          <span>{command.title}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {RESTRICTION_CLASS_LABELS[command.fund.restrictionClass]} ·{" "}
+            {fundNetGivingText(command.fund)} all time
+          </span>
+        </span>
+      ) : (
+        <span>
+          {command.parent
+            ? `${command.parent} › ${command.title}`
+            : command.title}
+        </span>
+      )}
+    </CommandItem>
+  );
+}
+
 function NavigationResults({
+  inputRef,
   items,
   query,
   onSelect,
@@ -135,28 +188,12 @@ function NavigationResults({
     .map(({ heading, matches }) => (
       <CommandGroup key={heading} heading={heading}>
         {matches.map(({ command }) => (
-          <CommandItem
+          <NavigationOption
             key={command.href}
-            value={command.href}
-            onSelect={() => onSelect(command.href)}
-          >
-            <command.icon aria-hidden />
-            {command.fund ? (
-              <span className="flex min-w-0 flex-col wrap-anywhere">
-                <span>{command.title}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {RESTRICTION_CLASS_LABELS[command.fund.restrictionClass]} ·{" "}
-                  {fundNetGivingText(command.fund)} all time
-                </span>
-              </span>
-            ) : (
-              <span>
-                {command.parent
-                  ? `${command.parent} › ${command.title}`
-                  : command.title}
-              </span>
-            )}
-          </CommandItem>
+            command={command}
+            inputRef={inputRef}
+            onSelect={onSelect}
+          />
         ))}
       </CommandGroup>
     ));
@@ -268,6 +305,7 @@ export function MissionControlNavigationSearch({
         <CommandList>
           <CommandEmpty>No matching pages. Try another page name.</CommandEmpty>
           <Results
+            inputRef={inputRef}
             items={items}
             query={query.trim()}
             onSelect={(href) => {

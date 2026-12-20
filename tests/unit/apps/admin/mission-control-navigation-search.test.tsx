@@ -272,27 +272,47 @@ describe("Mission Control navigation search", () => {
       });
 
       expect(view.getAllByRole("option")[0]).toBe(selected);
+      expect(search.getAttribute("aria-activedescendant")).toBe(selected.id);
       fireEvent.keyDown(search, { key: "Enter" });
       expect(navigate).toHaveBeenCalledExactlyOnceWith(href);
     },
   );
 
+  it("identifies the option Enter will open from idle through typing and pasting", async () => {
+    const { view, navigate, search } = await openAdminSearch();
+
+    for (const value of ["", "R", "Re", "Reports", "notes", "", "Reports"]) {
+      fireEvent.change(search, { target: { value } });
+      const selected = view.getByRole("option", { selected: true });
+      expect(search.getAttribute("aria-activedescendant"), value).toBe(
+        selected.id,
+      );
+    }
+
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/reports");
+  });
+
   it("keeps arrow-key selection after replacing an empty result", async () => {
     const { view, navigate, search } = await openAdminSearch();
+    fireEvent.change(search, { target: { value: "Reports" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
     fireEvent.change(search, { target: { value: "qqqqqqqq" } });
     expect(
       view.getByText("No matching pages. Try another page name."),
     ).toBeTruthy();
+    expect(search.hasAttribute("aria-activedescendant")).toBe(false);
     fireEvent.keyDown(search, { key: "Enter" });
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.change(search, { target: { value: "Reports" } });
     fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(
-      view.getByRole("option", {
-        name: "Support Hub › Reports",
-        selected: true,
-      }),
-    ).toBeTruthy();
+
+    const selected = view.getByRole("option", {
+      name: "Support Hub › Reports",
+      selected: true,
+    });
+
+    expect(search.getAttribute("aria-activedescendant")).toBe(selected.id);
     fireEvent.keyDown(search, { key: "Enter" });
     expect(navigate).toHaveBeenCalledExactlyOnceWith("/support/reports");
   });

@@ -248,7 +248,7 @@ function CommandShortcut({
   );
 }
 
-export { defaultFilter as commandScore } from "cmdk";
+export { defaultFilter as commandScore, useCommandState } from "cmdk";
 
 export {
   Command,
