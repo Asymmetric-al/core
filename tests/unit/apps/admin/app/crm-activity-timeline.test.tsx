@@ -152,7 +152,9 @@ function donorDetail(
         visibility: "standard",
       },
     ],
+    activityTruncated: false,
     duplicateWarnings: [],
+    duplicateWarningsTruncated: false,
     support: {
       lifetimeGivingCents: amountCents ?? 0,
       lastGiftAt: GIFT_DATE,

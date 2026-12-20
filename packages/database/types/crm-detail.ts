@@ -136,7 +136,9 @@ export interface CrmDonorDetailResponse {
   giftHistory: CrmGiftHistoryRow[];
   giftHistoryTruncated: boolean;
   timeline: CrmTimelineEntry[];
+  activityTruncated: boolean;
   duplicateWarnings: CrmDuplicateWarning[];
+  duplicateWarningsTruncated: boolean;
   support: CrmSupportSummary;
   privacy: {
     roleGate: "staff" | "admin";

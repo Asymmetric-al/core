@@ -478,9 +478,11 @@ function DetailDrawerNoteComposer({
 }
 
 function DetailDrawerTimeline({
+  activityTruncated = false,
   state,
   timeline,
 }: {
+  activityTruncated?: boolean;
   state: Exclude<DetailState, "error">;
   timeline: DrawerTimelineEntry[];
 }) {
@@ -552,9 +554,14 @@ function DetailDrawerTimeline({
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h3 id={headingId} className="text-sm font-semibold text-foreground">
-        Timeline
-      </h3>
+      <div className="flex items-center gap-2">
+        <h3 id={headingId} className="text-sm font-semibold text-foreground">
+          Timeline
+        </h3>
+        {activityTruncated ? (
+          <Badge variant="outline">Newest 50 activities shown</Badge>
+        ) : null}
+      </div>
       {content}
     </section>
   );
@@ -809,7 +816,11 @@ function DetailDrawerActivityTab({
 
   if (timeline.length > 0) {
     timelineSection = (
-      <DetailDrawerTimeline state="ready" timeline={timeline} />
+      <DetailDrawerTimeline
+        activityTruncated={detail?.activityTruncated}
+        state="ready"
+        timeline={timeline}
+      />
     );
   } else if (detailState !== "error") {
     timelineSection = (
@@ -833,6 +844,9 @@ function DetailDrawerActivityTab({
                     : ` (${warning.score})`}
                 </li>
               ))}
+              {detail?.duplicateWarningsTruncated ? (
+                <li>More possible duplicates exist than are listed here.</li>
+              ) : null}
             </ul>
           </AlertDescription>
         </Alert>
@@ -920,8 +934,8 @@ export function RecordDrawer({
     detailState = "error";
   }
 
-  // The timeline is the record's full chronology, gifts included (each
-  // with its exact amount); Gift history above is the list staff act on.
+  // The timeline is the record's chronology within the detail read's caps,
+  // gifts included; Gift history above is the list staff act on.
   const timeline: DrawerTimelineEntry[] =
     detail?.timeline ??
     contact.activities.map((activity) => ({

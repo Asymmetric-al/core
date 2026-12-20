@@ -300,7 +300,9 @@ function detailWith(
     giftHistory: [],
     giftHistoryTruncated: false,
     timeline: [],
+    activityTruncated: false,
     duplicateWarnings: [],
+    duplicateWarningsTruncated: false,
     support: {
       lifetimeGivingCents: 241_000,
       lastGiftAt: contact.lastGiftAt,
@@ -991,6 +993,70 @@ describe("CRM record drawer", () => {
     const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
     expect(within(activity).getByText("First 100 shown")).toBeTruthy();
     expect(within(activity).queryByText(/capped at the 100/)).toBeNull();
+  });
+
+  it("says when the timeline holds only the newest 50 activities", () => {
+    const entry = {
+      amountCents: null,
+      currencyCode: null,
+      description: null,
+      id: "activity:a-1",
+      kind: "activity" as const,
+      occurredAt: "2026-10-25T10:31:00.000Z",
+      paymentStatus: null,
+      source: "platform" as const,
+      title: "Care call",
+      visibility: "standard" as const,
+    };
+
+    hooks.detail.mockReturnValue(query(detailWith({ timeline: [entry] })));
+    const complete = renderDrawer();
+    expect(
+      within(complete).queryByText("Newest 50 activities shown"),
+    ).toBeNull();
+    cleanup();
+
+    hooks.detail.mockReturnValue(
+      query(detailWith({ timeline: [entry], activityTruncated: true })),
+    );
+    const dialog = renderDrawer();
+    const timeline = within(dialog).getByRole("region", { name: "Timeline" });
+    expect(
+      within(timeline).getByText("Newest 50 activities shown"),
+    ).toBeTruthy();
+  });
+
+  it("says when more possible duplicates exist than the warning lists", () => {
+    const warning = {
+      candidateId: "donor-2",
+      candidateLabel: "Pat Partner",
+      confidence: null,
+      id: "candidate-1",
+      reason: "Possible duplicate of Pat Partner",
+      score: null,
+    };
+
+    hooks.detail.mockReturnValue(
+      query(detailWith({ duplicateWarnings: [warning] })),
+    );
+    const complete = renderDrawer();
+    expect(complete.textContent).not.toContain("More possible duplicates");
+    cleanup();
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          duplicateWarnings: [warning],
+          duplicateWarningsTruncated: true,
+        }),
+      ),
+    );
+    const dialog = renderDrawer();
+    const alert = within(dialog).getByRole("alert");
+    expect(alert.textContent).toContain("Possible duplicate of Pat Partner");
+    expect(alert.textContent).toContain(
+      "More possible duplicates exist than are listed here.",
+    );
   });
 
   it("marks only received gifts with a plus, not pledges or other activity", () => {

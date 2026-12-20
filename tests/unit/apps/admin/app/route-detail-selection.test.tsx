@@ -253,7 +253,9 @@ function makeCrmDetail(
     giftHistory: [],
     giftHistoryTruncated: false,
     timeline: [],
+    activityTruncated: false,
     duplicateWarnings: [],
+    duplicateWarningsTruncated: false,
     support: {
       lifetimeGivingCents: 0,
       lastGiftAt: null,

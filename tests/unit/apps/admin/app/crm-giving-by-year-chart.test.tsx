@@ -69,7 +69,9 @@ const detail: CrmDonorDetailResponse = {
   ],
   giftHistoryTruncated: false,
   timeline: [],
+  activityTruncated: false,
   duplicateWarnings: [],
+  duplicateWarningsTruncated: false,
   support: {
     lifetimeGivingCents: 12_500,
     lastGiftAt: "2025-03-10",

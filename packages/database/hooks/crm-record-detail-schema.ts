@@ -138,6 +138,7 @@ export const crmRecordDetailSchema: z.ZodType<CrmDonorDetailResponse> =
     giftHistory: z.array(gift),
     giftHistoryTruncated: z.boolean(),
     timeline: z.array(timelineEntry),
+    activityTruncated: z.boolean(),
     duplicateWarnings: z.array(
       z.looseObject({
         id: z.string(),
@@ -148,6 +149,7 @@ export const crmRecordDetailSchema: z.ZodType<CrmDonorDetailResponse> =
         reason: z.string(),
       }),
     ),
+    duplicateWarningsTruncated: z.boolean(),
     support,
     privacy: z.looseObject({
       roleGate: z.enum(["staff", "admin"]),

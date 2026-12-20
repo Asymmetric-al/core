@@ -3378,6 +3378,8 @@ function buildCrmDetailBody(
           },
         ]
       : [],
+    activityTruncated: false,
+    duplicateWarningsTruncated: false,
     giftHistory,
     giftHistoryTruncated,
     privacy: {

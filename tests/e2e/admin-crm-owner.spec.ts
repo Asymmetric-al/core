@@ -64,7 +64,9 @@ const cleared = {
   giftHistory: [],
   giftHistoryTruncated: false,
   timeline: [],
+  activityTruncated: false,
   duplicateWarnings: [],
+  duplicateWarningsTruncated: false,
   support: {
     lifetimeGivingCents: row.lifetimeGiving,
     lastGiftAt: earlier,

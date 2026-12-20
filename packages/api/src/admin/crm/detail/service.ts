@@ -19,6 +19,8 @@ import type {
 } from "@asym/database/types";
 
 const GIFT_HISTORY_LIMIT = 100;
+const ACTIVITY_LIMIT = 50;
+const DUPLICATE_WARNING_LIMIT = 10;
 
 interface DonorRow {
   id: string;
@@ -72,15 +74,10 @@ interface DonationCrmLinkRow {
   twenty_record_id: string | null;
 }
 
-interface PledgeRow {
-  id: string;
-  amount: number | string | null;
-  frequency: string | null;
-  status: string | null;
-  missionary_id: string | null;
-  fund_id: string | null;
-  next_payment_date: string | null;
-  updated_at: string | null;
+interface CommitmentCounts {
+  active: number;
+  atRisk: number;
+  lapsed: number;
 }
 
 const duplicateDonorRefSchema = z
@@ -190,7 +187,7 @@ function buildSupportSummary(input: {
   postedLines: PostedEffectiveLineForStaff[];
   fundsById: Map<string, string | null>;
   missionariesById: Map<string, string | null>;
-  pledges: PledgeRow[];
+  commitments: CommitmentCounts;
 }): CrmDonorDetailResponse["support"] {
   const byFund = new Map<string, { label: string; amountCents: number }>();
 
@@ -286,25 +283,11 @@ function buildSupportSummary(input: {
     }
   }
 
-  const activeRecurringCommitments = input.pledges.filter(
-    (pledge) => pledge.status === "active",
-  ).length;
-
-  const lapsedCommitments = input.pledges.filter(
-    (pledge) => pledge.status === "lapsed" || pledge.status === "cancelled",
-  ).length;
-
-  const now = Date.now();
-
-  const atRiskCommitments = input.pledges.filter((pledge) => {
-    if (pledge.status !== "active" || !pledge.next_payment_date) {
-      return false;
-    }
-
-    const nextPaymentAt = new Date(pledge.next_payment_date).getTime();
-
-    return Number.isFinite(nextPaymentAt) && nextPaymentAt < now;
-  }).length;
+  const {
+    active: activeRecurringCommitments,
+    atRisk: atRiskCommitments,
+    lapsed: lapsedCommitments,
+  } = input.commitments;
 
   let postedLastGiftAt: string | null = null;
 
@@ -349,6 +332,19 @@ function buildSupportSummary(input: {
     lastGiftAt,
     lifetimeGivingCents: toCents(input.donor.total_given) + postedTotalCents,
   };
+}
+
+function exactCommitmentCount(result: {
+  count: number | null;
+  error: { message: string } | null;
+}): number {
+  assertNoError(result.error, "Failed to load donor commitments.");
+
+  if (result.count === null) {
+    throw new ApiHttpError(500, "Failed to load donor commitments.");
+  }
+
+  return result.count;
 }
 
 export async function getAdminCrmDonorDetail(input: {
@@ -413,7 +409,9 @@ export async function getAdminCrmDonorDetail(input: {
   const [
     stagedGiftResult,
     activityResult,
-    pledgeResult,
+    activeCommitmentResult,
+    atRiskCommitmentResult,
+    lapsedCommitmentResult,
     duplicateResult,
     approvalPolicy,
     postedLines,
@@ -432,16 +430,26 @@ export async function getAdminCrmDonorDetail(input: {
       .select("id, type, title, description, amount, date, created_at")
       .eq("donor_id", donor.id)
       .order("date", { ascending: false })
-      .limit(50),
+      .limit(ACTIVITY_LIMIT + 1),
     input.sessionClient
       .from("donor_pledges")
-      .select(
-        "id, amount, frequency, status, missionary_id, fund_id, next_payment_date, updated_at",
-      )
+      .select("id", { count: "exact", head: true })
       .eq("tenant_id", input.tenantId)
       .eq("donor_id", donor.id)
-      .order("updated_at", { ascending: false })
-      .limit(50),
+      .eq("status", "active"),
+    input.sessionClient
+      .from("donor_pledges")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", donor.id)
+      .eq("status", "active")
+      .lte("next_payment_date", new Date().toISOString().slice(0, 10)),
+    input.sessionClient
+      .from("donor_pledges")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", input.tenantId)
+      .eq("donor_id", donor.id)
+      .in("status", ["lapsed", "cancelled"]),
     input.sessionClient
       .from("donor_merge_candidates")
       .select(
@@ -452,7 +460,7 @@ export async function getAdminCrmDonorDetail(input: {
       .not("incoming_donor_id", "is", null)
       .or(`existing_donor_id.eq.${donor.id},incoming_donor_id.eq.${donor.id}`)
       .order("id")
-      .limit(10),
+      .limit(DUPLICATE_WARNING_LIMIT + 1),
     loadCorrectionApprovalPolicy(input.sessionClient, input.tenantId, "crm"),
     loadPostedEffectiveLinesForStaff(input.sessionClient, {
       donorId: donor.id,
@@ -461,10 +469,21 @@ export async function getAdminCrmDonorDetail(input: {
 
   assertNoError(stagedGiftResult.error, "Failed to load staged gift links.");
   assertNoError(activityResult.error, "Failed to load donor activities.");
-  assertNoError(pledgeResult.error, "Failed to load donor commitments.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
+
+  const commitments: CommitmentCounts = {
+    active: exactCommitmentCount(activeCommitmentResult),
+    atRisk: exactCommitmentCount(atRiskCommitmentResult),
+    lapsed: exactCommitmentCount(lapsedCommitmentResult),
+  };
+
   const stagedGifts = stagedGiftResult.data ?? [];
-  const pledges = pledgeResult.data ?? [];
+  const activityRows = activityResult.data ?? [];
+  const activityTruncated = activityRows.length > ACTIVITY_LIMIT;
+  const duplicateRows = duplicateResult.data ?? [];
+
+  const duplicateWarningsTruncated =
+    duplicateRows.length > DUPLICATE_WARNING_LIMIT;
 
   const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
 
@@ -485,12 +504,8 @@ export async function getAdminCrmDonorDetail(input: {
       tenantId: input.tenantId,
       donations,
       stagedGifts,
-      extraFundIds: [
-        ...pledges.map((pledge) => pledge.fund_id),
-        ...postedLines.map((line) => line.fund_id),
-      ],
+      extraFundIds: postedLines.map((line) => line.fund_id),
       extraMissionaryIds: [
-        ...pledges.map((pledge) => pledge.missionary_id),
         ...postedLines.map((line) => line.missionary_id),
         donor.ministry_assignment_id,
       ],
@@ -623,7 +638,7 @@ export async function getAdminCrmDonorDetail(input: {
         visibility: "standard" as const,
       };
     }),
-    ...(activityResult.data ?? []).map((activity) => ({
+    ...activityRows.slice(0, ACTIVITY_LIMIT).map((activity) => ({
       amountCents: toCents(activity.amount) || null,
       currencyCode: null,
       paymentStatus: null,
@@ -643,7 +658,7 @@ export async function getAdminCrmDonorDetail(input: {
   );
 
   const parsedDuplicates = duplicateCandidateRowsSchema.safeParse(
-    duplicateResult.data ?? [],
+    duplicateRows.slice(0, DUPLICATE_WARNING_LIMIT),
   );
 
   if (!parsedDuplicates.success) {
@@ -699,7 +714,9 @@ export async function getAdminCrmDonorDetail(input: {
       type: donor.type,
       updatedAt: donor.updated_at,
     },
+    activityTruncated,
     duplicateWarnings,
+    duplicateWarningsTruncated,
     giftHistory,
     giftHistoryTruncated,
     privacy: {
@@ -717,7 +734,7 @@ export async function getAdminCrmDonorDetail(input: {
       postedLines,
       fundsById,
       missionariesById,
-      pledges,
+      commitments,
     }),
     timeline,
   };

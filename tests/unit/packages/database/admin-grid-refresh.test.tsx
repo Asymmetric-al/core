@@ -370,6 +370,8 @@ describe("Mission Control reads", () => {
             visibility: "restricted",
           },
         ],
+        activityTruncated: false,
+        duplicateWarningsTruncated: false,
         duplicateWarnings: [
           {
             id: "w",

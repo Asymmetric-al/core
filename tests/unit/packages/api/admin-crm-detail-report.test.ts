@@ -251,6 +251,12 @@ function createSupabaseFixture(
 
     const rows = readRows(new QueryBuilder(tables[route] ?? []), searchParams);
 
+    if (init?.method === "HEAD") {
+      return new Response(null, {
+        headers: { "content-range": `*/${rows.length}` },
+      });
+    }
+
     if (
       new Headers(init?.headers).get("accept") ===
       "application/vnd.pgrst.object+json"
@@ -805,6 +811,117 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(detail.giftHistory).toHaveLength(100);
     expect(detail.giftHistoryTruncated).toBe(true);
+  });
+
+  it("says when the timeline holds only the newest 50 of a donor's activities", async () => {
+    const [activityTemplate] = baseTables.donor_activities.slice(1);
+
+    assert.isDefined(activityTemplate);
+
+    const donor_activities = Array.from({ length: 51 }, (_, index) => ({
+      ...activityTemplate,
+      date: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+      id: `activity-${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    const read = (activities: typeof donor_activities) =>
+      getAdminCrmDonorDetail({
+        crmWritesEnabled: false,
+        donorId: "donor-1",
+        role: "staff",
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_activities: activities,
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+    const full = await read(donor_activities.slice(0, 50));
+    expect(full.activityTruncated).toBe(false);
+
+    const detail = await read(donor_activities);
+    const shown = detail.timeline.filter((entry) => entry.kind === "activity");
+
+    expect(shown).toHaveLength(50);
+    expect(shown.map((entry) => entry.id)).not.toContain(
+      "activity:activity-001",
+    );
+    expect(detail.activityTruncated).toBe(true);
+  });
+
+  it("says when more open duplicate candidates exist than the drawer lists", async () => {
+    const [candidateTemplate] = baseTables.donor_merge_candidates;
+
+    assert.isDefined(candidateTemplate);
+
+    const donor_merge_candidates = Array.from({ length: 11 }, (_, index) => ({
+      ...candidateTemplate,
+      id: `candidate-${String(index + 1).padStart(3, "0")}`,
+    }));
+
+    const read = (candidates: typeof donor_merge_candidates) =>
+      getAdminCrmDonorDetail({
+        crmWritesEnabled: false,
+        donorId: "donor-1",
+        role: "staff",
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_merge_candidates: candidates,
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+    const full = await read(donor_merge_candidates.slice(0, 10));
+    expect(full.duplicateWarnings).toHaveLength(10);
+    expect(full.duplicateWarningsTruncated).toBe(false);
+
+    const detail = await read(donor_merge_candidates);
+    expect(detail.duplicateWarnings).toHaveLength(10);
+    expect(detail.duplicateWarningsTruncated).toBe(true);
+  });
+
+  it("counts every commitment of a donor with more than 50, not the newest 50", async () => {
+    const [pledgeTemplate] = baseTables.donor_pledges;
+
+    assert.isDefined(pledgeTemplate);
+
+    const pledge = (
+      index: number,
+      status: string,
+      nextPaymentDate: string | null,
+    ) => ({
+      ...pledgeTemplate,
+      id: `pledge-${String(index).padStart(3, "0")}`,
+      next_payment_date: nextPaymentDate,
+      status,
+      updated_at: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+    });
+
+    const donor_pledges = [
+      pledge(1, "active", "2026-01-01"),
+      pledge(2, "lapsed", null),
+      pledge(3, "cancelled", null),
+      ...Array.from({ length: 50 }, (_, index) =>
+        pledge(index + 4, "active", "2999-01-01"),
+      ),
+      { ...pledge(99, "active", "2026-01-01"), tenant_id: "tenant-2" },
+      { ...pledge(98, "active", "2026-01-01"), donor_id: "donor-2" },
+    ];
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      role: "staff",
+      sessionClient: createSupabaseFixture({ ...baseTables, donor_pledges })
+        .sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.support).toMatchObject({
+      activeRecurringCommitments: 51,
+      atRiskCommitments: 1,
+      lapsedCommitments: 2,
+    });
   });
 
   it("builds auditable report slices and CSV exports", async () => {
