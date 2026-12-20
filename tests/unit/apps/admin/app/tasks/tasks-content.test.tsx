@@ -204,3 +204,44 @@ test("keeps loading distinct from an empty queue", () => {
   ).toBeTruthy();
   expect(screen.queryByText("Nothing needs follow-up")).toBeNull();
 });
+
+test("sends a payment account follow-up to payment settings and names what the empty list holds", () => {
+  const items = [
+    {
+      id: "account",
+      summary: "The payment account was disconnected.",
+      issueLabel: "Payment account disconnected",
+      urgency: "critical",
+      contributionId: null,
+      donorId: null,
+      destination: "payment_settings",
+      firstSeenAt: "2026-11-01T00:00:00Z",
+    },
+  ];
+
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+    items,
+    groups: [],
+  });
+  const { unmount } = showFollowUps();
+
+  expect(
+    screen
+      .getByRole("link", { name: "Open payment settings" })
+      .getAttribute("href"),
+  ).toBe("/settings/payments");
+  expect(screen.queryByText("Not linked to a gift or donor yet")).toBeNull();
+  unmount();
+
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+    items: [],
+    groups: [],
+  });
+  showFollowUps();
+  expect(screen.getByText("Nothing needs follow-up")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Receipt resends that failed, payment reviews and payment account problems you can act on appear here.",
+    ),
+  ).toBeTruthy();
+});

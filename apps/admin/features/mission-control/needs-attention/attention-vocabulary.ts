@@ -46,16 +46,18 @@ export function attentionUrgency(value: string): AttentionPresentation {
   };
 }
 
-/** Shown on a follow-up with no gift or donor to open. */
+/** Shown on a follow-up with no gift, donor or settings page to open. */
 export const FOLLOW_UP_NOT_LINKED = "Not linked to a gift or donor yet";
 
 /**
  * Where a follow-up can be acted on: its gift when it has one, otherwise its
- * donor's CRM record. Null when it points at neither.
+ * donor's CRM record, otherwise the settings page its work belongs to. Null
+ * when it points at none of them.
  */
 export function followUpLink(item: {
   contributionId: string | null;
   donorId: string | null;
+  destination?: "payment_settings" | null;
 }): { href: string; label: string } | null {
   if (item.contributionId) {
     return {
@@ -69,6 +71,10 @@ export function followUpLink(item: {
       href: `/crm?donor=${encodeURIComponent(item.donorId)}`,
       label: "Open donor",
     };
+  }
+
+  if (item.destination === "payment_settings") {
+    return { href: "/settings/payments", label: "Open payment settings" };
   }
 
   return null;

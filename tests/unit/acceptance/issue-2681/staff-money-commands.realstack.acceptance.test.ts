@@ -1664,6 +1664,96 @@ describe.skipIf(!ADMIN_URL)(
         expect(finishedRow.finished_at).not.toBeNull();
       }));
 
+    it("a failed bulk receipt resend reaches the tenant's staff in Needs Attention until a later resend is queued (AL-3339 ISM-31)", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const financeA = await staff(db, fx.A, "finance");
+        const developmentA = await staff(db, fx.A, "development");
+        const financeB = await staff(db, fx.B, "finance");
+        const posted = await createPostedGift(fx.A, financeA);
+        await insertReceiptLog({
+          tenantId: fx.A.tenant,
+          stagedGiftId: posted.gift.id,
+          donorId: readText(posted.gift.donor_id),
+          status: "bounced",
+          purpose: "receipt",
+        });
+        const batchKey = randomUUID();
+
+        const failed = readRow(
+          readRows(
+            readRow(
+              outcomeOf(
+                await asCaller(
+                  db,
+                  financeA,
+                  "SELECT public.request_receipt_resends($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) AS r",
+                  [
+                    fx.A.tenant,
+                    batchKey,
+                    JSON.stringify([
+                      {
+                        donation_id: posted.intake.donationId,
+                        staged_gift_id: posted.gift.id,
+                      },
+                    ]),
+                    "Resend a bounced receipt",
+                    "bulk_action",
+                    JSON.stringify({ count: 1 }),
+                    JSON.stringify({ totalCount: 1 }),
+                    JSON.stringify({ confirmationToken: batchKey }),
+                  ],
+                ),
+              ).batch,
+            ).results,
+          )[0],
+        );
+
+        expect(failed.status).toBe("failed");
+
+        const attention = async (who: Staff) => {
+          const result = await asCaller(
+            db,
+            who,
+            `SELECT task_id, issue_type, urgency, summary, details
+               FROM public.mission_control_attention_items
+              WHERE tenant_id = $1 AND status = 'open'`,
+            [who.tenant],
+          );
+
+          expect(result.ok, result.message).toBe(true);
+
+          return result.rows;
+        };
+
+        await expect(attention(financeA)).resolves.toEqual([
+          {
+            task_id: failed.taskId,
+            issue_type: "receipt_failed",
+            urgency: "critical",
+            summary:
+              "A bulk receipt resend could not be queued for this gift. Open the contribution and send the receipt again.",
+            details: { contributionId: posted.intake.donationId },
+          },
+        ]);
+        await expect(attention(developmentA)).resolves.toHaveLength(1);
+        await expect(attention(financeB)).resolves.toEqual([]);
+
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context)
+           VALUES ($1, 'contributions', 'contributions/receipt-resend.requested', 'staged_gift', $2, $3, $4::jsonb)`,
+          [
+            fx.A.tenant,
+            posted.gift.id,
+            `ism31-${randomUUID()}`,
+            JSON.stringify({ donationId: posted.intake.donationId }),
+          ],
+        );
+        await expect(attention(financeA)).resolves.toEqual([]);
+      }));
+
     it("bulk receipt resend refuses 50-item batch when membership revocation commits while waiting on locks", () =>
       withTwoSessions(async (s1, s2, fx) => {
         const financeA = await staff(db, fx.A, "finance");

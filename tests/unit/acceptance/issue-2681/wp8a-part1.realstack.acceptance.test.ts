@@ -225,6 +225,7 @@ describe.skipIf(!ADMIN_URL)(
       const users = [fx.adminA, fx.financeA, fx.donorA, fx.adminB];
 
       const byTenant = [
+        "public.mission_control_attention_items",
         "public.mission_control_task_links",
         "public.mission_control_tasks",
         "public.audit_logs",
