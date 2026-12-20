@@ -6,6 +6,7 @@ import { ReportFilters } from "../../../apps/admin/features/support-hub/componen
 import { LabelsSettingsPanel } from "../../../apps/admin/features/support-hub/components/settings/labels/LabelsSettingsPanel";
 import { LabelFilter } from "../../../apps/admin/features/support-hub/components/toolbar/LabelFilter";
 import { SavedViewItem } from "../../../apps/admin/features/support-hub/components/views/SavedViewItem";
+import { SavedViewsBar } from "../../../apps/admin/features/support-hub/components/views/SavedViewsBar";
 
 import type {
   SupportConversation,
@@ -102,6 +103,7 @@ export function SupportControlLayouts({ surface }: { surface: string }) {
         <LabelFilter value={labelSlugs} onValueChange={setLabelSlugs} />
       )}
       {surface === "label-settings" && <LabelsSettingsPanel />}
+      {surface === "saved-views-bar" && <SavedViewsBar />}
       {surface === "macros" && (
         <section className="flex justify-end">
           <MacroLauncher conversation={conversation} />

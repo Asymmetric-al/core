@@ -257,6 +257,17 @@ await build({
         }
 
         if (
+          workspaceFile?.match(
+            /\/views\/(SavedViewsBar|SaveViewDialog|DeleteSavedViewConfirm)\.tsx$/,
+          ) &&
+          (source === "../../hooks/use-support-saved-views" ||
+            source === "../../hooks/use-support-mutations" ||
+            source === "../../lib/route-state")
+        ) {
+          return fixturePath("support-layout-stubs.ts");
+        }
+
+        if (
           workspaceFile?.endsWith("/macros/RunMacroPopover.tsx") &&
           (source === "../../hooks/use-support-macros" ||
             source === "../../hooks/use-support-mutations" ||
