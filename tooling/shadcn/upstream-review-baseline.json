@@ -1906,7 +1906,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "localSha256": "c5e93e719a4d3c0f42e9f8b40a931f6bd446b6ef8098d28c2d42655a48cc6121",
+      "localSha256": "da96006c95b10fb2b951c25407e49d1e8024e0ef80ff852f3e645d40a4852ed0",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-upload.tsx",
@@ -2204,7 +2204,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "sha256": "c5e93e719a4d3c0f42e9f8b40a931f6bd446b6ef8098d28c2d42655a48cc6121"
+      "sha256": "da96006c95b10fb2b951c25407e49d1e8024e0ef80ff852f3e645d40a4852ed0"
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
@@ -2696,7 +2696,7 @@
     },
     {
       "path": "tests/unit/scripts/shadcn-upstream-review.test.ts",
-      "sha256": "0c7c28406c7ae7ca9481654306ed7f5e7efd3dc2a93a62412b57f07953759aa9"
+      "sha256": "269288fda6e0eefa0589d0c24f60787f4f42572ec2d001f11db83f6c654d884f"
     }
   ],
   "sourceMappings": [
