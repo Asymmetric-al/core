@@ -250,7 +250,6 @@ describe("Payment account refresh", () => {
     fireEvent.change(reason, { target: { value: "Continue setup" } });
     fireEvent.change(taxReason, { target: { value: "Check letter" } });
     const form = field.form;
-    assert.isNotNull(form);
 
     function checkReadOnly() {
       expect(screen.getByText(entity.legal_name)).toBe(cardTitle);
@@ -263,6 +262,7 @@ describe("Payment account refresh", () => {
       }
 
       fireEvent.click(start);
+      assert.isNotNull(form);
       fireEvent.submit(form);
       expect(mocks.fetch).toHaveBeenCalledTimes(2);
       expect(mocks.loadDocument).not.toHaveBeenCalled();
