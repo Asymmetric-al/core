@@ -101,6 +101,24 @@ const RECEIPT_PROJECTION_QUERY_KEYS = [
   ADMIN_CRM_RECORDS_QUERY_KEY,
 ] as const;
 
+function refreshReceiptProjections(client: QueryClient) {
+  return Promise.all(
+    RECEIPT_PROJECTION_QUERY_KEYS.flatMap((queryKey) => [
+      client.cancelQueries(
+        {
+          queryKey,
+          type: "active",
+          fetchStatus: "fetching",
+          predicate: (query) =>
+            query.state.data === undefined && !query.isStatic(),
+        },
+        { silent: true },
+      ),
+      client.invalidateQueries({ queryKey }),
+    ]),
+  );
+}
+
 function receiptInFlight(
   detail: ViewerProjectedContributionDetail | undefined,
 ) {
@@ -166,13 +184,7 @@ export function useContributionDetail(donationId: string | null) {
         receiptInFlight(previous) &&
         !receiptInFlight(detail)
       ) {
-        runDetached(
-          Promise.all(
-            RECEIPT_PROJECTION_QUERY_KEYS.map((key) =>
-              client.invalidateQueries({ queryKey: key }),
-            ),
-          ),
-        );
+        runDetached(refreshReceiptProjections(client));
       }
 
       return detail;

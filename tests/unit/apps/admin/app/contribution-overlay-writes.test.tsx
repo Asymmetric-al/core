@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
 import { SHARED_PAYMENT_STATUS_LABELS } from "@asym/api/admin/contribution-shared";
-import { ADMIN_CRM_RECORD_DETAIL_QUERY_KEY } from "@asym/database/hooks";
+import {
+  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
+  ADMIN_CRM_RECORDS_QUERY_KEY,
+  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+} from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
@@ -36,6 +40,7 @@ import {
   contributionDetailQueryKey,
   useContributionDetail,
 } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
+import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 import { QueryObserver } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { UnknownOutcomeError } from "../../../../../apps/admin/features/mission-control/route-answer";
 import {
@@ -1085,6 +1090,112 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
 
     return { reads: () => reads, unsubscribe };
   }
+
+  it("replaces slow first reads on a cold gift link only for active receipt views", async ({
+    onTestFinished,
+  }) => {
+    usePollTimers();
+    const client = getQueryClient();
+    const delayed = gate();
+
+    function observe(
+      queryKey: readonly unknown[],
+      staleTime: number | "static" = 30_000,
+    ) {
+      const reads: AbortSignal[] = [];
+
+      const observer = new QueryObserver(client, {
+        queryKey,
+        staleTime,
+        queryFn: async ({ signal }) => {
+          reads.push(signal);
+
+          if (reads.length === 1) {
+            await delayed.opened;
+
+            return "queued";
+          }
+
+          return "sent";
+        },
+      });
+
+      onTestFinished(observer.subscribe(() => {}));
+
+      return { queryKey, reads, observer };
+    }
+
+    const projections = [
+      observe([...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "donor-1"]),
+      observe([
+        ...ADMIN_CRM_RECORDS_QUERY_KEY,
+        "infinite",
+        { filters: [], sorting: [] },
+      ]),
+      observe(ADMIN_CONTRIBUTIONS_QUERY_KEY),
+      observe(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY),
+    ];
+
+    const unrelated = observe(["admin", "crm", "notes"]);
+
+    const fixed = observe(
+      [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "fixed"],
+      "static",
+    );
+
+    const inactiveKey = [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "prefetch"];
+
+    const prefetch = client.query({
+      queryKey: inactiveKey,
+      queryFn: async () => {
+        await delayed.opened;
+
+        return "prefetched";
+      },
+    });
+
+    stubHubReceipt((read) => (read === 1 ? "queued" : "sent"));
+    renderOverlay();
+
+    const { result } = renderHook(() => useContributionDetail(DONATION_ID), {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() =>
+      expect(result.current.data?.receiptState?.state).toBe("queued"),
+    );
+
+    for (const { observer, reads } of projections) {
+      expect(observer.getCurrentResult().data).toBeUndefined();
+      expect(reads).toHaveLength(1);
+    }
+
+    await settle(HUB_POLL_MS);
+    await waitFor(() =>
+      expect(result.current.data?.receiptState?.state).toBe("sent"),
+    );
+
+    for (const { observer } of projections) {
+      expect(observer.getCurrentResult().data).toBe("sent");
+    }
+
+    delayed.open();
+    await prefetch;
+    await settle(HUB_POLL_MS * 20);
+
+    for (const { queryKey, reads, observer } of projections) {
+      expect(observer.getCurrentResult().data).toBe("sent");
+      expect(reads.map((signal) => signal.aborted)).toEqual([true, false]);
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false);
+    }
+
+    for (const { reads, observer } of [unrelated, fixed]) {
+      expect(reads.map((signal) => signal.aborted)).toEqual([false]);
+      expect(observer.getCurrentResult().data).toBe("queued");
+    }
+
+    expect(client.getQueryData(inactiveKey)).toBe("prefetched");
+  });
 
   it("replaces the slow CRM read from Send once when two gift views see delivery", async ({
     onTestFinished,
