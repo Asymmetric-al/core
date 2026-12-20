@@ -77,6 +77,50 @@ const donations = statuses.map((status, index) => {
 
 type Positions = { x: number; y: number; width: number; height: number }[];
 
+async function verifyChartScale(page: Page) {
+  const chart = page.locator(".recharts-surface").first();
+
+  const labels = page.locator(
+    ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+  );
+
+  await expect(labels).toHaveText(["$0", "$500", "$1K", "$1.5K"]);
+
+  const { bounds, boxes } = await chart.evaluate((surface) => {
+    const edges = (element: Element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+
+      return { top, bottom };
+    };
+
+    return {
+      bounds: edges(surface),
+      boxes: [
+        ...surface.querySelectorAll(
+          ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+        ),
+      ].map(edges),
+    };
+  });
+
+  const ordered = boxes.toSorted((a, b) => a.top - b.top);
+
+  for (const [index, box] of ordered.entries()) {
+    expect(box.top, "Scale label inside the chart").toBeGreaterThanOrEqual(
+      bounds.top,
+    );
+    expect(box.bottom, "Scale label inside the chart").toBeLessThanOrEqual(
+      bounds.bottom,
+    );
+
+    const next = ordered[index + 1];
+
+    if (next) {
+      expect(box.bottom, "Scale labels apart").toBeLessThanOrEqual(next.top);
+    }
+  }
+}
+
 async function verifyGiftDetails(
   page: Page,
   viewport: { mobile: boolean; width: number },
@@ -234,6 +278,7 @@ for (const viewport of [
         await expect(
           page.getByText(`Paid in ${year}`).locator(".."),
         ).toContainText("$1,234.56");
+        await verifyChartScale(page);
         await expect(
           page.getByText(
             "Not counted: 1 received, awaiting review · 1 processing · 1 failed · 1 refunded.",
