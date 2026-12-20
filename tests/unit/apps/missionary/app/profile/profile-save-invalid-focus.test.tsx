@@ -127,18 +127,14 @@ test("saves once when Enter is pressed in a field", async () => {
   const form = phone.form;
   assert.isNotNull(form);
 
-  const saves = screen.getAllByRole<HTMLButtonElement>("button", {
+  const save = screen.getByRole<HTMLButtonElement>("button", {
     name: "Save changes",
   });
 
-  expect(saves).toHaveLength(2);
+  expect(save.type).toBe("submit");
+  expect(save.form).toBe(form);
 
-  for (const save of saves) {
-    expect(save.type).toBe("submit");
-    expect(save.form).toBe(form);
-  }
-
-  // Only the Save buttons submit; every other button in the form is inert.
+  // Only Save submits; every other button in the form is inert.
   for (const button of form.querySelectorAll("button")) {
     expect(button.type).toBe("button");
   }
@@ -186,8 +182,7 @@ test("saves once from a Save click", async () => {
   const phone = await renderPage();
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
 
-  const save = screen.getAllByRole("button", { name: "Save changes" }).at(-1);
-  assert.isDefined(save);
+  const save = screen.getByRole("button", { name: "Save changes" });
   save.focus();
   fireEvent.click(save);
   await waitFor(() =>
@@ -217,13 +212,10 @@ test("does not start a second save while one is in flight", async () => {
 
   pressEnterIn(phone);
   await waitFor(() => expect(patchCount()).toBe(1));
-  const pending = await screen.findAllByRole("button", { name: "Saving…" });
+  const pending = await screen.findByRole("button", { name: "Saving…" });
 
   pressEnterIn(phone);
-
-  for (const save of pending) {
-    fireEvent.click(save);
-  }
+  fireEvent.click(pending);
 
   await act(async () => {
     finishPatch();
@@ -266,11 +258,10 @@ test("keeps focus while a save runs and returns it to that Save after a failure"
   const finishPatch = holdPatch();
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
 
-  const [headerSave] = screen.getAllByRole("button", { name: "Save changes" });
-  assert.isDefined(headerSave);
-  headerSave.focus();
-  fireEvent.click(headerSave);
-  await screen.findAllByRole("button", { name: "Saving…" });
+  const save = screen.getByRole("button", { name: "Save changes" });
+  save.focus();
+  fireEvent.click(save);
+  await screen.findByRole("button", { name: "Saving…" });
   expectUsableFocus();
   expect(document.activeElement).toBe(phone.form);
 
@@ -287,8 +278,8 @@ test("keeps focus while a save runs and returns it to that Save after a failure"
       dismissible: true,
     }),
   );
-  expect(document.activeElement).toBe(headerSave);
-  expect(headerSave.matches(":disabled")).toBe(false);
+  expect(document.activeElement).toBe(save);
+  expect(save.matches(":disabled")).toBe(false);
 });
 
 test("leaves focus on the page when a save from the bar succeeds", async () => {
@@ -296,15 +287,11 @@ test("leaves focus on the page when a save from the bar succeeds", async () => {
   const finishPatch = holdPatch();
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
 
-  const barSave = screen
-    .getAllByRole("button", { name: "Save changes" })
-    .at(-1);
-
-  assert.isDefined(barSave);
+  const barSave = screen.getByRole("button", { name: "Save changes" });
 
   barSave.focus();
   fireEvent.click(barSave);
-  await screen.findAllByRole("button", { name: "Saving…" });
+  await screen.findByRole("button", { name: "Saving…" });
   expectUsableFocus();
 
   await act(async () => {
@@ -336,8 +323,7 @@ test("moves focus to the first invalid field when a save fails validation", asyn
   fireEvent.change(website, { target: { value: "example.org" } });
   fireEvent.change(phone, { target: { value: "call me" } });
 
-  const [save] = screen.getAllByRole("button", { name: "Save changes" });
-  assert.isDefined(save);
+  const save = screen.getByRole("button", { name: "Save changes" });
   save.focus();
   fireEvent.click(save);
 
@@ -358,16 +344,12 @@ test("moves focus there again on every failed save", async () => {
   const website = screen.getByRole("textbox", { name: "Website" });
   fireEvent.change(website, { target: { value: "example.org" } });
 
-  const saves = screen.getAllByRole("button", { name: "Save changes" });
-  const save1 = saves[0];
-  assert.isDefined(save1);
-  fireEvent.click(save1);
+  const save = screen.getByRole("button", { name: "Save changes" });
+  fireEvent.click(save);
   await waitFor(() => expect(document.activeElement).toBe(website));
 
-  const lastSave = saves.at(-1);
-  assert.isDefined(lastSave);
-  lastSave.focus();
-  fireEvent.click(lastSave);
+  save.focus();
+  fireEvent.click(save);
   await waitFor(() => expect(document.activeElement).toBe(website));
   expect(patchCount()).toBe(0);
 });

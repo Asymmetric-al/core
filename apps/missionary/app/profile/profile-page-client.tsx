@@ -125,6 +125,18 @@ export function ProfilePageClient() {
   }
 
   const showsProfile = !loadFailed && !unavailable;
+  const showUnsavedBar = showsProfile && vm.hasChanges;
+
+  const actions = showsProfile ? (
+    <ProfileHeaderActions
+      canWrite={vm.canWrite}
+      hasChanges={vm.hasChanges}
+      isSaving={vm.isSaving}
+      saveSuccess={vm.saveSuccess}
+      onDiscard={vm.handleDiscard}
+      form={formId}
+    />
+  ) : null;
 
   // An old failure stays hidden while a newer refetch runs, unless it is
   // the alert's own retry.
@@ -211,7 +223,7 @@ export function ProfilePageClient() {
             </Button>
           </div>
         ) : null}
-        <div className="grid gap-6 lg:grid-cols-12">
+        <div className="grid gap-6 lg:grid-cols-12 [&_form_*]:scroll-mt-32">
           <ProfileFormColumn
             formId={formId}
             profile={vm.profile}
@@ -261,7 +273,7 @@ export function ProfilePageClient() {
         <motion.div
           ref={headerRef}
           tabIndex={-1}
-          className="outline-none"
+          className={showUnsavedBar ? "mb-0 outline-none" : "outline-none"}
           variants={fadeInUp}
           transition={gentleTransition}
         >
@@ -275,33 +287,17 @@ export function ProfilePageClient() {
             }
           >
             {/* Save and Discard need a loaded profile. */}
-            {showsProfile ? (
-              <ProfileHeaderActions
-                canWrite={vm.canWrite}
-                hasChanges={vm.hasChanges}
-                isSaving={vm.isSaving}
-                saveSuccess={vm.saveSuccess}
-                onDiscard={vm.handleDiscard}
-                form={formId}
-              />
-            ) : null}
+            {showUnsavedBar ? null : actions}
           </PageHeader>
         </motion.div>
 
-        {profileBody}
-
-        {vm.hasChanges && showsProfile ? (
+        {showUnsavedBar ? (
           <UnsavedChangesBar returnFocusTo={headerRef}>
-            <ProfileHeaderActions
-              canWrite={vm.canWrite}
-              hasChanges={vm.hasChanges}
-              isSaving={vm.isSaving}
-              saveSuccess={vm.saveSuccess}
-              onDiscard={vm.handleDiscard}
-              form={formId}
-            />
+            {actions}
           </UnsavedChangesBar>
         ) : null}
+
+        {profileBody}
       </motion.div>
     </LayoutGroup>,
   );

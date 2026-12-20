@@ -411,13 +411,27 @@ export function UnsavedChangesBar({
 }) {
   const barRef = React.useRef<HTMLDivElement>(null);
   useReturnFocusOnLeave(barRef, returnFocusTo);
+  React.useLayoutEffect(() => {
+    const bar = barRef.current;
+    const field = bar?.parentElement?.querySelector<HTMLElement>("form :focus");
+
+    if (
+      bar &&
+      field &&
+      field.getBoundingClientRect().top < bar.getBoundingClientRect().bottom
+    ) {
+      field.scrollIntoView({ block: "nearest" });
+    }
+  }, []);
 
   return (
     <div
       ref={barRef}
-      className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-sm"
+      className="sticky top-12 z-20 flex min-h-12 flex-wrap items-center justify-between gap-x-2 border-b border-border bg-background"
     >
-      <p className="text-sm text-muted-foreground">You have unsaved changes.</p>
+      <p className="flex-1 text-xs text-muted-foreground sm:text-sm">
+        Unsaved changes
+      </p>
       {children}
     </div>
   );
@@ -495,8 +509,8 @@ export function ProfileHeaderActions({
   const focusParked = React.useRef(false);
   const saveDisabled = isSaving || !hasChanges || !canWrite;
   // A disabled submit button drops focus to the page, so focus waits on the
-  // form until Save is usable again. The page renders Save twice; only the
-  // copy that moved focus brings it back.
+  // form until Save is usable again. Return it only if the user left focus
+  // on the form while the request was in flight.
   React.useLayoutEffect(() => {
     const formSelector = form
       ? `[id="${form.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`
