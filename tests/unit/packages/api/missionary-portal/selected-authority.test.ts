@@ -248,6 +248,7 @@ const functions = new Set([
   "missionary_own_donor_activities",
   "missionary_tenant_directory",
   "missionary_posted_effective_lines",
+  "missionary_posted_gift_history",
   "write_missionary_task",
   "decide_follower_request",
   "record_missionary_partner_activity",
@@ -624,7 +625,8 @@ beforeEach(() => {
       case "missionary_own_follower_requests":
       case "missionary_own_donor_activities":
       case "missionary_tenant_directory":
-      case "missionary_posted_effective_lines": {
+      case "missionary_posted_effective_lines":
+      case "missionary_posted_gift_history": {
         return query([]);
       }
 

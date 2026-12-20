@@ -69,7 +69,7 @@ function createFakeClient(
       }
 
       if (
-        name === "missionary_posted_effective_lines" ||
+        name === "missionary_posted_gift_history" ||
         name === "posted_gift_effective_lines_for_staff" ||
         name === "crm_missionary_labels"
       ) {

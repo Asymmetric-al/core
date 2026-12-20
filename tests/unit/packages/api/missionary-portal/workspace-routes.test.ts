@@ -272,6 +272,7 @@ const dispatched: string[] = [];
 
 const otherRpcs = new Set([
   "missionary_posted_effective_lines",
+  "missionary_posted_gift_history",
   "posted_gift_effective_lines_for_staff",
   "staff_resolve_metrics_worker",
   "feed_post_authors",
