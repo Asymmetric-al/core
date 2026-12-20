@@ -10,8 +10,9 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { receiptDeliveryPollDelay } from "@asym/api/admin/contribution-shared";
 import type { ReceiptDeliveryStateName } from "@asym/api/admin/contribution-shared";
 import { useQuery } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryFilters } from "@tanstack/react-query";
 import { useRef } from "react";
+import { z } from "zod";
 
 import { runDetached } from "../_lib/route-guards";
 import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "./use-admin-contributions";
@@ -95,26 +96,48 @@ export async function invalidateContributionOperationQueries(
   ]);
 }
 
-const RECEIPT_PROJECTION_QUERY_KEYS = [
-  ADMIN_CONTRIBUTIONS_QUERY_KEY,
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
-  ADMIN_CRM_RECORDS_QUERY_KEY,
-] as const;
+const crmDetailKeySuffix = z.tuple([z.guid().toLowerCase()]);
 
-function refreshReceiptProjections(client: QueryClient) {
+function refreshReceiptProjections(
+  client: QueryClient,
+  previousDonorId: string | null | undefined,
+  donorId: string | null,
+) {
+  const donorIds = new Set([
+    previousDonorId?.toLowerCase(),
+    donorId?.toLowerCase(),
+  ]);
+
+  const projections: QueryFilters[] = [
+    { queryKey: ADMIN_CONTRIBUTIONS_QUERY_KEY },
+    { queryKey: MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY },
+    {
+      queryKey: ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
+      predicate: ({ queryKey }) => {
+        const suffix = crmDetailKeySuffix.safeParse(
+          queryKey.slice(ADMIN_CRM_RECORD_DETAIL_QUERY_KEY.length),
+        );
+
+        return suffix.success && donorIds.has(suffix.data[0]);
+      },
+    },
+  ];
+
   return Promise.all(
-    RECEIPT_PROJECTION_QUERY_KEYS.flatMap((queryKey) => [
+    projections.flatMap((filter) => [
       client.cancelQueries(
         {
-          queryKey,
+          queryKey: filter.queryKey,
           type: "active",
           fetchStatus: "fetching",
           predicate: (query) =>
-            query.state.data === undefined && !query.isStatic(),
+            query.state.data === undefined &&
+            !query.isStatic() &&
+            (filter.predicate?.(query) ?? true),
         },
         { silent: true },
       ),
-      client.invalidateQueries({ queryKey }),
+      client.invalidateQueries(filter),
     ]),
   );
 }
@@ -184,7 +207,13 @@ export function useContributionDetail(donationId: string | null) {
         receiptInFlight(previous) &&
         !receiptInFlight(detail)
       ) {
-        runDetached(refreshReceiptProjections(client));
+        runDetached(
+          refreshReceiptProjections(
+            client,
+            previous?.shared.donorId,
+            detail.shared.donorId,
+          ),
+        );
       }
 
       return detail;

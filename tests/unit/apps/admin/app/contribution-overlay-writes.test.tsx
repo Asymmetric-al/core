@@ -5,6 +5,8 @@ import {
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
   ADMIN_CRM_RECORDS_QUERY_KEY,
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+  useAdminCrmRecordDetail,
+  useAdminCrmRecordsInfiniteGrid,
 } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
@@ -650,15 +652,19 @@ const REFETCH_TRIES = 10;
 
 type Attempt = { id: string; status: string } | null;
 
-function receiptDetailAnswer(attempt: Attempt) {
+const RECEIPT_DONOR_ID = "00000000-0000-4000-8000-0000000000da";
+
+function receiptDetailAnswer(attempt: Attempt, donorId = RECEIPT_DONOR_ID) {
   const base = fullContributionDetail(DONATION_ID);
 
   return {
     requestId: "req-queued",
     contribution: {
       ...base,
+      donor: base.donor && { ...base.donor, id: donorId },
       shared: {
         ...base.shared,
+        donorId,
         receiptStatus: attempt ? ("sent" as const) : ("pending" as const),
       },
       stagedGift: {
@@ -702,6 +708,7 @@ type StateForRead = (
 
 function stubReceiptRoutes(input: {
   attemptForRead: (read: number) => Attempt;
+  donorForRead?: (read: number) => string;
   factsVersion?: number;
   receiptState?: "sent" | "failed";
   stateForRead?: StateForRead;
@@ -724,7 +731,10 @@ function stubReceiptRoutes(input: {
 
       reads += 1;
 
-      const answer = receiptDetailAnswer(input.attemptForRead(reads));
+      const answer = receiptDetailAnswer(
+        input.attemptForRead(reads),
+        input.donorForRead?.(reads),
+      );
 
       const state = input.stateForRead
         ? await input.stateForRead(reads)
@@ -1077,7 +1087,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
     let reads = 0;
 
     const observer = new QueryObserver(getQueryClient(), {
-      queryKey: [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "record-1"],
+      queryKey: [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, RECEIPT_DONOR_ID],
       queryFn: () => {
         reads += 1;
 
@@ -1090,6 +1100,236 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
 
     return { reads: () => reads, unsubscribe };
   }
+
+  function drawerAnswer(donorId: string, status?: "pending" | "sent") {
+    const shared = fullContributionDetail(DONATION_ID).shared;
+
+    return {
+      donor: {
+        id: donorId,
+        name: "Donor",
+        title: null,
+        email: null,
+        phone: null,
+        organization: null,
+        location: null,
+        status: null,
+        type: "individual",
+        profileId: null,
+        notesPreview: null,
+        tags: [],
+        avatarUrl: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      giftHistory: status
+        ? [
+            {
+              ...shared,
+              id: DONATION_ID,
+              stagedGiftId: null,
+              receiptStatus: status,
+              twentyRecordId: null,
+              ...shared.designationSummary,
+              shared: { ...shared, donorId, receiptStatus: status },
+            },
+          ]
+        : [],
+      giftHistoryTruncated: false,
+      timeline: [],
+      duplicateWarnings: [],
+      support: {
+        lifetimeGivingCents: status ? shared.amountCents : 0,
+        lastGiftAt: status ? shared.giftDate : null,
+        activeRecurringCommitments: 0,
+        lapsedCommitments: 0,
+        atRiskCommitments: 0,
+        byFund: [],
+        byMissionary: [],
+      },
+      privacy: {
+        roleGate: "staff",
+        restrictedNotesVisible: false,
+        missionaryContactDataExposed: false,
+      },
+      reconciliation: { crmWriteMode: "enabled", platformPaymentTruth: true },
+    };
+  }
+
+  it.each([
+    { cache: "cold", relinked: false },
+    { cache: "cached", relinked: false },
+    { cache: "cold", relinked: true },
+    { cache: "cached", relinked: true },
+  ])(
+    "refreshes only the gift's donor histories during simultaneous $cache CRM loads (relinked $relinked)",
+    async ({ cache, relinked }) => {
+      usePollTimers();
+      const former = RECEIPT_DONOR_ID;
+      const current = "00000000-0000-4000-8000-0000000000db";
+      const other = "00000000-0000-4000-8000-0000000000dc";
+      const initialDonor = relinked ? former : current;
+      const client = getQueryClient();
+      const delayed = gate();
+
+      const gridPage = {
+        rows: [{ id: other }],
+        nextCursor: null,
+        hasMore: false,
+      };
+
+      if (cache === "cached") {
+        for (const id of [former, current, other]) {
+          client.setQueryData(
+            [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, id.toUpperCase()],
+            drawerAnswer(id, id === initialDonor ? "pending" : undefined),
+            { updatedAt: 1 },
+          );
+        }
+
+        client.setQueryData(
+          [
+            ...ADMIN_CRM_RECORDS_QUERY_KEY,
+            "infinite",
+            { filters: [], sorting: [] },
+          ],
+          { pages: [{ ...gridPage, rows: [] }], pageParams: [null] },
+          { updatedAt: 1 },
+        );
+      }
+
+      function load(initial: unknown, replacement?: unknown) {
+        const signals: AbortSignal[] = [];
+
+        return {
+          signals,
+          async read(signal: AbortSignal) {
+            signals.push(signal);
+
+            if (signals.length === 1) {
+              await delayed.opened;
+
+              return Response.json(initial);
+            }
+
+            return replacement === undefined
+              ? Response.json({ error: "Unavailable" }, { status: 403 })
+              : Response.json(replacement);
+          },
+        };
+      }
+
+      const previousDrawer = load(
+        drawerAnswer(former, relinked ? "pending" : undefined),
+        drawerAnswer(former),
+      );
+
+      const currentDrawer = load(
+        drawerAnswer(current, relinked ? undefined : "pending"),
+        drawerAnswer(current, "sent"),
+      );
+
+      const otherDrawer = load(drawerAnswer(other));
+      const grid = load(gridPage);
+
+      const requests = new Map([
+        [former, previousDrawer],
+        [current, currentDrawer],
+        [other, otherDrawer],
+        ["records", grid],
+      ]);
+
+      stubReceiptRoutes({
+        attemptForRead: (read) =>
+          read === 1 ? null : { id: NEW_DELIVERY_ID, status: "sent" },
+        donorForRead: (read) => (read === 1 ? initialDonor : current),
+        factsVersion: 1,
+        stateForRead: (read) => (read === 1 ? "queued" : "sent"),
+      });
+      const giftFetch = globalThis.fetch;
+
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(
+          input instanceof Request ? input.url : input,
+          "http://localhost",
+        );
+
+        const request = requests.get(
+          url.pathname.split("/").at(-1)?.toLowerCase() ?? "",
+        );
+
+        if (request) {
+          assert(init?.signal);
+
+          return request.read(init.signal);
+        }
+
+        return giftFetch(input, init);
+      });
+
+      const { result } = renderHook(
+        () => ({
+          gift: useContributionDetail(DONATION_ID),
+          former: useAdminCrmRecordDetail(former.toUpperCase()),
+          recipient: useAdminCrmRecordDetail(current.toUpperCase()),
+          other: useAdminCrmRecordDetail(other.toUpperCase()),
+          grid: useAdminCrmRecordsInfiniteGrid({ initialSorting: [] }),
+        }),
+        { wrapper: QueryProvider },
+      );
+
+      await waitFor(() =>
+        expect(result.current.gift.data?.receiptState?.state).toBe("queued"),
+      );
+
+      expect(result.current.recipient.isRefetching).toBe(cache === "cached");
+      expect(result.current.other.isRefetching).toBe(cache === "cached");
+      expect(result.current.grid.isLoading).toBe(cache === "cold");
+
+      for (const { signals } of requests.values()) {
+        expect(signals).toHaveLength(1);
+      }
+
+      await settle(HUB_POLL_MS);
+      await waitFor(() =>
+        expect(result.current.gift.data?.receiptState?.state).toBe("sent"),
+      );
+      await waitFor(() =>
+        expect(
+          result.current.recipient.data?.giftHistory[0]?.shared.receiptStatus,
+        ).toBe("sent"),
+      );
+      expect(result.current.former.isFetching).toBe(!relinked);
+      delayed.open();
+      await settle(HUB_POLL_MS * 20);
+
+      expect(previousDrawer.signals.map((signal) => signal.aborted)).toEqual(
+        relinked ? [true, false] : [false],
+      );
+      expect(currentDrawer.signals.map((signal) => signal.aborted)).toEqual([
+        true,
+        false,
+      ]);
+
+      expect(
+        result.current.recipient.data?.giftHistory[0]?.shared.receiptStatus,
+      ).toBe("sent");
+      expect(result.current.former.data?.giftHistory).toEqual([]);
+      expect({
+        donorAborted: otherDrawer.signals.map((signal) => signal.aborted),
+        donorStatus: result.current.other.status,
+        gridAborted: grid.signals.map((signal) => signal.aborted),
+        gridError: result.current.grid.isError,
+      }).toEqual({
+        donorAborted: [false],
+        donorStatus: "success",
+        gridAborted: [false],
+        gridError: false,
+      });
+      expect(result.current.other.data?.donor.id).toBe(other);
+      expect(result.current.grid.rows.map((row) => row.id)).toEqual([other]);
+    },
+  );
 
   it("replaces slow first reads on a cold gift link only for active receipt views", async ({
     onTestFinished,
@@ -1126,12 +1366,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
     }
 
     const projections = [
-      observe([...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "donor-1"]),
-      observe([
-        ...ADMIN_CRM_RECORDS_QUERY_KEY,
-        "infinite",
-        { filters: [], sorting: [] },
-      ]),
+      observe([...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, RECEIPT_DONOR_ID]),
       observe(ADMIN_CONTRIBUTIONS_QUERY_KEY),
       observe(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY),
     ];
@@ -1139,11 +1374,11 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
     const unrelated = observe(["admin", "crm", "notes"]);
 
     const fixed = observe(
-      [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "fixed"],
+      [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, RECEIPT_DONOR_ID.toUpperCase()],
       "static",
     );
 
-    const inactiveKey = [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "prefetch"];
+    const inactiveKey = [...ADMIN_CONTRIBUTIONS_QUERY_KEY, "prefetch"];
 
     const prefetch = client.query({
       queryKey: inactiveKey,
@@ -1202,7 +1437,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
   }) => {
     usePollTimers();
     const client = getQueryClient();
-    const queryKey = [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "donor-1"];
+    const queryKey = [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, RECEIPT_DONOR_ID];
     const delayed = gate();
     const sendReads: AbortSignal[] = [];
     let delivered = false;
