@@ -470,6 +470,7 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
         },
       ],
       donor_activities: [],
+      donations: [],
       donor_pledges: [...busyPartnerPledges, quietPartnerActivePledge],
     });
 

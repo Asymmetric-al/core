@@ -498,7 +498,10 @@ function DonorDetailStats({
         {
           label: "Last gift",
           value: selectedDonor.last_gift_date
-            ? formatCurrency(selectedDonor.last_gift_amount, null)
+            ? formatCurrency(
+                selectedDonor.last_gift_amount,
+                selectedDonor.last_gift_currency,
+              )
             : "—",
           extra: selectedDonor.last_gift_date
             ? formatDistanceToNow(

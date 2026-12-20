@@ -293,6 +293,7 @@ describe("buildMissionaryDonorRows", () => {
           id: "donor-since",
           joined_date: "2026-07-14",
           created_at: "2026-07-14",
+          first_gift_date: "2026-01-05",
         },
       ],
       activities: [
@@ -300,8 +301,8 @@ describe("buildMissionaryDonorRows", () => {
           id: "gift-early",
           donor_id: "donor-since",
           type: "gift",
-          date: "2026-01-05",
-          created_at: "2026-01-05",
+          date: "2025-01-05",
+          created_at: "2025-01-05",
           title: "Gift",
           amount: 5000,
         },
@@ -318,6 +319,7 @@ describe("buildMissionaryDonorRows", () => {
     });
 
     expect(row?.joined_date).toBe("2026-01-05");
+    expect(row?.activities).toEqual([]);
   });
 
   it("keeps the record date when nothing came before it", () => {
@@ -564,10 +566,10 @@ describe("buildMissionaryDonorRows", () => {
         {
           id: "act-normalized",
           donor_id: "donor-normalized",
-          type: "gift",
+          type: "pledge_started",
           date: "2026-07-01",
           created_at: "2026-07-01",
-          title: "Normalized gift",
+          title: "Normalized pledge",
           status: "failed",
           gift_type: "online",
         },

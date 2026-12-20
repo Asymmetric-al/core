@@ -64,8 +64,9 @@ beforeEach(() => {
       status: "Active",
       // Partner money arrives from the API as integer cents.
       total_given: 20_050,
-      last_gift_date: null,
-      last_gift_amount: null,
+      last_gift_date: "2026-04-01",
+      last_gift_amount: 5512,
+      last_gift_currency: "USD",
       frequency: "One-time",
       email: "giving-fixture@example.test",
       phone: "555-0100",
@@ -76,6 +77,15 @@ beforeEach(() => {
       tags: [],
       score: 0,
       activities: [
+        {
+          id: "gift-without-method",
+          type: "gift",
+          title: "Gift",
+          date: "2026-04-01",
+          amount: 5512,
+          currency: "USD",
+          status: "Received",
+        },
         {
           id: "giving-fixture-bank",
           type: "gift",
@@ -90,6 +100,8 @@ beforeEach(() => {
           id: "giving-fixture-online",
           type: "gift",
           title: "Online gift fixture",
+          gift_type: "Online",
+          status: "Succeeded",
           date: "2026-02-05T12:00:00Z",
           amount: 7500,
           currency: "USD",
@@ -150,6 +162,12 @@ test.each([1440, 390])(
 
     const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
     await expect(giving.findByText("Bank gift fixture")).resolves.toBeTruthy();
+    expect(giving.getByText("Unavailable")).toBeTruthy();
+    expect(giving.getByText("$55.12")).toBeTruthy();
+    expect(giving.getByText("Received")).toBeTruthy();
+    expect(screen.getByText("Last gift").nextElementSibling?.textContent).toBe(
+      "$55.12",
+    );
     expect(giving.getByText("Mar 11, 2026")).toBeTruthy();
     expect(giving.getByText("Bank Transfer")).toBeTruthy();
     expect(giving.getByText("$125.50")).toBeTruthy();

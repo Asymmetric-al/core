@@ -64,6 +64,7 @@ export interface Donor {
   total_given: number | null;
   last_gift_date: string | null;
   last_gift_amount: number | null;
+  last_gift_currency?: string | null;
   frequency: string;
   email: string;
   phone: string;

@@ -219,7 +219,7 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
       cell: ({ row }) => (
         <span className="flex items-center gap-1.5 text-muted-foreground">
           {row.original.gift_type && getGiftTypeIcon(row.original.gift_type)}
-          {row.original.gift_type || "Online"}
+          {row.original.gift_type || "Unavailable"}
         </span>
       ),
     },
@@ -254,7 +254,7 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
               : "bg-primary/10 text-primary",
           )}
         >
-          {row.original.status || "Succeeded"}
+          {row.original.status || "Unavailable"}
         </Badge>
       ),
     },

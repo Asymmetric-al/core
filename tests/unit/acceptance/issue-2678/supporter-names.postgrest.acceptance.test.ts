@@ -570,7 +570,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(rows[id.dS]).toMatchObject({
           name: "Donor Sage",
           is_anonymous: false,
+          last_gift_date: "2026-11-04",
+          last_gift_amount: 4444,
+          last_gift_currency: "USD",
         });
+        expect(
+          readResponseRows(rows[id.dS]?.activities).filter(
+            (activity) => activity.type === "gift",
+          ),
+        ).toMatchObject([
+          { date: "2026-11-04", amount: 4444, currency: "USD" },
+        ]);
         notShown(body);
       });
 

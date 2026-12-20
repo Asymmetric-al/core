@@ -225,8 +225,19 @@ export function createDonorListClient(
         return respondWithResult({ ...base, data: sliced }, range);
       }
 
-      if (name === "missionary_posted_effective_lines") {
-        return Response.json([]);
+      if (
+        name === "missionary_posted_effective_lines" ||
+        name === "missionary_own_legacy_gifts"
+      ) {
+        queries[name] = {
+          table: name,
+          operations: parsePostgrestOperations(url, headers),
+        };
+
+        return respondWithResult(
+          results[name] ?? { data: [], error: null },
+          range,
+        );
       }
 
       if (name !== "missionary_own_donor_activities") {
