@@ -170,3 +170,34 @@ test("keeps the photo uploads focusable but unusable, and says why", async () =>
 
   await waitFor(() => expect(openPicker).not.toHaveBeenCalled());
 });
+
+test("keeps the giving page header and preview to what the public page shows", async () => {
+  render(
+    <DraftTestProvider>
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <QueryProvider>
+          <ProfilePageClient />
+        </QueryProvider>
+      </AppRouterContext>
+    </DraftTestProvider>,
+  );
+
+  await screen.findByRole("textbox", { name: "Phone" });
+  expect(
+    screen.getByText("Edit what supporters can see on your giving page."),
+  ).toBeTruthy();
+  expect(screen.queryAllByText(/isn’t live|isn't live|not live/i)).toHaveLength(
+    0,
+  );
+
+  const preview = document.querySelector<HTMLElement>(
+    "[data-giving-page-preview]",
+  );
+
+  assert.isNotNull(preview);
+  expect(within(preview).getByRole("heading", { level: 2 }).textContent).toBe(
+    "Support this work",
+  );
+  expect(preview.textContent).not.toMatch(/Ada|Lovelace|AL|London/);
+  expect(within(preview).getByText("Analytical engines")).toBeTruthy();
+});

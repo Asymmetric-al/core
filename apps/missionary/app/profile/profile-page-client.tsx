@@ -231,7 +231,6 @@ export function ProfilePageClient() {
           <ProfilePreviewColumn
             profile={vm.profile}
             previewMode={vm.previewMode}
-            initials={vm.initials}
             setPreviewMode={vm.setPreviewMode}
           />
         </div>
@@ -271,7 +270,7 @@ export function ProfilePageClient() {
             description={
               unavailable
                 ? undefined
-                : "Edit what supporters will see on your giving page. It isn’t live for supporters yet."
+                : "Edit what supporters can see on your giving page."
             }
           >
             {/* Save and Discard need a loaded profile. */}
