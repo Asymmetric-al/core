@@ -12,6 +12,7 @@ import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 import type { QueryKey } from "@tanstack/react-query";
 
 const NON_RETRIABLE_STATUS_CODES = new Set([401, 403]);
+const LIST_REFUSAL_STATUS_CODES = new Set([401, 403, 404, 410]);
 
 function shouldRetryQuery(failureCount: number, error: Error): boolean {
   if (isWorkerRecordNotSetUpError(error)) {
@@ -59,9 +60,16 @@ function makeQueryClient() {
         return;
       }
 
-      for (const query of queryCache.findAll({
-        predicate: (entry) => entry.meta?.withdrawOnRefusal === list,
-      })) {
+      const status = readErrorStatus(error);
+
+      const affected =
+        status !== undefined && LIST_REFUSAL_STATUS_CODES.has(status)
+          ? queryCache.findAll({
+              predicate: (entry) => entry.meta?.withdrawOnRefusal === list,
+            })
+          : [failed];
+
+      for (const query of affected) {
         if (query !== failed) {
           runDetached(query.cancel({ silent: true }));
         }

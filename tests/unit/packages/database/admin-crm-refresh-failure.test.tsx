@@ -119,6 +119,123 @@ describe.each(grids)(
       return view;
     }
 
+    async function failWhileAnotherFilterRefreshes(reply: () => Response) {
+      const original = await loaded();
+      const filtered = await loaded();
+      answer = () =>
+        Response.json({
+          ...first,
+          rows: [{ ...first.rows[0], id: "filtered" }],
+        });
+      act(() => filtered.result.current.filter("other"));
+      await waitFor(() =>
+        expect(filtered.result.current.shown.map((row) => row.id)).toEqual([
+          "filtered",
+        ]),
+      );
+
+      const pending = Promise.withResolvers<Response>();
+      answer = () => pending.promise;
+      let refresh: Promise<unknown> | undefined;
+      act(() => {
+        refresh = original.result.current.onRefresh();
+      });
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+      const signal = vi.mocked(fetch).mock.calls.at(-1)?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+
+      answer = reply;
+      await act(async () => {
+        await filtered.result.current.onRefresh();
+      });
+      await waitFor(() =>
+        expect(filtered.result.current.tableError).not.toBeNull(),
+      );
+      expect(filtered.result.current.shown).toEqual([]);
+
+      async function finishRefresh() {
+        await act(async () => {
+          pending.resolve(
+            Response.json({
+              ...first,
+              rows: [{ ...first.rows[0], id: "late" }],
+            }),
+          );
+          await refresh;
+        });
+      }
+
+      return { original, filtered, signal, finishRefresh };
+    }
+
+    it.each([
+      {
+        failure: "malformed JSON",
+        reply: () => new Response("{", { status: 200 }),
+      },
+      {
+        failure: "invalid parameters",
+        reply: () =>
+          Response.json({ error: "Invalid filter" }, { status: 400 }),
+      },
+    ])(
+      "isolates $failure to the failed filter and lets the other refresh finish",
+      async ({ reply }) => {
+        const { original, filtered, signal, finishRefresh } =
+          await failWhileAnotherFilterRefreshes(reply);
+
+        expect(signal?.aborted).toBe(false);
+        expect(original.result.current.tableError).toBeNull();
+        expect(original.result.current.shown).toHaveLength(2);
+        await finishRefresh();
+        await waitFor(() =>
+          expect(original.result.current.shown.map((row) => row.id)).toEqual([
+            "late",
+          ]),
+        );
+
+        answer = () => Response.json({ error: "Unavailable" }, { status: 503 });
+        await act(async () => {
+          await filtered.result.current.onRefresh();
+        });
+        await waitFor(() =>
+          expect(filtered.result.current.tableError?.message).toBe(
+            "Unavailable",
+          ),
+        );
+        expect(filtered.result.current.shown).toEqual([]);
+      },
+    );
+
+    it.each([401, 403, 404, 410])(
+      "withdraws every filter on %i despite a late success or a remount during an outage",
+      async (status) => {
+        const { original, filtered, signal, finishRefresh } =
+          await failWhileAnotherFilterRefreshes(() =>
+            Response.json({ error: "Refused" }, { status }),
+          );
+
+        expect(signal?.aborted).toBe(true);
+        await waitFor(() =>
+          expect(original.result.current.tableError?.message).toBe("Refused"),
+        );
+        await finishRefresh();
+        expect(original.result.current.shown).toEqual([]);
+        expect(original.result.current.totals).toBeNull();
+        expect(original.result.current.report).toBeNull();
+        filtered.unmount();
+        original.unmount();
+
+        answer = () => Response.json({ error: "Unavailable" }, { status: 503 });
+        const { result } = renderHook(useGrid, { wrapper: Wrapper });
+        expect(result.current.shown).toEqual([]);
+        await waitFor(() =>
+          expect(result.current.tableError?.message).toBe("Unavailable"),
+        );
+        expect(result.current.shown).toEqual([]);
+      },
+    );
+
     it("keeps the rows and reports a server failure beside them", async () => {
       const { result } = await loaded();
       answer = () =>
