@@ -121,17 +121,15 @@ export const DOCUMENT_CUTOVER_FUNCTION_NAMES: readonly string[] =
 export function contractFunction(
   name: string,
 ): DocumentCutoverFunction | undefined {
-  return (
-    DOCUMENT_CUTOVER_FUNCTIONS as readonly DocumentCutoverFunction[]
-  ).find((fn) => fn.name === name);
+  return DOCUMENT_CUTOVER_FUNCTIONS.find((fn) => fn.name === name);
 }
 
 export function functionForRoute(
   route: DocumentCutoverRoute,
 ): DocumentCutoverFunction {
-  const fn = (
-    DOCUMENT_CUTOVER_FUNCTIONS as readonly DocumentCutoverFunction[]
-  ).find((candidate) => candidate.route === route);
+  const fn = DOCUMENT_CUTOVER_FUNCTIONS.find(
+    (candidate) => candidate.route === route,
+  );
 
   if (!fn) {
     throw new Error(`contract has no function for route ${route}`);

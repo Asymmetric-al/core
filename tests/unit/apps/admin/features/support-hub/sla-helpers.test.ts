@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatRelative,
-  hoursUntil,
   isPastDue,
   minutesBetween,
 } from "../../../../../../apps/admin/features/support-hub/lib/time";
@@ -20,16 +19,6 @@ describe("isPastDue", () => {
 
   it("returns false when no due date is set", () => {
     expect(isPastDue(null, NOW)).toBe(false);
-  });
-});
-
-describe("hoursUntil", () => {
-  it("returns the positive hours remaining for a future date", () => {
-    expect(hoursUntil("2026-04-15T15:00:00.000Z", NOW)).toBe(3);
-  });
-
-  it("returns null when no target is set", () => {
-    expect(hoursUntil(null, NOW)).toBeNull();
   });
 });
 

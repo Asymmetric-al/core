@@ -2699,6 +2699,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await page.keyboard.type("All twelve wells are pumping.");
       await expect(publish).toBeEnabled();
       await publish.click();
+      // The refused save says it was not saved because updates are
+      // read-only, and offers no Try again: a retry cannot help.
+      const toasts = page.locator("[data-sonner-toast]");
+      await expect(
+        toasts.filter({
+          hasText:
+            "Your updates are read-only, so this wasn’t saved. Your draft is kept.",
+        }),
+      ).toHaveCount(1);
+      await expect(toasts.filter({ hasText: "Try again" })).toHaveCount(0);
+      await expect(
+        page.getByText("Couldn’t save your update. Try again."),
+      ).toHaveCount(0);
       const content = composer.locator('[data-slot="card-content"]');
 
       const notice = content.getByRole("status").filter({
@@ -2729,19 +2742,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       ).toBe(reason);
       await expect(
         composer.locator('[data-slot="card-header"]').getByRole("status"),
-      ).toHaveCount(0);
-      // The refused save says it was not saved because updates are
-      // read-only, and offers no Try again: a retry cannot help.
-      const toasts = page.locator("[data-sonner-toast]");
-      await expect(
-        toasts.filter({
-          hasText:
-            "Your updates are read-only, so this wasn’t saved. Your draft is kept.",
-        }),
-      ).toHaveCount(1);
-      await expect(toasts.filter({ hasText: "Try again" })).toHaveCount(0);
-      await expect(
-        page.getByText("Couldn’t save your update. Try again."),
       ).toHaveCount(0);
       await snap(page, testInfo, `missionary-feed-refused-${viewport.label}`);
       // Publish stays in the editor's bottom row and keeps focus.

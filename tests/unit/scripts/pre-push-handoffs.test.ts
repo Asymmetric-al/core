@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import type { SpawnSyncOptions } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -13,6 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { spawnFixture } from "./support/spawn-fixture";
 import { parsePrePushUpdates } from "../../../scripts/git/pre-push-guard.mjs";
 import {
   PRE_PUSH_PROFILE_ENV,
@@ -57,7 +57,7 @@ describe("feature branch handoffs", () => {
   });
 
   it("requires full preflight for an authorized production-targeting push", () => {
-    const runCommand = vi.fn(() => ({ status: 0 }));
+    const runCommand = spawnFixture(() => ({ status: 0 }));
 
     const env = {
       ASYM_RELEASE_PRODUCTION_PUSH: "1",
@@ -94,14 +94,14 @@ describe("feature branch handoffs", () => {
       GIT_DIR: path.join(parent, ".git"),
     });
 
-    const runCommand = vi.fn(
-      (_command: string, _args: string[], options: SpawnSyncOptions) =>
-        // Exercise the child environment with real Git, never a full preflight.
-        spawnSync("git", ["init", "--bare", "-q"], {
-          ...options,
-          cwd: child,
-          stdio: "pipe",
-        }),
+    const runCommand = spawnFixture((_command, _args, options) =>
+      // Exercise the child environment with real Git, never a full preflight.
+      spawnSync("git", ["init", "--bare", "-q"], {
+        ...options,
+        cwd: child,
+        encoding: "utf-8",
+        stdio: "pipe",
+      }),
     );
 
     expect(
@@ -142,11 +142,7 @@ describe("feature branch handoffs", () => {
       ASYM_RELEASE_PRODUCTION_REASON: "isolated release fixture",
     });
 
-    const runCommand = vi.fn(
-      (_command: string, _args: string[], _options: SpawnSyncOptions) => ({
-        status: 0,
-      }),
-    );
+    const runCommand = spawnFixture(() => ({ status: 0 }));
 
     expect(
       runPrePush({
@@ -172,7 +168,7 @@ describe("feature branch handoffs", () => {
   });
 
   it("still blocks unauthorized production pushes before spawning preflight", () => {
-    const runCommand = vi.fn(() => ({ status: 0 }));
+    const runCommand = spawnFixture(() => ({ status: 0 }));
     expect(
       runPrePush({
         input: `refs/heads/develop ${"a".repeat(40)} refs/heads/production ${"b".repeat(40)}\n`,
@@ -219,7 +215,7 @@ describe("feature branch handoffs", () => {
     expect(git(cwd, ["log", "-5", "--format=%G?"]).replaceAll("\n", "")).toBe(
       "NNNNN",
     );
-    const runCommand = vi.fn(() => ({ status: 0 }));
+    const runCommand = spawnFixture(() => ({ status: 0 }));
 
     const result = runPrePush({
       input: `refs/heads/handoff ${head} refs/heads/handoff ${"0".repeat(40)}\n`,
@@ -267,7 +263,7 @@ describe("pre-push profile selection", () => {
       ["run", "ci:preflight"],
     ],
   ])("runs the selected profile for a feature push with %s", (_, env, args) => {
-    const runCommand = vi.fn(() => ({ status: 0 }));
+    const runCommand = spawnFixture(() => ({ status: 0 }));
     expect(runPrePush({ input: FEATURE_PUSH, env, runCommand })).toBe(0);
     expect(runCommand).toHaveBeenCalledExactlyOnceWith(
       "bun",
@@ -279,7 +275,7 @@ describe("pre-push profile selection", () => {
   it.each([["fast"], ["full"], [""]])(
     "runs the full profile with full compilation for production whatever the selector (%j)",
     (profile) => {
-      const runCommand = vi.fn(() => ({ status: 0 }));
+      const runCommand = spawnFixture(() => ({ status: 0 }));
       const env = { ...RELEASE, ASYM_PRE_PUSH_PROFILE: profile };
       expect(runPrePush({ input: PRODUCTION_PUSH, env, runCommand })).toBe(0);
       expect(runCommand).toHaveBeenCalledWith(
@@ -293,7 +289,7 @@ describe("pre-push profile selection", () => {
   it.each([["Full"], ["slow"], ["full "], ["1"]])(
     "blocks the push without running checks when the selector is %j",
     (profile) => {
-      const runCommand = vi.fn(() => ({ status: 0 }));
+      const runCommand = spawnFixture(() => ({ status: 0 }));
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
       try {
@@ -315,7 +311,7 @@ describe("pre-push profile selection", () => {
   );
 
   it("passes a failed profile's exit status back to Git", () => {
-    const runCommand = vi.fn(() => ({ status: 3 }));
+    const runCommand = spawnFixture(() => ({ status: 3 }));
     expect(runPrePush({ input: FEATURE_PUSH, env: {}, runCommand })).toBe(3);
   });
 

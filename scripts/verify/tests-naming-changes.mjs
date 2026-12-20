@@ -480,7 +480,7 @@ export function findTests({
   tracked,
   testFiles,
   read,
-  changedScripts = [],
+  changedScripts = /** @type {readonly string[]} */ ([]),
   workspaces = readWorkspaces(tracked, read),
 }) {
   const keys = tracked.map(keyOf);

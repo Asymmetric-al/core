@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { requiredItem } from "../../../../helpers/required-item";
 import {
   RetainedDraftProvider,
   SessionRetainedDraftProvider,
@@ -467,7 +468,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 0)(jsonResponse(200, { ok: true }));
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
@@ -478,7 +479,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
     });
 
@@ -595,7 +596,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 0)(jsonResponse(200, { ok: true }));
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
@@ -608,7 +609,7 @@ describe("useProfilePageView", () => {
     expect(result.current.profile.displayName).toBe("Former name");
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
     });
 
@@ -665,7 +666,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 0)(jsonResponse(200, { ok: true }));
       await saves[0];
       await waitFor(() =>
         expect(patchResolvers.length).toBeGreaterThanOrEqual(2),
@@ -676,7 +677,7 @@ describe("useProfilePageView", () => {
     expect(patchBodies()[1]).not.toMatchObject({ avatarUrl: firstAvatar });
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
       await waitFor(() => expect(result.current.isSaving).toBe(false));
     });
@@ -739,7 +740,10 @@ describe("useProfilePageView", () => {
     expect(patchResolvers).toHaveLength(1);
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(500, { error: "Save interrupted" }));
+      requiredItem(
+        patchResolvers,
+        0,
+      )(jsonResponse(500, { error: "Save interrupted" }));
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
@@ -750,7 +754,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
     });
 
