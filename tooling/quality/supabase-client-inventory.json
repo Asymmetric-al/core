@@ -4859,7 +4859,7 @@
   {
     "file": "tests/integration/api-contract/row-cap.live.test.ts",
     "scope": "test",
-    "line": 50,
+    "line": 70,
     "column": 42,
     "kind": "call",
     "name": "serviceClient",
