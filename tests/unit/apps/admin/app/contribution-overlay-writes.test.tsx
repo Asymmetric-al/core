@@ -139,6 +139,18 @@ function renderOverlay() {
   return render(overlayOf(DONATION_ID));
 }
 
+async function confirmApproval(view: ReturnType<typeof renderOverlay>) {
+  fireEvent.click(
+    await view.findByRole("button", { name: "Approve and post" }),
+  );
+  fireEvent.click(
+    within(await view.findByRole("alertdialog")).getByRole("button", {
+      name: "Approve and post",
+    }),
+  );
+  await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+}
+
 const notificationId: unknown = expect.any(Number);
 let toastStart = 0;
 
@@ -319,13 +331,15 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),
     ).toBeTruthy();
 
-    fireEvent.click(
-      await view.findByRole("button", { name: /approve and post/i }),
-    );
+    await confirmApproval(view);
 
     await expect(
       waitFor(() => statusRow().getByText(NOT_CONFIRMED)),
     ).resolves.toBeTruthy();
+    const approve = view.getByRole("button", { name: "Approve and post" });
+    expect(approve).toHaveProperty("disabled", true);
+    fireEvent.click(approve);
+    expect(view.queryByRole("alertdialog")).toBeNull();
     expect(
       statusRow().queryByText(SHARED_PAYMENT_STATUS_LABELS.completed),
     ).toBeNull();
@@ -379,9 +393,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       return within(row);
     };
 
-    fireEvent.click(
-      await view.findByRole("button", { name: /approve and post/i }),
-    );
+    await confirmApproval(view);
 
     view.rerender(overlayOf(OTHER_DONATION_ID));
     await waitFor(() =>
@@ -484,6 +496,17 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     expect(view.getByText("Refund may have been sent")).toBeTruthy();
   });
 
+  it("keeps an unconfirmed amount out of the posting confirmation", async () => {
+    const view = renderWithHoldElsewhere("amount_correction", (gift) => gift);
+    await view.findByRole("button", { name: "Approve and post" });
+    fireEvent.click(view.getByText("Hold the write"));
+    fireEvent.click(view.getByRole("button", { name: "Approve and post" }));
+
+    const review = within(await view.findByRole("alertdialog"));
+    expect(review.queryByText(/\$250\.00/)).toBeNull();
+    expect(review.getByText(/amount.*not confirmed/i)).toBeTruthy();
+  });
+
   it("while a receipt send is unconfirmed, only the receipt waits: approving the gift stays available (note 4)", async () => {
     stubRoutes(async () => {
       throw new TypeError("Failed to fetch");
@@ -515,9 +538,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     stubRoutes(async () => Response.json({ ok: true }));
     const view = renderOverlay();
 
-    fireEvent.click(
-      await view.findByRole("button", { name: /approve and post/i }),
-    );
+    await confirmApproval(view);
 
     await waitFor(() =>
       expect(toast.getHistory().slice(toastStart)).toContainEqual({

@@ -30,6 +30,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@asym/ui/components/shadcn/alert-dialog";
 import {
   Avatar,
@@ -1325,7 +1326,7 @@ function ContributionActionsSection({
   handleCopyTxn,
   canSendReceipt,
   receiptAttempt,
-  receiptRevision,
+  detailRevision,
   receiptActionPending,
   stagedGiftId,
   isActionPending,
@@ -1344,7 +1345,7 @@ function ContributionActionsSection({
   missingStagedGiftWorkflow: boolean;
   handleCopyTxn: () => Promise<void>;
   canSendReceipt: boolean;
-  receiptRevision?: string | null;
+  detailRevision?: string | null;
   receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
   correctedReceiptPending: boolean;
   hasLegacyCorrectionReceipt: boolean;
@@ -1418,7 +1419,7 @@ function ContributionActionsSection({
             }
             contributionId={contribution.id}
             stagedGiftId={stagedGiftId}
-            revision={receiptRevision}
+            revision={detailRevision}
             sourceSurface={linkedResend.sourceSurface}
             onQueued={() =>
               linkedResend.onQueued(contribution.id, receiptAttempt.id)
@@ -1461,24 +1462,59 @@ function ContributionActionsSection({
             }}
           />
         )}
-        {canApproveGift && (
-          <Button
-            focusableWhenDisabled={approveActionPending}
-            variant="outline"
-            disabled={approveUnavailable}
-            tabIndex={workflowActionTabIndex(
-              approveUnavailable,
-              approveActionPending,
-            )}
-            onClick={() => {
-              if (stagedGiftId) {
-                onApproveStagedGift?.(stagedGiftId, contribution.id);
-              }
-            }}
+        {canApproveGift && stagedGiftId && (
+          <AlertDialog
+            key={`${contribution.id}/${stagedGiftId}/${detailRevision}`}
           >
-            <CheckCircle2 aria-hidden="true" />
-            Approve and post
-          </Button>
+            <AlertDialogTrigger
+              disabled={approveUnavailable}
+              render={
+                <Button
+                  focusableWhenDisabled={approveActionPending}
+                  variant="outline"
+                  tabIndex={workflowActionTabIndex(
+                    approveUnavailable,
+                    approveActionPending,
+                  )}
+                />
+              }
+            >
+              <CheckCircle2 aria-hidden="true" />
+              Approve and post
+            </AlertDialogTrigger>
+            <AlertDialogContent scrollable>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Approve and post this gift?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Gift from{" "}
+                  <span className="wrap-anywhere">
+                    {resolveDonorDisplayName(contribution)}
+                  </span>{" "}
+                  ·{" "}
+                  {held("amount_correction")
+                    ? "Amount not confirmed"
+                    : formatSharedContributionAmount(
+                        contribution.shared.amountCents,
+                        contribution.shared.currencyCode,
+                      )}
+                  <br />
+                  Posting adds this gift to the contribution ledger. Eligible
+                  gifts receive a receipt number.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  disabled={approveUnavailable}
+                  onClick={() =>
+                    onApproveStagedGift?.(stagedGiftId, contribution.id)
+                  }
+                >
+                  Approve and post
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         )}
         {showRefundAction && (
           <Button
@@ -1989,7 +2025,7 @@ export function ContributionDetailSheet({
           receiptAttempt={receiptAttempt}
           correctedReceiptPending={correctedReceiptPending}
           hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
-          receiptRevision={detailRevision}
+          detailRevision={detailRevision}
           receiptActionPending={receiptActionPending}
           stagedGiftId={stagedGiftId}
           isActionPending={isActionPending}

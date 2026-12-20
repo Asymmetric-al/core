@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { z } from "zod";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -277,10 +283,19 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
 
     const sendReceipt = view.getByRole("button", { name: /send receipt/i });
     fireEvent.click(approveButton);
+    fireEvent.click(
+      within(await view.findByRole("alertdialog")).getByRole("button", {
+        name: "Approve and post",
+      }),
+    );
     await waitFor(() => {
       expect(approveButton.getAttribute("tabindex")).toBeNull();
       expect(sendReceipt.getAttribute("tabindex")).toBe("-1");
     });
+    expect(approveButton.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(approveButton);
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(actionBodies).toHaveLength(1);
     assert.isDefined(finish);
     finish();
 
@@ -289,8 +304,14 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
         expect.stringMatching(/another person changed this gift/i),
       );
     });
-    expect(actionBodies[0]?.expectedStagedGiftUpdatedAt).toBe(PAGE_UPDATED_AT);
-    expect(actionBodies[0]?.expectedRevision).toBe("rev-page-1");
+    expect(actionBodies[0]).toMatchObject({
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
+      expectedRevision: "rev-page-1",
+    });
 
     await waitFor(() => {
       expect(detailReads).toBeGreaterThanOrEqual(2);
@@ -422,6 +443,11 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     );
 
     fireEvent.click(approveButton);
+    fireEvent.click(
+      within(await view.findByRole("alertdialog")).getByRole("button", {
+        name: "Approve and post",
+      }),
+    );
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(RETURNED_GIFT_MESSAGE);
