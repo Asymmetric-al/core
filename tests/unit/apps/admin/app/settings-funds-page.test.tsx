@@ -371,6 +371,38 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     });
   });
 
+  it("tells staff choosing Listed publicly that the home page checks only the first 12 listed funds by name, and shows those checkout takes", async () => {
+    const hint =
+      "Can appear on your website’s home page. It checks only the first 12 listed funds by name and shows the ones that can take gifts now. Donors can also give with a direct link.";
+
+    const view = await loaded();
+
+    fireEvent.click(view.getByRole("button", { name: "New fund" }));
+    const created = await view.findByRole("dialog");
+    expect(
+      within(created).getByRole("radio", {
+        name: "Listed publicly",
+        description: hint,
+      }),
+    ).toBeTruthy();
+    expect(created.textContent).not.toContain(
+      "Offered on your public giving pages.",
+    );
+    fireEvent.click(within(created).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(
+      view.getByRole("button", { name: "Change visibility of Building Fund" }),
+    );
+    const changed = await view.findByRole("dialog");
+    expect(
+      within(changed).getByRole("radio", {
+        name: "Listed publicly",
+        description: hint,
+      }),
+    ).toBeTruthy();
+  });
+
   it("edits a fund's name, class and public note", async () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Edit General Fund" }));
