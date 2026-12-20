@@ -98,7 +98,7 @@ export default function MonthlyGivingChart({
           tab order (Recharts would otherwise make it focusable). */}
       <BarChart
         data={data}
-        margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
+        margin={{ top: 8, right: isPhone ? 8 : 0, bottom: 0, left: 1 }}
         accessibilityLayer={false}
       >
         <CartesianGrid vertical={false} stroke="var(--border)" opacity={0.4} />
@@ -115,7 +115,7 @@ export default function MonthlyGivingChart({
         <YAxis
           axisLine={false}
           tickLine={false}
-          width={44}
+          width="auto"
           interval={0}
           ticks={ticks}
           domain={[0, ticks.at(-1) ?? 0]}
