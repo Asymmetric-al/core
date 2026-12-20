@@ -80,17 +80,6 @@
       "count": 4
     }
   },
-  "apps/donor/features/donor/components/MissionBriefing.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 2
-    },
-    "shadcn/no-raw-colors": {
-      "count": 9
-    },
-    "shadcn/no-restyle": {
-      "count": 8
-    }
-  },
   "apps/missionary/app/donors/donors-page-columns.tsx": {
     "shadcn/no-restyle": {
       "count": 18
