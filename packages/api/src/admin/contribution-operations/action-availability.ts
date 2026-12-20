@@ -71,10 +71,10 @@ export const POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP =
   "Open the Posted gift requests panel on the contribution detail screen to request posted-gift corrections or refunds.";
 
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON =
-  "Corrections are not available for a line-based gift before it is posted. Use allocation review to change this gift's lines before approving and posting.";
+  "Allocation review can change designations before posting, but the gift total must stay the same.";
 
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP =
-  "Open allocation review to edit this gift's lines before approving and posting.";
+  "Ask a staff member with permission to apply corrections to use the allocation review API.";
 
 export const LEGACY_REFUND_RETIRED_REASON =
   "Direct legacy refunds are retired. Approve and post eligible gifts, then use the Posted gift requests panel on the contribution detail screen for refunds.";
