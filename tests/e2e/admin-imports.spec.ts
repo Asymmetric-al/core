@@ -220,6 +220,29 @@ test("A batch in progress is shown as in progress until its counts match", async
   }
 });
 
+for (const batch of ["", "bad", "11111111-1111-1111-1111-111111111111"]) {
+  test(`An invalid batch link (?batch=${batch}) offers a fresh start without a lookup`, async ({
+    page,
+  }) => {
+    const seen = await serveImports(page, [{ refused: 400 }]);
+    const start = new URL("?from=crm", imports);
+
+    await page.goto(`${start}&batch=${batch}`);
+
+    await expect(page.getByText("This import was not found")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+      0,
+    );
+    expect(seen).toEqual([]);
+
+    await page
+      .getByRole("button", { name: "Start another import" })
+      .press("Enter");
+    await expect(page).toHaveURL(start.toString());
+    await expect(page.getByLabel("Source system")).toBeVisible();
+  });
+}
+
 for (const refused of [403, 404]) {
   test(`Another organization's batch shows nothing of it (${refused})`, async ({
     page,
