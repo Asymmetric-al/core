@@ -3414,7 +3414,7 @@
   {
     "file": "packages/api/tests/unit/stripe-connect-onboarding.test.ts",
     "scope": "test",
-    "line": 120,
+    "line": 175,
     "column": 28,
     "kind": "call",
     "name": "defined",
