@@ -79,7 +79,7 @@ export function SupportControlLayouts({ surface }: { surface: string }) {
         </section>
       )}
       {surface === "report" && (
-        <section id="report-layout">
+        <section id="report-layout" className="mx-2">
           <ReportFilters />
         </section>
       )}
