@@ -308,6 +308,38 @@ async function advanceRevokedInvitationUntilRefused(revokedPage: Page) {
   }
 }
 
+test("a private invitation offers sign-in only while the full link is present", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    !["auth-mail-admin", "auth-mail-missionary"].includes(
+      testInfo.project.name,
+    ),
+    "only staff and missionaries have a private invitation page",
+  );
+  const path = `/invite/${randomUUID()}`;
+  await page.goto(`${path}#${randomUUID()}`);
+  const accept = page.getByRole("button", { name: "Accept invitation" });
+  const signIn = page.getByRole("link", { name: /sign in/i });
+  const feedback = page.getByRole("main").getByRole("alert");
+  await expect(accept).toBeEnabled();
+  expect(new URL(page.url()).hash === "").toBe(true);
+  await expect(page.getByText(/your signed-in account/i)).toHaveCount(0);
+  await expect(signIn).toHaveAttribute(
+    "href",
+    `/login?next=${encodeURIComponent(path)}`,
+  );
+
+  await accept.press("Enter");
+  await expect(feedback).toContainText(/reopen your full invitation link/i);
+  await expect(signIn).toHaveAccessibleName("Sign in");
+
+  await page.reload();
+  await expect(feedback).toContainText(/invitation link is incomplete/i);
+  await expect(accept).toBeDisabled();
+  await expect(signIn).toHaveCount(0);
+});
+
 test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role changes", () => {
   const tenantId = randomUUID();
   const originalTenant = randomUUID();
