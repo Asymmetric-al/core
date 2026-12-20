@@ -592,9 +592,10 @@ describe("staff monthly gifts", () => {
       expect(
         receiptToasts().some(
           (entry) =>
+            "type" in entry &&
             entry.type === "success" &&
             /stop recorded.*cannot send.*payments may continue/i.test(
-              String(entry.title),
+              z.string().parse(entry.title),
             ),
         ),
       ).toBe(true);
@@ -611,8 +612,10 @@ describe("staff monthly gifts", () => {
     await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: "Record stop" })).toBeNull();
     expect(
-      receiptToasts().some((entry) =>
-        /until the provider confirms/i.test(String(entry.title)),
+      receiptToasts().some(
+        (entry) =>
+          "title" in entry &&
+          /until the provider confirms/i.test(z.string().parse(entry.title)),
       ),
       "a recorded stop is never announced as sent to the provider",
     ).toBe(false);
