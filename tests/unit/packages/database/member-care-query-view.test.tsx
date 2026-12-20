@@ -86,6 +86,8 @@ const DASHBOARD: MemberCareDashboardResponse = {
 };
 
 const DETAIL: MemberCareDetailResponse = {
+  openGoalCount: 0,
+  next: {},
   personnel: person(PERSON_ID, "Ana Diaz"),
   activities: [activity("a-1", PERSON_ID)],
   privateNotes: [note("n-1")],
