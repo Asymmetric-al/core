@@ -6,16 +6,20 @@ import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { useRef } from "react";
 
-export function SessionReadFailure({ subject }: { subject: string }) {
+export function useSessionReadFailure(readFailed: boolean, subject: string) {
   const retryButton = useRef<HTMLButtonElement>(null);
 
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: retryButton,
-    error: true,
+    error: readFailed,
     loading: false,
     onRetry: retryClientAuthState,
     landing: pageHeading,
   });
+
+  if (!readFailed) {
+    return null;
+  }
 
   return (
     <Card ref={failureView}>
@@ -39,21 +43,5 @@ export function SessionReadFailure({ subject }: { subject: string }) {
         </Button>
       </CardContent>
     </Card>
-  );
-}
-
-export function SessionUnavailable({
-  readFailed,
-  subject,
-  notice,
-}: {
-  readFailed: boolean;
-  subject: string;
-  notice: string;
-}) {
-  return readFailed ? (
-    <SessionReadFailure subject={subject} />
-  ) : (
-    <p role="status">{notice}</p>
   );
 }

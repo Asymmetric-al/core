@@ -12,6 +12,7 @@ import {
   render,
   renderHook,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import {
   afterAll,
@@ -23,6 +24,7 @@ import {
   vi,
 } from "vitest";
 
+import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 import { SessionRetainedDraftProvider } from "@asym/ui/hooks";
 
@@ -157,7 +159,16 @@ function inWorkspace(path: string, children: React.ReactNode) {
         <SearchParamsContext value={new URLSearchParams()}>
           <QueryProvider>
             <SessionRetainedDraftProvider>
-              {children}
+              <DocumentScopeProvider
+                scope={{
+                  userId: "user-1",
+                  tenantId: "tenant-1",
+                  assignmentId: "assignment-1",
+                  addressPrefix: "/tenant-1",
+                }}
+              >
+                {children}
+              </DocumentScopeProvider>
             </SessionRetainedDraftProvider>
           </QueryProvider>
         </SearchParamsContext>
@@ -238,6 +249,55 @@ describe.each(pages)("$name (UI-010)", (page) => {
       expectNoFalseEmpty(page);
     },
   );
+
+  it("keeps focus on a failed retry, then moves it to the recovered heading", async () => {
+    const session = serveSession(failedReads["a 503 answer"]);
+    domainAnswer = (path) => {
+      if (path.includes("/metrics")) {
+        return Response.json({ currency: "USD", donations: [] });
+      }
+
+      if (path.startsWith("/api/missionary/tasks")) {
+        return Response.json({ tasks: [] });
+      }
+
+      if (path.startsWith("/api/missionary/donors")) {
+        return Response.json({ donors: [], hasMore: false, nextOffset: null });
+      }
+
+      if (path === "/api/profile") {
+        return Response.json({
+          profile: { first_name: "Sam", missionary: {} },
+        });
+      }
+
+      throw new Error(`Unexpected domain read ${path}`);
+    };
+
+    await settle(inWorkspace(page.path, page.ui()));
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.textContent).toBe("Try again"));
+    expect(document.activeElement).toBe(retry);
+    expectNoFalseEmpty(page);
+
+    session.mockImplementation(withProfile);
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    await waitFor(() =>
+      expect(domainReads.some((read) => read.includes(page.dataRead))).toBe(
+        true,
+      ),
+    );
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: page.name,
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
 
   it("says the page is unavailable in this account when the session names no profile, without a retry", async () => {
     serveSession(noProfile);

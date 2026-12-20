@@ -4,7 +4,7 @@ import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state"
 import { useAuth, useDonationMetrics } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { MONEY_UNAVAILABLE } from "@asym/missionary/components/money-units";
-import { SessionUnavailable } from "@asym/missionary/components/session-read-failure";
+import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -411,6 +411,12 @@ export default function AnalyticsPage() {
   // Route VT owns the entrance when active; only animate on plain mounts.
   const withinRouteVt = useWithinViewTransitionRouteLayer();
   const { profile, loading, readFailed } = useAuth();
+
+  const sessionFailure = useSessionReadFailure(
+    readFailed,
+    "your giving history",
+  );
+
   const metrics = useDonationMetrics(loading ? "" : (profile?.id ?? ""));
   const gifts = metrics.gifts ?? [];
   const loadRetryButton = React.useRef<HTMLButtonElement>(null);
@@ -452,12 +458,8 @@ export default function AnalyticsPage() {
       </Card>
     );
   } else if (!loading && !profile?.id) {
-    pageBody = (
-      <SessionUnavailable
-        readFailed={readFailed}
-        subject="your giving history"
-        notice="Your giving history is unavailable in this account."
-      />
+    pageBody = sessionFailure ?? (
+      <p role="status">Your giving history is unavailable in this account.</p>
     );
   } else if (loading || metrics.isLoading) {
     pageBody = (

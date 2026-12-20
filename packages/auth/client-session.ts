@@ -251,10 +251,49 @@ async function fetchClientAuthOutcome(
   }
 }
 
-const sessionReloads = new Set<() => Promise<void>>();
+type SessionRead =
+  | { kind: "failed"; retry: () => Promise<void> }
+  | {
+      kind: "authenticated";
+      userId: string;
+      profileId: string | undefined;
+      signal: string | null | undefined;
+    };
+
+const sessionReads = new Map<() => void, SessionRead>();
+
+function retireConflictingOwners(
+  outcome: SessionReadOutcome,
+  includeProfile: boolean,
+  signal: string | null | undefined,
+) {
+  for (const [retire, owner] of sessionReads) {
+    if (owner.kind !== "authenticated") {
+      continue;
+    }
+
+    const changedUser = owner.userId !== outcome.state.user?.id;
+
+    const changedProfile =
+      includeProfile &&
+      owner.profileId !== undefined &&
+      owner.profileId !== outcome.state.profile?.id;
+
+    if (
+      owner.signal !== signal ||
+      (outcome.kind !== "failed" && (changedUser || changedProfile))
+    ) {
+      retire();
+    }
+  }
+}
 
 export async function retryClientAuthState() {
-  await Promise.all([...sessionReloads].map((reload) => reload()));
+  const failed = [...sessionReads.values()].filter(
+    (read) => read.kind === "failed",
+  );
+
+  await Promise.all(failed.map((read) => read.retry()));
 }
 
 export async function loadClientAuthState(
@@ -279,7 +318,16 @@ export function subscribeToClientAuthState(
     logger.warn("[auth] client auth state load failed", cause);
   }
 
-  async function load(previousSignal = seenSignal) {
+  function retire() {
+    sessionReads.delete(retire);
+    onState(createSignedOutState());
+  }
+
+  async function load(
+    previousSignal = seenSignal,
+    retry = false,
+  ): Promise<void> {
+    sessionReads.delete(retire);
     const current = ++version;
     const readSignal = seenSignal;
     const outcome = await fetchClientAuthOutcome({ includeProfile });
@@ -292,18 +340,34 @@ export function subscribeToClientAuthState(
 
     if (readSignal !== liveSignal) {
       seenSignal = liveSignal;
-      load(readSignal).catch(reportLoadFailure);
+
+      await load(readSignal, retry);
 
       return;
     }
 
     isolateQueryCacheForOutcome(outcome, logger, previousSignal, readSignal);
+
+    if (retry) {
+      retireConflictingOwners(outcome, includeProfile, readSignal);
+    }
+
+    if (outcome.kind === "failed") {
+      sessionReads.set(retire, {
+        kind: "failed",
+        retry: () => load(seenSignal, true).catch(reportLoadFailure),
+      });
+    } else if (outcome.state.user) {
+      sessionReads.set(retire, {
+        kind: "authenticated",
+        signal: readSignal,
+        userId: outcome.state.user.id,
+        profileId: outcome.state.profile?.id,
+      });
+    }
+
     options.onReadFailed?.(outcome.kind === "failed");
     onState(outcome.state);
-  }
-
-  function reload() {
-    return load().catch(reportLoadFailure);
   }
 
   function recheck() {
@@ -326,7 +390,6 @@ export function subscribeToClientAuthState(
   }
 
   load().catch(reportLoadFailure);
-  sessionReloads.add(reload);
 
   if (typeof window !== "undefined") {
     window.addEventListener("focus", recheck);
@@ -336,7 +399,7 @@ export function subscribeToClientAuthState(
 
   return () => {
     active = false;
-    sessionReloads.delete(reload);
+    sessionReads.delete(retire);
 
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", recheck);

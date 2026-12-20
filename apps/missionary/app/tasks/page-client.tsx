@@ -8,7 +8,7 @@ import {
   PausableDropdownMenu,
   PausedOverlays,
 } from "@asym/missionary/components/paused-overlays";
-import { SessionUnavailable } from "@asym/missionary/components/session-read-failure";
+import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
 import { TaskRow } from "@asym/missionary/components/task-row";
@@ -1045,7 +1045,12 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
   };
 
   const handleDeleteConfirm = async () => {
-    if (taskToDelete && !deletionInFlight.current) {
+    if (
+      !notSetUp &&
+      !source.unavailable &&
+      taskToDelete &&
+      !deletionInFlight.current
+    ) {
       deletionInFlight.current = true;
       setDeletePending(true);
       setDeleteError(null);
@@ -1250,6 +1255,11 @@ export function TasksPageView({
     markNotSetUp,
   } = useTasksPageController(source);
 
+  const sessionFailure = useSessionReadFailure(
+    source.sessionReadFailed,
+    "your tasks",
+  );
+
   const unavailable = !notSetUp && source.unavailable;
   const hidesPage = notSetUp || unavailable;
 
@@ -1282,11 +1292,9 @@ export function TasksPageView({
       {unavailable ? (
         <div className="flex flex-col gap-6 pb-20">
           <PageHeader title="Tasks" />
-          <SessionUnavailable
-            readFailed={source.sessionReadFailed}
-            subject="your tasks"
-            notice="Your tasks are unavailable in this account."
-          />
+          {sessionFailure ?? (
+            <p role="status">Your tasks are unavailable in this account.</p>
+          )}
         </div>
       ) : null}
       {rendered ? (
@@ -1318,7 +1326,7 @@ export function TasksPageView({
                   setEditingTask={setEditingTask}
                   setInitialStatus={setInitialStatus}
                   onNotSetUp={markNotSetUp}
-                  paused={notSetUp}
+                  paused={hidesPage}
                 />
               </PageHeader>
               <div className="flex flex-col gap-6">
@@ -1371,7 +1379,7 @@ export function TasksPageView({
                 />
 
                 <DeleteTaskDialog
-                  deleteDialogOpen={deleteDialogOpen && !notSetUp}
+                  deleteDialogOpen={deleteDialogOpen && !hidesPage}
                   taskToDelete={taskToDelete}
                   deleteError={deleteError}
                   deletePending={deletePending}

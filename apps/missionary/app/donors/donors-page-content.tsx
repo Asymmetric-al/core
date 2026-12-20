@@ -1,7 +1,7 @@
 "use client";
 
 import { PausedOverlays } from "@asym/missionary/components/paused-overlays";
-import { SessionUnavailable } from "@asym/missionary/components/session-read-failure";
+import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -39,6 +39,12 @@ export function DonorsPageContent() {
   const [rendered, setRendered] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [inUse, setInUse] = React.useState(false);
+
+  const sessionFailure = useSessionReadFailure(
+    status.sessionReadFailed,
+    "your partners",
+  );
+
   const unavailable = !status.notSetUp && status.unavailable;
   const hidesPage = status.notSetUp || unavailable;
 
@@ -67,11 +73,9 @@ export function DonorsPageContent() {
       {unavailable ? (
         <div className="flex flex-col gap-6">
           <PageHeader title="Partners" />
-          <SessionUnavailable
-            readFailed={status.sessionReadFailed}
-            subject="your partners"
-            notice="Your partners are unavailable in this account."
-          />
+          {sessionFailure ?? (
+            <p role="status">Your partners are unavailable in this account.</p>
+          )}
         </div>
       ) : null}
       {rendered ? (

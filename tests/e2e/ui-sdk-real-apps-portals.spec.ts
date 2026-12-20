@@ -1722,6 +1722,41 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     return patches;
   }
 
+  test("Tasks restores keyboard focus to the heading after the session recovers", async ({
+    page,
+  }) => {
+    await signIn(page, MISSIONARY_APP, VIEWPORTS[0]);
+    await stubTasks(page);
+    let unavailable = true;
+
+    await page.route(
+      (url) =>
+        url.pathname === "/api/auth/session" &&
+        url.searchParams.get("profile") === "1",
+      (route) =>
+        unavailable
+          ? json(route, { user: null, profile: null }, 503)
+          : route.fallback(),
+    );
+
+    await open(page, MISSIONARY_APP, "/tasks");
+    const retry = page.getByRole("button", { name: "Try again", exact: true });
+    await hydrated(page, retry);
+    await expect(page.getByText("We couldn’t load your tasks.")).toBeVisible();
+    const addTask = page.getByRole("button", { name: "Add task", exact: true });
+    await expect(addTask).toBeHidden();
+    await retry.focus();
+    unavailable = false;
+    await retry.press("Enter");
+    await expect(addTask).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Call Avery Brooks", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Tasks" }),
+    ).toBeFocused();
+  });
+
   test.describe("touch layouts", () => {
     test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
 

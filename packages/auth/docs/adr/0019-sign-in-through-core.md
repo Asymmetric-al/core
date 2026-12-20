@@ -192,16 +192,26 @@ own password.
    admission and `GET`/`HEAD /api/auth/session`, each with its `x-asym-*`
    headers stripped. The password route stays refused there.
 
-9. **A session read that fails is not an empty account.** A client session
-   read answered with a status other than success or `401`, or that fails on
-   the network, settles signed out with `readFailed` set (`useAuth`); a scope
-   refusal does not set it. It leaves the query cache and browser storage as
-   they were, and `retryClientAuthState` reads the session again in place for
-   every open subscription, with no document reload, so unsaved drafts stay.
-   The missionary pages that read data for the profile (Partners, Tasks,
-   Analytics, the giving page) show "We couldn't load …" with Try again for a
-   failed read, and their "unavailable in this account" notice for a session
-   with no profile, never an empty list or zero counts (AL-3338, UI-010).
+9. **A failed session read leaves the page unavailable.** A network error,
+   unreadable JSON or a non-success response other than `401` settles the
+   affected subscription with no user or profile and `readFailed` set. A
+   scope refusal takes precedence and does not offer a retry. A failed read
+   alone leaves the query cache and browser storage intact.
+
+   `retryClientAuthState` retries only open subscriptions whose last read
+   failed. A pending read, a settled refusal and an authenticated subscription
+   stay out of the retry. This keeps another page's unsaved edits in the
+   document's retained draft store through a continuing outage. A retry that
+   confirms sign-out, a scope refusal, a different user, or a changed or
+   missing requested profile retires conflicting owners. A changed browser
+   session signal still invalidates an old answer and the document's scope
+   guards still apply.
+
+   Partners, Tasks, Analytics and the giving page offer Try again on a failed
+   read. When the session route returns a user with `profile: null`, including
+   when its profile query failed, the pages show their unavailable notice
+   without a retry. The route deliberately gives both cases the same answer
+   (AL-3338, UI-010).
 
 ## Consequences
 
