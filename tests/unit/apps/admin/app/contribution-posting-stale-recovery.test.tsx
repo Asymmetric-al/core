@@ -289,6 +289,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       }),
     );
     await waitFor(() => {
+      expect(view.queryByRole("alertdialog")).toBeNull();
       expect(approveButton.getAttribute("tabindex")).toBeNull();
       expect(sendReceipt.getAttribute("tabindex")).toBe("-1");
     });
