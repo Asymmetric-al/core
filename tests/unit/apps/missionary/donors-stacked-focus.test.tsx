@@ -151,7 +151,7 @@ test("shows each partner's photo, giving and monthly status on phone rows", asyn
   });
   const monthly = rowFor("Focus Partner A");
   expect(monthly.textContent).toContain("Monthly");
-  expect(monthly.textContent).toContain("Lifetime giving unavailable");
+  expect(monthly.textContent).not.toMatch(/lifetime|unavailable/i);
   expect(monthly.textContent).not.toContain("$204.00");
   expect(monthly.textContent).toContain("FO");
   expect(rowFor("Focus Partner B").textContent).not.toContain("Monthly");

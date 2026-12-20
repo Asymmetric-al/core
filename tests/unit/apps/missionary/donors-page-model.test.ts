@@ -127,7 +127,6 @@ describe("donors page model helpers", () => {
       atRiskCount: 1,
       lapsedCount: 1,
       monthlyPledgeTotal: null,
-      totalGiven: null,
     });
   });
 

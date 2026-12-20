@@ -2066,15 +2066,18 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           )
           .toBe(true);
 
-        const unavailable = page
-          .getByText("Lifetime", { exact: true })
+        const lastGift = page
+          .getByText("Last gift", { exact: true })
           .locator("..")
-          .getByText("Unavailable", { exact: true });
+          .getByText(`Mar 1, ${YEAR}`, { exact: true });
 
-        await expect(unavailable).toBeVisible();
+        await expect(lastGift).toBeVisible();
+        await expect(
+          page.getByText("Unavailable", { exact: true }),
+        ).toHaveCount(0);
         expect
           .soft(
-            await unavailable.evaluate(
+            await lastGift.evaluate(
               (node) => node.scrollWidth <= node.clientWidth + 1,
             ),
           )
@@ -2293,9 +2296,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
           donors.release();
           await expect(
-            page
-              .getByText(/Lifetime giving is unavailable/)
-              .filter({ visible: true }),
+            page.getByText(/^\d+ active$/).filter({ visible: true }),
           ).toBeVisible({ timeout: 30_000 });
           expect.soft((await geometry()).top).toBe(pending.top);
 
@@ -2389,7 +2390,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const byName = menu.getByRole("menuitemradio", { name: "Name" });
       await expect(lastGift).toHaveAttribute("aria-checked", "true");
       await expect(lastGift).toBeFocused();
-      await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       await expect(byName).toBeFocused();
       await page.keyboard.press("Enter");

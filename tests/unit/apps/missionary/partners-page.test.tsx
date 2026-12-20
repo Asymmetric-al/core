@@ -203,7 +203,7 @@ describe("open partner's giving summary", () => {
       ?.textContent;
   }
 
-  it("keeps unqualified scalar totals unavailable and does not invent a last gift", async () => {
+  it("shows no unqualified amounts and gives the last gift's date", async () => {
     fixture.rows = [
       { ...partner("r21-a", "Roster Partner A"), total_given: 75_500 },
       {
@@ -227,22 +227,24 @@ describe("open partner's giving summary", () => {
       </>,
     );
 
-    // The roster's amount is everything given, not a monthly figure, so it
-    // says so beside a "Monthly" badge and in the row's name.
     const row = await screen.findByRole("button", {
-      name: /^Roster Partner A.*Lifetime giving unavailable$/,
+      name: /^Roster Partner A/,
     });
+
+    expect(row.textContent).not.toMatch(/lifetime|given|unavailable|\$/i);
 
     fireEvent.click(row);
     await screen.findByRole("heading", { name: "Roster Partner A" });
-    expect(statValue("Lifetime")).toBe("Unavailable");
+    expect(screen.queryByText("Lifetime", { selector: "p" })).toBeNull();
     // No gift on record: say so rather than show a $0.00 gift.
     expect(statValue("Last gift")).toBe("—");
 
     fireEvent.click(openControl("Roster Partner B"));
     await screen.findByRole("heading", { name: "Roster Partner B" });
-    await waitFor(() => expect(statValue("Lifetime")).toBe("Unavailable"));
-    expect(statValue("Last gift")).toBe("Unavailable");
+    await waitFor(() => expect(statValue("Last gift")).toBe("Mar 11, 2026"));
+    expect(screen.queryByText("Unavailable")).toBeNull();
+    expect(screen.queryByText(/\$75|\$70|\$7/)).toBeNull();
+    expect(screen.queryByText(/Currency is not established/)).toBeNull();
 
     fireEvent.click(openControl("Roster Partner C"));
     await screen.findByRole("heading", { name: "Roster Partner C" });
@@ -282,7 +284,7 @@ describe("partner open on a phone", () => {
     // Totals carry cents, so the figures step down a size on phones to stay
     // inside two-up tiles.
     const card = screen
-      .getByText("Given, all time")
+      .getByText("Partners", { selector: '[data-slot="card-description"]' })
       .closest('[data-slot="card"]');
 
     assert.isNotNull(card);
