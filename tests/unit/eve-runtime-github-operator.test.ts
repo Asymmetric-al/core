@@ -311,6 +311,234 @@ describe("Eve runtime GitHub operator", () => {
     );
   });
 
+  describe("push_safe_fix replay", () => {
+    const request = {
+      branch: "eve/issue-431-fix",
+      commitMessage: "Update the guide",
+      issueNumber: 431,
+      operation: "push_safe_fix" as const,
+    };
+
+    function runIdFor(deliveryId: string) {
+      return eveGithubOperationRunId(
+        deliveryId,
+        "github_operator_maintenance",
+        {
+          ...request,
+          changedPaths: ["docs/guide.md"],
+        },
+      );
+    }
+
+    const runId = runIdFor("one");
+
+    const input = {
+      accountableTrigger: "github:42:delivery:one",
+      identity: createGithubBotEveAuditIdentity({
+        botId: "eve[bot]",
+        initiatorId: "github:42",
+        initiatorType: "github_sender",
+      }),
+      installationId: 42,
+      owner: "Asymmetric-al",
+      repo: "core",
+      request: {
+        ...request,
+        changedFiles: [
+          {
+            path: "docs/guide.md",
+            content: "Guide",
+            status: "modified" as const,
+          },
+        ],
+        productDirection: false,
+      },
+      runId,
+    };
+
+    const initialHead = "a".repeat(40);
+    const created = "c".repeat(40);
+
+    const previous = {
+      commit: {
+        message: `Update the guide\n\neve-operation:push_safe_fix:${runId}`,
+      },
+      html_url: "https://github.com/Asymmetric-al/core/commit/prior",
+      sha: "b".repeat(40),
+    };
+
+    const ref = `${repository}/git/ref/heads/eve%2Fissue-431-fix`;
+
+    const fullPage = Array.from({ length: 100 }, (_, index) => ({
+      sha: String(index).padStart(40, "0"),
+      commit: { message: `Another change ${index}` },
+    }));
+
+    const issueCreatedAt = "2026-07-18T00:00:00Z";
+
+    function serveSafeFix(
+      pages: Response[],
+      head = initialHead,
+      createdAt: string | null = issueCreatedAt,
+    ) {
+      const commits = `${repository}/commits?sha=${head}&since=2026-07-17T23%3A59%3A59Z&per_page=100`;
+      const writes: { method?: string; body: unknown }[] = [];
+      const reads: number[] = [];
+
+      serveGithub(
+        [
+          `GET ${repository}/issues/431`,
+          `GET ${ref}`,
+          ...pages.map((_, index) => `GET ${commits}&page=${index + 1}`),
+          `GET ${repository}/git/commits/${head}`,
+          `POST ${repository}/git/trees`,
+          `POST ${repository}/git/commits`,
+          `PATCH ${ref}`,
+        ],
+        async (url, init) => {
+          if (init.method !== "GET") {
+            writes.push({
+              method: init.method,
+              body: JSON.parse(z.string().parse(init.body)),
+            });
+
+            return Response.json({ sha: created });
+          }
+
+          if (url.endsWith("/issues/431")) {
+            return Response.json({ created_at: createdAt });
+          }
+
+          if (url.endsWith(ref)) {
+            return Response.json({ object: { sha: head } });
+          }
+
+          if (url.includes("/commits?")) {
+            const page = Number(new URL(url).searchParams.get("page"));
+            reads.push(page);
+
+            return pages[page - 1];
+          }
+
+          return Response.json({ tree: { sha: "d".repeat(40) } });
+        },
+      );
+
+      return { reads, writes };
+    }
+
+    it.each([99, 100, 200, 2999])(
+      "reuses a marked commit after %i newer commits without writing",
+      async (newer) => {
+        const { writes } = serveSafeFix([
+          ...Array.from({ length: Math.floor(newer / 100) }, () =>
+            Response.json(fullPage),
+          ),
+          Response.json([...fullPage.slice(0, newer % 100), previous]),
+        ]);
+
+        await expect(performEveGithubOperation(input)).resolves.toEqual({
+          resourceId: previous.sha,
+          resourceUrl: previous.html_url,
+        });
+        expect(writes).toEqual([]);
+      },
+    );
+
+    it("writes once after exhausting the history and reuses the result on retry", async () => {
+      const otherRun = runIdFor("two");
+
+      const first = serveSafeFix([
+        Response.json([
+          ...fullPage.slice(1),
+          {
+            ...previous,
+            commit: { message: `eve-operation:push_safe_fix:${otherRun}` },
+          },
+        ]),
+        Response.json([]),
+      ]);
+
+      await expect(performEveGithubOperation(input)).resolves.toEqual({
+        resourceId: created,
+      });
+      expect(first.reads).toEqual([1, 2]);
+      expect(first.writes.map(({ method }) => method)).toEqual([
+        "POST",
+        "POST",
+        "PATCH",
+      ]);
+
+      const commit = first.writes[1]?.body;
+
+      expect(commit).toMatchObject({
+        message: previous.commit.message,
+        parents: [initialHead],
+      });
+      expect(first.writes[2]?.body).toEqual({
+        force: false,
+        sha: created,
+      });
+
+      const retry = serveSafeFix(
+        [Response.json([{ sha: created, commit }])],
+        created,
+      );
+
+      await expect(performEveGithubOperation(input)).resolves.toEqual({
+        resourceId: created,
+      });
+      expect(retry.writes).toEqual([]);
+    });
+
+    it.each([403, 429, 500])(
+      "withholds writes when page two fails with HTTP %i",
+      async (status) => {
+        const { writes } = serveSafeFix([
+          Response.json(fullPage),
+          Response.json({}, { status }),
+        ]);
+
+        await expect(performEveGithubOperation(input)).rejects.toMatchObject({
+          status,
+        });
+        expect(writes).toEqual([]);
+      },
+    );
+
+    it("withholds writes on an incomplete commit record", async () => {
+      const { writes } = serveSafeFix([
+        Response.json(fullPage),
+        Response.json([{ commit: previous.commit }]),
+      ]);
+
+      await expect(performEveGithubOperation(input)).rejects.toThrow(
+        "unexpected response",
+      );
+      expect(writes).toEqual([]);
+    });
+
+    it("withholds writes without an issue creation time", async () => {
+      const { writes } = serveSafeFix([], initialHead, null);
+      await expect(performEveGithubOperation(input)).rejects.toThrow(
+        z.ZodError,
+      );
+      expect(writes).toEqual([]);
+    });
+
+    it("withholds writes if the final allowed page is full", async () => {
+      const { reads, writes } = serveSafeFix(
+        Array.from({ length: 30 }, () => Response.json(fullPage)),
+      );
+
+      await expect(performEveGithubOperation(input)).rejects.toThrow(
+        "commit page limit",
+      );
+      expect(reads).toHaveLength(30);
+      expect(writes).toEqual([]);
+    });
+  });
+
   it("creates an issue-derived branch through the non-mutating ref lookup", async () => {
     const responses = [
       Response.json(
