@@ -12,5 +12,5 @@
 
 - [x] 2.1 Compile every active project and confirm the complete inventory.
 - [ ] 2.2 Verify combined lint, formatting, documentation, affected tests and migration replay.
-- [ ] 2.3 Review the integrated diff and resolve release-impacting findings.
+- [x] 2.3 Review the integrated diff and resolve release-impacting findings.
 - [ ] 2.4 Verify fresh installs on native Windows and the hosted merge candidate.
