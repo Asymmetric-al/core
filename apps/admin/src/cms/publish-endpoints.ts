@@ -1,5 +1,9 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+import {
+  pagePublicationState,
+  readPagePublicationHeads,
+} from "@asym/api/cms/publish/page-publication";
 import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
@@ -32,6 +36,7 @@ import type {
   ReferenceSourceMap,
   SerializedNavigationPublish,
 } from "./publish-serializer";
+import type { PagePublicationState } from "@asym/api/cms/publish/page-publication";
 import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
 
@@ -733,6 +738,138 @@ function headsHandler({
   };
 }
 
+const PAGE_PUBLICATION_MAX_IDS = 100;
+
+const latestPageVersionSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  parent: z.union([
+    z.string(),
+    z.object({ id: z.union([z.string(), z.number()]).transform(String) }),
+  ]),
+});
+
+function parsePageIds(raw: string | null): string[] | null {
+  const ids = [
+    ...new Set(
+      (raw ?? "")
+        .split(",")
+        .map((id) => id.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+
+  return ids.length > 0 &&
+    ids.length <= PAGE_PUBLICATION_MAX_IDS &&
+    ids.every((id) => HEX_UUID.test(id))
+    ? ids
+    : null;
+}
+
+async function readLatestPageVersions(
+  req: PayloadRequest,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<Map<string, string> | null> {
+  if (!isCallable(req.payload?.findVersions)) {
+    return null;
+  }
+
+  try {
+    const result = await req.payload.findVersions({
+      collection: "pages",
+      depth: 0,
+      limit: 0,
+      overrideAccess: false,
+      pagination: false,
+      req,
+      select: { parent: true },
+      user: req.user,
+      where: {
+        and: [
+          { parent: { in: [...ids] } },
+          { latest: { equals: true } },
+          { "version.tenant": { equals: tenantId } },
+        ],
+      },
+    });
+
+    return new Map(
+      result.docs.flatMap((doc) => {
+        const parsed = latestPageVersionSchema.safeParse(doc);
+
+        if (!parsed.success) {
+          return [];
+        }
+
+        const { parent } = parsed.data;
+        const parentId = isString(parent) ? parent : parent.id;
+
+        return [[parentId.toLowerCase(), parsed.data.id.toLowerCase()]];
+      }),
+    );
+  } catch {
+    return null;
+  }
+}
+
+function pagePublicationHandler({
+  open,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
+    const actor = requireEditingActor(req);
+
+    const url = new URL(
+      req.url ??
+        "https://admin.local/web-studio/api/web-studio/page-publication",
+    );
+
+    const ids = parsePageIds(url.searchParams.get("ids"));
+    const locale = url.searchParams.get("locale")?.trim() || "en";
+
+    if (!ids) {
+      return json(
+        {
+          error: `Between 1 and ${PAGE_PUBLICATION_MAX_IDS} page IDs are required.`,
+        },
+        400,
+      );
+    }
+
+    const session = await open(req);
+
+    if (!session) {
+      return json(
+        {
+          error:
+            "Publication state is unavailable without a signed-in Core session.",
+        },
+        503,
+      );
+    }
+
+    const [heads, latest] = await Promise.all([
+      readPagePublicationHeads(session.client, {
+        tenantId: actor.tenantId,
+        docIds: ids,
+        locale,
+      }),
+      readLatestPageVersions(req, actor.tenantId, ids),
+    ]);
+
+    if (!heads.ok || !latest) {
+      return json({ error: "Could not read publication state." }, 503);
+    }
+
+    const states: Record<string, PagePublicationState> = {};
+
+    for (const [id, versionId] of latest) {
+      states[id] = pagePublicationState(heads.value.get(id) ?? null, versionId);
+    }
+
+    return json({ states });
+  };
+}
+
 export function createPublishEndpoints(ports: typeof publishPorts) {
   const webStudioPublishEndpoint: Endpoint = {
     method: "post",
@@ -752,10 +889,17 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     handler: headsHandler(ports),
   };
 
+  const webStudioPagePublicationEndpoint: Endpoint = {
+    method: "get",
+    path: "/web-studio/page-publication",
+    handler: pagePublicationHandler(ports),
+  };
+
   return {
     webStudioPublishEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
+    webStudioPagePublicationEndpoint,
   };
 }
 
@@ -763,4 +907,5 @@ export const {
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
   webStudioHeadsEndpoint,
+  webStudioPagePublicationEndpoint,
 } = createPublishEndpoints(publishPorts);

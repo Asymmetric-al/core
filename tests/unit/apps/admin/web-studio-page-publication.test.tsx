@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  PagePublicationBadge,
+  PagePublicationContext,
+  usePagePublication,
+} from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- ISM-03: the hook reads only the API route and locale from Payload's config providers, which need a running admin to mount.
+vi.mock(
+  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+  () => ({
+    useConfig: () => ({ config: { routes: { api: "/web-studio-api" } } }),
+    useLocale: () => ({ code: "en" }),
+  }),
+);
+
+const page = (n: number) =>
+  `${n.toString(16).padStart(8, "0")}-1111-4111-8111-111111111111`;
+
+function List({ ids }: { ids: string[] }) {
+  const publication = usePagePublication(ids);
+
+  return (
+    <PagePublicationContext value={publication}>
+      <p>{publication.status}</p>
+      {ids.map((id) => (
+        <PagePublicationBadge key={id} id={id} />
+      ))}
+    </PagePublicationContext>
+  );
+}
+
+function renderList(ids: string[]) {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <List ids={ids} />
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("ISM-03: the Pages list asks Core for each shown page's publication state", () => {
+  it("asks for the shown pages in batches of at most 100 and badges each from the answer", async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => page(index + 1));
+
+    const fetch = vi.fn(async (input: string) => {
+      const asked = new URL(input, "https://admin.test").searchParams;
+
+      return Response.json({
+        states: Object.fromEntries(
+          (asked.get("ids") ?? "")
+            .split(",")
+            .map((id) => [id, id === page(1) ? "public" : "editors_only"]),
+        ),
+      });
+    });
+
+    vi.stubGlobal("fetch", fetch);
+    renderList([...ids, "not-a-page-id", page(1).toUpperCase()]);
+
+    await screen.findByText("ready");
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const asked = fetch.mock.calls.map(([input]) => {
+      const url = new URL(input, "https://admin.test");
+
+      expect(url.pathname).toBe("/web-studio-api/web-studio/page-publication");
+      expect(url.searchParams.get("locale")).toBe("en");
+
+      return (url.searchParams.get("ids") ?? "").split(",");
+    });
+
+    const byText = (first: string, second: string) =>
+      first.localeCompare(second);
+
+    expect(
+      asked
+        .map((batch) => batch.length)
+        .toSorted((first, second) => first - second),
+    ).toEqual([1, 100]);
+    expect(asked.flat().toSorted(byText)).toEqual(ids.toSorted(byText));
+    expect(screen.getAllByText("Public")).toHaveLength(2);
+    expect(screen.getAllByText("Editors only")).toHaveLength(100);
+  });
+
+  it("shows the state as unavailable, never as a guess, when Core cannot answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: "down" }, { status: 503 })),
+    );
+    renderList([page(1), page(2)]);
+
+    await waitFor(() =>
+      expect(screen.getAllByText("Status unavailable")).toHaveLength(2),
+    );
+  });
+
+  it("asks nothing when no shown page has a page ID", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    renderList([]);
+
+    await screen.findByText("ready");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

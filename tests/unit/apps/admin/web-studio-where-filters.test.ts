@@ -68,7 +68,7 @@ function state(
 }
 
 describe("payloadFilterFields", () => {
-  const definitions = payloadFilterFields(FIELDS, { hasDrafts: true });
+  const definitions = payloadFilterFields(FIELDS);
   const byId = new Map(definitions.map((field) => [field.id, field]));
 
   it("offers every filterable top-level field, flattening layout fields", () => {
@@ -85,7 +85,6 @@ describe("payloadFilterFields", () => {
       "theme",
       // A relationship to one collection filters by the related document.
       "tenant",
-      "_status",
     ]);
   });
 
@@ -94,7 +93,6 @@ describe("payloadFilterFields", () => {
     expect(byId.get("contactEmail")?.label).toBe("Contact email");
     expect(byId.get("summary")?.label).toBe("Summary");
     expect(byId.get("publishedAt")?.label).toBe("Published at");
-    expect(byId.get("_status")?.label).toBe("Status");
   });
 
   it("maps Payload field types onto the shared filter types", () => {
@@ -113,10 +111,6 @@ describe("payloadFilterFields", () => {
       { label: "Landing", value: "landing" },
       { label: "Legacy", value: "legacy" },
     ]);
-    expect(byId.get("_status")?.options).toEqual([
-      { label: "Draft", value: "draft" },
-      { label: "Published", value: "published" },
-    ]);
   });
 
   it("offers only operators the Payload query API supports", () => {
@@ -125,17 +119,16 @@ describe("payloadFilterFields", () => {
     expect(byId.get("publishedAt")?.operators).not.toContain("equals");
   });
 
-  it("adds no status field to a collection without drafts", () => {
-    const plain = payloadFilterFields([{ name: "title", type: "text" }], {
-      hasDrafts: false,
-    });
-
-    expect(plain.map((field) => field.id)).toEqual(["title"]);
+  it("ISM-03: offers no Payload draft status, which publishing never writes", () => {
+    expect(byId.has("_status")).toBe(false);
+    expect(payloadGroupByFields(FIELDS).map((field) => field.id)).not.toContain(
+      "_status",
+    );
   });
 });
 
 describe("filterStateToWhere", () => {
-  const definitions = payloadFilterFields(FIELDS, { hasDrafts: true });
+  const definitions = payloadFilterFields(FIELDS);
 
   it("returns an empty query when nothing is filtered", () => {
     expect(filterStateToWhere(state("and", []), definitions)).toEqual({});
@@ -146,14 +139,14 @@ describe("filterStateToWhere", () => {
       filterStateToWhere(
         state("and", [
           condition("title", "contains", "Kenya"),
-          condition("_status", "equals", "draft"),
+          condition("kind", "equals", "standard"),
         ]),
         definitions,
       ),
     ).toEqual({
       or: [
         {
-          and: [{ title: { like: "Kenya" } }, { _status: { equals: "draft" } }],
+          and: [{ title: { like: "Kenya" } }, { kind: { equals: "standard" } }],
         },
       ],
     });
@@ -317,7 +310,7 @@ describe("filterStateToWhere", () => {
 });
 
 describe("whereToFilterState", () => {
-  const definitions = payloadFilterFields(FIELDS, { hasDrafts: true });
+  const definitions = payloadFilterFields(FIELDS);
 
   const strip = (filter: AdvancedFilterState) => ({
     logic: filter.logic,
@@ -342,7 +335,7 @@ describe("whereToFilterState", () => {
   it("round-trips what filterStateToWhere writes", () => {
     const original = state("and", [
       condition("title", "contains", "Kenya"),
-      condition("_status", "equals", "draft"),
+      condition("kind", "equals", "standard"),
       condition("order", "between", { min: 1, max: 5 }),
       condition("featured", "is_false", null),
       condition("slug", "is_not_empty", null),
@@ -373,7 +366,7 @@ describe("whereToFilterState", () => {
     const where = {
       or: [
         {
-          and: [{ title: { like: "Kenya" } }, { _status: { equals: "draft" } }],
+          and: [{ title: { like: "Kenya" } }, { kind: { equals: "standard" } }],
         },
         { and: [{ kind: { equals: "landing" } }] },
       ],
@@ -393,7 +386,7 @@ describe("whereToFilterState", () => {
     ).toEqual([
       [
         { field: "title", operator: "contains", value: "Kenya" },
-        { field: "_status", operator: "equals", value: "draft" },
+        { field: "kind", operator: "equals", value: "standard" },
       ],
       [{ field: "kind", operator: "equals", value: "landing" }],
     ]);
@@ -450,7 +443,7 @@ describe("whereToFilterState", () => {
 });
 
 describe("canEditWhere", () => {
-  const definitions = payloadFilterFields(FIELDS, { hasDrafts: true });
+  const definitions = payloadFilterFields(FIELDS);
 
   it("accepts no filter and every shape the builder writes", () => {
     expect(canEditWhere(undefined, definitions)).toBe(true);
@@ -462,7 +455,7 @@ describe("canEditWhere", () => {
             {
               and: [
                 { title: { like: "Kenya" } },
-                { _status: { equals: "draft" } },
+                { kind: { equals: "standard" } },
               ],
             },
           ],
@@ -524,7 +517,7 @@ describe("canEditWhere", () => {
 
   it("refuses a where whose clauses sit beside its OR or AND list", () => {
     // The builder shows the OR groups; a clause beside them (a root
-    // `_status`, or a key beside a group's `and`) has no row, so editing
+    // `kind`, or a key beside a group's `and`) has no row, so editing
     // would drop that restriction without saying so.
     const groups = [
       { and: [{ title: { like: "Kenya" } }, { slug: { equals: "kenya" } }] },
@@ -532,12 +525,12 @@ describe("canEditWhere", () => {
     ];
 
     expect(
-      canEditWhere({ _status: { equals: "draft" }, or: groups }, definitions),
+      canEditWhere({ kind: { equals: "standard" }, or: groups }, definitions),
     ).toBe(false);
     expect(
       canEditWhere(
         {
-          or: [{ ...groups[0], _status: { equals: "draft" } }, groups[1]],
+          or: [{ ...groups[0], kind: { equals: "standard" } }, groups[1]],
         },
         definitions,
       ),
@@ -545,7 +538,7 @@ describe("canEditWhere", () => {
     expect(
       canEditWhere(
         {
-          _status: { equals: "draft" },
+          kind: { equals: "standard" },
           and: [{ title: { like: "a" } }],
         },
         definitions,
@@ -597,7 +590,6 @@ describe("relationship filters", () => {
   };
 
   const fields = payloadFilterFields(RELATIONSHIP_FIELDS, {
-    hasDrafts: false,
     relationshipOptions: options,
   });
 
@@ -635,7 +627,7 @@ describe("relationship filters", () => {
 
 describe("payloadGroupByFields", () => {
   it("offers fields that form groups, flattening layout fields", () => {
-    const fields = payloadGroupByFields(FIELDS, { hasDrafts: true });
+    const fields = payloadGroupByFields(FIELDS);
     // Free text (title, summary, email, slug) would give nearly every
     // document its own group, so it is not offered.
     expect(fields.map((field) => field.id)).toEqual([
@@ -647,42 +639,33 @@ describe("payloadGroupByFields", () => {
       "theme",
       "tenant",
       "hero",
-      "_status",
     ]);
     expect(fields.find((field) => field.id === "tenant")?.label).toBe("Tenant");
-    expect(fields.find((field) => field.id === "_status")?.label).toBe(
-      "Status",
-    );
   });
 
   it("leaves out fields that opt out of grouping", () => {
-    const fields = payloadGroupByFields(
-      [
-        { name: "kind", type: "select", options: ["a"] },
-        {
-          name: "private",
-          type: "select",
-          admin: { disabled: { groupBy: true } },
-        },
-      ],
-      { hasDrafts: false },
-    );
+    const fields = payloadGroupByFields([
+      { name: "kind", type: "select", options: ["a"] },
+      {
+        name: "private",
+        type: "select",
+        admin: { disabled: { groupBy: true } },
+      },
+    ]);
 
     expect(fields.map((field) => field.id)).toEqual(["kind"]);
   });
 
   it("labels fields in sentence case, as the grid's columns do", () => {
-    const fields = payloadGroupByFields(
-      [{ name: "pageType", type: "select", label: "Page Type", options: [] }],
-      { hasDrafts: false },
-    );
+    const fields = payloadGroupByFields([
+      { name: "pageType", type: "select", label: "Page Type", options: [] },
+    ]);
 
     expect(fields[0]?.label).toBe("Page type");
 
-    const filters = payloadFilterFields(
-      [{ name: "pageType", type: "select", label: "Page Type", options: [] }],
-      { hasDrafts: false },
-    );
+    const filters = payloadFilterFields([
+      { name: "pageType", type: "select", label: "Page Type", options: [] },
+    ]);
 
     expect(filters[0]?.label).toBe("Page type");
   });
@@ -705,7 +688,7 @@ describe("Payload 4 admin.disabled", () => {
   ];
 
   it("leaves fields disabled for filtering out of the filter builder", () => {
-    const names = payloadFilterFields(fields, { hasDrafts: false }).map(
+    const names = payloadFilterFields(fields).map(
       (definition) => definition.id,
     );
 
@@ -716,9 +699,7 @@ describe("Payload 4 admin.disabled", () => {
   });
 
   it("leaves fields disabled for grouping out of the Group menu", () => {
-    const names = payloadGroupByFields(fields, { hasDrafts: false }).map(
-      (option) => option.id,
-    );
+    const names = payloadGroupByFields(fields).map((option) => option.id);
 
     expect(names).toContain("featured");
     expect(names).not.toContain("legacyContentFallback");

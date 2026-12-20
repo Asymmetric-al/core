@@ -16,8 +16,10 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NativeCollectionGrid } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+import { PagePublicationContext } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
 
 import type { NativeCollectionGridProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+import type { PagePublication } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import type { ReactNode } from "react";
 
@@ -150,6 +152,16 @@ const router = {
   push: vi.fn(),
 };
 
+const GROUPABLE_FIELDS: NativeCollectionGridProps["fields"] = [
+  { name: "title", type: "text", label: "Title" },
+  {
+    name: "family",
+    type: "select",
+    label: "Page type",
+    options: [{ label: "Standard page", value: "standard" }],
+  },
+];
+
 function GridRouter({ children }: { children: ReactNode }) {
   return <AppRouterContext value={router}>{children}</AppRouterContext>;
 }
@@ -250,8 +262,13 @@ function setup({
   trash = false,
   trashEnabled = false,
   bulk,
+  publication = {
+    status: "ready",
+    states: { "1": "public", "2": "older_version_public" },
+  },
 }: {
   bulk?: NativeCollectionGridProps["bulk"];
+  publication?: PagePublication | null;
   docs?: JsonBodyObject[];
   totalDocs?: number;
   query?: ListQuery;
@@ -287,20 +304,22 @@ function setup({
   };
 
   return render(
-    <NativeCollectionGrid
-      title="Pages"
-      useAsTitle="title"
-      hasDrafts
-      listPath="/web-studio/collections/pages"
-      createHref="/web-studio/pages/new-from-template"
-      createLabel="New page"
-      fields={fields}
-      groupedTable={groupedTable}
-      groupedData={groupedData}
-      trash={trash}
-      trashEnabled={trashEnabled}
-      bulk={bulk}
-    />,
+    <PagePublicationContext value={publication}>
+      <NativeCollectionGrid
+        title="Pages"
+        useAsTitle="title"
+        hasDrafts
+        listPath="/web-studio/collections/pages"
+        createHref="/web-studio/pages/new-from-template"
+        createLabel="New page"
+        fields={fields}
+        groupedTable={groupedTable}
+        groupedData={groupedData}
+        trash={trash}
+        trashEnabled={trashEnabled}
+        bulk={bulk}
+      />
+    </PagePublicationContext>,
     { wrapper: GridRouter },
   );
 }
@@ -331,8 +350,61 @@ describe("NativeCollectionGrid", () => {
     expect(
       within(region).queryByRole("columnheader", { name: /Updated At/ }),
     ).toBeNull();
-    expect(within(region).getByText("Published")).toBeTruthy();
-    expect(within(region).getByText("Changed")).toBeTruthy();
+    expect(within(region).getByText("Public")).toBeTruthy();
+    expect(within(region).getByText("Older version public")).toBeTruthy();
+  });
+
+  it("ISM-03: badges each page from its Core release head, never from Payload's draft status", () => {
+    const docs = [
+      { id: 1, title: "Live page", _status: "draft" },
+      { id: 2, title: "Shared page", _status: "draft" },
+      { id: 3, title: "Pulled page", _status: "published" },
+      { id: 4, title: "New page", _status: "published" },
+    ];
+
+    setup({
+      docs,
+      totalDocs: 4,
+      publication: {
+        status: "ready",
+        states: {
+          "1": "public",
+          "2": "shared_by_link",
+          "3": "withdrawn_automatically",
+          "4": "editors_only",
+        },
+      },
+    });
+
+    const region = screen.getByRole("region", { name: "Pages" });
+    const rows = within(region).getAllByRole("row").slice(1);
+
+    expect(within(rows[0]).getByText("Public")).toBeTruthy();
+    expect(within(rows[1]).getByText("Shared by link")).toBeTruthy();
+    expect(within(rows[2]).getByText("Withdrawn automatically")).toBeTruthy();
+    expect(within(rows[3]).getByText("Editors only")).toBeTruthy();
+    expect(within(region).queryByText("Draft")).toBeNull();
+    expect(within(region).queryByText("Published")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Status/ })).toBeNull();
+    cleanup();
+
+    setup({
+      docs,
+      totalDocs: 4,
+      publication: { status: "unavailable", states: {} },
+    });
+    expect(screen.getAllByText("Status unavailable")).toHaveLength(4);
+    cleanup();
+
+    setup({
+      docs,
+      totalDocs: 4,
+      publication: { status: "loading", states: {} },
+    });
+    const loading = screen.getByRole("region", { name: "Pages" });
+    expect(
+      within(loading).queryByText(/Draft|Published|Editors only/u),
+    ).toBeNull();
   });
 
   it("drives Payload's sort from ReUI column headers", () => {
@@ -606,27 +678,29 @@ describe("NativeCollectionGrid", () => {
   });
 
   it("groups the list through Payload's query and clears grouping", async () => {
-    setup();
+    setup({ fields: GROUPABLE_FIELDS });
     fireEvent.click(screen.getByRole("button", { name: /^Group by/ }));
+    expect(screen.queryByRole("menuitemradio", { name: "Status" })).toBeNull();
     fireEvent.click(
-      await screen.findByRole("menuitemradio", { name: "Status" }),
+      await screen.findByRole("menuitemradio", { name: "Page type" }),
     );
     expect(fixture.refineListData).toHaveBeenCalledWith({
-      groupBy: "_status",
+      groupBy: "family",
       page: 1,
     });
   });
 
   it("shows Payload's grouped tables while grouped, under the same toolbar", () => {
     const view = setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      fields: GROUPABLE_FIELDS,
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedTable: <div data-testid="payload-grouped">Grouped tables</div>,
     });
 
     expect(view.getByTestId("payload-grouped")).toBeTruthy();
     expect(view.container.querySelector("table")).toBeNull();
     expect(
-      screen.getByRole("button", { name: /^Group by: Status/ }),
+      screen.getByRole("button", { name: /^Group by: Page type/ }),
     ).toBeTruthy();
     expect(
       screen.getByRole("searchbox", { name: /search pages/i }),
@@ -1228,7 +1302,7 @@ describe("NativeCollectionGrid", () => {
     const list = screen.getByRole("list", { name: "Pages" });
     const link = within(list).getByRole("link", { name: "Year-End Giving" });
     expect(link.getAttribute("href")).toBe("/web-studio/collections/pages/1");
-    expect(within(list).getByText("Published")).toBeTruthy();
+    expect(within(list).getByText("Public")).toBeTruthy();
   });
 
   it.each([320, 1440])(

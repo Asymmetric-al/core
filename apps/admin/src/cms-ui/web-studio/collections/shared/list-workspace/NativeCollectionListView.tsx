@@ -14,11 +14,16 @@ import {
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useId } from "react";
 
-import { isPlainObject } from "../../../../../../lib/value-guards";
+import {
+  isJsonBodyRecord,
+  isPlainObject,
+  isString,
+} from "../../../../../../lib/value-guards";
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
 import { getStudioListConfig } from "./list-config";
 import type { StudioListCollectionSlug } from "./list-config";
 import { NativeCollectionGrid } from "./NativeCollectionGrid";
+import { PagePublicationContext, usePagePublication } from "./page-publication";
 import { resolveDocumentThumbnail } from "./payload-list-grid";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
@@ -64,6 +69,21 @@ function StudioCollectionListView({
   const recordsId = useId();
   const { data } = useListQuery();
   const studioConfig = getStudioListConfig(collectionSlug);
+
+  const listedDocs: readonly unknown[] = data?.docs ?? [];
+
+  const groupedDocs = (groupedData ?? []).flatMap(
+    (group): readonly unknown[] => group.data?.docs ?? [],
+  );
+
+  const publication = usePagePublication(
+    studioConfig.hasDrafts
+      ? [...listedDocs, ...groupedDocs].flatMap((doc) =>
+          isJsonBodyRecord(doc) && isString(doc.id) ? [doc.id] : [],
+        )
+      : [],
+  );
+
   const { getEntityConfig } = useConfig();
   const collectionConfig = getEntityConfig({ collectionSlug });
   // Studio titles match the rail and breadcrumbs ("Navigation", not
@@ -156,25 +176,29 @@ function StudioCollectionListView({
                 totalDocs={data?.totalDocs ?? 0}
               >
                 <div id={recordsId} tabIndex={-1}>
-                  <DocumentThumbnailSource.Provider
-                    value={thumbnail ?? resolveDocumentThumbnail}
+                  <PagePublicationContext.Provider
+                    value={studioConfig.hasDrafts ? publication : null}
                   >
-                    <NativeCollectionGrid
-                      title={title}
-                      singularTitle={studioConfig.titleSingular}
-                      bulk={bulk}
-                      useAsTitle={useAsTitle}
-                      hasDrafts={studioConfig.hasDrafts}
-                      listPath={studioConfig.listPath}
-                      createHref={createHref}
-                      createLabel={studioConfig.createLabel}
-                      fields={collectionConfig?.fields ?? []}
-                      groupedTable={Table}
-                      groupedData={groupedData}
-                      trash={trash}
-                      trashEnabled={trashEnabled}
-                    />
-                  </DocumentThumbnailSource.Provider>
+                    <DocumentThumbnailSource.Provider
+                      value={thumbnail ?? resolveDocumentThumbnail}
+                    >
+                      <NativeCollectionGrid
+                        title={title}
+                        singularTitle={studioConfig.titleSingular}
+                        bulk={bulk}
+                        useAsTitle={useAsTitle}
+                        hasDrafts={studioConfig.hasDrafts}
+                        listPath={studioConfig.listPath}
+                        createHref={createHref}
+                        createLabel={studioConfig.createLabel}
+                        fields={collectionConfig?.fields ?? []}
+                        groupedTable={Table}
+                        groupedData={groupedData}
+                        trash={trash}
+                        trashEnabled={trashEnabled}
+                      />
+                    </DocumentThumbnailSource.Provider>
+                  </PagePublicationContext.Provider>
                 </div>
               </SelectionProvider>
             </RelationshipProvider>

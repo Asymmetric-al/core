@@ -61,6 +61,7 @@ import type { GridBulkOptions } from "./grid-bulk-actions";
 import { GridGroupByMenu } from "./grid-group-by-menu";
 import { GridSortMenu } from "./grid-sort-menu";
 import { GridViewMenu } from "./grid-view-menu";
+import { PagePublicationBadge } from "./page-publication";
 import {
   activeAccessors,
   columnFieldType,
@@ -191,24 +192,6 @@ function documentTitle(doc: JsonBodyObject, useAsTitle: string) {
   }
 
   return `Untitled (${String(rawIdFromDoc(doc))})`;
-}
-
-const STATUS_BADGES = {
-  changed: { label: "Changed", variant: "warning" },
-  draft: { label: "Draft", variant: "info" },
-  published: { label: "Published", variant: "success" },
-} as const;
-
-function DocumentStatusBadge({ doc }: { doc: JsonBodyObject }) {
-  const status = doc._displayStatus ?? doc._status;
-
-  if (status !== "changed" && status !== "draft" && status !== "published") {
-    return null;
-  }
-
-  const badge = STATUS_BADGES[status];
-
-  return <Badge variant={badge.variant}>{badge.label}</Badge>;
 }
 
 function DocumentThumbnail({ doc }: { doc: JsonBodyObject }) {
@@ -428,12 +411,13 @@ function useGridColumns({
     ? [
         {
           id: "_status",
-          accessorFn: (row) => row.doc._status,
+          accessorFn: (row) => row.id,
           header: ({ column }) => (
             <DataGridColumnHeader column={column} title="Status" />
           ),
-          cell: ({ row }) => <DocumentStatusBadge doc={row.original.doc} />,
+          cell: ({ row }) => <PagePublicationBadge id={row.original.id} />,
           enableHiding: false,
+          enableSorting: false,
           size: STATUS_COLUMN_SIZE,
           meta: { headerTitle: "Status" },
         },
@@ -611,7 +595,7 @@ function MobileRow({
             </CardLine>
           );
         })}
-        <DocumentStatusBadge doc={doc} />
+        <PagePublicationBadge id={row.original.id} />
       </ItemContent>
     </Item>
   );
@@ -974,14 +958,11 @@ export function NativeCollectionGrid({
   );
 
   const filterFields = useMemo(
-    () => payloadFilterFields(fields, { hasDrafts, relationshipOptions }),
-    [fields, hasDrafts, relationshipOptions],
+    () => payloadFilterFields(fields, { relationshipOptions }),
+    [fields, relationshipOptions],
   );
 
-  const groupByFields = useMemo(
-    () => payloadGroupByFields(fields, { hasDrafts }),
-    [fields, hasDrafts],
-  );
+  const groupByFields = useMemo(() => payloadGroupByFields(fields), [fields]);
 
   const groupBy = isString(query?.groupBy) ? query.groupBy : "";
 
