@@ -465,32 +465,6 @@ function boardCard(subject: string) {
   });
 }
 
-test("finds an unlinked contact by name and labels the result as a contact", async () => {
-  initial = { layout: "table" };
-  fixture.rows = [
-    ...ROWS,
-    conversation("four", "Joining a team", 3, {
-      externalContactName: "Mina Patel",
-    }),
-  ];
-  renderInbox();
-
-  const search = screen.getByRole("textbox", { name: "Search conversations" });
-  expect(search.getAttribute("placeholder")).toBe("Name, email or subject…");
-  const table = within(screen.getByRole("table"));
-  expect(table.getByText("Receipt question")).toBeTruthy();
-  fireEvent.change(search, { target: { value: "patel" } });
-  await waitFor(() => expect(table.queryByText("Receipt question")).toBeNull());
-  expect(table.getByRole("columnheader", { name: /^Contact/ })).toBeTruthy();
-  expect(table.getByText("Mina Patel")).toBeTruthy();
-  expect(table.getByText("Joining a team")).toBeTruthy();
-
-  fireEvent.click(screen.getByRole("button", { name: /^View/ }));
-  await expect(
-    screen.findByRole("menuitemcheckbox", { name: "Contact" }),
-  ).resolves.toBeTruthy();
-});
-
 test("shows inbox controls only after their preceding setup notice has resolved", async () => {
   fixture.hasAgent = false;
   fixture.agentsLoading = true;
@@ -533,6 +507,40 @@ test("shows the inbox to a known agent while setup permissions are still loading
   renderInbox();
   expect(boardCard("Receipt question")).toBeTruthy();
   expect(screen.queryByText("Support agent setup")).toBeNull();
+});
+
+test("finds an unlinked contact by name and labels the result as a contact", async () => {
+  initial = { layout: "table" };
+  fixture.rows = [
+    ...ROWS,
+    conversation("four", "Joining a team", 3, {
+      externalContactName: "Mina Patel",
+    }),
+  ];
+  renderInbox();
+
+  const search = screen.getByRole("textbox", { name: "Search conversations" });
+  expect(search.getAttribute("placeholder")).toBe("Name, email or subject…");
+  const table = within(screen.getByRole("table"));
+
+  for (const row of ROWS) {
+    expect(table.getByText(row.subject)).toBeTruthy();
+  }
+
+  fireEvent.change(search, { target: { value: "patel" } });
+  await waitFor(() => {
+    for (const row of ROWS) {
+      expect(table.queryByText(row.subject)).toBeNull();
+    }
+  });
+  expect(table.getByRole("columnheader", { name: /^Contact/ })).toBeTruthy();
+  expect(table.getByText("Mina Patel")).toBeTruthy();
+  expect(table.getByText("Joining a team")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+  await expect(
+    screen.findByRole("menuitemcheckbox", { name: "Contact" }),
+  ).resolves.toBeTruthy();
 });
 
 describe("support inbox: j and k move focus with the selection", () => {
