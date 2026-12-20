@@ -71,7 +71,7 @@ export function EmptyState({
 }: {
   icon: ElementType;
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
 }) {
   return (
@@ -83,7 +83,9 @@ export function EmptyState({
         <EmptyTitle role="heading" aria-level={3}>
           {title}
         </EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
+        {description ? (
+          <EmptyDescription>{description}</EmptyDescription>
+        ) : null}
       </EmptyHeader>
       {action !== undefined &&
       action !== null &&
@@ -112,8 +114,7 @@ function FeedLoadErrorState({
     <div ref={ref} role="alert">
       <EmptyState
         icon={TriangleAlert}
-        title="Couldn't load your feed"
-        description={message}
+        title={message}
         action={
           onRetry ? (
             <Button
@@ -180,8 +181,8 @@ export function PublishedFeedPane({
   return (
     <EmptyState
       icon={Globe}
-      title="Your feed is empty"
-      description="Start sharing your journey with your partners."
+      title="No published updates"
+      description="Check Drafts for updates you’ve saved for later."
     />
   );
 }
