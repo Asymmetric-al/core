@@ -67,6 +67,7 @@ import {
   postTypeLabel,
   VISIBILITY_LABELS,
   isStringValue,
+  normalizeVisibility,
 } from "./feed-model";
 import type { Post, PostStatus, Visibility } from "./feed-model";
 import { DraftPostCard, PublishedPostCard } from "./feed-post-card";
@@ -238,7 +239,7 @@ export function PostComposerActions({
                   Public · shown in supporters’ Updates feeds
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="partners">
-                  Partners only · only you can see it for now
+                  Partners only · supporters whose follow request you approved
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
@@ -326,7 +327,8 @@ function PostComposerCard({
   if (editing) {
     composerDescription = "Your changes show once you publish.";
   } else if (vm.postPrivacy === "partners") {
-    composerDescription = "Only you can see partners-only updates for now.";
+    composerDescription =
+      "Only supporters whose follow request you approved see it in their Updates feed.";
   }
 
   return (
@@ -670,6 +672,19 @@ function useDeleteFocusReturn(vm: ReturnType<typeof useWorkerFeedPageView>) {
   };
 }
 
+function deleteDescription(pending: Post | null) {
+  if (pending?.status === "draft") {
+    return "The draft will be gone for good.";
+  }
+
+  const readers =
+    pending && normalizeVisibility(pending.visibility) === "partners"
+      ? "Supporters whose follow request you approved"
+      : "Supporters";
+
+  return `${readers} will no longer see it, and its reactions and comments will be lost.`;
+}
+
 function DeleteUpdateDialog({
   vm,
   finalFocus,
@@ -701,9 +716,7 @@ function DeleteUpdateDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {pending?.status === "draft"
-              ? "The draft will be gone for good."
-              : "Partners will no longer see it, and its reactions and comments will be lost."}
+            {deleteDescription(pending)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <p role="status" aria-atomic="true" className="sr-only">

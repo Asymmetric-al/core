@@ -19,14 +19,19 @@ let beforeDelete: ReadonlySet<ReturnType<typeof toast.getHistory>[number]>;
 const { default: WorkerFeed } =
   await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
 
-function post(id: string, title: string, status = "published") {
+function post(
+  id: string,
+  title: string,
+  status = "published",
+  visibility = "public",
+) {
   return {
     id,
     post_type: "Update",
     title,
     content: `<p>${title}</p>`,
     created_at: "2026-11-01T10:00:00.000Z",
-    visibility: "public",
+    visibility,
     status,
     media: [],
   };
@@ -41,10 +46,12 @@ function json(status: number, body: unknown) {
 
 const fetchMock = vi.fn<typeof fetch>();
 
-const published = [
+const basePublished = [
   post("post-1", "New classroom"),
   post("post-2", "Clean water"),
 ];
+
+let published = basePublished;
 
 const drafts = [
   post("draft-1", "Harvest plans", "draft"),
@@ -57,6 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   beforeDelete = new Set(toast.getHistory());
   deleteResponse = async () => json(200, {});
+  published = basePublished;
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -223,4 +231,27 @@ test("focuses the next draft’s actions after deleting a draft", async () => {
   await waitFor(() =>
     expect(document.activeElement).toBe(actionsFor("Prayer for rain")),
   );
+});
+
+test("names supporters as the readers who lose a public update", async () => {
+  renderWithDrafts(<WorkerFeed />);
+  const { dialog } = await openDeleteFor("New classroom");
+
+  expect(
+    within(dialog).getByText(
+      "Supporters will no longer see it, and its reactions and comments will be lost.",
+    ),
+  ).toBeTruthy();
+});
+
+test("names approved followers as the readers who lose a partners-only update", async () => {
+  published = [post("post-3", "Team news", "published", "partners_only")];
+  renderWithDrafts(<WorkerFeed />);
+  const { dialog } = await openDeleteFor("Team news");
+
+  expect(
+    within(dialog).getByText(
+      "Supporters whose follow request you approved will no longer see it, and its reactions and comments will be lost.",
+    ),
+  ).toBeTruthy();
 });
