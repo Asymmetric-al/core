@@ -9,9 +9,8 @@ accessibility, so real defects block regressions without score bookkeeping.
 
 ### Requirement: First-Party UI Lint Enforces Accessibility Rules
 
-Lint for first-party web UI SHALL enforce a standard JSX accessibility rule set
-in every first-party app and workspace package whose production sources render
-JSX. It SHALL cover alternative text, anchor content and validity, label
+The root lint policy SHALL preserve JSX accessibility coverage across first-party
+apps, workspace packages and tests, including new JSX and TSX renderers. It SHALL cover alternative text, anchor content and validity, label
 association, keyboard access for interactive handlers, semantic roles, valid
 ARIA and focus order. A violation SHALL fail local lint and the required CI
 lint check.
@@ -67,81 +66,37 @@ namespace import or a local rebinding cannot bypass the mapping.
 - **WHEN** a change adds an export to the shared UI package without classifying the native element it renders by default
 - **THEN** the repository's verification fails and names the unclassified export
 
-### Requirement: Accessibility Exceptions Are Narrow And Explained
+### Requirement: Accessibility Coverage Does Not Add Debt Allowances
 
-An accessibility lint exception SHALL be a next-line directive that names
-exactly one rule and gives a reason that is either a static false-positive
-explanation or a tracked-issue citation. File-scoped, block, multi-rule,
-rule-less or count-based suppressions and inline rule configuration SHALL NOT
-cover accessibility rules. An exception that no longer suppresses a violation
-SHALL fail lint.
+New accessibility checks SHALL be adopted without residual-debt exceptions,
+a baseline, additional inline suppressions or wider path or role exclusions.
+Real violations SHALL be repaired at the owning component. Static false
+positives SHALL require corrected classification and regression fixtures.
 
-#### Scenario: An exception is broader than one line and one rule
+#### Scenario: A wrapper mapping creates a false positive
 
-- **WHEN** first-party code adds a file-scoped or block disable that covers an accessibility rule, a rule-less disable, a next-line exception naming more than one rule, or an inline configuration comment such as `/* eslint jsx-a11y/alt-text: "off" */` that sets an accessibility rule
-- **THEN** the repository's verification fails and names the file and line
+- **WHEN** a shared component name also identifies an unrelated SVG icon or chart annotation
+- **THEN** verification distinguishes their semantics and still rejects the corresponding violation on the shared native control
 
-#### Scenario: An exception lacks a valid reason
+#### Scenario: A newly detected violation remains
 
-- **WHEN** first-party code adds an accessibility exception with no reason, or with a reason that is neither a static false-positive explanation nor a tracked-issue citation
-- **THEN** the repository's verification fails and names the file and line
+- **WHEN** a proposed mapping exposes a real violation
+- **THEN** the change must resolve it before adoption
+- **AND** adding a suppression entry, issue citation or new exception does not satisfy the requirement
 
-### Requirement: Existing Accessibility Debt Can Only Shrink
+### Requirement: Rendered Tests Verify Adjustable Separators
 
-Accessibility violations left unrepaired when enforcement is adopted SHALL be
-recorded as residual-debt exceptions listed in a reviewed baseline, which the
-adopting change creates once and no later change removes. A residual-debt
-exception that is not in the baseline SHALL fail verification, and after
-adoption a change SHALL NOT add or alter baseline entries, so recorded debt can
-only shrink.
+An adjustable column separator SHALL expose its accessible name, vertical
+orientation, current rendered width and effective minimum and maximum.
+Verification SHALL check the live control in addition to static lint.
 
-#### Scenario: The adopting change creates the baseline
+#### Scenario: The column width changes
 
-- **WHEN** the change that adopts enforcement records its residual debt, or an empty list if none remains
-- **THEN** the required check accepts the new baseline, because the base commit has none
-- **AND** each entry still has to match a live residual-debt exception
-- **AND** each entry is followed through the diff, so a line-number shift or a same-text occurrence count is not enough to call it the same exception
+- **WHEN** a user drags the handle, presses a horizontal arrow or uses Shift for a larger step
+- **THEN** the current value tracks the displayed width within the advertised bounds
+- **AND** the check fails if the current value is absent, stale or outside those bounds
 
-#### Scenario: A later change removes the baseline
+#### Scenario: Resizing is disabled
 
-- **WHEN** a change after adoption deletes the baseline
-- **THEN** the repository's verification fails, so the adoption path cannot be reused to add debt
-
-#### Scenario: A change adds a new residual-debt exception
-
-- **WHEN** a change adds a new violation together with a well-formed residual-debt exception that cites a tracked issue
-- **THEN** the repository's verification fails because the exception is not in the baseline
-- **AND** adding a matching baseline entry in the same change also fails the required check
-
-#### Scenario: A residual-debt exception moves to another identical line
-
-- **WHEN** a change repairs the original line and places the same exception on another line in that file with the same rule, issue and source text
-- **THEN** verification fails
-
-#### Scenario: Deleting the original line hides a move onto the survivor
-
-- **WHEN** a change deletes the line that held a residual-debt exception and places that exception on another identical line, leaving only one such line
-- **THEN** verification fails, because the deletion removes the old entry and the survivor is a new one
-
-#### Scenario: A line above a residual-debt exception shifts
-
-- **WHEN** a change inserts or removes a line above a residual-debt exception and leaves that exception on the same occurrence
-- **THEN** verification passes
-- **AND** updating only the recorded line number in the baseline also passes
-
-#### Scenario: A new violation lands in a file with recorded debt
-
-- **WHEN** a change adds a violation on a line without an exception, in a file that has exceptions for the same rule
-- **THEN** lint fails and names the file, line and rule
-
-#### Scenario: A recorded violation is replaced by a new one
-
-- **WHEN** a change repairs a violation that has an exception and adds a different violation of the same rule elsewhere in that file
-- **THEN** lint fails for the new violation
-- **AND** lint fails for the exception that no longer suppresses anything
-
-#### Scenario: Recorded debt is repaired
-
-- **WHEN** a change removes a violation that has an exception
-- **THEN** lint fails until the same change deletes that exception
-- **AND** verification fails until the same change removes its baseline entry
+- **WHEN** a column cannot be adjusted
+- **THEN** its separator stays outside the tab sequence, exposes no adjustable range and leaves the column width unchanged

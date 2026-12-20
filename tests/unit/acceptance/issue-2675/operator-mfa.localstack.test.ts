@@ -810,7 +810,7 @@ describe.skipIf(!READY)(
       token: string,
       args: { p_tenant_id: string } | { p_limit: number },
       headers: Record<string, string> = {},
-    ) {
+    ): Promise<Reply> {
       const response = await fetch(`${API}/rest/v1/rpc/${fn}`, {
         method: "POST",
         headers: {
@@ -827,7 +827,7 @@ describe.skipIf(!READY)(
 
       return {
         status: response.status,
-        json: text ? (JSON.parse(text) as unknown) : null,
+        json: text ? JSON.parse(text) : null,
       };
     }
 

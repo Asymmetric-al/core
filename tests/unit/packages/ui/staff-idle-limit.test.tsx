@@ -20,6 +20,7 @@ import {
   vi,
 } from "vitest";
 import { isCallable, isObjectValue } from "../../../../packages/ui/lib/guards";
+import type { StaffDeadlines } from "../../../../packages/database/session-activity";
 import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
 import {
   lastSentAt,
@@ -54,6 +55,10 @@ const MINUTE = 60_000;
 
 const at = (minutes: number) =>
   new Date(START + minutes * MINUTE).toISOString();
+
+function freshDeadlines(): StaffDeadlines {
+  return { idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) };
+}
 
 function pendingResponse() {
   let respond: (response: Response) => void;
@@ -579,15 +584,9 @@ describe("a person's input", () => {
 });
 
 describe("a renewal", () => {
-  const fresh = () => ({
-    idleEndsAt: at(60),
-    endsAt: at(600) as string | null,
-    checkedAt: at(0),
-  });
-
-  let deadlines = fresh();
+  let deadlines = freshDeadlines();
   beforeEach(() => {
-    deadlines = fresh();
+    deadlines = freshDeadlines();
   });
 
   it("that failed does not hold back the next one", async () => {
@@ -778,7 +777,7 @@ describe("confirming a staff session", () => {
       } finally {
         act(() => root?.unmount());
         container.remove();
-        delete (performance as { timeOrigin?: number }).timeOrigin;
+        expect(Reflect.deleteProperty(performance, "timeOrigin")).toBe(true);
       }
     },
   );
@@ -1331,7 +1330,7 @@ describe("the time an answer took to arrive", () => {
     } finally {
       act(() => root?.unmount());
       container.remove();
-      delete (performance as { timeOrigin?: number }).timeOrigin;
+      expect(Reflect.deleteProperty(performance, "timeOrigin")).toBe(true);
     }
   });
 });
@@ -1380,15 +1379,9 @@ describe("a device clock moved back while the page is open", () => {
 });
 
 describe("round 2 of the reporter's notes", () => {
-  const fresh = () => ({
-    idleEndsAt: at(60),
-    endsAt: at(600) as string | null,
-    checkedAt: at(0),
-  });
-
-  let deadlines = fresh();
+  let deadlines = freshDeadlines();
   beforeEach(() => {
-    deadlines = fresh();
+    deadlines = freshDeadlines();
   });
 
   it("holding Enter on a focused button counts once: the clicks it repeats send nothing", async () => {

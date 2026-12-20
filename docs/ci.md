@@ -74,9 +74,9 @@ The exact live required-check sets are recorded only in § Branch protection.
 - **Pinned version:** root `package.json` `packageManager` and `.bun-version` (currently `bun@1.5.0`, stable only — never canary).
 - **Runtime vs package manager:** Bun is the install/script runner. Next.js apps still execute on Node.js (Vercel project `nodeVersion` is `24.x`; GitHub Actions pins Node `24.22.3`). Do not pass `bun --bun`, and do not set `bunVersion` in `apps/*/vercel.json`.
 - **Vercel Functions Bun 1.4 is a separate runtime:** [Vercel's Bun 1.4 changelog](https://vercel.com/changelog/bun-1-4-is-now-available-in-vercel-functions) documents opting **Functions and Middleware** onto Bun via `"bunVersion": "1.4.x"`. That is not how you pin the package manager. `"1.x"` still selects Bun 1.3.14 on Functions. Next.js on the Bun runtime also requires `bun run --bun next dev|build` ([runtime docs](https://vercel.com/docs/functions/runtimes/bun)). Core stays on the Node path (`next dev` / `next build` / `next start`) because Payload, Stripe, Supabase SSR, and eve-runtime are validated there; Vercel treats the Bun Functions runtime as an explicit breaking-change opt-in.
-- **Vercel install vs GitHub install:** App `installCommand` is `bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile` (workspace root, pinned package manager, frozen lockfile), following [Vercel's documented build pin](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds). Preview deployment `dpl_8p7c7tAFVzvdLZY5t4FB8NuTxdCx` proved that the build image's Bun 1.3.14 cannot install the current lockfile without drift. Pinning installation does not opt Functions into the Bun runtime. GitHub Actions keeps `bun ci --no-cache --backend=copyfile` for the portable file-copy backend. Corepack does **not** pin Bun (it is for pnpm/Yarn).
+- **Vercel install vs GitHub install:** App `installCommand` is `bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile` (workspace root, pinned package manager, frozen lockfile), following [Vercel's documented build pin](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds). Preview deployment `dpl_8p7c7tAFVzvdLZY5t4FB8NuTxdCx` proved that the build image's Bun 1.3.14 cannot install the current lockfile without drift. Each product app also pins the build runner with `cd ../.. && bunx bun@1.5.0 run build:<app>`. Functions remain on Node. GitHub Actions keeps `bun ci --no-cache --backend=copyfile` for the portable file-copy backend. Corepack does **not** pin Bun (it is for pnpm/Yarn).
 - **GitHub Actions:** `ci.yml`, `ci-integration.yml`, and `qa-smoke-preview-deploy.yml` set `env.BUN_VERSION` to that exact version; every first-party `oven-sh/setup-bun` step is pinned to the reviewed `v2.2.0` commit and uses `bun-version: ${{ env.BUN_VERSION }}`.
-- **Workflow pin verification:** `verify:bun-version` parses workflow YAML with Bun's built-in parser, so it also works before dependencies are installed. It checks each setup step's own `with.bun-version` and the workflow/job/step environment in scope; comments, run-script text, unrelated inputs, and another job's environment cannot satisfy the pin contract. Quoted scalars and YAML aliases remain supported.
+- **Workflow pin verification:** `verify:bun-version` parses workflow YAML with Bun's built-in parser, so it also works before dependencies are installed. It checks the migration composite and each setup step's own `with.bun-version` and the workflow/job/step environment in scope; comments, run-script text, unrelated inputs, and another job's environment cannot satisfy the pin contract. Quoted scalars and YAML aliases remain supported.
 - **Live runtime verification:** `verify:vercel-build-controls` reads all three Vercel projects and requires `nodeVersion: "24.x"` with `bunVersion` absent or `null`. Any explicit Bun runtime value fails, even if source-controlled `vercel.json` files still select Node. This verifier only reads project settings.
 - **Install in CI:** `bun ci --no-cache --backend=copyfile` (frozen lockfile install with Bun's portable file-copy backend). Do not use `bun install --frozen-lockfile` in workflows unless a future Bun release documents a regression.
 - **Lockfile format:** `bun.lock` remains `"lockfileVersion": 1` with `"configVersion": 1` (isolated linker). Bun 1.4 writes lockfileVersion 2 for _new_ lockfiles, but does not bump an existing v1 file on re-save ([oven-sh/bun#31602](https://github.com/oven-sh/bun/pull/31602)). Do not regenerate `bun.lock` just to pick up v2, and do not run `bun install --save-text-lockfile` — that rewrite can retarget nested resolutions without a manifest change. Core preserves the qualified v1 dependency graph until a separate lockfile-format migration is verified. `bun run verify:bun-lock-drift` fails closed on any `lockfileVersion` other than `0` or `1` and tells operators to keep or restore that ceiling — not to run `bun install`, which on Bun 1.4 can rewrite a v1 lock to v2. If a future install rewrites `bun.lock` to lockfileVersion 2 or 3, copy the tree (do not rewrite the committed lock in place) and require both of these to pass on the installed turbo before accepting that lock:
@@ -90,7 +90,7 @@ bunx --no-install turbo prune @asym/donor --docker
 
 - **Lockfile drift:** a frozen-lockfile install does **not** notice when a `package.json` dependency is missing from `bun.lock`'s `workspaces` map — commit `ea9a7673` added a root dependency without the regenerated lockfile and CI stayed green, while every contributor's next plain `bun install` silently rewrote `bun.lock`. `bun run verify:bun-lock-drift` compares the two files directly and is the check that catches this; it is a pure file read, so it needs no install and no network.
 - **Turbo cache keys** in `ci.yml` include `bun-${{ env.BUN_VERSION }}` so cache restores do not cross Bun upgrades.
-- **Local parity:** match the pin (`bun run verify:bun-version`). That command also fails if a first-party `.github/workflows/*.{yml,yaml}` `BUN_VERSION` or `oven-sh/setup-bun` pin disagrees with `packageManager`. Reproducible install from a clean tree is `bun ci`. GitHub Actions uses `bun ci --no-cache --backend=copyfile` so Linux runners use Bun's portable install backend for vendored `file:` tarballs.
+- **Local parity:** check `bun --version` and `node --version` before installation. Run `bun run verify:runtime` through Bun so the verifier can compare the initiating Bun executable with the version on the child process's path. Check workflow pins with `bun run verify:bun-version`. That command also fails if a first-party `.github/workflows/*.{yml,yaml}` `BUN_VERSION` or `oven-sh/setup-bun` pin disagrees with `packageManager`. Reproducible install from a clean tree is `bun ci`. GitHub Actions uses `bun ci --no-cache --backend=copyfile` so Linux runners use Bun's portable install backend for vendored `file:` tarballs.
 
 ## Local CI parity and the pre-push gate
 
@@ -220,7 +220,7 @@ select `build:<app>`. Use `bun run ci:preflight -- --full` for a complete
 QA/release checkpoint. The release command and any authorized
 production-targeting push always select full mode:
 
-1. `verify:node-version` (Node 24 at or above `.node-version`; other majors fail)
+1. `verify:runtime` (the pinned Bun and a supported Node in the current shell, using `node scripts/verify/bun-version.mjs --runtime`)
 2. `format:check`
 3. `skills:verify`
 4. `verify:phase25-spec`
@@ -233,22 +233,23 @@ production-targeting push always select full mode:
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 13. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-14. `verify:typescript-programs` (design L9). It reads each program's members from the native compiler and fails unless every tracked TypeScript file has the class and kind of the scope of `tooling/quality/program-inventory.json` that describes it (its own path, else the nearest `dir/**`), every scope describes a file, every tracked `tsconfig` is a program or a named non-program, and every file outside `tests/` is in a program that `bun run typecheck` compiles or under a no-program rule whose kind names why. A product file that only a central test's lint-context program holds fails, even when the record says so. A type-check program is only a workspace whose `typecheck` script is exactly `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && ` in front for a workspace with a `next.config` file) or a config of `typecheck:programs`, and it fails when such a program sets `noCheck`. The one count it compares is the file count of each scope outside `tests/` that is not compiled, so that a new file in `docs/`, `vendor/`, a skill mirror or the factory pack, which no compiler reads, needs a record change that a reviewer sees. Every other count is dated: `node scripts/verify/typescript-programs.mts --write` refreshes the whole record, and its `--check`, which compares every count, runs in no gate.
+14. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 15. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
-16. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-17. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-18. `verify:data-boundary`
-19. `verify:cms-public-sole-entry`
-20. `verify:cms-override-inventory`
-21. `verify:workspace-contract`
-22. `verify:bun-lock-drift`
-23. `verify:eslint`
-24. `verify:shadcn-config`
-25. `typecheck`
-26. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-27. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-28. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-29. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+16. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+17. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
+18. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+19. `verify:data-boundary`
+20. `verify:cms-public-sole-entry`
+21. `verify:cms-override-inventory`
+22. `verify:workspace-contract`
+23. `verify:bun-lock-drift`
+24. `verify:eslint`
+25. `verify:shadcn-config`
+26. `typecheck`
+27. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+28. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+29. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+30. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -264,13 +265,14 @@ variable blocks the push. The fast profile checks what the branch changed
 against `origin/develop` (working tree included), in the full profile's
 order. Stages marked _scoped_ run only when the push changes one of their
 inputs and otherwise print `==> SKIP <stage> (no change to its inputs; …)`.
-The shared inputs include `oxfmt.config.mts`, `scripts/lib/format-options.mts`,
-`.gitignore`, `.prettierignore` and EditorConfig files.
+Shared inputs include `oxfmt.config.mts`, `tooling/quality/format.mts`,
+`tooling/quality/targets.mts`, `scripts/lib/format-options.mts`,
+`scripts/lib/format-source.mts`, `.gitignore`, `.prettierignore` and EditorConfig files.
 When the branch diff cannot be read, every stage runs on the whole
 repository; when it is empty, every scoped stage runs. Every stage runs
 without the network:
 
-1. `verify:node-version`
+1. `verify:runtime`
 2. `format:check` (Oxfmt) on the changed files that still exist, or on the
    whole repository when the push changes a formatter input (the Oxfmt
    configuration, `.gitignore`, `.prettierignore` or an EditorConfig file) or
@@ -281,7 +283,7 @@ without the network:
 5. `verify:down-sql-ownership`, `verify:migration-expand-only` (scoped)
 6. `verify:module-mocks`, `verify:typescript-programs`
 7. `lint`, scoped to the change (see below)
-8. `verify:service-role-clients`, `verify:data-boundary`,
+8. `verify:ui-suppressions`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
 9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`),
@@ -312,24 +314,27 @@ It runs the whole `bun run lint` instead when the push changes
 `oxlint.config.mts`, `oxfmt.config.mts`, anything under `tooling/quality/` or
 `tooling/eslint-config/` or `tooling/typescript-config/`, any `package.json`,
 `bun.lock`, an ESLint configuration file (`*eslint*.config.*`, `.eslintrc*`,
-`.eslintignore`) or any `tsconfig*.json`, and when the branch diff is unknown
-or empty. A push that changes no JavaScript or TypeScript file and no UI
+`.eslintignore`), a suppression file (`eslint-suppressions.json` or
+`oxlint-suppressions.json`), a `.gitignore` or any `tsconfig*.json`, and when
+the branch diff is unknown or empty. Changes to `.gitignore`, `.eslintignore`
+or either suppression filename at any depth also trigger `bun run verify:eslint`
+inside the lint stage before full lint. A push that changes no JavaScript or TypeScript file and no UI
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
 
 It leaves out the stages that are slow. Required CI covers each of them on
 every pull request:
 
-| Left out of the fast profile       | Why                                           | Covered by                                          |
-| ---------------------------------- | --------------------------------------------- | --------------------------------------------------- |
-| `skills:verify`                    | 183 s alone on a loaded Windows host          | `integrity` job (required through `ci-gate`)        |
-| `verify:supabase-client-inventory` | 65 s alone on the same host                   | `integrity` job (required through `ci-gate`)        |
-| `verify:eslint`                    | 54 s alone on the same host                   | `lint` job (required through `ci-gate`)             |
-| `verify:comments`                  | 15 s; reads the whole repository              | `lint` job (required through `ci-gate`)             |
-| Compilation                        | Minutes per app                               | `build` job when the compilation plan selects apps  |
-| `test:unit`                        | The longest stage                             | `test-unit` job (required through `ci-gate`)        |
-| `test:acceptance`                  | Runs after the unit suite in the full profile | `acceptance-tests` job (required through `ci-gate`) |
-| `test:oracles`                     | Runs last in the full profile                 | `acceptance-tests` job (required through `ci-gate`) |
+| Left out of the fast profile       | Why                                             | Covered by                                          |
+| ---------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
+| `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
+| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `integrity` job (required through `ci-gate`)        |
+| Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | 15 s; reads the whole repository                | `lint` job (required through `ci-gate`)             |
+| Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
+| `test:unit`                        | The longest stage                               | `test-unit` job (required through `ci-gate`)        |
+| `test:acceptance`                  | Runs after the unit suite in the full profile   | `acceptance-tests` job (required through `ci-gate`) |
+| `test:oracles`                     | Runs last in the full profile                   | `acceptance-tests` job (required through `ci-gate`) |
 
 A failed stage in either profile ends with `==> FAIL <stage>`, the exact
 command that re-runs that stage alone (`bun run <script>` for a plain script
@@ -473,7 +478,7 @@ bun run openspec:validate
 
 - _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled).
 - _Why it exists:_ Reports formatting problems as formatting problems.
-- _Debug locally:_ Run `bun run format:check`; if needed run `bun run format`.
+- _Debug locally:_ Run `bun run format:check`; to repair selected files use `bun run format -- <paths>`.
 
 ### `integrity`
 
@@ -535,30 +540,22 @@ bun run openspec:validate
   `(vi.mock ?? vi.doMock)(…)` or `Reflect.apply(vi.mock, …)`. Those are ways
   around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a
   review refuses them.
-  `verify:typescript-programs` reads each program's members from the native
-  compiler and fails unless every tracked TypeScript file has the class and
-  kind of the scope of `tooling/quality/program-inventory.json` that describes
-  it (its own path, else the nearest `dir/**`), every scope describes a file,
-  every tracked `tsconfig` is a program or a named non-program, and every file
-  outside `tests/` is in a program that `bun run typecheck` compiles or under a
-  no-program rule whose kind names why. A product file that only a central
-  test's lint-context program holds fails, even when the record says so. A
-  type-check program is only a workspace whose `typecheck` script is exactly
-  `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && `
-  in front for a workspace with a `next.config` file) or a config of
-  `typecheck:programs`; a listed program cannot take that role, and a
-  type-check program that sets `noCheck` fails. The one count it compares is
-  the file count of each scope outside `tests/` that is not compiled
-  (`docs/`, `vendor/`, the skill mirrors and the factory pack today): a file
-  added there is read by no compiler, so the record change shows a reviewer
-  the new file and the reason its kind gives. Other counts are not compared,
-  so a pull request that adds a file to a compiled scope or a scope under
-  `tests/`, or removes one of several files from such a scope, needs no
-  record change; removing the last file of a scope does, since a scope must
-  describe a file. When it fails, fix the program, or run
-  `node scripts/verify/typescript-programs.mts --write` when the new class or
-  file is intended and review the record's diff; that also refreshes the
-  record's dated counts, which `--check` compares and no gate runs.
+  `verify:typescript-programs` reads native compiler membership and checks it
+  against `tooling/quality/program-inventory.json`. The most specific scope
+  (the file itself or its nearest `dir/**`) must match each file's class and
+  kind. Every scope must describe a file. Every tracked config must be a
+  registered program or a named non-program. Files outside `tests/` need a
+  checked program or a named exception. Only the launcher commands in
+  workspace typechecks and `typecheck:programs` qualify. A Next workspace
+  also runs `next typegen` first. The gate rejects `noCheck`.
+  The unit matrix compiles the root programs and verifies one checked root
+  per active central test. Retired factory tests retain typed lint only.
+  Capability-registry negative fixtures assert expected diagnostics.
+  For scopes outside the ordinary compiler gate, CI checks the exact paths
+  so an addition, removal or rename needs review even at the same count.
+  After an intentional change run `node scripts/verify/typescript-programs.mts --write`
+  and review the inventory diff. The optional `--check` also compares the
+  dated totals. See [Programs outside the workspaces](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
 - _Why it exists:_ Prevents mirror and specification drift under its own check
   name. `ci-gate` requires it alongside format, lint, typecheck, build, and unit
   tests.
@@ -590,9 +587,9 @@ bun run openspec:validate
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts`, and those of the six UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the six UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
-- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
+- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
 ### `typecheck`
 
