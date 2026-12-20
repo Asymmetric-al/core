@@ -16,6 +16,7 @@ import { createInboundEmailProcessing } from "../../../../../packages/api/src/wo
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -715,13 +716,13 @@ describe("attachment persistence after listing", () => {
         },
       }).execute({ events: [event], steps: unconfirmedSteps().slice(0, 3) });
 
-      expect(error?.message).toBe(failure.message);
+      expect(error).toMatchObject({
+        name: confirmationFailed ? "NonRetriableError" : "Error",
+        message: failure.message,
+      });
       expect(mock.attachments).not.toHaveBeenCalled();
       expect(mock.rpc).toHaveBeenCalledTimes(confirmationFailed ? 1 : 2);
 
-      expect(error?.name).toBe(
-        confirmationFailed ? "NonRetriableError" : "Error",
-      );
       expect(mock.updates).toEqual(
         confirmationFailed
           ? []
@@ -845,9 +846,9 @@ describe("attachment persistence after listing", () => {
       expect(mock.attachments).toHaveBeenCalledOnce();
       expect(route).toHaveBeenCalledOnce();
       expect(mock.rpc).toHaveBeenCalledTimes(2);
-      expect(route.mock.invocationCallOrder[0]).toBeLessThan(
-        mock.rpc.mock.invocationCallOrder[1],
-      );
+      const recorded = mock.rpc.mock.invocationCallOrder[1];
+      assert.isDefined(recorded);
+      expect(route.mock.invocationCallOrder[0]).toBeLessThan(recorded);
       expect(mock.rpc.mock.calls[1]).toEqual([
         "inbound_email_record_attachments",
         {
