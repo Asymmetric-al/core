@@ -37,6 +37,7 @@ const entityA = {
   tax_id: null,
   currentBinding: null,
   bindings: [],
+  openIntent: null,
 };
 
 const readAccounts = "GET /api/admin/payment-accounts";
@@ -289,6 +290,115 @@ describe("Mission Control payment accounts screen", () => {
     expect(screen.getByText("Active (v1)")).toBeTruthy();
     expect(screen.getByText("acct_live123")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /onboarding/i })).toBeNull();
+  });
+
+  it("ISM-21: offers a restricted binding a hosted Stripe link to resolve its requirements", async () => {
+    requests.push(onboard);
+
+    const restricted = {
+      id: "00000000-0000-0000-0000-000000000099",
+      version: 1,
+      status: "restricted",
+      provider_account_ref: "acct_restricted1",
+      livemode: false,
+      activated_at: "2026-11-23T01:00:00Z",
+      restricted_at: "2026-12-01T00:00:00Z",
+      disconnected_at: null,
+      created_at: "2026-11-23T00:00:00Z",
+      updated_at: "2026-12-01T00:00:00Z",
+    };
+
+    mocks.fetch
+      .mockResolvedValueOnce(
+        Response.json({
+          tenantId: "00000000-0000-0000-0000-000000000001",
+          livemode: false,
+          liveModeRefused: false,
+          requestId: "req-accounts",
+          configured: true,
+          legalEntities: [
+            { ...entityA, currentBinding: restricted, bindings: [restricted] },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            intent: {
+              intent_id: "00000000-0000-0000-0000-000000000098",
+              tenant_id: "00000000-0000-0000-0000-000000000001",
+              legal_entity_id: entityA.id,
+              livemode: false,
+              version: 1,
+              status: "confirmed",
+              provider_account_id: "acct_restricted1",
+              binding_id: restricted.id,
+              binding_status: "restricted",
+              created_at: null,
+              replayed: true,
+            },
+            providerAccountId: "acct_restricted1",
+            onboardingUrl: "https://connect.stripe.com/setup/restricted-link",
+            expiresAt: "2030-01-01T00:00:00.000Z",
+            requestId: "req-onboarding",
+          },
+          { status: 200 },
+        ),
+      );
+
+    render(<PaymentAccountsPage />);
+
+    await screen.findByText("Restricted (v1)");
+    fireEvent.change(screen.getByLabelText("Audit reason"), {
+      target: { value: "Stripe restricted card payments" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Resolve Stripe requirements" }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.loadDocument).toHaveBeenCalledWith(
+        "https://connect.stripe.com/setup/restricted-link",
+      );
+    });
+  });
+
+  it("ISM-21: says onboarding started when Stripe has not yet confirmed the account, never Not connected", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        livemode: false,
+        liveModeRefused: false,
+        requestId: "req-accounts",
+        configured: true,
+        legalEntities: [
+          {
+            ...entityA,
+            openIntent: {
+              id: "00000000-0000-0000-0000-000000000097",
+              legal_entity_id: entityA.id,
+              livemode: false,
+              version: 1,
+              status: "open",
+              created_at: "2026-12-05T00:00:00.000Z",
+            },
+          },
+        ],
+      }),
+    );
+
+    render(<PaymentAccountsPage />);
+
+    await screen.findByText("Onboarding started (v1)");
+    expect(screen.queryByText("Not connected")).toBeNull();
+    expect(
+      screen.getByText(
+        /Stripe has not yet confirmed the connected account for onboarding version 1/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Continue Stripe onboarding" }),
+    ).toBeTruthy();
   });
 
   it("shows unconfigured warning when STRIPE_SECRET_KEY is not set", async () => {

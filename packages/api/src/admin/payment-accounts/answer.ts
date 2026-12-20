@@ -20,6 +20,11 @@ const binding = z.object({
   updated_at: z.string(),
 });
 
+const openIntent = z.object({
+  version: z.number(),
+  created_at: z.string(),
+});
+
 const legalEntity = z.object({
   id: z.string(),
   name: z.string(),
@@ -29,6 +34,7 @@ const legalEntity = z.object({
   tax_id: z.string().nullable(),
   currentBinding: binding.nullable(),
   bindings: z.array(binding),
+  openIntent: openIntent.nullable(),
 });
 
 export const paymentAccountsAnswerSchema = z.object({

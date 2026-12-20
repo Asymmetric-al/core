@@ -38,6 +38,7 @@ const entity = {
   tax_id: null,
   currentBinding: null,
   bindings: [],
+  openIntent: null,
 };
 
 const accounts = (legalEntities: unknown[]) => ({

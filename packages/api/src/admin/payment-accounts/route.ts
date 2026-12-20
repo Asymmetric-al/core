@@ -497,10 +497,6 @@ export function createPaymentAccountsHandlers(
         const link = await issueConnectedAccountLink(stripe, {
           accountId: account.id,
           origin,
-          useCase:
-            intent.binding_status === "restricted"
-              ? "account_update"
-              : "account_onboarding",
         });
 
         return NextResponse.json(

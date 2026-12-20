@@ -174,11 +174,33 @@ function statusBadgeVariant(
   return "outline";
 }
 
+function unconfirmedIntent(
+  entity: LegalEntityPaymentAccount,
+): LegalEntityPaymentAccount["openIntent"] {
+  const current = entity.currentBinding;
+
+  return !current || current.status === "disconnected"
+    ? entity.openIntent
+    : null;
+}
+
+function bindingBadgeVariant(
+  current: LegalEntityPaymentAccount["currentBinding"],
+  intent: LegalEntityPaymentAccount["openIntent"],
+): "default" | "secondary" | "destructive" | "outline" {
+  return intent ? "secondary" : statusBadgeVariant(current?.status ?? null);
+}
+
 function onboardingActionLabel(
   current: LegalEntityPaymentAccount["currentBinding"],
+  intent: LegalEntityPaymentAccount["openIntent"],
 ): string {
-  if (current?.status === "pending") {
+  if (intent || current?.status === "pending") {
     return "Continue Stripe onboarding";
+  }
+
+  if (current?.status === "restricted") {
+    return "Resolve Stripe requirements";
   }
 
   if (current?.status === "disconnected") {
@@ -191,9 +213,14 @@ function onboardingActionLabel(
 function bindingBadgeLabel(
   onboardingHeld: boolean,
   current: LegalEntityPaymentAccount["currentBinding"],
+  intent: LegalEntityPaymentAccount["openIntent"],
 ): string {
   if (onboardingHeld) {
     return NOT_CONFIRMED;
+  }
+
+  if (intent) {
+    return `Onboarding started (v${intent.version})`;
   }
 
   if (current) {
@@ -546,14 +573,12 @@ export default function PaymentAccountsPage() {
           <div className="flex flex-col gap-4">
             {entities.map((entity) => {
               const current = entity.currentBinding;
+              const intent = unconfirmedIntent(entity);
 
               const canStartOnboarding =
-                configured &&
-                (!current ||
-                  current.status === "pending" ||
-                  current.status === "disconnected");
+                configured && current?.status !== "active";
 
-              const actionLabel = onboardingActionLabel(current);
+              const actionLabel = onboardingActionLabel(current, intent);
               const inputId = `onboard-reason-${entity.id}`;
               const taxIdInputId = `tax-id-${entity.id}`;
               const taxIdDescriptionId = `tax-id-desc-${entity.id}`;
@@ -619,16 +644,24 @@ export default function PaymentAccountsPage() {
                         variant={
                           onboardingHeld
                             ? "outline"
-                            : statusBadgeVariant(current?.status ?? null)
+                            : bindingBadgeVariant(current, intent)
                         }
                       >
-                        {bindingBadgeLabel(onboardingHeld, current)}
+                        {bindingBadgeLabel(onboardingHeld, current, intent)}
                       </Badge>
                     </div>
                   </CardHeader>
 
                   <CardContent className="flex flex-col gap-4">
                     {bindingDetails}
+
+                    {intent && !onboardingHeld ? (
+                      <p className="text-sm text-muted-foreground">
+                        Stripe has not yet confirmed the connected account for
+                        onboarding version {intent.version}, started{" "}
+                        {new Date(intent.created_at).toLocaleDateString()}.
+                      </p>
+                    ) : null}
 
                     <form
                       onSubmit={(event) =>

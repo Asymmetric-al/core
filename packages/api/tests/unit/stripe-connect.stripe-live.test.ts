@@ -113,7 +113,6 @@ describe.skipIf(!secret || !optedIn)(
       const link = await issueConnectedAccountLink(connect, {
         accountId: first.id,
         origin,
-        useCase: "account_onboarding",
       });
 
       expect(link.url).toMatch(/^https:\/\//);

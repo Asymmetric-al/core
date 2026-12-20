@@ -257,6 +257,17 @@ function createFakeStripe(
           create: vi.fn(async (params: AccountLinkCreateParams) => {
             calls.links.push(params);
 
+            if (
+              params.use_case.type === "account_update" &&
+              accounts.get(params.account)?.dashboard !== "none"
+            ) {
+              throw stripeError(
+                "StripeInvalidRequestError",
+                "account_update links are refused for an account with a Stripe-hosted Dashboard",
+                400,
+              );
+            }
+
             if (failNextLink) {
               failNextLink = false;
               throw new Error("process crashed after the account was created");
@@ -563,13 +574,12 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       buildAccountLinkParams({
         accountId: "acct_1Abc",
         origin: ORIGIN,
-        useCase: "account_update",
       }),
     ).toEqual({
       account: "acct_1Abc",
       use_case: {
-        type: "account_update",
-        account_update: {
+        type: "account_onboarding",
+        account_onboarding: {
           configurations: ["merchant"],
           return_url: `${ORIGIN}/settings/payments?onboarding=return`,
           refresh_url: `${ORIGIN}/settings/payments?onboarding=refresh`,
@@ -708,7 +718,6 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       buildAccountLinkParams({
         accountId: "acct_fake1",
         origin: ORIGIN,
-        useCase: "account_onboarding",
       }),
     );
   });
@@ -847,9 +856,11 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     expect(ok.status).toBe(200);
     expect(fake.calls.create).toHaveLength(0);
     expect(fake.calls.retrieve).toEqual(["acct_mine"]);
+    expect(fake.calls.links.at(-1)).toEqual(
+      buildAccountLinkParams({ accountId: "acct_mine", origin: ORIGIN }),
+    );
     expect(fake.calls.links.at(-1)).toMatchObject({
-      account: "acct_mine",
-      use_case: { type: "account_update" },
+      use_case: { type: "account_onboarding" },
     });
 
     sessionClient = createFakeSession({
