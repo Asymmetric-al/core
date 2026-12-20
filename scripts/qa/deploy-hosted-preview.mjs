@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { appendFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const TEAM = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 const REPOSITORY_ID = "1132484374";
@@ -267,10 +267,7 @@ export async function deployHostedPreview({
   return url;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const url = await deployHostedPreview({ app: process.argv[2] });
 

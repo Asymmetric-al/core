@@ -4,16 +4,24 @@
  * reads the workflow structure, so comments, reordering and new steps pass,
  * while making a required job non-blocking fails.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 import { assert, describe, expect, it } from "vitest";
 
 import {
   API_CONTRACT,
   CI,
   CII,
+  FIXED_MEMBERS,
+  LOCAL_SUPABASE,
+  REQUIRED_CHECKS,
   requiredCheckProblems,
 } from "../helpers/required-ci-checks";
 import type { Workflows } from "../helpers/required-ci-checks";
 import {
+  FORK_FAIL_MESSAGE,
+  FORK_REJECT_IF,
   loadWorkflowDocument,
   loadWorkflowJobs,
   parseWorkflowSource,
@@ -28,12 +36,15 @@ jobs:
   lint:
     steps:
       - run: bun run lint
-      - name: Affected lint on pull requests
+  typecheck:
+    steps:
+      - run: bun ci
+      - name: Run affected typecheck on pull requests
         if: github.event_name == 'pull_request'
-        run: bun run lint:affected
-      - name: Full lint on pushes
+        run: bunx turbo run typecheck --affected
+      - name: Run full typecheck on protected branch pushes
         if: github.event_name != 'pull_request'
-        run: bun run lint:full
+        run: bun run typecheck
   test-unit:
     steps:
       - run: bun run test:unit
@@ -42,11 +53,11 @@ jobs:
     uses: ./.github/workflows/shadscan.yml
   ci-gate:
     if: always()
-    needs: [compilation-plan, lint, test-unit]
+    needs: [compilation-plan, lint, typecheck, test-unit]
     steps:
       - name: Validate
         env:
-          CI_RESULTS: '{"plan":"\${{ needs.compilation-plan.result }}","lint":"\${{ needs.lint.result }}","unit":"\${{ needs.test-unit.result }}"}'
+          CI_RESULTS: '{"plan":"\${{ needs.compilation-plan.result }}","lint":"\${{ needs.lint.result }}","typecheck":"\${{ needs.typecheck.result }}","unit":"\${{ needs.test-unit.result }}"}'
         run: node scripts/verify/ci-build-policy.mjs --gate
   ci-gate-comment:
     needs: [ci-gate]
@@ -67,7 +78,11 @@ jobs:
           echo "fork PRs need a maintainer to run CI"
           exit 1
       - run: psql -f migrations.sql
+      - name: Apply demo seed
+        id: seed
+        run: psql -f seed.sql
       - name: Verify tenant isolation (real stack)
+        if: \${{ !cancelled() && steps.seed.outcome == 'success' }}
         run: bun x vitest run tests/unit/a.realstack.test.ts
   smoke:
     needs: migrate
@@ -133,10 +148,55 @@ jobs:
         run: docker logs core-api-contract-rest || true
 `;
 
+const LOCAL_SUPABASE_FIXTURE = `
+jobs:
+  local-supabase:
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - name: Start the local Supabase stack
+        id: stack
+        run: bun run supabase -- start
+      - name: Install PostgreSQL client
+        id: psql
+        run: bash scripts/github/install-postgresql-client.sh
+      - name: Verify the local stack suites
+        if: \${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
+        run: node scripts/github/run-local-stack-suites.mjs
+      - name: Show Auth logs on failure
+        if: failure()
+        run: docker logs supabase_auth || true
+  local-supabase-auth-mail-a:
+    steps:
+      - name: Start the local Supabase stack
+        id: stack
+        run: bun run supabase -- start
+      - name: Install Playwright Chromium
+        id: chromium
+        if: \${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: bash scripts/github/install-chromium.sh
+      - name: Run the auth email round trips
+        if: \${{ !cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: bun run test:e2e:auth-mail a.spec.ts
+  local-supabase-auth-mail-b:
+    steps:
+      - name: Start the local Supabase stack
+        id: stack
+        run: bun run supabase -- start
+      - name: Run the auth email round trips
+        run: bun run test:e2e:auth-mail b.spec.ts
+`;
+
 const fixture = (): Workflows => ({
   [CI]: parseWorkflowSource(CI_FIXTURE),
   [CII]: parseWorkflowSource(CII_FIXTURE),
   [API_CONTRACT]: parseWorkflowSource(API_CONTRACT_FIXTURE),
+  [LOCAL_SUPABASE]: parseWorkflowSource(LOCAL_SUPABASE_FIXTURE),
 });
 
 const jobOf = (w: Workflows, file: string, id: string): WorkflowJob => {
@@ -177,6 +237,9 @@ describe("requiredCheckProblems (fixtures)", () => {
       [CI, "ci-gate"],
       [CI, "lint"],
       [API_CONTRACT, "api-contract"],
+      [LOCAL_SUPABASE, "local-supabase"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
     ])("%s %s with continue-on-error: true", (file, id) => {
       const problems = problemsAfter((w) => {
         jobOf(w, file, id)["continue-on-error"] = true;
@@ -213,7 +276,7 @@ describe("requiredCheckProblems (fixtures)", () => {
     it("continue-on-error: false is allowed", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "migrate")["continue-on-error"] = false;
-        const entry1 = jobOf(w, CII, "migrate").steps?.[2];
+        const entry1 = jobOf(w, CII, "migrate").steps?.[3];
         assert.isDefined(entry1);
         entry1["continue-on-error"] = false;
       });
@@ -240,7 +303,7 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("a swallowed line inside a multi-line real-stack step", () => {
       const problems = problemsAfter((w) => {
-        const entry3 = jobOf(w, CII, "migrate").steps?.[2];
+        const entry3 = jobOf(w, CII, "migrate").steps?.[3];
         assert.isDefined(entry3);
         entry3.run =
           "set -e\nbun x vitest run tests/unit/a.realstack.test.ts || true\necho done";
@@ -329,7 +392,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       ["!always()", `\${{ !always() }}`],
     ])("a real-stack step with %s never runs", (_label, condition) => {
       const problems = problemsAfter((w) => {
-        const entry6 = jobOf(w, CII, "migrate").steps?.[2];
+        const entry6 = jobOf(w, CII, "migrate").steps?.[3];
         assert.isDefined(entry6);
         entry6.if = condition;
       });
@@ -352,8 +415,8 @@ describe("requiredCheckProblems (fixtures)", () => {
     });
 
     it("event-scoped, always() and fork-reject steps are allowed", () => {
-      // The fixture's lint pair runs on pull requests or on pushes, and the
-      // migrate reject step runs only on fork pull requests.
+      // The fixture's typecheck pair runs on pull requests or on pushes, and
+      // the migrate reject step runs only on fork pull requests.
       const problems = problemsAfter((w) => {
         const entry8 = jobOf(w, CII, "smoke").steps?.[0];
         assert.isDefined(entry8);
@@ -402,6 +465,522 @@ describe("requiredCheckProblems (fixtures)", () => {
     });
   });
 
+  describe("a step of a required job is skipped on a develop event", () => {
+    it.each<[string, string, RegExp]>([
+      [
+        "skips pull requests",
+        "github.event_name != 'pull_request'",
+        /pull_request same-repo -> develop/,
+      ],
+      ["skips pushes", "github.event_name == 'pull_request'", /push develop/],
+      [
+        "skips the merge queue",
+        "github.event_name != 'merge_group'",
+        /merge_group develop/,
+      ],
+      [
+        "runs on pushes and pull requests only",
+        "github.event_name == 'push' || github.event_name == 'pull_request'",
+        /merge_group develop/,
+      ],
+      [
+        "runs on pushes to the develop ref only",
+        "github.event_name == 'push' && github.ref == 'refs/heads/develop'",
+        /pull_request same-repo -> develop/,
+      ],
+    ])("a lint step that %s", (_label, condition, event) => {
+      const problems = problemsAfter((w) => {
+        const step = jobOf(w, CI, "lint").steps?.[0];
+        assert.isDefined(step);
+        step.if = condition;
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          new RegExp(`ci\\.yml lint: step .* is skipped on ${event.source}`),
+        ),
+      ]);
+    });
+
+    it("a real-stack step that skips pushes once the seed succeeded", () => {
+      const problems = problemsAfter((w) => {
+        const step = jobOf(w, CII, "migrate").steps?.[3];
+        assert.isDefined(step);
+        step.if = `\${{ !cancelled() && steps.seed.outcome == 'success' && github.event_name != 'push' }}`;
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /migrate: step "Verify tenant isolation.*is skipped on push develop/,
+        ),
+      ]);
+    });
+
+    it.each<[string, string]>([
+      [
+        "a step that comes after it",
+        `\${{ !cancelled() && steps.later.outcome == 'success' }}`,
+      ],
+      [
+        "a step id the job does not have",
+        `\${{ !cancelled() && steps.sead.outcome == 'success' }}`,
+      ],
+      ["a step output", `\${{ steps.seed.outputs.ready == 'true' }}`],
+      ["an unmodelled context", `\${{ vars.RUN_ISOLATION == 'true' }}`],
+    ])("a real-stack step whose condition reads %s", (_label, condition) => {
+      const problems = problemsAfter((w) => {
+        const steps = jobOf(w, CII, "migrate").steps;
+        assert.isDefined(steps?.[3]);
+        steps[3].if = condition;
+        steps.push({ name: "Later", id: "later", run: "true" });
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /migrate: step "Verify tenant isolation.*cannot be shown to run on every develop event/,
+        ),
+      ]);
+    });
+
+    it("pins the members a develop condition may read, by event", () => {
+      expect(FIXED_MEMBERS).toEqual({
+        pull_request: [
+          "github.event_name",
+          "github.repository",
+          "github.base_ref",
+          "github.event.pull_request.head.repo.full_name",
+        ],
+        push: [
+          "github.event_name",
+          "github.repository",
+          "github.base_ref",
+          "github.ref",
+          "github.ref_name",
+        ],
+        merge_group: [
+          "github.event_name",
+          "github.repository",
+          "github.base_ref",
+        ],
+      });
+    });
+
+    describe("a condition that reads a value one develop event does not fix", () => {
+      it.each<[string, string, string, number, string]>([
+        [
+          "1d",
+          API_CONTRACT,
+          "api-contract",
+          1,
+          "github.head_ref != 'renovate/x'",
+        ],
+        [
+          "1d2",
+          CI,
+          "lint",
+          0,
+          `\${{ !startsWith(github.head_ref, 'renovate/') }}`,
+        ],
+        [
+          "1d3",
+          LOCAL_SUPABASE,
+          "local-supabase-auth-mail-a",
+          2,
+          `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success' && !startsWith(github.head_ref, 'renovate/') }}`,
+        ],
+        [
+          "1d4",
+          CII,
+          "migrate",
+          3,
+          `\${{ !cancelled() && steps.seed.outcome == 'success' && github.head_ref != 'hotfix' }}`,
+        ],
+        [
+          "1r",
+          CI,
+          "lint",
+          0,
+          `\${{ !contains(github.ref, 'gh-readonly-queue/develop/pr-42-') }}`,
+        ],
+        [
+          "1s2",
+          CI,
+          "lint",
+          0,
+          "github.event_name != 'pull_request' || github.event.pull_request.number != 4242",
+        ],
+        ["the actor", CI, "lint", 0, "github.actor != 'dependabot[bot]'"],
+        ["a variable", CI, "lint", 0, "vars.SKIP_LINT != 'true'"],
+      ])("%s", (_label, file, id, index, condition) => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, file, id).steps?.[index];
+          assert.isDefined(step);
+          step.if = condition;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `${id}: step .* cannot be shown to run on every develop event \\(reads (github\\.\\S+|vars)\\)`,
+            ),
+          ),
+        ]);
+      });
+
+      it("a job-level condition on api-contract (1o2)", () => {
+        const problems = problemsAfter((w) => {
+          jobOf(w, API_CONTRACT, "api-contract").if =
+            "github.head_ref != 'renovate/x'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /api-contract: job if cannot be shown to run on develop \(reads github\.head_ref\)/,
+          ),
+        ]);
+      });
+    });
+
+    describe("a step that reads the outcome of an earlier step that does not run", () => {
+      it("the contract tests after the fork reject (1t)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, API_CONTRACT, "api-contract").steps;
+          assert.isDefined(steps?.[0]);
+          assert.isDefined(steps[1]);
+          steps[0].id = "reject";
+          steps[1].if = "steps.reject.outcome == 'success'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /api-contract: step .* is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("a migrate proof after the fork reject (review probe)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CII, "migrate").steps;
+          assert.isDefined(steps?.[0]);
+          assert.isDefined(steps[3]);
+          steps[0].id = "reject";
+          steps[3].if = `\${{ !cancelled() && steps.seed.outcome == 'success' && steps.reject.outcome == 'success' }}`;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /migrate: step "Verify tenant isolation.*is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("the local stack suites after the fork reject (1t2)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, LOCAL_SUPABASE, "local-supabase").steps;
+          assert.isDefined(steps?.[0]);
+          assert.isDefined(steps[3]);
+          steps[0].id = "reject";
+          steps[3].if = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.reject.outcome == 'success' }}`;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /local-supabase: step "Verify the local stack suites" is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("the full typecheck after the affected one (1u)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CI, "typecheck").steps;
+          assert.isDefined(steps?.[1]);
+          assert.isDefined(steps[2]);
+          steps[1].id = "affected";
+          steps[2].if =
+            "github.event_name != 'pull_request' && steps.affected.outcome == 'success'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /typecheck: no step of .* runs on push develop/,
+          ),
+        ]);
+      });
+
+      it("a step after the full typecheck (review probe)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CI, "typecheck").steps;
+          assert.isDefined(steps?.[2]);
+          steps[2].id = "full";
+          steps.push({
+            name: "Check the toolchain",
+            if: `\${{ !cancelled() && steps.full.outcome == 'success' }}`,
+            run: "node scripts/verify/typescript-toolchain.mjs",
+          });
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /typecheck: step "Check the toolchain" is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("the contract tests after a failure()-only step (1v)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, API_CONTRACT, "api-contract").steps;
+          assert.isDefined(steps?.[1]);
+          steps[1].if = "steps.diag.outcome == 'success'";
+          steps.splice(1, 0, {
+            name: "Diagnose",
+            id: "diag",
+            if: "failure()",
+            run: "docker ps",
+          });
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /api-contract: step .* is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("an earlier step whose own condition cannot be judged", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CII, "migrate").steps;
+          assert.isDefined(steps?.[2]);
+          assert.isDefined(steps[3]);
+          steps[2].if = `\${{ vars.SEED == 'true' }}`;
+          steps[3].if = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /migrate: step "Apply demo seed" cannot be shown to run on every develop event/,
+          ),
+          expect.stringMatching(
+            /migrate: step "Verify tenant isolation.*cannot be shown to run on every develop event/,
+          ),
+        ]);
+      });
+    });
+
+    it("the steps after a local stack start run when every setup step succeeded", () => {
+      expect(requiredCheckProblems(fixture())).toEqual([]);
+    });
+
+    it("an auth-mail step that also needs a step id the job does not have", () => {
+      const problems = problemsAfter((w) => {
+        const job = jobOf(w, LOCAL_SUPABASE, "local-supabase-auth-mail-a");
+        const step = job.steps?.[2];
+
+        assert.isDefined(step);
+        step.if = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`;
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /local-supabase-auth-mail-a: step "Run the auth email round trips".*cannot be shown/,
+        ),
+      ]);
+    });
+
+    describe("the affected and full typecheck pair", () => {
+      const AFFECTED = 1;
+      const FULL = 2;
+      const AFFECTED_NAME = "Run affected typecheck on pull requests";
+      const FULL_NAME = "Run full typecheck on protected branch pushes";
+
+      it.each([
+        ["workflow_dispatch", "pull_request same-repo -> develop"],
+        ["merge_group", "pull_request same-repo -> develop"],
+      ])(
+        "a second step under the full step's name, scoped to %s",
+        (event, skippedOn) => {
+          const problems = problemsAfter((w) => {
+            jobOf(w, CI, "typecheck").steps?.push({
+              name: FULL_NAME,
+              if: `github.event_name == '${event}'`,
+              run: "bun run build",
+            });
+          });
+
+          expect(problems).toEqual([
+            expect.stringMatching(
+              new RegExp(
+                `typecheck: step "${FULL_NAME}" is skipped on pull_request`,
+              ),
+            ),
+            expect.stringMatching(
+              new RegExp(
+                `typecheck: step "${FULL_NAME}" is skipped on ${skippedOn.replace(">", "\\>")}`,
+              ),
+            ),
+            expect.stringMatching(
+              new RegExp(
+                `typecheck: event alternative step "${FULL_NAME}" is carried by 2 steps`,
+              ),
+            ),
+          ]);
+        },
+      );
+
+      it("a work step renamed to the affected step's name and scoped to pull requests", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CI, "typecheck").steps?.[0];
+          assert.isDefined(step);
+          step.name = AFFECTED_NAME;
+          step.if = "github.event_name == 'pull_request'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `typecheck: step "${AFFECTED_NAME}" is skipped on push develop`,
+            ),
+          ),
+          expect.stringMatching(
+            new RegExp(
+              `typecheck: step "${AFFECTED_NAME}" is skipped on push develop`,
+            ),
+          ),
+          expect.stringMatching(
+            new RegExp(
+              `typecheck: event alternative step "${AFFECTED_NAME}" is carried by 2 steps`,
+            ),
+          ),
+        ]);
+      });
+
+      it("both steps scoped to pull requests leave pushes unchecked", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CI, "typecheck").steps?.[FULL];
+          assert.isDefined(step);
+          step.if = "github.event_name == 'pull_request'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /ci\.yml typecheck: no step of "Run affected typecheck on pull requests", "Run full typecheck on protected branch pushes" runs on push develop/,
+          ),
+        ]);
+      });
+
+      it("the full step dropped", () => {
+        const problems = problemsAfter((w) => {
+          jobOf(w, CI, "typecheck").steps?.splice(FULL, 1);
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /ci\.yml typecheck: event alternative step "Run full typecheck on protected branch pushes" is missing/,
+          ),
+        ]);
+      });
+
+      it("the affected step renamed out of the pair", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CI, "typecheck").steps?.[AFFECTED];
+          assert.isDefined(step);
+          step.name = "Typecheck on pull requests";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /typecheck: step "Typecheck on pull requests" is skipped on push develop/,
+          ),
+          expect.stringMatching(
+            /typecheck: event alternative step "Run affected typecheck on pull requests" is missing/,
+          ),
+        ]);
+      });
+
+      it("a lint step with the pair's condition is not part of the pair", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CI, "lint").steps?.[0];
+          assert.isDefined(step);
+          step.name = "Run full typecheck on protected branch pushes";
+          step.if = "github.event_name != 'pull_request'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /ci\.yml lint: step "Run full typecheck on protected branch pushes" is skipped on pull_request/,
+          ),
+        ]);
+      });
+    });
+
+    describe("fork rejection", () => {
+      it("a work step behind the fork-only guard", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, API_CONTRACT, "api-contract").steps?.[1];
+          assert.isDefined(step);
+          step.if = FORK_REJECT_IF;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /api-contract: step .* is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("a reject step whose body no longer fails", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CII, "migrate").steps?.[0];
+          assert.isDefined(step);
+          step.run = 'echo "fork PRs need a maintainer to run CI"';
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /migrate: step "Reject fork pull requests" is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it.each([
+        [
+          "work before exit 1",
+          `echo "${FORK_FAIL_MESSAGE}"\nbun x vitest run tests/unit/a.realstack.test.ts\nexit 1`,
+        ],
+        [
+          "work in place of the message",
+          "node scripts/github/run-local-stack-suites.mjs\nexit 1",
+        ],
+        ["exit 0 before exit 1", `echo "${FORK_FAIL_MESSAGE}"\nexit 0\nexit 1`],
+        ["another message", 'echo "forks are welcome"\nexit 1'],
+      ])(
+        "a reject step whose body is not the pinned two lines: %s",
+        (_label, run) => {
+          const problems = problemsAfter((w) => {
+            const step = jobOf(w, CII, "migrate").steps?.[0];
+            assert.isDefined(step);
+            step.run = run;
+          });
+
+          expect(problems).toEqual([
+            expect.stringMatching(
+              /migrate: step "Reject fork pull requests" is skipped on pull_request same-repo -> develop/,
+            ),
+          ]);
+        },
+      );
+
+      it("the pinned two lines, with or without a trailing newline", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CII, "migrate").steps?.[0];
+          assert.isDefined(step);
+          step.run = `echo "${FORK_FAIL_MESSAGE}"\nexit 1`;
+        });
+
+        expect(problems).toEqual([]);
+      });
+    });
+  });
+
   describe("a gate stops gating", () => {
     it("ci-gate drops a job it is meant to gate", () => {
       const problems = problemsAfter((w) => {
@@ -417,11 +996,11 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         const ciDoc = w[CI];
         assert.isDefined(ciDoc?.jobs);
-        ciDoc.jobs.typecheck = { steps: [{ run: "bun run typecheck" }] };
+        ciDoc.jobs.format = { steps: [{ run: "bun run format:check" }] };
       });
 
       expect(problems).toEqual([
-        expect.stringMatching(/ci-gate does not need typecheck/),
+        expect.stringMatching(/ci-gate does not need format/),
       ]);
     });
 
@@ -430,7 +1009,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         const step = jobOf(w, CI, "ci-gate").steps?.[0];
         assert.isDefined(step);
         step.env = {
-          CI_RESULTS: `{"plan":"\${{ needs.compilation-plan.result }}","unit":"\${{ needs.test-unit.result }}"}`,
+          CI_RESULTS: `{"plan":"\${{ needs.compilation-plan.result }}","typecheck":"\${{ needs.typecheck.result }}","unit":"\${{ needs.test-unit.result }}"}`,
         };
       });
 
@@ -508,6 +1087,130 @@ describe("requiredCheckProblems (fixtures)", () => {
     });
   });
 
+  describe("a local action the guard does not read", () => {
+    it("lint's work moved into a local composite action (3a)", () => {
+      const problems = problemsAfter((w) => {
+        const steps = jobOf(w, CI, "lint").steps;
+        assert.isDefined(steps);
+        steps[0] = { uses: "./.github/actions/boundary" };
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /ci\.yml lint: step "\.\/\.github\/actions\/boundary" uses a local action the guard does not read/,
+        ),
+      ]);
+    });
+
+    it("a published action is not a local one", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CII, "smoke").steps?.unshift({
+          uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        });
+      });
+
+      expect(problems).toEqual([]);
+    });
+  });
+
+  describe("a required context is reported by another job", () => {
+    const shadow = { steps: [{ run: "echo ok" }] };
+
+    it("api-contract renamed and a trivial job named api-contract (4c2)", () => {
+      const problems = problemsAfter((w) => {
+        const doc = w[API_CONTRACT];
+        assert.isDefined(doc?.jobs);
+        jobOf(w, API_CONTRACT, "api-contract").name = "api-contract-real";
+        doc.jobs["api-contract-shadow"] = { ...shadow, name: "api-contract" };
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /api-contract\.yml api-contract: reports the context "api-contract-real", not "api-contract"/,
+        ),
+        expect.stringMatching(
+          /api-contract\.yml api-contract-shadow: also reports the required context "api-contract"/,
+        ),
+      ]);
+    });
+
+    it("ci-gate renamed and a job after it named ci-gate (4c3)", () => {
+      const problems = problemsAfter((w) => {
+        const doc = w[CI];
+        assert.isDefined(doc?.jobs);
+        jobOf(w, CI, "ci-gate").name = "ci-gate-real";
+        doc.jobs["ci-gate-shadow"] = {
+          ...shadow,
+          name: "ci-gate",
+          needs: ["ci-gate"],
+          if: "always()",
+        };
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /ci\.yml ci-gate: reports the context "ci-gate-real", not "ci-gate"/,
+        ),
+        expect.stringMatching(
+          /ci\.yml ci-gate-shadow: also reports the required context "ci-gate"/,
+        ),
+      ]);
+    });
+
+    it("smoke renamed and a job smoke in another workflow file (4c4)", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CII, "smoke").name = "smoke-real";
+        w[".github/workflows/fake.yml"] = parseWorkflowSource(
+          "jobs:\n  smoke:\n    steps:\n      - run: echo ok\n",
+        );
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /ci-integration\.yml smoke: reports the context "smoke-real", not "smoke"/,
+        ),
+        expect.stringMatching(
+          /fake\.yml smoke: also reports the required context "smoke"/,
+        ),
+      ]);
+    });
+
+    it("a guarded job renamed by name:", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, LOCAL_SUPABASE, "local-supabase-auth-mail-b").name =
+          "Auth mail B";
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /local-supabase-auth-mail-b: reports the context "Auth mail B", not "local-supabase-auth-mail-b"/,
+        ),
+      ]);
+    });
+
+    it("a guarded job with a matrix", () => {
+      const problems = problemsAfter((w) => {
+        Object.assign(jobOf(w, API_CONTRACT, "api-contract"), {
+          strategy: { matrix: { shard: [1] } },
+        });
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /api-contract: has a strategy\.matrix, so it reports one context per value/,
+        ),
+      ]);
+    });
+
+    it("a guarded job whose name is its id", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CII, "migrate").name = "migrate";
+      });
+
+      expect(problems).toEqual([]);
+    });
+  });
+
   describe("a required job id disappears", () => {
     it.each([
       [CII, "smoke"],
@@ -515,6 +1218,9 @@ describe("requiredCheckProblems (fixtures)", () => {
       [CI, "ci-gate"],
       [CII, "e2e-smoke-gate"],
       [API_CONTRACT, "api-contract"],
+      [LOCAL_SUPABASE, "local-supabase"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
     ])("%s loses %s", (file, id) => {
       const problems = problemsAfter((w) => {
         const doc = w[file];
@@ -543,14 +1249,111 @@ describe("requiredCheckProblems (fixtures)", () => {
   });
 });
 
-describe("the real workflows", () => {
-  it("every required check on develop stays blocking", () => {
-    const workflows: Workflows = {
-      [CI]: loadWorkflowDocument(CI),
-      [CII]: { ...loadWorkflowDocument(CII), jobs: loadWorkflowJobs(CII) },
-      [API_CONTRACT]: loadWorkflowDocument(API_CONTRACT),
-    };
+const WORKFLOW_DIR = ".github/workflows";
 
-    expect(requiredCheckProblems(workflows)).toEqual([]);
+const realWorkflows = (): Workflows =>
+  Object.fromEntries(
+    readdirSync(WORKFLOW_DIR)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .map((file) => {
+        const at = `${WORKFLOW_DIR}/${file}`;
+        const doc = loadWorkflowDocument(at);
+
+        return [at, at === CII ? { ...doc, jobs: loadWorkflowJobs(CII) } : doc];
+      }),
+  );
+
+describe("the real workflows", () => {
+  it("reads every workflow file, the four that hold required checks among them", () => {
+    expect(Object.keys(realWorkflows())).toEqual(
+      expect.arrayContaining([CI, CII, API_CONTRACT, LOCAL_SUPABASE]),
+    );
+    expect(Object.keys(realWorkflows()).length).toBeGreaterThan(4);
+  });
+
+  it("every required check on develop stays blocking", () => {
+    expect(requiredCheckProblems(realWorkflows())).toEqual([]);
+  });
+
+  it("a job of another real workflow named after a required context", () => {
+    const workflows = realWorkflows();
+    const release = workflows[`${WORKFLOW_DIR}/release.yml`]?.jobs?.marker;
+    assert.isDefined(release);
+    release.name = "migrate";
+
+    expect(requiredCheckProblems(workflows)).toEqual([
+      expect.stringMatching(
+        /release\.yml marker: also reports the required context "migrate"/,
+      ),
+    ]);
+  });
+
+  it("the lint step of ci.yml scoped away from pull requests (#3309 item 13)", () => {
+    const workflows = realWorkflows();
+    const lint = workflows[CI]?.jobs?.lint;
+
+    const step = lint?.steps?.find((s) => s.run === "bun run lint");
+
+    assert.isDefined(step);
+    step.if = "github.event_name != 'pull_request'";
+
+    expect(requiredCheckProblems(workflows)).toEqual([
+      expect.stringMatching(
+        /ci\.yml lint: step .* is skipped on pull_request same-repo -> develop/,
+      ),
+    ]);
+  });
+});
+
+const CI_DOC = "docs/ci.md";
+
+const LIVE_REQUIRED_HEADING = /^### Live required checks\s*$/m;
+
+const READBACK_LINE =
+  /^Verified through the GitHub branch-protection API on (\d{4}-\d{2}-\d{2}):$/m;
+
+const DEVELOP_SENTENCE = /^- `develop` requires (.*?)\.(?:\s|$)/m;
+
+const byName = (a: string, b: string) => a.localeCompare(b);
+
+const liveRequiredSection = () => {
+  const text = readFileSync(path.resolve(CI_DOC), "utf-8");
+  const start = text.search(LIVE_REQUIRED_HEADING);
+
+  assert.isAtLeast(start, 0, `${CI_DOC} has no "### Live required checks"`);
+
+  const rest = text.slice(text.indexOf("\n", start));
+  const next = rest.search(/^#{1,3} /m);
+  const body = next === -1 ? rest : rest.slice(0, next);
+
+  return body.replaceAll(/\n[ \t]+/g, " ");
+};
+
+const recordedDevelopChecks = () => {
+  const section = liveRequiredSection();
+  const sentence = DEVELOP_SENTENCE.exec(section)?.[1] ?? "";
+
+  return {
+    readOn: READBACK_LINE.exec(section)?.[1],
+    contexts: [...sentence.matchAll(/`([^`]+)`/g)].flatMap((m) =>
+      m[1] === undefined ? [] : [m[1]],
+    ),
+  };
+};
+
+describe("the record of develop's required checks", () => {
+  it("names a dated read of branch protection", () => {
+    expect(recordedDevelopChecks().readOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("REQUIRED_CHECKS guards exactly the contexts docs/ci.md records for develop", () => {
+    const recorded = recordedDevelopChecks().contexts;
+    const guarded = Object.values(REQUIRED_CHECKS).flat();
+
+    expect(
+      recorded.length,
+      `${CI_DOC} records no develop context`,
+    ).toBeGreaterThan(0);
+    expect(guarded.toSorted(byName)).toEqual(recorded.toSorted(byName));
   });
 });

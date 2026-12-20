@@ -1,5 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 type RegistryFile = {
   type?: string;
@@ -355,8 +356,6 @@ async function main(): Promise<void> {
   }
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

@@ -303,7 +303,7 @@ async function createEslintVerifySubdirectoryRepo(exclude: string) {
     "export const value = 1;\n",
   );
   runGit(top, "init", "-q");
-  runGit(top, "add", ".");
+  runGit(top, "add", "--force", ".");
   await mkdir(path.join(top, ".git/info"), { recursive: true });
   await writeFile(path.join(top, ".git/info/exclude"), exclude);
 
@@ -2813,7 +2813,7 @@ describe("verify-eslint-config", () => {
       "# Notes\n",
     );
     runGit(tempRoot, "init", "-q");
-    runGit(tempRoot, "add", ".");
+    runGit(tempRoot, "add", "--force", ".");
     await writeFile(path.join(tempRoot, "packages/lib/.gitignore"), "src/\n");
 
     let failure = "";
@@ -2839,7 +2839,7 @@ describe("verify-eslint-config", () => {
       "export const value = 1;\n",
     );
     runGit(tempRoot, "init", "-q");
-    runGit(tempRoot, "add", ".");
+    runGit(tempRoot, "add", "--force", ".");
     await writeFile(
       path.join(tempRoot, ".git/info/exclude"),
       "packages/lib/value.ts\n",
@@ -2861,7 +2861,7 @@ describe("verify-eslint-config", () => {
       "export const value = 1;\n",
     );
     runGit(tempRoot, "init", "-q");
-    runGit(tempRoot, "add", ".");
+    runGit(tempRoot, "add", "--force", ".");
     await writeFile(
       path.join(tempRoot, "packages/lib/.gitignore"),
       "*.generated.ts\n",
@@ -2887,7 +2887,7 @@ describe("verify-eslint-config", () => {
       "export const value = 1;\n",
     );
     runGit(tempRoot, "init", "-q");
-    runGit(tempRoot, "add", ".");
+    runGit(tempRoot, "add", "--force", ".");
     await writeFile(globalIgnore, "packages/lib/value.ts\n");
     await writeFile(
       globalConfig,

@@ -139,7 +139,7 @@ Minimal app `package.json`:
     "dev": "next dev",
     "build": "next build",
     "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && node ../../tooling/quality/typecheck.mts --noEmit"
   },
   "dependencies": {
     "@asym/ui": "workspace:*"

@@ -22,8 +22,9 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 // The deprecated `shadcn diff` can skip Base UI files and report no updates.
 // A complete reviewed preview preserves Core customizations, not byte parity.
@@ -1779,9 +1780,6 @@ async function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

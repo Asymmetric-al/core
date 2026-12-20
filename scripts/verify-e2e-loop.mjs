@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 /** Absent or "" → 3; otherwise digits only, ≥ 1 and exact; else null. */
 export const parseAttemptCount = (raw) => {
@@ -120,18 +119,6 @@ const main = async () => {
   }
 };
 
-// Realpaths on both sides, so a relative or symlinked argv[1] still runs main().
-const isEntrypoint = () => {
-  try {
-    return (
-      fs.realpathSync(path.resolve(process.argv[1])) ===
-      fs.realpathSync(import.meta.filename)
-    );
-  } catch {
-    return false;
-  }
-};
-
-if (process.argv[1] && isEntrypoint()) {
+if (invokedDirectly(import.meta.url)) {
   main();
 }

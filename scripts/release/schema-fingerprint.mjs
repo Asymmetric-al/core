@@ -23,6 +23,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { queryJson } from "./lib/postgres.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const FINGERPRINT_VERSION = 3;
 
@@ -379,7 +380,7 @@ export function runCli(argv, { env = process.env, log = console.log } = {}) {
   throw new Error("Usage: schema-fingerprint.mjs capture|compare ...");
 }
 
-if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exitCode = runCli(process.argv.slice(2));
   } catch (error) {

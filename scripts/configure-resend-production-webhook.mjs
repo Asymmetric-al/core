@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { appendFileSync } from "node:fs";
-import path from "node:path";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const RESEND_API_BASE_URL = "https://api.resend.com";
 
@@ -471,8 +471,7 @@ async function main() {
   }
 }
 
-const isDirectRun =
-  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   await main();

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { readWorkspaceLedgers } from "./lib/ledger.mjs";
 import {
@@ -21,6 +21,7 @@ import {
   runsOracles,
 } from "./lib/oracle-source.mjs";
 import { REPOSITORY_SEED } from "./lib/seed.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -526,9 +527,7 @@ export async function main(
   return failed ? 1 : 0;
 }
 
-const isMain =
-  typeof process.argv[1] === "string" &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+const isMain = invokedDirectly(import.meta.url);
 
 if (isMain) {
   process.exit(await main(process.argv.slice(2)));

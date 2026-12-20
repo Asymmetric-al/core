@@ -6,7 +6,7 @@
 // runs always run both. See openspec/changes/rebalance-ci-test-scope/design.md.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
 
@@ -202,9 +202,6 @@ function main() {
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main();
 }

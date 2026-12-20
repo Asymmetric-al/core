@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -12,7 +13,7 @@ import path from "node:path";
 
 import parser from "@typescript-eslint/parser";
 import ts from "typescript";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -20,6 +21,8 @@ import {
   validateCompilerToolchain,
   verifyCompilerToolchain,
   verifyLintBackends,
+  verifyRouteTypes,
+  verifyTypecheckScripts,
 } from "../../../scripts/verify/typescript-toolchain.mjs";
 import { listRoots } from "../../../scripts/verify/typescript-programs.mts";
 
@@ -111,6 +114,513 @@ describe("type-aware lint backend ownership", () => {
   });
 });
 
+describe("type-check scripts", () => {
+  const launched = "node ../../tooling/quality/typecheck.mts --noEmit";
+
+  it.each([
+    ["the launcher", launched],
+    ["a direct compiler", "tsc --noEmit"],
+    ["a compiler after typegen", "next typegen && tsc --noEmit"],
+    [
+      "the native compiler file",
+      "node node_modules/@typescript/native/lib/tsc.js -p a.json",
+    ],
+    [
+      "a workspace compiler file",
+      "node node_modules/typescript/lib/tsc.js --noEmit",
+    ],
+    ["a compiler through bunx", "bunx tsc --noEmit"],
+    ["a compiler after a runner flag", "npx --no-install tsc --noEmit"],
+    [
+      "a compiler after a runner flag and its value",
+      "npx -p typescript tsc --noEmit",
+    ],
+    [
+      "a compiler after an environment assignment",
+      "NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit",
+    ],
+    ["a compiler by its bin path", "./node_modules/.bin/tsc --noEmit"],
+    [
+      "the native compiler by a workspace bin path",
+      "../../node_modules/.bin/tsgo -p tsconfig.json",
+    ],
+    ["a compiler behind env", "env NODE_ENV=production tsc --noEmit"],
+    ["a compiler behind cross-env", "cross-env CI=1 tsc --noEmit"],
+    ["a compiler behind a shell", 'sh -c "tsc --noEmit"'],
+    ["a compiler after a pipe", "node list-projects.mjs | tsc --build"],
+    ["a compiler behind another command", "time tsgo -p tsconfig.json"],
+    ["a compiler in a subshell", "(tsc --noEmit)"],
+  ])("checks %s", (variant, typecheck) => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
+
+    try {
+      const write = (file: string, value: z.core.util.JSONType) => {
+        const destination = path.join(root, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, JSON.stringify(value));
+      };
+
+      write("package.json", {
+        scripts: {
+          "typecheck:programs":
+            "node tooling/quality/typecheck.mts -p tsconfig.root.json",
+        },
+      });
+      write("packages/lib/package.json", { scripts: { typecheck } });
+
+      let result: ["returned", number] | ["threw", string];
+
+      try {
+        result = [
+          "returned",
+          verifyTypecheckScripts(root, ["packages/lib/package.json"]),
+        ];
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = ["threw", error.message];
+      }
+
+      const refusal = [
+        "threw",
+        expect.stringContaining(
+          "packages/lib/package.json: script typecheck names a TypeScript compiler",
+        ),
+      ];
+
+      expect(result).toEqual(
+        variant === "the launcher" ? ["returned", 2] : refusal,
+      );
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("reads a long run of runner options in linear time", () => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
+
+    const manifests = {
+      "package.json": {
+        scripts: {
+          "typecheck:programs":
+            "node tooling/quality/typecheck.mts -p tsconfig.root.json",
+        },
+      },
+      "packages/lib/package.json": {
+        scripts: { lint: `npx ${"--yes ".repeat(28)}eslint .` },
+      },
+    };
+
+    try {
+      for (const [file, manifest] of Object.entries(manifests)) {
+        const destination = path.join(root, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, JSON.stringify(manifest));
+      }
+
+      const started = performance.now();
+
+      const launcherScripts = verifyTypecheckScripts(root, [
+        "packages/lib/package.json",
+      ]);
+
+      expect(launcherScripts).toBe(1);
+      expect(performance.now() - started).toBeLessThan(1000);
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
+describe("route types before an app's type check", () => {
+  const launched = "node ../../tooling/quality/typecheck.mts --noEmit";
+  const generated = ".next/types/**/*.ts";
+  const included = ["next-env.d.ts", "**/*.ts", generated];
+  const refusal = "apps/web/package.json: script typecheck must be exactly";
+  const unread = "apps/web/tsconfig.json: the type check must read";
+
+  it.each([
+    [
+      "typegen then the launcher",
+      `next typegen && ${launched}`,
+      included,
+      ["apps/web/package.json"],
+    ],
+    ["the launcher alone", launched, included, refusal],
+    [
+      "typegen after the launcher",
+      `${launched} && next typegen`,
+      included,
+      refusal,
+    ],
+    [
+      "typegen whose failure is ignored",
+      `next typegen; ${launched}`,
+      included,
+      refusal,
+    ],
+    [
+      "typegen that may be skipped",
+      `next typegen || true && ${launched}`,
+      included,
+      refusal,
+    ],
+    [
+      "typegen then another command",
+      "next typegen && next lint",
+      included,
+      refusal,
+    ],
+    [
+      "a launcher that never runs",
+      `next typegen && true || ${launched}`,
+      included,
+      refusal,
+    ],
+    [
+      "typegen in the middle of the script",
+      `NODE_OPTIONS=x ${launched} && next typegen && true`,
+      included,
+      refusal,
+    ],
+    [
+      "a check of another project",
+      `next typegen && ${launched} -p ../other/tsconfig.json`,
+      included,
+      refusal,
+    ],
+    [
+      "a check that checks nothing",
+      `next typegen && ${launched} --noCheck`,
+      included,
+      refusal,
+    ],
+    [
+      "a check whose failure is ignored",
+      `next typegen && ${launched} || true`,
+      included,
+      refusal,
+    ],
+    [
+      "a check whose exit code is replaced",
+      `next typegen && ${launched}; exit 0`,
+      included,
+      refusal,
+    ],
+    [
+      "the launcher's path as a word",
+      "next typegen && echo tooling/quality/typecheck.mts",
+      included,
+      refusal,
+    ],
+    [
+      "generated types left out of the program",
+      `next typegen && ${launched}`,
+      ["next-env.d.ts", "**/*.ts"],
+      unread,
+    ],
+    ["no include list", `next typegen && ${launched}`, null, unread],
+    ["no type-check script", null, included, refusal],
+  ])("checks %s", (_variant, typecheck, include, expected) => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-route-types-"));
+
+    const manifests = {
+      "apps/web/package.json": {
+        scripts: typecheck === null ? {} : { typecheck },
+      },
+      "apps/web/tsconfig.json": include === null ? {} : { include },
+      "packages/lib/package.json": { scripts: { typecheck: launched } },
+    };
+
+    try {
+      for (const [file, manifest] of Object.entries(manifests)) {
+        const destination = path.join(root, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, JSON.stringify(manifest));
+      }
+
+      writeFileSync(path.join(root, "apps/web/next.config.ts"), "");
+
+      let result: string[] | string;
+
+      try {
+        result = z
+          .array(z.string())
+          .parse(
+            verifyRouteTypes(root, [
+              "apps/web/package.json",
+              "packages/lib/package.json",
+            ]),
+          );
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = error.message.slice(0, expected.length);
+      }
+
+      expect(result).toEqual(expected);
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
+describe("generated route types in an app's program", () => {
+  const typecheck =
+    "next typegen && node ../../tooling/quality/typecheck.mts --noEmit";
+
+  const generated = ".next/types/**/*.ts";
+  const unread = "apps/web/tsconfig.json: the type check must read";
+  const read = ["apps/web/package.json"];
+  const configFolder = ["$", "{configDir}"].join("");
+
+  it.each([
+    [
+      "a config with a comment and a trailing comma",
+      {
+        "tsconfig.json": `{ // route types\n "include": ["**/*.ts", "${generated}",], }`,
+      },
+      read,
+    ],
+    [
+      "an include list inherited from the config it extends",
+      {
+        "tsconfig.json": JSON.stringify({ extends: "./tsconfig.base.json" }),
+        "tsconfig.base.json": JSON.stringify({ include: [generated] }),
+      },
+      read,
+    ],
+    [
+      "an exclude list that names other folders",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: ["node_modules", ".next/cache", ".next/dev"],
+        }),
+      },
+      read,
+    ],
+    [
+      "an exclude list that removes the generated folder",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: [".next/types/**"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude list that removes the build folder",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: ["node_modules", ".next"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude list inherited from the config it extends",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "./tsconfig.base.json",
+          include: [generated],
+        }),
+        "tsconfig.base.json": JSON.stringify({ exclude: ["**/types"] }),
+      },
+      unread,
+    ],
+    [
+      "an exclude of the app's build folder written with the config folder in a preset elsewhere",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "../../presets/next.json",
+          include: [generated],
+        }),
+        "../../presets/next.json": JSON.stringify({
+          exclude: [`${configFolder}/.next`],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an output folder that is the build folder, which the compiler excludes by default",
+      {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { outDir: ".next" },
+          include: ["**/*.ts", generated],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an include list written with the config folder in a preset elsewhere",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "../../presets/next.json",
+        }),
+        "../../presets/next.json": JSON.stringify({
+          include: [`${configFolder}/**/*.ts`, `${configFolder}/${generated}`],
+        }),
+      },
+      read,
+    ],
+    [
+      "a glob without the folders below the generated one, which Next does not write into",
+      { "tsconfig.json": JSON.stringify({ include: [".next/types/*.ts"] }) },
+      read,
+    ],
+    ...[
+      "**/routes.d.ts",
+      ".next/types/validator.ts",
+      "**/cache-life.d.ts",
+      "**/root-params.d.ts",
+    ].map((name): [string, Record<string, string>, string] => [
+      `an exclude of the generated file ${name} by name`,
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: [name],
+        }),
+      },
+      unread,
+    ]),
+    [
+      "an exclude of the build folder written from the folder above the app",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: ["../web/.next"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude of every app's build folder in a preset elsewhere",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "../../presets/next.json",
+          include: [generated],
+        }),
+        "../../presets/next.json": JSON.stringify({
+          exclude: ["../apps/*/.next"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude of the folder above the app, written with the config folder",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: [`${configFolder}/../**/.next`],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an include list written from the folder above the app",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: ["../web/.next/types/**/*.ts"],
+        }),
+      },
+      read,
+    ],
+    [
+      "a glob that reads only the generated declarations",
+      {
+        "tsconfig.json": JSON.stringify({ include: [".next/types/**/*.d.ts"] }),
+      },
+      unread,
+    ],
+    [
+      "a config that is not a configuration file",
+      { "tsconfig.json": "{ include: [" },
+      "apps/web/tsconfig.json: ']' expected.",
+    ],
+    [
+      "a config that extends a file that is not there",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "./missing.json",
+          include: [generated],
+        }),
+      },
+      "apps/web/tsconfig.json: Cannot read file",
+    ],
+  ])("checks %s", (_variant, configs, expected) => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-route-program-"));
+    const app = path.join(root, "apps/web");
+
+    try {
+      mkdirSync(app, { recursive: true });
+      writeFileSync(path.join(app, "next.config.ts"), "");
+      writeFileSync(
+        path.join(app, "package.json"),
+        JSON.stringify({ scripts: { typecheck } }),
+      );
+
+      for (const [file, text] of Object.entries(configs)) {
+        const destination = path.join(app, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, text);
+      }
+
+      const scratch = path.join(root, "scratch");
+      mkdirSync(scratch);
+      vi.stubEnv("TMPDIR", scratch);
+      vi.stubEnv("TEMP", scratch);
+      vi.stubEnv("TMP", scratch);
+
+      let result: string[] | string;
+
+      try {
+        result = z
+          .array(z.string())
+          .parse(verifyRouteTypes(root, ["apps/web/package.json"]));
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = error.message.slice(0, expected.length);
+      }
+
+      expect(result).toEqual(expected);
+      expect(readdirSync(scratch)).toEqual([]);
+      expect(readdirSync(app).toSorted()).toEqual(
+        [
+          "next.config.ts",
+          "package.json",
+          ...Object.keys(configs).filter((file) => !file.startsWith("..")),
+        ].toSorted(),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
 describe("product compiler and JavaScript API boundary", () => {
   const toolchain = z.looseObject({
     api: z.looseObject({
@@ -124,6 +634,7 @@ describe("product compiler and JavaScript API boundary", () => {
       rootCommandMatches: z.boolean(),
     }),
     parser: z.looseObject({ version: z.string() }),
+    tsrsTypescript: z.string(),
     workspaces: z.array(
       z.looseObject({
         path: z.string(),
@@ -144,6 +655,19 @@ describe("product compiler and JavaScript API boundary", () => {
         ),
       ).toBe(true);
     }
+  });
+
+  it("requires generated route types before the type check of each of the four apps", () => {
+    expect(
+      z
+        .looseObject({ routeTypedApps: z.array(z.string()) })
+        .parse(verifyCompilerToolchain()).routeTypedApps,
+    ).toEqual([
+      "apps/admin/package.json",
+      "apps/donor/package.json",
+      "apps/factory-console/package.json",
+      "apps/missionary/package.json",
+    ]);
   });
 
   it("types Admin image imports before Next generates its declarations", () => {
@@ -203,6 +727,7 @@ describe("product compiler and JavaScript API boundary", () => {
     "parser on native compiler",
     "missing editor SDK",
     "root binary shadowed",
+    "tsrs on another TypeScript",
   ])("rejects %s instead of accepting installation drift", (failure) => {
     const snapshot = toolchain.parse(verifyCompilerToolchain());
     const [first] = snapshot.workspaces;
@@ -255,9 +780,18 @@ describe("product compiler and JavaScript API boundary", () => {
       snapshot.native.rootCommandMatches = false;
     }
 
+    if (failure === "tsrs on another TypeScript") {
+      snapshot.tsrsTypescript = `${snapshot.native.installed}-other`;
+    }
+
+    const refusal =
+      failure === "stale workspace pin" || failure === "missing workspace pin"
+        ? `${first.path} must use the pinned TypeScript 7 product compiler`
+        : /TypeScript/;
+
     expect(() => {
       validateCompilerToolchain(snapshot);
-    }).toThrow(/TypeScript/);
+    }).toThrow(refusal);
   });
 
   it.each(["api", "eve-runtime"])(

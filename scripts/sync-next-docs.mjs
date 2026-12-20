@@ -22,7 +22,7 @@ import {
 } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 
@@ -270,9 +270,6 @@ async function runCli(argv) {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   runCli(process.argv.slice(2));
 }

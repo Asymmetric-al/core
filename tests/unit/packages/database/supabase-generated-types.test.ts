@@ -45,7 +45,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const INVENTORY_PATH = path.join(
   REPO_ROOT,
-  "openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json",
+  "tooling/quality/supabase-client-inventory.json",
 );
 
 const inventorySiteSchema = z.object({
@@ -305,6 +305,16 @@ describe("generated Supabase Database types", () => {
         p_site_id: "site-1",
         p_locale: null,
       });
+    });
+
+    it("gives back the caller's own arguments object from rpcArgs, not a copy", () => {
+      const args = {
+        p_tenant_id: "tenant-1",
+        p_site_id: "site-1",
+        p_locale: null,
+      };
+
+      expect(rpcArgs("web_studio_live_site_pages", args)).toBe(args);
     });
   });
 

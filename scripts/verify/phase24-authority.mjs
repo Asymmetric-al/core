@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const base = "docs/prds/sitestacker-parity/";
 const matrix = `${base}phase-24-multi-site-management-traceability.md`;
@@ -1221,6 +1222,6 @@ function main() {
   return result.outcome === "valid" ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main();
 }

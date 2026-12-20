@@ -6,9 +6,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { renderSummary, summarizeReport } from "./shadscan-summary.mjs";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -212,9 +212,6 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = await main();
 }

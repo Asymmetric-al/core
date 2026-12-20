@@ -54,6 +54,7 @@ import {
   poolingPlan,
   summarizeQualification,
 } from "./lib/qualify-checks.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const RESULT_PREFIX = "PAYLOAD_QUALIFICATION_RESULT ";
 const DATABASE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
@@ -1281,7 +1282,7 @@ export async function main(argv = process.argv.slice(2)) {
   process.exitCode = summary.exitCode;
 }
 
-if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

@@ -23,6 +23,7 @@ const executedCode = [
   "scripts/cms/run-local-e2e.mjs",
   "scripts/cms/phase24-contract-check.mjs",
   "scripts/verify/phase24-authority.mjs",
+  "scripts/lib/invoked-directly.mjs",
 ];
 
 const scope = [

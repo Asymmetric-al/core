@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import path from "node:path";
 
 import {
   SUPABASE_POOLER_HOST,
@@ -9,6 +8,7 @@ import {
 import { assertProjectCaFile } from "../cms/lib/postgres.mjs";
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";
 import { assertDatabaseTarget } from "../release/lib/database-target.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -699,9 +699,6 @@ export async function main(
   }
 }
 
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
-
-if (invokedDirectly) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = await main();
 }

@@ -4,10 +4,10 @@ These are the briefs, reports and one patch from the delegates who built the mig
 They were copied here on 1 December 2026 from the coordinator's private working folder, so that an agent on any
 machine or harness can resume the work. Before this they existed only on the coordinator's machine.
 
-They are records, not instructions. `design.md` is the plan, `tasks.md` the checklist and `pause-handoff.md` the
-current state. A record may be out of date in two ways. Its facts describe the tree it was written against. Its plan
-references may point to plan v10, which v11 simplified. Where a record and the repository disagree, the repository is
-right.
+They are records, not instructions. `design.md` is the plan, `tasks.md` the checklist and `final-handoff.md` the
+final state; `pause-handoff.md` is kept as history. A record may be out of date in two ways. Its facts describe the
+tree it was written against. Its plan references may point to plan v10, which v11 simplified. Where a record and the
+repository disagree, the repository is right.
 
 ## How they were copied
 

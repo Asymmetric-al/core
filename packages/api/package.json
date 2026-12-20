@@ -292,9 +292,9 @@
     "./principal": "./src/principal/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../tooling/quality/typecheck.mts --noEmit",
     "lint": "node ../../tooling/quality/lint.mts --typed .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit",
     "verify:cms-public-boundary": "node tests/verify-cms-public-boundary.mjs",
     "verify:pdf-studio-package-consumption": "bun scripts/verify-pdf-studio-package-consumption.ts"
   },
@@ -320,6 +320,6 @@
   },
   "devDependencies": {
     "@asym/typescript-config": "workspace:*",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

@@ -12,6 +12,7 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import { compileNativeOverlay } from "../../../setup/native-compiler";
 import * as H from "../issue-492/harness";
 
 import type { AuthenticatedContext } from "../../../../packages/auth/context";
@@ -19,6 +20,7 @@ import type { AuthenticatedContext } from "../../../../packages/auth/context";
 const DIR = "tests/fixtures/capability-registry";
 const FIXTURE = "authenticated-context.ts";
 const TAGGED = `${FIXTURE}:7 TS2345`;
+const NATIVE_TAGGED = `${FIXTURE}:7 TS2741`;
 const CONTEXT = "packages/auth/context.ts";
 const EFF = `${H.CAP_DIR}/effective-capabilities.ts`;
 
@@ -89,8 +91,7 @@ function tags() {
     .sort();
 }
 
-/** Compiles DIR with its tsconfig through the TS API, with in-memory rewrites. */
-function compile(rewrite: Rewrite = {}) {
+function fixtureConfig() {
   const config = ts.getParsedCommandLineOfConfigFile(
     path.join(DIR, "tsconfig.json"),
     {},
@@ -101,6 +102,10 @@ function compile(rewrite: Rewrite = {}) {
     throw new Error("fixture tsconfig did not parse");
   }
 
+  return config;
+}
+
+function edited(rewrite: Rewrite) {
   const edits = new Map<string, string>();
 
   for (const [file, edit] of Object.entries(rewrite)) {
@@ -110,6 +115,13 @@ function compile(rewrite: Rewrite = {}) {
     edits.set(path.resolve(file), out);
   }
 
+  return edits;
+}
+
+/** Compiles DIR with its tsconfig through the TS API, with in-memory rewrites. */
+function compile(rewrite: Rewrite = {}) {
+  const config = fixtureConfig();
+  const edits = edited(rewrite);
   const host = ts.createCompilerHost(config.options);
   const getSourceFile = host.getSourceFile.bind(host);
   const readFile = host.readFile.bind(host);
@@ -140,8 +152,27 @@ function compile(rewrite: Rewrite = {}) {
   return { program, diags: diags.sort() };
 }
 
+function compileNative(rewrite: Rewrite = {}) {
+  const { diagnostics } = compileNativeOverlay({
+    config: path.resolve(DIR, "tsconfig.json"),
+    roots: fixtureConfig().fileNames,
+    files: edited(rewrite),
+  });
+
+  return {
+    diags: diagnostics
+      .map(
+        (diagnostic) =>
+          `${path.relative(DIR, diagnostic.file)}:${diagnostic.line} TS${diagnostic.code}`,
+      )
+      .sort(),
+  };
+}
+
 let cached: ReturnType<typeof compile> | undefined;
 const baseline = () => (cached ??= compile());
+let nativeCached: ReturnType<typeof compileNative> | undefined;
+const nativeBaseline = () => (nativeCached ??= compileNative());
 
 describe("#2303 criterion 1: the poison fixture is the §2.1 text", () => {
   it("criterion 1: authenticated-context.ts is exactly §2.1, and the fixture dir has 11 tags including authenticated-context.ts:7 TS2345", () => {
@@ -194,24 +225,33 @@ describe("#2303 criterion 2: fixture tsconfig and workspace isolation", () => {
 });
 
 describe("#2303 criterion 8: the fixture fails on both drifts", () => {
-  it("criterion 8: the fixture dir compiles through the TS API with diagnostics equal to its tags, including authenticated-context.ts:7 TS2345", () => {
-    expect(tags()).toContain(TAGGED);
-    expect(baseline().diags).toEqual(tags());
-  });
-
-  it.each([
-    ["M1 (AuthenticatedContext gains sources)", M1],
-    ["M2 (resolver parameter loosened to optional sources)", M2],
-  ])(
-    "criterion 8 (drift evidence for 3): %s removes authenticated-context.ts:7 TS2345 and changes nothing else",
-    (_label, rewrite) => {
-      const base = baseline().diags;
-      expect(base, "baseline must carry the fixture diagnostic").toContain(
-        TAGGED,
+  describe.each([
+    ["the classic compiler", baseline, compile, TAGGED],
+    ["the native compiler", nativeBaseline, compileNative, NATIVE_TAGGED],
+  ])("under %s", (_compiler, compiled, compileWith, tagged) => {
+    it(`criterion 8: the fixture dir compiles with diagnostics equal to its tags, including ${tagged}`, () => {
+      expect(tags()).toContain(TAGGED);
+      expect(compiled().diags).toEqual(
+        tags().map((tag) => (tag === TAGGED ? tagged : tag)),
       );
-      expect(compile(rewrite).diags).toEqual(base.filter((d) => d !== TAGGED));
-    },
-  );
+    });
+
+    it.each([
+      ["M1 (AuthenticatedContext gains sources)", M1],
+      ["M2 (resolver parameter loosened to optional sources)", M2],
+    ])(
+      `criterion 8 (drift evidence for 3): %s removes ${tagged} and changes nothing else`,
+      (_label, rewrite) => {
+        const base = compiled().diags;
+        expect(base, "baseline must carry the fixture diagnostic").toContain(
+          tagged,
+        );
+        expect(compileWith(rewrite).diags).toEqual(
+          base.filter((d) => d !== tagged),
+        );
+      },
+    );
+  });
 
   it("criterion 8: the fixture passes the real AuthenticatedContext from packages/auth/context to the resolver, not a RoleSnapshot", () => {
     const { program } = baseline();
@@ -277,9 +317,13 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
     const argType = checker.getTypeAtLocation(argument);
     const decl = argType.getSymbol()?.declarations?.[0];
     expect(argType.getSymbol()?.name).toBe("AuthenticatedContext");
-    expect(decl && path.relative(".", decl.getSourceFile().fileName)).toBe(
-      CONTEXT,
-    );
+    expect(
+      decl &&
+        path
+          .relative(".", decl.getSourceFile().fileName)
+          .split(path.sep)
+          .join("/"),
+    ).toBe(CONTEXT);
   });
 
   it("criterion 8: a runtime AuthenticatedContext accepted by requireAuth is rejected by the resolver with missing_context", async () => {

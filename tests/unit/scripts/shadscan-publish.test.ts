@@ -131,6 +131,12 @@ function runRealPublisher(args: string[], withSummary: boolean) {
       );
     }
 
+    mkdirSync(path.join(root, "lib"));
+    writeFileSync(
+      path.join(root, "lib/invoked-directly.mjs"),
+      readFileSync(path.resolve("scripts/lib/invoked-directly.mjs")),
+    );
+
     const reportRoot = path.join(root, "report");
     mkdirSync(reportRoot);
 

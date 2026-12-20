@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const PRODUCTION_BRANCH = "production";
 export const RELEASE_PUSH_ENV = "ASYM_RELEASE_PRODUCTION_PUSH";
@@ -97,6 +98,6 @@ function runCli() {
   return 1;
 }
 
-if (process.argv[1] && import.meta.filename === process.argv[1]) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = runCli();
 }

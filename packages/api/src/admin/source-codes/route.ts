@@ -31,7 +31,7 @@ const updateSourceCodeSchema = z
   })
   .refine(
     (value) => value.label !== undefined || value.is_active !== undefined,
-    { message: "Supply label or is_active to update." },
+    { error: "Supply label or is_active to update." },
   );
 
 function mapDatabaseErrorStatus(code: string | undefined): number {

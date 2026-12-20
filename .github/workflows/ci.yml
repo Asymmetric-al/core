@@ -13,7 +13,7 @@ permissions:
   pull-requests: read
 
 env:
-  BUN_VERSION: "1.4.3"
+  BUN_VERSION: "1.5.0"
   NODE_VERSION: "24.22.3"
 
 concurrency:
@@ -110,6 +110,7 @@ jobs:
         run: bun run verify:migration-expand-only -- --require-base
       - run: bun run verify:supabase-client-inventory
       - run: bun run verify:module-mocks
+      - run: bun run verify:typescript-programs
       - name: Check out the Phase 24 proof candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { uiWorkspaces } from "../../tooling/eslint-config/ui-workspaces.mjs";
 import {
@@ -9,6 +9,7 @@ import {
   readCompilationChanges,
   resolveCompilation,
 } from "./ci-build-policy.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -45,7 +46,7 @@ const AFFECTED_FILTERS = [
  * runtime -> format -> skills:verify -> verify:phase25-spec -> verify:phase27-spec -> verify:phase28-spec
  * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> verify:down-sql-ownership
  * -> verify:migration-expand-only -> verify:supabase-client-inventory -> verify:module-mocks
- * -> lint (typed Oxlint and the ESLint bridges) -> verify:comments
+ * -> verify:typescript-programs -> lint (typed Oxlint and the ESLint bridges) -> verify:comments
  * -> verify:service-role-clients -> verify:data-boundary
  * -> verify:cms-public-sole-entry -> verify:cms-override-inventory
  * -> verify:workspace-contract -> verify:bun-lock-drift
@@ -109,6 +110,10 @@ const stages = [
   {
     id: "verify-module-mocks",
     script: "verify:module-mocks",
+  },
+  {
+    id: "verify-typescript-programs",
+    script: "verify:typescript-programs",
   },
   {
     id: "lint",
@@ -305,6 +310,8 @@ const STAGE_INPUTS = {
   // finds route handlers, segment config and private capture routes.
   "verify-workspace-contract": [
     /^apps\/[^/]+\/(?:src\/)?app\//,
+    /^apps\/[^/]+\/(?:tsconfig(?:\.[^/]+)?\.json|next\.config\.[cm]?[jt]s)$/,
+    "tooling/typescript-config/",
     "docs/guides/architecture/runtime-map.md",
     "docs/maintenance/modernization/pdf-owner-release.json",
     "docs/maintenance/modernization/pdf-package-provenance.json",
@@ -947,10 +954,7 @@ async function main() {
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exitCode = await main();
   } catch (error) {

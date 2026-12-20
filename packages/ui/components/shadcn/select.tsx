@@ -64,13 +64,11 @@ function SelectTrigger({
       ref={(element) => {
         trigger?.register(element);
 
-        if (isCallable(ref)) {
-          return ref(element);
-        }
-
-        if (ref) {
+        if (ref && !isCallable(ref)) {
           ref.current = element;
         }
+
+        return isCallable(ref) ? ref(element) : undefined;
       }}
       data-slot="select-trigger"
       data-size={size}

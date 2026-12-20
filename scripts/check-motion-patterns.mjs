@@ -34,6 +34,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { repositoryGitEnvironment } from "./git/environment.mjs";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
@@ -428,9 +429,7 @@ async function main() {
   process.exit(1);
 }
 
-const isDirectExecution =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === import.meta.filename;
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
   try {

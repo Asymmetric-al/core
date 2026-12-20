@@ -26,7 +26,7 @@ import {
 import {
   bin,
   invoke,
-  launcher,
+  launcherFiles,
   removeFixture,
   root,
   timeout,
@@ -50,8 +50,12 @@ beforeEach(() => {
   git(["init", "--quiet"]);
   writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
   script = path.join(repo, "tooling/quality/lint.mts");
-  mkdirSync(path.join(repo, "tooling/quality"), { recursive: true });
-  copyFileSync(launcher, script);
+
+  for (const file of launcherFiles) {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(repo, file));
+  }
+
   const modules = path.join(repo, "node_modules");
   mkdirSync(path.join(modules, ".bin"), { recursive: true });
   symlinkSync(
@@ -157,6 +161,46 @@ test.each(["default", "json"])(
     );
 
     const result = run(...(format === "json" ? ["--format", "json"] : []));
+
+    expect(result.status, result.output).toBe(2);
+    expect(result.stderr).toContain("The root lint run matched no file");
+  },
+);
+
+test.each([
+  ["default", "."],
+  ["json", "."],
+  ["default", "./"],
+  ["json", "./"],
+])(
+  "fails a %s run that names the root as %s and matches no file",
+  { timeout },
+  (format, name) => {
+    config(
+      'export default { ignorePatterns: ["**/*"], rules: { "no-debugger": "error" } };',
+    );
+
+    const result = run(
+      ...(format === "json" ? ["--format", "json"] : []),
+      name,
+    );
+
+    expect(result.status, result.output).toBe(2);
+    expect(result.stderr).toContain("The root lint run matched no file");
+  },
+);
+
+test(
+  "fails a run that names the root by its absolute path and matches no file",
+  {
+    timeout,
+  },
+  () => {
+    config(
+      'export default { ignorePatterns: ["**/*"], rules: { "no-debugger": "error" } };',
+    );
+
+    const result = run(repo);
 
     expect(result.status, result.output).toBe(2);
     expect(result.stderr).toContain("The root lint run matched no file");

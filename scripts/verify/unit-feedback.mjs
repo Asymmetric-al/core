@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_REPORT_DIR = "test-results/unit-feedback";
 const MAX_BUFFER_BYTES = 50 * 1024 * 1024;
@@ -644,9 +645,7 @@ async function main() {
   process.exit(baseline.status);
 }
 
-const currentFile = import.meta.filename;
-
-if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

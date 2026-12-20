@@ -6,11 +6,11 @@ import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
 
 import { formatSource } from "../lib/format-source.mts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
-const record =
-  "openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json";
+const record = "tooling/quality/supabase-client-inventory.json";
 
 type Database = "generated" | "untyped" | "other" | "structural";
 
@@ -778,7 +778,7 @@ export function checkInventory(sites: Site[], recorded: string) {
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   const mode = process.argv[2] ?? "--check";
 
   if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {

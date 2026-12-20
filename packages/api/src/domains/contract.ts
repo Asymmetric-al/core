@@ -1,4 +1,4 @@
-import type { Json, JsonObject, NullableRpcArgs } from "@asym/database/types";
+import type { Json, JsonObject, RpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -267,7 +267,7 @@ export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
 export interface DomainRpcClient {
   rpc: (
     fn: string,
-    args?: JsonObject & Partial<NullableRpcArgs<"activate_domain">>,
+    args?: JsonObject & Partial<RpcArgs<"activate_domain">>,
   ) => PromiseLike<{
     data: unknown;
     error: { code?: string; message?: string } | null;

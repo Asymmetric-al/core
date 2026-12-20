@@ -32,8 +32,13 @@ export const policyFiles = [
   "tests/fixtures/base-ui-compliance/tsconfig.json",
 ];
 
+export const launcherFiles = [
+  "tooling/quality/lint.mts",
+  "scripts/lib/invoked-directly.mjs",
+];
+
 export const launcher = path.join(root, "tooling/quality/lint.mts");
-export const timeout = 120_000;
+export const timeout = process.platform === "win32" ? 300_000 : 120_000;
 
 export const bin = (name: string) =>
   `${name}${process.platform === "win32" ? ".exe" : ""}`;
@@ -100,7 +105,7 @@ export function policyFixture() {
     "junction",
   );
 
-  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
+  for (const file of [...policyFiles, ...launcherFiles]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }
@@ -116,6 +121,13 @@ const reportSchema = z.object({
       code: z.string(),
       message: z.string(),
       help: z.string().nullish(),
+      labels: z
+        .array(
+          z.object({
+            span: z.object({ line: z.number(), column: z.number() }),
+          }),
+        )
+        .default([]),
     }),
   ),
 });

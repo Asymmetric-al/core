@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
+
 export const SURFACES = Object.freeze(["admin", "donor", "missionary"]);
 
 const SURFACE_PREFIXES = Object.freeze({
@@ -185,7 +187,7 @@ async function runCli() {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-if (process.argv[1] && import.meta.filename === process.argv[1]) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await runCli();
   } catch (error) {

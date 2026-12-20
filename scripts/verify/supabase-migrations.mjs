@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
 
 import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
@@ -14,6 +13,7 @@ import {
   formatTenantRlsCatalogSummary,
   runTenantRlsCatalogGate,
 } from "./tenant-rls-catalog.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -413,9 +413,6 @@ function main() {
   console.log(`Verified ${migrationFiles.length} forward Supabase migrations.`);
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (invokedDirectly(import.meta.url)) {
   main();
 }

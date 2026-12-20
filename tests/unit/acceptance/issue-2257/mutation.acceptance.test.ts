@@ -14,6 +14,10 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import {
+  inNativeScratch,
+  runNativeProject,
+} from "../../../setup/native-compiler";
 import { CONCEPTS, EXPECTED, MIG, PARITY, read } from "./harness";
 
 const ENTRY = (id: string) =>
@@ -35,11 +39,14 @@ const tmp = (files: Record<string, string>) => {
   return dir;
 };
 
+const fixtureSource = (fixture: string) =>
+  `import type * as C from "./concepts";\n${fixture}\nexport {};\n`;
+
 /** Diagnostics for a copy of (self-contained) concepts.ts plus a type fixture. */
 function tscErrors(concepts: string, fixture = "") {
   const dir = tmp({
     "concepts.ts": concepts,
-    "fixture.ts": `import type * as C from "./concepts";\n${fixture}\nexport {};\n`,
+    "fixture.ts": fixtureSource(fixture),
   });
 
   const program = ts.createProgram(
@@ -59,6 +66,35 @@ function tscErrors(concepts: string, fixture = "") {
   rmSync(dir, { recursive: true, force: true });
 
   return ts.getPreEmitDiagnostics(program).length;
+}
+
+function nativeTscErrors(concepts: string, fixture = "") {
+  return inNativeScratch("node_modules", (dir) => {
+    const conceptsFile = path.join(dir, "concepts.ts");
+    const fixtureFile = path.join(dir, "fixture.ts");
+    writeFileSync(conceptsFile, concepts);
+    writeFileSync(fixtureFile, fixtureSource(fixture));
+
+    const { diagnostics } = runNativeProject(
+      dir,
+      {
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+          types: [],
+          lib: ["es2022"],
+          target: "es2022",
+          module: "esnext",
+          moduleResolution: "bundler",
+        },
+        files: [conceptsFile, fixtureFile],
+      },
+      [conceptsFile, fixtureFile],
+    );
+
+    return diagnostics.length;
+  });
 }
 
 /** Exit status of the permanent parity test run in a mutated mirror of the repo. */
@@ -100,22 +136,31 @@ const migration = (sql: string) => (r: string) =>
 const PROBE = `{ id: "probe_extra", label: "p", owner: "asym", description: "p", linkPolicy: "direct_link", notSameAs: [] },\n]`;
 
 describe("#2257 criteria 2, 4: compile-time exhaustiveness (criterion 8 unit-test byte pin retired per #2706)", () => {
-  it("concepts.ts type-checks, and CrmIdentityConceptId is exactly the 17 ids", () => {
-    const E = EXPECTED.map((id) => JSON.stringify(id)).join(" | ");
-    const eq = `[C.CrmIdentityConceptId] extends [E] ? ([E] extends [C.CrmIdentityConceptId] ? true : false) : false`;
-    expect(tscErrors(read(CONCEPTS))).toBe(0);
-    expect(
-      tscErrors(
-        read(CONCEPTS),
-        `type E = ${E};\nexport const ok: ${eq} = true;`,
-      ),
-    ).toBe(0);
-  });
+  describe.each([
+    ["the classic compiler", tscErrors],
+    ["the native compiler", nativeTscErrors],
+  ])("under %s", (_compiler, errors) => {
+    it("concepts.ts type-checks, and CrmIdentityConceptId is exactly the 17 ids", () => {
+      const E = EXPECTED.map((id) => JSON.stringify(id)).join(" | ");
+      const eq = `[C.CrmIdentityConceptId] extends [E] ? ([E] extends [C.CrmIdentityConceptId] ? true : false) : false`;
+      expect(errors(read(CONCEPTS))).toBe(0);
+      expect(
+        errors(
+          read(CONCEPTS),
+          `type E = ${E};\nexport const ok: ${eq} = true;`,
+        ),
+      ).toBe(0);
+    });
 
-  it.each(["household", "organization", "crm_person", "reconciliation_record"])(
-    "removing the %s entry fails the type check (criterion 4)",
-    (id) => expect(tscErrors(drop(read(CONCEPTS), id))).toBeGreaterThan(0),
-  );
+    it.each([
+      "household",
+      "organization",
+      "crm_person",
+      "reconciliation_record",
+    ])("removing the %s entry fails the type check (criterion 4)", (id) =>
+      expect(errors(drop(read(CONCEPTS), id))).toBeGreaterThan(0),
+    );
+  });
 });
 
 describe(

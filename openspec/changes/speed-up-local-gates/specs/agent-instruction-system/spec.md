@@ -214,15 +214,16 @@ explicitly and stages the reviewed changes.
 - **WHEN** an edit adds an import that a later edit will use
 - **THEN** the hook leaves the import in place and reports it as unused and
   fixable
-- **AND** misordered imports are reported, not reordered
+- **AND** the hook applies no lint fix, so no import is removed, merged or
+  reordered
 
 ### Requirement: The Edit Hook Reports Every Outcome
 
 The edit hook SHALL name each file the formatter rewrote, so the agent
 re-reads it before its next edit, and SHALL say when a tool could not start,
-overflowed its output or was stopped. It SHALL report the results ESLint
-printed even when ESLint exits 2, and SHALL say files were not linted only
-when no readable results came back.
+overflowed its output or was stopped. When the linter fails or prints no
+readable results, it SHALL say which files were not linted and why, and MUST
+NOT report them as clean.
 
 #### Scenario: The formatter rewrites an edited file
 
@@ -230,11 +231,12 @@ when no readable results came back.
 - **THEN** the report names that file and says to re-read it before the next
   edit
 
-#### Scenario: ESLint exits 2 after printing its results
+#### Scenario: The linter fails or prints no readable results
 
-- **WHEN** ESLint prints complete results and exits 2, for example because an
-  edit left a suppression count too high
-- **THEN** the hook reports those results and ESLint's reason
+- **WHEN** Oxlint exits 2, for example because its launcher cannot load the
+  configuration, or prints output the hook cannot read
+- **THEN** the hook names the files it did not lint and gives the reason, and
+  reports none of them as clean
 
 #### Scenario: A tool cannot run
 

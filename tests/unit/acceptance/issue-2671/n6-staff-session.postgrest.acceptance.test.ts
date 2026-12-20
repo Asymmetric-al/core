@@ -3,11 +3,7 @@ import { readRow, readRows } from "../../../fixtures/pg-results";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { rpcArgs } from "@asym/database/types";
-import type {
-  Database,
-  NullableRpcArgs,
-  RpcFunctionName,
-} from "@asym/database/types";
+import type { Database, RpcArgs, RpcFunctionName } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import {
@@ -24,10 +20,8 @@ import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
 
 type Commands<Scope extends "p_tenant_id" | "p_personnel_id"> = {
   [
-    Name in RpcFunctionName as Scope extends keyof NullableRpcArgs<Name>
-      ? Name
-      : never
-  ]?: Omit<NullableRpcArgs<Name>, Scope>;
+    Name in RpcFunctionName as Scope extends keyof RpcArgs<Name> ? Name : never
+  ]?: Omit<RpcArgs<Name>, Scope>;
 };
 
 function* commandEntries<T extends object>(commands: T) {

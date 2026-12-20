@@ -23,6 +23,7 @@ import {
 } from "../../../../packages/database/node_modules/@tanstack/db/dist/esm/index.js";
 import { getQueryIR } from "../../../../packages/database/node_modules/@tanstack/db/dist/esm/query/builder/query-ir.js";
 import { querySupabaseCollectionOnce } from "../../../../packages/database/collections/query-once";
+import { compileNativeOverlay } from "../../../setup/native-compiler";
 
 const supabaseQueryOnceMock = vi.hoisted(() => vi.fn());
 
@@ -174,6 +175,13 @@ const BINDING_FIXTURE_PATH = path
   .resolve(import.meta.dirname, "__query_once_binding_fixture__.ts")
   .replaceAll("\\", "/");
 
+const TANSTACK_DB = realpathSync(
+  path.resolve(
+    import.meta.dirname,
+    "../../../../packages/database/node_modules/@tanstack/db",
+  ),
+);
+
 const BINDING_FIXTURE = `import type { Collection } from "@tanstack/db";
 
 import { querySupabaseCollectionOnce } from "../../../../packages/database/collections/query-once";
@@ -214,16 +222,7 @@ function compileBindingFixture(
     noEmit: true,
     skipLibCheck: true,
     types: [],
-    paths: {
-      "@tanstack/db": [
-        realpathSync(
-          path.resolve(
-            import.meta.dirname,
-            "../../../../packages/database/node_modules/@tanstack/db",
-          ),
-        ),
-      ],
-    },
+    paths: { "@tanstack/db": [TANSTACK_DB] },
   };
 
   const host = ts.createCompilerHost(options);
@@ -261,6 +260,35 @@ function compileBindingFixture(
 
     return [diagnostic.code, /^export const (\w+)/.exec(lineText)?.[1]];
   });
+}
+
+function compileNativeBindingFixture(
+  sourceText: string,
+): [number, string | undefined][] {
+  const lines = sourceText.split("\n");
+
+  const { diagnostics } = compileNativeOverlay({
+    compilerOptions: {
+      module: "esnext",
+      moduleResolution: "bundler",
+      target: "es2022",
+      strict: true,
+      noUncheckedIndexedAccess: true,
+      noEmit: true,
+      skipLibCheck: true,
+      types: [],
+      paths: { "@tanstack/db": [TANSTACK_DB] },
+    },
+    roots: [BINDING_FIXTURE_PATH],
+    files: new Map([[BINDING_FIXTURE_PATH, sourceText]]),
+  });
+
+  return diagnostics
+    .filter((diagnostic) => diagnostic.file === BINDING_FIXTURE_PATH)
+    .map((diagnostic): [number, string | undefined] => [
+      diagnostic.code,
+      /^export const (\w+)/.exec(lines[diagnostic.line - 1] ?? "")?.[1],
+    ]);
 }
 
 describe("querySupabaseCollectionOnce", () => {
@@ -1076,14 +1104,20 @@ describe("querySupabaseCollectionOnce", () => {
     },
   );
 
-  it("types direct reads by the bound table and cardinality, without TanStack virtual fields", () => {
-    expect(compileBindingFixture(BINDING_FIXTURE)).toEqual([
-      [2339, "virtualField"],
-      [2339, "tenantColumn"],
-      [2322, "listAsRow"],
-      [2322, "profiles"],
-      [2322, "manyForOne"],
-      [2322, "oneForMany"],
-    ]);
-  });
+  it.each([
+    ["the classic compiler", compileBindingFixture],
+    ["the native compiler", compileNativeBindingFixture],
+  ])(
+    "types direct reads by the bound table and cardinality, without TanStack virtual fields, under %s",
+    (_compiler, compile) => {
+      expect(compile(BINDING_FIXTURE)).toEqual([
+        [2339, "virtualField"],
+        [2339, "tenantColumn"],
+        [2322, "listAsRow"],
+        [2322, "profiles"],
+        [2322, "manyForOne"],
+        [2322, "oneForMany"],
+      ]);
+    },
+  );
 });
