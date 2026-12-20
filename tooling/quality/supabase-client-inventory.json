@@ -11246,7 +11246,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 120,
+    "line": 121,
     "column": 1,
     "kind": "wrapper",
     "name": "createPagedSessionClient",
@@ -11255,7 +11255,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 219,
+    "line": 220,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11264,7 +11264,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 244,
+    "line": 245,
     "column": 25,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11273,7 +11273,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 389,
+    "line": 390,
     "column": 36,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11282,7 +11282,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 420,
+    "line": 421,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11291,7 +11291,16 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 521,
+    "line": 466,
+    "column": 7,
+    "kind": "call",
+    "name": "createPagedSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
+    "scope": "test",
+    "line": 570,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11300,7 +11309,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 604,
+    "line": 653,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11309,7 +11318,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 632,
+    "line": 681,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11318,7 +11327,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 674,
+    "line": 723,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11327,7 +11336,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 717,
+    "line": 766,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
