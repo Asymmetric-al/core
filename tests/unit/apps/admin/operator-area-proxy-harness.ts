@@ -107,16 +107,6 @@ export function supabaseSsrModule() {
   };
 }
 
-export function supabaseJsModule() {
-  return {
-    createClient: () => ({
-      rpc: () => ({
-        abortSignal: async () => ({ data: [], error: null }),
-      }),
-    }),
-  };
-}
-
 export const OPS = "ops.example:3130";
 export const TENANT = "00000000-0000-0000-0000-000000000001";
 export const USER = "00000000-0000-4000-8000-0000000000a1";
