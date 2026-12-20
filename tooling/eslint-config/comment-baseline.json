@@ -1487,7 +1487,7 @@
   "tests/unit/apps/admin/app/crm-notes-composer-focus.test.tsx": 2,
   "tests/unit/apps/admin/app/crm-notes-workspace.test.tsx": 16,
   "tests/unit/apps/admin/app/crm-record-drawer-note-focus.test.tsx": 2,
-  "tests/unit/apps/admin/app/crm-record-drawer.test.tsx": 37,
+  "tests/unit/apps/admin/app/crm-record-drawer.test.tsx": 36,
   "tests/unit/apps/admin/app/crm-record-subline.test.tsx": 2,
   "tests/unit/apps/admin/app/crm-records-workspace.test.tsx": 50,
   "tests/unit/apps/admin/app/crm-relationships-workspace.test.tsx": 30,
