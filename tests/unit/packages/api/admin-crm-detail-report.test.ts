@@ -205,7 +205,7 @@ function createSupabaseFixture(
 
     if (name === "staff_receipt_delivery_states") {
       return (tables.staff_receipt_delivery_states ?? []).filter((row) =>
-        args.p_contribution_ids?.includes(String(row.contribution_id)),
+        args.p_contribution_ids?.includes(text.parse(row.contribution_id)),
       );
     }
 
