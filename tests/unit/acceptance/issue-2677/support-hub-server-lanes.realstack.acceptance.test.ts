@@ -334,6 +334,48 @@ describe.skipIf(!ADMIN_URL)(
         expect(forgedAssigner.code).toBe("42501");
       }));
 
+    it("saving a draft or recording a local reply leaves the customer waiting and preserves a snooze", () =>
+      inTx(async () => {
+        const snooze = new Date("2030-02-15T12:00:00Z");
+        await db.query(
+          `update public.support_conversations
+              set status = 'snoozed', snoozed_until = $3,
+                  last_customer_message_at = first_message_at, message_count = 1
+            where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1, snooze],
+        );
+
+        for (const mode of ["draft", "send"]) {
+          const reply = await asKeep(
+            "authenticated",
+            { sub: "UDEV", headers: scope("TA", "mDev") },
+            `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', '${mode}', null, '<p>Local</p>', 'Local', '[]'::jsonb) as res`,
+          );
+
+          expect(reply.code, reply.message).toBeNull();
+          expect(readColumn(reply.rows[0], "res", "message")).toMatchObject({
+            delivery_state: mode === "draft" ? "draft" : "queued",
+            outbound_send_log_id: null,
+          });
+
+          const conversation = await db.query(
+            `select status, snoozed_until, first_responded_at, last_message_direction, message_count
+               from public.support_conversations where tenant_id = $1 and id = $2`,
+            [allIds.TA, CONV_A1],
+          );
+
+          expect(conversation.rows).toEqual([
+            {
+              status: "snoozed",
+              snoozed_until: snooze,
+              first_responded_at: null,
+              last_message_direction: "inbound",
+              message_count: mode === "draft" ? 1 : 2,
+            },
+          ]);
+        }
+      }));
+
     it("enforces P12 active support agent authorship on reply, private note, and macro; refuses non-active callers with 42501 and writes nothing", () =>
       inTx(async () => {
         const reply = await as(
