@@ -659,24 +659,6 @@ export async function readMemberCareDirectorySnapshot(
   };
 }
 
-export async function readMemberCareDirectory(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-): Promise<MemberCarePersonnel[]> {
-  return (await readMemberCareDirectorySnapshot(sessionClient, tenantId))
-    .personnel;
-}
-
-export async function readMemberCareActivities(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  missionaryId?: string,
-): Promise<MemberCareActivity[]> {
-  const rows = await readActivityRows(sessionClient, tenantId, missionaryId);
-
-  return rows.map(toActivity);
-}
-
 async function readLastContacts(
   sessionClient: RequestSessionClient,
   tenantId: string,

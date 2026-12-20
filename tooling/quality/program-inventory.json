@@ -14,9 +14,9 @@
     "evidence": "Documentation evidence and source probes, kept as recorded.",
     "vendored": "Unpacked third-party distributions."
   },
-  "trackedFiles": 6154,
+  "trackedFiles": 6156,
   "counts": {
-    "compiled": 5976,
+    "compiled": 5978,
     "compiled-elsewhere": 0,
     "negative-fixture": 4,
     "evidence": 2,
@@ -196,8 +196,8 @@
       "config": "tests/unit/apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1686,
-      "importedOnly": 1281,
+      "trackedMembers": 1687,
+      "importedOnly": 1282,
       "reason": "Admin tests: Admin's options, @/ and @payload-config (E40, E45)."
     },
     {
@@ -244,8 +244,8 @@
       "config": "tests/tsconfig.node.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1125,
-      "importedOnly": 453,
+      "trackedMembers": 1126,
+      "importedOnly": 454,
       "reason": "Script, workflow, and documentation tests run in Node without Next's process environment declarations."
     },
     {
@@ -394,7 +394,7 @@
     },
     {
       "path": "apps/missionary/**",
-      "files": 145,
+      "files": 147,
       "class": "compiled",
       "roots": "apps/missionary/tsconfig.json",
       "kind": ""
