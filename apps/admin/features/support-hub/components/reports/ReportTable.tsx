@@ -32,8 +32,9 @@ interface ReportTableProps {
   /**
    * For a table of periods: offers "Hide days with no activity" (or weeks,
    * months). Wider screens list every period until someone turns it on;
-   * phones start with it on, so a month is not 31 mostly empty rows. The
-   * table says how many it hides; the chart and export keep them all.
+   * phones, and a range with no activity at all, start with it on, so a
+   * month is not 31 mostly empty rows. The table says how many it hides;
+   * the chart and export keep them all.
    */
   periodUnit?: SupportReportGroupBy;
 }
@@ -100,14 +101,15 @@ export function ReportTable({
   // screens show them.
   const isPhone = useMediaQuery(PHONE_QUERY);
   const [hideEmptyChoice, setHideEmptyChoice] = useState<boolean | null>(null);
-  const hideEmpty = hideEmptyChoice ?? isPhone;
 
   const emptyCount = periodUnit
     ? series.buckets.filter((bucket) => bucket.value === 0).length
     : 0;
 
-  // Only when there is something to hide and something left to show.
-  const canHideEmpty = emptyCount > 0 && emptyCount < series.buckets.length;
+  // A range with no activity at all starts collapsed on every screen.
+  const allEmpty = emptyCount > 0 && emptyCount === series.buckets.length;
+  const hideEmpty = hideEmptyChoice ?? (isPhone || allEmpty);
+  const canHideEmpty = emptyCount > 0;
   const isHidingEmpty = canHideEmpty && hideEmpty;
 
   const rows = useMemo(
@@ -150,6 +152,11 @@ export function ReportTable({
       recordCount={rows.length}
       label={caption}
       labelledBy={titleId}
+      empty={
+        allEmpty && periodUnit
+          ? `All ${emptyCount} ${pluralUnit(periodUnit, emptyCount)} in this range had no activity.`
+          : undefined
+      }
       // Two columns share the card's width instead of leaving a blank band.
       tableLayout={{ width: "auto" }}
       toolbar={
