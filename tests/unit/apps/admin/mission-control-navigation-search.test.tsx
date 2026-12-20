@@ -56,6 +56,27 @@ afterEach(() => {
   }
 });
 
+async function openAdminSearch() {
+  const navigate = vi.fn<(url: string) => void>();
+
+  const view = render(
+    <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
+  );
+
+  const trigger = view.getAllByRole("button", {
+    name: "Open Mission Control search",
+  })[0];
+
+  assert.isDefined(trigger);
+  fireEvent.click(trigger);
+
+  const search = await view.findByRole("combobox", {
+    name: "Search Mission Control pages",
+  });
+
+  return { view, navigate, search };
+}
+
 describe("Mission Control navigation search", () => {
   it("matches module and page aliases without exposing restricted destinations", async () => {
     const view = render(
@@ -232,6 +253,48 @@ describe("Mission Control navigation search", () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith("/contributions");
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it.each([
+    ["follow-ups", "Reports", "Reports", "/reports"],
+    ["contact memos", "notes", "CRM › Notes", "/crm/notes"],
+  ])(
+    "selects the best match and opens it with Enter when replacing %s with %s",
+    async (previous, query, label, href) => {
+      const { view, navigate, search } = await openAdminSearch();
+      fireEvent.change(search, { target: { value: previous } });
+      expect(view.getByRole("option", { selected: true })).toBeTruthy();
+      fireEvent.change(search, { target: { value: query } });
+
+      const selected = view.getByRole("option", {
+        name: label,
+        selected: true,
+      });
+
+      expect(view.getAllByRole("option")[0]).toBe(selected);
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(href);
+    },
+  );
+
+  it("keeps arrow-key selection after replacing an empty result", async () => {
+    const { view, navigate, search } = await openAdminSearch();
+    fireEvent.change(search, { target: { value: "qqqqqqqq" } });
+    expect(
+      view.getByText("No matching pages. Try another page name."),
+    ).toBeTruthy();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.change(search, { target: { value: "Reports" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(
+      view.getByRole("option", {
+        name: "Support Hub › Reports",
+        selected: true,
+      }),
+    ).toBeTruthy();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/support/reports");
   });
 
   it("finds the pages inside a module", async () => {

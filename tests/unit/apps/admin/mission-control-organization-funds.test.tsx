@@ -252,6 +252,46 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
   });
 
+  it("ranks a matching page ahead of a pinned fund prefix and restores pins on clear", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([
+          fund("reports", "Reports Outreach", { shortcutRank: 1 }),
+          fund("general", "General Fund"),
+        ]),
+      ),
+    );
+    const { view, input } = await openSearch(["admin.reports.view"]);
+    await view.findByRole("option", { name: /Reports Outreach/ });
+
+    fireEvent.change(input, { target: { value: "General Fund" } });
+    expect(
+      view.getByRole("option", { selected: true, name: /General Fund/ }),
+    ).toBeTruthy();
+    fireEvent.change(input, { target: { value: "Reports" } });
+    const page = view.getByRole("option", { name: "Reports", selected: true });
+    expect(view.getAllByRole("option")[0]).toBe(page);
+    expect(view.getByRole("option", { name: /Reports Outreach/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(view.getAllByRole("option")[0]?.textContent).toContain(
+      "Reports Outreach",
+    );
+    expect(view.queryByRole("option", { name: /General Fund/ })).toBeNull();
+  });
+
+  it("opens an exact sub-page name before a fund prefix", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([fund("notes", "Notes for Schools", { shortcutRank: 1 })]),
+      ),
+    );
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+    await view.findByRole("option", { name: /Notes for Schools/ });
+    fireEvent.change(input, { target: { value: "notes" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/crm/notes");
+  });
+
   it("finds an unpinned active fund by name, as 'general fund'", async () => {
     const { view, input } = await openSearch(["admin.reports.view"]);
     expect(view.queryByRole("option", { name: /General Fund/ })).toBeNull();
