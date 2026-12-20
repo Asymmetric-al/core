@@ -365,4 +365,16 @@ describe("member care derivations", () => {
 
     expect(count).toBe(1);
   });
+
+  it("counts thirty calendar dates including today, not thirty-one", () => {
+    const today = new Date(2026, 3, 11, 12);
+
+    const daily = Array.from({ length: 32 }, (_, daysAgo) => ({
+      ...checkIn,
+      id: `daily-${daysAgo}`,
+      date: new Date(2026, 3, 11 - daysAgo, 9).toISOString(),
+    }));
+
+    expect(getRecentCheckInCount(daily, today)).toBe(30);
+  });
 });

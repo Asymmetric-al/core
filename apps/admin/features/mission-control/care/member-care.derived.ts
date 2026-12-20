@@ -410,7 +410,7 @@ export function getRecentCheckInCount(
 
     const daysSince = safeDaysSince(activity.date, now);
 
-    return daysSince !== undefined && daysSince >= 0 && daysSince <= days;
+    return daysSince !== undefined && daysSince >= 0 && daysSince < days;
   }).length;
 }
 
