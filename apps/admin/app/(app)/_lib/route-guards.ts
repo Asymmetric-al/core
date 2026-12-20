@@ -16,10 +16,6 @@ export function isNumber(value: unknown): value is number {
   return typeof value === "number";
 }
 
-export function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
 export function isBoolean(value: unknown): value is boolean {
   return typeof value === "boolean";
 }

@@ -418,10 +418,6 @@ export type DeleteAutomationRuleInput = z.input<
   typeof supportStore.inputs.deleteAutomationRule
 >;
 
-export type ToggleAutomationRuleInput = z.input<
-  typeof supportStore.inputs.toggleAutomationRule
->;
-
 export type SaveNotificationPreferencesInput = z.input<
   typeof supportStore.inputs.saveNotificationPreferences
 >;

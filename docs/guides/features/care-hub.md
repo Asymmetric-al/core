@@ -26,6 +26,6 @@ missionaries and other personnel.
 - Dashboard notifications and priorities are derived on the client from the
   loaded personnel data (`member-care.derived.ts`); they are not stored or
   sent anywhere.
-- Date helpers (`daysSince`, `formatDate`, `isOverdue`) live in
+- Date helpers (`daysSince`, `formatDate`) live in
   `apps/admin/features/mission-control/care/utils.ts`; reuse them rather than
   adding per-component date math.

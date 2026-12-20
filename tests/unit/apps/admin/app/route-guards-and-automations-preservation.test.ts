@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   hasNonZeroNumber,
   isBoolean,
-  isFiniteNumber,
   isNumber,
   isObjectValue,
   isString,
@@ -32,8 +31,6 @@ describe("app route guards", () => {
     expect(isString(1)).toBe(false);
     expect(isNumber(42)).toBe(true);
     expect(isNumber(Number.NaN)).toBe(true);
-    expect(isFiniteNumber(42)).toBe(true);
-    expect(isFiniteNumber(Number.POSITIVE_INFINITY)).toBe(false);
     expect(isBoolean(false)).toBe(true);
     expect(isBoolean("false")).toBe(false);
     expect(isObjectValue({ ok: true })).toBe(true);
