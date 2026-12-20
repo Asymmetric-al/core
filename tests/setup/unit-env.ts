@@ -1,6 +1,23 @@
-import { afterEach, beforeEach } from "vitest";
+import { afterAll, afterEach, beforeEach, expect } from "vitest";
 
 import { repositoryGitEnvironment } from "../../scripts/git/environment.mjs";
+import { installUnitNetwork } from "./unit-network.mjs";
+
+const testPath = expect.getState().testPath?.replaceAll("\\", "/") ?? "";
+
+if (
+  !testPath.includes("/tests/unit/acceptance/") &&
+  !(
+    testPath.includes("/tests/integration/api-contract/") &&
+    testPath.endsWith(".live.test.ts")
+  ) &&
+  !testPath.endsWith(".realstack.test.ts") &&
+  !testPath.endsWith(".oracle.ts")
+) {
+  const network = installUnitNetwork();
+  afterEach(() => network.reset());
+  afterAll(() => network.close());
+}
 
 /**
  * Git hooks export checkout-local variables (`git rev-parse --local-env-vars`,

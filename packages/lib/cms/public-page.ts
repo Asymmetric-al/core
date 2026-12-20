@@ -413,12 +413,13 @@ function isPublicCmsPage(value: unknown): value is PublicCmsPage {
     return false;
   }
 
-  const page = value as { id?: unknown; title?: unknown; slug?: unknown };
-
   return (
-    typeof page.id === "string" &&
-    typeof page.title === "string" &&
-    typeof page.slug === "string"
+    "id" in value &&
+    typeof value.id === "string" &&
+    "title" in value &&
+    typeof value.title === "string" &&
+    "slug" in value &&
+    typeof value.slug === "string"
   );
 }
 
@@ -427,9 +428,9 @@ function isPublicCmsTenant(value: unknown): value is PublicCmsTenantSummary {
     return false;
   }
 
-  const tenant = value as { slug?: unknown };
-
-  return tenant.slug === null || typeof tenant.slug === "string";
+  return (
+    "slug" in value && (value.slug === null || typeof value.slug === "string")
+  );
 }
 
 export function isPublicCmsPublishedPagePayload(
@@ -439,10 +440,10 @@ export function isPublicCmsPublishedPagePayload(
     return false;
   }
 
-  const candidate = value as {
-    page?: unknown;
-    tenant?: unknown;
-  };
-
-  return isPublicCmsPage(candidate.page) && isPublicCmsTenant(candidate.tenant);
+  return (
+    "page" in value &&
+    isPublicCmsPage(value.page) &&
+    "tenant" in value &&
+    isPublicCmsTenant(value.tenant)
+  );
 }

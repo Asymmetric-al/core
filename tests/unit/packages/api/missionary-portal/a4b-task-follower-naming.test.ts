@@ -23,10 +23,16 @@ interface Fields {
   [field: string]: Json | undefined;
 }
 
-const fake = {
-  rows: [] as unknown[],
-  row: null as Fields | null,
-  selects: [] as { name: string; columns: string | undefined }[],
+interface FollowerRows {
+  rows: unknown[];
+  row: Fields | null;
+  selects: { name: string; columns: string | undefined }[];
+}
+
+const fake: FollowerRows = {
+  rows: [],
+  row: null,
+  selects: [],
 };
 
 const tenant = "00000000-0000-4000-8000-0000000000b1";

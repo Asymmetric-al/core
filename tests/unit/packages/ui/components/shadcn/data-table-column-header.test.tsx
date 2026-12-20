@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import { DataTableColumnHeader } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-column-header";
 import {
@@ -31,9 +31,10 @@ function HeaderHarness({ column }: { column: ColumnDef<Row> }) {
     columns: [column],
   });
 
-  return (
-    <DataTableColumnHeader column={table.getColumn("name")} title="Name" />
-  );
+  const name = table.getColumn("name");
+  assert.isDefined(name);
+
+  return <DataTableColumnHeader column={name} title="Name" />;
 }
 
 afterEach(cleanup);

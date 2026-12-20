@@ -4,6 +4,7 @@ import { adminContributionsListAnswerSchema } from "@asym/api/admin/contribution
 import type { AdminContributionsListAnswer } from "@asym/api/admin/contributions/answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 
 import { mockContributions } from "./data";
@@ -162,10 +163,13 @@ const PAGE_RETRY_DELAY_MS = 750;
 export function useAdminContributions(): AdminContributionsList {
   const query = useInfiniteQuery({
     queryKey: ADMIN_CONTRIBUTIONS_QUERY_KEY,
-    queryFn: ({ pageParam, signal }) => readListPage(pageParam, signal),
-    initialPageParam: null as ContributionsPageCursor,
-    getNextPageParam: (lastPage, pages, lastCursor) =>
-      nextListCursor(lastPage, pages, lastCursor),
+    queryFn: ({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<QueryKey, ContributionsPageCursor>) =>
+      readListPage(pageParam, signal),
+    initialPageParam: null,
+    getNextPageParam: nextListCursor,
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,

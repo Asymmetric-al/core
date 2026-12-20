@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 const repoRoot = process.cwd();
@@ -69,11 +69,15 @@ function fencedMarkdownBlock(markdown: string, language: string) {
 
     if (fenceMatch) {
       const marker = fenceMatch[2];
+      const tail = fenceMatch[3];
+      assert.isDefined(marker);
+      assert.isDefined(tail);
+
       const markerCharacter = marker.charAt(0);
 
       if (fence === undefined) {
         fence = { character: markerCharacter, length: marker.length };
-        const info = fenceMatch[3].trim().split(/\s+/u)[0] ?? "";
+        const info = tail.trim().split(/\s+/u)[0] ?? "";
         capturing = info === language;
         continue;
       }
@@ -81,7 +85,7 @@ function fencedMarkdownBlock(markdown: string, language: string) {
       if (
         markerCharacter === fence.character &&
         marker.length >= fence.length &&
-        fenceMatch[3].trim() === ""
+        tail.trim() === ""
       ) {
         if (capturing) {
           return captured.join("\n");
@@ -247,6 +251,7 @@ async function createEslintVerifyRepo() {
     await writeFile(path.join(tempRoot, "tooling/eslint-config", file), source);
   }
 
+  await copyScript(tempRoot, "package.json");
   await writeJson(path.join(tempRoot, "apps/admin/package.json"), {
     name: "@asym/admin",
     scripts: { lint: "node ../../tooling/quality/lint.mts --typed ." },
@@ -255,6 +260,7 @@ async function createEslintVerifyRepo() {
 
   for (const file of [
     "lint.mts",
+    "eslint-bridge.mjs",
     "eslint-ui.config.mjs",
     "eslint-query.config.mjs",
     "eslint-residual.config.mjs",
@@ -2424,6 +2430,65 @@ describe("refresh-upstream-skills", () => {
 });
 
 describe("verify-eslint-config", () => {
+  it("requires every Query consumer to use the guarded workspace command", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const manifest = path.join(tempRoot, "apps/admin/package.json");
+
+    for (const script of [
+      undefined,
+      "node ../../node_modules/eslint/bin/eslint.js .",
+    ]) {
+      await writeJson(manifest, {
+        dependencies: { "@tanstack/react-query": "1.0.0" },
+        scripts: {
+          lint: "node ../../tooling/quality/lint.mts --typed .",
+          "lint:query": script,
+        },
+      });
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(/guarded lint:query command: apps\/admin\/package\.json/u);
+    }
+  });
+
+  it("rejects tracked suppression files even in directories skipped by source traversal", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    await writeJson(
+      path.join(tempRoot, "vendor", "eslint-suppressions.json"),
+      {},
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", "--force", "vendor/eslint-suppressions.json");
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Implicit lint suppressions are forbidden: vendor\/eslint-suppressions\.json/u,
+    );
+  });
+
+  it("requires typed lint in a workspace outside the UI bridge", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    await writeJson(path.join(tempRoot, "packages/lib/package.json"), {
+      scripts: { lint: "node ../../tooling/quality/lint.mts ." },
+    });
+    await writeJson(path.join(tempRoot, "packages/lib/tsconfig.json"), {});
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(/--typed .*packages\/lib\/package\.json/u);
+  });
+
+  it.each(["eslint-suppressions.json", "apps/admin/oxlint-suppressions.json"])(
+    "refuses an implicit suppression file %s",
+    async (file) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await writeJson(path.join(tempRoot, file), {});
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(/Implicit lint suppressions are forbidden/u);
+    },
+  );
+
   it("enforces a named Oxlint rule, invariant and issue in the actual verifier", async () => {
     const tempRoot = await createEslintVerifyRepo();
     const file = path.join(tempRoot, "apps/admin/seed.ts");
@@ -2694,7 +2759,7 @@ describe("verify-eslint-config", () => {
         "packages/ui/components/reui/data-grid/data-grid.tsx",
         "// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(tanstack-v9-invariant-generics) invariant row type\nexport type Row = any;\n",
       ],
-    ]) {
+    ] as const) {
       await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
       await writeFile(path.join(tempRoot, file), source);
     }
@@ -3045,7 +3110,7 @@ describe("verify-eslint-config", () => {
       ".agents/skills/sample/.oxlintrc.json",
       "vendor/sample/.oxfmtrc.json",
       "tmp/oxlint.config.ts",
-    ]) {
+    ] as const) {
       await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
       await writeFile(path.join(tempRoot, file), "{}\n");
     }
@@ -3842,6 +3907,7 @@ describe("data-boundary-check", () => {
     );
 
     expect(backupNames).toHaveLength(1);
+    assert.isDefined(backupNames[0]);
     await expect(
       readFile(
         path.join(path.dirname(canonicalRoot), backupNames[0], "SKILL.md"),

@@ -271,7 +271,7 @@ function sourceFiles(root, paths) {
 
 export async function runDeleteComments({
   root = repositoryRoot,
-  args = [],
+  args = /** @type {string[]} */ ([]),
   log = console.log,
   error = console.error,
 } = {}) {

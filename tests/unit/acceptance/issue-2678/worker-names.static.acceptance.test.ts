@@ -1259,7 +1259,9 @@ function planted(code: string, t: string | null) {
   return scanSources(
     new Map([
       ["apps/donor/planted.ts", code],
-      ...(t === null ? [] : [["apps/donor/t.ts", t] as [string, string]]),
+      ...(t === null
+        ? []
+        : [["apps/donor/t.ts", t] satisfies [string, string]]),
     ]),
   );
 }
