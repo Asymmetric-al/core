@@ -11055,7 +11055,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 95,
+    "line": 100,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11064,7 +11064,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 169,
+    "line": 205,
     "column": 12,
     "kind": "call",
     "name": "createFakeSession",
@@ -11073,7 +11073,16 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 271,
+    "line": 307,
+    "column": 21,
+    "kind": "call",
+    "name": "createFakeSession",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
+    "scope": "test",
+    "line": 364,
     "column": 21,
     "kind": "call",
     "name": "createFakeSession",
