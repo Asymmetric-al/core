@@ -93,7 +93,7 @@ describe("next-dev launcher", () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "starts the app's own Next.js CLI from the app directory on the configured port",
+    "starts the app's own Next.js CLI from the app directory on the configured port, on the Node that ran the launcher",
     () => {
       const app = temporaryDirectory("core-next-dev-");
       const bin = path.join(app, "node_modules", "next", "dist", "bin");
@@ -105,7 +105,7 @@ describe("next-dev launcher", () => {
       );
       writeFileSync(
         path.join(bin, "next"),
-        "console.log(JSON.stringify(process.argv.slice(2)));\n",
+        "console.log(JSON.stringify({ args: process.argv.slice(2), runtime: process.execPath, bun: Boolean(process.versions.bun) }));\n",
       );
 
       const result = spawnSync(
@@ -120,11 +120,11 @@ describe("next-dev launcher", () => {
       );
 
       expect(result.status, result.stderr).toBe(0);
-      expect(JSON.parse(result.stdout.trim())).toEqual([
-        "dev",
-        "--port",
-        "3105",
-      ]);
+      expect(JSON.parse(result.stdout.trim())).toEqual({
+        args: ["dev", "--port", "3105"],
+        runtime: process.execPath,
+        bun: false,
+      });
     },
   );
 });

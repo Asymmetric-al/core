@@ -55,6 +55,7 @@ import {
   queryTenantRlsCatalog,
   runTenantRlsCatalogGate,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import { EMPTY_TARGET_PROBE } from "../../../../scripts/verify/supabase-migrations.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -355,11 +356,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(r)).toContain("EXCEPTIONS_MALFORMED");
     });
 
-    /** Shim for the verifier: migrations and the stdin probe are no-ops (the DB is already migrated); queries pass through. */
+    /** Shim for the verifier: migrations and the stdin probe are no-ops and the empty-target probe answers empty (the DB is already migrated); queries pass through. */
     function verifier(drift: string) {
       const log = path.join(dir, `log-${shims + 1}`);
+      const emptyProbe = EMPTY_TARGET_PROBE.split("\n")[0];
 
       const body = `case " $* " in *" -f "*) exit 0;; *" -c "*) ;; *) cat >/dev/null; exit 0;; esac
+case "$*" in *"${emptyProbe}"*) echo f; exit 0;; esac
 case "$*" in *"${MARKER}"*) echo gate >> ${log};; *) echo census >> ${log}; exec psql "$@";; esac`;
 
       const psql = shim(drift, body);

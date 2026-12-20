@@ -136,6 +136,21 @@ function spawnVerifier(scriptPath: string, env?: NodeJS.ProcessEnv) {
   });
 }
 
+function expectedScriptPrefix(app: string, scriptName: string) {
+  if (app === "admin" && scriptName === "build") {
+    return /^node \.\.\/\.\.\/scripts\/cms\/check-payload-database-config\.mjs && next /;
+  }
+
+  if (scriptName === "dev") {
+    return new RegExp(
+      String.raw`^node \.\./\.\./scripts/dev/next-dev\.mjs ${app} \d+$`,
+      "u",
+    );
+  }
+
+  return /^next /;
+}
+
 describe("Bun toolchain pin sync", () => {
   const packageJson = readPackageJson();
 
@@ -243,10 +258,7 @@ describe("Bun toolchain pin sync", () => {
         const script = appPackage.scripts?.[scriptName] ?? "";
         expect(script, `${app} scripts.${scriptName}`).not.toMatch(/--bun\b/);
 
-        const prefix =
-          app === "admin" && scriptName === "build"
-            ? /^node \.\.\/\.\.\/scripts\/cms\/check-payload-database-config\.mjs && next /
-            : /^next /;
+        const prefix = expectedScriptPrefix(app, scriptName);
 
         expect(script, `${app} scripts.${scriptName}`).toMatch(prefix);
       }
