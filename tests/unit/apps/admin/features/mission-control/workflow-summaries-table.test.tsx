@@ -278,11 +278,7 @@ describe("WorkflowSummariesTable (#298)", () => {
       failedOrStopped: 0,
     });
     view.rerender(
-      <WorkflowSummariesTable
-        summaries={runs}
-        status="inProgress"
-        onStatusChange={vi.fn()}
-      />,
+      <WorkflowSummariesTable summaries={runs} status="inProgress" />,
     );
     expect(screen.queryByText("Unconfirmed")).toBeNull();
     expect(screen.getByText("Running")).toBeTruthy();
