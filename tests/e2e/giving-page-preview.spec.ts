@@ -85,12 +85,19 @@ for (const { width, previewMode } of [
     await expect(
       preview.getByText("Teaching in the Rift Valley"),
     ).toBeVisible();
+    await expect(
+      preview.getByText("We serve alongside local churches."),
+    ).toBeVisible();
+    await expect(preview).toHaveJSProperty("inert", true);
+    await expect(preview.locator("input, button, a, form")).toHaveCount(0);
+    await expect(preview).not.toContainText(/USD|\$|Give|Donation amount/i);
+    await expect(preview).not.toContainText(/Updates|approved public posts/);
     await expect(preview).not.toContainText(/Sam|Ortiz|\bSO\b|Nairobi/);
     await expect(preview).not.toContainText(/Our Story|Field Journal/);
     await expect(preview.getByRole("tab")).toHaveCount(0);
     await expect(
       preview.locator(
-        ".lucide-check, .lucide-map-pin, .lucide-instagram, .lucide-facebook, .lucide-twitter, .lucide-youtube, .lucide-globe",
+        ".lucide-check, .lucide-dollar-sign, .lucide-map-pin, .lucide-instagram, .lucide-facebook, .lucide-twitter, .lucide-youtube, .lucide-globe",
       ),
     ).toHaveCount(0);
 
@@ -105,5 +112,16 @@ for (const { width, previewMode } of [
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
+
+    const toggle = page.getByRole("group", { name: "Draft preview" });
+
+    const otherSize = toggle.getByRole("button", {
+      name: previewMode === "mobile" ? "Desktop preview" : "Mobile preview",
+    });
+
+    await expect(otherSize).toHaveAttribute("aria-pressed", "false");
+    await otherSize.click();
+    await expect(otherSize).toHaveAttribute("aria-pressed", "true");
+    await expect(preview).toHaveJSProperty("inert", true);
   });
 }

@@ -1,4 +1,3 @@
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 
@@ -21,34 +20,21 @@ const draft = {
   website: "https://example.org",
 };
 
-const ignore = () => undefined;
-
-const inertRouter = {
-  back: ignore,
-  forward: ignore,
-  refresh: ignore,
-  push: ignore,
-  replace: ignore,
-  prefetch: ignore,
-};
-
 function GivingPagePreviewFixture() {
   const [previewMode, setPreviewMode] = React.useState<PreviewMode>(
     document.body.dataset.previewMode === "desktop" ? "desktop" : "mobile",
   );
 
   return (
-    <AppRouterContext value={inertRouter}>
-      <MotionProvider>
-        <main className="bg-background p-4 text-foreground">
-          <ProfilePreviewColumn
-            profile={draft}
-            previewMode={previewMode}
-            setPreviewMode={setPreviewMode}
-          />
-        </main>
-      </MotionProvider>
-    </AppRouterContext>
+    <MotionProvider>
+      <main className="bg-background p-4 text-foreground">
+        <ProfilePreviewColumn
+          profile={draft}
+          previewMode={previewMode}
+          setPreviewMode={setPreviewMode}
+        />
+      </main>
+    </MotionProvider>
   );
 }
 

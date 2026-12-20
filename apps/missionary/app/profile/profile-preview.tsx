@@ -25,8 +25,6 @@ import {
 
 import type { PreviewMode, ProfileData } from "./profile-model";
 
-import { QuickGive } from "@/features/giving/components/quick-give";
-
 const NO_PUBLIC_NAME = "Support this work";
 
 export type ProfilePreviewFrameProps = {
@@ -88,10 +86,6 @@ function MobileProfilePreview({ profile }: ProfilePreviewFrameProps) {
             {profile.displayName || NO_PUBLIC_NAME}
           </h2>
 
-          <div className="mt-4 flex justify-center shrink-0">
-            <QuickGive workerId="preview" size="sm" />
-          </div>
-
           <div className="mt-6 flex-1 min-h-0 overflow-y-auto pb-4 space-y-3 text-left">
             <p className="text-xs font-semibold text-foreground leading-relaxed italic border-l-2 border-success pl-3">
               {profile.ministryFocus || "Your tagline will appear here"}
@@ -99,13 +93,6 @@ function MobileProfilePreview({ profile }: ProfilePreviewFrameProps) {
             <div className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
               {profile.bio ||
                 "Your story will appear here. Share your calling and ministry work with potential supporters."}
-            </div>
-
-            <div className="border-t border-border pt-3">
-              <h3 className="text-sm font-semibold text-foreground">Updates</h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Your newest approved public posts appear here.
-              </p>
             </div>
           </div>
         </div>
@@ -162,10 +149,6 @@ function DesktopProfilePreview({ profile }: ProfilePreviewFrameProps) {
               </h2>
             </div>
 
-            <div className="mt-3 flex items-center">
-              <QuickGive workerId="preview" size="xs" />
-            </div>
-
             <p className="text-xs font-semibold text-muted-foreground mt-3 line-clamp-1 leading-relaxed italic border-l border-success pl-2">
               {profile.ministryFocus || "Your tagline will appear here"}
             </p>
@@ -205,8 +188,6 @@ export function ProfilePreviewColumn({
           <PreviewToggle value={previewMode} onChange={setPreviewMode} />
         </div>
 
-        {/* Look-only: the give box here belongs to the donor page and
-            has nothing to act on in this app. */}
         <div inert data-giving-page-preview="">
           <AnimatePresence mode="wait">
             {previewMode === "mobile" ? (

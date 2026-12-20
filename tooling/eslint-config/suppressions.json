@@ -130,11 +130,6 @@
       "count": 4
     }
   },
-  "apps/missionary/features/giving/components/quick-give.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    }
-  },
   "packages/missionary/components/activity-feed.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 1

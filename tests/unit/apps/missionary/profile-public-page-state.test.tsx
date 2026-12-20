@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 
-import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
-import pagesRouter from "next/router";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, assert, expect, test, vi } from "vitest";
 
@@ -20,10 +17,7 @@ globalThis.ResizeObserver ??= class {
 
 const profile = { ...initialProfile, firstName: "Jane", lastName: "Doe" };
 
-// The donor app has no published page per missionary yet, so a copied
-// `/workers/jane-doe` link or a "View Public Page" tab would lead supporters
-// to a missing page. The profile says so plainly instead.
-test("offers no copy-link or public-page action while no public page exists", () => {
+test("offers no copy-link or public-page action without a known public URL", () => {
   render(
     <ProfileHeaderActions
       hasChanges={false}
@@ -46,13 +40,11 @@ function renderPreview(
   overrides: Partial<typeof profile> = {},
 ) {
   render(
-    <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
-      <ProfilePreviewColumn
-        profile={{ ...profile, ...overrides }}
-        previewMode={previewMode}
-        setPreviewMode={vi.fn<() => void>()}
-      />
-    </AppRouterContext>,
+    <ProfilePreviewColumn
+      profile={{ ...profile, ...overrides }}
+      previewMode={previewMode}
+      setPreviewMode={vi.fn<() => void>()}
+    />,
   );
 
   const preview = document.querySelector<HTMLElement>(
@@ -119,42 +111,39 @@ test.each(["mobile", "desktop"] as const)(
   },
 );
 
-test("keeps the newest public posts as a section, not a tab", () => {
-  const preview = renderPreview("mobile");
-  expect(
-    within(preview).getByRole("heading", { level: 3, name: "Updates" }),
-  ).toBeTruthy();
-});
-
-// The preview shows how the page will look; its give box and tabs must not
-// act (there is no checkout in the missionary app), while the size toggle
-// stays usable.
 test.each(["mobile", "desktop"] as const)(
-  "keeps the %s preview look-only",
+  "shows the draft tagline and story without assuming public updates on %s",
   (previewMode) => {
-    render(
-      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
-        <ProfilePreviewColumn
-          profile={profile}
-          previewMode={previewMode}
-          setPreviewMode={vi.fn<() => void>()}
-        />
-      </AppRouterContext>,
-    );
-    const preview = document.querySelector("[data-giving-page-preview]");
-    expect(preview?.hasAttribute("inert")).toBe(true);
-    // The give box is inside the look-only preview…
-    expect(preview?.querySelector("input")).not.toBeNull();
+    const preview = renderPreview(previewMode, {
+      ministryFocus: "Teaching in the Rift Valley",
+      bio: "We serve alongside local churches.",
+    });
 
-    // …and every control outside it (the size toggle) stays usable.
-    const controls = [...document.querySelectorAll("button")].filter(
-      (button) => !preview?.contains(button),
-    );
+    const frame = within(preview);
+    expect(frame.getByText("Teaching in the Rift Valley")).toBeTruthy();
+    expect(frame.getByText("We serve alongside local churches.")).toBeTruthy();
+    expect(preview.textContent).not.toMatch(/Updates|approved public posts/);
+  },
+);
 
-    expect(controls.length).toBeGreaterThan(0);
+test.each(["mobile", "desktop"] as const)(
+  "keeps the %s preview inert and free of giving controls and currency",
+  (previewMode) => {
+    const preview = renderPreview(previewMode);
+    expect(preview.hasAttribute("inert")).toBe(true);
+    expect(preview.querySelector("input, button, a, form")).toBeNull();
+    expect(preview.querySelector(".lucide-dollar-sign")).toBeNull();
+    expect(preview.textContent).not.toMatch(/USD|\$|Give|Donation amount/i);
 
-    for (const button of controls) {
+    const toggle = screen.getByRole("group", { name: "Draft preview" });
+
+    for (const name of ["Mobile preview", "Desktop preview"]) {
+      const button = within(toggle).getByRole<HTMLButtonElement>("button", {
+        name,
+      });
+
       expect(button.closest("[inert]")).toBeNull();
+      expect(button.disabled).toBe(false);
     }
   },
 );

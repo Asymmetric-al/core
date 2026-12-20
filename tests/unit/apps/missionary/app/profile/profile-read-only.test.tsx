@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 
-import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
-import pagesRouter from "next/router";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -18,7 +15,6 @@ import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
 
 // The real uploader renders its trigger; only its storage client is stubbed.
 
-// The live preview's give button reads the router.
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
 
@@ -92,11 +88,9 @@ function describedBy(element: HTMLElement) {
 async function loseWriteAccess() {
   render(
     <DraftTestProvider>
-      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
-        <QueryProvider>
-          <ProfilePageClient />
-        </QueryProvider>
-      </AppRouterContext>
+      <QueryProvider>
+        <ProfilePageClient />
+      </QueryProvider>
     </DraftTestProvider>,
   );
 
@@ -174,11 +168,9 @@ test("keeps the photo uploads focusable but unusable, and says why", async () =>
 test("keeps the giving page header and preview to what the public page shows", async () => {
   render(
     <DraftTestProvider>
-      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
-        <QueryProvider>
-          <ProfilePageClient />
-        </QueryProvider>
-      </AppRouterContext>
+      <QueryProvider>
+        <ProfilePageClient />
+      </QueryProvider>
     </DraftTestProvider>,
   );
 
@@ -200,4 +192,7 @@ test("keeps the giving page header and preview to what the public page shows", a
   );
   expect(preview.textContent).not.toMatch(/Ada|Lovelace|AL|London/);
   expect(within(preview).getByText("Analytical engines")).toBeTruthy();
+  expect(preview.hasAttribute("inert")).toBe(true);
+  expect(preview.querySelector("input, button, a, form")).toBeNull();
+  expect(preview.textContent).not.toMatch(/USD|Give|Updates/);
 });
