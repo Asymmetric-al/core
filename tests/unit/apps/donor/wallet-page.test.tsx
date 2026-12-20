@@ -318,6 +318,7 @@ describe("WalletPage", () => {
       }),
     );
     renderPage();
+    expect(screen.getByText(/Opens Stripe/i)).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Manage payment methods" }),
     );
@@ -328,13 +329,17 @@ describe("WalletPage", () => {
     );
   });
 
-  it("explains how payment methods get saved when there are none", () => {
+  it("does not promise a Stripe portal or a card for future checkouts when the wallet is unlinked", () => {
     state.wallet.data = { status: "not_linked", methods: [] };
     renderPage();
     expect(
       screen.getByRole("heading", { name: "No payment methods to show here" }),
     ).toBeTruthy();
-    expect(screen.getByText(/save a card for next time/)).toBeTruthy();
+    expect(screen.queryByText(/Stripe/i)).toBeNull();
+    expect(screen.queryByText(/save a card for next time/i)).toBeNull();
+    expect(
+      screen.getByText(/monthly gifts show card details when available/i),
+    ).toBeTruthy();
     expect(screen.queryAllByRole("link")).toEqual([]);
     expect(
       screen.queryByRole("button", { name: "Manage payment methods" }),
@@ -457,6 +462,7 @@ describe("WalletPage", () => {
     expect(
       screen.getByRole("status", { name: "Loading payment methods" }),
     ).toBeTruthy();
+    expect(screen.queryByText(/Stripe/i)).toBeNull();
   });
 
   it("shows the payment methods loading, not a failure, while a first load waits offline for the connection", () => {
@@ -669,6 +675,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("offline");
     renderPage();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(/Stripe/i)).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Manage payment methods" }),
     ).toBeNull();
