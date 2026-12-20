@@ -550,14 +550,14 @@ describe("contribution operations detail read model", () => {
       blockedReason:
         "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
       nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
+        "The gift record is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
     });
     expect(receiptEntry).toMatchObject({
       available: false,
       blockedReason:
         "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
       nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
+        "The gift record is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
     });
 
     // Refund execution is wired (AL-265), but a gift without any provider

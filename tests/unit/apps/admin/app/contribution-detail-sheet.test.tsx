@@ -244,7 +244,7 @@ describe("ContributionDetailSheet staged gift workflow", () => {
       blockedReason:
         "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
       nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
+        "The gift record is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
       riskLevel: "low" as const,
     },
     {
@@ -253,12 +253,12 @@ describe("ContributionDetailSheet staged gift workflow", () => {
       blockedReason:
         "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
       nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
+        "The gift record is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
       riskLevel: "low" as const,
     },
   ];
 
-  it("explains blocked workflow actions without implying the donation is invalid", () => {
+  it("explains why an unstaged gift is valid but read-only", () => {
     const contribution = {
       ...firstContribution,
       stagedGiftId: null,
@@ -274,10 +274,13 @@ describe("ContributionDetailSheet staged gift workflow", () => {
       />,
     );
 
-    expect(view.getByText(/no staged gift workflow record/i)).toBeTruthy();
-    expect(
-      view.getByText(/donation is valid and shown read-only/i),
-    ).toBeTruthy();
+    const note = view.getByRole("note");
+    expect(note.textContent).toMatch(/no staged gift workflow record/i);
+    expect(note.textContent).toMatch(
+      /the gift record is valid and shown read-only/i,
+    );
+    expect(note.textContent).toMatch(/import or create a staged gift/i);
+    expect(note.textContent).not.toMatch(/donation/i);
 
     expect(view.queryByRole("button", { name: /send receipt/i })).toBeNull();
     expect(view.queryByRole("button", { name: /approve/i })).toBeNull();

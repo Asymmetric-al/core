@@ -309,6 +309,12 @@ export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
 export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =
   "Approve and post this gift before sending a receipt.";
 
+export const NO_STAGED_GIFT_REASON =
+  "This gift has no staged gift workflow record, so finance workflow actions are unavailable.";
+
+export const NO_STAGED_GIFT_NEXT_STEP =
+  "The gift record is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
+
 export const CLOSED_RETURNED_GIFT_REASON =
   "This gift is closed: its whole amount went back before posting.";
 
