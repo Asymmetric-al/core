@@ -111,9 +111,10 @@ carries (a tenant administrator gets it only with that staff role). Since
 WP4b the route stores the image in `cms-media` through a signed upload the
 server issues with its own key, so no build writes `document-uploads/editor/`
 with a signed-in token; the policies match the route all the same. Their
-tenant segment now comes from `authz.caller_member_care_tenant_ids()`, which
-mirrors `authz.caller_tenant_ids()` and also requires a live `member_care`
-staff row and a current staff session. A donor, a missionary and staff of
+tenant segment stays bound to `authz.caller_tenant_ids()`, as the catalog
+gate requires of every request-role Storage policy, and must also be among
+`authz.caller_member_care_tenant_ids()`, which mirrors it and also requires a
+live `member_care` staff row and a current staff session. A donor, a missionary and staff of
 every other role are refused (`42501`); another organization's folder and
 another member's folder stay refused. The read and delete policies are
 unchanged, so an owner still reads and deletes their own earlier uploads.

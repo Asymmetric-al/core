@@ -16,9 +16,11 @@
 --    PARALLEL SAFE, SECURITY DEFINER, owned by postgres, empty search path,
 --    executable by authenticated only.
 -- 2. "editor images owner folder insert" and "editor images owner folder
---    update" take their tenant segment from that function, so they admit the
---    same class the route admits. Every other condition is unchanged.
---    Owners keep reading and deleting their own earlier uploads.
+--    update" keep their tenant segment bound to authz.caller_tenant_ids(),
+--    as the catalog gate requires of every request-role Storage policy, and
+--    also require it among that function's tenants, so they admit the same
+--    class the route admits. Every other condition is unchanged. Owners keep
+--    reading and deleting their own earlier uploads.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-engagement-privacy-and-policy-hygiene-editor-images.md.
 -- Rollback: rollback_20270250030000_al2671_editor_images_care_only.sql.
@@ -62,6 +64,9 @@ ALTER POLICY "editor images owner folder insert" ON storage.objects
     bucket_id = 'document-uploads'
     AND (pg_catalog.string_to_array(name, '/'))[1] = 'editor'
     AND (pg_catalog.string_to_array(name, '/'))[2] IN (
+      SELECT t::TEXT FROM authz.caller_tenant_ids() AS t
+    )
+    AND (pg_catalog.string_to_array(name, '/'))[2] IN (
       SELECT t::TEXT FROM authz.caller_member_care_tenant_ids() AS t
     )
     AND (pg_catalog.string_to_array(name, '/'))[3] = ((SELECT auth.uid()))::TEXT
@@ -74,6 +79,9 @@ ALTER POLICY "editor images owner folder update" ON storage.objects
     AND owner = (SELECT auth.uid())
     AND (pg_catalog.string_to_array(name, '/'))[1] = 'editor'
     AND (pg_catalog.string_to_array(name, '/'))[2] IN (
+      SELECT t::TEXT FROM authz.caller_tenant_ids() AS t
+    )
+    AND (pg_catalog.string_to_array(name, '/'))[2] IN (
       SELECT t::TEXT FROM authz.caller_member_care_tenant_ids() AS t
     )
     AND (pg_catalog.string_to_array(name, '/'))[3] = ((SELECT auth.uid()))::TEXT
@@ -83,6 +91,9 @@ ALTER POLICY "editor images owner folder update" ON storage.objects
     bucket_id = 'document-uploads'
     AND owner = (SELECT auth.uid())
     AND (pg_catalog.string_to_array(name, '/'))[1] = 'editor'
+    AND (pg_catalog.string_to_array(name, '/'))[2] IN (
+      SELECT t::TEXT FROM authz.caller_tenant_ids() AS t
+    )
     AND (pg_catalog.string_to_array(name, '/'))[2] IN (
       SELECT t::TEXT FROM authz.caller_member_care_tenant_ids() AS t
     )

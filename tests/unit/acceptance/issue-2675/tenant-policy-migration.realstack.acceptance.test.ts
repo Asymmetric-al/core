@@ -2777,12 +2777,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(using).toHaveLength(2);
 
           for (const p of using) {
-            expect(p.q, readText(p.n)).toContain(
-              p.n === "editor images owner folder update"
-                ? "authz.caller_member_care_tenant_ids()"
-                : "authz.caller_tenant_ids()",
-            );
+            expect(p.q, readText(p.n)).toContain("authz.caller_tenant_ids()");
           }
+
+          expect(
+            using
+              .filter((p) =>
+                readText(p.q).includes("authz.caller_member_care_tenant_ids()"),
+              )
+              .map((p) => p.n),
+          ).toEqual(["editor images owner folder update"]);
         }));
     });
 
