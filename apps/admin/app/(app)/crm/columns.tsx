@@ -306,14 +306,23 @@ export function CrmRecordSubline({
   }
 
   return (
-    <span className="flex min-w-0 items-center text-xs text-muted-foreground">
-      <CrmRecordSublineMeta recordType={recordType} owner={owner} />
+    <span
+      className={cn(
+        "flex min-w-0 items-center text-xs text-muted-foreground",
+        recordType && owner && subline && "@container/identity flex-wrap",
+      )}
+    >
+      <span className="flex min-w-0 items-center">
+        <CrmRecordSublineMeta recordType={recordType} owner={owner} />
+      </span>
       {subline ? (
         <span
-          className="max-w-fit min-w-0 grow basis-0 truncate"
+          className="max-w-fit min-w-0 grow basis-0 truncate @max-2xs/identity:max-w-full @max-2xs/identity:basis-full"
           title={subline}
         >
-          {recordType || owner ? <CrmSublineSeparator /> : null}
+          {recordType || owner ? (
+            <CrmSublineSeparator className="@max-2xs/identity:hidden" />
+          ) : null}
           {subline}
         </span>
       ) : null}
@@ -351,7 +360,7 @@ export function CrmRecordIdentity({
   const owner = showOwner ? crmRecordOwner(record).label : null;
 
   return (
-    <DataGridRowPrimary onClick={() => onOpen?.(record)}>
+    <DataGridRowPrimary className="w-full" onClick={() => onOpen?.(record)}>
       <SharedNamedViewTransition
         name={crmRecordAvatarTransitionName(record.id)}
       >
@@ -360,7 +369,7 @@ export function CrmRecordIdentity({
           <AvatarFallback>{crmInitials(name)}</AvatarFallback>
         </Avatar>
       </SharedNamedViewTransition>
-      <span className="flex min-w-0 flex-col">
+      <span className="flex min-w-0 flex-1 flex-col">
         <SharedNamedViewTransition
           name={crmRecordTitleTransitionName(record.id)}
         >

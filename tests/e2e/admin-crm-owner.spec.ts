@@ -278,6 +278,82 @@ test.describe("CRM touch controls", () => {
     await expect(page.getByRole("menu")).toBeVisible();
     await expect(page.getByRole("dialog")).toBeHidden();
   });
+
+  test("the phone board reveals the full focused card across lanes", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const active = { ...row, assignedMissionaryName: "Jordan Hale" };
+
+    const atRisk = {
+      ...active,
+      id: "3067aeb2-e105-4d47-ba89-000000000003",
+      displayName: "Casey Brooks",
+      lifecycleStatus: "at_risk",
+      lifetimeGiving: 139_600,
+    };
+
+    const lapsed = {
+      ...active,
+      id: "3067aeb2-e105-4d47-ba89-000000000004",
+      displayName: "Rowan Turner",
+      lifecycleStatus: "lapsed",
+      lifetimeGiving: 102_200,
+    };
+
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({
+        json: { ...list(active), rows: [active, atRisk, lapsed] },
+      }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Show CRM kanban view" }).tap();
+
+    const board = page.getByRole("region", { name: "CRM board" });
+    const first = board.getByRole("button", { name: active.displayName });
+    const next = board.getByRole("button", { name: atRisk.displayName });
+    const total = board.getByText("$1,396.00", { exact: true });
+
+    await expect(first).toBeVisible({ timeout: 90_000 });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(
+      board.getByText("Scroll sideways for At risk and Lapsed"),
+    ).toBeVisible();
+    await expect.soft(total).not.toBeInViewport();
+    await first.press("Tab");
+    await expect(next).toBeFocused();
+    await expect.soft(next).toBeInViewport({ ratio: 1 });
+    await expect(total).toBeInViewport({ ratio: 1 });
+    await next.press("Shift+Tab");
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ ratio: 1 });
+  });
+
+  test("the tablet table keeps the organization readable beside type and owner", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    const owner = "Jordan Hale";
+    const organization = "Community Org 15";
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({
+        json: list({
+          ...row,
+          recordType: "foundation",
+          assignedMissionaryName: owner,
+          primaryOrganization: organization,
+        }),
+      }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+
+    const table = page.getByRole("table");
+    const identity = table.getByRole("button", { name: /^Quinn Reed/ });
+    await expect(identity).toBeVisible({ timeout: 90_000 });
+    await expect(identity.getByText("Foundation")).toBeVisible();
+    await expectLabelFits(identity.getByTitle(owner));
+    await expectLabelFits(identity.getByTitle(organization));
+  });
 });
 
 for (const width of [375, 1024, 1920]) {
