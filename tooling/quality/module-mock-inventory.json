@@ -1,16 +1,16 @@
 {
   "summary": {
-    "total": 333,
-    "moduleMocks": 333,
+    "total": 332,
+    "moduleMocks": 332,
     "namespaceSpies": 0,
     "byCategory": {
       "core-internal": 0,
-      "external-boundary": 333,
+      "external-boundary": 332,
       "dynamic": 0
     },
-    "byWorkspace": { "tests": 333 },
+    "byWorkspace": { "tests": 332 },
     "byExternalSpecifier": {
-      "@supabase/ssr": 78,
+      "@supabase/ssr": 77,
       "next/headers": 59,
       "@supabase/supabase-js": 44,
       "next/server": 20,
@@ -1463,7 +1463,7 @@
     },
     {
       "file": "tests/unit/auth/middleware.test.ts",
-      "line": 45,
+      "line": 46,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1844,16 +1844,6 @@
     {
       "file": "tests/unit/auth/stale-staff-cookie-beside-bearer.test.ts",
       "line": 22,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@supabase/ssr",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/auth/supabase-proxy.test.ts",
-      "line": 16,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

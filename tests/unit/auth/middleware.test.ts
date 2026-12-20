@@ -37,6 +37,7 @@ const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(() => ({
   supabaseCookiesToSetRef: {
     cookies: [] as MockCookieToSet[],
     headers: {},
+    laterCookies: [] as MockCookieToSet[],
   },
   supabaseSessionRef: { userId: null as string | null },
 }));
@@ -62,6 +63,10 @@ vi.mock("@supabase/ssr", () => ({
             supabaseCookiesToSetRef.cookies,
             supabaseCookiesToSetRef.headers,
           );
+        }
+
+        if (supabaseCookiesToSetRef.laterCookies.length > 0) {
+          options.cookies.setAll(supabaseCookiesToSetRef.laterCookies, {});
         }
 
         return Promise.resolve({
@@ -111,6 +116,7 @@ function mockNoConfig() {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
   supabaseCookiesToSetRef.cookies = [];
   supabaseCookiesToSetRef.headers = {};
+  supabaseCookiesToSetRef.laterCookies = [];
   supabaseSessionRef.userId = null;
 }
 
@@ -157,6 +163,36 @@ describe("createAuthMiddleware", () => {
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
     expect(response.cookies.get("sb-session.0")?.value).toBe("fresh");
+  });
+
+  it("keeps earlier cookie chunks and the cache policy when the provider writes twice in one refresh (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)", async () => {
+    mockConfigWithUser();
+    supabaseCookiesToSetRef.cookies = [
+      { name: "sb-session.0", value: "first" },
+    ];
+    supabaseCookiesToSetRef.headers = {
+      "Cache-Control": "private, no-store",
+      Expires: "0",
+      Pragma: "no-cache",
+    };
+    supabaseCookiesToSetRef.laterCookies = [
+      { name: "sb-session.1", value: "second" },
+    ];
+
+    const request = new NextRequest("https://example.org/donor-dashboard");
+
+    const response = await createAuthMiddleware()(request);
+
+    const forwarded = response.headers.get("x-middleware-request-cookie");
+    expect(forwarded).toContain("sb-session.0=first");
+    expect(forwarded).toContain("sb-session.1=second");
+    expect(response.cookies.get("sb-session.0")?.value).toBe("first");
+    expect(response.cookies.get("sb-session.1")?.value).toBe("second");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
+    expect(response.headers.get("expires")).toBe("0");
+    expect(response.headers.get("pragma")).toBe("no-cache");
   });
 
   it.each(["/donor-dashboard", "/api/donor-portal/summary"])(
