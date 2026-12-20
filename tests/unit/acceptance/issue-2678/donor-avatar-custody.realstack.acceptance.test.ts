@@ -1027,8 +1027,8 @@ describe.skipIf(!ADMIN_URL)(
 
             return {
               rows: res.rows,
-              code: null as string | null,
-              hint: null as string | null,
+              code: null,
+              hint: null,
               message: "",
             };
           } catch (error) {

@@ -93,36 +93,61 @@ type StoredObject = {
   version: number;
 };
 
-const fakeState = {
-  rows: new Map<string, AssetRow>(),
-  objects: new Map<string, StoredObject>(),
-  uploadCalls: [] as string[],
-  removeCalls: [] as string[][],
-  signedUploadCalls: [] as string[],
-  downloadCalls: [] as string[],
-  streamDownloadCalls: [] as string[],
-  onBeforeCasUpdate: null as null | ((id: string) => void | Promise<void>),
-  onBeforeStagingDownload: null as
-    | null
-    | ((path: string) => void | Promise<void>),
-  onAfterUpload: null as null | ((path: string) => void),
-  nextDownloadError: null as null | { message: string; statusCode: string },
-  nextStreamError: null as null | { message: string; statusCode: string },
-  nextUploadError: null as null | { message: string; statusCode: string },
-  nextUpdateError: null as null | { message: string; code?: string },
-  nextStreamBody: null as null | ReadableStream<Uint8Array>,
-  ministryUploads: new Map<string, MinistryUpload>(),
-  rpcCalls: [] as { fn: string; params: RpcParams }[],
-  existsCalls: [] as string[],
-  headStatuses: new Map<string, number>(),
-  customRpcHandler: null as
+type StorageFailure = { message: string; statusCode: string };
+
+interface MediaState {
+  rows: Map<string, AssetRow>;
+  objects: Map<string, StoredObject>;
+  uploadCalls: string[];
+  removeCalls: string[][];
+  signedUploadCalls: string[];
+  downloadCalls: string[];
+  streamDownloadCalls: string[];
+  onBeforeCasUpdate: null | ((id: string) => void | Promise<void>);
+  onBeforeStagingDownload: null | ((path: string) => void | Promise<void>);
+  onAfterUpload: null | ((path: string) => void);
+  nextDownloadError: StorageFailure | null;
+  nextStreamError: StorageFailure | null;
+  nextUploadError: StorageFailure | null;
+  nextUpdateError: null | { message: string; code?: string };
+  nextStreamBody: ReadableStream<Uint8Array> | null;
+  ministryUploads: Map<string, MinistryUpload>;
+  rpcCalls: { fn: string; params: RpcParams }[];
+  existsCalls: string[];
+  headStatuses: Map<string, number>;
+  customRpcHandler:
     | null
     | ((
         fnName: string,
         params: RpcParams,
-      ) => Promise<{ data: unknown; error: unknown } | null>),
-  nextRemoveError: null as null | { message: string; statusCode?: string },
-  keepObjectOnRemove: new Set<string>(),
+      ) => Promise<{ data: unknown; error: unknown } | null>);
+  nextRemoveError: null | { message: string; statusCode?: string };
+  keepObjectOnRemove: Set<string>;
+}
+
+const fakeState: MediaState = {
+  rows: new Map(),
+  objects: new Map(),
+  uploadCalls: [],
+  removeCalls: [],
+  signedUploadCalls: [],
+  downloadCalls: [],
+  streamDownloadCalls: [],
+  onBeforeCasUpdate: null,
+  onBeforeStagingDownload: null,
+  onAfterUpload: null,
+  nextDownloadError: null,
+  nextStreamError: null,
+  nextUploadError: null,
+  nextUpdateError: null,
+  nextStreamBody: null,
+  ministryUploads: new Map(),
+  rpcCalls: [],
+  existsCalls: [],
+  headStatuses: new Map(),
+  customRpcHandler: null,
+  nextRemoveError: null,
+  keepObjectOnRemove: new Set(),
 };
 
 const assetRpc = z.object({ p_tenant_id: z.string(), p_asset_id: z.string() });
@@ -898,7 +923,7 @@ describe("media-store custody and Sharp sanitization", () => {
     await finalizeMediaUpload(authA, { assetId });
     const assignmentId = randomUUID();
 
-    const staff = {
+    const staff: AuthenticatedContext = {
       ...authA,
       assignment: {
         assignmentId,
@@ -909,7 +934,7 @@ describe("media-store custody and Sharp sanitization", () => {
         isTenantAdmin: false,
         revision: "1",
       },
-    } as AuthenticatedContext;
+    };
 
     const staffSession = (row: unknown) => ({
       rpc: vi.fn(async (fn: string) =>

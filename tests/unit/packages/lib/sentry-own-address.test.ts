@@ -29,7 +29,7 @@ type ReplayOptions = ReturnType<
 const sdk = vi.hoisted(() => ({
   inits: new Array<InitOptions>(),
   replays: new Array<{ name: string; options: ReplayOptions }>(),
-  installed: [] as string[],
+  installed: new Array<string>(),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record each app's tunnel and the point Replay is installed without starting a recording or exporting events during sign-in navigation.

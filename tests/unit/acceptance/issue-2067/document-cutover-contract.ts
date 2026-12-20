@@ -118,9 +118,7 @@ export const DOCUMENT_CUTOVER_FUNCTION_NAMES: readonly string[] =
 export function contractFunction(
   name: string,
 ): DocumentCutoverFunction | undefined {
-  return (
-    DOCUMENT_CUTOVER_FUNCTIONS as readonly DocumentCutoverFunction[]
-  ).find((fn) => fn.name === name);
+  return DOCUMENT_CUTOVER_FUNCTIONS.find((fn) => fn.name === name);
 }
 
 /** Postgres types allowed in a function result (ruling 11: counts only). */

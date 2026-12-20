@@ -67,7 +67,7 @@ function fund(
   };
 }
 
-let funds = [] as ReturnType<typeof fund>[];
+let funds: ReturnType<typeof fund>[] = [];
 
 function defaultFunds() {
   return [

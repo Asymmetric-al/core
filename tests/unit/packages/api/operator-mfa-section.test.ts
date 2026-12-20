@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Mock } from "vitest";
 import {
   afterEach,
   assert,
@@ -30,13 +31,24 @@ interface Gate {
   opened: Promise<void>;
 }
 
-const h = vi.hoisted(() => ({
+interface MfaState {
+  factors: Map<string, string>;
+  levels: string[];
+  gates: Gate[];
+  calls: string[];
+  seq: number;
+  lease: string | null;
+  leases: number;
+  transport: Mock<(transport: { fetch?: typeof fetch }) => void>;
+}
+
+const h = vi.hoisted((): MfaState => ({
   factors: new Map<string, string>(),
-  levels: [] as string[],
-  gates: [] as Gate[],
-  calls: [] as string[],
+  levels: [],
+  gates: [],
+  calls: [],
   seq: 0,
-  lease: null as string | null,
+  lease: null,
   leases: 0,
   transport: vi.fn<(transport: { fetch?: typeof fetch }) => void>(),
 }));

@@ -9,7 +9,9 @@ export type EditorImagePurpose = (typeof EDITOR_IMAGE_PURPOSES)[number];
 export function isEditorImagePurpose(
   value: unknown,
 ): value is EditorImagePurpose {
-  return (EDITOR_IMAGE_PURPOSES as readonly unknown[]).includes(value);
+  const purposes: readonly unknown[] = EDITOR_IMAGE_PURPOSES;
+
+  return purposes.includes(value);
 }
 
 /**

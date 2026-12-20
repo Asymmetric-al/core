@@ -9,12 +9,17 @@ import { workflowDispatchEventId } from "../../workflows/ledger";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
-const retryRequestSchema = z
-  .object({
+const retryRequestSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
     inboundEmailRowId: z.uuid(),
     kind: z.enum(["body", "attachments"]),
-  })
-  .strict();
+  }),
+  z.strictObject({
+    inboundEmailRowId: z.uuid(),
+    kind: z.literal("routing"),
+    failedDispatchRequestId: z.uuid(),
+  }),
+]);
 
 const dispatchRowSchema = z.object({
   id: z.string(),
@@ -239,14 +244,23 @@ export const POST = withOperation(
       );
     }
 
-    const { data, error } = await sessionClient.rpc(
-      "support_request_inbound_retry",
-      {
-        p_tenant_id: auth.tenantId,
-        p_inbound_email_id: parsed.data.inboundEmailRowId,
-        p_kind: parsed.data.kind,
-      },
-    );
+    const target = {
+      p_tenant_id: auth.tenantId,
+      p_inbound_email_id: parsed.data.inboundEmailRowId,
+    };
+
+    const { kind } = parsed.data;
+
+    const { data, error } =
+      kind === "routing"
+        ? await sessionClient.rpc("support_retry_inbound_routing", {
+            ...target,
+            p_expected_dispatch_id: parsed.data.failedDispatchRequestId,
+          })
+        : await sessionClient.rpc("support_request_inbound_retry", {
+            ...target,
+            p_kind: kind,
+          });
 
     if (error) {
       if (error.code === "P0002") {
@@ -264,6 +278,30 @@ export const POST = withOperation(
         { error: "Inbound retry failed." },
         { status: 500 },
       );
+    }
+
+    if (kind === "routing") {
+      const result = z
+        .object({
+          status: z.enum(["not_found", "not_needed", "queued_for_recovery"]),
+        })
+        .parse(data);
+
+      if (result.status === "not_found") {
+        return NextResponse.json(
+          { error: "Inbound email not found." },
+          { status: 404 },
+        );
+      }
+
+      if (result.status === "queued_for_recovery") {
+        return NextResponse.json(
+          { status: result.status, dispatch: result.status },
+          { status: 202 },
+        );
+      }
+
+      return NextResponse.json({ status: result.status, dispatch: null });
     }
 
     const payloadResult = retryCommandPayloadSchema.safeParse(
@@ -304,7 +342,7 @@ export const POST = withOperation(
       auth.tenantId,
       payload.request,
       payload.claim_id ?? null,
-      parsed.data.kind,
+      kind,
     );
 
     if (outcome === "dead_letter") {

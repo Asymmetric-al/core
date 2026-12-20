@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
+import { expect } from "@playwright/test";
 import { z } from "zod";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
@@ -14,6 +15,7 @@ import type {
   E2EAuthSession,
 } from "../../../packages/auth/e2e-auth";
 import {
+  parseTenantAddress,
   stripTenantAddress,
   withTenantAddress,
 } from "../../../packages/auth/tenant-address";
@@ -300,13 +302,41 @@ export async function restoreRevokedMemberships() {
 }
 
 /** The scope the page's `TenantDocument` was rendered with. */
-export async function documentScope(page: Page) {
-  const marker = page.locator("[data-tenant-scope]");
+export async function documentScope(page: Page, timeout = 90_000) {
+  const read = () =>
+    page.locator("[data-tenant-scope]").evaluateAll((markers) =>
+      markers.map((marker) => ({
+        pathname: location.pathname,
+        prefix: marker.getAttribute("data-tenant-scope"),
+        assignment: marker.getAttribute("data-tenant-assignment"),
+      })),
+    );
 
-  return {
-    prefix: await marker.getAttribute("data-tenant-scope"),
-    assignment: await marker.getAttribute("data-tenant-assignment"),
-  };
+  let scopes: Awaited<ReturnType<typeof read>> = [];
+  await expect(async () => {
+    const previous = scopes;
+    scopes = await read();
+    expect(scopes, "Expected one [data-tenant-scope] marker").toHaveLength(1);
+    expect(scopes, "Expected a settled [data-tenant-scope] marker").toEqual(
+      previous,
+    );
+  }).toPass({ timeout, intervals: [50, 100, 250] });
+
+  const [scope] = scopes;
+
+  if (!scope?.assignment) {
+    throw new Error("Expected a tenant marker with a data-tenant-assignment");
+  }
+
+  const address = parseTenantAddress(scope.pathname);
+
+  if (address && scope.prefix !== address.prefix) {
+    throw new Error(
+      `Expected tenant scope ${address.prefix}, received ${scope.prefix}`,
+    );
+  }
+
+  return { prefix: scope.prefix, assignment: scope.assignment };
 }
 
 /** Counts full document loads in the main frame; a soft navigation issues none. */
