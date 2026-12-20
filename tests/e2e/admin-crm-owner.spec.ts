@@ -9,6 +9,7 @@ import { expectTouchTarget } from "./helpers/touch";
 
 import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
 
+const ownerLabel = "Owner (assigned missionary)";
 const unavailable = "Assigned (name unavailable)";
 const earlier = "2026-10-10T06:00:00.123400Z";
 const later = "2026-10-10T06:00:00.123401Z";
@@ -306,9 +307,8 @@ function property(dialog: Locator, label: string) {
 }
 
 async function expectOwner(dialog: Locator, value: string) {
-  await expect(
-    property(dialog, "Owner").or(property(dialog, "Assigned missionary")),
-  ).toHaveText([value, value]);
+  await expect(property(dialog, ownerLabel)).toHaveText(value);
+  await expect(property(dialog, "Assigned missionary")).toHaveCount(0);
 }
 
 async function openDonorDialogAndVerifyInitialState(
@@ -338,13 +338,11 @@ async function openDonorDialogAndVerifyInitialState(
   );
 
   if (first === "grid") {
-    await expect(property(dialog, "Supported missionaries")).toContainText(
-      "Loading giving details",
-    );
+    await expect(
+      property(dialog, "Missionaries supported by gifts"),
+    ).toContainText("Loading giving details");
 
-    if (!name) {
-      await expectLabelFits(property(dialog, "Owner"));
-    }
+    await expectLabelFits(property(dialog, ownerLabel));
 
     return;
   }
@@ -389,9 +387,9 @@ for (const first of ["grid", "detail"] as const) {
       }
 
       await expect(dialog).toHaveAccessibleName(row.displayName);
-      await expect(property(dialog, "Supported missionaries")).toHaveText(
-        "Gift Recipient",
-      );
+      await expect(
+        property(dialog, "Missionaries supported by gifts"),
+      ).toHaveText("Gift Recipient");
       await expectOwner(dialog, "—Not set");
     });
   }
