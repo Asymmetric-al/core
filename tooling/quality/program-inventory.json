@@ -611,6 +611,13 @@
       "kind": "fixture"
     },
     {
+      "path": "tests/fixtures/base-ui-compliance/profile-save-contracts.tsx",
+      "files": 1,
+      "class": "none",
+      "roots": "",
+      "kind": "fixture"
+    },
+    {
       "path": "tests/fixtures/base-ui-compliance/shadscan-contracts.tsx",
       "files": 1,
       "class": "none",

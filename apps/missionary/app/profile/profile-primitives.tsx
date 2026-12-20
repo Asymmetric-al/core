@@ -169,7 +169,6 @@ export function SocialIcon({
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.8 }}
       whileHover={{ scale: 1.1, y: -1 }}
-      whileTap={{ scale: 0.98 }}
       transition={springTransition}
     >
       {renderSocialIcon(platform)}
@@ -598,11 +597,7 @@ export function ProfileHeaderActions({
         )}
       </AnimatePresence>
 
-      <motion.div
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        layout
-      >
+      <motion.div whileHover={{ scale: 1.02 }} layout>
         <Button
           ref={saveRef}
           aria-labelledby={`${pendingActionLabelId}-28`}
