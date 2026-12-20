@@ -2,8 +2,8 @@
 -- organization fund. A later closure or visibility change affects giving,
 -- not the safety of the release. No head, release or fund is rewritten.
 -- Existing functions retain ownership and grants via CREATE OR REPLACE.
--- To revert, restore the original four readers from 20261213020000,
--- 20261218040000, 20261225010000 and 20270116010000 in a forward migration.
+-- To revert, restore the original readers from 20261213020000,
+-- 20261218040000, 20261225010000, 20270116010000 and 20270149010000 in a forward migration.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -61,43 +61,99 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
          );
 $$;
 
-CREATE FUNCTION private.unavailable_site_funds(p_tenant_id uuid, p_fund_ids uuid[])
+-- NULL means the body is safe to cache. An empty array means that all
+-- destinations are currently available, but the next request must check again.
+-- Absolute destinations can become local when a new name becomes ready. The
+-- frozen references alone cannot describe those links, even before activation.
+CREATE FUNCTION private.unavailable_site_funds(p_release public.site_releases)
 RETURNS uuid[]
-LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
-  SELECT ARRAY(
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  v_ids uuid[] := p_release.referenced_fund_ids;
+BEGIN
+  IF p_release.fund_id IS NOT NULL THEN
+    v_ids := v_ids || p_release.fund_id;
+  END IF;
+
+  -- Only a UUID-bearing URL can acquire a fund reference. The decoded UUID
+  -- is a cache hint only. The publish parser decides ownership and identity.
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.jsonb_path_query(p_release.body,
+        'strict $.** ? (@.type() == "object").keyvalue() ? (
+          (@.key == "primaryCtaHref" || @.key == "buttonHref" || @.key == "url" || @.key == "href")
+          && @.value.type() == "string" && @.value like_regex "^[^/#]|^//"
+        ).value'
+      ) AS candidate(href)
+     WHERE (private.plain_link_text(candidate.href #>> '{}') COLLATE "C")
+           ~* '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+  ) THEN
+    SELECT v_ids || links.fund_ids INTO v_ids
+      FROM private.extract_core_links_from_body(p_release.tenant_id, p_release.body) AS links;
+  ELSIF pg_catalog.cardinality(v_ids) = 0 THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN ARRAY(
     SELECT f.id FROM public.funds AS f
-     WHERE f.tenant_id = p_tenant_id
-       AND f.id = ANY (p_fund_ids)
+     WHERE f.tenant_id = p_release.tenant_id
+       AND f.id = ANY (v_ids)
        AND f.fund_kind = 'organization'
        AND (f.is_active IS NOT TRUE OR f.public_visibility = 'hidden')
   );
+END;
 $$;
-ALTER FUNCTION private.unavailable_site_funds(uuid, uuid[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.unavailable_site_funds(uuid, uuid[])
+ALTER FUNCTION private.unavailable_site_funds(public.site_releases) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.unavailable_site_funds(public.site_releases)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
--- Only a release with an unavailable fund needs a walk. Inspect the very same
--- fields and URL forms as publish, including encoded and absolute own-site
--- checkout links. Blank the whole destination so no generic checkout remains.
-CREATE FUNCTION private.hide_unavailable_fund_links(
-  p_tenant_id uuid, p_body jsonb, p_unavailable uuid[]
-)
+CREATE FUNCTION private.public_site_body(p_release public.site_releases)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
+  v_body jsonb := p_release.body;
+  v_unavailable uuid[] := private.unavailable_site_funds(p_release);
   v_path text[];
+  v_target text;
 BEGIN
-  IF pg_catalog.cardinality(p_unavailable) = 0 THEN
-    RETURN p_body;
+  IF v_unavailable IS NULL THEN
+    RETURN v_body;
   END IF;
 
-  IF p_body->>'fundId' = ANY (p_unavailable::text[]) THEN
-    p_body := p_body - 'fundId';
+  IF p_release.doc_kind = 'page' THEN
+    v_body := v_body || '{"hasFundReferences": true}'::jsonb;
   END IF;
 
+  -- Earlier project starters stored both default Give buttons as /give.
+  -- Use the admitted subject, leaving separately labelled general giving alone.
+  IF p_release.subject_kind = 'project' AND p_release.fund_id IS NOT NULL
+     AND pg_catalog.jsonb_typeof(v_body->'blocks') = 'array' THEN
+    v_target := CASE WHEN p_release.fund_id = ANY(v_unavailable) THEN ''
+                     ELSE '/checkout?fund_id=' || p_release.fund_id::text END;
+    FOR v_path IN
+      SELECT ARRAY['blocks', (b.pos - 1)::text,
+                   CASE WHEN b.block->>'blockType' = 'hero' THEN 'primaryCtaHref' ELSE 'buttonHref' END]
+        FROM pg_catalog.jsonb_array_elements(v_body->'blocks') WITH ORDINALITY AS b(block, pos)
+       WHERE b.block @> '{"blockType":"hero","primaryCtaLabel":"Give","primaryCtaHref":"/give"}'
+          OR b.block @> '{"blockType":"call-to-action","buttonLabel":"Give","buttonHref":"/give"}'
+    LOOP
+      v_body := pg_catalog.jsonb_set(v_body, v_path, pg_catalog.to_jsonb(v_target));
+    END LOOP;
+  END IF;
+
+  IF pg_catalog.cardinality(v_unavailable) = 0 THEN
+    RETURN v_body;
+  END IF;
+
+  IF v_body->>'fundId' = ANY (v_unavailable::text[]) THEN
+    v_body := v_body - 'fundId';
+  END IF;
+
+  -- Use the publish parser on each destination so that hiding one target
+  -- never rewrites an unrelated link or falls through to generic checkout.
   FOR v_path IN
     WITH RECURSIVE nodes(path, val) AS (
-      SELECT ARRAY[]::text[], p_body
+      SELECT ARRAY[]::text[], v_body
       UNION ALL
       SELECT n.path || item.key, item.val
         FROM nodes AS n
@@ -117,19 +173,65 @@ BEGIN
        AND pg_catalog.jsonb_typeof(n.val) = 'string'
        AND EXISTS (
          SELECT 1 FROM private.extract_core_links_from_body(
-           p_tenant_id, pg_catalog.jsonb_build_object('href', n.val)
+           p_release.tenant_id, pg_catalog.jsonb_build_object('href', n.val)
          ) AS link
-          WHERE link.fund_ids && p_unavailable
+          WHERE link.fund_ids && v_unavailable
        )
   LOOP
-    p_body := pg_catalog.jsonb_set(p_body, v_path, '""'::jsonb);
+    v_body := pg_catalog.jsonb_set(v_body, v_path, '""'::jsonb);
   END LOOP;
-  RETURN p_body;
+  RETURN v_body;
 END;
 $$;
-ALTER FUNCTION private.hide_unavailable_fund_links(uuid, jsonb, uuid[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.hide_unavailable_fund_links(uuid, jsonb, uuid[])
+ALTER FUNCTION private.public_site_body(public.site_releases) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.public_site_body(public.site_releases)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+-- During migration-first rollout and rollback a previous donor build may
+-- still have the unfiltered body cached. Preserve its refusal, including the
+-- Site standing. Reader capability never overrides a safety or ownership gate.
+CREATE OR REPLACE FUNCTION public.admit_public_request_v2(p_host text, p_path text)
+RETURNS TABLE (
+  tenant_id uuid,
+  release_id uuid,
+  listed boolean,
+  site_id uuid,
+  generation bigint
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT CASE WHEN p_path IS NULL OR page.release_id IS NOT NULL THEN n.tenant_id END,
+         page.release_id, page.listed, n.site_id, n.generation
+    FROM public.admit_public_request(p_host, NULL) AS n
+    LEFT JOIN LATERAL (
+      SELECT h.release_id, r.reach = 'listed' AS listed
+        FROM public.site_release_heads AS h
+        JOIN public.site_releases AS r
+          ON r.tenant_id = h.tenant_id AND r.id = h.release_id
+       WHERE h.tenant_id = n.tenant_id
+         AND h.site_id = n.site_id
+         AND h.doc_kind = 'page'
+         AND h.locale = 'en'
+         AND h.status = 'live'
+         AND h.path = (p_path COLLATE "C")
+         AND pg_catalog.left(p_path, 1) = '/'
+         AND private.normalize_site_page_path(
+               CASE WHEN p_path = '/' THEN 'home' ELSE pg_catalog.substr(p_path, 2) END
+             ) = (p_path COLLATE "C")
+         AND private.site_release_servable(
+               r.tenant_id,
+               r.referenced_worker_ids || r.ministry_assignment_id,
+               r.referenced_fund_ids || r.fund_id,
+               r.reach
+             )
+         AND CASE WHEN (NULLIF(pg_catalog.current_setting('request.headers', true), '')::jsonb
+                        ->>'x-asym-live-fund-links') = '1' THEN true
+                  ELSE COALESCE(pg_catalog.cardinality(private.unavailable_site_funds(r)), 0) = 0 END
+    ) AS page ON true;
+$$;
 
 CREATE OR REPLACE FUNCTION public.read_public_project_frame(p_host text, p_path text, p_release_id uuid)
 RETURNS TABLE (fund_id uuid, name text, public_note text)
@@ -170,13 +272,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.read_public_release(p_host text, p_path text, p_release_id uuid)
 RETURNS TABLE (body jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT CASE WHEN r.fund_id IS NULL AND pg_catalog.cardinality(r.referenced_fund_ids) = 0
-              THEN r.body
-              ELSE private.hide_unavailable_fund_links(
-                     r.tenant_id, r.body,
-                     private.unavailable_site_funds(r.tenant_id, r.referenced_fund_ids || r.fund_id)
-                   ) || '{"hasFundReferences": true}'::jsonb
-         END
+  SELECT private.public_site_body(r)
     FROM public.admit_public_request(p_host, p_path) AS a
     JOIN public.site_releases AS r
       ON r.tenant_id = a.tenant_id
@@ -198,10 +294,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT s.name,
-         (SELECT private.hide_unavailable_fund_links(
-                   nav.tenant_id, nav.body,
-                   private.unavailable_site_funds(nav.tenant_id, nav.referenced_fund_ids)
-                 )
+         (SELECT private.public_site_body(nav)
             FROM public.site_release_heads AS h
             JOIN public.site_releases AS nav
               ON nav.tenant_id = h.tenant_id
@@ -243,9 +336,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
        AND h.status = 'live'
        AND p_tenant_id = authz.current_tenant_id()
        AND authz.assignment_holds('web_studio.edit')
-       AND pg_catalog.cardinality(private.unavailable_site_funds(
-             r.tenant_id, r.referenced_fund_ids || r.fund_id
-           )) > 0
+       AND pg_catalog.cardinality(private.unavailable_site_funds(r)) > 0
   );
 $$;
 ALTER FUNCTION public.web_studio_release_fund_unavailable(uuid, uuid) OWNER TO postgres;

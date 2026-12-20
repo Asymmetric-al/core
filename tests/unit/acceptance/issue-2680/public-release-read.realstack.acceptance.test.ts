@@ -5,6 +5,7 @@ import { Client } from "pg";
 import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { findPageStarter } from "../../../../apps/admin/src/cms/starters";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
   ADMISSION_TABLES,
@@ -125,6 +126,101 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       },
     );
+
+    it("keeps pages with ordinary absolute and template links cacheable", async () => {
+      const path = "/other-links";
+
+      const content = {
+        blocks: [
+          { primaryCtaHref: "https:about-us" },
+          { buttonHref: "/give" },
+          { fields: { url: "https://partner.example.org/partners" } },
+        ],
+      };
+
+      await db.query("savepoint ordinary");
+
+      try {
+        const release = await insertRelease(db, id, {
+          tenant: id.TA,
+          site: id.sites.a,
+          kind: "page",
+          path,
+          body: content,
+        });
+
+        await expect(body(id.hosts.a, path, release)).resolves.toEqual([
+          { body: content },
+        ]);
+      } finally {
+        await db.query("rollback to savepoint ordinary");
+      }
+    });
+
+    it("projects already published starter Give links from the release subject without changing the stored body", async () => {
+      const path = "/legacy-school";
+      const fund = id.funds.open;
+      const target = `/checkout?fund_id=${fund}`;
+
+      const general = {
+        blockType: "call-to-action",
+        buttonLabel: "General giving",
+        buttonHref: "/give",
+      };
+
+      const original = {
+        family: "project",
+        fundId: fund,
+        blocks: [...(findPageStarter("project")?.layout() ?? []), general],
+      };
+
+      await db.query("savepoint starter");
+
+      try {
+        const release = await insertRelease(db, id, {
+          tenant: id.TA,
+          site: id.sites.a,
+          kind: "page",
+          path,
+          subject: { kind: "project", fund },
+          body: original,
+        });
+
+        const expectLinks = (href: string) =>
+          expect(body(id.hosts.a, path, release)).resolves.toMatchObject([
+            {
+              body: {
+                hasFundReferences: true,
+                blocks: [
+                  { primaryCtaHref: href },
+                  { blockType: "rich-text" },
+                  { buttonHref: href },
+                  general,
+                ],
+              },
+            },
+          ]);
+
+        await expectLinks(target);
+        await db.query(
+          "update public.funds set is_active = false where id = $1",
+          [fund],
+        );
+        await expectLinks("");
+        await db.query(
+          "update public.funds set is_active = true where id = $1",
+          [fund],
+        );
+        await expectLinks(target);
+        await expect(
+          read("select body from public.site_releases where id = $1", [
+            release,
+          ]),
+        ).resolves.toEqual([{ body: original }]);
+      } finally {
+        await db.query("rollback to savepoint starter");
+      }
+    });
 
     it("hides only unavailable Give links and the bound ID, then restores the original links without republishing", async () => {
       const path = "/support";

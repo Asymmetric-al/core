@@ -20,7 +20,7 @@ import {
   migration,
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
-import { claimSql } from "../issue-2676/site-fixture";
+import { claimSql, setProofsSql } from "../issue-2676/site-fixture";
 import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -526,6 +526,115 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         });
+      });
+    });
+
+    it("rechecks absolute Give links in the page, menu and editor as a second domain becomes ready", async () => {
+      await aside(async () => {
+        const fund = randomUUID();
+        await db.query(
+          `insert into public.funds (id, tenant_id, legal_entity_id, name, fund_kind, public_visibility)
+           values ($1, $2, $2, 'School', 'organization', 'listed')`,
+          [fund, id.TA],
+        );
+        const siteId = await placeSite(id.TA, "School", hosts.a3, randomUUID());
+        await db.query(
+          claimSql({ host: hosts.a4, tenant: id.TA, site: siteId, proofs: 4 }),
+        );
+        const link = `https://${hosts.a4}/checkout?%66und_id=${fund.replaceAll("-", "%2D")}`;
+        const external = `https://${hosts.b}/checkout?fund_id=${fund}`;
+
+        const page = (href: string) => ({
+          blocks: [{ buttonHref: href }, { primaryCtaHref: external }],
+        });
+
+        const menu = (href: string) => ({
+          items: [
+            { label: "School", href },
+            { label: "Partner", href: external },
+          ],
+        });
+
+        const release = await insertRelease(db, publisher, {
+          tenant: id.TA,
+          site: siteId,
+          path: "/",
+          kind: "page",
+          body: page(link),
+        });
+
+        const nav = await insertRelease(db, publisher, {
+          tenant: id.TA,
+          site: siteId,
+          path: null,
+          kind: "navigation",
+          body: menu(link),
+        });
+
+        const editor = asRole(db, id);
+
+        const check = async (visible: boolean) => {
+          const href = visible ? link : "";
+          await expect
+            .soft(
+              asAnon(
+                "select body from public.read_public_release($1, '/', $2)",
+                [hosts.a3, release],
+              ),
+            )
+            .resolves.toEqual({
+              rows: [{ body: { ...page(href), hasFundReferences: true } }],
+            });
+          await expect.soft(site(hosts.a3)).resolves.toEqual({
+            rows: [{ name: "School", navigation: menu(href) }],
+          });
+
+          for (const live of [release, nav]) {
+            await expect
+              .soft(
+                editor(
+                  "authenticated",
+                  who(id, "UST", "mST", "TA"),
+                  `select public.web_studio_release_fund_unavailable(${lit(id.TA)}, ${lit(live)}) as unavailable`,
+                ),
+              )
+              .resolves.toMatchObject({
+                code: null,
+                rows: [{ unavailable: !visible }],
+              });
+          }
+        };
+
+        const ownership = () =>
+          db.query(
+            "select state, private.is_core_publish_host(tenant_id, host) as own from public.site_domains where host = $1",
+            [hosts.a4],
+          );
+
+        await expect(ownership()).resolves.toMatchObject({
+          rows: [{ own: false }],
+        });
+        await check(true);
+        await db.query(
+          "update public.funds set public_visibility = 'hidden' where id = $1",
+          [fund],
+        );
+        await check(true);
+        await db.query(setProofsSql(hosts.a4, 5));
+        await expect(ownership()).resolves.toMatchObject({
+          rows: [{ state: "ready", own: true }],
+        });
+        await check(false);
+        await db.query(setProofsSql(hosts.a4, 6));
+        await expect(ownership()).resolves.toMatchObject({
+          rows: [{ state: "active", own: true }],
+        });
+        await check(false);
+        await db.query(
+          "update public.funds set public_visibility = 'listed' where id = $1",
+          [fund],
+        );
+        await check(true);
       });
     });
 

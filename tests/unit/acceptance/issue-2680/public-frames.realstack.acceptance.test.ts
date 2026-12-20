@@ -854,6 +854,18 @@ describe.skipIf(!ADMIN_URL)(
             const [host, path, release] = onA("/p-open");
             await expect(
               read(
+                "select tenant_id, release_id, listed from public.admit_public_request_v2($1,$2)",
+                [host, path],
+                "anon",
+              ),
+            ).resolves.toEqual([
+              { tenant_id: null, release_id: null, listed: null },
+            ]);
+            await db.query(
+              `set local request.headers = '{"x-asym-live-fund-links":"1"}'`,
+            );
+            await expect(
+              read(
                 "select release_id from public.admit_public_request_v2($1,$2)",
                 [host, path],
                 "anon",

@@ -30,6 +30,7 @@ type ReleaseTestState = {
   answer: RpcAnswer;
   stalledRpc: "admit_public_request_v2" | "read_public_release" | null;
   calls: { fn: string; args: Record<string, string> }[];
+  capabilities: (string | null)[];
   signals: { fn: string; signal: AbortSignal }[];
   lives: unknown[];
   tags: string[];
@@ -40,6 +41,7 @@ const state: ReleaseTestState = {
   answer: { data: [], error: null },
   stalledRpc: null,
   calls: [],
+  capabilities: [],
   signals: [],
   lives: [],
   tags: [],
@@ -132,6 +134,7 @@ beforeEach(() => {
   state.answer = { data: [{ body: BODY }], error: null };
   state.stalledRpc = null;
   state.calls = [];
+  state.capabilities = [];
   state.signals = [];
   state.lives = [];
   state.tags = [];
@@ -148,6 +151,9 @@ beforeEach(() => {
 
       const args = await parsePostgrestJsonBody(init, rpcArgsSchema);
       state.calls.push({ fn, args });
+      state.capabilities.push(
+        new Headers(init?.headers).get("x-asym-live-fund-links"),
+      );
 
       if (init?.signal) {
         state.signals.push({ fn, signal: init.signal });
@@ -207,6 +213,7 @@ describe("readPublicRelease", () => {
         args: { p_host: HOST, p_path: "/about-us", p_release_id: R1 },
       },
     ]);
+    expect(state.capabilities).toEqual(["1", null]);
     const expectedTag = publicSiteGenerationTag(S1, GEN);
     expect(isValidPublicCacheTag(expectedTag)).toBe(true);
     expect(state.tags).toEqual([expectedTag]);

@@ -5,6 +5,11 @@ import http from "node:http";
 import type pg from "pg";
 import { z } from "zod";
 
+import {
+  serializeNavigationForPublish,
+  serializePageForPublish,
+} from "../../../apps/admin/src/cms/publish-serializer";
+import { findPageStarter } from "../../../apps/admin/src/cms/starters";
 import { insertRelease } from "../../unit/acceptance/issue-2680/public-admission-fixture";
 import type { GivingWorld } from "./guest-giving";
 
@@ -631,10 +636,12 @@ export type FrameWorld = {
   restrictWorkerId: string;
   restrictParty: string;
   funds: { project: string; org: string; unbound: string };
+  futureHost: string;
   paths: {
     worker: string;
     project: string;
     organization: string;
+    futureDomain: string;
     restricted: string;
     restrict: string;
   };
@@ -829,6 +836,7 @@ export async function seedFrameWorld(
     worker: "/frames-worker",
     project: "/frames-project",
     organization: "/frames-ministry",
+    futureDomain: "/frames-domain",
     restricted: "/frames-restricted-link",
     restrict: "/frames-to-restrict",
   };
@@ -866,24 +874,87 @@ export async function seedFrameWorld(
     }),
     { subject: { kind: "project", fund: funds.project } },
   );
-  await page(
-    paths.organization,
-    pageBody({
+  const starter = findPageStarter("project");
+
+  if (!starter) {
+    throw new Error("Missing project starter");
+  }
+
+  const options = {
+    ownHosts: new Set([host]),
+    sitePagePaths: new Map<string, string>(),
+    mediaAltById: new Map<string, string>(),
+  };
+
+  const school = serializePageForPublish(
+    {
       title: "Building a school",
-      path: paths.organization,
-      family: "project",
+      slug: paths.organization.slice(1),
+      family: starter.family,
       fundId: funds.org,
-      blocks: [
+      layout: starter.layout(),
+    },
+    options,
+  );
+
+  await page(paths.organization, school.body, {
+    subject: { kind: "project", fund: funds.org },
+    funds: school.referencedFundIds,
+  });
+
+  const futureHost = `future-${user.slice(0, 8)}.localhost`;
+  const href = `https://${futureHost}/checkout?fund_id=${funds.org}`;
+  const partner = `https://partner.example.org/checkout?fund_id=${funds.org}`;
+
+  const campaign = serializePageForPublish(
+    {
+      title: "School campaign",
+      slug: paths.futureDomain.slice(1),
+      family: "standard",
+      layout: [
         {
           blockType: "call-to-action",
-          headline: "Join the project",
-          buttonLabel: "Give today",
-          buttonHref: `/checkout?fund_id=${funds.org}`,
+          headline: "Join us",
+          buttonLabel: "School gifts",
+          buttonHref: href,
+        },
+        {
+          blockType: "call-to-action",
+          headline: "Partner",
+          buttonLabel: "Partner gifts",
+          buttonHref: partner,
         },
       ],
-    }),
-    { subject: { kind: "project", fund: funds.org } },
+    },
+    options,
   );
+
+  await page(paths.futureDomain, campaign.body, {
+    funds: campaign.referencedFundIds,
+  });
+
+  const menu = serializeNavigationForPublish(
+    {
+      label: "Main",
+      items: [
+        { label: "School menu", href },
+        { label: "Partner menu", href: partner },
+      ],
+    },
+    options.sitePagePaths,
+    undefined,
+    options.ownHosts,
+  );
+
+  await insertRelease(db, ids, {
+    tenant,
+    site,
+    path: null,
+    kind: "navigation",
+    body: menu.body,
+    funds: menu.referencedFundIds,
+  });
+
   await page(
     paths.restricted,
     pageBody({
@@ -920,6 +991,7 @@ export async function seedFrameWorld(
     restrictWorkerId: restrict.worker,
     restrictParty: restrict.party,
     funds,
+    futureHost,
     paths,
   };
 }

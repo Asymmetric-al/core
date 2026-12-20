@@ -3,8 +3,9 @@
 | Function                                                    | Security | EXECUTE grantees (exact)                                    |
 | ----------------------------------------------------------- | -------- | ----------------------------------------------------------- |
 | `private.site_release_servable(uuid, uuid[], uuid[], text)` | INVOKER  | `postgres` (owner)                                          |
-| `private.unavailable_site_funds(uuid, uuid[])`              | INVOKER  | `postgres` (owner)                                          |
-| `private.hide_unavailable_fund_links(uuid, jsonb, uuid[])`  | INVOKER  | `postgres` (owner)                                          |
+| `private.unavailable_site_funds(public.site_releases)`      | INVOKER  | `postgres` (owner)                                          |
+| `private.public_site_body(public.site_releases)`            | INVOKER  | `postgres` (owner)                                          |
+| `public.admit_public_request_v2(text, text)`                | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
 | `public.read_public_project_frame(text, text, uuid)`        | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
 | `public.read_public_release(text, text, uuid)`              | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
 | `public.read_public_site(text)`                             | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
