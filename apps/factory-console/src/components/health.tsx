@@ -386,7 +386,7 @@ function CapacityPanel({
   return (
     <Panel
       title="Admission capacity"
-      description="The selector's admission limit. Samson admits a new issue only while fewer admitted issues than the limit are unsettled. Held issues still count, and so does a settled issue whose run still holds the lease."
+      description="The selector's admission limit. Samson admits a new issue only while fewer admitted issues than the limit are unsettled. Held issues still count, and so does a settled issue until its run releases the lease and its cleanup is confirmed."
     >
       {capacity === null ? (
         <MissingCapacity capacityReason={capacityReason} loading={loading} />

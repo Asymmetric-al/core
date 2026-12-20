@@ -879,12 +879,15 @@ export type IssueSummary = {
   > | null;
   finalDecision: string | null;
   updatedAt: string | null;
+  cleanupUnconfirmed?: true;
 };
 
 export function countsAgainstCapacity(issue: IssueSummary) {
   return (
     issue.admitted &&
-    (!TERMINAL_STATUSES.includes(issue.status) || issue.lease?.live === true)
+    (!TERMINAL_STATUSES.includes(issue.status) ||
+      issue.lease?.live === true ||
+      issue.cleanupUnconfirmed === true)
   );
 }
 
