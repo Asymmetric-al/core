@@ -639,7 +639,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
 
       const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}`,
+        `/api/posts?status=${status}&scope=own`,
         (body) => postsResponse.parse(body),
       );
 
@@ -725,7 +725,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const findStored = useCallback(async (postId: string, status: ReadStatus) => {
     const read = (which: ReadStatus) =>
       fetchDecodedJsonResult(
-        `/api/posts?status=${which}&id=${encodeURIComponent(postId)}&limit=1`,
+        `/api/posts?status=${which}&scope=own&id=${encodeURIComponent(postId)}&limit=1`,
         (body) => postsResponse.parse(body),
       );
 
@@ -1000,7 +1000,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           : beginDraftRead();
 
       const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}`,
+        `/api/posts?status=${status}&scope=own`,
         (body) => postsResponse.parse(body),
       );
 
