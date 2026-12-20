@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   QueryClient,
@@ -158,13 +166,14 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://give.example.org");
   vi.stubEnv("DONOR_APP_URL", "");
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
 });
 
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 
@@ -194,6 +203,7 @@ function headResponse(
     sourceVersionId?: string | null;
     latestVersionId?: string | null;
     canPublish?: boolean;
+    withdrawalCause?: "manual" | "worker_restriction";
     head?: null;
     siteHost?: string | null;
   } = {},
@@ -213,7 +223,8 @@ function headResponse(
             id: HEAD_A,
             status: overrides.status ?? "live",
             path: overrides.path === undefined ? "/about" : overrides.path,
-            releaseId: REL_A,
+            releaseId: overrides.status === "withdrawn" ? null : REL_A,
+            withdrawalCause: overrides.withdrawalCause ?? null,
             headRevision: 1,
             reach: overrides.reach === undefined ? "listed" : overrides.reach,
             sourceVersionId:
@@ -235,6 +246,34 @@ function expectNoPublishedLinks() {
       .getByRole("link", { name: "Open preview (opens in a new tab)" })
       .getAttribute("href"),
   ).toBe(`/web-studio/preview/pages/${DOC_A}`);
+}
+
+async function refuseWithdrawal(status: number, error: string) {
+  const read = globalThis.fetch;
+  const withdraw = vi.fn(async () => Response.json({ error }, { status }));
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    input === "/web-studio-api/web-studio/withdraw" && init?.method === "POST"
+      ? withdraw()
+      : read(input, init),
+  );
+  render(editor());
+  fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Withdraw from site" }),
+  );
+
+  fireEvent.change(dialog.getByLabelText("Reason"), {
+    target: { value: "Campaign ended" },
+  });
+
+  const submit = dialog.getByRole<HTMLButtonElement>("button", {
+    name: "Withdraw now",
+  });
+
+  fireEvent.click(submit);
+
+  return { dialog, submit, withdraw };
 }
 
 async function expectPublishedLinks(href: string) {
@@ -339,6 +378,170 @@ describe("Web Studio published page address from Core heads", () => {
     await expectPublishedLinks("https://site-a.example.org/ana-north");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("drops the live links and Withdraw when another editor withdrew the page before this tab returned", async () => {
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(
+        headResponse({
+          canPublish: true,
+          status: "withdrawn",
+          withdrawalCause: "manual",
+        }),
+      );
+    render(editor());
+    await screen.findByRole("button", { name: "Withdraw" });
+    expect(screen.getAllByText("Public").length).toBeGreaterThan(0);
+
+    fireEvent(window, new Event("visibilitychange"));
+
+    await screen.findAllByText("Withdrawn");
+    expect(screen.queryByText("Published")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expectNoPublishedLinks();
+  });
+
+  it("detects an automatic restriction on an unchanged visible page and stops polling once withdrawn", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(
+        headResponse({
+          canPublish: true,
+          status: "withdrawn",
+          withdrawalCause: "worker_restriction",
+          path: null,
+        }),
+      );
+    render(editor());
+    await screen.findByRole("button", { name: "Withdraw" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await screen.findAllByText("Withdrawn automatically");
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expectNoPublishedLinks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("rechecks a 404 withdrawal refusal and prevents repeat submission when the release is gone", async () => {
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(
+        headResponse({
+          canPublish: true,
+          status: "withdrawn",
+          withdrawalCause: "manual",
+        }),
+      );
+
+    const { dialog, submit, withdraw } = await refuseWithdrawal(
+      404,
+      "No live release to withdraw",
+    );
+
+    await dialog.findByText("This release is no longer live");
+    expect(dialog.getByText("No live release to withdraw")).toBeTruthy();
+    expect(submit.disabled).toBe(true);
+    assert.isNotNull(submit.form);
+    fireEvent.submit(submit.form);
+    expect(withdraw).toHaveBeenCalledOnce();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await screen.findAllByText("Withdrawn");
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expectNoPublishedLinks();
+  });
+
+  it("shows a genuine 404 without claiming withdrawal when Core still reports a live page", async () => {
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(headResponse({ canPublish: true }));
+    const { dialog } = await refuseWithdrawal(404, "Route not found");
+    await dialog.findByText("Route not found");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await screen.findByRole("button", { name: "Withdraw" });
+    expect(screen.queryByText("Withdrawn")).toBeNull();
+    await expectPublishedLinks("https://site-a.example.org/about");
+  });
+
+  it("withholds withdrawal after a failed check and recovers through Retry without resubmitting", async () => {
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(
+        headResponse({
+          canPublish: true,
+          status: "withdrawn",
+          withdrawalCause: "worker_restriction",
+        }),
+      );
+
+    const { dialog, submit, withdraw } = await refuseWithdrawal(
+      404,
+      "No live release to withdraw",
+    );
+
+    await dialog.findByText("Publication state unconfirmed");
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    const [retry] = await screen.findAllByRole("button", { name: "Retry" });
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expectNoPublishedLinks();
+    assert.isDefined(retry);
+    fireEvent.click(retry);
+    await screen.findAllByText("Withdrawn automatically");
+    expect(withdraw).toHaveBeenCalledOnce();
+  });
+
+  it("drops publisher controls when a refused withdrawal reveals a read-only editor", async () => {
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(headResponse({ canPublish: false }));
+    await refuseWithdrawal(403, "Forbidden");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    await expectPublishedLinks("https://site-a.example.org/about");
+  });
+
+  it("does not restore cached publish authority when the check after a forbidden withdrawal fails", async () => {
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await refuseWithdrawal(403, "Forbidden");
+    await screen.findAllByRole("button", { name: "Retry" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expectNoPublishedLinks();
+  });
+
+  it.each([401, 403, 404, 409])(
+    "forgets the cached release and authority after a %i head read, even if Retry fails",
+    async (status) => {
+      fetchMock
+        .mockResolvedValueOnce(headResponse({ canPublish: true }))
+        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }));
+      render(editor());
+      fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+      await screen.findByRole("dialog", { name: "Withdraw from site" });
+      fireEvent(window, new Event("visibilitychange"));
+      const [retry] = await screen.findAllByRole("button", { name: "Retry" });
+      assert.isDefined(retry);
+      fireEvent.click(retry);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+      expect(screen.queryByText(/Last confirmed: Public/)).toBeNull();
+      expectNoPublishedLinks();
+    },
+  );
 
   it("aborts old request on document or locale change and hides link on failure", async () => {
     const oldReq = Promise.withResolvers<Response>();
