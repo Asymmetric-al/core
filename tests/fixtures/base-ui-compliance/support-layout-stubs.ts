@@ -38,7 +38,7 @@ const macros = [
   ownerAgentId: null,
   name,
   description: null,
-  actions: [{ kind: "set_status", status: "waiting" }],
+  actions: [{ kind: "set_status", status: "pending" }],
   createdAt: "2026-10-01T00:00:00.000Z",
   updatedAt: "2026-10-01T00:00:00.000Z",
 }));

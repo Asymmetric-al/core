@@ -12,10 +12,15 @@ import {
 } from "vitest";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
-const state = vi.hoisted(() => ({
+const state = vi.hoisted<{
+  getUserCalls: number;
+  rpcCalls: string[];
+  user: { id: string } | null;
+  lookups: number;
+}>(() => ({
   getUserCalls: 0,
-  rpcCalls: [] as string[],
-  user: null as { id: string } | null,
+  rpcCalls: [],
+  user: null,
   lookups: 0,
 }));
 

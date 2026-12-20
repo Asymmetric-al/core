@@ -30,13 +30,8 @@ describe("JSON-LD components", () => {
   it("escapes script-breaking less-than characters while using the caller-supplied origin instead of Core's demo URL", () => {
     const unsafeName = 'Policy </script><script>alert("xss")</script> page';
 
-    const BreadcrumbJsonLd = seo.BreadcrumbJsonLd as (props: {
-      origin: string;
-      items: { name: string; href: string }[];
-    }) => React.ReactElement;
-
     const markup = renderToStaticMarkup(
-      <BreadcrumbJsonLd
+      <seo.BreadcrumbJsonLd
         origin="https://harbor.example.org"
         items={[{ name: unsafeName, href: "/privacy" }]}
       />,
