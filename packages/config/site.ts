@@ -23,5 +23,4 @@ export const brandConfig = {
   name: siteConfig.name,
   shortName: siteConfig.shortName,
   tagline: siteConfig.tagline,
-  logo: siteConfig.logo,
 };
