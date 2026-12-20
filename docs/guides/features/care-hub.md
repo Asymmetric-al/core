@@ -23,9 +23,9 @@ missionaries and other personnel.
 - Writes go through the Zod schemas and commands in
   `packages/api/src/admin/member-care/mutations.ts`; route handlers only parse
   the request and call them.
-- Dashboard notifications and priorities are derived on the client from the
-  loaded personnel data (`member-care.derived.ts`); they are not stored or
-  sent anywhere.
+- Attention priorities, upcoming birthdays and recent check-in counts are
+  derived on the client from the loaded personnel data
+  (`member-care.derived.ts`); they are not stored or sent anywhere.
 - Date helpers (`daysSince`, `formatDate`, `isOverdue`) live in
   `apps/admin/features/mission-control/care/utils.ts`; reuse them rather than
   adding per-component date math.

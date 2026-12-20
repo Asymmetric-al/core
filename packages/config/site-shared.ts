@@ -7,8 +7,6 @@ export const siteConfigShared = {
   description:
     "Meet missionaries, read their ministry updates and choose whom to support.",
   ogImage: "/og-image.png",
-  logo: "/logo.png",
-  favicon: "/favicon.ico",
 
   organization: {
     type: "NGO" as const,
