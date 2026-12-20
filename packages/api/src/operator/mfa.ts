@@ -85,7 +85,7 @@ function providerDeadline(): AbortSignal {
     PROVIDER_DEADLINE_MS,
   );
 
-  (timer as { unref?: () => void }).unref?.();
+  timer.unref?.();
 
   return controller.signal;
 }

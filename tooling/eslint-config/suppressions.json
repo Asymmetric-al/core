@@ -408,11 +408,6 @@
       "count": 30
     }
   },
-  "packages/ui/components/shadcn/data-table/hooks/use-column-resizing.tsx": {
-    "shadcn/no-inline-styles": {
-      "count": 1
-    }
-  },
   "packages/ui/components/shadcn/drawer.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 2

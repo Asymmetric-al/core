@@ -42,13 +42,15 @@ import {
   collectTypeScriptFiles,
 } from "../../../../scripts/verify/data-boundary-check.mjs";
 
+interface CookieWrite {
+  name: string;
+  value: string;
+  options?: SessionCookieWrite["options"];
+}
+
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  sets: [] as {
-    name: string;
-    value: string;
-    options?: SessionCookieWrite["options"];
-  }[],
+  sets: new Array<CookieWrite>(),
   host: "admin.ministry.org",
   proto: "https",
 }));

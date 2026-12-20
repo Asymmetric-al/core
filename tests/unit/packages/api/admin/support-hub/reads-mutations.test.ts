@@ -161,7 +161,7 @@ describe("support-hub adapter — mutations", () => {
       conversationId: conversation.id,
       authorAgentId: "agent-emily-thompson",
       mode: "send",
-      payload: { html: "<p>Hello</p>", text: "Hello" },
+      payload: { json: null, html: "<p>Hello</p>", text: "Hello" },
     });
 
     expect(reply.deliveryState).toBe("queued");

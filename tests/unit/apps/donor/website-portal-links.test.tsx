@@ -4,10 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const SITE = "aaaaaaaa-1111-4111-8111-111111111111";
 const ORGANIZATION_NAME = "give.hope-mission.example.org";
 
-const request = vi.hoisted(() => ({
+const request = vi.hoisted<{
+  host: string;
+  rows: unknown[];
+  lookups: string[];
+}>(() => ({
   host: "",
-  rows: [] as unknown[],
-  lookups: [] as string[],
+  rows: [],
+  lookups: [],
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply each website host to the hand-off lookup outside Next request storage.

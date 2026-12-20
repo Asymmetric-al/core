@@ -148,11 +148,13 @@ function inspectRowCurrency(row: CrmReportRow) {
   };
 }
 
-function inspectReportCurrency(report: LoadedReport | null) {
+function inspectReportCurrency(
+  report: LoadedReport | null,
+): ReturnType<typeof inspectRowCurrency> {
   if (!report || report.rows.length === 0) {
     return {
       currency: null,
-      currencies: [] as string[],
+      currencies: [],
       hasMixedCurrencies: false,
       hasUnknownCurrency: false,
     };

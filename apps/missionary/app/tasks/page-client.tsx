@@ -92,7 +92,7 @@ import type {
 
 const smoothTransition = {
   duration: 0.25,
-  ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number],
+  ease: [0.25, 0.1, 0.25, 1] satisfies [number, number, number, number],
 };
 
 const TASK_TYPE_CONFIG: Record<

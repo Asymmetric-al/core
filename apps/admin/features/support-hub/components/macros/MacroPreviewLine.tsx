@@ -77,7 +77,7 @@ function iconFor(action: SupportMacroAction) {
     }
 
     default: {
-      const _exhaustive: never = action;
+      action satisfies never;
 
       return null;
     }
@@ -146,7 +146,7 @@ function labelFor(
     }
 
     default: {
-      const _exhaustive: never = action;
+      action satisfies never;
 
       return "";
     }
