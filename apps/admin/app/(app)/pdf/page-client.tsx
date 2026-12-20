@@ -88,7 +88,7 @@ import {
   TooltipTrigger,
 } from "@asym/ui/components/shadcn/tooltip";
 import { LegacyUnlayerDocumentEditor } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
-import { PDFStudioSetupStatus } from "@asym/ui/components/studio/PDFStudioSetupStatus";
+import { PDFStudioConfigBadge } from "@asym/ui/components/studio/PDFStudioSetupStatus";
 import { cn } from "@asym/ui/lib/utils";
 import {
   FileText,
@@ -459,6 +459,7 @@ interface PDFStudioHeaderStatus {
   isFullscreen: boolean;
   engine: PDFTemplateEngine;
   nativeBuilderEnabled: boolean;
+  exportsWithBranding: boolean;
   /** Free mode: Unlayer refuses PDF export, so the item says so up front. */
   pdfExportBlocked?: boolean;
 }
@@ -495,6 +496,7 @@ export function PDFStudioHeaderSection({
     isFullscreen,
     engine,
     nativeBuilderEnabled,
+    exportsWithBranding,
     pdfExportBlocked = false,
   },
   actions: {
@@ -512,6 +514,7 @@ export function PDFStudioHeaderSection({
   },
 }: PDFStudioHeaderSectionProps) {
   const exportNoteId = useId();
+  const brandingNoteId = useId();
   const saveShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.save);
   const undoShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.undo);
   const redoShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.redo);
@@ -530,9 +533,11 @@ export function PDFStudioHeaderSection({
             <FileText aria-hidden="true" className="size-4" />
           </div>
 
-          <div className="hidden md:block">
-            <PDFStudioSetupStatus variant="badge" />
-          </div>
+          {engine === "unlayer" && (
+            <div className="hidden md:block">
+              <PDFStudioConfigBadge />
+            </div>
+          )}
 
           <div className="hidden md:block">
             <Separator orientation="vertical" className="h-5" />
@@ -660,7 +665,12 @@ export function PDFStudioHeaderSection({
               />
               <TooltipContent side="bottom">Export options</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent
+              align="end"
+              aria-describedby={
+                exportsWithBranding ? brandingNoteId : undefined
+              }
+            >
               <DropdownMenuItem
                 onClick={onExportPDF}
                 disabled={pdfExportBlocked}
@@ -683,6 +693,14 @@ export function PDFStudioHeaderSection({
                   {exportShortcut.text}
                 </DropdownMenuShortcut>
               </DropdownMenuItem>
+              {exportsWithBranding && (
+                <p
+                  id={brandingNoteId}
+                  className="px-2 py-1.5 text-xs text-muted-foreground"
+                >
+                  Exports include Unlayer branding.
+                </p>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -2341,6 +2359,10 @@ export function PDFWorkspace({
           isFullscreen,
           engine: metadata.engine,
           nativeBuilderEnabled: nativeBuilderPublicEnabled,
+          exportsWithBranding:
+            !isNativeBuilder &&
+            !!studioConfig?.account.isConfigured &&
+            !studioConfig.account.isWhiteLabel,
           pdfExportBlocked: isUnlayerPdfExportBlocked({
             engine: metadata.engine,
             config: studioConfig,
