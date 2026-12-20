@@ -1,8 +1,11 @@
+-- EXPAND-EXCEPTION: The final REVOKE removes only the temporary schema CREATE granted in this transaction to replace the function as its owner. Existing runtime privileges stay unchanged. issue=AL-3339
 -- AL-3339, ISM-15. Both old and new workers submit the count read before
 -- listing plus one. A delayed write must not replace a more recent result.
 -- Down: restore tenant_guard.inbound_email_record_attachments from 20270135010000.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.inbound_email_record_attachments(
   p_tenant_id UUID,
@@ -57,4 +60,6 @@ BEGIN
 END;
 $$;
 
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 COMMIT;
