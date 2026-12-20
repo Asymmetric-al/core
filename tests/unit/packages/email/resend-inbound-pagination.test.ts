@@ -140,6 +140,26 @@ describe("listReceivedEmails pagination (ISM-26)", () => {
     expect(listing).toEqual({ messages: [], complete: false });
   });
 
+  it("fails closed on a page longer than the requested limit: keeps only the first 100 rows and reports incomplete, even when has_more is false", async () => {
+    const rows = Array.from({ length: 101 }, (_, index) =>
+      mail(`m_${index}`, NOW - index),
+    );
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(page(rows, false));
+
+    const listing = await listReceivedEmails("re_local_fixture", {
+      receivedSince: RECEIVED_SINCE,
+    });
+
+    expect(listing.complete).toBe(false);
+    expect(listing.messages.map((row) => row.id)).toEqual(
+      rows.slice(0, 100).map((row) => row.id),
+    );
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
   it("throws when the provider refuses a later page", async () => {
     const rows = Array.from({ length: 101 }, (_, index) =>
       mail(`m_${index}`, NOW - index),
@@ -209,6 +229,22 @@ describe("listReceivedEmailAttachments pagination (ISM-36)", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(
       RESEND_LIMITS.maxReceivedAttachmentListPages,
     );
+  });
+
+  it("fails on an attachment page longer than the requested limit, even when has_more is false", async () => {
+    const rows = Array.from({ length: 101 }, (_, index) =>
+      attachment(`att_${index}`),
+    );
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(page(rows, false));
+
+    const result = await listReceivedEmailAttachments(
+      "re_local_fixture",
+      emailId,
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.data).toBeUndefined();
   });
 
   it("fails when more attachments exist but no cursor can be read", async () => {

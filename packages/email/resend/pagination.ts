@@ -58,6 +58,13 @@ export async function collectResendPages<
     }
 
     const pageRows = options.rowsOf(response.data);
+
+    if (pageRows.length > RESEND_MAX_PAGE_SIZE) {
+      rows.push(...pageRows.slice(0, RESEND_MAX_PAGE_SIZE));
+
+      return { error: null, rows, complete: false };
+    }
+
     rows.push(...pageRows);
 
     if (response.data.has_more !== true || options.reachedEnd?.(pageRows)) {
