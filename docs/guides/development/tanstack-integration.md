@@ -120,7 +120,7 @@ The shared pattern (see `packages/ui/components/shadcn/data-table/data-table-chr
 
 ### Table devtools
 
-- `DataTable`, `DataTableResponsive`, and `DataGrid` accept an optional **`devtoolsKey`** prop. It becomes the table's `key` option — its devtools identity — and gates registration via `useTanStackTableDevtools(table, { enabled: Boolean(devtoolsKey) })`. Omit it (the default) and the table stays unregistered.
+- `DataTable`, `DataTableResponsive`, `DataGrid`, and `useDataTableWithLiveQuery` accept an optional **`devtoolsKey`**. It becomes the table's `key` option — its devtools identity — and gates registration via `useTanStackTableDevtools(table, { enabled: Boolean(devtoolsKey) })`. Omit it (the default) and the table stays unregistered.
 - The host shell is mounted **dev-only** in the admin app: `AdminTanStackDevtools` (`apps/admin/app/_providers/tanstack-devtools.tsx`) renders `<TanStackDevtools plugins={[tableDevtoolsPlugin()]} />` from `@tanstack/react-devtools` + `@tanstack/react-table-devtools` and returns `null` in production builds; it is wired into `apps/admin/app/layout.tsx`.
 - The adapter's default `.` entry exports no-ops whenever `NODE_ENV !== "development"`, so registration is skipped outside development and `devtoolsKey` values can stay in committed code. Beware the package's `./production` entry: it is the opposite — an always-enabled opt-in that exports the real panel/plugin/hook — so never import it expecting a no-op.
 - The qualified engine and adapter are both 9.3.1. The adapter targets Store-backed v9 state through its `@tanstack/table-core: ^9.0.0` peer range. The shell resolves its compatible devtools closure; package versions are selected from their own releases.

@@ -23,6 +23,8 @@ export { getColumnResizingTableOptions } from "./column-resizing-options";
 
 export type { ColumnResizingOptions } from "./column-resizing-options";
 
+export { useDataTableWithLiveQuery } from "./use-data-table-live-query";
+
 export {
   useDataTableVirtualization,
   resolveVirtualizationConfig,

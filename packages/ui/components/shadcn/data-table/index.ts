@@ -32,6 +32,7 @@ export {
   useColumnResizing,
   ColumnResizeHandle,
   getColumnResizingTableOptions,
+  useDataTableWithLiveQuery,
   useDataTableVirtualization,
   resolveVirtualizationConfig,
   getVirtualPadding,

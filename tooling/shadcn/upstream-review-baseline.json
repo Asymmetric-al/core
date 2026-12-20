@@ -2264,7 +2264,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/data-table/index.ts",
-      "sha256": "c086406010d4e3a562965972b1087ae6a7cc6954b4bba53576ba47f034698141"
+      "sha256": "b9609eaf7395bdb99497b9e5e563245cabcd63b3cc673930fa12e945849e8131"
     },
     {
       "path": "packages/ui/components/shadcn/dialog.tsx",
