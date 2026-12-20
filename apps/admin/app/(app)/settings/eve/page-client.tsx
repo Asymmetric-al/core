@@ -528,8 +528,10 @@ function collectGovernedFailures(
 }
 
 function EveRecentRunsCard({
+  formatDateTime,
   recentRuns,
 }: {
+  formatDateTime: LocaleFormatters["formatDateTime"];
   recentRuns: EveGovernancePageData["recentRuns"];
 }) {
   return (
@@ -565,10 +567,19 @@ function EveRecentRunsCard({
                   <p className="text-xs text-muted-foreground">
                     {run.target ?? "No external target"}
                   </p>
+                  {run.status === "started" ? (
+                    <p className="text-xs text-muted-foreground">
+                      {formatPolicyStatus(run.reason)} · Start recorded{" "}
+                      <time dateTime={run.updatedAt}>
+                        {formatDateTime(run.updatedAt, TIMESTAMP_FORMAT)}
+                      </time>
+                    </p>
+                  ) : null}
                 </div>
                 <Badge variant={runTone(run)}>
-                  {formatPolicyStatus(run.status)}:{" "}
-                  {formatPolicyStatus(run.reason).toLowerCase()}
+                  {run.status === "started"
+                    ? "Outcome unknown"
+                    : `${formatPolicyStatus(run.status)}: ${formatPolicyStatus(run.reason).toLowerCase()}`}
                 </Badge>
               </li>
             ))}
@@ -904,7 +915,10 @@ export function EveGovernanceView({
         </CardContent>
       </Card>
 
-      <EveRecentRunsCard recentRuns={data.recentRuns} />
+      <EveRecentRunsCard
+        formatDateTime={formatDateTime}
+        recentRuns={data.recentRuns}
+      />
       <EveGovernedFailuresCard
         failures={failures}
         formatDateTime={formatDateTime}
