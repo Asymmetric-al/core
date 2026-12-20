@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { assertNever } from "../../../../packages/api/src/eve/value-guards";
 import { defined } from "../../../../packages/api/tests/fixtures/defined";
 
+import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import type {
   EveEngineeringMonitorConfig,
   EveEngineeringMonitorEvidence,
@@ -294,7 +295,10 @@ describe("Eve engineering health monitors", () => {
   });
 
   it("publishes comments only after both governance and policy allow", async () => {
-    const append = vi.fn().mockResolvedValue(undefined);
+    const append = vi
+      .fn<(record: EveAuditEventRecord) => Promise<void>>()
+      .mockResolvedValue(undefined);
+
     const postComment = vi.fn().mockResolvedValue({ resourceId: "99" });
 
     const result = await publishEveGithubMonitorComment(
@@ -335,5 +339,11 @@ describe("Eve engineering health monitors", () => {
     expect(result).toMatchObject({ published: true, resourceId: "99" });
     expect(postComment).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledTimes(2);
+
+    for (const [record] of append.mock.calls) {
+      expect(record.decisionSummary).toContain(
+        "Follow-up: Delete the bot comment and engage the GitHub actions kill switch in the Eve operations workspace.",
+      );
+    }
   });
 });
