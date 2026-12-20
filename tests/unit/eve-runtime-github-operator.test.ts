@@ -610,6 +610,7 @@ describe("Eve runtime GitHub operator", () => {
         repo: "core",
         request: {
           operation: "open_pull_request",
+          productDirection: false,
           baseBranch: "develop",
           body: "Bounded fix.\n\nCloses #431",
           branch: "eve/issue-431-fix",
