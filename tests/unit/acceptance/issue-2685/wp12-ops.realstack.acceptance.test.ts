@@ -38,6 +38,7 @@ import {
   staff,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
+import { secondEntityBinding } from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
 
 import type { Side } from "../issue-2681/wp8a-rest1-harness";
@@ -543,9 +544,13 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     async function webhook(
       status: string,
       created: number,
-      deleted = status === "canceled",
+      {
+        deleted = status === "canceled",
+        side = A,
+        subscription = "sub_A",
+      } = {},
     ) {
-      const event = await storeEvent(db, A, {
+      const event = await storeEvent(db, side, {
         type: deleted
           ? "customer.subscription.deleted"
           : "customer.subscription.updated",
@@ -560,7 +565,9 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         },
         payload: (base) => ({
           ...base,
-          data: { object: { id: "sub_A", object: "subscription", status } },
+          data: {
+            object: { id: subscription, object: "subscription", status },
+          },
         }),
       });
 
@@ -583,7 +590,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       return readColumn(result.rows[0], "result");
     }
 
-    return { A, queue, stop, caller, replay, state, webhook };
+    return { A, cohort, queue, stop, caller, replay, state, webhook };
   }
 
   it.each(["donor", "staff"])(
@@ -608,7 +615,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           status: "stop_pending",
         });
         await expect(
-          webhook("canceled", now + 1, actor === "donor"),
+          webhook("canceled", now + 1, { deleted: actor === "donor" }),
         ).resolves.toMatchObject({
           outcome: "applied",
           status: "cancelled",
@@ -657,6 +664,119 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         ]);
       }),
   );
+
+  it.each([
+    ["canceled", "unpaid"],
+    ["unpaid", "canceled"],
+  ] as const)(
+    "keeps a same-second %s then %s stop conflict parked until a later cancellation",
+    (first, second) =>
+      inTx(db, async () => {
+        const { A, stop, state, webhook } = await requestStop("donor", true);
+        const at = Math.floor(Date.now() / 1000);
+
+        await expect(webhook(first, at)).resolves.toMatchObject({
+          outcome: "applied",
+          p_status: first,
+        });
+        await expect(webhook(second, at)).resolves.toMatchObject({
+          outcome: "reconciliation",
+          p_status: first,
+        });
+        await expect(state()).resolves.toMatchObject({
+          commitment_status:
+            first === "canceled" ? "cancelled" : "stop_pending",
+          p_status: first,
+        });
+
+        const { setStatus, blocked } = await closureCommand(A.tenant);
+        await expect(setStatus("suspended")).resolves.toMatchObject({
+          ok: true,
+        });
+        await expect(setStatus("closed")).resolves.toMatchObject(blocked);
+        await expect(
+          db.query(
+            "SELECT status, attempts FROM public.recurring_provider_ops WHERE id=$1",
+            [stop],
+          ),
+        ).resolves.toMatchObject({ rows: [{ status: "parked", attempts: 0 }] });
+
+        await webhook("canceled", at);
+        await expect(setStatus("closed")).resolves.toMatchObject(blocked);
+        await expect(webhook("canceled", at + 1)).resolves.toMatchObject({
+          outcome: "applied",
+          status: "cancelled",
+        });
+        await expect(setStatus("closed")).resolves.toMatchObject({ ok: true });
+      }),
+  );
+
+  it("accepts a terminal report over same-second live snapshots and stale deliveries", () =>
+    inTx(db, async () => {
+      const { A, webhook } = await requestStop("donor", true);
+      const at = Math.floor(Date.now() / 1000);
+
+      await expect(webhook("active", at)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+      await expect(webhook("past_due", at)).resolves.toMatchObject({
+        outcome: "reconciliation",
+        p_status: "active",
+      });
+      await expect(webhook("canceled", at)).resolves.toMatchObject({
+        outcome: "applied",
+        p_status: "canceled",
+      });
+      await expect(webhook("active", at)).resolves.toMatchObject({
+        outcome: "stale",
+      });
+      await expect(webhook("unpaid", at - 1)).resolves.toMatchObject({
+        outcome: "stale",
+      });
+
+      const { setStatus } = await closureCommand(A.tenant);
+      await expect(setStatus("suspended")).resolves.toMatchObject({ ok: true });
+      await expect(setStatus("closed")).resolves.toMatchObject({ ok: true });
+    }));
+
+  it("ignores same-second conflicts for another subscription, account or tenant", () =>
+    inTx(db, async () => {
+      const { A, cohort, webhook } = await requestStop("donor", true);
+      const at = Math.floor(Date.now() / 1000);
+      await expect(webhook("canceled", at)).resolves.toMatchObject({
+        status: "cancelled",
+      });
+
+      const other = await secondEntityBinding(db, A);
+      await db.query(
+        `INSERT INTO public.recurring_execution_legs
+           (tenant_id, cohort_id, leg_index, binding_epoch, provider_account_id, livemode, is_current, sub_id)
+         VALUES ($1,$2,2,1,$3,false,false,'sub_other'), ($1,$2,3,1,$4,false,false,'sub_A')`,
+        [A.tenant, cohort, A.account, other.account],
+      );
+
+      for (const scope of [
+        { subscription: "sub_other" },
+        { side: { ...A, ...other, entity: A.otherEntity } },
+      ]) {
+        await webhook("canceled", at, scope);
+        await expect(webhook("unpaid", at, scope)).resolves.toMatchObject({
+          outcome: "reconciliation",
+          p_status: "canceled",
+        });
+      }
+
+      await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+      const foreign = await requestStop("donor", true);
+      await foreign.webhook("canceled", at);
+      await expect(foreign.webhook("unpaid", at)).resolves.toMatchObject({
+        outcome: "reconciliation",
+        p_status: "canceled",
+      });
+      const { setStatus } = await closureCommand(A.tenant);
+      await expect(setStatus("suspended")).resolves.toMatchObject({ ok: true });
+      await expect(setStatus("closed")).resolves.toMatchObject({ ok: true });
+    }));
 
   it("resolves an already confirmed, parked stop after upgrading the tenant-close guard", () =>
     inTx(db, async () => {

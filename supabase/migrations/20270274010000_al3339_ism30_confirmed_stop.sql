@@ -75,6 +75,18 @@ BEGIN
                 'account',e.provider_account_id,'livemode',e.livemode)
           AND (e.raw_payload #> '{data,object}') @> jsonb_build_object(
                 'object','subscription','id',l.sub_id,'status','canceled')
+     )
+     -- Reconciliation preserves the stored p_status and timestamp. A
+     -- conflict with this cancellation therefore leaves the applied event
+     -- above intact. Only a later confirmed cancellation settles the tie.
+     AND NOT EXISTS (
+       SELECT FROM public.stripe_connect_events x
+        WHERE x.tenant_id=l.tenant_id AND x.provider_account_id=l.provider_account_id AND x.livemode=l.livemode
+          AND x.event_type IN ('customer.subscription.updated','customer.subscription.deleted')
+          AND x.event_created_at=l.last_event_at AND x.processing_status='processed'
+          AND x.raw_payload #>> '{data,object,id}'=l.sub_id
+          AND x.processing_outcome @> jsonb_build_object(
+                'outcome','reconciliation','group_id',g.id,'p_status','canceled')
      );
 
   IF EXISTS (SELECT FROM public.recurring_groups g
