@@ -1489,7 +1489,18 @@ export function verifyMigrationExpandOnly({
   env = process.env,
   log = console.log,
   error = console.error,
-} = {}) {
+} = /**
+ * @type {{
+ *   base?: string,
+ *   againstProduction?: boolean,
+ *   files?: readonly string[],
+ *   requireBase?: boolean,
+ *   repoRoot?: string,
+ *   env?: NodeJS.ProcessEnv,
+ *   log?: (line: string) => void,
+ *   error?: (line: string) => void
+ * }}
+ */ ({})) {
   let targetFiles;
 
   if (Array.isArray(files)) {

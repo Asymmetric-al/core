@@ -119,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
           ["overlong", { ...ok, host: `${"a".repeat(320)}.give.example.test` }],
           ["Site as account area", { ...ok, surface: "donor_account", actor }],
           ["home as Site", { ...ok, host: w.hostsA.home }],
-        ] as [string, GiftRequest][]) {
+        ] satisfies [string, GiftRequest][]) {
           const a = await begin(db, request);
           expect(`${a.code} ${a.message}`, label).toBe(
             "42501 host_not_admitted",

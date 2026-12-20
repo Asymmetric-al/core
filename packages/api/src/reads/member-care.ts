@@ -240,9 +240,7 @@ function toQueryError(
   error: QueryError,
   fallback: string,
 ): Error & { code?: string } {
-  const err = new Error(error?.message || fallback) as Error & {
-    code?: string;
-  };
+  const err: Error & { code?: string } = new Error(error?.message || fallback);
 
   if (error?.code !== undefined) {
     err.code = error.code;

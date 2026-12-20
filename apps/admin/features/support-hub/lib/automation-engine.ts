@@ -146,7 +146,7 @@ function evaluateCondition(
     }
 
     default: {
-      const _exhaustive: never = condition;
+      condition satisfies never;
 
       return { passed: false, reason: "Unknown condition." };
     }
@@ -193,7 +193,7 @@ function mapActionToMacroAction(
     }
 
     default: {
-      const _exhaustive: never = action;
+      action satisfies never;
 
       return null;
     }

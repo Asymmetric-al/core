@@ -72,7 +72,7 @@ function resolveBunPath(): string {
   return firstMatch.trim();
 }
 
-function runGuard(env: NodeJS.ProcessEnv = {}) {
+function runGuard(env: Partial<NodeJS.ProcessEnv> = {}) {
   const bunPath = resolveBunPath();
   const bashBunDir = toBashPath(path.dirname(bunPath));
 
@@ -168,7 +168,31 @@ describe("bun version guard", () => {
   );
 
   it.runIf(fakeBunCanShadowPath)(
-    "tries later Bun candidates when the PATH bun shim exits non-zero",
+    "captures the invoking shell's Bun before a Node shim changes PATH",
+    () => {
+      const shadow = createTempFixture("runtime-before-node-");
+      writeFileSync(path.join(shadow, "bun"), "#!/bin/sh\necho 1.4.5\n", {
+        mode: 0o755,
+      });
+      writeFileSync(
+        path.join(shadow, "node"),
+        '#!/bin/sh\nexport PATH="$CLEAN_PATH"\nexec "$REAL_NODE" "$@"\n',
+        { mode: 0o755 },
+      );
+
+      const result = runGuard({
+        CLEAN_PATH: process.env.PATH,
+        REAL_NODE: process.execPath,
+        PATH: `${shadow}:${bashSystemPath}`,
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("1.4.5");
+    },
+  );
+
+  it.runIf(fakeBunCanShadowPath)(
+    "refuses a broken PATH shim even when a matching home installation exists",
     () => {
       const fakeBinDir = createTempFixture("fake-bun-");
       const bunInstallDir = createTempFixture("bun-install-");
@@ -209,11 +233,9 @@ describe("bun version guard", () => {
         REAL_BUN: realBun,
       });
 
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain(
-        `Bun version OK: ${expectedPackageManager}`,
-      );
-      expect(result.stderr).toBe("");
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("not installed or not on PATH");
     },
     30_000,
   );
