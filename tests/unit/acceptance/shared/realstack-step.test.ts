@@ -589,16 +589,16 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = `\${{ env.DATABASE_URL }}`;
 
   it.each([
-    ["2670-2674", /\/issue-267[0-4]\//],
-    ["2675-2679", /\/issue-267[5-9]\//],
-    ["2680-2689", /\/issue-268[0-9]\//],
+    ["1", /\/issue-267[0-4]\/|\/issue-268[0-9]\/[^/]*[a-m]\.realstack\./],
+    ["2", /\/issue-267[5-9]\//],
+    ["3", /\/issue-268[0-9]\/[^/]*[^a-m/]\.realstack\./],
   ] as const)(
-    "issues %s run exactly their files, one at a time",
-    (range, pattern) => {
+    "shard %s runs exactly its files, one at a time",
+    (shard, pattern) => {
       const files = requiredDatabaseFiles().filter((f) => pattern.test(f));
 
       const step = expectRealstackStep(
-        `Verify AL-2671 program suites, issues ${range} (real stack)`,
+        `Verify AL-2671 program suites, shard ${shard} (real stack)`,
         files,
         { TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED },
         { oneFileAtATime: true },

@@ -658,14 +658,18 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard }) => [
+      `migrate-program-${shard}`,
       {
         job: MIGRATION_JOB_KEYS,
         steps: {
           ...MIGRATION_SETUP_KEYS,
-          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
-            ["name", "if", "env", "run"],
+          [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: [
+            "name",
+            "if",
+            "env",
+            "run",
+          ],
         },
       },
     ]),
@@ -794,12 +798,12 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range, pattern }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard, files }) => [
+      `migrate-program-${shard}`,
       {
-        [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]: {
+        [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: {
           index: 12,
-          run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
+          run: `bun x vitest run --no-file-parallelism ${files}`,
           env: {
             TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
           },
@@ -1061,13 +1065,14 @@ export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard }) => [
+      `migrate-program-${shard}`,
       {
         job: MIGRATION_ENV_KEYS,
         steps: {
-          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
-            ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
+          [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: [
+            "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
+          ],
         },
       },
     ]),

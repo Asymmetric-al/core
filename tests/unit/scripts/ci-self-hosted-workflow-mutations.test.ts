@@ -2118,8 +2118,8 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
       "migrate-release name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
       "migrate-release name:Qualify the pinned Payload release (cms:qualify)",
       ...PROGRAM_SHARDS.map(
-        ({ range }) =>
-          `migrate-program-${range} name:Verify AL-2671 program suites, issues ${range} (real stack)`,
+        ({ shard }) =>
+          `migrate-program-${shard} name:Verify AL-2671 program suites, shard ${shard} (real stack)`,
       ),
     ]);
     expect([...MODELLED_JOB_KEYS.gate].sort()).toEqual(gate.job);
@@ -2721,8 +2721,8 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
       "migrate-release name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
       "migrate-release name:Qualify the pinned Payload release (cms:qualify)",
       ...PROGRAM_SHARDS.map(
-        ({ range }) =>
-          `migrate-program-${range} name:Verify AL-2671 program suites, issues ${range} (real stack)`,
+        ({ shard }) =>
+          `migrate-program-${shard} name:Verify AL-2671 program suites, shard ${shard} (real stack)`,
       ),
       "ci-gate name:Validate correctness checks and requested compilation",
     ]);
@@ -3894,12 +3894,12 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
 const AL2674_DATABASE_URL = `\${{ env.DATABASE_URL }}`;
 
 describe.each([
-  ...PROGRAM_SHARDS.map(({ range, pattern }) => ({
-    jobId: `migrate-program-${range}`,
-    name: `Verify AL-2671 program suites, issues ${range} (real stack)`,
+  ...PROGRAM_SHARDS.map(({ shard, files }) => ({
+    jobId: `migrate-program-${shard}`,
+    name: `Verify AL-2671 program suites, shard ${shard} (real stack)`,
     position: 12,
     keys: ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
-    run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
+    run: `bun x vitest run --no-file-parallelism ${files}`,
     narrower:
       "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2674/*.realstack.acceptance.test.ts",
   })),
@@ -4018,13 +4018,13 @@ describe.each([
 );
 
 describe.each(PROGRAM_SHARDS)(
-  "program $range fails when its glob matches nothing",
-  ({ range, pattern }) => {
-    const jobId = `migrate-program-${range}`;
+  "program $shard fails when no test files match",
+  ({ shard }) => {
+    const jobId = `migrate-program-${shard}`;
 
     const pinnedStep =
       requirePinnedBodies(jobId)[
-        `name:Verify AL-2671 program suites, issues ${range} (real stack)`
+        `name:Verify AL-2671 program suites, shard ${shard} (real stack)`
       ];
 
     if (!pinnedStep) {
@@ -4066,12 +4066,12 @@ describe.each(PROGRAM_SHARDS)(
     it.runIf(process.platform !== "win32")(
       "the same command over an empty range exits non-zero with no test files found",
       () => {
-        const empty = "tests/unit/acceptance/issue-99[78][0-9]/";
+        const empty = "tests/unit/acceptance/issue-99";
 
         const command = RUN.replace(
           "bun x vitest run",
           `${JSON.stringify(process.execPath)} node_modules/vitest/vitest.mjs run`,
-        ).replace(`tests/unit/acceptance/issue-${pattern}/`, empty);
+        ).replaceAll("tests/unit/acceptance/issue-26", empty);
 
         expect(command).toContain(empty);
         expect(command).not.toContain("bun x vitest");

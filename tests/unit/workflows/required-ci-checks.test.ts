@@ -108,25 +108,25 @@ jobs:
   migrate-release:
     steps:
       - run: bun run test
-  migrate-program-2670-2674:
+  migrate-program-1:
     steps:
       - run: bun run test
-  migrate-program-2675-2679:
+  migrate-program-2:
     steps:
       - run: bun run test
-  migrate-program-2680-2689:
+  migrate-program-3:
     steps:
       - run: bun run test
   e2e-smoke-gate:
     if: always()
-    needs: [migrate, migrate-release, migrate-program-2670-2674, migrate-program-2675-2679, migrate-program-2680-2689, smoke, test-e2e-smoke]
+    needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, smoke, test-e2e-smoke]
     steps:
       - run: |
           [ "\${{ needs.migrate.result }}" = success ] || exit 1
           [ "\${{ needs['migrate-release'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2670-2674'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2675-2679'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2680-2689'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-1'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-2'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-3'].result }}" = success ] || exit 1
           [ "\${{ needs.smoke.result }}" = success ] || exit 1
           [ "\${{ needs['test-e2e-smoke'].result }}" = success ] || exit 1
 `;

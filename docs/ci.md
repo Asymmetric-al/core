@@ -13,8 +13,8 @@ on every push to `develop` and `production`, and on the GitHub merge queue's
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
-A further workflow, `.github/workflows/oracles.yml`, runs on pull requests, in
-the merge queue, on pushes to `develop`, on manual dispatch and weekly. It
+A further workflow, `.github/workflows/oracles.yml`, runs on pull requests,
+on pushes to `develop`, on manual dispatch and weekly. It
 does not run on a push to `production`. It is advisory: no required check waits for it (see
 [Oracles workflow](#oracles-workflow-oraclesyml)).
 
@@ -693,7 +693,8 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 All five jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
-- `migrate-program-2670-2674`, `migrate-program-2675-2679` and `migrate-program-2680-2689` each discover every `*.realstack.acceptance.test.ts` in their issue range. A new file in the range joins automatically. Files sharing one database run serially. The disk inventory test checks that every real-database file belongs to exactly one blocking step.
+- Three jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689. Issue 2681 alone had 156 of 333 files when we changed the split. `migrate-program-1` keeps issues 2670 through 2674 and takes files from 2680 through 2689 whose final character before `.realstack` is a through m. `migrate-program-2` keeps 2675 through 2679. `migrate-program-3` takes the remaining files from 2680 through 2689. This keeps the slow catalog and administrator checks on separate databases. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
+- Each of the five migration jobs rotates the Postgres service log at 2 MiB and keeps two files. The runner prints these logs when it stops the service. Earlier server messages can roll off. Vitest and psql step output is unchanged. Compare test and teardown times separately when revisiting the split.
 
 ### `smoke` (needs: `migrate`)
 
@@ -877,7 +878,7 @@ required CI, in `acceptance-tests`. This workflow answers two questions that
 run cannot.
 
 - `gaps` runs `bun run oracles:gaps` on every same-repository pull request,
-  in the merge queue, on pushes to `develop` and on manual dispatch. The gap
+  on pushes to `develop` and on manual dispatch. The queue still runs the required fixed-seed laws. The gap
   check changes the code each law owns, one change at a time, and reports
   each change that no law noticed. The upstream tool exits 0 whenever a run
   completes, with gaps open or not, so the job's result comes from

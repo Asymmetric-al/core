@@ -14,9 +14,9 @@ const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
 const ids = [
   "migrate",
   "migrate-release",
-  "migrate-program-2670-2674",
-  "migrate-program-2675-2679",
-  "migrate-program-2680-2689",
+  "migrate-program-1",
+  "migrate-program-2",
+  "migrate-program-3",
 ];
 
 const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
@@ -41,6 +41,12 @@ describe.each(ids)("%s", (id) => {
     expect(job["continue-on-error"]).toBeUndefined();
     expect(job.env).toEqual(migrateJob.env);
     expect(job.services).toEqual(migrateJob.services);
+    expect(job.services).toHaveProperty(
+      "postgres.options",
+      expect.stringContaining(
+        "--log-driver json-file --log-opt max-size=2m --log-opt max-file=2",
+      ),
+    );
     const steps = job.steps;
     assert.isDefined(steps);
     const seed = steps.findIndex((step) => step.name === "Apply demo seed");

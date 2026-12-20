@@ -48,6 +48,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -136,6 +137,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -171,7 +173,10 @@ jobs:
           trap 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"' EXIT
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
 
-  migrate-program-2670-2674:
+  # Keep the slow 267x suites on their original databases. Move part of
+  # 268x to the lightest job by the last character before .realstack.
+  # The disk inventory checks each test has exactly one blocking owner.
+  migrate-program-1:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -198,6 +203,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -214,13 +220,13 @@ jobs:
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
-      - name: Verify AL-2671 program suites, issues 2670-2674 (real stack)
+      - name: Verify AL-2671 program suites, shard 1 (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[0-9]/*[a-m].realstack.acceptance.test.ts
 
-  migrate-program-2675-2679:
+  migrate-program-2:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -247,6 +253,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -263,13 +270,13 @@ jobs:
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
-      - name: Verify AL-2671 program suites, issues 2675-2679 (real stack)
+      - name: Verify AL-2671 program suites, shard 2 (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts
 
-  migrate-program-2680-2689:
+  migrate-program-3:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -296,6 +303,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -312,11 +320,11 @@ jobs:
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
-      - name: Verify AL-2671 program suites, issues 2680-2689 (real stack)
+      - name: Verify AL-2671 program suites, shard 3 (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-268[0-9]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-268[0-9]/*[!a-m].realstack.acceptance.test.ts
 
   smoke:
     needs: migrate
@@ -746,9 +754,9 @@ jobs:
     needs:
       - migrate
       - migrate-release
-      - migrate-program-2670-2674
-      - migrate-program-2675-2679
-      - migrate-program-2680-2689
+      - migrate-program-1
+      - migrate-program-2
+      - migrate-program-3
       - smoke
       - test-e2e-smoke
     runs-on: ubuntu-slim
@@ -757,9 +765,9 @@ jobs:
         run: |
           echo "migrate: ${{ needs.migrate.result }}"
           echo "migrate-release: ${{ needs['migrate-release'].result }}"
-          echo "migrate-program-2670-2674: ${{ needs['migrate-program-2670-2674'].result }}"
-          echo "migrate-program-2675-2679: ${{ needs['migrate-program-2675-2679'].result }}"
-          echo "migrate-program-2680-2689: ${{ needs['migrate-program-2680-2689'].result }}"
+          echo "migrate-program-1: ${{ needs['migrate-program-1'].result }}"
+          echo "migrate-program-2: ${{ needs['migrate-program-2'].result }}"
+          echo "migrate-program-3: ${{ needs['migrate-program-3'].result }}"
           echo "smoke: ${{ needs.smoke.result }}"
           echo "test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}"
 
@@ -775,18 +783,18 @@ jobs:
             echo "E2E smoke gate failed."
             exit 1
           fi
-          if [ "${{ needs['migrate-program-2670-2674'].result }}" != "success" ]; then
-            echo "Root cause: migrate-program-2670-2674 (${{ needs['migrate-program-2670-2674'].result }})"
+          if [ "${{ needs['migrate-program-1'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-1 (${{ needs['migrate-program-1'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi
-          if [ "${{ needs['migrate-program-2675-2679'].result }}" != "success" ]; then
-            echo "Root cause: migrate-program-2675-2679 (${{ needs['migrate-program-2675-2679'].result }})"
+          if [ "${{ needs['migrate-program-2'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-2 (${{ needs['migrate-program-2'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi
-          if [ "${{ needs['migrate-program-2680-2689'].result }}" != "success" ]; then
-            echo "Root cause: migrate-program-2680-2689 (${{ needs['migrate-program-2680-2689'].result }})"
+          if [ "${{ needs['migrate-program-3'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-3 (${{ needs['migrate-program-3'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi
