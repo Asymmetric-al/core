@@ -386,7 +386,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     const unavailable = new Error("provider temporarily unavailable");
 
     const listReceivedMock = vi.fn(async (key: string, limit: number) => {
-      if (limit !== 25) {
+      if (limit !== 100) {
         throw new Error("Unexpected mailbox recovery limit");
       }
 
@@ -420,7 +420,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
           pathname !== "/emails/receiving" ||
           request.method !== "GET" ||
           searchParams.size !== 1 ||
-          searchParams.get("limit") !== "25" ||
+          searchParams.get("limit") !== "100" ||
           !mailboxKey ||
           authorization !== `Bearer ${mailboxKey}`
         ) {
