@@ -4674,6 +4674,24 @@
     "database": "generated"
   },
   {
+    "file": "tests/integration/api-contract/eve-engineering-monitors.live.test.ts",
+    "scope": "test",
+    "line": 105,
+    "column": 16,
+    "kind": "call",
+    "name": "claimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/eve-engineering-monitors.live.test.ts",
+    "scope": "test",
+    "line": 106,
+    "column": 27,
+    "kind": "call",
+    "name": "claimsClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/integration/api-contract/live-stack.test.ts",
     "scope": "test",
     "line": 41,
