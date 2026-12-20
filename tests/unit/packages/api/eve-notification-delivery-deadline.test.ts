@@ -449,7 +449,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     });
   });
 
-  it("ISM-10: a Discord record claimed 100 s ago on a 120 s lease is not posted: another sweep may reclaim it before the 10 s send and its report finish, so it is deferred unsent, with no attempt counted, for a one-second re-claim", async () => {
+  it("ISM-10: a Discord record claimed 100 s ago on a 120 s lease is not posted: another sweep may reclaim it before the 10 s send and its report finish, so it is deferred unsent, with no attempt counted and no budget spent on a policy consult, for a one-second re-claim", async () => {
     const spy = vi.spyOn(performance, "now").mockReturnValue(200_000);
 
     const run = discordDelivery({
@@ -463,6 +463,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       spy.mockRestore();
     }
 
+    expect(run.consultPolicy).not.toHaveBeenCalled();
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
     const deferCall = run.rpc.mock.calls[0];

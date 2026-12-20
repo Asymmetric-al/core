@@ -766,6 +766,11 @@ export async function deliverEveNotificationRecord(input: {
     });
   };
 
+  const leaseTooShortForDiscord = (nowMs: number) =>
+    input.record.channel === "discord" &&
+    leaseMsSurelyLeft(window, nowMs) <=
+      DISCORD_TIMEOUT_MS + LEASE_REPORT_MARGIN_MS;
+
   const gateSampleMs = performance.now();
   const gateNowMs = performance.timeOrigin + gateSampleMs;
 
@@ -821,6 +826,12 @@ export async function deliverEveNotificationRecord(input: {
 
       return;
     }
+  }
+
+  if (leaseTooShortForDiscord(performance.now())) {
+    await deferForRecheck("lease_unconfirmed");
+
+    return;
   }
 
   const policy = await input.consultPolicy(
@@ -883,11 +894,7 @@ export async function deliverEveNotificationRecord(input: {
     return;
   }
 
-  if (
-    input.record.channel === "discord" &&
-    leaseMsSurelyLeft(window, deadlineCheckNowMs) <=
-      DISCORD_TIMEOUT_MS + LEASE_REPORT_MARGIN_MS
-  ) {
+  if (leaseTooShortForDiscord(deadlineCheckNowMs)) {
     await deferForRecheck("lease_unconfirmed");
 
     return;
