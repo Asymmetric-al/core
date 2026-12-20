@@ -15,6 +15,7 @@ export interface Workflow {
 export interface User {
   id: string;
   email: string;
+  signInEmail?: string;
   name: string;
   role: Role;
   tenantId: string;

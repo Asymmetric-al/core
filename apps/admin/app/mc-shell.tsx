@@ -429,6 +429,7 @@ function HeaderBreadcrumbs() {
 
 function AppHeader() {
   const { user, signOut, role, tenant, capabilities } = useMC();
+  const account = user && { ...user, email: user.signInEmail ?? "" };
   const router = useRouter();
   const roleLabel = ROLE_LABELS[role];
   const { requestAction } = useShellNavigation();
@@ -453,12 +454,12 @@ function AppHeader() {
                 aria-label="Open profile menu"
               >
                 <Avatar size="sm">
-                  {user?.avatarUrl ? (
-                    <AvatarImage src={user.avatarUrl} />
+                  {account?.avatarUrl ? (
+                    <AvatarImage src={account.avatarUrl} />
                   ) : null}
                   <AvatarFallback>
-                    {user?.name || user?.email ? (
-                      initialsOf(user.name || user.email)
+                    {account?.name || account?.email ? (
+                      initialsOf(account.name || account.email)
                     ) : (
                       <UserRound aria-hidden="true" />
                     )}
@@ -466,7 +467,7 @@ function AppHeader() {
                 </Avatar>
               </Button>
             }
-            user={user}
+            user={account}
             detail={[roleLabel, tenant?.name].filter(Boolean).join(" · ")}
             menuItems={profileMenuItems(role, capabilities)}
             onSignOut={() => {
