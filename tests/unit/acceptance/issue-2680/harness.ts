@@ -6,7 +6,6 @@ import {
   fixtureSql as baseSql,
 } from "../issue-2678/harness";
 
-import type { Ids as BaseIds } from "../issue-2678/harness";
 import type pg from "pg";
 
 export {
@@ -30,35 +29,40 @@ export const STAFF_ROLES = [
   "member_care",
 ] as const;
 
-const EXTRA = [
-  "UST",
-  "mST",
-  "mMS",
-  "UMR",
-  "mMR",
-  "mMRD",
-  "pMR",
-  "dMR",
-  "mR",
-  "UMBO",
-  "mMBO",
-  "pMBO",
-  "mBO",
-  "UMN",
-  "mMN",
-  "pMN",
-  "mN",
-  "UML",
-  "mML",
-  ...STAFF_ROLES.flatMap((r) => [`U_${r}`, `m_${r}`]),
-] as const;
+export type Ids = ReturnType<typeof fixtureIds>;
 
-export type Ids = BaseIds & Record<(typeof EXTRA)[number], string>;
-
-export function fixtureIds(): Ids {
+export function fixtureIds() {
   return {
     ...baseIds(),
-    ...Object.fromEntries(EXTRA.map((k) => [k, randomUUID()])),
+    UST: randomUUID(),
+    mST: randomUUID(),
+    mMS: randomUUID(),
+    UMR: randomUUID(),
+    mMR: randomUUID(),
+    mMRD: randomUUID(),
+    pMR: randomUUID(),
+    dMR: randomUUID(),
+    mR: randomUUID(),
+    UMBO: randomUUID(),
+    mMBO: randomUUID(),
+    pMBO: randomUUID(),
+    mBO: randomUUID(),
+    UMN: randomUUID(),
+    mMN: randomUUID(),
+    pMN: randomUUID(),
+    mN: randomUUID(),
+    UML: randomUUID(),
+    mML: randomUUID(),
+    U_finance: randomUUID(),
+    m_finance: randomUUID(),
+    U_mobilizer: randomUUID(),
+    m_mobilizer: randomUUID(),
+    U_development: randomUUID(),
+    m_development: randomUUID(),
+    U_hr: randomUUID(),
+    m_hr: randomUUID(),
+    U_member_care: randomUUID(),
+    m_member_care: randomUUID(),
   };
 }
 
@@ -108,7 +112,7 @@ export function fixtureSql(id: Ids) {
 }
 
 export type Who = {
-  sub: string;
+  sub: keyof Ids;
   headers: Record<string, string>;
 };
 

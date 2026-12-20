@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -551,7 +552,12 @@ function harness(
   });
 
   const requireDisposable = vi.fn<ProofDeps["requireDisposable"]>();
-  const sweep = { track: vi.fn(), stopAll: vi.fn(async () => [] as number[]) };
+
+  const sweep = {
+    track: vi.fn(),
+    stopAll: vi.fn(async (): Promise<number[]> => []),
+  };
+
   const evidenceRoot = mkdtempSync(path.join(os.tmpdir(), "giving-proof-"));
 
   const deps = {
@@ -653,6 +659,7 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
     }
 
     const { port } = address;
+    allowUnitLoopback(`http://127.0.0.1:${port}`);
     await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(true);
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
@@ -1097,6 +1104,7 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       }
 
       const { port } = address;
+      allowUnitLoopback(`http://127.0.0.1:${port}`);
       await new Promise<void>((resolve) => {
         free.close(() => resolve());
       });

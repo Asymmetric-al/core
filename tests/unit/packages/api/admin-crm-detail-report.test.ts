@@ -393,7 +393,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const detail = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: createSupabaseFixture(baseTables).sessionClient,
       tenantId: "tenant-1",
     });
@@ -436,7 +436,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     }: ReturnType<typeof createSupabaseFixture>) =>
       getAdminCrmDonorDetail({
         donorId: "donor-missing",
-        role: "staff",
+        isTenantAdministrator: false,
         sessionClient,
         tenantId: "tenant-1",
       });
@@ -472,7 +472,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
         donations: [
@@ -492,6 +492,34 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(total(detail.support.byMissionary)).toBe(2000);
   });
 
+  it.each([
+    [0, 0],
+    ["0", 0],
+    [null, null],
+    ["", null],
+    ["   ", null],
+    ["invalid", null],
+    [Number.POSITIVE_INFINITY, null],
+    [42, 42],
+  ])(
+    "projects the activity amount %j onto the timeline as %j",
+    async (amount, expected) => {
+      const detail = await getAdminCrmDonorDetail({
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_activities: [{ ...baseTables.donor_activities[1], amount }],
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      expect(
+        detail.timeline.find((item) => item.kind === "activity")?.amountCents,
+      ).toBe(expected);
+    },
+  );
+
   it("titles each gift on the timeline by what happened to it", async () => {
     const gift = (id: string, status: string | null, extra: Row = {}) => ({
       ...baseTables.donations[0],
@@ -502,7 +530,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
         donations: [
@@ -549,7 +577,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
         donations: [
@@ -586,7 +614,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const client = createSupabaseFixture(baseTables);
     await getAdminCrmDonorDetail({
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: client.sessionClient,
       tenantId: "tenant-1",
     });
@@ -622,7 +650,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: client.sessionClient,
       tenantId: "tenant-1",
     });
@@ -645,7 +673,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
   it("keeps an assignment returned by the organization's labels without a readable name", async () => {
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
         donors: [
@@ -677,7 +705,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     async (_case, key) => {
       const detail = await getAdminCrmDonorDetail({
         donorId: "donor-1",
-        role: "staff",
+        isTenantAdministrator: false,
         sessionClient: createSupabaseFixture({
           ...baseTables,
           donors: [
@@ -709,7 +737,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const detail = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
-      role: "admin",
+      isTenantAdministrator: true,
       sessionClient: createSupabaseFixture(baseTables).sessionClient,
       tenantId: "tenant-1",
       viewerCapabilities: ["contributions.use_provider_actions"],
@@ -731,7 +759,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const conservative = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: fixture.sessionClient,
       tenantId: "tenant-1",
       viewerCapabilities: requestCapableViewer,
@@ -755,7 +783,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const relaxed = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
         contribution_approval_policies: [
@@ -793,7 +821,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const detail = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
-      role: "staff",
+      isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
         donation_crm_links: [],

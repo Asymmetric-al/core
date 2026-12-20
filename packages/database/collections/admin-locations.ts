@@ -40,8 +40,6 @@ const locationSchema = z.object({
 
 export type AdminLocation = z.infer<typeof locationSchema>;
 
-export type AdminLinkedMissionary = z.infer<typeof linkedMissionarySchema>;
-
 export type AdminLocationLinkedEntities = z.infer<typeof linkedEntitiesSchema>;
 
 const locationResponseSchema = z.looseObject(locationSchema.shape);

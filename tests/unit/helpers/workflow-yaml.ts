@@ -686,6 +686,7 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
       "name:Stage verified canvas prebuild": ["name", "run"],
       "uses:actions/setup-node": ["uses", "with"],
       "uses:oven-sh/setup-bun": ["uses", "with"],
+      "name:Require the repository's Bun and Node.js": ["name", "run"],
       "name:Install dependencies": ["name", "run"],
       "name:Start donor app": ["name", "run"],
       "name:Wait for health endpoint": ["name", "run"],
@@ -3224,7 +3225,7 @@ export function executeRunScript(
     proc = spawnSync(command, [...args, file], {
       encoding: "utf-8",
       cwd: process.cwd(),
-      env: spawnEnv,
+      env: { NODE_ENV: "test", ...spawnEnv },
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
