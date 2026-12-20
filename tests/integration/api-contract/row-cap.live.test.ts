@@ -9,7 +9,17 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { afterAll, assert, beforeAll, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
@@ -115,11 +125,62 @@ describeLive("the Data API row cap", (stack) => {
     );
   }
 
-  test("payment settings retain every reconnect, current account and open intent beyond max_rows", async ({
-    onTestFinished,
-  }) => {
-    onTestFinished(async () => {
+  async function readPaymentAccounts(
+    beforePage?: (
+      url: URL,
+      request: Request,
+      sessionId: string,
+    ) => void | Promise<void>,
+  ) {
+    const claims = await claimsOfUser(db, b.userId);
+    const token = mintToken(claims, stack.jwtSecret);
+    const send = fetch;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+
+        if (url.pathname === "/auth/v1/user") {
+          return Response.json({ id: b.userId });
+        }
+
+        assert.isTrue(url.pathname.startsWith("/rest/v1/"));
+
+        if (
+          url.pathname === "/rest/v1/payment_account_bindings" ||
+          url.pathname === "/rest/v1/payment_onboarding_intents"
+        ) {
+          await beforePage?.(url, request, claims.session_id);
+        }
+
+        return await send(
+          url.href.replace(`${url.origin}/rest/v1`, stack.postgrestUrl),
+          request,
+        );
+      },
+    );
+
+    return await GET(
+      new NextRequest(
+        "https://admin.asymmetric.al/api/admin/payment-accounts",
+        {
+          headers: {
+            authorization: `Bearer ${token}`,
+            "x-asym-role-class": "staff",
+          },
+        },
+      ),
+    );
+  }
+
+  describe("payment settings", () => {
+    beforeAll(seedPaymentAccounts);
+    afterEach(() => {
       vi.unstubAllGlobals();
+    });
+
+    afterAll(async () => {
       await db.query(
         "delete from public.payment_account_bindings where tenant_id = $1",
         [b.tenantId],
@@ -134,66 +195,92 @@ describeLive("the Data API row cap", (stack) => {
       );
     });
 
-    await seedPaymentAccounts();
-    const token = mintToken(await claimsOfUser(db, b.userId), stack.jwtSecret);
-    const send = fetch;
-    vi.stubGlobal(
-      "fetch",
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        const url = new URL(request.url);
+    it.each([null, 137])(
+      "retains every reconnect, current account and open intent with page limit %s",
+      async (limit) => {
+        const response = await readPaymentAccounts((url) => {
+          if (limit !== null) {
+            url.searchParams.set("limit", String(limit));
+          }
+        });
 
-        if (url.pathname === "/auth/v1/user") {
-          return Response.json({ id: b.userId });
-        }
+        expect(response.status).toBe(200);
 
-        assert.isTrue(url.pathname.startsWith("/rest/v1/"));
+        const entitySchema =
+          paymentAccountsAnswerSchema.shape.legalEntities.element.extend({
+            openIntent: z.object({ status: z.literal("open") }).nullable(),
+          });
 
-        return await send(
-          url.href.replace(`${url.origin}/rest/v1`, stack.postgrestUrl),
-          request,
+        const { legalEntities } = paymentAccountsAnswerSchema
+          .extend({ legalEntities: entitySchema.array() })
+          .parse(await response.json());
+
+        const first = legalEntities.find(
+          (entity) => entity.id === b.legalEntityId,
         );
+
+        const branch = legalEntities.find((entity) => entity.name === "Branch");
+        expect(first?.currentBinding).toMatchObject({
+          version: maxRows + 1,
+          status: "active",
+        });
+        expect
+          .soft(first?.bindings.map((row) => row.version))
+          .toEqual(
+            Array.from({ length: maxRows + 1 }, (_, i) => maxRows + 1 - i),
+          );
+        expect
+          .soft(branch?.currentBinding)
+          .toMatchObject({ version: 1, status: "active" });
+
+        expect(
+          legalEntities.filter((entity) => entity.openIntent),
+        ).toHaveLength(maxRows + 1);
       },
     );
 
-    const response = await GET(
-      new NextRequest(
-        "https://admin.asymmetric.al/api/admin/payment-accounts",
-        {
-          headers: {
-            authorization: `Bearer ${token}`,
-            "x-asym-role-class": "staff",
-          },
+    it.each(["payment_account_bindings", "payment_onboarding_intents"])(
+      "rejects a partial %s read when RLS hides a later page",
+      async (table) => {
+        const response = await readPaymentAccounts((url, request) => {
+          if (
+            url.pathname === `/rest/v1/${table}` &&
+            url.searchParams.has("id")
+          ) {
+            request.headers.set("x-asym-assignment", b.donorId);
+          }
+        });
+
+        expect(response.status).toBe(503);
+        z.strictObject({
+          error: z.literal(
+            "Unable to load all payment accounts. Refresh and try again.",
+          ),
+          requestId: z.string().min(1),
+        }).parse(await response.json());
+      },
+    );
+
+    it("reports an expired staff session when access ends between pages", async () => {
+      let expired = false;
+
+      const response = await readPaymentAccounts(
+        async (url, _request, sessionId) => {
+          if (!expired && url.searchParams.has("id")) {
+            expired = true;
+            await db.query(
+              "update auth.sessions set not_after = now() - interval '1 minute' where id = $1",
+              [sessionId],
+            );
+          }
         },
-      ),
-    );
+      );
 
-    expect(response.status).toBe(200);
-
-    const entitySchema =
-      paymentAccountsAnswerSchema.shape.legalEntities.element.extend({
-        openIntent: z.object({ status: z.literal("open") }).nullable(),
+      expect(expired).toBe(true);
+      expect(response.status).toBe(401);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
       });
-
-    const { legalEntities } = paymentAccountsAnswerSchema
-      .extend({ legalEntities: entitySchema.array() })
-      .parse(await response.json());
-
-    const first = legalEntities.find((entity) => entity.id === b.legalEntityId);
-    const branch = legalEntities.find((entity) => entity.name === "Branch");
-    expect(first?.currentBinding).toMatchObject({
-      version: maxRows + 1,
-      status: "active",
     });
-    expect
-      .soft(first?.bindings.map((row) => row.version))
-      .toEqual(Array.from({ length: maxRows + 1 }, (_, i) => maxRows + 1 - i));
-    expect
-      .soft(branch?.currentBinding)
-      .toMatchObject({ version: 1, status: "active" });
-
-    expect(legalEntities.filter((entity) => entity.openIntent)).toHaveLength(
-      maxRows + 1,
-    );
   });
 });

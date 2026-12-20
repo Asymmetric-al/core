@@ -91,6 +91,7 @@ async function readPaymentRows(
 ) {
   const rows = [];
   let after: string | undefined;
+  let expectedCount: number | null = null;
 
   for (;;) {
     const options = after ? {} : { count: "exact" as const };
@@ -122,6 +123,10 @@ async function readPaymentRows(
       return { data: null, error };
     }
 
+    if (!after) {
+      expectedCount = count;
+    }
+
     const last = data.at(-1);
 
     if (!last) {
@@ -134,14 +139,16 @@ async function readPaymentRows(
 
     rows.push(...data);
 
-    if (data.length === count) {
+    if (expectedCount !== null && rows.length >= expectedCount) {
       break;
     }
 
     after = last.id;
   }
 
-  return { data: rows, error: null };
+  const incomplete = expectedCount !== null && rows.length !== expectedCount;
+
+  return { data: incomplete ? null : rows, error: null, incomplete };
 }
 
 function mapDatabaseErrorStatus(code: string | undefined): number {
@@ -257,10 +264,13 @@ export function createPaymentAccountsHandlers(
       try {
         const keyState = readKeyState(getSecretKey());
 
-        const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
+        const readEntities = () =>
           sessionClient.rpc("list_payment_legal_entities", {
             p_tenant_id: auth.tenantId,
-          }),
+          });
+
+        const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
+          readEntities(),
           readPaymentRows(
             sessionClient,
             auth.tenantId,
@@ -273,31 +283,48 @@ export function createPaymentAccountsHandlers(
           ),
         ]);
 
-        for (const res of [entitiesRes, bindingsRes, intentsRes]) {
-          if (res.error) {
-            const staffRefusal = databaseStaffRefusal(res.error);
+        const incomplete = bindingsRes.incomplete || intentsRes.incomplete;
 
-            if (staffRefusal) {
-              return staffRefusal;
-            }
+        const readError =
+          entitiesRes.error ?? bindingsRes.error ?? intentsRes.error;
 
-            const status = mapDatabaseErrorStatus(res.error.code);
+        const error =
+          readError ?? (incomplete ? (await readEntities()).error : null);
 
-            if (status >= 500) {
-              logApiError("admin.payment_accounts.list", res.error);
-            }
+        if (error) {
+          const staffRefusal = databaseStaffRefusal(error);
 
-            return NextResponse.json(
-              {
-                error: safePaymentAccountErrorMessage(
-                  status,
-                  "Failed to load payment accounts.",
-                ),
-                requestId,
-              },
-              { status },
-            );
+          if (staffRefusal) {
+            return staffRefusal;
           }
+
+          const status = mapDatabaseErrorStatus(error.code);
+
+          if (status >= 500) {
+            logApiError("admin.payment_accounts.list", error);
+          }
+
+          return NextResponse.json(
+            {
+              error: safePaymentAccountErrorMessage(
+                status,
+                "Failed to load payment accounts.",
+              ),
+              requestId,
+            },
+            { status },
+          );
+        }
+
+        if (incomplete) {
+          return NextResponse.json(
+            {
+              error:
+                "Unable to load all payment accounts. Refresh and try again.",
+              requestId,
+            },
+            { status: 503 },
+          );
         }
 
         const parsedEntities = legalEntityRowSchema
