@@ -16,7 +16,7 @@ const BANNED_TREES = /^(?:(?:apps|packages|scripts|tooling|tests)\/|[^/]+$)/;
 
 const GENERATED_OR_DATA = [
   /(?:^|\/)fixtures\//,
-  /(?:^|\/)public\//,
+  /^apps\/[^/]+\/public\//,
   /\.generated\.[^/]+$/,
   /(?:^|\/)next-env\.d\.ts$/,
   /^apps\/admin\/payload-types\.ts$/,

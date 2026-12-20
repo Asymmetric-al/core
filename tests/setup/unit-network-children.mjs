@@ -3,6 +3,7 @@ import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import workerThreads from "node:worker_threads";
 
 const preload = path
   .join(import.meta.dirname, "unit-network-preload.mjs")
@@ -10,6 +11,18 @@ const preload = path
 
 export const nodeOption = `--import=${pathToFileURL(preload).href}`;
 const bunOption = JSON.stringify(`--preload=${preload}`);
+const workerOption = `--require=${preload}`;
+
+export function workerDirectory() {
+  return workerThreads.getEnvironmentData(workerOption);
+}
+
+function inheritedWorkerArgs() {
+  const processOnly =
+    /^--(?:max[-_](?:old|semi)[-_]space[-_]size|stack[-_]size|stack[-_]trace[-_]limit|trace[-_]gc|trace-events-enabled|trace-event-categories|trace-event-file-pattern|title)(?:=|$)/;
+
+  return process.execArgv.filter((arg) => !processOnly.test(arg));
+}
 
 function prepend(option, options) {
   return options ? `${option} ${options}` : option;
@@ -58,6 +71,29 @@ function guardLaunch(original, state) {
 }
 
 export function guardChildren(state) {
+  if (!globalThis.Bun) {
+    workerThreads.Worker = class Worker extends workerThreads.Worker {
+      constructor(filename, options = {}) {
+        const current = workerDirectory();
+        const args = options.execArgv ?? inheritedWorkerArgs();
+
+        workerThreads.setEnvironmentData(workerOption, state.directory);
+
+        try {
+          super(filename, {
+            ...options,
+            execArgv: [
+              workerOption,
+              ...args.filter((arg) => arg !== workerOption),
+            ],
+          });
+        } finally {
+          workerThreads.setEnvironmentData(workerOption, current);
+        }
+      }
+    };
+  }
+
   for (const name of [
     "spawn",
     "spawnSync",

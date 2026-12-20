@@ -83,7 +83,9 @@ negative controls capable of detecting a bug by registering the decoy listener
 too and asserting that it received no connections.
 
 The setup adds preloads to Node and Bun launches through `node:child_process`,
-even with a replacement environment. Use global `fetch` in Bun fixtures and
+even with a replacement environment. Node workers inherit the same grants
+and refusal reporting through `node:worker_threads`, including nested workers
+and workers using `SHARE_ENV`. Use global `fetch` in Bun fixtures and
 inspect redirects with `redirect: "manual"`. The native `Bun.fetch` entry
 point goes to a local refusal proxy. A refused attempt fails the test even
 if application code catches the error. The diagnostic includes the process ID

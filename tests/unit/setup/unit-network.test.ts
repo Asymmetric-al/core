@@ -8,6 +8,7 @@ import type { CustomPromisify } from "node:util";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { connect } from "node:net";
+import { Worker } from "node:worker_threads";
 import { assert, expect, test } from "vitest";
 import {
   allowUnitLoopback,
@@ -85,6 +86,104 @@ test("grants only the registered local port and revokes it even for a pooled fet
     );
   } finally {
     await fixture.server[Symbol.asyncDispose]();
+    await other.server[Symbol.asyncDispose]();
+  }
+});
+
+test("a Node worker records a swallowed refusal before any request reaches the listener", async () => {
+  const fixture = await listener();
+
+  try {
+    const worker = new Worker(
+      `const { workerData } = require("node:worker_threads");
+      fetch(workerData).catch(() => {});`,
+      { eval: true, workerData: fixture.url },
+    );
+
+    await expect(once(worker, "exit")).resolves.toEqual([0]);
+    expect(fixture.connections()).toBe(0);
+    expect(assertNoUnitNetworkRefusals).toThrow(
+      `[pid ${process.pid}] Unit network denied (fetch): 127.0.0.1:${fixture.port}`,
+    );
+  } finally {
+    await fixture.server[Symbol.asyncDispose]();
+  }
+});
+
+test("a Node child keeps worker-compatible defaults when the parent has a heap limit", async () => {
+  const fixture = await listener();
+
+  try {
+    const inner = `
+      const { workerData } = require("node:worker_threads");
+      console.log(process.execArgv.includes("--no-warnings"));
+      fetch(workerData).catch(() => {});
+    `;
+
+    const { stdout } = await execute(process.execPath, [
+      "--max-old-space-size=512",
+      "--no-warnings",
+      "-e",
+      `const { Worker } = require("node:worker_threads");
+      new Worker(${JSON.stringify(inner)}, { eval: true, workerData: "${fixture.url}" });`,
+    ]);
+
+    expect(stdout.trim()).toBe("true");
+    expect(fixture.connections()).toBe(0);
+    expect(assertNoUnitNetworkRefusals).toThrow(
+      `Unit network denied (fetch): 127.0.0.1:${fixture.port}`,
+    );
+  } finally {
+    await fixture.server[Symbol.asyncDispose]();
+  }
+});
+
+test("nested Node workers preserve environment sharing, flags and fixture permissions", async () => {
+  const approved = await listener();
+  const other = await listener();
+
+  try {
+    allowUnitLoopback(approved.url);
+
+    const inner = `
+      const { workerData } = require("node:worker_threads");
+      const { connect } = require("node:net");
+      process.env.MARKER += "-nested";
+      try {
+        connect(workerData, "127.0.0.1").destroy();
+      } catch {}
+    `;
+
+    const worker = new Worker(
+      `const { SHARE_ENV, Worker, workerData, parentPort } = require("node:worker_threads");
+      const inner = new Worker(workerData.inner, {
+        eval: true, env: SHARE_ENV, execArgv: [], workerData: workerData.port,
+      });
+      inner.on("exit", async (code) => {
+        const response = await fetch(workerData.url);
+        parentPort.postMessage([code, process.env.MARKER, process.execArgv.includes("--no-warnings"), await response.text()]);
+      });`,
+      {
+        eval: true,
+        env: { MARKER: "parent" },
+        execArgv: ["--no-warnings"],
+        workerData: { inner, port: other.port, url: approved.url },
+      },
+    );
+
+    const exit = once(worker, "exit");
+
+    await expect(once(worker, "message")).resolves.toEqual([
+      [0, "parent-nested", true, "fixture"],
+    ]);
+    await expect(exit).resolves.toEqual([0]);
+    expect(approved.connections()).toBe(1);
+    expect(other.connections()).toBe(0);
+    expect(assertNoUnitNetworkRefusals).toThrow(
+      `Unit network denied (socket): 127.0.0.1:${other.port}`,
+    );
+  } finally {
+    await approved.server[Symbol.asyncDispose]();
     await other.server[Symbol.asyncDispose]();
   }
 });
