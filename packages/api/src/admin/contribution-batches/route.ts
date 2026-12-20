@@ -227,7 +227,7 @@ export const POST = withOperation(
           confirmationToken: body.confirmationToken,
           reason: body.reason,
           records: body.records,
-          previewSnapshot: body.previewSnapshot ?? null,
+          previewSnapshot: body.previewSnapshot,
         }),
       );
 

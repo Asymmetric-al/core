@@ -8,7 +8,7 @@ import { ApiHttpError } from "../shared/api-http-error";
 import { toApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
-export const SUPPORT_LIMIT = 100;
+const SUPPORT_LIMIT = 100;
 
 export function supportArgs(tenantId: string, donorIds: string[] | null) {
   return rpcArgs("missionary_recurring_support", {
