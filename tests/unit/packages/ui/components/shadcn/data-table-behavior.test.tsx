@@ -193,17 +193,45 @@ describe("DataTable rendering", () => {
     expect(visibleNames(container)).toEqual(namesInDataOrder);
   });
 
-  it("shows the default empty state when data is empty", () => {
+  it("does not suggest adjusting an unused search when there are no rows", () => {
     renderPeopleTable({ data: [] });
 
-    expect(screen.getByText("No results found")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Nothing to show");
+  });
+
+  it("only describes a server-side filter miss when the filter is known and there are no matching pages", () => {
+    const server = {
+      columns,
+      data: [],
+      config: { manualFiltering: true, manualPagination: true },
+    };
+
+    const { rerender } = render(<DataTable {...server} />);
+    expect(screen.getByRole("status").textContent).toBe("Nothing to show");
+
+    const state = { columnFilters: [{ id: "role", value: "Editor" }] };
+    rerender(<DataTable {...server} state={state} rowCount={0} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "No matches for these filters",
+    );
+
+    rerender(<DataTable {...server} state={state} rowCount={12} />);
+    expect(screen.getByRole("status").textContent).toBe("Nothing to show");
+  });
+
+  it("does not treat a cleared controlled search as a failed search", () => {
+    renderPeopleTable({
+      data: [],
+      state: { columnFilters: [{ id: "name", value: "" }] },
+    });
+    expect(screen.getByRole("status").textContent).toBe("Nothing to show");
   });
 
   it("renders a caller-provided empty state instead of the default", () => {
     renderPeopleTable({ data: [], emptyState: <p>Nobody here yet</p> });
 
     expect(screen.getByText("Nobody here yet")).toBeTruthy();
-    expect(screen.queryByText("No results found")).toBeNull();
+    expect(screen.queryByText("Nothing to show")).toBeNull();
   });
 
   it("hides a column's header when initialState marks it not visible", () => {
@@ -270,7 +298,9 @@ describe("DataTable searching", () => {
     fireEvent.change(searchInput, { target: { value: "zzz" } });
 
     expect(visibleNames(container)).toEqual([]);
-    expect(screen.getByText("No results found")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(
+      "No matches for this search",
+    );
   });
 
   it("clears the search and restores all rows via the reset filters button", () => {
