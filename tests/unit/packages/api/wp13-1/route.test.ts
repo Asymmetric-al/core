@@ -165,6 +165,34 @@ test("gates both handlers and reads only through the scoped caller RPC", async (
   });
 });
 
+test("finds only the selected organization's active import through the caller session", async () => {
+  for (const id of [batch_id, null]) {
+    rpc.mockResolvedValueOnce({
+      data: { batch_id: id, object_key: "private" },
+      error: null,
+    });
+
+    const result = await GET(
+      new NextRequest(`${url}?active=true`, { headers }),
+    );
+
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    await expect(result.json()).resolves.toEqual({ batch_id: id });
+    expect(rpc).toHaveBeenLastCalledWith("read_active_import", {});
+  }
+
+  for (const extra of ["tenant_id", "batch_id", "active"]) {
+    const result = await GET(
+      new NextRequest(`${url}?active=true&${extra}=${batch_id}`, { headers }),
+    );
+
+    expect(result.status).toBe(400);
+  }
+
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
 test("never signs on an RPC refusal and returns the same safe response for foreign and absent batches", async () => {
   const { client } = getAdminClient();
   assert.isNotNull(client);

@@ -2,10 +2,12 @@
 
 import { runDetached } from "../../_lib/route-guards";
 
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import {
   ImportRequestError,
   importApi,
   importBatchQueryKey,
+  useActiveImport,
 } from "@asym/database/hooks";
 import {
   Alert,
@@ -13,7 +15,7 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
@@ -247,6 +249,51 @@ function RejectedRows({
   );
 }
 
+export function ActiveImportNotice({ batchId }: { batchId?: string }) {
+  const active = useActiveImport();
+
+  if (active.error) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Could not check for an existing import</AlertTitle>
+        <AlertDescription>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => runDetached(active.refetch())}
+          >
+            Try again
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const id = active.data?.batch_id;
+
+  if (!id || id === batchId) {
+    return null;
+  }
+
+  return (
+    <Alert role="status">
+      <AlertTitle>An import is still open</AlertTitle>
+      <AlertDescription>
+        <p>
+          You can check a new file, but the current import or reversal must
+          finish before you can import or reverse another batch.
+        </p>
+        <ButtonLink
+          variant="outline"
+          render={<TenantLink href={`/crm/imports?batch=${id}`} />}
+        >
+          Open current import
+        </ButtonLink>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function ReasonAction({
   batchId,
   label,
@@ -263,7 +310,12 @@ function ReasonAction({
   const id = useId();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
+
+  const [error, setError] = useState<{
+    message: string;
+    status?: number;
+  } | null>(null);
+
   const [busy, setBusy] = useState(false);
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -272,7 +324,9 @@ function ReasonAction({
     const trimmed = reason.trim();
 
     if (trimmed === "") {
-      setError("Give a reason. It is kept with the import's record.");
+      setError({
+        message: "Give a reason. It is kept with the import's record.",
+      });
 
       return;
     }
@@ -290,8 +344,8 @@ function ReasonAction({
     } catch (error_) {
       setError(
         error_ instanceof ImportRequestError
-          ? error_.message
-          : "The import could not be changed.",
+          ? error_
+          : { message: "The import could not be changed." },
       );
       runDetached(
         queryClient.invalidateQueries({
@@ -321,8 +375,9 @@ function ReasonAction({
           onChange={(event) => setReason(event.target.value)}
         />
         <FieldDescription>{description}</FieldDescription>
-        {error ? <FieldError>{error}</FieldError> : null}
+        {error ? <FieldError>{error.message}</FieldError> : null}
       </Field>
+      {error?.status === 409 ? <ActiveImportNotice batchId={batchId} /> : null}
       <Button type="submit" className="self-start" disabled={busy}>
         {action}
       </Button>

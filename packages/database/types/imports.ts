@@ -116,6 +116,10 @@ export interface Status {
   reverse_until: string | null;
 }
 
+export interface ActiveImport {
+  batch_id: string | null;
+}
+
 export interface Upload {
   batch_id: string;
   object_key: string;
@@ -205,6 +209,7 @@ export interface ReverseImportChunkArgs {
 }
 
 export interface ImportApi {
+  read_active_import: () => Promise<ActiveImport>;
   issue_import_upload: (args: IssueImportUploadArgs) => Promise<SignedUpload>;
   start_import_dry_run: (args: StartImportDryRunArgs) => Promise<Status>;
   read_import_batch: (args: ReadImportBatchArgs) => Promise<Status>;
@@ -215,7 +220,7 @@ export interface ImportApi {
 
 export type ImportMethod = keyof ImportApi;
 
-export type ImportPostMethod = Exclude<ImportMethod, "read_import_batch">;
+export type ImportPostMethod = ImportPostRequest["method"];
 
 export type ImportPostRequest =
   | { method: "issue_import_upload"; args: IssueImportUploadArgs }

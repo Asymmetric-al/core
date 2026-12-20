@@ -59,6 +59,7 @@ const claim: Claim = {
 };
 
 const session = (): HumanImports => ({
+  read_active_import: vi.fn(),
   issue_import_upload: vi.fn(async () => ({ batch_id, object_key })),
   read_import_batch: vi.fn(),
   commit_import: vi.fn(),

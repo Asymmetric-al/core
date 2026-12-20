@@ -20211,6 +20211,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_active_import: { Args: Record<PropertyKey, never>; Returns: Json };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
