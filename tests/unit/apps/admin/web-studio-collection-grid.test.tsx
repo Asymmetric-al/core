@@ -379,10 +379,19 @@ describe("NativeCollectionGrid", () => {
     const region = screen.getByRole("region", { name: "Pages" });
     const rows = within(region).getAllByRole("row").slice(1);
 
-    expect(within(rows[0]).getByText("Public")).toBeTruthy();
-    expect(within(rows[1]).getByText("Shared by link")).toBeTruthy();
-    expect(within(rows[2]).getByText("Withdrawn automatically")).toBeTruthy();
-    expect(within(rows[3]).getByText("Editors only")).toBeTruthy();
+    const statuses = [
+      "Public",
+      "Shared by link",
+      "Withdrawn automatically",
+      "Editors only",
+    ];
+
+    for (const [index, status] of statuses.entries()) {
+      const row = rows[index];
+      assert.isDefined(row);
+      expect(within(row).getByText(status)).toBeTruthy();
+    }
+
     expect(within(region).queryByText("Draft")).toBeNull();
     expect(within(region).queryByText("Published")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Status/ })).toBeNull();
