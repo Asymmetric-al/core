@@ -1,4 +1,5 @@
 import { supportHubAdapter as defaultAdapter } from "../adapter";
+import { setConversationStatusSchema } from "../schemas";
 
 import type {
   SupportAssignee,
@@ -76,10 +77,12 @@ export async function runSupportMacroOnServer(
     try {
       switch (action.kind) {
         case "set_status": {
-          await supportHubAdapter.conversations.setStatus({
-            conversationId: input.conversationId,
-            status: action.status,
-          });
+          await supportHubAdapter.conversations.setStatus(
+            setConversationStatusSchema.parse({
+              conversationId: input.conversationId,
+              status: action.status,
+            }),
+          );
           message = `Status set to ${action.status}.`;
           break;
         }

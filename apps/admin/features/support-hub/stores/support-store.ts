@@ -1,6 +1,11 @@
 "use client";
 
 import {
+  saveMacroSchema,
+  setConversationStatusSchema,
+  snoozeConversationSchema,
+} from "@asym/api/admin/support-hub/schemas";
+import {
   supportClockTimeSchema,
   supportHolidayDateSchema,
 } from "@asym/database/collections/support-hub.schema";
@@ -28,7 +33,6 @@ import { z } from "zod";
 import { supportReplyPayloadSchema } from "../models/editor-payload";
 import {
   supportConversationStatusSchema,
-  supportMacroActionSchema,
   supportPrioritySchema,
 } from "../models/schemas";
 
@@ -91,15 +95,8 @@ export const supportStore = {
         .enum(["manual", "round_robin", "macro", "inbound"])
         .default("manual"),
     }),
-    setConversationStatus: z.object({
-      conversationId: z.string().min(1),
-      status: supportConversationStatusSchema,
-      snoozedUntil: z.string().min(1).nullable().optional(),
-    }),
-    snoozeConversation: z.object({
-      conversationId: z.string().min(1),
-      snoozedUntil: z.string().min(1),
-    }),
+    setConversationStatus: setConversationStatusSchema,
+    snoozeConversation: snoozeConversationSchema,
     unsnoozeConversation: z.object({
       conversationId: z.string().min(1),
     }),
@@ -131,13 +128,7 @@ export const supportStore = {
        */
       mode: z.enum(["send", "draft"]).default("send"),
     }),
-    saveMacro: z.object({
-      id: z.string().min(1).optional(),
-      name: z.string().min(1),
-      description: z.string().nullable(),
-      ownerAgentId: z.string().nullable(),
-      actions: z.array(supportMacroActionSchema).min(1),
-    }),
+    saveMacro: saveMacroSchema,
     saveCannedResponse: z.object({
       id: z.string().min(1).optional(),
       shortCode: z.string().min(1),
