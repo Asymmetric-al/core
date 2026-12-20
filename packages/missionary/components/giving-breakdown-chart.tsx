@@ -43,6 +43,14 @@ function GivingBreakdownSkeleton() {
   );
 }
 
+function NoGiftsYet() {
+  return (
+    <div className="h-64 sm:h-72 w-full flex items-center justify-center text-sm text-muted-foreground">
+      No gifts in the last 13 months yet.
+    </div>
+  );
+}
+
 interface GivingBreakdownChartProps {
   missionaryId: string;
   committedCents?: number | null;
@@ -60,7 +68,7 @@ export function GivingBreakdownChartContent({
 }: {
   metrics: Pick<
     DonationMetrics,
-    "monthlyBreakdown" | "isLoading" | "error" | "currency"
+    "monthlyBreakdown" | "isLoading" | "error" | "currency" | "noGifts"
   >;
   committedCents?: number | null;
   committedCurrency?: string | null;
@@ -81,6 +89,10 @@ export function GivingBreakdownChartContent({
 
   const currency = moneyCurrency(metrics.currency);
 
+  if (metrics.noGifts) {
+    return <NoGiftsYet />;
+  }
+
   if (!currency) {
     return (
       <p className="flex h-64 items-center justify-center text-sm text-muted-foreground">
@@ -92,11 +104,7 @@ export function GivingBreakdownChartContent({
   const hasData = monthlyBreakdown.some((m) => m.total > 0);
 
   if (!hasData) {
-    return (
-      <div className="h-64 sm:h-72 w-full flex items-center justify-center text-sm text-muted-foreground">
-        No gifts in the last 13 months yet.
-      </div>
-    );
+    return <NoGiftsYet />;
   }
 
   return (
