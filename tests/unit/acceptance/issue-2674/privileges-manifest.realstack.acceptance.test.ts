@@ -358,6 +358,11 @@ describe.skipIf(!ADMIN_URL)(
       const FOLDER_IS_CALLERS_TENANT =
         "((string_to_array(name, '/'::text))[2] IN ( SELECT (t.t)::text AS t FROM authz.caller_tenant_ids() t(t)))";
 
+      const WRITE_FOLDER_IS_CALLERS_TENANT = (bucket: string) =>
+        bucket === "profiles"
+          ? FOLDER_IS_CALLERS_TENANT
+          : `${FOLDER_IS_CALLERS_TENANT} AND ((string_to_array(name, '/'::text))[2] IN ( SELECT (t.t)::text AS t FROM authz.caller_member_care_tenant_ids() t(t)))`;
+
       const FILE_IS_NAMED =
         "((string_to_array(name, '/'::text))[4] <> ''::text)";
 
@@ -397,14 +402,15 @@ describe.skipIf(!ADMIN_URL)(
 
             const inCallersFolder = [
               PATH_SEGMENT(bucket),
-              FOLDER_IS_CALLERS_TENANT,
+              WRITE_FOLDER_IS_CALLERS_TENANT(bucket),
               FOLDER_IS_CALLER,
               FILE_IS_NAMED,
             ];
 
-            expect(collapse(readText(insert.checks)), `${bucket} insert`).toBe(
-              `(${[bucketIs, ...inCallersFolder].join(" AND ")})`,
-            );
+            expect(
+              collapse(readText(insert.checks)),
+              `${bucket} insert (AL-2671: an editor-folder write also requires its tenant among the caller's Member Care tenants, the one class that reaches the uploading editor)`,
+            ).toBe(`(${[bucketIs, ...inCallersFolder].join(" AND ")})`);
             expect(insert.qual).toBe("");
             // Amended by the council's R5 on WP2b's second release (record
             // D-18): a replace tests the caller's folder and its tenant on the

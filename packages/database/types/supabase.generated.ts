@@ -16869,10 +16869,6 @@ export type Database = {
         Args: { p_template_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
-      assert_amount_columns_multiple_of_100: {
-        Args: Record<PropertyKey, never>;
-        Returns: undefined;
-      };
       assert_eve_admin_memory_owner: {
         Args: { p_owner_profile_id: string | null; p_tenant_id: string };
         Returns: undefined;
@@ -18064,18 +18060,6 @@ export type Database = {
         Args: { post_id: string | null };
         Returns: undefined;
       };
-      decrement_post_fire_count: {
-        Args: { post_id: string | null };
-        Returns: undefined;
-      };
-      decrement_post_like_count: {
-        Args: { post_id: string | null };
-        Returns: undefined;
-      };
-      decrement_post_prayer_count: {
-        Args: { post_id: string | null };
-        Returns: undefined;
-      };
       defer_eve_notification_attempt: {
         Args: {
           p_delay_seconds: number | null;
@@ -18713,22 +18697,6 @@ export type Database = {
           p_to_addresses: string[] | null;
         };
         Returns: Json;
-      };
-      increment_post_comment_count: {
-        Args: { post_id: string | null };
-        Returns: undefined;
-      };
-      increment_post_fire_count: {
-        Args: { post_id: string | null };
-        Returns: undefined;
-      };
-      increment_post_like_count: {
-        Args: { post_id: string | null };
-        Returns: undefined;
-      };
-      increment_post_prayer_count: {
-        Args: { post_id: string | null };
-        Returns: undefined;
       };
       invite_member: {
         Args: {

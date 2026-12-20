@@ -31,6 +31,10 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
+import {
+  asCommentAuthors,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -175,10 +179,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   };
 
   const commentPhotoOf = async (caller: Who, post: string, userId: string) => {
-    const answer = await read(
-      "authenticated",
-      caller,
-      `select user_id::text, avatar_url from public.post_comment_authors(${lit(post)})`,
+    const answer = await asCommentAuthors(
+      db,
+      await read("authenticated", caller, commentsForReaderSql(post)),
+      ["user_id", "avatar_url"],
     );
 
     expect(answer.code, answer.message).toBeNull();

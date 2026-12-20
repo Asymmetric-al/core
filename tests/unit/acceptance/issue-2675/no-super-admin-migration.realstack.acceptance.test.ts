@@ -181,7 +181,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("the function is gone, no policy of any schema names the role, 82 reads stand on the helper and no write calls it (AL-2680: WP7 pull request 1 adds two, posts tenant read's staff branch and publication_policies_staff_read; pull request 2a two more, media_uses_staff_read and ministry_media_uploads_staff_read; AL-2681 WP8b PR 2a adds four more: posted gifts staff tenant select, posted gift lines staff tenant select, posted gift entries staff tenant select and gift receipt facts staff tenant select; AL-2680 WP7 pull request 3 adds three more: publication_reach_defaults_staff_read, site_releases_staff_read and site_release_heads_staff_read; AL-2678 Media Purge PR 2a adds one more: donor_avatar_uploads_staff_read; AL-2677 WP4b PR 1 adds one more: mission control attention items staff select; AL-2677 WP4b PR 2 adds three more: email inbound messages staff select, support inbound routing reviews staff select and support bulk move operations staff select; AL-2677 WP4b Wave 3 adds three more: locations staff tenant select, post_comments staff tenant select and workflow_notification_policies staff tenant select; AL-2681 staff money commands adds three more: staff read contribution operation history, staff read receipt delivery policy and staff read receipt deliveries)", async () => {
+    it("the function is gone, no policy of any schema names the role, 85 reads stand on the helper and no write calls it (AL-2680: WP7 pull request 1 adds two, posts tenant read's staff branch and publication_policies_staff_read; pull request 2a two more, media_uses_staff_read and ministry_media_uploads_staff_read; AL-2681 WP8b PR 2a adds four more: posted gifts staff tenant select, posted gift lines staff tenant select, posted gift entries staff tenant select and gift receipt facts staff tenant select; AL-2680 WP7 pull request 3 adds three more: publication_reach_defaults_staff_read, site_releases_staff_read and site_release_heads_staff_read; AL-2678 Media Purge PR 2a adds one more: donor_avatar_uploads_staff_read; AL-2677 WP4b PR 1 adds one more: mission control attention items staff select; AL-2677 WP4b PR 2 adds three more: email inbound messages staff select, support inbound routing reviews staff select and support bulk move operations staff select; AL-2677 WP4b Wave 3 adds three more: locations staff tenant select, post_comments staff tenant select and workflow_notification_policies staff tenant select; AL-2681 staff money commands adds three more: staff read contribution operation history, staff read receipt delivery policy and staff read receipt deliveries; AL-2671 adds three more: post_likes tenant read, post_prayers tenant read and post_fires tenant read)", async () => {
       expect(
         readRow(
           (await rows("select to_regprocedure('authz.is_super_admin()') r"))[0],
@@ -203,7 +203,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(onHelper.filter((p) => p.cmd !== "r")).toEqual([]);
-      expect(onHelper).toHaveLength(82);
+      expect(onHelper).toHaveLength(85);
       expect(onHelper.map((policy) => policy.key)).toEqual(
         expect.arrayContaining([
           "public.posted_gift_successors finance reads posted successors",
@@ -215,6 +215,9 @@ describe.skipIf(!ADMIN_URL)(
           "public.support_bulk_move_operations support bulk move operations staff select",
           "public.locations locations staff tenant select",
           "public.post_comments post_comments staff tenant select",
+          "public.post_likes post_likes tenant read",
+          "public.post_prayers post_prayers tenant read",
+          "public.post_fires post_fires tenant read",
           "public.workflow_notification_policies workflow_notification_policies staff tenant select",
           "public.contribution_operation_audit_events staff read contribution operation history",
           "public.contribution_receipt_delivery_policies staff read receipt delivery policy",

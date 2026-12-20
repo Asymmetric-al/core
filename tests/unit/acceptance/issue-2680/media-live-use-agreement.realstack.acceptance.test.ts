@@ -205,6 +205,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
       await db.query(
+        "update public.profiles set display_name = 'Fixture Donor' where user_id = $1",
+        [id.UDA],
+      );
+      await db.query(
         `insert into public.sites (id, tenant_id, name, is_default, status)
          values ($1, $2, 'Agreement Site', false, 'active')`,
         [site, id.TA],
@@ -515,8 +519,16 @@ describe.skipIf(!ADMIN_URL)(
 
           const names = await flag(
             caller.as,
-            `select exists(select 1 from authz.post_comment_author_names(${lit(readText(post[key]))})) as v`,
+            `select exists(select 1 from public.post_comments_for_reader(${lit(readText(post[key]))})) as v`,
           );
+
+          await expect(
+            flag(
+              caller.as,
+              `select exists(select 1 from public.post_comments_for_reader(${lit(readText(post[key]))}) where content = 'Praying' and author_name = 'Fixture Donor') as v`,
+            ),
+            `${name} ${key} comment author`,
+          ).resolves.toBe(policy);
 
           if (policy) {
             seen.push(`${name} ${key}`);

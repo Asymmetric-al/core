@@ -11,6 +11,10 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import {
+  asCommentAuthors,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   readColumn,
@@ -391,10 +395,10 @@ describe.skipIf(!ADMIN_URL)(
           [fx.postId, id.UDON],
         );
 
-        const selfComments = await as(
-          "authenticated",
-          scopeA,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const selfComments = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeA, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
 
         expect(selfComments.code, selfComments.message).toBeNull();
@@ -402,10 +406,10 @@ describe.skipIf(!ADMIN_URL)(
           { user_id: id.UDON, avatar_url: `/api/media/${asset1}` },
         ]);
 
-        const otherComments = await as(
-          "authenticated",
-          scopeB,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const otherComments = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeB, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
 
         expect(otherComments.code, otherComments.message).toBeNull();
@@ -732,10 +736,10 @@ describe.skipIf(!ADMIN_URL)(
           [fx.postId, id.UDON],
         );
 
-        const selfComment = await as(
-          "authenticated",
-          scopeA,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const selfComment = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeA, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
 
         expect(selfComment.rows).toEqual([
@@ -1400,10 +1404,10 @@ describe.skipIf(!ADMIN_URL)(
           [fx.postId, id.UDON],
         );
 
-        const selfClearedComment = await as(
-          "authenticated",
-          scopeA,
-          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        const selfClearedComment = await asCommentAuthors(
+          db,
+          await as("authenticated", scopeA, commentsForReaderSql(fx.postId)),
+          ["user_id", "avatar_url"],
         );
 
         expect(selfClearedComment.code, selfClearedComment.message).toBeNull();

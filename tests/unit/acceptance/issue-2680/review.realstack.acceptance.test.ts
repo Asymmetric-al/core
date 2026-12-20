@@ -683,7 +683,7 @@ describe.skipIf(!ADMIN_URL)(
         await anonRefused(unknown.id);
       }));
 
-    it("each atomic_* reaction takes its post's tenant; a reaction keyed to another tenant's post fails; the four tables force row security and a reaction is read only where its post is, and never by anon (42501, WP7 part 4b)", () =>
+    it("each atomic_* reaction takes its post's tenant; a reaction keyed to another tenant's post fails; the four tables force row security and deny anon (42501, WP7 part 4b). Members read comments only through post_comments_for_reader where they can read the post (AL-2671)", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, id.TA, "Reactions");
         expect((await decide(reviewer, "approve", post)).code).toBeNull();
@@ -740,17 +740,35 @@ describe.skipIf(!ADMIN_URL)(
           );
           const reactions = `select post_id from public.${table} where post_id = any(array[${lit(post)}, ${lit(pending)}]::uuid[])`;
 
-          const seen = async (caller: Who) => {
-            const r = await read(caller, reactions);
+          const seen = async (caller: Who, sql = reactions) => {
+            const r = await read(caller, sql);
             expect(r.code, `${table}: ${r.message}`).toBeNull();
 
             return r.rows.map((row) => readText(row.post_id));
           };
 
           await refusedToAnon(reactions);
-          await expect(seen(follower), table).resolves.toEqual([post]);
+          const comments = table === "post_comments";
+
+          const memberRead = comments
+            ? `select post_id from public.post_comments_for_reader(${lit(post)})
+                          union all select post_id from public.post_comments_for_reader(${lit(pending)})`
+            : reactions;
+
+          await expect(seen(follower), table).resolves.toEqual(
+            comments ? [] : [post],
+          );
           await expect(seen(followerInB), table).resolves.toEqual([]);
           expect((await seen(missionary)).sort(), table).toEqual(
+            comments ? [] : [post, pending].sort(),
+          );
+          await expect(seen(follower, memberRead), table).resolves.toEqual([
+            post,
+          ]);
+          await expect(seen(followerInB, memberRead), table).resolves.toEqual(
+            [],
+          );
+          expect((await seen(missionary, memberRead)).sort(), table).toEqual(
             [post, pending].sort(),
           );
         }
