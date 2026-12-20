@@ -16,6 +16,7 @@ import {
 } from "vitest";
 
 import { NativeCollectionListView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionListView";
+import { StudioLayout } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -50,6 +51,21 @@ function render(ui: React.ReactElement) {
       </AppRouterContext.Provider>
     </QueryClientProvider>,
   );
+}
+
+const TABBABLE =
+  "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]";
+
+function tabStops(root: ParentNode) {
+  return [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (element) => element.tabIndex >= 0 && !element.closest("[hidden],[inert]"),
+  );
+}
+
+function skipLinks() {
+  return screen
+    .getAllByRole("link")
+    .filter((link) => /^skip to/i.test(link.textContent ?? ""));
 }
 
 const request = vi
@@ -214,16 +230,59 @@ test("skips list controls and focuses the records", () => {
   expect(document.activeElement).toBe(target);
 });
 
-test("puts the skip link before shell controls and focuses the first record", () => {
+test("puts both skip links before shell controls and focuses the first record", () => {
   fixture.hasRecord = true;
   render(<NativeCollectionListView {...props} />);
+  const content = screen.getByRole("link", { name: "Skip to main content" });
   const skip = screen.getByRole("link", { name: "Skip to records" });
-  expect(screen.getAllByRole("link")[0]).toBe(skip);
+  expect(tabStops(document.body).slice(0, 2)).toEqual([content, skip]);
+  expect(skipLinks()).toEqual([content, skip]);
   fireEvent.click(skip);
   expect(document.activeElement).toBe(
     screen.getByRole("link", { name: "First record" }),
   );
 });
+
+test.each([
+  ["wide", false],
+  ["narrow", true],
+])(
+  "lets a standalone Studio screen skip its top bar and rail on a %s screen",
+  (_label, narrow) => {
+    vi.stubGlobal("innerWidth", narrow ? 390 : 1280);
+    render(
+      <StudioLayout currentLabel="Page not found">
+        <h1>Page not found</h1>
+        <a href="/web-studio">Back to Web Studio</a>
+      </StudioLayout>,
+    );
+
+    const skip = screen.getByRole("link", { name: "Skip to main content" });
+    expect(tabStops(document.body)[0]).toBe(skip);
+    expect(skipLinks()).toEqual([skip]);
+
+    const targetId = skip.getAttribute("href")?.slice(1) ?? "";
+    const target = document.querySelector<HTMLElement>(`[id="${targetId}"]`);
+
+    if (!target) {
+      throw new Error(`Missing skip target #${targetId}`);
+    }
+
+    expect(target.tabIndex).toBe(-1);
+    expect(tabStops(target)[0]).toBe(
+      screen.getByRole("link", { name: "Back to Web Studio" }),
+    );
+    expect(target.contains(screen.getByTestId("web-studio-native-shell"))).toBe(
+      false,
+    );
+
+    const rail = screen.getByRole("navigation", { name: "Studio sections" });
+    expect(target.contains(rail)).toBe(false);
+    expect(
+      rail.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  },
+);
 
 test("hands Payload's list drawers its stock list, so rows select instead of navigating", () => {
   fixture.isInDrawer = true;

@@ -11,6 +11,7 @@ import { PortalDocument } from "@asym/auth/portal-document";
 import DonorDashboardLayout from "../../../../apps/donor/app/(dashboard)/donor-dashboard/layout";
 import { DonorPortalFrameSkeleton } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/donor-portal-frame-skeleton";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
+import { SkipLink } from "../../../../packages/ui/components/primitives/skip-link";
 
 /**
  * The donor portal renders inside a document scope taken from the person's
@@ -127,6 +128,21 @@ describe("the donor portal layout", () => {
     // (JB10).
     expect(scoped.some((el) => el.type === DonorPortalHeader)).toBe(true);
     expect(scoped).toContain(page);
+  });
+
+  it("opens the resolved portal with one skip link ahead of the header, landing on the focusable main area", async () => {
+    portal.state.role = "donor";
+
+    const document = await openGate(layoutTree().gate);
+    const scoped = elementsIn(document.props.children);
+    const skips = scoped.filter((el) => el.type === SkipLink);
+    const main = scoped.find((el) => el.type === "main");
+
+    expect(skips.map((el) => el.props)).toEqual([{ targetId: "main-content" }]);
+    expect(scoped.indexOf(skips[0])).toBeLessThan(
+      scoped.findIndex((el) => el.type === DonorPortalHeader),
+    );
+    expect(main?.props).toMatchObject({ id: "main-content", tabIndex: -1 });
   });
 
   it("sends unlinked donors and verified unassigned givers to claim behind the shell", async () => {
