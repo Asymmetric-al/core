@@ -114,65 +114,9 @@
       "count": 4
     }
   },
-  "apps/missionary/features/feed/components/new-post-dialog.tsx": {
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
   "apps/missionary/features/giving/components/quick-give.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 1
-    }
-  },
-  "packages/missionary/components/activity-feed.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-raw-colors": {
-      "count": 20
-    },
-    "shadcn/no-restyle": {
-      "count": 28
-    }
-  },
-  "packages/missionary/components/alerts-section.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 16
-    },
-    "shadcn/no-restyle": {
-      "count": 15
-    }
-  },
-  "packages/missionary/components/metric-card.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 5
-    },
-    "shadcn/no-restyle": {
-      "count": 6
-    }
-  },
-  "packages/missionary/components/page-header.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 2
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 1
-    }
-  },
-  "packages/missionary/components/quick-actions.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 9
-    },
-    "shadcn/no-restyle": {
-      "count": 7
-    }
-  },
-  "packages/missionary/components/tasks-preview.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 22
-    },
-    "shadcn/no-restyle": {
-      "count": 14
     }
   },
   "packages/missionary/components/tasks/task-bulk-actions-bar.tsx": {
@@ -451,11 +395,6 @@
   "packages/ui/components/shadcn/data-table/filters/filter-value-inputs.tsx": {
     "shadcn/no-restyle": {
       "count": 30
-    }
-  },
-  "packages/ui/components/shadcn/data-table/hooks/use-column-resizing.tsx": {
-    "shadcn/no-inline-styles": {
-      "count": 1
     }
   },
   "packages/ui/components/shadcn/drawer.tsx": {

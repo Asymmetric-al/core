@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
+import type { Pattern } from "../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import type { ConsoleMessage, Locator, Page } from "@playwright/test";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
@@ -118,7 +119,7 @@ async function mount(page: Page) {
 
 // A widget id, "body", or a selector for a popup that has no trigger in its
 // section.
-const check = (page: Page, widget: string, pattern: string) =>
+const check = (page: Page, widget: string, pattern: Pattern) =>
   page.evaluate(
     ([selector, name]) => {
       const runCheck = window.__checkPattern;

@@ -83,10 +83,7 @@ export function isRecord(value: unknown): value is EmailJsonObject {
 }
 
 export function isEmailBuilderKind(value: unknown): value is EmailBuilderKind {
-  return (
-    typeof value === "string" &&
-    (EMAIL_BUILDER_KINDS as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && EMAIL_BUILDER_KIND_MAP.has(value);
 }
 
 const EMAIL_BUILDER_KIND_MAP = new Map<string, EmailBuilderKind>(

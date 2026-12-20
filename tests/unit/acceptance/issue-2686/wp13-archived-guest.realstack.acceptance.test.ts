@@ -15,6 +15,10 @@ import {
 import { readRequiredRow, readRows } from "../../../fixtures/pg-results";
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
 import {
+  approveStagedGiftArgs,
+  relinkStagedGiftDonorArgs,
+} from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   commitImportRpc,
@@ -30,6 +34,7 @@ import {
 } from "./wp13-0-harness";
 import { applyUntilSettled, claimFor, ok } from "./wp13-3-harness";
 import {
+  asCaller,
   existingDonor,
   giftIntake,
   giftOf,
@@ -37,7 +42,9 @@ import {
   inTx,
   intakeRow,
   moneyRows,
+  outcomeOf,
   pay,
+  role,
   seedTwoTenants,
   staff,
   storeEvent,
@@ -323,6 +330,131 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       ]);
       await expect(archivedDonor()).resolves.toEqual(archived);
       await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
+    }));
+
+  it("lets staff relink the unassigned archived-match gift to a donor and then post it once (ISM-20)", () =>
+    inTx(db, async () => {
+      const finance = await staff(db, fx.A, "finance");
+      const intake = await giftIntake(db, fx.A, { contact });
+      await pay(db, intake);
+
+      const gift = await giftOf(db, intake.donationId);
+      expect(gift).toMatchObject({
+        donor_id: null,
+        status: "needs_review",
+      });
+      const giftId = String(gift?.id);
+
+      const call = async (
+        fn: "approve_and_post_staged_gift" | "relink_staged_gift_donor",
+        args:
+          | ReturnType<typeof approveStagedGiftArgs>
+          | ReturnType<typeof relinkStagedGiftDonorArgs>,
+      ) => {
+        const entries = Object.entries(args);
+
+        const list = entries
+          .map(([name], i) => `${name} => $${i + 1}`)
+          .join(", ");
+
+        return await asCaller(
+          db,
+          finance,
+          `SELECT public.${fn}(${list}) AS r`,
+          entries.map(([, value]) => value),
+        );
+      };
+
+      const revision = async () => {
+        await role(db, null);
+
+        const { rows } = await db.query<{ updated_at: string }>(
+          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+          [giftId],
+        );
+
+        return readRequiredRow(rows[0]).updated_at;
+      };
+
+      const approve = async (
+        idempotencyKey: string,
+        expectedUpdatedAt: string,
+      ) =>
+        await call(
+          "approve_and_post_staged_gift",
+          approveStagedGiftArgs({
+            tenantId: fx.A.tenant,
+            stagedGiftId: giftId,
+            expectedUpdatedAt,
+            idempotencyKey,
+            reason: "Reviewed guest attribution",
+          }),
+        );
+
+      const unlinked = await approve(randomUUID(), await revision());
+
+      expect(unlinked).toMatchObject({ ok: false, code: "23514" });
+      expect(unlinked.message).toContain("staged_gift_donor_required");
+
+      const relink = async (donorId: string) =>
+        await call(
+          "relink_staged_gift_donor",
+          relinkStagedGiftDonorArgs({
+            tenantId: fx.A.tenant,
+            stagedGiftId: giftId,
+            donorId,
+            expectedUpdatedAt: await revision(),
+            reason: "Payer confirmed by phone",
+            surface: "contribution_hub",
+          }),
+        );
+
+      const outside = await existingDonor(db, fx.B, {
+        name: "Ann Lee",
+        email: uniqueEmail("other-tenant"),
+      });
+
+      await expect(relink(outside)).resolves.toMatchObject({
+        ok: false,
+        code: "P0002",
+      });
+      await expect(giftOf(db, intake.donationId)).resolves.toMatchObject({
+        donor_id: null,
+      });
+
+      const donor = await existingDonor(db, fx.A, {
+        name: "Ann Lee",
+        email: uniqueEmail("relinked"),
+      });
+
+      expect(outcomeOf(await relink(donor))).toMatchObject({
+        staged_gift_id: giftId,
+        donation_id: intake.donationId,
+        from_donor_id: null,
+        donor_id: donor,
+      });
+      await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
+        donor_id: donor,
+      });
+      await expect(giftOf(db, intake.donationId)).resolves.toMatchObject({
+        donor_id: donor,
+        donor_match_status: "corrected",
+        status: "needs_review",
+      });
+
+      const key = randomUUID();
+      const ready = await revision();
+      const posted = outcomeOf(await approve(key, ready));
+
+      expect(posted).toMatchObject({
+        staged_gift_id: giftId,
+        duplicate: false,
+      });
+      expect(posted.posted_gift_id).toBeTruthy();
+      expect(outcomeOf(await approve(key, ready))).toMatchObject({
+        posted_gift_id: posted.posted_gift_id,
+        duplicate: true,
+      });
     }));
 
   it("keeps the archived email unassigned after rollback and restores the full check on reapplication", () =>

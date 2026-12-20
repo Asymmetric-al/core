@@ -45,8 +45,6 @@ export class TaskRouteRefusedError extends Error {
   }
 }
 
-export { TaskRouteRefusedError as TaskRouteRefused };
-
 const PartnerSchema = TaskDonorSchema.extend({
   email: TaskDonorSchema.shape.email.transform((value) => value ?? undefined),
 });

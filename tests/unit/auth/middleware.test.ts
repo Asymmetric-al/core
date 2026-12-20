@@ -33,13 +33,23 @@ type MockCookieToSet = {
 
 // Stable object identity for hoisted mock factory (reassigning `let` can desync the mock).
 
-const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(() => ({
+interface SupabaseState {
   supabaseCookiesToSetRef: {
-    cookies: [] as MockCookieToSet[],
-    headers: {},
-  },
-  supabaseSessionRef: { userId: null as string | null },
-}));
+    cookies: MockCookieToSet[];
+    headers: Record<string, string>;
+  };
+  supabaseSessionRef: { userId: string | null };
+}
+
+const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(
+  (): SupabaseState => ({
+    supabaseCookiesToSetRef: {
+      cookies: [],
+      headers: {},
+    },
+    supabaseSessionRef: { userId: null },
+  }),
+);
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The middleware must forward refresh writes and response headers supplied through setAll during getUser, which an empty local session cannot trigger.
 vi.mock("@supabase/ssr", () => ({
