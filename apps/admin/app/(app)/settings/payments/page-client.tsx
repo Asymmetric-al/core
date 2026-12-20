@@ -56,7 +56,7 @@ import {
 import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
 
-import { runDetached } from "../../_lib/route-guards";
+import { isObjectValue, runDetached } from "../../_lib/route-guards";
 
 import {
   isUnknownOutcome,
@@ -145,20 +145,30 @@ type AccountsState =
   | { status: "ready" | "refreshing"; data: PaymentAccountsResponse }
   | { status: "error"; data: PaymentAccountsResponse | null; error: string };
 
-function lostAccountAccess(error: unknown): error is RefusedWriteError {
-  if (!(error instanceof RefusedWriteError)) {
+interface TaxIdEntry {
+  value: string;
+  status: "draft" | "submitted" | "saved";
+}
+
+function lostAccountAccess(
+  response: Response | undefined,
+  refusal: RefusedWriteError | undefined,
+) {
+  if (response?.status !== 403) {
+    return response?.status === 401;
+  }
+
+  if (response.headers.get("x-asym-fresh-proof") === "required") {
     return false;
   }
 
-  const { status, payload } = error;
+  const payload = refusal?.payload;
 
-  const needsProof =
-    typeof payload === "object" &&
-    payload !== null &&
+  return !(
+    isObjectValue(payload) &&
     "code" in payload &&
-    payload.code === "FRESH_PROOF_REQUIRED";
-
-  return status === 401 || (status === 403 && !needsProof);
+    payload.code === "FRESH_PROOF_REQUIRED"
+  );
 }
 
 async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
@@ -254,7 +264,7 @@ export default function PaymentAccountsPage() {
     () => new Set(),
   );
 
-  const [taxIds, setTaxIds] = useState<Record<string, string>>({});
+  const [taxIds, setTaxIds] = useState<Record<string, TaxIdEntry>>({});
   const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
   const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
 
@@ -263,11 +273,11 @@ export default function PaymentAccountsPage() {
   );
 
   const readSeq = useRef(0);
+  const visible = useRef(false);
   const lastSuccessfulRead = useRef(0);
   const accessVersion = useRef(0);
   const scope = useDocumentScope();
   const tenantId = useRef(scope?.tenantId);
-  const unconfirmedTaxIds = useRef<Record<string, string>>({});
 
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
@@ -283,8 +293,30 @@ export default function PaymentAccountsPage() {
     setTaxIds({});
     setTaxIdReasons({});
     setTaxIdErrors({});
-    unconfirmedTaxIds.current = {};
   }, []);
+
+  const writeAccount: typeof writeRoute = async (send, ...options) => {
+    let response: Response | undefined;
+
+    try {
+      return await writeRoute(
+        async () => {
+          response = await send();
+
+          return response;
+        },
+        ...options,
+      );
+    } catch (error) {
+      const refusal = error instanceof RefusedWriteError ? error : undefined;
+
+      if (lostAccountAccess(response, refusal)) {
+        withdrawAccounts(refusal?.message ?? UNREAD_ACCOUNTS);
+      }
+
+      throw error;
+    }
+  };
 
   const applyAccountsResult = useCallback(
     (seq: number, result: FetchPaymentAccountsResult) => {
@@ -294,7 +326,7 @@ export default function PaymentAccountsPage() {
         return false;
       }
 
-      if (seq !== readSeq.current) {
+      if (!visible.current || seq !== readSeq.current) {
         return false;
       }
 
@@ -319,6 +351,11 @@ export default function PaymentAccountsPage() {
 
       lastSuccessfulRead.current = seq;
       tenantId.current = result.data.tenantId;
+      setTaxIds((prev) =>
+        Object.fromEntries(
+          Object.entries(prev).filter(([, entry]) => entry.status !== "saved"),
+        ),
+      );
       setAccounts({ status: "ready", data: result.data });
 
       return true;
@@ -333,19 +370,6 @@ export default function PaymentAccountsPage() {
     return { applied: applyAccountsResult(seq, result) };
   };
 
-  const dropDrafts = (
-    entityIds: string[],
-    sent: Readonly<Record<string, string>>,
-  ) => {
-    setTaxIds((prev) =>
-      without(
-        prev,
-        entityIds.filter((id) => prev[id]?.trim() === sent[id]),
-      ),
-    );
-    setTaxIdErrors((prev) => without(prev, entityIds));
-  };
-
   const reread = useRereadAfterUnknown(
     ACCOUNTS_KEY,
     {
@@ -357,9 +381,13 @@ export default function PaymentAccountsPage() {
         .filter((thing) => thing.startsWith("taxId:"))
         .map((thing) => thing.slice("taxId:".length));
 
-      const sent = { ...unconfirmedTaxIds.current };
-      unconfirmedTaxIds.current = without(sent, released);
-      dropDrafts(released, sent);
+      setTaxIds((prev) =>
+        without(
+          prev,
+          released.filter((id) => prev[id]?.status === "submitted"),
+        ),
+      );
+      setTaxIdErrors((prev) => without(prev, released));
     },
   );
 
@@ -373,14 +401,14 @@ export default function PaymentAccountsPage() {
   });
 
   useEffect(() => {
-    let active = true;
+    visible.current = true;
     const seq = ++readSeq.current;
     const applied = beginMountRead();
 
     const load = async () => {
       const result = await fetchPaymentAccounts();
 
-      if (active) {
+      if (visible.current) {
         applied(applyAccountsResult(seq, result));
       }
     };
@@ -388,8 +416,13 @@ export default function PaymentAccountsPage() {
     runDetached(load());
 
     return () => {
-      active = false;
+      visible.current = false;
       accessVersion.current += 1;
+      setAccounts((current) =>
+        current.status === "ready"
+          ? { ...current, status: "refreshing" }
+          : current,
+      );
     };
   }, [applyAccountsResult]);
 
@@ -397,7 +430,6 @@ export default function PaymentAccountsPage() {
     setAccounts(({ data }) =>
       data ? { status: "refreshing", data } : { status: "loading", data: null },
     );
-    setTaxIds({});
     setTaxIdErrors({});
     reread.readAgain();
   };
@@ -426,7 +458,7 @@ export default function PaymentAccountsPage() {
     setSubmittingIds((prev) => toggled(prev, entity.id, true));
 
     try {
-      const answer = await writeRoute(
+      const answer = await writeAccount(
         () =>
           ownApiFetch("/api/admin/payment-accounts", {
             method: "POST",
@@ -453,10 +485,6 @@ export default function PaymentAccountsPage() {
         return;
       }
 
-      if (lostAccountAccess(error)) {
-        withdrawAccounts(error.message);
-      }
-
       toast.error("Unable to start Stripe onboarding", {
         description: failureText(error, "Request failed."),
       });
@@ -475,7 +503,7 @@ export default function PaymentAccountsPage() {
       return;
     }
 
-    const taxId = (taxIds[entity.id] ?? entity.tax_id ?? "").trim();
+    const taxId = (taxIds[entity.id]?.value ?? entity.tax_id ?? "").trim();
     const reason = (taxIdReasons[entity.id] ?? "").trim();
 
     if (!taxId) {
@@ -495,11 +523,24 @@ export default function PaymentAccountsPage() {
     }
 
     const access = accessVersion.current;
+
+    const recordResult = (status: "saved" | "submitted" | null) => {
+      setTaxIds((prev) => {
+        if (prev[entity.id]?.value.trim() !== taxId) {
+          return prev;
+        }
+
+        return status
+          ? { ...prev, [entity.id]: { value: taxId, status } }
+          : without(prev, [entity.id]);
+      });
+    };
+
     setTaxIdErrors((prev) => without(prev, [entity.id]));
     setSavingTaxIds((prev) => toggled(prev, entity.id, true));
 
     try {
-      const receipt = await writeRoute(
+      const receipt = await writeAccount(
         () =>
           ownApiFetch("/api/admin/payment-accounts/tax-id", {
             method: "PATCH",
@@ -518,24 +559,20 @@ export default function PaymentAccountsPage() {
         throw new UnknownOutcomeError(UNKNOWN_CHANGE);
       }
 
+      recordResult(access === accessVersion.current ? "saved" : null);
+      setTaxIdReasons((prev) =>
+        prev[entity.id]?.trim() === reason ? without(prev, [entity.id]) : prev,
+      );
+
       if (access !== accessVersion.current) {
         return;
       }
 
-      setTaxIdReasons((prev) => ({ ...prev, [entity.id]: "" }));
       toast.success("Tax identifier saved", {
         description: `Updated receipt tax identifier for ${entity.legal_name}.`,
       });
 
-      const refreshAfterSave = async () => {
-        const { applied } = await readAccounts();
-
-        if (applied) {
-          dropDrafts([entity.id], { [entity.id]: taxId });
-        }
-      };
-
-      runDetached(refreshAfterSave());
+      runDetached(readAccounts());
     } catch (error) {
       const message = failureText(error, "Request failed.");
 
@@ -543,18 +580,13 @@ export default function PaymentAccountsPage() {
         toast.error("Tax identifier may have been saved", {
           description: message,
         });
-        unconfirmedTaxIds.current = {
-          ...unconfirmedTaxIds.current,
-          [entity.id]: taxId,
-        };
+        recordResult("submitted");
         reread.afterWriteError(error, heldKey("taxId", entity.id));
 
         return;
       }
 
-      if (lostAccountAccess(error)) {
-        withdrawAccounts(error.message);
-      } else {
+      if (access === accessVersion.current) {
         setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
       }
 
@@ -683,6 +715,9 @@ export default function PaymentAccountsPage() {
               const savingTaxId = savingTaxIds.has(entity.id);
               const submitting = submittingIds.has(entity.id);
               const taxIdHeld = isHeld("taxId", entity.id);
+              const entry = taxIds[entity.id];
+              const stored = entity.tax_id ?? "";
+              const taxIdValue = readOnly ? stored : (entry?.value ?? stored);
               const onboardingHeld = isHeld("onboarding", entity.id);
 
               let bindingDetails: ReactNode;
@@ -763,7 +798,7 @@ export default function PaymentAccountsPage() {
                           </FieldLabel>
                           <Input
                             id={taxIdInputId}
-                            value={taxIds[entity.id] ?? entity.tax_id ?? ""}
+                            value={taxIdValue}
                             maxLength={64}
                             aria-invalid={Boolean(taxIdError) || undefined}
                             aria-describedby={
@@ -775,15 +810,21 @@ export default function PaymentAccountsPage() {
                               const nextValue = event.target.value;
                               setTaxIds((prev) => ({
                                 ...prev,
-                                [entity.id]: nextValue,
+                                [entity.id]: {
+                                  value: nextValue,
+                                  status: "draft",
+                                },
                               }));
                             }}
-                            placeholder="e.g. 12-3456789"
+                            placeholder={
+                              readOnly ? "None recorded" : "e.g. 12-3456789"
+                            }
                             disabled={readOnly || savingTaxId}
                           />
                           <FieldDescription id={taxIdDescriptionId}>
-                            Printed on donor tax receipts for eligible US
-                            entities.
+                            {readOnly && entry && entry.value !== stored
+                              ? `Your ${entry.status} tax identifier is ${entry.value.trim() || "blank"}.`
+                              : "Printed on donor tax receipts for eligible US entities."}
                           </FieldDescription>
                         </Field>
                         <Field data-invalid={Boolean(taxIdError) || undefined}>
