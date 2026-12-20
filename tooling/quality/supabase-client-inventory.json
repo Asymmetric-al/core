@@ -2267,7 +2267,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 384,
+    "line": 385,
     "column": 33,
     "kind": "call",
     "name": "mailClient",
@@ -2276,7 +2276,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 426,
+    "line": 428,
     "column": 34,
     "kind": "call",
     "name": "adminClient",
@@ -2285,7 +2285,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 437,
+    "line": 439,
     "column": 27,
     "kind": "call",
     "name": "adminClient",
@@ -2294,7 +2294,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 476,
+    "line": 478,
     "column": 18,
     "kind": "call",
     "name": "adminClient",
@@ -2303,7 +2303,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 479,
+    "line": 481,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -2312,7 +2312,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 536,
+    "line": 542,
     "column": 53,
     "kind": "call",
     "name": "adminClient",
@@ -2321,7 +2321,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 546,
+    "line": 552,
     "column": 33,
     "kind": "call",
     "name": "adminClient",
