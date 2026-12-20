@@ -2,7 +2,10 @@
 
 import { adminContributionsListAnswerSchema } from "@asym/api/admin/contributions/answers";
 import type { AdminContributionsListAnswer } from "@asym/api/admin/contributions/answers";
-import { readLoadFailure } from "@asym/database/load-failure";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
@@ -162,6 +165,7 @@ const PAGE_RETRY_DELAY_MS = 750;
  */
 export function useAdminContributions(): AdminContributionsList {
   const query = useInfiniteQuery({
+    ...useListLoadOptions(ADMIN_CONTRIBUTIONS_QUERY_KEY, PAGE_RETRY_COUNT),
     queryKey: ADMIN_CONTRIBUTIONS_QUERY_KEY,
     queryFn: ({ pageParam, signal }) => readListPage(pageParam, signal),
     initialPageParam: null as ContributionsPageCursor,
@@ -170,7 +174,6 @@ export function useAdminContributions(): AdminContributionsList {
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    retry: PAGE_RETRY_COUNT,
     retryDelay: PAGE_RETRY_DELAY_MS,
   });
 
@@ -187,7 +190,6 @@ export function useAdminContributions(): AdminContributionsList {
   // Keyed on the page count too: a fast page can start and finish between
   // two renders, leaving every other dependency unchanged.
   const loadedPageCount = pages?.length ?? 0;
-  const hasRows = loadedPageCount > 0;
 
   useEffect(() => {
     // One page at a time; a refetch in flight finishes before paging on, and
@@ -202,7 +204,9 @@ export function useAdminContributions(): AdminContributionsList {
     [pages],
   );
 
-  const failure = readLoadFailure(query.error, { hasRows });
+  const failure = readLoadFailure(query.error, {
+    hasRows: Boolean(rows?.length),
+  });
 
   const retryOlder = useCallback(() => {
     runDetached(fetchNextPage({ cancelRefetch: false }));

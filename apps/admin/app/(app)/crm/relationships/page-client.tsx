@@ -629,6 +629,7 @@ export default function CrmRelationshipsPageClient() {
     mode,
     onDomainToggle,
     onRefresh,
+    onRetry,
     onSearchChange,
     onSortingChange,
     relationships: loadedRows,
@@ -844,9 +845,7 @@ export default function CrmRelationshipsPageClient() {
             })}
             refreshError={crmRefreshNotice(refreshError, {
               resource: "CRM relationships",
-              onRetry: () => {
-                runDetached(onRefresh());
-              },
+              onRetry,
             })}
             empty={<CrmRelationshipsEmptyState filtered={filtered} />}
             renderMobileRow={(row: DataGridRow<CrmRelationshipRow>) => (

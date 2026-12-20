@@ -322,8 +322,69 @@ describe("useAdminContributions", () => {
     expect(result.current.data?.map((row) => row.id)).toEqual(["g1", "g2"]);
   });
 
+  it("blocks an unavailable refresh after an empty page", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        okJson(page([], { hasMore: false, nextCursor: null })),
+      )
+      .mockImplementation(async () =>
+        Response.json({ error: "Unavailable" }, { status: 503 }),
+      );
+    const { result } = renderListHook();
+    await waitFor(() => expect(result.current.data).toEqual([]));
+
+    await act(async () => {
+      await result.current.refetch();
+    });
+
+    await waitFor(() =>
+      expect(result.current.error?.message).toBe("Unavailable"),
+    );
+    expect(result.current.isError).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.loadIssue).toBeNull();
+  });
+
+  it("does not restore refused gifts on a later outage, even across a remount", async () => {
+    const lastPage = { hasMore: false, nextCursor: null };
+    fetchMock
+      .mockResolvedValueOnce(okJson(page(["private"], lastPage)))
+      .mockResolvedValueOnce(
+        Response.json({ error: "Forbidden" }, { status: 403 }),
+      )
+      .mockImplementation(async () =>
+        Response.json({ error: "Unavailable" }, { status: 503 }),
+      );
+    const first = renderListHook();
+    await waitFor(() =>
+      expect(first.result.current.data?.[0]?.id).toBe("private"),
+    );
+    await act(async () => {
+      await first.result.current.refetch();
+    });
+    await waitFor(() => expect(first.result.current.isError).toBe(true));
+    first.unmount();
+
+    const { result } = renderListHook();
+    expect(result.current.data).toBeUndefined();
+    await waitFor(
+      () => expect(result.current.error?.message).toBe("Unavailable"),
+      { timeout: 5000 },
+    );
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.isError).toBe(true);
+
+    fetchMock.mockResolvedValueOnce(okJson(page(["current"], lastPage)));
+    await act(async () => {
+      await result.current.refetch();
+    });
+    await waitFor(() =>
+      expect(result.current.data?.map((row) => row.id)).toEqual(["current"]),
+    );
+  });
+
   it.each([401, 403])(
-    "withdraws the loaded gifts when a refresh is refused (%i)",
+    "withdraws gifts without automatically retrying a refusal (%i)",
     async (status) => {
       fetchMock.mockResolvedValueOnce(
         okJson(page(["g1", "g2"], { hasMore: false, nextCursor: null })),
@@ -332,13 +393,18 @@ describe("useAdminContributions", () => {
       const { result } = renderListHook();
       await waitFor(() => expect(result.current.data).toHaveLength(2));
 
-      fetchMock.mockImplementation(async () =>
-        Response.json({ error: "Forbidden" }, { status }),
-      );
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({ error: "Forbidden" }, { status }),
+        )
+        .mockImplementation(async () =>
+          Response.json({ error: "Unavailable" }, { status: 503 }),
+        );
       await act(async () => {
         await result.current.refetch();
       });
 
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       await waitFor(() => expect(result.current.isError).toBe(true));
       expect(result.current.data).toBeUndefined();
       expect(result.current.loadIssue).toBeNull();

@@ -495,6 +495,7 @@ export function CrmNotesWorkspace({
     notes: loadedRows,
     hasIncompleteRows,
     onRefresh,
+    onRetry,
     onSearchChange,
     onSortingChange,
     search,
@@ -663,9 +664,7 @@ export function CrmNotesWorkspace({
               })}
               refreshError={crmRefreshNotice(refreshError, {
                 resource: "CRM notes",
-                onRetry: () => {
-                  runDetached(onRefresh());
-                },
+                onRetry,
               })}
               empty={
                 <Empty>

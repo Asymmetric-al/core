@@ -180,6 +180,51 @@ async function expectOwnerLayoutAtWidth(
   await expect(owner).toHaveText(`Owner: ${unavailable}`);
 }
 
+test("the virtual CRM table retries the failed cursor and keeps both records", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const next = {
+    ...row,
+    id: "3067aeb2-e105-4d47-ba89-000000000003",
+    displayName: "Harper Cole",
+  };
+
+  let recovered = false;
+  const cursors: (string | null)[] = [];
+
+  await page.route("**/api/admin/crm/records?*", (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("after");
+
+    if (recovered) {
+      cursors.push(cursor);
+    }
+
+    if (cursor === null) {
+      return route.fulfill({
+        json: { ...list(row), hasMore: true, nextCursor: "page/2+" },
+      });
+    }
+
+    return recovered
+      ? route.fulfill({ json: list(next) })
+      : route.fulfill({ status: 503, json: { error: "Unavailable" } });
+  });
+
+  await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+  const table = page.getByRole("table");
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible({ timeout: 60_000 });
+  await expect(table.getByText(row.displayName)).toBeVisible();
+  recovered = true;
+  await retry.click();
+  await expect(table.getByText(next.displayName)).toBeVisible();
+  await expect(table.getByText(row.displayName)).toBeVisible();
+  await expect(retry).toBeHidden();
+  expect(cursors).toEqual(["page/2+"]);
+});
+
 test.describe("CRM touch controls", () => {
   test.use({
     hasTouch: true,

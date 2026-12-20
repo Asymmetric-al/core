@@ -9,7 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
-import { readLoadFailure } from "../load-failure";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { readListFilter, readTextFilter } from "./column-filters";
 import { useGridStaging } from "./use-grid-staging";
@@ -258,6 +258,7 @@ export function useAdminCrmRecordsInfiniteGrid(
   );
 
   const infiniteQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_QUERY_KEY),
     queryKey: [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
@@ -335,9 +336,10 @@ export function useAdminCrmRecordsInfiniteGrid(
     hasRows: flattenedRows.length > 0,
   });
 
-  const shownGrid = failure.blocking
-    ? { rows: NO_CRM_ROWS, hasIncompleteRows: false as const }
-    : grid;
+  const shownGrid =
+    failure.blocking || !infiniteQuery.data
+      ? { rows: NO_CRM_ROWS, hasIncompleteRows: false as const }
+      : grid;
 
   const { refetch: refetchRecords } = infiniteQuery;
 
@@ -345,19 +347,24 @@ export function useAdminCrmRecordsInfiniteGrid(
     await refetchRecords();
   }, [refetchRecords]);
 
+  const loadMore = () => {
+    if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
+      runDetached(infiniteQuery.fetchNextPage());
+    }
+  };
+
   return {
     columnFilters,
     hasMore: infiniteQuery.hasNextPage ?? false,
     isError: failure.blocking !== null,
     isFetchingMore: infiniteQuery.isFetchingNextPage,
     isLoading: infiniteQuery.isPending && shownGrid.rows.length === 0,
-    loadMore: () => {
-      if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
-        runDetached(infiniteQuery.fetchNextPage());
-      }
-    },
+    loadMore,
     onFiltersChange: setColumnFilters,
     onRefresh: refresh,
+    onRetry: infiniteQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(infiniteQuery.refetch()),
     onSortingChange: setSorting,
     ...shownGrid,
     refreshError: failure.retained,

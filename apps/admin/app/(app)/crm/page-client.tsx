@@ -334,9 +334,7 @@ function CrmResultsSection({
           error={gridState.tableError}
           refreshError={crmRefreshNotice(gridState.refreshError, {
             resource: "CRM records",
-            onRetry: () => {
-              runDetached(gridState.onRefresh());
-            },
+            onRetry: gridState.onRetry,
           })}
           onRetry={() => {
             runDetached(gridState.onRefresh());

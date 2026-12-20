@@ -555,6 +555,7 @@ export function CrmRecordsGrid({
     loadMore,
     onFiltersChange,
     onRefresh,
+    onRetry,
     onSortingChange,
     refreshError,
     rows,
@@ -661,9 +662,7 @@ export function CrmRecordsGrid({
         })}
         refreshError={crmRefreshNotice(refreshError, {
           resource: "CRM records",
-          onRetry: () => {
-            runDetached(onRefresh());
-          },
+          onRetry,
         })}
         empty={<CrmRecordsEmpty filtered={filtered} onReset={resetFilters} />}
         onRowClick={onOpenRecord}

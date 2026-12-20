@@ -1,4 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+
+import type { QueryKey } from "@tanstack/react-query";
 
 const STATUS_BY_POSTGRES_ERROR_CODE = new Map([["42501", 403]]);
 
@@ -65,13 +68,13 @@ export function readErrorStatus(cause: unknown): number | undefined {
   return undefined;
 }
 
-const PASSING_FAILURE_STATUSES = new Set([408, 425, 429]);
+const TRANSIENT_FAILURE_STATUSES = new Set([408, 425, 429]);
 
 function isRejectedAnswer(error: Error): boolean {
   return error instanceof z.ZodError || error.cause instanceof z.ZodError;
 }
 
-function isPassingFailure(error: Error): boolean {
+export function isTransientLoadFailure(error: Error): boolean {
   const status = readErrorStatus(error);
 
   if (status === undefined) {
@@ -82,7 +85,19 @@ function isPassingFailure(error: Error): boolean {
     );
   }
 
-  return status >= 500 || PASSING_FAILURE_STATUSES.has(status);
+  return status >= 500 || TRANSIENT_FAILURE_STATUSES.has(status);
+}
+
+export function useListLoadOptions(list: QueryKey, retryLimit = 3) {
+  const { queryHash, retry } = useQueryClient().defaultQueryOptions({
+    queryKey: list,
+  });
+
+  return {
+    meta: { withdrawOnRefusal: queryHash },
+    retry: (count: number, error: Error) =>
+      retry !== false && count < retryLimit && isTransientLoadFailure(error),
+  };
 }
 
 export interface LoadFailure {
@@ -100,7 +115,7 @@ export function readLoadFailure(
     return HEALTHY;
   }
 
-  if (hasRows && isPassingFailure(error)) {
+  if (hasRows && isTransientLoadFailure(error)) {
     return { blocking: null, retained: error };
   }
 

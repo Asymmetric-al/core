@@ -1,10 +1,12 @@
 import {
+  QueryCache,
   QueryClient,
   environmentManager,
   hashKey,
 } from "@tanstack/react-query";
 import { getDocumentScope } from "../document-scope";
-import { readErrorStatus } from "../load-failure";
+import { runDetached } from "../detached";
+import { isTransientLoadFailure, readErrorStatus } from "../load-failure";
 import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 
 import type { QueryKey } from "@tanstack/react-query";
@@ -49,7 +51,35 @@ export function documentScopedQueryKeyHash(queryKey: QueryKey): string {
 }
 
 function makeQueryClient() {
+  const queryCache = new QueryCache({
+    onError(error, failed) {
+      const list = failed.meta?.withdrawOnRefusal;
+
+      if (list === undefined || isTransientLoadFailure(error)) {
+        return;
+      }
+
+      for (const query of queryCache.findAll({
+        predicate: (entry) => entry.meta?.withdrawOnRefusal === list,
+      })) {
+        if (query !== failed) {
+          runDetached(query.cancel({ silent: true }));
+        }
+
+        query.setState({
+          data: undefined,
+          dataUpdatedAt: 0,
+          error,
+          errorUpdatedAt: failed.state.errorUpdatedAt,
+          status: "error",
+          fetchStatus: "idle",
+        });
+      }
+    },
+  });
+
   return new QueryClient({
+    queryCache,
     defaultOptions: {
       queries: {
         queryKeyHashFn: documentScopedQueryKeyHash,

@@ -8,7 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
-import { readLoadFailure } from "../load-failure";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { useCrmNoteSubmission } from "./crm-note-submission";
 
@@ -174,6 +174,7 @@ export function useAdminCrmNotesGrid() {
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 notes ("Load more").
   const notesQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_NOTES_QUERY_KEY),
     queryKey: [...CRM_NOTES_QUERY_KEY, { search: debouncedSearch, sorting }],
     queryFn: ({ signal, pageParam }) =>
       fetchCrmNotes({
@@ -244,6 +245,9 @@ export function useAdminCrmNotesGrid() {
     ...shownGrid,
     onRefresh: notesQuery.refetch,
     onSearchChange: setSearch,
+    onRetry: notesQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(notesQuery.refetch()),
     onSortingChange: setSorting,
     rollback: firstPage?.rollback,
     search,

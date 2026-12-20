@@ -608,6 +608,43 @@ describe("CRM records workspace", () => {
     );
   });
 
+  it.each(["table", "board"])(
+    "retries the failed cursor on the %s and appends its records",
+    async (view) => {
+      route.search = `view=${view}`;
+      seed(gridState({ rows: [makeRow(0)], hasMore: true }));
+      renderWorkspace();
+
+      if (view === "board") {
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Load more" }),
+        );
+      }
+
+      await waitFor(() =>
+        expect(recordRequests).toHaveBeenCalledWith(
+          expect.stringContaining("after=next"),
+        ),
+      );
+      pending.resolve(Response.json({ error: "Unavailable" }, { status: 503 }));
+      const alert = await screen.findByRole("alert");
+      expect(screen.getByText("Record person 01")).toBeTruthy();
+
+      pending = Promise.withResolvers<Response>();
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(recordRequests).toHaveBeenCalledTimes(2));
+      expect(recordRequests).toHaveBeenLastCalledWith(
+        expect.stringContaining("after=next"),
+      );
+      pending.resolve(
+        Response.json({ rows: [makeRow(1)], hasMore: false, nextCursor: null }),
+      );
+      await expect(screen.findByText("Record person 02")).resolves.toBeTruthy();
+      expect(screen.getByText("Record person 01")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+
   it("formats lifetime giving from integer cents", async () => {
     seed(
       gridState({
@@ -788,10 +825,14 @@ describe("CRM records workspace", () => {
       "Showing the CRM records loaded before.",
     );
     expect(recordButtons()).toHaveLength(1);
-    const before = recordRequests.mock.calls.length;
+    grid = gridState({ rows: [makeRow(1)] });
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    await waitFor(() =>
-      expect(recordRequests.mock.calls.length).toBeGreaterThan(before),
+    await expect(screen.findByText("Record person 02")).resolves.toBeTruthy();
+    expect(screen.queryByText("Record person 01")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(recordRequests).toHaveBeenCalledOnce();
+    expect(recordRequests).not.toHaveBeenCalledWith(
+      expect.stringContaining("after="),
     );
   });
 

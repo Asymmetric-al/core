@@ -8,7 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
-import { readLoadFailure } from "../load-failure";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import type {
   CrmRelationshipRow,
@@ -311,6 +311,7 @@ export function useAdminCrmRelationshipsGrid() {
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_RELATIONSHIPS_QUERY_KEY),
     queryKey: [
       ...CRM_RELATIONSHIPS_QUERY_KEY,
       { domains: selectedDomains, search: debouncedSearch, sorting },
@@ -385,6 +386,9 @@ export function useAdminCrmRelationshipsGrid() {
     onDomainToggle: toggleDomain,
     onRefresh: relationshipsQuery.refetch,
     onSearchChange: setSearch,
+    onRetry: relationshipsQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(relationshipsQuery.refetch()),
     onSortingChange: setSorting,
     ...shownGrid,
     refreshError: failure.retained,
