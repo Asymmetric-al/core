@@ -1109,10 +1109,12 @@ function ContributionMobileRow({
 }
 
 function ContributionsEmptyState({
+  hasFundGifts = false,
   isFiltered,
   onClearFilters,
   onRefresh,
 }: {
+  hasFundGifts?: boolean;
   isFiltered: boolean;
   onClearFilters: () => void;
   onRefresh?: () => void;
@@ -1138,6 +1140,17 @@ function ContributionsEmptyState({
     );
   }
 
+  let title = "No contributions yet";
+  let description = "Gifts appear here as soon as they're received.";
+
+  if (isFiltered) {
+    title = "No contributions found";
+    description = "No gifts match the current search or filters.";
+  } else if (hasFundGifts) {
+    title = "No contributions to list";
+    description = "The fund total includes gifts outside this list.";
+  }
+
   return (
     <Empty>
       <EmptyHeader>
@@ -1145,14 +1158,8 @@ function ContributionsEmptyState({
           {isFiltered ? <SearchX /> : <HandCoins />}
         </EmptyMedia>
         {/* A filtered miss and a brand-new account read differently. */}
-        <EmptyTitle>
-          {isFiltered ? "No contributions found" : "No contributions yet"}
-        </EmptyTitle>
-        <EmptyDescription>
-          {isFiltered
-            ? "No gifts match the current search or filters."
-            : "Gifts appear here as soon as they're received."}
-        </EmptyDescription>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
       {emptyAction}
     </Empty>
@@ -1180,6 +1187,7 @@ function ContributionsEmptyState({
  */
 function ContributionResultsGrid({
   data,
+  hasFundGifts,
   isLoading,
   gridState,
   frameRef,
@@ -1191,6 +1199,7 @@ function ContributionResultsGrid({
   onRefresh,
 }: {
   data: Contribution[];
+  hasFundGifts: boolean;
   isLoading: boolean;
   gridState: ContributionGridState;
   /** The grid's outer box: measured for column fit, scrolled to from Needs attention. */
@@ -1499,6 +1508,7 @@ function ContributionResultsGrid({
         <Card>
           <section aria-label="Gifts">
             <ContributionsEmptyState
+              hasFundGifts={hasFundGifts}
               isFiltered={false}
               onClearFilters={resetFilters}
               onRefresh={onRefresh}
@@ -1561,6 +1571,7 @@ function ContributionResultsGrid({
 
 export function ContributionsMainBody({
   data,
+  hasFundGifts = false,
   isLoading,
   isLoadingOlder = false,
   loadIssue = null,
@@ -1575,6 +1586,7 @@ export function ContributionsMainBody({
   initialNeedsAttentionKeys,
 }: {
   data: Contribution[];
+  hasFundGifts?: boolean;
   isLoading: boolean;
   /**
    * Older pages are still loading behind the rows shown, so the summary
@@ -1970,6 +1982,7 @@ export function ContributionsMainBody({
 
       <ContributionResultsGrid
         data={data}
+        hasFundGifts={hasFundGifts}
         isLoading={isLoading}
         gridState={gridState}
         frameRef={gridFrameRef}
