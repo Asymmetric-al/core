@@ -32,6 +32,7 @@ import {
   restoreContributionTestDom,
 } from "./contribution-test-dom";
 import type { ContributionTestDom } from "./contribution-test-dom";
+import { buildContributionCrmPostState } from "../../../../../packages/api/src/admin/contribution-operations/crm-post-state";
 
 type ContributionDetailOverlayComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay").ContributionDetailOverlay;
@@ -2095,10 +2096,37 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(view.getByText("Not required")).toBeTruthy();
   });
 
-  it("renders no CRM section when the post state carries no signal", () => {
+  it.each([1, 2])(
+    "shows no CRM history for the staging default (designation count %i)",
+    (designationLineCount) => {
+      const contribution = {
+        ...contributionWithStagedGift(),
+        crmPostStatus: "not_required" as const,
+      };
+
+      const view = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn<() => void>()}
+          crmPostState={buildContributionCrmPostState({
+            stagedGiftCrmPostStatus: contribution.crmPostStatus,
+            stagedGiftTwentyRecordId: null,
+            links: [],
+            designationLineCount,
+          })}
+        />,
+      );
+
+      expect(view.queryByText("Historical CRM posting")).toBeNull();
+      expect(view.queryByText("CRM post status")).toBeNull();
+      expect(view.getByText("Posted")).toBeTruthy();
+    },
+  );
+
+  it("keeps a recorded failure without a section when detailed history is empty", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={firstContribution}
+        contribution={contributionWithStagedGift()}
         onClose={vi.fn<() => void>()}
         crmPostState={{
           parent: { status: null, twentyRecordId: null, lastError: null },
@@ -2111,6 +2139,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
     expect(view.queryByText("Historical CRM posting")).toBeNull();
     expect(view.queryByText("Parent gift record")).toBeNull();
+    expect(detailFieldValue(view, "CRM post status")).toBe("Failed");
   });
 });
 
