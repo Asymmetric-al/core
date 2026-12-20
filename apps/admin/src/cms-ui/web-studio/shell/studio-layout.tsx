@@ -2,13 +2,12 @@
 
 import { SkipLink } from "@asym/ui/components/primitives/skip-link";
 import { cn } from "@asym/ui/lib/utils";
+import { useId } from "react";
 
 import { StudioNavRail } from "./studio-nav-rail";
 import { StudioTopBar } from "./studio-top-bar";
 
 import type { ReactNode } from "react";
-
-const STUDIO_CONTENT_ID = "web-studio-content";
 
 type StudioLayoutProps = {
   children: ReactNode;
@@ -36,6 +35,8 @@ export function StudioLayout({
   className,
   contentAs: Content = "main",
 }: StudioLayoutProps) {
+  const contentId = useId();
+
   return (
     <div
       data-testid="web-studio-native-shell"
@@ -45,7 +46,7 @@ export function StudioLayout({
         className,
       )}
     >
-      <SkipLink targetId={STUDIO_CONTENT_ID} />
+      <SkipLink targetId={contentId} />
       {recordsId ? (
         <SkipLink
           targetId={recordsId}
@@ -75,11 +76,7 @@ export function StudioLayout({
       <StudioTopBar sectionLabel={sectionLabel} currentLabel={currentLabel} />
       <div className="flex min-w-0 flex-1 flex-col md:flex-row">
         <StudioNavRail />
-        <Content
-          id={STUDIO_CONTENT_ID}
-          tabIndex={-1}
-          className="min-w-0 flex-1"
-        >
+        <Content id={contentId} tabIndex={-1} className="min-w-0 flex-1">
           {children}
         </Content>
       </div>

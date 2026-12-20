@@ -284,6 +284,22 @@ test.each([
   },
 );
 
+test("the document drawer skips to its own content while the page behind it is inert", () => {
+  render(
+    <>
+      <div aria-hidden="true" inert>
+        <StudioLayout sectionLabel="Navigation">Edit navigation</StudioLayout>
+      </div>
+      <StudioLayout sectionLabel="Pages">Edit linked page</StudioLayout>
+    </>,
+  );
+
+  const skip = screen.getByRole("link", { name: "Skip to main content" });
+  const targetId = skip.getAttribute("href")?.slice(1);
+  const target = document.querySelector(`[id="${targetId}"]`);
+  expect(target).toBe(screen.getByRole("main"));
+});
+
 test("hands Payload's list drawers its stock list, so rows select instead of navigating", () => {
   fixture.isInDrawer = true;
   render(<NativeCollectionListView {...props} />);
