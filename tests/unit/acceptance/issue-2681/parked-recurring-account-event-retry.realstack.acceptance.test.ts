@@ -1,6 +1,8 @@
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
+import { runMoneySchedule } from "../../../../packages/api/src/donate/money-schedule";
+import type { MoneyScheduleRpc } from "../../../../packages/api/src/donate/money-schedule";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -71,14 +73,19 @@ describe.skipIf(!ADMIN_URL)(
         }),
       });
 
-    const account = (side: Side, type = "v2.core.account.updated") =>
+    const account = (
+      side: Side,
+      type = "v2.core.account.updated",
+      livemode = false,
+    ) =>
       storeEvent(db, side, {
         type,
-        payload: () => ({
-          id: `evt_${type}`,
+        livemode,
+        payload: (event) => ({
+          id: event.id,
           object: "v2.core.event",
           type,
-          livemode: false,
+          livemode,
           created: "2026-12-01T00:00:00.000Z",
           related_object: { id: side.account, type: "v2.core.account" },
         }),
@@ -177,6 +184,109 @@ describe.skipIf(!ADMIN_URL)(
       const result = await asService(sql, params);
 
       return result.ok ? null : result.code;
+    }
+
+    async function disconnect(side: Side) {
+      await role(db, null);
+      await db.query(
+        "update public.payment_account_bindings set status='disconnected',disconnected_at=now() where id=$1",
+        [side.binding],
+      );
+    }
+
+    async function tick(id: string, reconcileAccount?: string) {
+      await role(db, "service_role");
+
+      const legacy = readRows(
+        (
+          await db.query(
+            "select kind,id,detail from public.money_due_work(100) where id=$1 or (kind='account' and detail=$2)",
+            [id, reconcileAccount],
+          )
+        ).rows,
+      );
+
+      await role(db, null);
+
+      const recurring = (await due("recurring_due_work", id)).map((row) => ({
+        ...row,
+        id,
+      }));
+
+      const rpc: MoneyScheduleRpc = async (fn, args) => {
+        if (fn === "purge_intake_attempts") {
+          return { data: null, error: null };
+        }
+
+        if (fn === "money_due_work" || fn === "recurring_due_work") {
+          return {
+            data: fn === "money_due_work" ? legacy : recurring,
+            error: null,
+          };
+        }
+
+        const names = Object.keys(args).map(
+          (name, index) => `${name} => $${index + 1}`,
+        );
+
+        const result = await asService(
+          `select public.${fn}(${names.join(",")}) r`,
+          Object.values(args),
+        );
+
+        return result.ok
+          ? { data: result.rows[0]?.r, error: null }
+          : {
+              data: null,
+              error: {
+                code: result.code,
+                message: result.message ?? "RPC failed",
+              },
+            };
+      };
+
+      const denied = vi.fn(async (): Promise<never> => {
+        throw new Error("Provider access lost");
+      });
+
+      const { parts } = await runMoneySchedule({
+        rpc,
+        accountReader: () => ({ retrieve: denied }),
+        paymentAdapter: vi.fn(),
+        recurringAdapter: () => ({
+          createSubscription: denied,
+          updateItemAmount: denied,
+          setPaymentMethod: denied,
+          cancelSubscription: denied,
+          disableInvoiceAutoAdvance: denied,
+          retrieveInvoiceWithPayments: denied,
+          retrieveInvoiceClientSecret: denied,
+        }),
+      });
+
+      return {
+        legacy,
+        denied,
+        events: parts.find((part) => part.part === "events"),
+      };
+    }
+
+    async function eventResult(id: string) {
+      await role(db, null);
+
+      return readRows(
+        (
+          await db.query(
+            `select e.processing_status, e.processing_outcome, e.lease_expires_at, e.account_snapshot,
+                a.sync_lease_event_id, a.state_synced_at, b.status
+           from public.stripe_connect_events e
+           join public.payment_provider_accounts a on (a.tenant_id,a.provider_account_id,a.livemode)=(e.tenant_id,e.provider_account_id,e.livemode)
+           join public.payment_account_bindings b on (b.tenant_id,b.provider_account_ref,b.livemode)=(a.tenant_id,a.provider_account_id,a.livemode)
+           where e.id=$1`,
+            [id],
+          )
+        ).rows,
+      )[0];
     }
 
     async function requeue(who: Staff, id: string, generation: number) {
@@ -282,32 +392,34 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    const paidInvoice = (A: Side) =>
+      storeEvent(db, A, {
+        type: "invoice.paid",
+        payload: (event) => ({
+          ...event,
+          data: {
+            object: {
+              id: "in_ism02paid",
+              object: "invoice",
+              amount_due: 2500,
+              amount_paid: 2500,
+              currency: "usd",
+              livemode: false,
+              billing_reason: "subscription_cycle",
+              parent: {
+                subscription_details: { subscription: "sub_ism02paid" },
+              },
+            },
+          },
+        }),
+      });
+
     it("requeues a dead-lettered invoice.paid whose worker reads the invoice's payments first", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const who = await staff(db, A, "admin");
 
-        const e = await storeEvent(db, A, {
-          type: "invoice.paid",
-          payload: (event) => ({
-            ...event,
-            data: {
-              object: {
-                id: "in_ism02paid",
-                object: "invoice",
-                amount_due: 2500,
-                amount_paid: 2500,
-                currency: "usd",
-                livemode: false,
-                billing_reason: "subscription_cycle",
-                parent: {
-                  subscription_details: { subscription: "sub_ism02paid" },
-                },
-              },
-            },
-          }),
-        });
-
+        const e = await paidInvoice(A);
         await requeue(who, e.id, 8);
 
         const [row, ...extra] = await due("recurring_due_work", e.id);
@@ -320,6 +432,174 @@ describe.skipIf(!ADMIN_URL)(
           zero_due: false,
           invoice_id: "in_ism02paid",
           provider_account_id: A.account,
+        });
+        const { denied, events } = await tick(e.id);
+        expect(denied).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            account: A.account,
+            invoiceId: "in_ism02paid",
+          }),
+        );
+        expect(events).toMatchObject({ failures: 1, handled: 0 });
+        await expect(status(e.id)).resolves.toMatchObject({
+          processing_status: "dead_letter",
+          process_attempts: 9,
+        });
+      }));
+
+    it("does not offer or authorize a paid subscription retry without access to payments", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "admin");
+        const e = await paidInvoice(A);
+        await deadLetter(e.id, 8);
+        await disconnect(A);
+        await expect(listed(who)).resolves.not.toContainEqual(
+          expect.objectContaining({ id: e.id }),
+        );
+        await expect(refusal(who, e.id, 8)).resolves.toBe("P0002");
+        await expect(status(e.id)).resolves.toMatchObject({
+          processing_status: "dead_letter",
+          process_attempts: 8,
+        });
+      }));
+
+    it("preserves the paid invoice when access is lost between retry and claim", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "admin");
+        const e = await paidInvoice(A);
+        await requeue(who, e.id, 8);
+        await disconnect(A);
+        const { denied, events } = await tick(e.id);
+        expect(denied).not.toHaveBeenCalled();
+        expect(events).toMatchObject({ failures: 1, handled: 0 });
+        await expect(eventResult(e.id)).resolves.toMatchObject({
+          processing_status: "dead_letter",
+          processing_outcome: { attempt: 9 },
+          sync_lease_event_id: null,
+          lease_expires_at: null,
+          account_snapshot: null,
+        });
+        await expect(retried(who, e.id, 8)).resolves.toMatchObject({
+          replayed: true,
+        });
+        await expect(refusal(who, e.id, 9)).resolves.toBe("P0002");
+      }));
+
+    it("keeps no-read invoice work recoverable on disconnect", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "admin");
+        const e = await invoice(A, "invoice.payment_failed");
+        await disconnect(A);
+        await requeue(who, e.id, 8);
+        const { denied, events } = await tick(e.id);
+        expect(denied).not.toHaveBeenCalled();
+        expect(events).toMatchObject({ failures: 0, handled: 1 });
+        await expect(status(e.id)).resolves.toMatchObject({
+          processing_status: "processed",
+        });
+      }));
+
+    it("identifies events even when provider fields are hidden, without exposing raw data", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const who = await staff(db, A, "admin");
+        const closed = await account(A, "v2.core.account.closed");
+        const paid = await paidInvoice(A);
+        const updated = await subscription(A, "customer.subscription.updated");
+        const foreign = await account(B);
+
+        for (const e of [closed, paid, updated, foreign]) {
+          await deadLetter(e.id, 8);
+        }
+
+        await db.query(
+          "update public.field_policies set visible=false where surface='mission_control' and record_type='donations' and field_key in ('provider_account_ref','amount','currency','stripe_payment_intent_id')",
+        );
+        const items = await listed(who);
+        const createdAt: unknown = expect.any(String);
+        expect(items).toHaveLength(3);
+
+        for (const [id, eventType] of [
+          [closed.id, "v2.core.account.closed"],
+          [paid.id, "invoice.paid"],
+          [updated.id, "customer.subscription.updated"],
+        ]) {
+          expect(items).toContainEqual({
+            id,
+            eventType,
+            kind: "event",
+            state: "dead_letter",
+            generation: 8,
+            createdAt,
+          });
+        }
+      }));
+
+    it("refuses staff without provider actions on both the page and command", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "member_care");
+        const e = await account(A);
+        await deadLetter(e.id, 8);
+        await expect(
+          asCaller(
+            db,
+            who,
+            "select public.parked_provider_work(null,null,50) r",
+          ),
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
+        await expect(refusal(who, e.id, 8)).resolves.toBe("42501");
+        await expect(status(e.id)).resolves.toMatchObject({
+          processing_status: "dead_letter",
+        });
+      }));
+
+    it("cannot use the test reader for a live mapping, including the same account ID in both modes", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "admin");
+        await db.query(
+          `with intent as (
+             insert into public.payment_onboarding_intents(tenant_id,legal_entity_id,livemode,version,status,reason,created_by,assignment_id,provider_account_id,confirmed_at,confirmed_by_event)
+             values ($1,$2,true,1,'confirmed', 'Live fixture',gen_random_uuid(),gen_random_uuid(),$3,now(),'evt_live') returning id)
+           insert into public.payment_provider_accounts(tenant_id,legal_entity_id,provider_account_id,livemode,onboarding_intent_id,confirmed_at)
+           select $1,$2,$3,true,id,now() from intent`,
+          [A.tenant, A.entity, A.account],
+        );
+        await db.query(
+          `insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,activated_at)
+           values ($1,$2,1,'active',$3,true,now())`,
+          [A.tenant, A.entity, A.account],
+        );
+        const update = await account(A, "v2.core.account.updated", true);
+
+        const recurring = await storeEvent(db, A, {
+          type: "invoice.created",
+          livemode: true,
+        });
+
+        for (const e of [update, recurring]) {
+          await deadLetter(e.id, 8);
+          await expect(listed(who)).resolves.not.toContainEqual(
+            expect.objectContaining({ id: e.id }),
+          );
+          await expect(refusal(who, e.id, 8)).resolves.toBe("P0002");
+        }
+
+        const closed = await account(A, "v2.core.account.closed", true);
+        await requeue(who, closed.id, 8);
+        const { denied, events } = await tick(closed.id);
+        expect(denied).not.toHaveBeenCalled();
+        expect(events).toMatchObject({ failures: 0, handled: 1 });
+        await expect(eventResult(closed.id)).resolves.toMatchObject({
+          status: "disconnected",
+        });
+        const other = await account(A);
+        await expect(eventResult(other.id)).resolves.toMatchObject({
+          status: "active",
         });
       }));
 
@@ -361,55 +641,60 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("requeues a dead-lettered account closure, which the worker applies without an account read", () =>
+    it("applies a closure without reading the account even if it was due for reconciliation in the same scan", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const who = await staff(db, A, "admin");
         const e = await account(A, "v2.core.account.closed");
-
         await requeue(who, e.id, 8);
-        await expect(due("money_due_work", e.id)).resolves.toEqual([
-          {
-            kind: "account_event",
-            detail: `v2.core.account.closed|${A.account}`,
+        const { legacy, denied, events } = await tick(e.id, A.account);
+
+        expect(legacy).toContainEqual(
+          expect.objectContaining({ kind: "account", detail: A.account }),
+        );
+        expect(denied).not.toHaveBeenCalled();
+        expect(events).toMatchObject({ handled: 1, failures: 0 });
+        await expect(eventResult(e.id)).resolves.toMatchObject({
+          processing_status: "processed",
+          processing_outcome: {
+            attempt: 9,
+            outcome: "applied",
+            status: "disconnected",
           },
-        ]);
-
-        const lease = await leased(e.id, 8);
-
-        await expect(
-          applied("select public.apply_account_event($1,$2,null) r", [
-            e.id,
-            lease,
-          ]),
-        ).resolves.toMatchObject({ status: "disconnected" });
+          lease_expires_at: null,
+          sync_lease_event_id: null,
+          account_snapshot: null,
+          status: "disconnected",
+        });
       }));
 
-    it("keeps a disconnected binding disconnected when a retried account event reads an active account", () =>
+    it("settles an obsolete update under lease without a snapshot, a provider call or a sync timestamp", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const who = await staff(db, A, "admin");
         const e = await account(A);
-
-        await role(db, null);
-        await db.query(
-          "update public.payment_account_bindings set status='disconnected',disconnected_at=now() where id=$1",
-          [A.binding],
-        );
+        await disconnect(A);
         await requeue(who, e.id, 8);
 
-        const lease = await leased(e.id, 8);
-
-        await expect(
-          applied("select public.apply_account_event($1,$2,$3::jsonb) r", [
-            e.id,
-            lease,
-            activeAccount(A),
-          ]),
-        ).resolves.toMatchObject({
-          outcome: "unchanged",
+        const { denied, events } = await tick(e.id);
+        expect(denied).not.toHaveBeenCalled();
+        expect(events).toMatchObject({ handled: 1, failures: 0 });
+        await expect(eventResult(e.id)).resolves.toMatchObject({
+          processing_status: "processed",
+          processing_outcome: {
+            attempt: 9,
+            outcome: "unchanged",
+            status: "disconnected",
+          },
+          lease_expires_at: null,
+          sync_lease_event_id: null,
+          account_snapshot: null,
+          state_synced_at: null,
           status: "disconnected",
         });
+        await expect(
+          refused("select public.apply_account_event($1,8,null) r", [e.id]),
+        ).resolves.toBe("55000");
       }));
 
     it.each([

@@ -322,3 +322,60 @@ test("retires a dead-lettered cancel when the signed payment succeeded", async (
   await expect(page.getByText("No parked payments.")).toBeVisible();
   expect(sent).toMatchObject({ id, eventId, action: "abandon" });
 });
+
+test("retries the selected invoice when two events have the same time and attempt", async ({
+  page,
+}) => {
+  const first = "00000000-0000-4000-8000-000000000881";
+  const second = "00000000-0000-4000-8000-000000000882";
+  let sent: unknown;
+  await page.route("**/api/admin/contribution-operations/parked*", (route) => {
+    if (route.request().method() === "POST") {
+      sent = route.request().postDataJSON();
+
+      return route.fulfill({ json: { outcome: "retried" } });
+    }
+
+    const ids = sent === undefined ? [first, second] : [first];
+
+    return route.fulfill({
+      json: {
+        items: ids.map((id) => ({
+          kind: "event",
+          eventType: "invoice.paid",
+          state: "dead_letter",
+          createdAt: "2027-01-01T01:00:00Z",
+          generation: 8,
+          id,
+        })),
+        next: null,
+      },
+    });
+  });
+  await loginAsAdminDemo(page, "/contributions");
+  await page.getByRole("button", { name: "Review parked payments" }).click();
+
+  const invoices = page
+    .getByRole("listitem")
+    .filter({ hasText: "Invoice paid" });
+
+  const selected = invoices.filter({ hasText: second });
+
+  await expect(invoices).toHaveCount(2);
+  await selected.getByRole("button", { name: "Retry event" }).press("Enter");
+  await selected.getByLabel("Decision reason").fill("Verified account access");
+  await selected
+    .getByRole("checkbox", { name: "Confirm this decision" })
+    .check();
+  await selected.getByRole("button", { name: "Save decision" }).click();
+  await expect(selected).toHaveCount(0);
+  await expect(invoices.filter({ hasText: first })).toBeVisible();
+  expect(sent).toEqual({
+    kind: "event",
+    id: second,
+    generation: 8,
+    action: "retry",
+    reason: "Verified account access",
+    confirmed: true,
+  });
+});

@@ -56,6 +56,43 @@ function show() {
   );
 }
 
+test("distinguishes events received together without relying on a visible account or payment", async () => {
+  const event = {
+    kind: "event",
+    state: "dead_letter",
+    createdAt: "2026-12-07T00:00:00Z",
+    generation: 8,
+  };
+
+  const first = "00000000-0000-4000-8000-000000000301";
+  const second = "00000000-0000-4000-8000-000000000302";
+  request.mockImplementation(async () =>
+    Response.json({
+      items: [
+        { ...event, id: first, eventType: "invoice.paid" },
+        { ...event, id: second, eventType: "v2.core.account.closed" },
+      ],
+      next: null,
+    }),
+  );
+  const ui = show();
+  const rows = await ui.findAllByRole("listitem");
+  const [paid, closed] = rows;
+  assert.isDefined(paid);
+  assert.isDefined(closed);
+  expect(paid.textContent).toContain("Invoice paid");
+  expect(paid.textContent).toContain(first);
+  expect(closed.textContent).toContain("Account closed");
+  expect(closed.textContent).toContain(second);
+  fireEvent.click(within(closed).getByRole("button", { name: "Retry event" }));
+  expect(
+    within(closed).getByRole("button", { name: "Save decision" }),
+  ).toBeTruthy();
+  expect(
+    within(paid).queryByRole("button", { name: "Save decision" }),
+  ).toBeNull();
+});
+
 test("offers adoption on the owning operation and independent case only", async () => {
   const linked = {
     ...operation,
