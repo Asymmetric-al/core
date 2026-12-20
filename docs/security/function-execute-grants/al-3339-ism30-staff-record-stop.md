@@ -1,4 +1,4 @@
-## AL-3339 ISM-30 staff record a stop on a gift Core no longer controls
+## AL-3339 ISM30 staff stop records for monthly gifts on disconnected accounts
 
 | Function                                                               | Security | EXECUTE grantees (exact)                |
 | ---------------------------------------------------------------------- | -------- | --------------------------------------- |
