@@ -21,7 +21,7 @@ function reportedDuration(count: number, minutes: number): string {
     return "—";
   }
 
-  return minutes === 0 ? "<1 min" : formatSupportDuration(minutes);
+  return Math.round(minutes) === 0 ? "<1 min" : formatSupportDuration(minutes);
 }
 
 type Report = ReturnType<typeof useSupportReport>;
@@ -110,8 +110,8 @@ export function OverviewReportView({
     [customerWaiting.data],
   );
 
-  // Plotted in hours (one decimal), as the cards and table read; the
-  // series itself stays in minutes.
+  const waitUnit = waiting.total < 60 ? "Minutes" : "Hours";
+
   const waitTimes = React.useMemo(
     () => ({
       ...waiting,
@@ -119,10 +119,13 @@ export function OverviewReportView({
         .filter((bucket) => bucket.key !== "conversations-waiting")
         .map((bucket) => ({
           ...bucket,
-          value: Math.round((bucket.value / 60) * 10) / 10,
+          value:
+            waitUnit === "Minutes"
+              ? Math.round(bucket.value)
+              : Math.round((bucket.value / 60) * 10) / 10,
         })),
     }),
-    [waiting],
+    [waiting, waitUnit],
   );
 
   const exports = [
@@ -130,7 +133,10 @@ export function OverviewReportView({
     { label: "Open or pending", series: openCount.data },
     { label: "First reply", series: firstResponse.data },
     { label: "Resolution", series: resolution.data },
-    { label: "Customer waiting (minutes)", series: customerWaiting.data },
+    {
+      label: "Customer waiting (avg. minutes, count)",
+      series: customerWaiting.data,
+    },
   ];
 
   const { rootRef, ...reportStatus } = useReportStatus([
@@ -200,9 +206,18 @@ export function OverviewReportView({
         <BarChart
           series={waitTimes}
           title="Customer waiting"
-          description={`${waitingCount === 1 ? "1 donor is" : `${waitingCount.toLocaleString("en-US")} donors are`} waiting on a reply. Wait times in hours.`}
-          valueLabel="Hours"
-          note="Wait times are rounded to the nearest tenth of an hour. The table below shows durations in minutes, hours or days."
+          description={
+            waitingCount
+              ? `${waitingCount.toLocaleString("en-US")} conversation${waitingCount === 1 ? "" : "s"} awaiting a reply. Wait times in ${waitUnit.toLowerCase()}.`
+              : undefined
+          }
+          valueLabel={waitUnit}
+          emptyMessage={
+            waitingCount
+              ? "Average and longest waits are both under 1 minute."
+              : "No conversations are waiting for a reply."
+          }
+          note={`Bars round to the nearest ${waitUnit === "Minutes" ? "minute" : "tenth of an hour"}. The table uses minutes, hours or days. Exports group by ${groupBy} of the last customer message. “value” is the average wait in minutes and “secondary” counts conversations.`}
         />
       </div>
 
@@ -222,7 +237,7 @@ export function OverviewReportView({
           formatValue={(bucket) =>
             bucket.key === "conversations-waiting"
               ? bucket.value.toLocaleString("en-US")
-              : formatSupportDuration(bucket.value)
+              : reportedDuration(waitingCount, bucket.value)
           }
         />
       </div>
