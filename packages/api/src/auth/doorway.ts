@@ -15,6 +15,7 @@ import {
   clearLanding,
   CSRF_COOKIE,
   doorwayCookie,
+  doorwayRefused,
   doorwayResponse,
   doorwayUnavailable,
   LANDING_COOKIE,
@@ -188,11 +189,7 @@ export async function postToDoorway(
   const kept = readCookie(request, LANDING_COOKIE);
   const step = form.get("step");
 
-  const refused = () =>
-    doorwayResponse(refusedView(recoveryPath), {
-      status: 410,
-      cookies: [clearLanding(path)],
-    });
+  const refused = () => doorwayRefused({ path, recoveryPath }, step);
 
   try {
     const origin = await readProtectedLinkOrigin(selector);

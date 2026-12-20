@@ -503,6 +503,48 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     expect(mail.html).not.toContain("href");
   });
 
+  it("offers sign-in without revealing the outcome when Confirm is repeated after the address changed", async () => {
+    h.record.mockResolvedValue({
+      status: "ready",
+      requestId: REQUEST,
+      newEmail: NEW,
+      oldEmail: OLD,
+    });
+    const { confirm, selector } = landed("address_change_new");
+    const applied = await confirm();
+    expect(applied.status).toBe(200);
+    h.person = { id: USER, email: NEW };
+    h.read.mockResolvedValue({ status: "refused" });
+
+    const retry = await confirm();
+
+    const withoutLanding = await post(
+      selector,
+      { step: "confirm" },
+      { asym_doorway_csrf: CSRF },
+    );
+
+    for (const response of [retry, withoutLanding]) {
+      expect(response.status).toBe(410);
+      expect(landingCleared(response)).toBe(true);
+      expect(response.headers.getSetCookie()).toHaveLength(1);
+      const html = await response.text();
+      expect(html).toContain("This link can’t be used");
+      expect(html).toContain('href="/admin/login">Sign in</a>');
+      expect(html).toContain("If you confirmed both links");
+      expect(html).not.toContain("forgot-password");
+      expect(html).not.toContain(OLD);
+      expect(html).not.toContain(NEW);
+      expect(html).not.toContain("<form");
+    }
+
+    await runAfter();
+    expect(h.record).toHaveBeenCalledOnce();
+    expect(h.setAddress).toHaveBeenCalledOnce();
+    expect(h.finish).toHaveBeenCalledOnce();
+    expect(h.send).toHaveBeenCalledOnce();
+  });
+
   it("leaves the request recorded and the landing kept when the provider fails after the record; pressing again finishes it with the same request's address (rule 2)", async () => {
     h.record.mockResolvedValue({
       status: "ready",
@@ -665,8 +707,12 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
 
   it("refuses a landing the records refuse (a moved name among them) before any provider call, and answers unavailable while the session cannot be read", async () => {
     h.record.mockResolvedValue({ status: "refused" });
-    const refused = await landed("address_change_new").confirm();
+    const refused = await landed("address_change_current").confirm();
     expect(refused.status).toBe(410);
+    expect(landingCleared(refused)).toBe(true);
+    await expect(refused.text()).resolves.toContain(
+      'href="/admin/login">Sign in</a>',
+    );
     expect(h.setAddress).not.toHaveBeenCalled();
     expect(h.finish).not.toHaveBeenCalled();
     h.sessionDown = true;

@@ -295,6 +295,7 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     await expect(
       page.getByRole("heading", { name: "Confirm your new sign-in e-mail" }),
     ).toBeVisible();
+
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect(
       page.getByRole("heading", { name: "Your sign-in e-mail is changed" }),
@@ -302,6 +303,18 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
     await expect(
       page.getByText(`From now on, sign in with ${newEmail}.`),
     ).toBeVisible();
+
+    const retry = await page.reload();
+    expect(retry?.status()).toBe(410);
+    await expect(
+      page.getByRole("heading", { name: "This link can’t be used" }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login",
+    );
+    await expect(page.getByText(newEmail)).toHaveCount(0);
+    await expect(page.getByText(email)).toHaveCount(0);
     expect(await signInEmailOf(activeEnv, userId)).toEqual([newEmail]);
 
     const notice = await noticeTo(email);
