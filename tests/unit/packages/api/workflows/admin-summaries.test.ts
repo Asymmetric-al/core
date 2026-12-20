@@ -81,6 +81,71 @@ describe("workflow summary notification overrides", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("shows current attachment facts separately from the unconfirmed result of a historical retry", async () => {
+    const inbound = {
+      ...rows[0],
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      state: "processing",
+    };
+
+    const client = createFakeSupabaseClient(async (input) => {
+      if (
+        postgrestRequestUrl(input).pathname ===
+        "/rest/v1/workflow_notification_policies"
+      ) {
+        return Response.json([]);
+      }
+
+      return Response.json([
+        {
+          ...inbound,
+          last_error_code: "attachment_retry_unconfirmed_available",
+        },
+        { ...inbound, last_error_code: "attachment_retry_unconfirmed_none" },
+        { ...inbound, last_error_code: "attachment_retry_unconfirmed" },
+        { ...inbound, last_error_code: "workflow_execution_failed" },
+        { ...inbound, last_error_code: null },
+        { ...rows[0], last_error_code: "attachment_retry_unconfirmed" },
+      ]);
+    });
+
+    const result = workflowSummariesAnswerSchema.parse(
+      await (await summaries(client)).json(),
+    );
+
+    expect(result.summaries).toMatchObject([
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          level: "visible",
+          reason: "Retry outcome unknown. Attachments are available now.",
+        },
+      },
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          reason:
+            "Retry outcome unknown. The latest check found no attachments.",
+        },
+      },
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          reason: "No result was recorded for this attachment retry.",
+        },
+      },
+      { state: "processing", lastErrorCode: "workflow_execution_failed" },
+      { state: "processing", lastErrorCode: null },
+      { state: "failed", lastErrorCode: "attachment_retry_unconfirmed" },
+    ]);
+    expect(result.counts).toEqual({ urgent: 1, visible: 5 });
+  });
+
   it("maps admin_workflow_run_summaries rows to run summaries with notification levels", async () => {
     const client = createFakeSupabaseClient(async (input) => {
       const { pathname } = postgrestRequestUrl(input);

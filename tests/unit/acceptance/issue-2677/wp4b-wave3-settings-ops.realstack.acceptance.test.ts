@@ -1586,6 +1586,81 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("keeps pre-capture attachment retries unconfirmed even when the message now has attachments", () =>
+      inTx(db, async () => {
+        const tenant = await eveOrg(db, "Attachment history");
+        const staff = await caller(db, tenant, "staff");
+        const email = randomUUID();
+
+        await db.query(
+          `INSERT INTO public.email_inbound_messages
+             (id, tenant_id, resend_email_id, from_email, body_retrieval_status, support_message_id,
+              attachment_retrieval_status, attachment_retrieval_attempts, attachment_count, attachments_retrieved_at)
+           VALUES ($1, $2, $3, 'sender@example.test', 'available', 'routed', 'available', 2, 1, now())`,
+          [email, tenant, randomUUID()],
+        );
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id, status,
+              idempotency_key, context, created_at, dispatched_at)
+           VALUES ($1, 'email', 'email/inbound-email.process.requested', 'email_inbound_message',
+                   $2, 'dispatched', 'inbound-email-row/' || $2, '{}', '2020-01-01', '2020-01-01'),
+                  ($1, 'email', 'email/inbound-email.process.requested', 'email_inbound_message',
+                   $2, 'dispatched', 'inbound-email-retry/' || $2 || '/attachments/attempt-1',
+                   '{"retryKind":"attachments"}', '2020-01-02', '2020-01-02')`,
+          [tenant, email],
+        );
+
+        const history = async () => {
+          const result = await asCaller(
+            db,
+            staff,
+            "SELECT state, last_error_code FROM public.admin_workflow_run_summaries() ORDER BY created_at",
+          );
+
+          return result.rows;
+        };
+
+        const initial = { state: "completed", last_error_code: null };
+        await expect(history()).resolves.toEqual([
+          initial,
+          {
+            state: "processing",
+            last_error_code: "attachment_retry_unconfirmed_available",
+          },
+        ]);
+        await db.query(
+          "UPDATE public.email_inbound_messages SET attachment_retrieval_status='none', attachment_count=0 WHERE id=$1",
+          [email],
+        );
+        await expect(history()).resolves.toEqual([
+          initial,
+          {
+            state: "processing",
+            last_error_code: "attachment_retry_unconfirmed_none",
+          },
+        ]);
+        await db.query(
+          "UPDATE public.email_inbound_messages SET attachments_retrieved_at=null WHERE id=$1",
+          [email],
+        );
+        await expect(history()).resolves.toEqual([
+          initial,
+          {
+            state: "processing",
+            last_error_code: "attachment_retry_unconfirmed",
+          },
+        ]);
+        await db.query(
+          "UPDATE public.workflow_dispatch_requests SET last_error_code='workflow_execution_failed' WHERE tenant_id=$1 AND subject_id=$2 AND context->>'retryKind'='attachments'",
+          [tenant, email],
+        );
+        await expect(history()).resolves.toEqual([
+          initial,
+          { state: "processing", last_error_code: "workflow_execution_failed" },
+        ]);
+      }));
+
     it("shows attachment retry progress independently of the already routed inbound email", () =>
       inTx(db, async () => {
         const tenant = await eveOrg(db, "Attachment retry");

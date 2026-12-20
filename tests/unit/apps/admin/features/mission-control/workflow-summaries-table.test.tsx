@@ -252,6 +252,42 @@ describe("WorkflowSummariesTable (#298)", () => {
     expect(within(grid).getByText("provider_rejected")).toBeTruthy();
   });
 
+  it("shows unconfirmed retries with the current attachment facts outside the In progress filter", () => {
+    const reason = "Retry outcome unknown. Attachments are available now.";
+
+    const runs = [
+      summary({
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: { level: "visible", reason },
+      }),
+      summary({
+        dispatchRequestId: "req-2",
+        state: "processing",
+        lastErrorCode: null,
+      }),
+    ];
+
+    const view = render(<WorkflowSummariesTable summaries={runs} />);
+    expect(screen.getByText("Unconfirmed")).toBeTruthy();
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(summarizeWorkflowRuns(runs)).toMatchObject({
+      stateNotKnown: 1,
+      inProgress: 1,
+      completed: 0,
+      failedOrStopped: 0,
+    });
+    view.rerender(
+      <WorkflowSummariesTable
+        summaries={runs}
+        status="inProgress"
+        onStatusChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("Unconfirmed")).toBeNull();
+    expect(screen.getByText("Running")).toBeTruthy();
+  });
+
   it("takes its status filter from the page, so a link or callout can set it", () => {
     const onStatusChange = vi.fn<() => void>();
     render(

@@ -108,6 +108,17 @@ FOR EACH ROW WHEN (
     OR (NEW.attachment_retrieval_status IN ('available', 'none') AND NEW.attachments_retrieved_at IS NOT NULL))
 ) EXECUTE FUNCTION private.record_attachment_retry_outcome();
 
+-- An old attachment callback did not identify its dispatch. Even an exact
+-- count can belong to a redelivered initial event. Record the boundary once,
+-- without rewriting or locking historical requests to infer their outcomes.
+CREATE TABLE private.attachment_retry_capture (
+  singleton boolean PRIMARY KEY CHECK (singleton),
+  started_at timestamptz NOT NULL
+);
+ALTER TABLE private.attachment_retry_capture ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON private.attachment_retry_capture FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+INSERT INTO private.attachment_retry_capture VALUES (true, pg_catalog.clock_timestamp());
+
 CREATE OR REPLACE FUNCTION public.admin_workflow_run_summaries()
 RETURNS TABLE (
   dispatch_request_id UUID,
@@ -213,7 +224,22 @@ BEGIN
              ELSE 'processing'
            END,
            r.dispatch_attempts,
-           CASE WHEN invitation.status IN ('sent', 'delivered') THEN NULL ELSE r.last_error_code END,
+           CASE
+             WHEN invitation.status IN ('sent', 'delivered') THEN NULL
+             WHEN r.last_error_code IS NULL AND r.status = 'dispatched'
+               AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
+               AND r.retry_kind = 'attachments' AND inbound.support_message_id IS NOT NULL
+               AND mail.outcome IS NULL
+               AND r.created_at < (SELECT started_at FROM private.attachment_retry_capture)
+             THEN CASE
+               WHEN inbound.attachments_retrieved_at IS NOT NULL AND inbound.attachment_retrieval_status = 'available'
+                 THEN 'attachment_retry_unconfirmed_available'
+               WHEN inbound.attachments_retrieved_at IS NOT NULL AND inbound.attachment_retrieval_status = 'none'
+                 THEN 'attachment_retry_unconfirmed_none'
+               ELSE 'attachment_retry_unconfirmed'
+             END
+             ELSE r.last_error_code
+           END,
            r.created_at,
            r.dispatched_at
       FROM recent AS r
@@ -266,6 +292,8 @@ BEGIN
         SELECT true AS found,
                i.support_message_id,
                i.body_retrieval_status,
+               i.attachment_retrieval_status,
+               i.attachments_retrieved_at,
                EXISTS (
                  SELECT 1
                    FROM public.support_inbound_routing_reviews AS v
