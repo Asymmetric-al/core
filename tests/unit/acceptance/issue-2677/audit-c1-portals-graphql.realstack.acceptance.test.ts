@@ -1157,7 +1157,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(
           `UPDATE public.donors
-              SET giving_preferences = '{"causes":["water"],"preferred_channel":"email","defaultAnonymousToRecipient":true}'::jsonb
+              SET giving_preferences = '{"causes":["water"],"preferred_channel":"email","defaultAnonymousToRecipient":true,"defaultAnonymousToPublic":true}'::jsonb
             WHERE id = $1`,
           [ids.donorA],
         );
@@ -1168,9 +1168,10 @@ describe.skipIf(!ADMIN_URL)(
           causes: ["water"],
           preferred_channel: "email",
           defaultAnonymousToRecipient: false,
+          defaultAnonymousToPublic: true,
         });
 
-        const publicChoice = await save({ defaultAnonymousToPublic: true });
+        const publicChoice = await save({ defaultAnonymousToPublic: false });
         expect(
           publicChoice.ok,
           publicChoice.ok ? "" : publicChoice.message,
@@ -1179,7 +1180,7 @@ describe.skipIf(!ADMIN_URL)(
           causes: ["water"],
           preferred_channel: "email",
           defaultAnonymousToRecipient: false,
-          defaultAnonymousToPublic: true,
+          defaultAnonymousToPublic: false,
         });
 
         for (const refused of [
@@ -1203,7 +1204,7 @@ describe.skipIf(!ADMIN_URL)(
           causes: ["water"],
           preferred_channel: "email",
           defaultAnonymousToRecipient: false,
-          defaultAnonymousToPublic: true,
+          defaultAnonymousToPublic: false,
         });
 
         await db.query(

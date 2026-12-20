@@ -15,24 +15,23 @@
 -- name" replaced the whole column with the redacted pair and erased every
 -- other key, such as the seed's causes and preferred_channel.
 --
--- The running release sends only the two visibility booleans (the portal
--- returns no other key), so it keeps working.
+-- Install this function before deploying the portal. It accepts both the
+-- running release's pair of visibility booleans and a single changed key.
 --
 -- Check begins
 -- SELECT
---   pg_catalog.pg_get_functiondef('public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure) LIKE '%invalid_giving_preferences%' AS merges_visibility_only,
+--   pg_catalog.pg_get_functiondef('public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure) LIKE '%invalid_giving_preferences%END || v_giving_patch%' AS merges_visibility_only,
 --   pg_catalog.pg_get_functiondef('public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure) LIKE '%invalid_avatar_asset%' AS atomic_profile_save,
 --   pg_catalog.has_function_privilege('authenticated', 'public.update_donor_portal_profile(uuid,jsonb,jsonb)', 'EXECUTE') AS authenticated_executes,
 --   NOT pg_catalog.has_function_privilege('anon', 'public.update_donor_portal_profile(uuid,jsonb,jsonb)', 'EXECUTE') AS anon_refused;
 -- Check ends
 --
--- Down (only after the build that relies on the merge is rolled back)
--- re-applies the public.update_donor_portal_profile definition and grants of
--- 20270141010000_audit_c1_portal_correctness.sql, section 4, unchanged.
--- Down begins
--- Re-run the CREATE OR REPLACE FUNCTION public.update_donor_portal_profile
--- block, its REVOKE and its GRANT from 20270141010000 in one transaction.
--- Down ends
+-- Down: roll back the application only. Keep this function and its grants
+-- installed and run the check above. An already-open settings page can
+-- still submit one key through either API version. Restoring the old
+-- whole-object write would erase the donor's public anonymity choice.
+-- If the database needs a correction, ship a forward migration that keeps
+-- the locked merge and the two-key allowlist.
 
 CREATE OR REPLACE FUNCTION public.update_donor_portal_profile(
   p_tenant_id UUID,
