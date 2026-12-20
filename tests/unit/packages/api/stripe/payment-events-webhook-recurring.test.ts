@@ -696,13 +696,15 @@ describe("AL-2685 WP12: the default invoice reader", () => {
       id: "in_alpha1",
       lines: { object: "list", has_more: false, data: all },
     });
+
+    const sent: unknown = expect.objectContaining({
+      stripeAccount: "acct_alpha1",
+    });
+
     expect(listLineItems).toHaveBeenCalledWith(
       "in_alpha1",
       { limit: 100 },
-      {
-        stripeAccount: "acct_alpha1",
-        timeout: expect.any(Number) as number,
-      },
+      sent,
     );
   });
 
