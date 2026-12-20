@@ -933,8 +933,8 @@ function ChangeRoleDialog({
           </div>
           <DialogDescription>
             {isSelf
-              ? "Clear the administrator flag on your own membership. Another administrator must remain active."
-              : "Update the staff sub-role or administrator flag for this membership."}
+              ? "You’ll lose administrator access for this membership and keep your staff sub-role. Another administrator must remain active. If you have no other administrator role here, pending member invitations you issued will be revoked."
+              : "Change the staff sub-role or administrator access for this membership."}
           </DialogDescription>
         </DialogHeader>
 
@@ -1013,7 +1013,9 @@ function ChangeRoleDialog({
               required
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Why change this role?"
+              placeholder={
+                isSelf ? "Why give up this role?" : "Why change this role?"
+              }
             />
           </div>
 
@@ -1021,7 +1023,11 @@ function ChangeRoleDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting || Boolean(held)}>
+            <Button
+              type="submit"
+              variant={isSelf ? "destructive" : "default"}
+              disabled={submitting || Boolean(held)}
+            >
               {roleSubmitLabel(submitting, isSelf)}
             </Button>
           </DialogFooter>
@@ -1462,6 +1468,12 @@ function MembersDirectory({
     onPaginationChange: setPagination,
   });
 
+  const noPendingInvitations =
+    invitations.isSuccess &&
+    !invitations.isFetching &&
+    !invitationsReread.unavailable &&
+    pendingInvitations.length === 0;
+
   let pendingInvitationsContent: ReactNode;
 
   if (invitations.isError) {
@@ -1481,7 +1493,11 @@ function MembersDirectory({
     );
   } else if (pendingInvitations.length === 0) {
     pendingInvitationsContent = (
-      <p className="text-sm text-muted-foreground">No pending invitations.</p>
+      <p role="status" className="text-sm text-muted-foreground">
+        {noPendingInvitations
+          ? "No pending invitations."
+          : "Checking invitations…"}
+      </p>
     );
   } else {
     pendingInvitationsContent = (
@@ -1540,7 +1556,7 @@ function MembersDirectory({
       <div className="flex flex-col gap-6">
         <section aria-labelledby={headingId} className="flex flex-col gap-3">
           <h2 id={headingId} className="text-lg font-semibold">
-            People
+            Active memberships
           </h2>
           <p className="text-sm text-muted-foreground">
             {canManage
@@ -1576,7 +1592,7 @@ function MembersDirectory({
             <DataGridPanel
               table={table}
               view="auto"
-              label="People"
+              label="Active memberships"
               labelledBy={headingId}
               recordCount={rows.length}
               isLoading={people.isPending}
@@ -1584,8 +1600,8 @@ function MembersDirectory({
               toolbar={
                 <>
                   <DataGridSearch
-                    label="Search people"
-                    placeholder="Search people…"
+                    label="Search members"
+                    placeholder="Search members…"
                     value={search}
                     onValueChange={(value) => {
                       setSearch(value);
@@ -1597,7 +1613,7 @@ function MembersDirectory({
                   />
                   <DataGridSortSelect
                     whenCards
-                    label="Sort people"
+                    label="Sort members"
                     sorting={sorting}
                     onSortingChange={setSorting}
                     fallback="name:asc"
@@ -1715,7 +1731,12 @@ function MembersDirectory({
             aria-labelledby={invitationsHeadingId}
             className="flex flex-col gap-3"
           >
-            <h2 id={invitationsHeadingId} className="text-lg font-semibold">
+            <h2
+              id={invitationsHeadingId}
+              className={
+                noPendingInvitations ? "sr-only" : "text-lg font-semibold"
+              }
+            >
               Pending invitations
             </h2>
             {invitationDialogOpen ? null : (
