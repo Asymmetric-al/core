@@ -733,6 +733,15 @@ describe("Support Hub settings drafts", () => {
     hooks.currentAgentId = "agent-2";
     render(<NotificationPreferencesForm />);
 
+    const assignments = describedText(
+      screen.getByRole("switch", { name: "Assignments" }),
+    );
+
+    expect(assignments).toContain(
+      "Open or pending conversations with incoming mail",
+    );
+    expect(assignments).not.toMatch(/unread/i);
+
     for (const name of ["Assignments", "SLA warnings"]) {
       const description = describedText(screen.getByRole("switch", { name }));
       expect(description).toContain("Blair’s For you note");
