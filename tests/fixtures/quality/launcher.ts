@@ -38,7 +38,7 @@ export const launcherFiles = [
 ];
 
 export const launcher = path.join(root, "tooling/quality/lint.mts");
-export const timeout = 120_000;
+export const timeout = process.platform === "win32" ? 300_000 : 120_000;
 
 export const bin = (name: string) =>
   `${name}${process.platform === "win32" ? ".exe" : ""}`;
