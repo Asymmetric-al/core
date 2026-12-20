@@ -8,15 +8,15 @@ function AspectRatio({
   style,
   ...props
 }: React.ComponentProps<"div"> & { ratio?: number }) {
+  const ratioStyle: React.CSSProperties & { "--ratio": number } = {
+    "--ratio": ratio,
+    ...style,
+  };
+
   return (
     <div
       data-slot="aspect-ratio"
-      style={
-        {
-          "--ratio": ratio,
-          ...style,
-        } as React.CSSProperties
-      }
+      style={ratioStyle}
       className={cn("relative aspect-(--ratio)", className)}
       {...props}
     />

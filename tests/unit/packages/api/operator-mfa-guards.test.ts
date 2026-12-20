@@ -1,6 +1,7 @@
 import { operatorRequests } from "./operator-request";
 import { serverEnv } from "@asym/env";
 import { z } from "zod";
+import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   enrolPOST,
@@ -26,11 +27,24 @@ vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-operator");
 });
 
-const h = vi.hoisted(() => ({
+interface MfaState {
+  level: string;
+  factors: { id: string; status: string; factor_type: string }[];
+  staleReads: { id: string; status: string }[][];
+  lease: string | null;
+  leases: number;
+  enroll: Mock;
+  unenroll: Mock;
+  refreshSession: Mock;
+  take: Mock;
+  release: Mock;
+}
+
+const h = vi.hoisted((): MfaState => ({
   level: "aal1",
-  factors: [] as { id: string; status: string; factor_type: string }[],
-  staleReads: [] as { id: string; status: string }[][],
-  lease: null as string | null,
+  factors: [],
+  staleReads: [],
+  lease: null,
   leases: 0,
   enroll: vi.fn(),
   unenroll: vi.fn(),

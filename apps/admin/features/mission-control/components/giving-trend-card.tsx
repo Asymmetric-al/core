@@ -89,6 +89,7 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
           <ChartContainer config={trendConfig} layout="fill">
             <BarChart
               accessibilityLayer
+              aria-label={TITLE}
               data={data}
               margin={{ left: 4, right: 4 }}
             >

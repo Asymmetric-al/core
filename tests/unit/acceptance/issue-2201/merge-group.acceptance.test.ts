@@ -113,7 +113,13 @@ describe("#2201 criteria 1-3, 13: on: triggers", () => {
 
 describe("#2201 criteria 4-6: required checks run and fail closed", () => {
   it("compilation plan requests all three apps under merge_group", () => {
-    const plan = resolveCompilation({ event: "merge_group", branch: QUEUE });
+    const plan = resolveCompilation({
+      event: "merge_group",
+      branch: QUEUE,
+      baseBranch: undefined,
+      changedFiles: undefined,
+    });
+
     expect(plan).toEqual(["admin", "donor", "missionary"]);
   });
 
