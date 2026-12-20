@@ -1,8 +1,8 @@
 import type { Role } from "@asym/config/navigation";
 
-export type { Role, NavItem } from "@asym/config/navigation";
+export type { Role } from "@asym/config/navigation";
 
-export type { Tile, QuickAction } from "@asym/config/tiles";
+export type { Tile } from "@asym/config/tiles";
 
 export interface Workflow {
   id: string;

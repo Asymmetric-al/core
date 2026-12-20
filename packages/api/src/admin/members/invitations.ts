@@ -64,8 +64,6 @@ const inviteMemberBodySchema = z
     }
   });
 
-export type { MembershipInvitationSummary } from "./invitation-answer";
-
 const invitationFields = {
   invitation_id: z.guid(),
   tenant_id: z.guid(),

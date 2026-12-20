@@ -18,15 +18,11 @@ import type {
 import { isWebsiteName } from "./website-name";
 
 export {
-  DOMAIN_ENVIRONMENTS,
-  DOMAIN_EXPECTED_PROJECTS,
-  DOMAIN_SURFACES,
   domainAttemptRecordSchema,
   domainEnvironmentSchema,
   domainExpectedProjectSchema,
   domainRecordSchema,
   domainSurfaceSchema,
-  omittedRowsSchema,
   operatorSiteSummarySchema,
   refusalsCheckSchema,
   uuidSchema,

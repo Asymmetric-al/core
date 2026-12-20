@@ -79,8 +79,6 @@ export {
   RESEND_ERROR_CODES,
   HTTP_STATUS,
   RETRY_CONFIG,
-  RATE_LIMIT_CONFIG,
   DELIVERABILITY_HELP_URLS,
   type ResendErrorCode,
-  type HttpStatusCode,
 } from "./constants";

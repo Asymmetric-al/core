@@ -12,21 +12,15 @@ export type {
   UnlayerDesignTag,
   UnlayerDesignTagsConfig,
   UnlayerEditorConfig,
-  UnlayerEditorMode,
   UnlayerExportHTML,
-  UnlayerExportImage,
-  UnlayerExportPlainText,
   UnlayerFeaturesConfig,
   UnlayerMergeTags,
-  UnlayerOptions,
-  UnlayerProjectSettings,
   UnlayerSpecialLink,
   UnlayerStockImagesConfig,
   UnlayerTextEditorFeatures,
   UnlayerToolConfig,
   UnlayerToolProperty,
   UnlayerUserConfig,
-  UnlayerWhiteLabelConfig,
 } from "./legacy/unlayer-types";
 
 export type EmailStudioMode = "email" | "web" | "popup" | "document";
