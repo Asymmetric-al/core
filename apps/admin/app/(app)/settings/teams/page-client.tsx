@@ -203,6 +203,9 @@ type CreatedInviteBanner = {
 const ANSWER_UNREAD =
   "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
 
+const HANDOFF_NEW_ACCOUNT =
+  "If the person needs an account, revoke this invitation and invite them again once your email sender is ready.";
+
 function invitationRoleLabel(invitation: PendingInvitation): string {
   if (invitation.role === "missionary") {
     return "Missionary";
@@ -224,7 +227,7 @@ function inviteDialogTitle(created: CreatedInviteBanner | null): string {
     }
 
     case "handoff": {
-      return "Share this invitation";
+      return "This link requires an existing account";
     }
 
     case "already_issued": {
@@ -256,7 +259,7 @@ function inviteDialogDescription(created: CreatedInviteBanner | null): string {
     }
 
     case "handoff": {
-      return "Your organization’s email sender isn’t ready. Share this one-time link privately with the invited person. It is shown only here.";
+      return `Your organization’s email sender isn’t ready. If the person can sign in with the invited email address, share this one-time link privately with them. It’s shown only here. ${HANDOFF_NEW_ACCOUNT}`;
     }
 
     case "already_issued": {
@@ -1495,6 +1498,12 @@ function MembersDirectory({
                   {invitationRoleLabel(invitation)}
                   {` · Expires ${formatExpiry(invitation.expires_at)}`}
                 </ItemDescription>
+                {invitation.delivery_mode === "member_handoff" && (
+                  <ItemDescription className="line-clamp-none">
+                    Private link for existing accounts only.{" "}
+                    {HANDOFF_NEW_ACCOUNT}
+                  </ItemDescription>
+                )}
                 {invitation.mail_delivery && (
                   <ItemDescription className="line-clamp-none">
                     {mailDeliveryText[invitation.mail_delivery]}
