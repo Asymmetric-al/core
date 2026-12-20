@@ -627,6 +627,67 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("only the next attachment attempt can record a result, even after a lost acknowledgement", () =>
+      inTx(async () => {
+        const { TA, TB, inboundA2 } = allIds;
+
+        const record = async (
+          status: "failed" | "none" | "available",
+          attempt: number | null,
+          count: number | null,
+        ) => {
+          const result = await asKeep(
+            "service_role",
+            {},
+            `select public.inbound_email_record_attachments('${TA}', '${inboundA2}', '${status}', ${attempt}, ${count}, null) as res`,
+          );
+
+          expect(result.code, result.message).toBeNull();
+
+          return result.rows[0]?.res;
+        };
+
+        const mismatched = await asKeep(
+          "service_role",
+          {},
+          `select public.inbound_email_record_attachments('${TB}', '${inboundA2}', 'none', 1, 0, null)`,
+        );
+
+        expect(mismatched.code).toBe("42501");
+
+        await expect(record("failed", 1, null)).resolves.toEqual({
+          status: "failed",
+          updated: true,
+        });
+        await expect(record("available", 2, 3)).resolves.toEqual({
+          status: "available",
+          updated: true,
+        });
+
+        for (const reply of [
+          await record("failed", 1, null),
+          await record("none", 2, 0),
+          await record("failed", null, null),
+          await record("none", 4, 0),
+        ]) {
+          expect(reply).toMatchObject({ updated: false });
+        }
+
+        const row = await db.query(
+          `select attachment_retrieval_status, attachment_retrieval_attempts, attachment_count
+             from public.email_inbound_messages where tenant_id = $1 and id = $2`,
+          [TA, inboundA2],
+        );
+
+        expect(row.rows).toEqual([
+          {
+            attachment_retrieval_status: "available",
+            attachment_retrieval_attempts: 2,
+            attachment_count: 3,
+          },
+        ]);
+      }));
+
     it("worker commands write only in anchor tenant, refuse mismatched anchors, reject authenticated/anon, and deduplicate routing under row lock", () =>
       inTx(async () => {
         const bodyOk = await asKeep(

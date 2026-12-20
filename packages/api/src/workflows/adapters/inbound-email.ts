@@ -10,6 +10,7 @@ import {
 import type { InboundRouterResult } from "../../admin/support-hub/inbound-router";
 import { isInboundTenantActive } from "../../email/inbound-tenant";
 import { getHeaderValue } from "../../email/webhooks/resend";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
 import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
@@ -432,9 +433,83 @@ export async function retrieveInboundBody(
   return { status: "available", attempts };
 }
 
-export interface ListInboundAttachmentsResult {
-  status: "available" | "none" | "failed" | "already_available" | "held";
+interface AttachmentListing {
+  status: "available" | "none" | "failed";
+  attempts: number;
   count: number;
+  errorCode: string | null;
+}
+
+export type ListInboundAttachmentsResult =
+  | {
+      status: AttachmentListing["status"] | "already_available" | "held";
+      count: number;
+    }
+  | { status: "superseded" }
+  | { status: "unconfirmed"; listing: AttachmentListing };
+
+const attachmentWriteReply = z.object({
+  status: z.string(),
+  updated: z.literal(true),
+});
+
+async function recordAttachmentListing(
+  client: InboundWorkflowClient,
+  input: InboundRun,
+  listing: AttachmentListing,
+): Promise<boolean> {
+  try {
+    const { data, error } = await client.rpc(
+      "inbound_email_record_attachments",
+      rpcArgs("inbound_email_record_attachments", {
+        p_expected_tenant_id: input.tenantId,
+        p_inbound_email_id: input.inboundEmailRowId,
+        p_status: listing.status,
+        p_attempts: listing.attempts,
+        p_count: listing.status === "failed" ? null : listing.count,
+        p_error: listing.errorCode,
+      }),
+    );
+
+    const reply = attachmentWriteReply.safeParse(data);
+
+    return !error && reply.success && reply.data.status === listing.status;
+  } catch {
+    return false;
+  }
+}
+
+async function matchesAttachmentRetry(
+  client: InboundWorkflowClient,
+  row: InboundEmailRow,
+  dispatchRequestId: string | undefined,
+) {
+  if (!dispatchRequestId || row.attachment_retrieval_status !== "retrying") {
+    return false;
+  }
+
+  const { data, error } = await client
+    .from("workflow_dispatch_requests")
+    .select("context")
+    .eq("tenant_id", row.tenant_id)
+    .eq("id", dispatchRequestId)
+    .eq("product_area", "email")
+    .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
+    .eq("subject_type", "email_inbound_message")
+    .eq("subject_id", row.id)
+    .eq(
+      "idempotency_key",
+      `inbound-email-retry/${row.id}/attachments/attempt-${row.attachment_retrieval_attempts}`,
+    )
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("inbound_email_run_claim_failed");
+  }
+
+  return z
+    .object({ retryKind: z.literal("attachments") })
+    .safeParse(data?.context).success;
 }
 
 /**
@@ -445,9 +520,16 @@ export interface ListInboundAttachmentsResult {
 export async function listInboundAttachments(
   client: InboundWorkflowClient,
   provider: InboundProviderClient,
-  input: InboundRun,
+  input: InboundRun & { attachmentRetry?: boolean },
 ): Promise<ListInboundAttachmentsResult> {
   const row = await loadInboundEmailForWorkflow(client, input);
+
+  if (
+    input.attachmentRetry &&
+    !(await matchesAttachmentRetry(client, row, input.dispatchRequestId))
+  ) {
+    return { status: "superseded" };
+  }
 
   if (
     row.attachment_retrieval_status === "available" ||
@@ -470,42 +552,69 @@ export async function listInboundAttachments(
     return { status: "held", count: row.attachment_count ?? 0 };
   }
 
-  if (!listed.success || !listed.data) {
-    const errorCode = classifyProviderErrorCode(
-      listed.error,
-      "inbound_attachments_provider_error",
-    );
+  const listing: AttachmentListing =
+    listed.success && listed.data
+      ? {
+          status: listed.data.length > 0 ? "available" : "none",
+          attempts,
+          count: listed.data.length,
+          errorCode: null,
+        }
+      : {
+          status: "failed",
+          attempts,
+          count: row.attachment_count ?? 0,
+          errorCode: classifyProviderErrorCode(
+            listed.error,
+            "inbound_attachments_provider_error",
+          ),
+        };
 
-    await client.rpc(
-      "inbound_email_record_attachments",
-      rpcArgs("inbound_email_record_attachments", {
-        p_expected_tenant_id: row.tenant_id,
-        p_inbound_email_id: row.id,
-        p_status: "failed",
-        p_attempts: attempts,
-        p_count: null,
-        p_error: errorCode,
-      }),
-    );
-
-    return { status: "failed", count: row.attachment_count ?? 0 };
+  if (!(await recordAttachmentListing(client, input, listing))) {
+    return { status: "unconfirmed", listing };
   }
 
-  const count = listed.data.length;
+  return { status: listing.status, count: listing.count };
+}
 
-  await client.rpc(
-    "inbound_email_record_attachments",
-    rpcArgs("inbound_email_record_attachments", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: count > 0 ? "available" : "none",
-      p_attempts: attempts,
-      p_count: count,
-      p_error: null,
-    }),
-  );
+export async function confirmInboundAttachmentListing(
+  client: InboundWorkflowClient,
+  input: InboundRun,
+  listing: AttachmentListing,
+) {
+  try {
+    if (!(await claimInboundRun(client, input))) {
+      return { superseded: true as const };
+    }
 
-  return { status: count > 0 ? "available" : "none", count };
+    if (!(await isInboundTenantActive(client, input.tenantId))) {
+      return { held: true as const };
+    }
+  } catch {
+    throw new Error("inbound_attachments_persist_unconfirmed");
+  }
+
+  const row = await loadInboundEmailForWorkflow(client, input);
+  const { attempts, status, count } = listing;
+
+  if (
+    row.attachment_retrieval_attempts === attempts &&
+    row.attachment_retrieval_status === status &&
+    (status === "failed" ||
+      (row.attachments_retrieved_at && row.attachment_count === count))
+  ) {
+    return { status, count };
+  }
+
+  if (row.attachment_retrieval_attempts + 1 !== attempts) {
+    return { superseded: true as const };
+  }
+
+  if (!(await recordAttachmentListing(client, input, listing))) {
+    throw new Error("inbound_attachments_persist_unconfirmed");
+  }
+
+  return { status, count };
 }
 
 export interface RouteReadyInboundEmailResult {

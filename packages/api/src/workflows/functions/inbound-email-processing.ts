@@ -7,6 +7,7 @@ import { decryptResendApiKey } from "../../email/crypto";
 import { readSystemTenantSender } from "../../email/sender-secrets";
 import {
   claimInboundRun,
+  confirmInboundAttachmentListing,
   holdInboundForInactiveTenant,
   listInboundAttachments,
   loadInboundEmailForWorkflow,
@@ -186,8 +187,15 @@ export function createInboundEmailProcessing(deps?: {
           const result = await listInboundAttachments(
             client,
             getProviderClient(placeholder.receivedViaConnection),
-            target,
+            {
+              ...target,
+              attachmentRetry: envelope.context?.retryKind === "attachments",
+            },
           );
+
+          if (result.status === "superseded") {
+            return { superseded: true as const };
+          }
 
           return result.status === "held" ? { held: true as const } : result;
         },
@@ -223,10 +231,25 @@ export function createInboundEmailProcessing(deps?: {
         return routing;
       }
 
+      const recorded =
+        attachments.status === "unconfirmed"
+          ? await step.run("confirm-inbound-attachments", () =>
+              confirmInboundAttachmentListing(
+                getWorkflowAdminClient(),
+                target,
+                attachments.listing,
+              ),
+            )
+          : attachments;
+
+      if ("superseded" in recorded || "held" in recorded) {
+        return recorded;
+      }
+
       return {
         alreadyRouted: Boolean(placeholder.supportMessageId),
         body,
-        attachments,
+        attachments: recorded,
         routing,
       };
     },

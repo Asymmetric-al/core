@@ -802,12 +802,13 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
               (pathname === "/rest/v1/rpc/inbound_email_record_body" ||
                 pathname === "/rest/v1/rpc/inbound_email_record_attachments")
             ) {
-              workerRpc(
-                pathname.slice("/rest/v1/rpc/".length),
-                await request.json(),
-              );
+              const args = z
+                .record(z.string(), z.json())
+                .parse(await request.json());
 
-              return Response.json({ ok: true });
+              workerRpc(pathname.slice("/rest/v1/rpc/".length), args);
+
+              return Response.json({ status: args.p_status, updated: true });
             }
 
             refused.push(`${request.method} ${request.url}`);
