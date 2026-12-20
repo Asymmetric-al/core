@@ -225,10 +225,6 @@ export function reportCurrency(report: LoadedReport | null): string | null {
   return inspectReportCurrency(report).currency;
 }
 
-export function reportCurrencies(report: LoadedReport | null): string[] {
-  return inspectReportCurrency(report).currencies;
-}
-
 export function describeCurrencies(codes: readonly string[]): string {
   if (codes.length <= 2) {
     return codes.join(" and ");

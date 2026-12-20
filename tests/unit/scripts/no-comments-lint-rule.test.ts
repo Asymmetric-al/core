@@ -298,7 +298,7 @@ describe("comment ban scope", () => {
     "apps/admin/payload-types.ts",
     "apps/admin/app/(payload)/web-studio/importMap.js",
     "apps/admin/src/migrations/20261117_040437_upload_state.ts",
-    "apps/donor/bones/registry.ts",
+    "apps/admin/bones/registry.ts",
     "apps/donor/public/maplibre/worker.js",
     "packages/database/types/currency-foundation.generated.ts",
     "scripts/archon-factory/pack/index.mjs",

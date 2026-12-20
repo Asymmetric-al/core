@@ -4,11 +4,7 @@ import { z } from "zod";
 
 import type { MediaItem } from "@asym/database/types";
 
-export type AccessLevel = "view" | "comment";
-
 export type PostStatus = NonNullable<Post["status"]>;
-
-export type ReviewState = NonNullable<Post["review_state"]>;
 
 /** The kinds of update a missionary can share (stored values). */
 export const POST_TYPES = [
@@ -17,8 +13,6 @@ export const POST_TYPES = [
   "Prayer Request",
   "Milestone",
 ] as const;
-
-export type PostType = (typeof POST_TYPES)[number];
 
 /** Post types read in sentence case ("Prayer request"). */
 export function postTypeLabel(postType: Post["post_type"]) {
