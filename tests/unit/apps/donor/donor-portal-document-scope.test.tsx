@@ -139,7 +139,7 @@ describe("the donor portal layout", () => {
     const main = scoped.find((el) => el.type === "main");
 
     expect(skips.map((el) => el.props)).toEqual([{ targetId: "main-content" }]);
-    expect(scoped.indexOf(skips[0])).toBeLessThan(
+    expect(scoped.findIndex((el) => el.type === SkipLink)).toBeLessThan(
       scoped.findIndex((el) => el.type === DonorPortalHeader),
     );
     expect(main?.props).toMatchObject({ id: "main-content", tabIndex: -1 });
