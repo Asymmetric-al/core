@@ -16,34 +16,36 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   tenant_status := private.share_lock_tenant(p_tenant_id);
   SELECT pg_catalog.jsonb_build_object(
-    'status', r.status, 'dispatch_attempts', r.dispatch_attempts,
-    'last_error_code', r.last_error_code, 'inviter_user_id', i.invited_by,
-    'live_unminted', eligibility.live_unminted,
+    'status', dispatch.status, 'dispatch_attempts', dispatch.dispatch_attempts,
+    'last_error_code', dispatch.last_error_code, 'inviter_user_id', dispatch.invited_by,
+    'live_unminted', dispatch.live_unminted,
     'host_remapped', coalesce(
       tenant_status = 'active'
-      AND eligibility.live_unminted
-      AND i.issuance_host IS DISTINCT FROM private.protected_link_host(p_tenant_id, 0, i.role::text),
+      AND dispatch.live_unminted
+      AND dispatch.issuance_host IS DISTINCT FROM private.protected_link_host(p_tenant_id, 0, dispatch.role::text),
       false
     )
   ) INTO work
-    FROM public.workflow_dispatch_requests AS r
-    JOIN public.membership_invitations AS i
-      ON i.tenant_id = r.tenant_id AND i.dispatch_id = r.id AND i.id = p_invitation_id
-    CROSS JOIN LATERAL (
-      SELECT coalesce(
-        tenant_status IN ('active', 'suspended')
-        AND i.status = 'issued'
-        AND i.invited_by IS NOT NULL
-        AND i.expires_at > pg_catalog.clock_timestamp()
-        AND i.minted_at IS NULL
-        AND i.recipient_digest = pg_catalog.sha256(pg_catalog.convert_to(i.email_normalized, 'UTF8')),
-        false
-      ) AS live_unminted
-    ) AS eligibility
-   WHERE r.tenant_id = p_tenant_id AND r.id = p_dispatch_id
-     AND r.product_area = 'identity' AND r.workflow_name = 'membership/invitation.requested'
-     AND r.subject_type = 'membership_invitation' AND r.subject_id = i.id::text
-     AND i.purpose = 'member_invite' AND i.delivery_mode = 'email';
+  FROM (
+    SELECT r.status, r.dispatch_attempts, r.last_error_code,
+           i.invited_by, i.issuance_host, i.role,
+           coalesce(
+             tenant_status IN ('active', 'suspended')
+             AND i.status = 'issued'
+             AND i.invited_by IS NOT NULL
+             AND i.expires_at > pg_catalog.clock_timestamp()
+             AND i.minted_at IS NULL
+             AND i.recipient_digest = pg_catalog.sha256(pg_catalog.convert_to(i.email_normalized, 'UTF8')),
+             false
+           ) AS live_unminted
+      FROM public.workflow_dispatch_requests AS r
+      JOIN public.membership_invitations AS i
+        ON i.tenant_id = r.tenant_id AND i.dispatch_id = r.id AND i.id = p_invitation_id
+     WHERE r.tenant_id = p_tenant_id AND r.id = p_dispatch_id
+       AND r.product_area = 'identity' AND r.workflow_name = 'membership/invitation.requested'
+       AND r.subject_type = 'membership_invitation' AND r.subject_id = i.id::text
+       AND i.purpose = 'member_invite' AND i.delivery_mode = 'email'
+  ) AS dispatch;
   RETURN work;
 END;
 $$;
