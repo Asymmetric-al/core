@@ -125,7 +125,7 @@ describe.skipIf(!ADMIN_URL)(
       return readRows(r.rows);
     }
 
-    it("under hosted default privileges, the rollback returns every function it restores to the owner and access list it had before the migration, so the release fingerprint matches the pre-retirement replay", () =>
+    it("with the default privileges the migration chain leaves on a hosted project (a new function goes to service_role, not to anon or authenticated), the rollback returns every function it restores to the owner and access list it had before the migration, so the release fingerprint matches the pre-retirement replay", () =>
       inTx(async () => {
         await db.query(
           "alter default privileges for role postgres in schema public grant execute on functions to service_role",
