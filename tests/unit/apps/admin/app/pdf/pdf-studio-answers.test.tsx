@@ -19,6 +19,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
@@ -118,7 +119,9 @@ function answering(...answers: (Response | Error)[]) {
   return fetchMock;
 }
 
-function mountController() {
+function mountController(
+  engine: "unlayer" | "asym_pdf_document_builder" = "unlayer",
+) {
   const hook = renderHook(() => studio.usePDFStudioController());
   Object.assign(hook.result.current.editorRef, {
     current: {
@@ -133,11 +136,153 @@ function mountController() {
     },
   });
 
+  if (engine === "asym_pdf_document_builder") {
+    act(() => hook.result.current.handleNewNativeTemplate());
+  }
+
   return hook;
 }
 
 const readFailed = () =>
   Response.json({ error: "Unavailable" }, { status: 503 });
+
+function savedBody(init?: RequestInit) {
+  return z
+    .object({
+      id: z.uuid(),
+      design: z.object({ id: z.string().optional() }),
+    })
+    .parse(JSON.parse(z.string().parse(init?.body)));
+}
+
+describe.each(["unlayer", "asym_pdf_document_builder"] as const)(
+  "%s first save",
+  (engine) => {
+    const stored = (id: string) => ({
+      ...templateRow({ id, name: "Untitled document", category: "custom" }),
+      engine,
+    });
+
+    const success = (id: string) =>
+      Response.json({ success: true, template: stored(id) });
+
+    it("accepts one confirmation, keeps later edits and saves them by PUT", async () => {
+      const pending = Promise.withResolvers<Response>();
+      const fetchMock = answering().mockReturnValueOnce(pending.promise);
+      const { result } = mountController(engine);
+
+      const saves: Promise<void>[] = [];
+      act(() => {
+        saves.push(
+          result.current.handleConfirmSave(),
+          result.current.handleConfirmSave(),
+        );
+      });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      const { id } = savedBody(fetchMock.mock.calls[0]?.[1]);
+
+      const edited =
+        engine === "asym_pdf_document_builder"
+          ? result.current.nativeTemplateText.replace(
+              '"keywords": []',
+              '"keywords": ["Revised"]',
+            )
+          : result.current.nativeTemplateText;
+
+      act(() => {
+        if (engine === "asym_pdf_document_builder") {
+          result.current.handleNativeTemplateTextChange(edited);
+        } else {
+          result.current.handleDesignUpdate({ body: { rows: [], values: {} } });
+        }
+      });
+      await act(async () => {
+        pending.resolve(success(id));
+        await Promise.all(saves);
+      });
+      expect(result.current.nativeTemplateText).toBe(edited);
+      expect(result.current.hasUnsavedChanges).toBe(true);
+      fetchMock.mockResolvedValueOnce(success(id));
+      await act(() => result.current.handleConfirmSave());
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        `/api/pdf-templates/${id}`,
+        expect.objectContaining({ method: "PUT" }),
+      );
+      expect(result.current.hasUnsavedChanges).toBe(false);
+    });
+
+    it("finds a late commit by ID after a refused retry without claiming the retry succeeded", async () => {
+      const fetchMock = answering(
+        new Response('{"template":', { status: 201 }),
+        Response.json({ success: true, templates: [] }),
+        Response.json({ error: "PDF template storage error" }, { status: 400 }),
+      );
+
+      const { result } = mountController(engine);
+      await act(() => result.current.handleConfirmSave());
+      await waitFor(() =>
+        expect(result.current.draftMatch).toEqual({ template: null }),
+      );
+      const { id } = savedBody(fetchMock.mock.calls[0]?.[1]);
+      const sameName = stored(crypto.randomUUID());
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          templates: [sameName, stored(id)],
+        }),
+      );
+      await act(() => result.current.handleConfirmSave());
+      await waitFor(() =>
+        expect(result.current.draftMatch?.template?.id).toBe(id),
+      );
+      expect(result.current.metadata.id).toBeNull();
+      expect(savedBody(fetchMock.mock.calls[2]?.[1]).id).toBe(id);
+      expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual([
+        "POST",
+        "GET",
+        "POST",
+        "GET",
+      ]);
+      expect(toast.getHistory().slice(beforeStudio)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
+    });
+
+    it("uses a fresh ID for Save another anyway and retains it after a lost answer", async () => {
+      const fetchMock = answering(new TypeError("Failed to fetch"));
+      const { result } = mountController(engine);
+      fetchMock.mockImplementationOnce(async () => {
+        const { id } = savedBody(fetchMock.mock.calls[0]?.[1]);
+
+        return Response.json({
+          success: true,
+          templates: [stored(id)],
+        });
+      });
+      await act(() => result.current.handleConfirmSave());
+      const original = savedBody(fetchMock.mock.calls[0]?.[1]);
+      await waitFor(() =>
+        expect(result.current.draftMatch?.template?.id).toBe(original.id),
+      );
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ success: true, templates: [] }),
+      );
+      await act(() => result.current.handleConfirmSave());
+      const another = savedBody(fetchMock.mock.calls[2]?.[1]);
+      expect(another.id).not.toBe(original.id);
+      expect(another.design.id).toBe(
+        engine === "asym_pdf_document_builder" ? another.id : undefined,
+      );
+      await waitFor(() =>
+        expect(result.current.draftMatch).toEqual({ template: null }),
+      );
+      fetchMock.mockResolvedValueOnce(success(another.id));
+      await act(() => result.current.handleConfirmSave());
+      expect(savedBody(fetchMock.mock.calls[4]?.[1]).id).toBe(another.id);
+    });
+  },
+);
 
 describe("The PDF studio reads each answer through its route's schema, and an unknown write holds Save and Archive (rule A)", () => {
   it("says saved templates of the wrong shape couldn't be read", async () => {
