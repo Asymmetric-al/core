@@ -184,6 +184,39 @@ function unconfirmedIntent(
     : null;
 }
 
+type OnboardingContinuation = LegalEntityPaymentAccount[
+  | "currentBinding"
+  | "openIntent"];
+
+function onboardingContinuation(
+  entity: LegalEntityPaymentAccount,
+): OnboardingContinuation {
+  const binding = entity.currentBinding;
+
+  return binding?.status === "pending" || binding?.status === "restricted"
+    ? binding
+    : unconfirmedIntent(entity);
+}
+
+function onboardingTarget(
+  entityId: string,
+  continuation: OnboardingContinuation,
+) {
+  if (!continuation) {
+    return { legal_entity_id: entityId };
+  }
+
+  const reference = { id: continuation.id, legal_entity_id: entityId };
+
+  if (!("provider_account_ref" in continuation)) {
+    return { open_intent: reference };
+  }
+
+  return continuation.status === "pending"
+    ? { pending_binding: reference }
+    : { restricted_binding: reference };
+}
+
 function bindingBadgeVariant(
   current: LegalEntityPaymentAccount["currentBinding"],
   intent: LegalEntityPaymentAccount["openIntent"],
@@ -362,20 +395,12 @@ export default function PaymentAccountsPage() {
   const handleStartOnboarding = async (entity: LegalEntityPaymentAccount) => {
     const reason = (reasons[entity.id] ?? "").trim();
 
-    const restricted =
-      entity.currentBinding?.status === "restricted"
-        ? entity.currentBinding
-        : null;
-
-    const target = restricted
-      ? {
-          restricted_binding: { id: restricted.id, legal_entity_id: entity.id },
-        }
-      : { legal_entity_id: entity.id };
+    const continuation = onboardingContinuation(entity);
+    const target = onboardingTarget(entity.id, continuation);
 
     if (!reason) {
       toast.error("Reason required", {
-        description: restricted
+        description: continuation
           ? "Enter a brief reason to request a Stripe link."
           : "Enter a brief audit reason before starting Stripe onboarding.",
       });
@@ -393,7 +418,7 @@ export default function PaymentAccountsPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ...target, reason }),
           }),
-        paymentOnboardingReceiptSchema(entity.id, restricted),
+        paymentOnboardingReceiptSchema(entity.id, continuation),
         { refused: "Request failed.", unknown: UNKNOWN_ONBOARDING },
       );
 
@@ -589,7 +614,7 @@ export default function PaymentAccountsPage() {
 
               const actionLabel = onboardingActionLabel(current, intent);
               const inputId = `onboard-reason-${entity.id}`;
-              const restricted = current?.status === "restricted";
+              const continuation = onboardingContinuation(entity);
               const taxIdInputId = `tax-id-${entity.id}`;
               const taxIdDescriptionId = `tax-id-desc-${entity.id}`;
               const taxIdReasonInputId = `tax-id-reason-${entity.id}`;
@@ -759,7 +784,7 @@ export default function PaymentAccountsPage() {
                     {canStartOnboarding ? (
                       <Field>
                         <FieldLabel htmlFor={inputId}>
-                          {restricted
+                          {continuation
                             ? "Reason for requesting a Stripe link"
                             : "Audit reason"}
                         </FieldLabel>
@@ -767,7 +792,7 @@ export default function PaymentAccountsPage() {
                           id={inputId}
                           required
                           aria-describedby={
-                            restricted ? `${inputId}-description` : undefined
+                            continuation ? `${inputId}-description` : undefined
                           }
                           value={reasons[entity.id] ?? ""}
                           onChange={(event) =>
@@ -777,13 +802,13 @@ export default function PaymentAccountsPage() {
                             }))
                           }
                           placeholder={
-                            restricted
+                            continuation
                               ? "e.g. Update verification details"
                               : "e.g. Initial Stripe Connect onboarding for US entity"
                           }
                           disabled={submitting}
                         />
-                        {restricted ? (
+                        {continuation ? (
                           <FieldDescription id={`${inputId}-description`}>
                             Only the original onboarding reason is saved in the
                             audit log.
@@ -852,8 +877,10 @@ export default function PaymentAccountsPage() {
             <RefreshCw aria-hidden="true" className="size-4" />
             <AlertTitle>Onboarding link expired</AlertTitle>
             <AlertDescription>
-              Start or continue onboarding below to generate a fresh hosted
-              Stripe link.
+              The expired link does not identify an account here. Check the
+              legal entity and version first. Choose Continue Stripe onboarding
+              or Resolve Stripe requirements only for the account you intend to
+              update. Starting a new version creates a separate Stripe account.
             </AlertDescription>
           </Alert>
         ) : null}

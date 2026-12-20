@@ -21,6 +21,8 @@ const binding = z.object({
 });
 
 const openIntent = z.object({
+  id: z.string(),
+  livemode: z.boolean(),
   version: z.number(),
   created_at: z.string(),
 });
@@ -75,7 +77,7 @@ export const paymentOnboardingAnswerSchema = z.object({
 
 export function paymentOnboardingReceiptSchema(
   legalEntityId: string,
-  restricted?: PaymentLegalEntity["currentBinding"],
+  expected?: PaymentLegalEntity["currentBinding" | "openIntent"],
 ) {
   return paymentOnboardingAnswerSchema
     .extend({
@@ -83,17 +85,31 @@ export function paymentOnboardingReceiptSchema(
         legal_entity_id: z.literal(legalEntityId),
       }),
     })
-    .refine(
-      ({ intent, providerAccountId }) =>
-        !restricted ||
-        (intent.status === "confirmed" &&
-          intent.binding_status === "restricted" &&
-          intent.binding_id === restricted.id &&
-          intent.version === restricted.version &&
-          intent.livemode === restricted.livemode &&
-          intent.provider_account_id === restricted.provider_account_ref &&
-          providerAccountId === restricted.provider_account_ref),
-    );
+    .refine(({ intent, providerAccountId }) => {
+      if (!expected) {
+        return true;
+      }
+
+      if (
+        !intent.replayed ||
+        intent.version !== expected.version ||
+        intent.livemode !== expected.livemode
+      ) {
+        return false;
+      }
+
+      if (!("provider_account_ref" in expected)) {
+        return intent.status === "open" && intent.intent_id === expected.id;
+      }
+
+      return (
+        intent.status === "confirmed" &&
+        intent.binding_status === expected.status &&
+        intent.binding_id === expected.id &&
+        intent.provider_account_id === expected.provider_account_ref &&
+        providerAccountId === expected.provider_account_ref
+      );
+    });
 }
 
 export const paymentTaxIdAnswerSchema = z.object({

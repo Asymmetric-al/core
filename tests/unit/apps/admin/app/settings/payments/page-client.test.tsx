@@ -459,6 +459,189 @@ describe("Mission Control payment accounts screen", () => {
     ).toBeTruthy();
   });
 
+  const openIntent = {
+    id: "00000000-0000-0000-0000-000000000097",
+    legal_entity_id: entityA.id,
+    livemode: false,
+    version: 2,
+    status: "open",
+    created_at: "2026-12-05T00:00:00.000Z",
+  };
+
+  const disconnected = { ...restricted, status: "disconnected" };
+  const pending = { ...restricted, status: "pending" };
+
+  function readAccount(
+    currentBinding: typeof restricted,
+    intent: typeof openIntent | null = null,
+  ) {
+    return Response.json({
+      tenantId: "00000000-0000-0000-0000-000000000001",
+      livemode: false,
+      liveModeRefused: false,
+      requestId: "req-accounts",
+      configured: true,
+      legalEntities: [
+        {
+          ...entityA,
+          currentBinding,
+          bindings: [currentBinding],
+          openIntent: intent,
+        },
+      ],
+    });
+  }
+
+  it.each([
+    ["open_intent", "matching"],
+    ["pending_binding", "matching"],
+    ["open_intent", "different ID"],
+    ["pending_binding", "different ID"],
+    ["open_intent", "successor"],
+    ["pending_binding", "successor"],
+  ] as const)(
+    "continues the displayed %s only with a matching receipt (%s)",
+    async (kind, receipt) => {
+      const open = kind === "open_intent";
+      const target = open ? openIntent : pending;
+      const successor = receipt === "successor";
+      const otherId = "00000000-0000-0000-0000-000000000096";
+      const bindingId = receipt === "different ID" ? otherId : pending.id;
+      const intentId = receipt === "matching" ? openIntent.id : otherId;
+      const unconfirmed = successor || open;
+      const url = "https://connect.stripe.com/setup/continue";
+      requests.push(onboard);
+      mocks.fetch
+        .mockResolvedValueOnce(
+          open ? readAccount(disconnected, openIntent) : readAccount(pending),
+        )
+        .mockResolvedValueOnce(
+          Response.json(
+            {
+              intent: {
+                intent_id: intentId,
+                tenant_id: "00000000-0000-0000-0000-000000000001",
+                legal_entity_id: entityA.id,
+                livemode: false,
+                version: successor ? target.version + 1 : target.version,
+                status: unconfirmed ? "open" : "confirmed",
+                provider_account_id: unconfirmed
+                  ? null
+                  : pending.provider_account_ref,
+                binding_id: unconfirmed ? null : bindingId,
+                binding_status: unconfirmed ? null : "pending",
+                created_at: unconfirmed ? openIntent.created_at : null,
+                replayed: !successor,
+              },
+              providerAccountId: successor
+                ? "acct_replacement"
+                : pending.provider_account_ref,
+              onboardingUrl: url,
+              expiresAt: "2030-01-01T00:00:00.000Z",
+              requestId: "req-onboarding",
+            },
+            { status: successor ? 201 : 200 },
+          ),
+        );
+
+      if (receipt !== "matching") {
+        requests.push(readAccounts);
+        mocks.fetch.mockResolvedValueOnce(readAccount(disconnected));
+      }
+
+      render(<PaymentAccountsPage />);
+
+      const action = await screen.findByRole("button", {
+        name: "Continue Stripe onboarding",
+      });
+
+      fireEvent.change(
+        screen.getByLabelText("Reason for requesting a Stripe link"),
+        { target: { value: "Finish verification" } },
+      );
+      fireEvent.click(action);
+      expect(mocks.fetch).toHaveBeenNthCalledWith(
+        2,
+        "/api/admin/payment-accounts",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            [kind]: { id: target.id, legal_entity_id: entityA.id },
+            reason: "Finish verification",
+          }),
+        }),
+      );
+
+      const expectedCalls = receipt === "matching" ? 2 : 3;
+      const redirects = receipt === "matching" ? [[url]] : [];
+
+      await waitFor(() => {
+        expect(mocks.fetch).toHaveBeenCalledTimes(expectedCalls);
+        expect(mocks.loadDocument.mock.calls).toEqual(redirects);
+      });
+    },
+  );
+
+  it("does not treat a later pending version as the target of an expired link", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/settings/payments?onboarding=refresh",
+    );
+    mocks.fetch.mockResolvedValueOnce(readAccount({ ...pending, version: 2 }));
+    render(<PaymentAccountsPage />);
+
+    await screen.findByText("Onboarding pending (v2)");
+    expect(
+      screen.getByText(
+        /The expired link does not identify an account here. Check the legal entity and version first/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/fresh link to the same account/i)).toBeNull();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.loadDocument).not.toHaveBeenCalled();
+  });
+
+  it("retires an expired link and distinguishes an explicit new onboarding after disconnection", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/settings/payments?onboarding=refresh",
+    );
+    requests.push(onboard);
+    mocks.fetch
+      .mockResolvedValueOnce(readAccount(disconnected))
+      .mockResolvedValueOnce(
+        Response.json({ error: "Unavailable" }, { status: 409 }),
+      );
+    render(<PaymentAccountsPage />);
+
+    const action = await screen.findByRole("button", {
+      name: "Onboard version 2",
+    });
+
+    expect(
+      screen.getByText(
+        /Starting a new version creates a separate Stripe account/,
+      ),
+    ).toBeTruthy();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    fireEvent.change(screen.getByLabelText("Audit reason"), {
+      target: { value: "Reconnect" },
+    });
+    fireEvent.click(action);
+    expect(mocks.fetch).toHaveBeenLastCalledWith(
+      "/api/admin/payment-accounts",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          legal_entity_id: entityA.id,
+          reason: "Reconnect",
+        }),
+      }),
+    );
+  });
+
   it("shows unconfigured warning when STRIPE_SECRET_KEY is not set", async () => {
     mocks.fetch.mockResolvedValueOnce(
       Response.json(

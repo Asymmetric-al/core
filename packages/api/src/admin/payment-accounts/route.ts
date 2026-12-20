@@ -87,17 +87,36 @@ const reason = z
   .min(1, "A non-blank reason is required.")
   .max(500);
 
-const restrictedBinding = z.object({
+const onboardingTarget = z.object({
   id: z.string().regex(UUID_PATTERN),
   legal_entity_id: legalEntityId,
 });
 
 const beginOnboardingBodySchema = z.union([
-  z.strictObject({ restricted_binding: restrictedBinding, reason }),
+  z
+    .strictObject({ restricted_binding: onboardingTarget, reason })
+    .transform(({ restricted_binding: target }) => ({
+      target,
+      status: "restricted" as const,
+    })),
+  z
+    .strictObject({ pending_binding: onboardingTarget, reason })
+    .transform(({ pending_binding: target }) => ({
+      target,
+      status: "pending" as const,
+    })),
+  z
+    .strictObject({ open_intent: onboardingTarget, reason })
+    .transform(({ open_intent: target }) => ({
+      target,
+      status: "open" as const,
+    })),
   z.object({
     legal_entity_id: legalEntityId,
     reason,
     restricted_binding: z.never().optional(),
+    pending_binding: z.never().optional(),
+    open_intent: z.never().optional(),
   }),
 ]);
 
@@ -200,10 +219,61 @@ function keyStateUnavailableMessage(
   return keyState.message;
 }
 
-async function restrictedBindingIntent(
+type OnboardingTarget = z.infer<typeof onboardingTarget>;
+
+function staleTarget() {
+  return new ApiHttpError(
+    409,
+    "The payment account changed. Refresh payment accounts before continuing.",
+  );
+}
+
+async function existingOpenIntent(
   client: OperationContext["sessionClient"],
   tenantId: string,
-  expected: z.infer<typeof restrictedBinding>,
+  expected: OnboardingTarget,
+) {
+  const { data: intent, error } = await client
+    .from("payment_onboarding_intents")
+    .select("id, version, created_at")
+    .eq("tenant_id", tenantId)
+    .eq("legal_entity_id", expected.legal_entity_id)
+    .eq("livemode", PROGRAM_LIVEMODE)
+    .eq("id", expected.id)
+    .eq("status", "open")
+    .maybeSingle();
+
+  if (error) {
+    return { data: null, error };
+  }
+
+  if (!intent || !Number.isFinite(Date.parse(intent.created_at))) {
+    throw staleTarget();
+  }
+
+  return {
+    data: {
+      intent_id: intent.id,
+      tenant_id: tenantId,
+      legal_entity_id: expected.legal_entity_id,
+      livemode: PROGRAM_LIVEMODE,
+      version: intent.version,
+      status: "open",
+      provider_account_id: null,
+      binding_id: null,
+      binding_status: null,
+      created_at: intent.created_at,
+      replayed: true,
+    } satisfies PaymentOnboardingIntent,
+    error: null,
+  };
+}
+
+async function existingBindingIntent(
+  client: OperationContext["sessionClient"],
+  tenantId: string,
+  expected: OnboardingTarget,
+  status: "pending" | "restricted",
 ) {
   const { data: binding, error } = await client
     .from("payment_account_bindings")
@@ -219,14 +289,11 @@ async function restrictedBindingIntent(
   }
 
   if (
-    binding?.status !== "restricted" ||
+    binding?.status !== status ||
     !binding.onboarding_intent_id ||
     !binding.provider_account_ref
   ) {
-    throw new ApiHttpError(
-      409,
-      "The restricted payment account changed. Refresh payment accounts before continuing.",
-    );
+    throw staleTarget();
   }
 
   return {
@@ -245,6 +312,47 @@ async function restrictedBindingIntent(
     } satisfies PaymentOnboardingIntent,
     error: null,
   };
+}
+
+async function paymentEntity(
+  client: OperationContext["sessionClient"],
+  tenantId: string,
+  entityId: string,
+  requestId: string,
+) {
+  const entitiesRes = await client.rpc("list_payment_legal_entities", {
+    p_tenant_id: tenantId,
+  });
+
+  const parsedEntities = legalEntityRowSchema
+    .array()
+    .safeParse(entitiesRes.data ?? []);
+
+  const entity = parsedEntities.success
+    ? parsedEntities.data.find((row) => row.id === entityId)
+    : undefined;
+
+  if (entitiesRes.error || !entity) {
+    const staffRefusal = databaseStaffRefusal(entitiesRes.error);
+
+    if (staffRefusal) {
+      return staffRefusal;
+    }
+
+    if (entitiesRes.error?.code === "42501") {
+      throw entitiesRes.error;
+    }
+
+    return NextResponse.json(
+      {
+        error: "No legal entity with that id in this organization.",
+        requestId,
+      },
+      { status: entitiesRes.error ? 500 : 404 },
+    );
+  }
+
+  return entity;
 }
 
 export interface PaymentAccountsHandlerDeps {
@@ -434,26 +542,49 @@ export function createPaymentAccountsHandlers(
 
         const command = parsed.data;
 
-        if (command.restricted_binding) {
+        let entity;
+        let intentRes;
+
+        if ("legal_entity_id" in command) {
+          intentRes = await sessionClient.rpc(
+            "begin_payment_account_onboarding",
+            {
+              p_tenant_id: auth.tenantId,
+              p_legal_entity_id: command.legal_entity_id,
+              p_livemode: PROGRAM_LIVEMODE,
+              p_reason: command.reason,
+            },
+          );
+        } else {
+          const { target, status } = command;
+
+          entity = await paymentEntity(
+            sessionClient,
+            auth.tenantId,
+            target.legal_entity_id,
+            requestId,
+          );
+
+          if (entity instanceof NextResponse) {
+            return entity;
+          }
+
           const refusal = await requireFreshProof(request, auth, sessionClient);
 
           if (refusal) {
             return refusal;
           }
-        }
 
-        const intentRes = command.restricted_binding
-          ? await restrictedBindingIntent(
-              sessionClient,
-              auth.tenantId,
-              command.restricted_binding,
-            )
-          : await sessionClient.rpc("begin_payment_account_onboarding", {
-              p_tenant_id: auth.tenantId,
-              p_legal_entity_id: command.legal_entity_id,
-              p_livemode: PROGRAM_LIVEMODE,
-              p_reason: command.reason,
-            });
+          intentRes =
+            status === "open"
+              ? await existingOpenIntent(sessionClient, auth.tenantId, target)
+              : await existingBindingIntent(
+                  sessionClient,
+                  auth.tenantId,
+                  target,
+                  status,
+                );
+        }
 
         if (intentRes.error || intentRes.data === null) {
           const staffRefusal = databaseStaffRefusal(intentRes.error);
@@ -526,39 +657,15 @@ export function createPaymentAccountsHandlers(
           );
         }
 
-        const entitiesRes = await sessionClient.rpc(
-          "list_payment_legal_entities",
-          {
-            p_tenant_id: auth.tenantId,
-          },
+        entity ??= await paymentEntity(
+          sessionClient,
+          auth.tenantId,
+          intent.legal_entity_id,
+          requestId,
         );
 
-        const parsedEntities = legalEntityRowSchema
-          .array()
-          .safeParse(entitiesRes.data ?? []);
-
-        const entity = parsedEntities.success
-          ? parsedEntities.data.find((row) => row.id === intent.legal_entity_id)
-          : undefined;
-
-        if (entitiesRes.error || !entity) {
-          const staffRefusal = databaseStaffRefusal(entitiesRes.error);
-
-          if (staffRefusal) {
-            return staffRefusal;
-          }
-
-          if (entitiesRes.error?.code === "42501") {
-            throw entitiesRes.error;
-          }
-
-          return NextResponse.json(
-            {
-              error: "No legal entity with that id in this organization.",
-              requestId,
-            },
-            { status: entitiesRes.error ? 500 : 404 },
-          );
+        if (entity instanceof NextResponse) {
+          return entity;
         }
 
         const stripe = createStripe(keyState.key);
