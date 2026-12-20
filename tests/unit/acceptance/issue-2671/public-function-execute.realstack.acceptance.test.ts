@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  migrationBody,
+} from "../issue-2674/harness";
 import { pgError } from "../issue-2680/harness";
 import { readRows, readText } from "../issue-2681/postgres-result";
 
@@ -26,6 +30,19 @@ const EXACT_GRANTEES = {
   "set_support_workspace_updated_at()": ["postgres"],
   "set_workflow_dispatch_updated_at()": ["postgres"],
 } satisfies Record<string, string[]>;
+
+const FORWARD =
+  "supabase/migrations/20270250020000_al2671_public_function_execute.sql";
+
+const ROLLBACK =
+  "supabase/migrations/rollback_20270250020000_al2671_public_function_execute.sql";
+
+const TOUCHED = [
+  ...UNCALLED,
+  ...Object.keys(EXACT_GRANTEES).map((fn) => `public.${fn}`),
+];
+
+const HOSTED_GRANTEES = "PUBLIC, anon, authenticated, service_role";
 
 const TRIGGER_TABLES = [
   {
@@ -93,6 +110,45 @@ describe.skipIf(!ADMIN_URL)(
         return { rows: [], code: pgError(error).code ?? "?" };
       }
     }
+
+    async function accessLists() {
+      const r = await db.query(
+        `select p.oid::regprocedure::text as fn,
+                pg_catalog.pg_get_userbyid(p.proowner)::text as owner,
+                array(select e::text from unnest(p.proacl) as e order by 1) as acl
+           from pg_catalog.pg_proc as p
+          where p.oid = any($1::regprocedure[])
+          order by 1`,
+        [TOUCHED],
+      );
+
+      return readRows(r.rows);
+    }
+
+    it("under hosted default privileges, the rollback returns every function it restores to the owner and access list it had before the migration, so the release fingerprint matches the pre-retirement replay", () =>
+      inTx(async () => {
+        await db.query(
+          "alter default privileges for role postgres in schema public grant execute on functions to service_role",
+        );
+        await db.query(migrationBody(ROLLBACK));
+
+        for (const fn of TOUCHED) {
+          await db.query(
+            `revoke all on function ${fn} from ${HOSTED_GRANTEES}, tenant_guard`,
+          );
+          await db.query(
+            `grant execute on function ${fn} to ${HOSTED_GRANTEES}`,
+          );
+        }
+
+        const before = await accessLists();
+        expect(before).toHaveLength(TOUCHED.length);
+
+        await db.query(migrationBody(FORWARD));
+        await db.query(migrationBody(ROLLBACK));
+
+        await expect(accessLists()).resolves.toEqual(before);
+      }));
 
     it("no function in public is executable by PUBLIC, and none needs an allowlist entry to be", async () => {
       const open = await db.query(
