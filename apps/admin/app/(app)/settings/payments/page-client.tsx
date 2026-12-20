@@ -11,6 +11,7 @@ import type {
   PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
 import { loadDocument } from "@asym/database/document-reload";
+import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
@@ -59,7 +60,8 @@ import { runDetached } from "../../_lib/route-guards";
 
 import {
   isUnknownOutcome,
-  readRoute,
+  readRouteAnswer,
+  RefusedWriteError,
   UNKNOWN_CHANGE,
   UnknownOutcomeError,
   unreadAnswer,
@@ -136,23 +138,59 @@ function getServerOnboardingNoticeSnapshot(): "return" | "refresh" | null {
 
 type FetchPaymentAccountsResult =
   | { ok: true; data: PaymentAccountsResponse }
-  | { ok: false; error: string };
+  | { ok: false; error: string; transient: boolean };
+
+type AccountsState =
+  | { status: "loading"; data: null }
+  | { status: "ready" | "refreshing"; data: PaymentAccountsResponse }
+  | { status: "error"; data: PaymentAccountsResponse | null; error: string };
+
+function lostAccountAccess(error: unknown): error is RefusedWriteError {
+  if (!(error instanceof RefusedWriteError)) {
+    return false;
+  }
+
+  const { status, payload } = error;
+
+  const needsProof =
+    typeof payload === "object" &&
+    payload !== null &&
+    "code" in payload &&
+    payload.code === "FRESH_PROOF_REQUIRED";
+
+  return status === 401 || (status === 403 && !needsProof);
+}
 
 async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
+  let response: Response;
+
   try {
-    const data = await readRoute(
-      () =>
-        ownApiFetch("/api/admin/payment-accounts", {
-          method: "GET",
-          headers: { "Content-Type": "application/json" },
-        }),
-      paymentAccountsAnswerSchema,
-      { refused: "Unable to load payment accounts.", unread: UNREAD_ACCOUNTS },
-    );
+    response = await ownApiFetch("/api/admin/payment-accounts", {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      error: UNREAD_ACCOUNTS,
+      transient: error instanceof TypeError,
+    };
+  }
+
+  try {
+    const data = await readRouteAnswer(response, paymentAccountsAnswerSchema, {
+      refused: "Unable to load payment accounts.",
+      unread: UNREAD_ACCOUNTS,
+    });
 
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, error: failureText(error, UNREAD_ACCOUNTS) };
+    return {
+      ok: false,
+      error: failureText(error, UNREAD_ACCOUNTS),
+      transient:
+        response.status >= 500 || [408, 425, 429].includes(response.status),
+    };
   }
 }
 
@@ -204,11 +242,12 @@ function bindingBadgeLabel(
 }
 
 export default function PaymentAccountsPage() {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [configured, setConfigured] = useState(false);
-  const [livemode, setLivemode] = useState(false);
-  const [entities, setEntities] = useState<LegalEntityPaymentAccount[]>([]);
+  const [accounts, setAccounts] = useState<AccountsState>({
+    status: "loading",
+    data: null,
+  });
+
+  const readOnly = accounts.status !== "ready";
   const [reasons, setReasons] = useState<Record<string, string>>({});
 
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(
@@ -224,7 +263,10 @@ export default function PaymentAccountsPage() {
   );
 
   const readSeq = useRef(0);
-  const appliedRead = useRef(0);
+  const lastSuccessfulRead = useRef(0);
+  const accessVersion = useRef(0);
+  const scope = useDocumentScope();
+  const tenantId = useRef(scope?.tenantId);
   const unconfirmedTaxIds = useRef<Record<string, string>>({});
 
   const onboardingNotice = useSyncExternalStore(
@@ -233,29 +275,55 @@ export default function PaymentAccountsPage() {
     getServerOnboardingNoticeSnapshot,
   );
 
+  const withdrawAccounts = useCallback((error: string) => {
+    accessVersion.current += 1;
+    readSeq.current += 1;
+    setAccounts({ status: "error", data: null, error });
+    setReasons({});
+    setTaxIds({});
+    setTaxIdReasons({});
+    setTaxIdErrors({});
+    unconfirmedTaxIds.current = {};
+  }, []);
+
   const applyAccountsResult = useCallback(
     (seq: number, result: FetchPaymentAccountsResult) => {
-      if (seq < appliedRead.current) {
+      if (!result.ok && !result.transient && seq > lastSuccessfulRead.current) {
+        withdrawAccounts(result.error);
+
         return false;
       }
 
-      appliedRead.current = seq;
-      setLoading(false);
+      if (seq !== readSeq.current) {
+        return false;
+      }
 
       if (!result.ok) {
-        setLoadError(result.error);
+        setAccounts(({ data }) => ({
+          status: "error",
+          error: result.error,
+          data: data?.legalEntities.length === 0 ? null : data,
+        }));
 
         return false;
       }
 
-      setConfigured(result.data.configured);
-      setLivemode(result.data.livemode);
-      setEntities(result.data.legalEntities);
-      setLoadError(null);
+      if (
+        tenantId.current !== undefined &&
+        result.data.tenantId !== tenantId.current
+      ) {
+        withdrawAccounts(UNREAD_ACCOUNTS);
+
+        return false;
+      }
+
+      lastSuccessfulRead.current = seq;
+      tenantId.current = result.data.tenantId;
+      setAccounts({ status: "ready", data: result.data });
 
       return true;
     },
-    [],
+    [withdrawAccounts],
   );
 
   const readAccounts = async () => {
@@ -321,18 +389,28 @@ export default function PaymentAccountsPage() {
 
     return () => {
       active = false;
+      accessVersion.current += 1;
     };
   }, [applyAccountsResult]);
 
   const handleRefresh = () => {
-    setLoading(true);
-    setLoadError(null);
+    setAccounts(({ data }) =>
+      data ? { status: "refreshing", data } : { status: "loading", data: null },
+    );
     setTaxIds({});
     setTaxIdErrors({});
     reread.readAgain();
   };
 
   const handleStartOnboarding = async (entity: LegalEntityPaymentAccount) => {
+    if (
+      readOnly ||
+      submittingIds.has(entity.id) ||
+      isHeld("onboarding", entity.id)
+    ) {
+      return;
+    }
+
     const reason = (reasons[entity.id] ?? "").trim();
 
     if (!reason) {
@@ -344,6 +422,7 @@ export default function PaymentAccountsPage() {
       return;
     }
 
+    const access = accessVersion.current;
     setSubmittingIds((prev) => toggled(prev, entity.id, true));
 
     try {
@@ -361,7 +440,9 @@ export default function PaymentAccountsPage() {
         { refused: "Request failed.", unknown: UNKNOWN_ONBOARDING },
       );
 
-      loadDocument(answer.onboardingUrl);
+      if (access === accessVersion.current) {
+        loadDocument(answer.onboardingUrl);
+      }
     } catch (error) {
       if (isUnknownOutcome(error)) {
         toast.error("Stripe onboarding may have started", {
@@ -370,6 +451,10 @@ export default function PaymentAccountsPage() {
         reread.afterWriteError(error, heldKey("onboarding", entity.id));
 
         return;
+      }
+
+      if (lostAccountAccess(error)) {
+        withdrawAccounts(error.message);
       }
 
       toast.error("Unable to start Stripe onboarding", {
@@ -385,6 +470,11 @@ export default function PaymentAccountsPage() {
     entity: LegalEntityPaymentAccount,
   ) => {
     event.preventDefault();
+
+    if (readOnly || savingTaxIds.has(entity.id) || isHeld("taxId", entity.id)) {
+      return;
+    }
+
     const taxId = (taxIds[entity.id] ?? entity.tax_id ?? "").trim();
     const reason = (taxIdReasons[entity.id] ?? "").trim();
 
@@ -404,6 +494,7 @@ export default function PaymentAccountsPage() {
       return;
     }
 
+    const access = accessVersion.current;
     setTaxIdErrors((prev) => without(prev, [entity.id]));
     setSavingTaxIds((prev) => toggled(prev, entity.id, true));
 
@@ -425,6 +516,10 @@ export default function PaymentAccountsPage() {
 
       if (receipt.result.legal_entity_id !== entity.id) {
         throw new UnknownOutcomeError(UNKNOWN_CHANGE);
+      }
+
+      if (access !== accessVersion.current) {
+        return;
       }
 
       setTaxIdReasons((prev) => ({ ...prev, [entity.id]: "" }));
@@ -457,7 +552,12 @@ export default function PaymentAccountsPage() {
         return;
       }
 
-      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+      if (lostAccountAccess(error)) {
+        withdrawAccounts(error.message);
+      } else {
+        setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+      }
+
       toast.error("Unable to save tax identifier", {
         description: message,
       });
@@ -468,20 +568,20 @@ export default function PaymentAccountsPage() {
 
   let contentSection: ReactNode;
 
-  if (loading) {
+  if (accounts.status === "loading") {
     contentSection = (
       <div className="flex flex-col gap-4" role="status">
         <span className="sr-only">Loading payment accounts…</span>
         <Skeleton className="h-44 rounded-xl" />
       </div>
     );
-  } else if (loadError) {
+  } else if (accounts.data === null) {
     contentSection = (
       <Alert variant="destructive">
         <AlertTriangle aria-hidden="true" className="size-4" />
         <AlertTitle>Unable to load payment accounts</AlertTitle>
         <AlertDescription>
-          <p>{loadError}</p>
+          <p>{accounts.error}</p>
           <Button
             type="button"
             variant="outline"
@@ -495,8 +595,26 @@ export default function PaymentAccountsPage() {
       </Alert>
     );
   } else {
+    const { configured, livemode, legalEntities: entities } = accounts.data;
     contentSection = (
       <>
+        {accounts.status === "refreshing" ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Refreshing payment accounts… Showing the last loaded details.
+          </p>
+        ) : null}
+        {accounts.status === "error" ? (
+          <Alert variant="destructive">
+            <AlertTriangle aria-hidden="true" className="size-4" />
+            <AlertTitle>Unable to refresh payment accounts</AlertTitle>
+            <AlertDescription>
+              <p>{accounts.error}</p>
+              <p>
+                Showing the last loaded details. Refresh before making changes.
+              </p>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {configured ? null : (
           <Alert>
             <AlertTriangle aria-hidden="true" className="size-4" />
@@ -520,6 +638,8 @@ export default function PaymentAccountsPage() {
             type="button"
             variant="outline"
             size="sm"
+            disabled={accounts.status === "refreshing"}
+            focusableWhenDisabled
             onClick={handleRefresh}
           >
             <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -659,7 +779,7 @@ export default function PaymentAccountsPage() {
                               }));
                             }}
                             placeholder="e.g. 12-3456789"
-                            disabled={savingTaxId}
+                            disabled={readOnly || savingTaxId}
                           />
                           <FieldDescription id={taxIdDescriptionId}>
                             Printed on donor tax receipts for eligible US
@@ -686,7 +806,7 @@ export default function PaymentAccountsPage() {
                               }));
                             }}
                             placeholder="e.g. Recorded IRS EIN for donation receipts"
-                            disabled={savingTaxId}
+                            disabled={readOnly || savingTaxId}
                           />
                         </Field>
                       </div>
@@ -700,7 +820,7 @@ export default function PaymentAccountsPage() {
                           type="submit"
                           variant="outline"
                           size="sm"
-                          disabled={savingTaxId || taxIdHeld}
+                          disabled={readOnly || savingTaxId || taxIdHeld}
                         >
                           {savingTaxId ? (
                             <Loader2
@@ -726,7 +846,7 @@ export default function PaymentAccountsPage() {
                             }))
                           }
                           placeholder="e.g. Initial Stripe Connect onboarding for US entity"
-                          disabled={submitting}
+                          disabled={readOnly || submitting}
                         />
                       </Field>
                     ) : null}
@@ -736,7 +856,7 @@ export default function PaymentAccountsPage() {
                     <CardFooter>
                       <Button
                         type="button"
-                        disabled={submitting || onboardingHeld}
+                        disabled={readOnly || submitting || onboardingHeld}
                         onClick={() =>
                           runDetached(handleStartOnboarding(entity))
                         }
