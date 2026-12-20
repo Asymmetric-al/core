@@ -29,13 +29,6 @@ interface ReportTableProps {
   columns: [label: string, value: string];
   /** Formats a row's value; defaults to a plain count. */
   formatValue?: (bucket: SupportReportBucket) => string;
-  /**
-   * For a table of periods: offers "Hide days with no activity" (or weeks,
-   * months). Wider screens list every period until someone turns it on;
-   * phones, and a range with no activity at all, start with it on, so a
-   * month is not 31 mostly empty rows. The table says how many it hides;
-   * the chart and export keep them all.
-   */
   periodUnit?: SupportReportGroupBy;
 }
 
@@ -106,7 +99,6 @@ export function ReportTable({
     ? series.buckets.filter((bucket) => bucket.value === 0).length
     : 0;
 
-  // A range with no activity at all starts collapsed on every screen.
   const allEmpty = emptyCount > 0 && emptyCount === series.buckets.length;
   const hideEmpty = hideEmptyChoice ?? (isPhone || allEmpty);
   const canHideEmpty = emptyCount > 0;

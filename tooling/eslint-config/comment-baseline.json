@@ -164,7 +164,7 @@
   "apps/admin/features/support-hub/components/reports/ReportLineChart.tsx": 3,
   "apps/admin/features/support-hub/components/reports/ReportLoadError.tsx": 2,
   "apps/admin/features/support-hub/components/reports/ReportSummaryCards.tsx": 4,
-  "apps/admin/features/support-hub/components/reports/ReportTable.tsx": 15,
+  "apps/admin/features/support-hub/components/reports/ReportTable.tsx": 13,
   "apps/admin/features/support-hub/components/reports/surfaces/AgentsReport.tsx": 6,
   "apps/admin/features/support-hub/components/reports/surfaces/LabelsReport.tsx": 1,
   "apps/admin/features/support-hub/components/reports/surfaces/OverviewReport.tsx": 7,
