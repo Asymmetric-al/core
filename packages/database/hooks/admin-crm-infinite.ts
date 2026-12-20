@@ -209,10 +209,13 @@ async function fetchCrmPage({
   if (!response.ok) {
     const { error } = await readErrorBody(response);
 
-    throw new Error(
-      error === undefined || error === ""
-        ? `Failed to load CRM records (${response.status})`
-        : error,
+    throw Object.assign(
+      new Error(
+        error === undefined || error === ""
+          ? `Failed to load CRM records (${response.status})`
+          : error,
+      ),
+      { status: response.status },
     );
   }
 

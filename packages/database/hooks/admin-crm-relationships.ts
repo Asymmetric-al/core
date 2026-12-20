@@ -276,11 +276,14 @@ async function fetchCrmRelationships({
   );
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to load CRM relationships (${response.status})`,
+    throw Object.assign(
+      new Error(
+        await readErrorText(
+          response,
+          `Failed to load CRM relationships (${response.status})`,
+        ),
       ),
+      { status: response.status },
     );
   }
 

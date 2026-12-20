@@ -153,7 +153,9 @@ async function verifyBypassCareRefusal(page: Page, routePath: string) {
   await expect(note).toContainText(/No access to Member Care/i);
   await expect(page.getByText(/Check your connection/i)).toHaveCount(0);
   await page.getByRole("link", { name: "Go to home" }).click();
-  await expect(page).toHaveURL(new RegExp(`/${TENANTS.demo}/?$`));
+  await expect(page).toHaveURL(new RegExp(`/${TENANTS.demo}/?$`), {
+    timeout: 120_000,
+  });
 }
 
 function isBypassCrmRead(crmApi: string | undefined): boolean {

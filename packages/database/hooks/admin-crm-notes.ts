@@ -145,11 +145,14 @@ async function fetchCrmNotes({
   });
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to load CRM notes (${response.status})`,
+    throw Object.assign(
+      new Error(
+        await readErrorText(
+          response,
+          `Failed to load CRM notes (${response.status})`,
+        ),
       ),
+      { status: response.status },
     );
   }
 
