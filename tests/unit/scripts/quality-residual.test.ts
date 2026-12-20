@@ -94,25 +94,31 @@ async function errors(engine: ESLint, filePath: string, source: string) {
     .sort((a, b) => a.localeCompare(b, "en"));
 }
 
-test("the three JavaScript checks still reject the API workspace seed on the bridge", async () => {
-  const file = "packages/api/src/owner.mjs";
-  const expected = jsRules.map((rule) => `@typescript-eslint/${rule}`);
+test(
+  "the three JavaScript checks still reject the API workspace seed on the bridge",
+  async () => {
+    const file = "packages/api/src/owner.mjs";
+    const expected = jsRules.map((rule) => `@typescript-eslint/${rule}`);
 
-  for (const rule of jsRules) {
-    expect(codes(file)).not.toContain(`typescript(${rule})`);
-    expect(codes("packages/api/src/owner.ts")).toContain(`typescript(${rule})`);
-  }
+    for (const rule of jsRules) {
+      expect(codes(file)).not.toContain(`typescript(${rule})`);
+      expect(codes("packages/api/src/owner.ts")).toContain(
+        `typescript(${rule})`,
+      );
+    }
 
-  for (const ext of ["js", "jsx", "mjs", "cjs"]) {
-    const target = `packages/api/src/owner.${ext}`;
-    await expect(errors(residual, target, javascript)).resolves.toEqual(
-      expected,
-    );
-    await expect(
-      errors(residual, target, "export function owner() { return this; }"),
-    ).resolves.toEqual([]);
-  }
-});
+    for (const ext of ["js", "jsx", "mjs", "cjs"]) {
+      const target = `packages/api/src/owner.${ext}`;
+      await expect(errors(residual, target, javascript)).resolves.toEqual(
+        expected,
+      );
+      await expect(
+        errors(residual, target, "export function owner() { return this; }"),
+      ).resolves.toEqual([]);
+    }
+  },
+  timeout,
+);
 
 test.each([
   "scripts/probe.mjs",
