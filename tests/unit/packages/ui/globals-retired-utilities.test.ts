@@ -1,105 +1,32 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import path from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import postcss from "../../../../apps/admin/node_modules/postcss";
 
-const repoRoot = path.resolve(import.meta.dirname, "../../../..");
-const rootRequire = createRequire(path.join(repoRoot, "package.json"));
-
-const postcss: unknown = createRequire(
-  rootRequire.resolve("@tailwindcss/postcss"),
-)("postcss");
-
-const parse = z
-  .function({ input: [z.string()] })
-  .parse(Object.getOwnPropertyDescriptor(postcss, "parse")?.value);
-
-const cssNode = z.object({
-  type: z.string(),
-  selector: z.string().optional(),
-  name: z.string().optional(),
-  params: z.string().optional(),
-  prop: z.string().optional(),
-  get parent(): z.ZodOptional<typeof cssNode> {
-    return cssNode.optional();
-  },
-});
-
-type CssNode = z.infer<typeof cssNode>;
-
-const sheetSchema = z.object({
-  walk: z.function({
-    input: [z.function({ input: [cssNode, z.number().optional()] })],
-  }),
-});
-
-function nodes(): CssNode[] {
-  const sheet = parse(
-    readFileSync(
-      path.join(repoRoot, "packages/ui/styles/globals.css"),
-      "utf-8",
-    ),
-  );
-
-  const { walk } = sheetSchema.parse(sheet);
-  const result: CssNode[] = [];
-
-  walk.call(sheet, (node) => {
-    result.push(node);
-  });
-
-  return result;
-}
-
-function splitSelectorList(list: string) {
-  const parts: string[] = [];
-  let depth = 0;
-  let current = "";
-
-  for (const char of list) {
-    if (char === "," && depth === 0) {
-      parts.push(current.trim());
-      current = "";
-      continue;
-    }
-
-    if (char === "(") {
-      depth++;
-    } else if (char === ")") {
-      depth--;
-    }
-
-    current += char;
-  }
-
-  parts.push(current.trim());
-
-  return parts;
-}
-
-const all = nodes();
-
-const selectorLists = all.flatMap((node) =>
-  node.type === "rule" && node.selector
-    ? [splitSelectorList(node.selector)]
-    : [],
+const sheet = postcss.parse(
+  readFileSync(
+    new URL("../../../../packages/ui/styles/globals.css", import.meta.url),
+    "utf-8",
+  ),
 );
+
+const selectorLists: string[][] = [];
+const keyframes = new Set<string>();
+const customProperties = new Set<string>();
+
+sheet.walkRules((rule) => {
+  selectorLists.push(rule.selectors);
+});
+
+sheet.walkAtRules("keyframes", (rule) => {
+  keyframes.add(rule.params);
+});
+
+sheet.walkDecls(/^--/, (declaration) => {
+  customProperties.add(declaration.prop);
+});
 
 const selectors = new Set(selectorLists.flat());
-
-const keyframes = new Set(
-  all.flatMap((node) =>
-    node.type === "atrule" && node.name === "keyframes" ? [node.params] : [],
-  ),
-);
-
-const customProperties = new Set(
-  all.flatMap((node) =>
-    node.type === "decl" && node.prop?.startsWith("--") ? [node.prop] : [],
-  ),
-);
 
 const RETIRED_SELECTORS = [
   ".gap-responsive-xs",

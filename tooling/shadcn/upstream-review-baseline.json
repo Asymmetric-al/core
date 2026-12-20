@@ -2696,7 +2696,7 @@
     },
     {
       "path": "tests/unit/scripts/shadcn-upstream-review.test.ts",
-      "sha256": "0c7c28406c7ae7ca9481654306ed7f5e7efd3dc2a93a62412b57f07953759aa9"
+      "sha256": "269288fda6e0eefa0589d0c24f60787f4f42572ec2d001f11db83f6c654d884f"
     }
   ],
   "sourceMappings": [
