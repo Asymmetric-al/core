@@ -1132,6 +1132,95 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("ISM-07 (AL-3339): update_donor_portal_profile merges only the two visibility booleans into giving_preferences and keeps every other stored key", async () => {
+      await db.query("SAVEPOINT sp_audit_c1_ism07");
+
+      try {
+        const stored = async () => {
+          const row = await db.query<{ giving_preferences: unknown }>(
+            "SELECT giving_preferences FROM public.donors WHERE id = $1",
+            [ids.donorA],
+          );
+
+          return row.rows[0]?.giving_preferences;
+        };
+
+        const save = (givingPreferences: unknown) =>
+          asCaller(
+            donorACtx,
+            "SELECT public.update_donor_portal_profile($1::uuid, '{}'::jsonb, $2::jsonb) AS res",
+            [
+              ids.tenantA,
+              JSON.stringify({ giving_preferences: givingPreferences }),
+            ],
+          );
+
+        await db.query(
+          `UPDATE public.donors
+              SET giving_preferences = '{"causes":["water"],"preferred_channel":"email","defaultAnonymousToRecipient":true}'::jsonb
+            WHERE id = $1`,
+          [ids.donorA],
+        );
+
+        const shown = await save({ defaultAnonymousToRecipient: false });
+        expect(shown.ok, shown.ok ? "" : shown.message).toBe(true);
+        await expect(stored()).resolves.toEqual({
+          causes: ["water"],
+          preferred_channel: "email",
+          defaultAnonymousToRecipient: false,
+        });
+
+        const publicChoice = await save({ defaultAnonymousToPublic: true });
+        expect(
+          publicChoice.ok,
+          publicChoice.ok ? "" : publicChoice.message,
+        ).toBe(true);
+        await expect(stored()).resolves.toEqual({
+          causes: ["water"],
+          preferred_channel: "email",
+          defaultAnonymousToRecipient: false,
+          defaultAnonymousToPublic: true,
+        });
+
+        for (const refused of [
+          { causes: [] },
+          { preferred_channel: "sms" },
+          { defaultAnonymousToRecipient: "false" },
+          { defaultAnonymousToRecipient: null },
+          null,
+          [],
+          "{}",
+        ]) {
+          const result = await save(refused);
+          assert.isFalse(result.ok, JSON.stringify(refused));
+          expect([result.code, result.hint], JSON.stringify(refused)).toEqual([
+            "22023",
+            "invalid_giving_preferences",
+          ]);
+        }
+
+        await expect(stored()).resolves.toEqual({
+          causes: ["water"],
+          preferred_channel: "email",
+          defaultAnonymousToRecipient: false,
+          defaultAnonymousToPublic: true,
+        });
+
+        await db.query(
+          "UPDATE public.donors SET giving_preferences = NULL WHERE id = $1",
+          [ids.donorA],
+        );
+        const fresh = await save({ defaultAnonymousToRecipient: false });
+        expect(fresh.ok, fresh.ok ? "" : fresh.message).toBe(true);
+        await expect(stored()).resolves.toEqual({
+          defaultAnonymousToRecipient: false,
+        });
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_ism07");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_ism07");
+      }
+    });
+
     it("G4: update_donor_portal_profile fills a name part the patch leaves out from the locked row and builds full_name from the parts", async () => {
       await db.query("SAVEPOINT sp_audit_c1_g4");
 
