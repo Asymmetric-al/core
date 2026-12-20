@@ -236,7 +236,7 @@ export function PostComposerActions({
                 }}
               >
                 <DropdownMenuRadioItem value="public">
-                  Public · shown in supporters’ Updates feeds
+                  Public · supporters
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="partners">
                   Partners only · approved followers
@@ -322,14 +322,10 @@ function PostComposerCard({
     !vm.canWrite ||
     vm.saveHold !== null;
 
-  let composerDescription = "Supporters see it in their Updates feed.";
-
-  if (editing) {
-    composerDescription = "Your changes show once you publish.";
-  } else if (vm.postPrivacy === "partners") {
-    composerDescription =
-      "Only approved followers see this in their Updates feed after publication and approval.";
-  }
+  const composerDescription =
+    vm.postPrivacy === "partners"
+      ? "Only approved followers may see this in their Updates feed after publication and approval."
+      : "Supporters may see this in their Updates feed after publication and approval.";
 
   return (
     <Card role="region" aria-labelledby={titleId}>
