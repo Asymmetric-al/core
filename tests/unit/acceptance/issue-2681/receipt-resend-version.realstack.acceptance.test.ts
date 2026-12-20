@@ -1381,6 +1381,39 @@ describe.skipIf(!ADMIN_URL)(
       await run(g, String(replacement.dispatch_request_id));
       await expect(logs(g)).resolves.toHaveLength(2);
       await expect(logs(g.control)).resolves.toEqual([]);
+
+      const summaries = async () => {
+        const read = await commit(() =>
+          asCaller(
+            db,
+            g.finance,
+            "select dispatch_request_id, state from public.admin_workflow_run_summaries() where subject_id=$1",
+            [g.stagedGiftId],
+          ),
+        );
+
+        expect(read.ok, read.message).toBe(true);
+
+        return Object.fromEntries(
+          read.rows.map((row) => [
+            readText(row.dispatch_request_id),
+            row.state,
+          ]),
+        );
+      };
+
+      const expected = {
+        [String(outcomeOf(initial).dispatch_request_id)]: "completed",
+        [String(request.dispatch_request_id)]: "failed",
+        [String(replacement.dispatch_request_id)]: "completed",
+      };
+
+      await expect(summaries()).resolves.toEqual(expected);
+      await providerEvent(await secondDelivery(g, parent), "email.failed", 2);
+      await expect(summaries()).resolves.toEqual({
+        ...expected,
+        [String(replacement.dispatch_request_id)]: "failed",
+      });
     });
 
     async function sweepOnly(g: Gift, afterSelection?: () => Promise<void>) {

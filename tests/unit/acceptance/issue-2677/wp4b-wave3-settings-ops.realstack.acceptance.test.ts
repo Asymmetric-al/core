@@ -1586,6 +1586,67 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("shows attachment retry progress independently of the already routed inbound email", () =>
+      inTx(db, async () => {
+        const tenant = await eveOrg(db, "Attachment retry");
+        const staff = await caller(db, tenant, "staff");
+        const email = randomUUID();
+        await db.query(
+          `INSERT INTO public.email_inbound_messages
+             (id, tenant_id, resend_email_id, from_email, body_retrieval_status,
+              support_message_id, attachment_retrieval_status)
+           VALUES ($1, $2, $3, 'sender@example.test', 'available', 'routed', 'failed')`,
+          [email, tenant, randomUUID()],
+        );
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id, status, idempotency_key)
+           VALUES ($1, 'email', 'email/inbound-email.process.requested', 'email_inbound_message',
+                   $2, 'dispatched', 'inbound-email-row/' || $2)`,
+          [tenant, email],
+        );
+
+        const retry = await asCaller(
+          db,
+          staff,
+          "SELECT public.support_request_inbound_retry($1, $2, 'attachments') #>> '{request,id}' AS id",
+          [tenant, email],
+        );
+
+        expect(retry.ok, retry.message).toBe(true);
+        const retryId = readText(readColumn(retry.rows[0], "id"));
+        await db.query(
+          "UPDATE public.workflow_dispatch_requests SET status='dispatched' WHERE tenant_id=$1 AND id=$2",
+          [tenant, retryId],
+        );
+
+        const summaries = async () => {
+          const answer = await asCaller(
+            db,
+            staff,
+            "SELECT state FROM public.admin_workflow_run_summaries() ORDER BY dispatch_request_id=$1",
+            [retryId],
+          );
+
+          return answer.rows.map((row) => row.state);
+        };
+
+        await expect(summaries()).resolves.toEqual(["completed", "processing"]);
+
+        for (const [status, expected] of [
+          ["failed", "failed"],
+          ["none", "completed"],
+        ]) {
+          const recorded = await asService(
+            "SELECT public.inbound_email_record_attachments($1, $2, $3, 2, 0, null)",
+            [tenant, email, status],
+          );
+
+          expect(recorded.ok, recorded.message).toBe(true);
+          await expect(summaries()).resolves.toEqual(["completed", expected]);
+        }
+      }));
+
     it("W4 (review N5): the workflow summary reader gates on the admin.dashboard.access capability", () =>
       inTx(db, async () => {
         const body = await db.query(
