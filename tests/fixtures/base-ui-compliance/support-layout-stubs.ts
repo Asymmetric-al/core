@@ -71,7 +71,16 @@ export function useSupportInboxes() {
 }
 
 export function useSupportLabels() {
-  return { data: labels };
+  return {
+    data: labels,
+    isError: false,
+    isLoading: false,
+    refetch: () => Promise.resolve(),
+  };
+}
+
+export function useDeleteSupportLabel() {
+  return { mutateAsync: () => Promise.resolve() };
 }
 
 export function LabelManagerDialog() {

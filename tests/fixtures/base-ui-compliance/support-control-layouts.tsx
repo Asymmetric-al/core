@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ConversationAssigneeMenu } from "../../../apps/admin/features/support-hub/components/detail/ConversationAssigneeMenu";
 import { MacroLauncher } from "../../../apps/admin/features/support-hub/components/macros/MacroLauncher";
 import { ReportFilters } from "../../../apps/admin/features/support-hub/components/reports/ReportFilters";
+import { LabelsSettingsPanel } from "../../../apps/admin/features/support-hub/components/settings/labels/LabelsSettingsPanel";
 import { LabelFilter } from "../../../apps/admin/features/support-hub/components/toolbar/LabelFilter";
 import { SavedViewItem } from "../../../apps/admin/features/support-hub/components/views/SavedViewItem";
 
@@ -100,6 +101,7 @@ export function SupportControlLayouts({ surface }: { surface: string }) {
       {surface === "labels" && (
         <LabelFilter value={labelSlugs} onValueChange={setLabelSlugs} />
       )}
+      {surface === "label-settings" && <LabelsSettingsPanel />}
       {surface === "macros" && (
         <section className="flex justify-end">
           <MacroLauncher conversation={conversation} />

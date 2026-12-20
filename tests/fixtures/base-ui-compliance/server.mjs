@@ -249,6 +249,14 @@ await build({
         }
 
         if (
+          workspaceFile?.endsWith("/labels/LabelsSettingsPanel.tsx") &&
+          (source === "../../../hooks/use-support-labels" ||
+            source === "../../../hooks/use-support-mutations")
+        ) {
+          return fixturePath("support-layout-stubs.ts");
+        }
+
+        if (
           workspaceFile?.endsWith("/macros/RunMacroPopover.tsx") &&
           (source === "../../hooks/use-support-macros" ||
             source === "../../hooks/use-support-mutations" ||
