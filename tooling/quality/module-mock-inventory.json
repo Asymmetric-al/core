@@ -1463,7 +1463,7 @@
     },
     {
       "file": "tests/unit/auth/middleware.test.ts",
-      "line": 46,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2883,7 +2883,7 @@
     },
     {
       "file": "tests/unit/packages/database/session-cookie.test.ts",
-      "line": 57,
+      "line": 59,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
