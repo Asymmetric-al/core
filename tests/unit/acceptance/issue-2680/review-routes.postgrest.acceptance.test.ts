@@ -922,7 +922,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
     });
 
-    it("11: a reviewer who is not the author reads the organization's hidden and flagged updates through Mission Control's route and counts them, and reads no draft", async () => {
+    it("11: a reviewer reads and counts hidden and flagged updates separately from the waiting queue and reads no draft", async () => {
       const inserted = await fx.db.query<{
         id: string;
         status: string;
@@ -930,6 +930,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         `insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility)
          values ($1, $3, $2, 'Hidden by a reviewer', 'Body', 'hidden', 'public'),
                 ($1, $3, $2, 'Flagged by a reader', 'Body', 'flagged', 'public'),
+                ($1, $3, $2, 'Ready for review', 'Body', 'published', 'public'),
                 ($1, $3, $2, 'Still a draft', 'Body', 'draft', 'public')
          returning id, status`,
         [TA, user.missionary, ids.mi],
@@ -949,6 +950,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         return {
           seen: (status: string) => postIds(json.posts).includes(id(status)),
           stats: json.stats,
+          total: json.total,
         };
       };
 
@@ -968,6 +970,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         expect(all.stats).toMatchObject(stored.rows[0]);
+
+        const queue = await read(
+          "/api/admin/posts?reviewState=submitted&status=published&limit=100",
+        );
+
+        expect(queue.seen("published")).toBe(true);
+        expect(queue.seen("hidden")).toBe(false);
+        expect(queue.seen("flagged")).toBe(false);
+        expect(all.stats).toMatchObject({ waiting: queue.total });
 
         const filtered = await read(
           "/api/admin/posts?status=hidden,flagged&limit=100",

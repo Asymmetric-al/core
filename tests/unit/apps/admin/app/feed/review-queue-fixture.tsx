@@ -172,6 +172,13 @@ export function stubServer(
       return refuse(409, "The update is already withdrawn");
     }
 
+    if (decision === "withdraw" && post.review_state !== "approved") {
+      return refuse(
+        409,
+        "Only an approved update can be withdrawn by a reviewer",
+      );
+    }
+
     if (decision !== "withdraw" && version !== post.content_version) {
       return refuse(409, "The update changed since it was read");
     }
