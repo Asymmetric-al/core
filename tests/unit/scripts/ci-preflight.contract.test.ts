@@ -690,6 +690,32 @@ describe("fast pre-push profile", () => {
     expect(format.skip).toMatch(/no changed file/i);
   });
 
+  it.each([
+    "oxfmt.config.mts",
+    "scripts/lib/format-options.mts",
+    "scripts/lib/format-source.mts",
+    ".prettierignore",
+    ".gitignore",
+    "packages/ui/.editorconfig",
+  ])("checks formatting of the whole repository when %s changed", (input) => {
+    const format = stage(
+      fastStages(["apps/donor/app/page.tsx", input]),
+      "format",
+    );
+
+    expect(format.script).toBe("format:check");
+    expect(format.runs).toBeUndefined();
+    expect(format.skip).toBeUndefined();
+  });
+
+  it("checks formatting of the whole repository for an empty change list", () => {
+    const format = stage(fastStages([]), "format");
+
+    expect(format.script).toBe("format:check");
+    expect(format.runs).toBeUndefined();
+    expect(format.skip).toBeUndefined();
+  });
+
   it("splits a long changed-file list so no command line grows too long", () => {
     const files = Array.from(
       { length: 400 },
@@ -715,6 +741,47 @@ describe("fast pre-push profile", () => {
       },
     ]);
   });
+
+  it.each([
+    "scripts/verify/ci-preflight.mts",
+    "tooling/quality/lint.mts",
+    "vitest.config.mts",
+    "tests/fixtures/base-ui-compliance/kanban-main.tsx",
+    "tsconfig.root.json",
+    "scripts/tsconfig.json",
+    "tooling/typescript-config/base.json",
+  ])(
+    "adds the programs outside the workspaces to typecheck when %s changed",
+    (file) => {
+      expect(stage(fastStages(["docs/ci.md", file]), "typecheck").runs).toEqual(
+        [
+          {
+            args: ["run", "turbo", "run", "typecheck", ...AFFECTED_FILTERS],
+            env: { TURBO_SCM_BASE: "origin/develop" },
+          },
+          { args: ["run", "typecheck:programs"] },
+        ],
+      );
+    },
+  );
+
+  it.each([
+    "packages/api/src/index.ts",
+    "apps/admin/tsconfig.json",
+    "scripts/release/migration-heads.mjs",
+    "docs/ci.md",
+    "package.json",
+  ])(
+    "leaves typecheck to the affected workspaces when only %s changed",
+    (file) => {
+      expect(stage(fastStages([file]), "typecheck").runs).toEqual([
+        {
+          args: ["run", "turbo", "run", "typecheck", ...AFFECTED_FILTERS],
+          env: { TURBO_SCM_BASE: "origin/develop" },
+        },
+      ]);
+    },
+  );
 
   it("treats an empty change list as uncertain and runs every scoped stage", () => {
     const stages = fastStages([]);
