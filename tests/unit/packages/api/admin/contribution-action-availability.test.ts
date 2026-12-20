@@ -332,6 +332,113 @@ describe("admin/contribution-operations/action-availability", () => {
   });
 });
 
+describe("approve availability for a gift with no linked donor (ISM-20)", () => {
+  const DONOR_REQUIRED_REASON = /needs a linked donor before it can be posted/i;
+
+  it.each(["received", "needs_review"])(
+    "blocks approval of a %s staged gift whose donor is not linked",
+    (status) => {
+      const entries = buildContributionActionAvailability({
+        stagedGift: { id: "staged-1", status, receiptStatus: "pending" },
+        donorId: null,
+        paymentStatus: "completed",
+      });
+
+      const approve = availabilityFor(entries, "approve_staged_gift");
+      expect(approve.available).toBe(false);
+      expect(approve.blockedReason).toMatch(DONOR_REQUIRED_REASON);
+      expect(approve.nextStep).toMatch(/relink this gift to its donor/i);
+    },
+  );
+
+  it("still offers approval once the gift has a linked donor", () => {
+    const entries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-1",
+        status: "needs_review",
+        receiptStatus: "pending",
+      },
+      donorId: "donor-1",
+      paymentStatus: "completed",
+    });
+
+    expect(availabilityFor(entries, "approve_staged_gift")).toMatchObject({
+      available: true,
+      blockedReason: null,
+      nextStep: null,
+    });
+  });
+
+  it("derives the block from the donation's donor in the detail read model", () => {
+    const donation = (
+      donorId: string | null,
+    ): ContributionDetailInput["donation"] => ({
+      id: "donation-guest",
+      tenantId: "tenant-1",
+      donorId,
+      missionaryId: null,
+      fundId: null,
+      amount: 5000,
+      currency: "usd",
+      status: "completed",
+      donationType: "one_time",
+      paymentMethod: "card",
+      isRecurring: false,
+      recurringInterval: null,
+      notes: null,
+      stripePaymentIntentId: "pi_guest",
+      stripeChargeId: "ch_guest",
+      giftDate: "2026-06-01",
+      campaignId: null,
+      pledgeId: null,
+      processedAt: null,
+      completedAt: "2026-06-01T00:00:00.000Z",
+      failedAt: null,
+      errorCode: null,
+      errorMessage: null,
+      refundedAt: null,
+      refundAmount: 0,
+      source: "online",
+      createdAt: "2026-06-01T00:00:00.000Z",
+      updatedAt: "2026-06-01T00:00:00.000Z",
+    });
+
+    const stagedGift: ContributionDetailInput["stagedGift"] = {
+      id: "staged-guest",
+      status: "needs_review",
+      receiptStatus: "pending",
+      crmPostStatus: null,
+      reviewReason: null,
+      twentyRecordId: null,
+      updatedAt: "2026-06-01T00:00:00.000Z",
+      holds: [],
+    };
+
+    const unlinked = buildContributionDetail({
+      donation: donation(null),
+      stagedGift,
+    });
+
+    const blocked = availabilityFor(
+      unlinked.actionAvailability,
+      "approve_staged_gift",
+    );
+
+    expect(blocked.available).toBe(false);
+    expect(blocked.blockedReason).toMatch(DONOR_REQUIRED_REASON);
+
+    const linked = buildContributionDetail({
+      donation: donation("donor-1"),
+      stagedGift,
+    });
+
+    expect(
+      availabilityFor(linked.actionAvailability, "approve_staged_gift")
+        .available,
+    ).toBe(true);
+  });
+});
+
 describe("admin/contribution-operations/catalog receipt send eligibility", () => {
   it("is the same rule the resend_receipt availability entry applies", async () => {
     const { getContributionReceiptSendBlock } =
