@@ -215,6 +215,20 @@ export interface InboundProviderClient {
   tenantKey?: (tenantId: string) => Promise<string>;
 }
 
+type InboundProviderSource =
+  | InboundProviderClient
+  | {
+      getProviderClient: (
+        receivedViaConnection: boolean,
+      ) => InboundProviderClient;
+    };
+
+function resolveProvider(source: InboundProviderSource, row: InboundEmailRow) {
+  return "getProviderClient" in source
+    ? source.getProviderClient(row.received_via_connection)
+    : source;
+}
+
 async function inboundKey(
   provider: InboundProviderClient,
   row: InboundEmailRow,
@@ -319,7 +333,7 @@ function classifyProviderErrorCode(
  */
 export async function retrieveInboundBody(
   client: InboundWorkflowClient,
-  provider: InboundProviderClient,
+  source: InboundProviderSource,
   input: InboundRun,
 ): Promise<RetrieveInboundBodyResult> {
   const row = await loadInboundEmailForWorkflow(client, input);
@@ -332,6 +346,8 @@ export async function retrieveInboundBody(
   }
 
   const attempts = row.body_retrieval_attempts + 1;
+
+  const provider = resolveProvider(source, row);
 
   const received = await callProviderWhileActive(
     client,
@@ -541,7 +557,7 @@ async function resolveAttachmentRetry(
  */
 export async function listInboundAttachments(
   client: InboundWorkflowClient,
-  provider: InboundProviderClient,
+  source: InboundProviderSource,
   input: InboundRun,
 ): Promise<ListInboundAttachmentsResult> {
   const row = await loadInboundEmailForWorkflow(client, input);
@@ -572,6 +588,8 @@ export async function listInboundAttachments(
   }
 
   const attempts = row.attachment_retrieval_attempts + 1;
+
+  const provider = resolveProvider(source, row);
 
   const listed = await callProviderWhileActive(
     client,
@@ -891,6 +909,31 @@ export async function markInboundBodyRetrievalFailed(
   );
 }
 
+export const INBOUND_ROUTING_FAILED = "inbound_routing_failed";
+
+const routingFailureCodes = new Set([
+  INBOUND_ROUTING_FAILED,
+  "inbound_route_reply_invalid",
+  "inbound_route_to_support_hub_failed",
+  "inbound_bridge_persist_failed",
+  "inbound_recovery_lookup_failed",
+  "inbound_routing_review_failed",
+  "inbound_inbox_lookup_failed",
+  "inbound_route_inbox_lookup_failed",
+  "inbound_route_lookup_failed",
+]);
+
+export function isInboundLifecycleFailure(message: string | undefined) {
+  const code = message?.split(":", 1)[0];
+
+  return (
+    code === "inbound_tenant_status_failed" ||
+    code === "inbound_email_run_claim_failed" ||
+    code === "inbound_email_hold_failed" ||
+    code === "inbound_tenant_inactive"
+  );
+}
+
 export async function recordInboundProcessingFailure(
   client: InboundWorkflowClient,
   input: {
@@ -906,13 +949,25 @@ export async function recordInboundProcessingFailure(
     return;
   }
 
-  if (
-    [
-      "inbound_tenant_status_failed",
-      "inbound_email_run_claim_failed",
-      "inbound_email_hold_failed",
-    ].some((code) => errorMessage?.split(":")[0] === code)
-  ) {
+  if (routingFailureCodes.has(errorMessage?.split(":", 1)[0] ?? "")) {
+    if (!input.dispatchRequestId) {
+      throw new Error("inbound_routing_failure_missing_dispatch");
+    }
+
+    const { error } = await client.rpc("inbound_email_record_routing_failure", {
+      p_expected_tenant_id: input.tenantId,
+      p_inbound_email_id: input.inboundEmailRowId,
+      p_dispatch_request_id: input.dispatchRequestId,
+    });
+
+    if (error) {
+      throw new Error("inbound_routing_failure_record_failed");
+    }
+
+    return;
+  }
+
+  if (isInboundLifecycleFailure(errorMessage)) {
     if (!input.dispatchRequestId) {
       return;
     }

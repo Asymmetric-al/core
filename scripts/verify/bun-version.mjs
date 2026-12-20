@@ -2,7 +2,6 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
@@ -11,28 +10,6 @@ const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 const STABLE_BUN_VERSION = /^\d+\.\d+\.\d+$/;
 const ENGINES_NODE_RANGE = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/;
 const RELEASED_NODE_VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/;
-
-function candidateBunPaths() {
-  const candidates = process.env.BUN_BINARY ? [process.env.BUN_BINARY] : [];
-  candidates.push("bun");
-
-  const executableNames =
-    process.platform === "win32" ? ["bun.exe", "bun.cmd", "bun"] : ["bun"];
-
-  const candidateDirs = [
-    process.env.BUN_INSTALL ? path.join(process.env.BUN_INSTALL, "bin") : null,
-    path.join(homedir(), ".bun", "bin"),
-    ...(process.env.PATH ?? "").split(path.delimiter),
-  ].filter(Boolean);
-
-  for (const dir of candidateDirs) {
-    for (const executableName of executableNames) {
-      candidates.push(path.join(dir, executableName));
-    }
-  }
-
-  return [...new Set(candidates)];
-}
 
 export function readExpectedVersion(root = defaultRepoRoot) {
   const packageJsonPath = path.join(root, "package.json");
@@ -146,35 +123,20 @@ export function isGitHubWorkflowFile(name) {
 // This verifier runs before bun install during setup, so use Bun's built-in
 // YAML parser without importing a package from node_modules.
 function parseWorkflowYaml(source) {
-  for (const candidate of candidateBunPaths()) {
-    const useShell = process.platform === "win32" && candidate.endsWith(".cmd");
+  const result = spawnSync(
+    "bun",
+    [
+      "--eval",
+      "process.stdout.write(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
+    ],
+    { input: source, encoding: "utf-8", stdio: ["pipe", "pipe", "ignore"] },
+  );
 
-    const expression =
-      "process.stdout.write(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))";
-
-    const result = spawnSync(
-      candidate,
-      ["--eval", useShell ? `"${expression}"` : expression],
-      {
-        input: source,
-        encoding: "utf-8",
-        shell: useShell,
-        stdio: ["pipe", "pipe", "ignore"],
-      },
-    );
-
-    if (result.error) {
-      continue;
-    }
-
-    if (result.status !== 0) {
-      continue;
-    }
-
-    return JSON.parse(result.stdout);
+  if (result.status !== 0) {
+    throw new Error("Unable to parse workflow YAML");
   }
 
-  throw new Error("Unable to parse workflow YAML");
+  return JSON.parse(result.stdout);
 }
 
 function isMapping(value) {
@@ -209,6 +171,101 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
   }
 
   const errors = [];
+
+  const actions = new Map();
+
+  function readAction(name) {
+    if (!/^\.\/\.github\/actions\/[\w-]+(?:\/[\w-]+)*$/.test(name)) {
+      throw new Error("unexpected local action path");
+    }
+
+    if (!actions.has(name)) {
+      const directory = path.join(root, name);
+
+      const file = ["action.yml", "action.yaml"].find((item) =>
+        existsSync(path.join(directory, item)),
+      );
+
+      if (!file) {
+        throw new Error("missing action definition");
+      }
+
+      const source = parseWorkflowYaml(
+        readFileSync(path.join(directory, file), "utf-8"),
+      );
+
+      actions.set(name, source.runs);
+    }
+
+    return actions.get(name);
+  }
+
+  function checkSteps(steps, label, inherited, ancestors) {
+    if (!Array.isArray(steps)) {
+      errors.push(`${label} steps must be an array`);
+
+      return;
+    }
+
+    for (const [index, step] of steps.entries()) {
+      const stepLabel = `${label} step ${index + 1}`;
+
+      if (!isMapping(step)) {
+        errors.push(`${stepLabel} must be a mapping`);
+        continue;
+      }
+
+      const stepEnv = readWorkflowEnv(step.env, stepLabel, expected, errors);
+      const env = { ...inherited, ...stepEnv };
+
+      if (typeof step.uses !== "string") {
+        continue;
+      }
+
+      if (step.uses.startsWith("./.github/actions/")) {
+        const name = step.uses;
+        const where = `${stepLabel} (${name})`;
+
+        if (ancestors.includes(name)) {
+          errors.push(`${where} contains an action cycle`);
+          continue;
+        }
+
+        try {
+          const runs = readAction(name);
+
+          if (runs.using === "composite") {
+            checkSteps(runs.steps, where, env, [...ancestors, name]);
+          }
+        } catch (error) {
+          errors.push(`${where} could not be read: ${error.message}`);
+        }
+
+        continue;
+      }
+
+      if (!/^oven-sh\/setup-bun@/i.test(step.uses)) {
+        continue;
+      }
+
+      const version = step.with?.["bun-version"];
+
+      if (
+        typeof version !== "string" ||
+        !/^\$\{\{\s*env\.BUN_VERSION\s*\}\}$/.test(version)
+      ) {
+        errors.push(
+          `${stepLabel} must set its own with.bun-version to \${{ env.BUN_VERSION }}`,
+        );
+      }
+
+      if (!Object.hasOwn(env, "BUN_VERSION")) {
+        errors.push(
+          `${stepLabel} uses oven-sh/setup-bun but has no BUN_VERSION env pin in scope`,
+        );
+      }
+    }
+  }
 
   for (const fileName of readdirSync(workflowDir).filter(
     isGitHubWorkflowFile,
@@ -246,50 +303,8 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 
       const jobEnv = readWorkflowEnv(job.env, jobLabel, expected, errors);
 
-      if (job.steps === undefined || job.steps === null) {
-        continue;
-      }
-
-      if (!Array.isArray(job.steps)) {
-        errors.push(`${jobLabel} steps must be an array`);
-        continue;
-      }
-
-      for (const [index, step] of job.steps.entries()) {
-        const stepLabel = `${jobLabel} step ${index + 1}`;
-
-        if (!isMapping(step)) {
-          errors.push(`${stepLabel} must be a mapping`);
-          continue;
-        }
-
-        const stepEnv = readWorkflowEnv(step.env, stepLabel, expected, errors);
-
-        if (
-          typeof step.uses !== "string" ||
-          !/^oven-sh\/setup-bun@/i.test(step.uses)
-        ) {
-          continue;
-        }
-
-        const version = step.with?.["bun-version"];
-
-        if (
-          typeof version !== "string" ||
-          !/^\$\{\{\s*env\.BUN_VERSION\s*\}\}$/.test(version)
-        ) {
-          errors.push(
-            `${stepLabel} must set its own with.bun-version to \${{ env.BUN_VERSION }}`,
-          );
-        }
-
-        const effectiveEnv = { ...workflowEnv, ...jobEnv, ...stepEnv };
-
-        if (!Object.hasOwn(effectiveEnv, "BUN_VERSION")) {
-          errors.push(
-            `${stepLabel} uses oven-sh/setup-bun but has no BUN_VERSION env pin in scope`,
-          );
-        }
+      if (job.steps !== undefined && job.steps !== null) {
+        checkSteps(job.steps, jobLabel, { ...workflowEnv, ...jobEnv }, []);
       }
     }
   }
@@ -297,20 +312,17 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
   return errors;
 }
 
-function readInstalledVersion() {
-  for (const candidate of candidateBunPaths()) {
-    const result = spawnSync(candidate, ["--version"], {
-      encoding: "utf-8",
-      shell: process.platform === "win32" && candidate.endsWith(".cmd"),
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+function checkRunner(expected) {
+  const runner =
+    process.versions.bun ??
+    /^bun\/(\S+)/.exec(process.env.npm_config_user_agent ?? "")?.[1];
 
-    if (result.status === 0) {
-      return result.stdout.trim().replace(/^v/, "");
-    }
+  if (runner && runner !== expected) {
+    console.error(
+      `error: Bun version mismatch. This command was started with Bun ${runner} but requires Bun ${expected}.`,
+    );
+    process.exit(1);
   }
-
-  return null;
 }
 
 function readPathVersion(command) {
@@ -326,7 +338,16 @@ function readPathVersion(command) {
   return result.stdout.trim().replace(/^v/, "") || null;
 }
 
-export function checkRuntime(root = defaultRepoRoot) {
+function resolvedBunExecutable() {
+  const result = spawnSync("bun", ["--print", "process.execPath"], {
+    encoding: "utf-8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+
+  return result.status === 0 ? result.stdout.trim() : "";
+}
+
+export function checkRuntime(root = defaultRepoRoot, selected = null) {
   let bunPin;
   let nodeRange;
 
@@ -338,6 +359,7 @@ export function checkRuntime(root = defaultRepoRoot) {
     process.exit(2);
   }
 
+  checkRunner(bunPin);
   const bun = readPathVersion("bun");
   const node = readPathVersion("node");
   const mismatch = runtimeMismatch({ bun, bunPin, node, nodeRange });
@@ -347,10 +369,32 @@ export function checkRuntime(root = defaultRepoRoot) {
     process.exit(1);
   }
 
+  if (!nodeSatisfiesRange(process.versions.node, nodeRange)) {
+    console.error(
+      `This command is running with Node.js ${process.versions.node} but requires Node.js ${nodeRange}.`,
+    );
+    process.exit(1);
+  }
+
+  const executable = selected ?? resolvedBunExecutable();
+
+  const selectedVersion = path.isAbsolute(executable)
+    ? readPathVersion(executable)
+    : null;
+
+  if (selectedVersion !== bunPin) {
+    console.error(
+      `The Bun setup executable must be Bun ${bunPin}. Found ${selectedVersion ?? "no working binary"}.`,
+    );
+    process.exit(1);
+  }
+
   console.log(`Runtime OK: Bun ${bun} and Node.js ${node} match package.json.`);
+
+  return executable;
 }
 
-export function main(root = defaultRepoRoot) {
+export function main(root = defaultRepoRoot, shellVersion = null) {
   let expected;
 
   try {
@@ -360,7 +404,8 @@ export function main(root = defaultRepoRoot) {
     process.exit(2);
   }
 
-  const installed = readInstalledVersion();
+  checkRunner(expected);
+  const installed = readPathVersion("bun");
 
   if (!installed) {
     console.error("error: bun is not installed or not on PATH.");
@@ -368,14 +413,18 @@ export function main(root = defaultRepoRoot) {
     process.exit(1);
   }
 
-  if (installed !== expected) {
+  const selected =
+    shellVersion === null || shellVersion === expected
+      ? installed
+      : shellVersion;
+
+  if (selected !== expected) {
     console.error("error: Bun version mismatch.");
     console.error(`  expected (package.json packageManager): bun@${expected}`);
-    console.error(`  installed (bun --version):              bun@${installed}`);
-    console.error("");
-    console.error("Upgrade Bun to match the repo pin, for example:");
-    console.error("  curl -fsSL https://bun.sh/install | bash");
-    console.error("  # or: bun upgrade");
+    console.error(`  installed (bun --version):              bun@${selected}`);
+    console.error(
+      `Select Bun ${expected} on PATH before installing dependencies.`,
+    );
     process.exit(1);
   }
 
@@ -399,9 +448,12 @@ export function main(root = defaultRepoRoot) {
 const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
-  if (process.argv.slice(2).includes("--runtime")) {
-    checkRuntime();
+  if (process.argv[2] === "--runtime") {
+    checkRuntime(defaultRepoRoot, process.argv[3]);
   } else {
-    main();
+    main(
+      defaultRepoRoot,
+      process.argv[2] === "--shell-version" ? process.argv[3] : null,
+    );
   }
 }

@@ -83,13 +83,22 @@ function asAssignment(r: ReturnType<typeof makeRow>): ActiveAssignment {
   };
 }
 
-const mocks = {
-  user: null as { id: string } | null,
-  rows: [] as Json[],
+type DonorNameRequest = {
+  user: { id: string } | null;
+  rows: Json[];
+  rpcCalls: number;
+  headers: Map<string, string>;
+  headersCalls: number;
+  headerReads: string[];
+};
+
+const mocks: DonorNameRequest = {
+  user: null,
+  rows: [],
   rpcCalls: 0,
   headers: new Map<string, string>(),
   headersCalls: 0,
-  headerReads: [] as string[],
+  headerReads: [],
 };
 
 function requestHeaders(): TenantRequestHeaders {

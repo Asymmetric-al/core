@@ -32,8 +32,12 @@ without repairing it. Setup does not start an issue trial.
   `production` is updated only through the intentional release workflow, and
   the canonical repository has no `main` branch; do not create or target one.
 - **Package manager:** `bun` pinned via `package.json#packageManager` and `.bun-version` (currently `bun@1.5.0`). After moving an existing checkout to a new Bun, delete `node_modules/.vite`, `node_modules/.vite-temp` and `node_modules/.vitest-cache` (or reinstall into an empty `node_modules`): Bun 1.5 renames the store's peer-variant folders, and Vitest's old caches still point at the 1.4 ones ("Vitest failed to find the runner"). `bun run setup` and `scripts/setup/*` call `bun run verify:bun-version` so a mismatched local Bun fails fast with upgrade instructions. Apps still run on Node.js via Next.js; Bun is the package manager and script runner, not a replacement Node runtime. Do not set `bunVersion` in app `vercel.json` files.
+- In each checkout, verify `bun --version` and `node --version`, then
+  `bun run verify:runtime`. Run
+  `bun install --frozen-lockfile`, `bun run verify:workspace-contract` and
+  `node scripts/agent-hooks/verify-checkout.mjs` to check the local Git hooks.
 - **TypeScript:** every type-check gate (the workspaces, the root programs and
-  the Base UI fixture) runs tsrs, the Rust port of the pinned TypeScript 7,
+  registered test programs) runs tsrs, the Rust port of the pinned TypeScript 7,
   through `tooling/quality/typecheck.mts`; Next builds and editors use each
   workspace's TypeScript 7. The root TypeScript 6 package intentionally
   supplies the JavaScript API for ESLint/AST tooling and the legacy editor SDK.
@@ -76,8 +80,8 @@ without repairing it. Setup does not start an issue trial.
   file you changed (`node scripts/verify/tests-naming-changes.mjs --run`, then
   each file it prints as "not run here" with that file's own runner); the
   browser spec that drives a screen you changed; the tests that pin a name
-  you changed; for a migration the replay and your own real-stack suites; then
-  the fast profile. Required CI runs the whole unit and acceptance suites on
+  you changed, the replay and your own real-stack suites for a migration,
+  and the fast profile that Git runs automatically on push. Required CI runs the whole unit and acceptance suites on
   every push to a same-repository pull request, and a pull request is ready
   when the required checks are green on its exact head
   (`docs/ai/rules/general.md`, CI gate, has the rule; `docs/ci.md` has the
@@ -87,14 +91,19 @@ without repairing it. Setup does not start an issue trial.
   commands are documented in `docs/ci.md`). A push to `production` and the
   factory's publish step run it; it is not required before a pull request.
 - **Push gate:** `git push` runs the fast profile
-  (`bun run ci:preflight -- --fast`): formatting of changed files, repository
-  lint, affected typechecks, and the verifiers whose inputs changed. The unit,
+  (`bun run ci:preflight -- --fast`). It checks changed files and affected
+  workspaces, including full lint for shared configuration changes, and runs
+  the verifiers whose inputs changed. Do not run it twice. The unit,
   acceptance and build stages are required CI's.
 - **Agent edit hook:** Claude Code, Codex and Cursor register
   `scripts/agent-hooks/after-edit.mjs` for formatting and untyped JS/TS
   lint feedback on eligible edits. It applies no lint fixes. Codex runs it
   after you trust it once with `/hooks`. Set `ASYM_EDIT_HOOK=format` to skip
-  its lint step on a slow machine, or `off` to skip it.
+  its lint step on a slow machine, or `off` to skip it. After shell writes
+  or missing feedback, run the explicit lint and format checks above and
+  verify the expected paths were checked. Use `bun run fix -- <paths>`
+  only for audited mechanical repairs. Review changes and run
+  `bun run typecheck` and affected tests before staging.
 - **Font asset changes:** run `bun run verify:fonts:offline` in Linux/WSL with
   Playwright Chromium installed. See [shared font maintenance](packages/ui/fonts/README.md)
   for the exact asset, license, subset and preload contract.
