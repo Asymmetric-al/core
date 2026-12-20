@@ -62,6 +62,11 @@ const ROLLBACK = `rollback_${MIGRATION}`;
 const FOLLOW_UP = "20270210010000_al2681_returned_gift_closing_follow_up.sql";
 const FOLLOW_UP_ROLLBACK = `rollback_${FOLLOW_UP}`;
 
+const DISPUTE_OBSERVATION =
+  "20270296010000_al3339_reconcile_dispute_observation.sql";
+
+const DISPUTE_OBSERVATION_ROLLBACK = `rollback_${DISPUTE_OBSERVATION}`;
+
 const migrationSql = (name: string) =>
   readFileSync(
     path.resolve(process.cwd(), "supabase/migrations", name),
@@ -1196,7 +1201,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(ledgerRows(A.tenant)).resolves.toBe(0);
       }));
 
-    it("keeps the helpers off every request role, and its rollback restores the previous catalog exactly (the follow-up 20270210010000 patches resolve_gift_hold, so it is unwound first and re-applied last)", () =>
+    it("keeps the helpers off every request role and restores the previous catalog after unwinding the dispute and hold follow-ups", () =>
       inTx(db, async () => {
         const may = async (fn: string, who: string) =>
           readBoolean(
@@ -1253,6 +1258,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 
@@ -1278,6 +1284,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(migrationSql(MIGRATION));
         await db.query(migrationSql(FOLLOW_UP));
+        await db.query(migrationSql(DISPUTE_OBSERVATION));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 
@@ -1294,6 +1301,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 
