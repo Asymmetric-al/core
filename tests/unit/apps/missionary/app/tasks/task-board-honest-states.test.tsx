@@ -36,7 +36,12 @@ function makeTask(overrides: Partial<Task>): Task {
   };
 }
 
-const state = { tasks: new Array<Task>(), error: null as string | null };
+type TaskState = { tasks: Task[]; error: string | null };
+
+const state: TaskState = {
+  tasks: [],
+  error: null,
+};
 
 async function showPage() {
   serveTasks(() =>

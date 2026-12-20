@@ -2,6 +2,7 @@
 
 import { useLiveQuery } from "@tanstack/react-db";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import * as React from "react";
 import { z } from "zod";
 
@@ -260,8 +261,11 @@ export function useAdminCrmRecordsInfiniteGrid(
   const infiniteQuery = useInfiniteQuery({
     ...useListLoadOptions(CRM_QUERY_KEY),
     queryKey: [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
+    initialPageParam: null,
+    queryFn: ({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<QueryKey, string | null>) =>
       fetchCrmPage({
         after: pageParam,
         columnFilters: debouncedFilters,

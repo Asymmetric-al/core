@@ -109,8 +109,12 @@ describe.each(grids)(
       answer = () => Response.json(first);
     });
 
+    function renderGrid() {
+      return renderHook(() => useGrid(), { wrapper: Wrapper });
+    }
+
     async function loaded() {
-      const view = renderHook(useGrid, { wrapper: Wrapper });
+      const view = renderGrid();
 
       await waitFor(() => expect(view.result.current.shown).toHaveLength(2));
 
@@ -227,7 +231,7 @@ describe.each(grids)(
         original.unmount();
 
         answer = () => Response.json({ error: "Unavailable" }, { status: 503 });
-        const { result } = renderHook(useGrid, { wrapper: Wrapper });
+        const { result } = renderGrid();
         expect(result.current.shown).toEqual([]);
         await waitFor(() =>
           expect(result.current.tableError?.message).toBe("Unavailable"),
@@ -408,7 +412,7 @@ describe.each(grids)(
 
     it("blocks a failed refresh of an empty list, so it never reads as empty", async () => {
       answer = () => Response.json({ ...first, rows: [], totalCount: 0 });
-      const { result } = renderHook(useGrid, { wrapper: Wrapper });
+      const { result } = renderGrid();
 
       await waitFor(() => expect(result.current.isLoading).toBe(false));
       answer = () =>
@@ -427,7 +431,7 @@ describe.each(grids)(
     it("blocks a failed first load, with nothing to keep", async () => {
       answer = () =>
         Response.json({ error: "Upstream timeout" }, { status: 503 });
-      const { result } = renderHook(useGrid, { wrapper: Wrapper });
+      const { result } = renderGrid();
 
       await waitFor(() =>
         expect(result.current.tableError?.message).toBe("Upstream timeout"),

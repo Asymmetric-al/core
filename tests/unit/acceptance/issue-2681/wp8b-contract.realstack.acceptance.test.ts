@@ -1135,7 +1135,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           ["DELETE FROM public.donation_saga_outbox WHERE id = $1", [row]],
           ["TRUNCATE public.donation_saga_outbox CASCADE", []],
-        ] as [string, unknown[]][]) {
+        ] satisfies [string, unknown[]][]) {
           await expect(as("service_role", sql, params), sql).resolves.toMatch(
             /^23514 donation_saga_outbox_legacy_frozen/,
           );

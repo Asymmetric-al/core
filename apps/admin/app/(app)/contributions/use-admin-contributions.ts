@@ -8,6 +8,7 @@ import {
 } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 
 import { mockContributions } from "./data";
@@ -167,10 +168,13 @@ export function useAdminContributions(): AdminContributionsList {
   const query = useInfiniteQuery({
     ...useListLoadOptions(ADMIN_CONTRIBUTIONS_QUERY_KEY, PAGE_RETRY_COUNT),
     queryKey: ADMIN_CONTRIBUTIONS_QUERY_KEY,
-    queryFn: ({ pageParam, signal }) => readListPage(pageParam, signal),
-    initialPageParam: null as ContributionsPageCursor,
-    getNextPageParam: (lastPage, pages, lastCursor) =>
-      nextListCursor(lastPage, pages, lastCursor),
+    queryFn: ({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<QueryKey, ContributionsPageCursor>) =>
+      readListPage(pageParam, signal),
+    initialPageParam: null,
+    getNextPageParam: nextListCursor,
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,

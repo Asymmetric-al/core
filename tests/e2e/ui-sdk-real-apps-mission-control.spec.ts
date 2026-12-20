@@ -235,7 +235,8 @@ const nextFrames = (page: Page) =>
 async function recordKeys(page: Page) {
   await page.evaluate(() => {
     const log: KeyRecord[] = [];
-    (window as SpecWindow).__keyLog = log;
+    const spec: SpecWindow = window;
+    spec.__keyLog = log;
     window.addEventListener("keydown", (event) => {
       log.push({
         key: event.key,
@@ -249,7 +250,11 @@ async function recordKeys(page: Page) {
 }
 
 const keyLog = (page: Page) =>
-  page.evaluate(() => [...((window as SpecWindow).__keyLog ?? [])]);
+  page.evaluate(() => {
+    const spec: SpecWindow = window;
+
+    return [...(spec.__keyLog ?? [])];
+  });
 
 /** The logged keydowns of keys other than a modifier on its own. */
 const pressedKeys = async (page: Page) =>
@@ -326,7 +331,8 @@ async function supportRequestsArrived(page: Page) {
 /** A browser `document.modelContext` that keeps registered tools on `window`. */
 function installWebMcpStandIn() {
   const tools = new Map<string, AgentTool>();
-  (window as SpecWindow).__tools = tools;
+  const spec: SpecWindow = window;
+  spec.__tools = tools;
   Object.defineProperty(document, "modelContext", {
     configurable: true,
     value: {
@@ -343,14 +349,17 @@ function installWebMcpStandIn() {
 }
 
 const toolNames = (page: Page) =>
-  page.evaluate(() =>
-    [...((window as SpecWindow).__tools?.keys() ?? [])].sort(),
-  );
+  page.evaluate(() => {
+    const spec: SpecWindow = window;
+
+    return [...(spec.__tools?.keys() ?? [])].sort();
+  });
 
 function callTool(page: Page, name: string, input: unknown) {
   return page.evaluate(
     async ([toolName, toolInput]) => {
-      const tool = (window as SpecWindow).__tools?.get(toolName);
+      const spec: SpecWindow = window;
+      const tool = spec.__tools?.get(toolName);
 
       if (!tool) {
         return { missing: toolName };
@@ -438,11 +447,14 @@ const macroPatchSchema = z.object({
 const statusWriteSchema = z.object({ status: z.string() });
 const snoozeWriteSchema = z.object({ snoozedUntil: z.string() });
 
-function macroFixture(actions: MacroAction[]) {
+function macroFixture(
+  actions: MacroAction[],
+  ownerAgentId: string | null = null,
+) {
   return {
     id: "macro-triage",
     tenantId: TENANT,
-    ownerAgentId: null as string | null,
+    ownerAgentId,
     name: "Triage billing",
     description: "Flags a billing question and parks it for a few hours.",
     actions,
@@ -458,6 +470,7 @@ function conversationFixture(
   subject: string,
   name: string,
   minutesAgo: number,
+  snoozedUntil: string | null = null,
 ) {
   const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
   const due = new Date(Date.now() + 6 * 60 * 60_000).toISOString();
@@ -487,7 +500,7 @@ function conversationFixture(
     firstResponseDueAt: due,
     nextResponseDueAt: null,
     resolvedAt: null,
-    snoozedUntil: null as string | null,
+    snoozedUntil,
     escalatedAt: null,
     boardOrder: index,
     slaPolicyId: null,

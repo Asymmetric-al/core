@@ -113,10 +113,7 @@ export interface DataGridPanelProps<TData extends object> {
   /** Shown above the toolbar while rows are selected (bulk actions). */
   selectionBar?: ReactNode;
   isLoading?: boolean;
-  /**
-   * `error` replaces the grid with an inline error and optional retry;
-   * `refreshError` sits above the rows it keeps, and `error` wins.
-   */
+  /** Replaces the grid with an inline error and optional retry. */
   error?: DataGridPanelError | null;
   refreshError?: DataGridPanelError | null;
   /** Empty state rendered inside the grid when there are no rows. */

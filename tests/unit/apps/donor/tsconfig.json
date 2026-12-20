@@ -13,7 +13,15 @@
     "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "incremental": false
+    "incremental": false,
+    "paths": {
+      "@/features/mission-control/*": [
+        "../../../../apps/admin/features/mission-control/*"
+      ],
+      "@/*": ["../../../../apps/donor/*"]
+    },
+    "declaration": false,
+    "declarationMap": false
   },
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": []

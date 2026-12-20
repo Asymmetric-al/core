@@ -96,11 +96,14 @@ export function isAnonymousDonorPath(
     return true;
   }
 
-  if ((ANONYMOUS_API_PATHS as readonly string[]).includes(pathname)) {
+  const anonymousPaths: readonly string[] = ANONYMOUS_API_PATHS;
+  const givingPaths: readonly string[] = GIVING_API_PATHS;
+
+  if (anonymousPaths.includes(pathname)) {
     return true;
   }
 
-  if ((GIVING_API_PATHS as readonly string[]).includes(pathname)) {
+  if (givingPaths.includes(pathname)) {
     return givingOpen;
   }
 

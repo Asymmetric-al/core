@@ -24,9 +24,9 @@ export interface AutomationEvaluationResult {
   matches: boolean;
   reasons: string[];
   /**
-   * Actions translated into the existing `SupportMacroAction` shape so a
-   * Phase 7 server-side router can pipe hits through `runSupportMacro`
-   * without a parallel dispatcher. Returns `[]` when `matches` is `false`
+   * Actions translated into the existing `SupportMacroAction` shape, the same
+   * action vocabulary the server-side macro run (`support_run_macro`) uses,
+   * so no parallel dispatcher is needed. Returns `[]` when `matches` is `false`
    * or when every action is unsupported in the current action surface.
    */
   plannedActions: SupportMacroAction[];
@@ -146,7 +146,7 @@ function evaluateCondition(
     }
 
     default: {
-      const _exhaustive: never = condition;
+      condition satisfies never;
 
       return { passed: false, reason: "Unknown condition." };
     }
@@ -193,7 +193,7 @@ function mapActionToMacroAction(
     }
 
     default: {
-      const _exhaustive: never = action;
+      action satisfies never;
 
       return null;
     }
