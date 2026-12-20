@@ -110,11 +110,30 @@ function failToLoad() {
   return render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 }
 
-test("offers Try again where updates couldn’t load, and says so once", () => {
-  failToLoad();
-  expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
-  expect(more().getByText("Updates couldn’t load right now.")).toBeTruthy();
-  expect(more().getByRole("button", { name: "Try again" })).toBeTruthy();
+test("one failed overview request shows one message and retry for all updates", async () => {
+  const read = vi.fn(async () =>
+    Response.json({ error: "Service unavailable" }, { status: 503 }),
+  );
+
+  vi.stubGlobal("fetch", read);
+  render(
+    <QueryClientProvider client={client}>
+      <Dashboard />
+    </QueryClientProvider>,
+    { wrapper: RouteLayer },
+  );
+  await latest().findByRole("alert");
+  expect(read).toHaveBeenCalledOnce();
+  expect(
+    screen.getAllByText(/Updates couldn['’]t load right now/),
+  ).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Try again" })).toBe(
+    latest().getByRole("button", { name: "Try again" }),
+  );
+  expect(screen.queryByRole("region", { name: "More updates" })).toBeNull();
+  expect(
+    latest().getByRole("link", { name: "Go to Updates" }).getAttribute("href"),
+  ).toBe("/donor-dashboard/feed");
   expect(
     screen.getAllByRole("alert").map((alert) => alert.textContent),
   ).toEqual(["Updates couldn't load right now"]);
@@ -124,25 +143,19 @@ test("keeps focus on Try again while updates load again, then moves it to the he
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
-  const retry = more().getByRole("button", { name: "Try again" });
+  const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
   expect(feed.refetch).toHaveBeenCalledOnce();
 
-  // With nothing cached, TanStack Query clears the error and loads again; the
-  // buttons stay put instead of giving way to the skeletons.
   feed.error = null;
   feed.isLoading = true;
   view.rerender(<DonorDashboardMainBody />);
-  const busy = more().getByRole("button", { name: "Trying again…" });
+  const busy = screen.getByRole("button", { name: "Trying again…" });
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(retry);
-  expect(
-    latest()
-      .getByRole("button", { name: "Trying again…" })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
+  expect(screen.queryByRole("region", { name: "More updates" })).toBeNull();
   fireEvent.click(busy);
   expect(feed.refetch).toHaveBeenCalledOnce();
 
@@ -239,11 +252,11 @@ test("shows updates loading, not an empty feed, while a first load waits offline
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
 });
 
-test("moves focus to the heading when updates recover on their own while Try again in the list has focus", async () => {
+test("moves focus to the heading on automatic recovery from an uncached failure", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
-  const retry = more().getByRole("button", { name: "Try again" });
+  const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
   feed.error = new Error("Still offline");
@@ -309,6 +322,19 @@ test("moves focus to the heading when updates recover on their own to an empty f
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(latest().getByText("No ministry updates yet")).toBeTruthy();
   expect(document.activeElement).toBe(heading());
+});
+
+test("hands off focus when a failed refresh removes the focused updates list", () => {
+  feed.data = [update, { ...update, id: "post-2", title: "Clinic opened" }];
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
+  const allUpdates = more().getByRole("link", { name: "All updates" });
+  act(() => allUpdates.focus());
+
+  feed.error = new Error("Offline fixture");
+  view.rerender(<DonorDashboardMainBody />);
+  expect(screen.queryByText("Clinic opened")).toBeNull();
+  expect(document.activeElement).toBe(heading());
+  expect(latest().getByRole("link", { name: "Go to Updates" })).toBeTruthy();
 });
 
 test("keeps focus on Go to Updates when a refresh of an empty feed fails on its own", () => {
