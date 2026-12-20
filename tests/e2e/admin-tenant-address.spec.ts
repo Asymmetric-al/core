@@ -136,7 +136,7 @@ function baseURL(): string {
 
 function personLink(page: Page, name: string) {
   return page
-    .getByRole("region", { name: /Member Care personnel/i })
+    .getByRole("region", { name: "Care directory", exact: true })
     .getByRole("link", { name: new RegExp(name) })
     .first();
 }
@@ -438,7 +438,7 @@ test("navigation between the list and a detail page stays soft, with every addre
 
   // A row click navigates with the router, not a link.
   await page
-    .getByRole("region", { name: /Member Care personnel/i })
+    .getByRole("region", { name: "Care directory", exact: true })
     .getByRole("row", { name: /Person 02/ })
     .getByText("Nairobi")
     .first()
@@ -851,7 +851,7 @@ test.describe("production build", () => {
     await instant(page, async () => {
       await personLink(page, "Person 01").click();
       await expect(
-        page.getByRole("region", { name: /Member Care personnel/i }),
+        page.getByRole("region", { name: "Care directory", exact: true }),
       ).toHaveCount(0);
     });
     await expect(

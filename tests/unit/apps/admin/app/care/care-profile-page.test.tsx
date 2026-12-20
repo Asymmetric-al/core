@@ -174,7 +174,7 @@ describe("Care profile page", () => {
     ).toBe("1");
   });
 
-  it("keeps a missing name in the muted description instead of presenting it as a member name", async () => {
+  it("keeps a missing name in the muted description instead of presenting it as a worker name", async () => {
     await renderProfile({
       personnel: {
         ...PERSON,
@@ -188,7 +188,7 @@ describe("Care profile page", () => {
       requirements: [],
     });
     expect(
-      screen.getByRole("heading", { level: 1, name: "Member profile" }),
+      screen.getByRole("heading", { level: 1, name: "Care profile" }),
     ).toBeTruthy();
     expect(
       screen.getByText("Name not set · Field nurse · Nairobi, Kenya"),

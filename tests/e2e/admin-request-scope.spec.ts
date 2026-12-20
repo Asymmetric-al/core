@@ -262,7 +262,7 @@ function createDocumentHolder(onHold: () => void, documentHeld: Promise<void>) {
 }
 
 function careRegion(page: Page) {
-  return page.getByRole("region", { name: /Member Care personnel/i });
+  return page.getByRole("region", { name: "Care directory", exact: true });
 }
 
 test("a person in two organizations calls the app's own API in each, under that page's scope (D-18: Member Care requires care.access)", async ({

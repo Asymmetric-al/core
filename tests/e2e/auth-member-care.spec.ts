@@ -255,7 +255,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}/care/directory`);
 
     const subjectLink = page
-      .getByRole("region", { name: /Member Care personnel/i })
+      .getByRole("region", { name: "Care directory", exact: true })
       .getByRole("link", { name: new RegExp(subjectFullName) })
       .first();
 
@@ -395,7 +395,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}~member_care/care/directory`);
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();
@@ -437,7 +437,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     ).toBeVisible();
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();
