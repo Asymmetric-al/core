@@ -866,3 +866,87 @@ test.each([
     expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
   },
 );
+
+const unverified = {
+  group_id: gift.group_id,
+  status: "active",
+  revision: 1,
+  ctrl_state: "managed",
+  unverified: true,
+  can_request_stop: true,
+  stop_failed: false,
+};
+
+test("reads a gift awaiting proof only as its redacted shape", () => {
+  expect(DonorCommitment.parse(unverified)).toEqual(unverified);
+  expect(() =>
+    DonorCommitment.parse({ ...unverified, amount_cents: 2500 }),
+  ).toThrow(/amount_cents/);
+  expect(() =>
+    DonorCommitment.parse({
+      ...gift,
+      unverified: true,
+      can_request_stop: true,
+    }),
+  ).toThrow(/unverified/);
+});
+
+test("shows a gift awaiting proof without its details and offers only a stop", async () => {
+  const { change, expectPost } = observeChange();
+  monthlyRead = { data: [unverified] };
+  show(false);
+  expect(screen.getByText("Unverified monthly gift")).toBeTruthy();
+  expect(screen.getByText("Active")).toBeTruthy();
+  expect(screen.queryByText(/\$|General fund|4242|visa|2026|2027/i)).toBeNull();
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Stop monthly gift"]);
+  fireEvent.click(screen.getByRole("button", { name: "Stop monthly gift" }));
+  expect(screen.getByText(/request a stop for this gift/i)).toBeTruthy();
+  expect(screen.queryByText(/destinations/i)).toBeNull();
+  apiFetch
+    .mockResolvedValueOnce(
+      Response.json({ revision: 2, status: "stop_pending" }, { status: 202 }),
+    )
+    .mockResolvedValueOnce(
+      monthlyResponse({ ...unverified, revision: 2, status: "stop_pending" }),
+    );
+  fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith(cancel));
+  await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  await expectPost("cancel");
+});
+
+test("records a stop for a disconnected gift awaiting proof", async () => {
+  const { change, expectPost } = observeChange();
+  const row = { ...unverified, ctrl_state: "control_lost" };
+  monthlyRead = { data: [row] };
+  show(false);
+  fireEvent.click(screen.getByRole("button", { name: "Stop monthly gift" }));
+  parkStop(row);
+  fireEvent.click(screen.getByRole("button", { name: "Record stop request" }));
+  await expectRecordedStop();
+  expect(change).toHaveBeenCalledExactlyOnceWith(cancel);
+  await expectPost("cancel");
+});
+
+test.each([
+  { ...unverified, ctrl_state: "control_lost", can_request_stop: false },
+  { ...unverified, status: "cancelled", can_request_stop: false },
+])(
+  "offers no control on a gift awaiting proof that cannot be stopped ($ctrl_state / $status)",
+  (row) => {
+    monthlyRead = { data: [row] };
+    show(false);
+    expect(screen.getByText("Unverified monthly gift")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  },
+);
+
+test("leaves a gift awaiting proof out of the wallet", () => {
+  monthlyRead = { data: [unverified, gift] };
+  show(false, true);
+  expect(screen.queryByText("Unverified monthly gift")).toBeNull();
+  expect(screen.getByText("$25.00 a month")).toBeTruthy();
+});

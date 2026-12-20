@@ -285,12 +285,32 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "update public.recurring_groups set needs_proof=true where id=$1",
         [group],
       );
-      await expect(portal().list()).resolves.toEqual([]);
+      await expect(portal().list()).resolves.toEqual([
+        {
+          group_id: group,
+          status: "past_due",
+          revision: 1,
+          ctrl_state: "managed",
+          unverified: true,
+          can_request_stop: true,
+          stop_failed: false,
+        },
+      ]);
+      await expect(portal(otherLogin).list()).resolves.toEqual([]);
       await expect(portal().setup(group, { revision: 1 })).rejects.toThrow(
         "Monthly gift not found.",
       );
+      await expect(portal().amount(group, command)).rejects.toThrow(
+        "Monthly gift not found.",
+      );
       await expect(
-        portal().cancel(group, { revision: 1, key: randomUUID() }),
+        portal(otherLogin).cancel(group, { revision: 1, key: randomUUID() }),
+      ).rejects.toThrow("Monthly gift not found.");
+      await expect(
+        portal(ownerLogin, B.tenant).cancel(group, {
+          revision: 1,
+          key: randomUUID(),
+        }),
       ).rejects.toThrow("Monthly gift not found.");
       await db.query(
         "update public.recurring_groups set needs_proof=false where id=$1",
@@ -650,7 +670,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       await expect(ops()).resolves.toHaveLength(1);
     }));
 
-  it("puts current gifts ahead of history and reaches a tied second page without exposing gifts awaiting proof", () =>
+  it("puts current gifts ahead of history and reaches a tied second page, showing a gift awaiting proof only as unverified", () =>
     inTx(db, async () => {
       const { A, login, group, portal } = await stoppableGift();
       const hidden = randomUUID();
@@ -678,7 +698,16 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
       const first = await portal.list();
       expect(first).toHaveLength(50);
-      expect(first[0]).toMatchObject({ group_id: group, status: "active" });
+      expect(first[0]).toEqual({
+        group_id: hidden,
+        status: "active",
+        revision: 1,
+        ctrl_state: "managed",
+        unverified: true,
+        can_request_stop: false,
+        stop_failed: false,
+      });
+      expect(first[1]).toMatchObject({ group_id: group, status: "active" });
       await db.query(
         `UPDATE public.recurring_groups SET commitment_status='active' WHERE tenant_id=$1 AND id IN
           (SELECT id FROM public.recurring_groups WHERE tenant_id=$1 AND commitment_status='cancelled' ORDER BY id LIMIT 50)`,
@@ -714,24 +743,28 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       expect(current.every((gift) => gift.status === "active")).toBe(true);
       const next = await after(requiredFixture(current[49]).group_id);
       expect(next).toHaveLength(50);
-      expect(next[0]).toMatchObject({ group_id: group, status: "active" });
+      expect(next[1]).toMatchObject({ group_id: group, status: "active" });
       const last = await after(requiredFixture(next[49]).group_id);
-      expect(last).toMatchObject([{ status: "cancelled" }]);
+      expect(last).toMatchObject([
+        { status: "cancelled" },
+        { status: "cancelled" },
+      ]);
 
       const ids = new Set(
         [...current, ...next, ...last].map((gift) => gift.group_id),
       );
 
-      expect(ids.size).toBe(101);
-      expect(ids.has(hidden)).toBe(false);
-      await expect(after(hidden)).resolves.toEqual([]);
+      expect(ids.size).toBe(102);
+      expect(
+        [...current, ...next, ...last].filter((gift) => "unverified" in gift),
+      ).toEqual([expect.objectContaining({ group_id: hidden })]);
       await expect(
         portal.cancel(group, {
-          revision: requiredFixture(next[0]).revision,
+          revision: requiredFixture(next[1]).revision,
           key: randomUUID(),
         }),
       ).resolves.toMatchObject({ status: "stop_pending" });
-      const boundary = await portal.list(51);
+      const boundary = await portal.list(52);
       expect(boundary.at(-1)).toMatchObject({
         group_id: group,
         status: "stop_pending",
@@ -742,10 +775,129 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
       const history = await after(group, true);
       expect(history.map((gift) => gift.group_id)).toEqual(
-        [...next.slice(1), ...last].map((gift) => gift.group_id),
+        [...next.slice(2), ...last].map((gift) => gift.group_id),
       );
-      await expect(after(hidden, true)).resolves.toEqual([]);
     }));
+
+  it.each([
+    ["managed", false, "queued"],
+    ["disconnected", true, "parked"],
+  ] as const)(
+    "lets the linked donor stop a gift awaiting proof (%s) and nothing else, answering without its details",
+    (_state, disconnect, outcome) =>
+      inTx(db, async () => {
+        const { A, group, login, portal, refusal, ops, dispatched } =
+          await stoppableGift();
+
+        const other = await person(db, A, { link: true, donor: true });
+        const outsider = await donorLogin(db, A, other);
+        await db.query(
+          "UPDATE public.recurring_groups SET needs_proof=true WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, group],
+        );
+
+        if (disconnect) {
+          await db.query(
+            "UPDATE public.payment_account_bindings SET status='disconnected', disconnected_at=now() WHERE tenant_id=$1 AND id=$2",
+            [A.tenant, A.binding],
+          );
+        }
+
+        const listed = await asCaller(
+          db,
+          login,
+          "SELECT public.donor_recurring_commitments($1,50) AS gifts",
+          [A.tenant],
+        );
+
+        expect(listed.ok).toBe(true);
+        expect(readColumn(listed.rows[0], "gifts")).toEqual([
+          {
+            group_id: group,
+            status: "active",
+            revision: 1,
+            ctrl_state: disconnect ? "control_lost" : "managed",
+            unverified: true,
+            can_request_stop: true,
+            stop_failed: false,
+          },
+        ]);
+
+        const command = { revision: 1, key: randomUUID() };
+        const notFound = "Monthly gift not found.";
+        await expect(
+          refusal(
+            () =>
+              portal.amount(group, {
+                ...command,
+                lineId: randomUUID(),
+                cents: 700,
+                fee: 0,
+              }),
+            notFound,
+          ),
+        ).resolves.toBe("P0002");
+        await expect(
+          refusal(() => portal.setup(group, { revision: 1 }), notFound),
+        ).resolves.toBe("P0002");
+        await expect(
+          portal.confirm(group, {
+            ...command,
+            setupId: randomUUID(),
+            setupIntentId: "seti_Example",
+          }),
+        ).rejects.toThrow(notFound);
+        await expect(
+          asCaller(db, outsider, "SELECT public.cancel_recurring($1,$2,1,$3)", [
+            A.tenant,
+            group,
+            command.key,
+          ]),
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
+        await expect(ops()).resolves.toEqual([]);
+
+        const stopped = await asCaller(
+          db,
+          login,
+          "SELECT public.cancel_recurring($1,$2,1,$3) AS answer",
+          [A.tenant, group, command.key],
+        );
+
+        expect(stopped.ok).toBe(true);
+        const answer = readColumn(stopped.rows[0], "answer");
+        const opId: unknown = expect.any(String);
+        expect(answer).toEqual({
+          outcome,
+          group_id: group,
+          revision: 2,
+          op_id: opId,
+          status: "stop_pending",
+        });
+        await expect(portal.cancel(group, command)).resolves.toEqual(answer);
+        await expect(ops()).resolves.toMatchObject([
+          { request_kind: "cancel_subscription", status: outcome },
+        ]);
+        expect(dispatched).toHaveLength(disconnect ? 0 : 1);
+        await expect(portal.list()).resolves.toEqual([
+          {
+            group_id: group,
+            status: "stop_pending",
+            revision: 2,
+            ctrl_state: disconnect ? "control_lost" : "managed",
+            unverified: true,
+            can_request_stop: false,
+            stop_failed: false,
+          },
+        ]);
+
+        const proof = await db.query(
+          "SELECT needs_proof FROM public.recurring_groups WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, group],
+        );
+
+        expect(proof.rows).toEqual([{ needs_proof: true }]);
+      }),
+  );
 
   it("requires monthly intake to be disabled before restoring donor stubs", () =>
     inTx(db, async () => {
