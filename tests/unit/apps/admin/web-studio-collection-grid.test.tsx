@@ -709,9 +709,90 @@ describe("NativeCollectionGrid", () => {
     expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
   });
 
+  it("repairs a saved status group and mixed bookmarked filters in a single Payload refinement", () => {
+    const title = { title: { like: "Kenya" } };
+    const slug = { slug: { equals: "home" } };
+    const obsolete = { _status: { equals: "published" } };
+    setup({
+      query: {
+        sort: "-_status,title,-updatedAt",
+        search: "appeal",
+        page: 4,
+        limit: 25,
+        groupBy: "-_status",
+        where: {
+          ...obsolete,
+          or: [
+            { and: [title, obsolete] },
+            { and: [obsolete] },
+            { and: [{ or: [obsolete, slug] }] },
+          ],
+        },
+      },
+      groupedTable: <div>Draft</div>,
+    });
+    expect(screen.queryByText("Draft")).toBeNull();
+    expect(fixture.refineListData).toHaveBeenCalledExactlyOnceWith({
+      groupBy: "",
+      sort: "title,-updatedAt",
+      where: { or: [{ and: [title] }, { and: [{ or: [slug] }] }] },
+    });
+  });
+
+  it("clears a status-only bookmark and saved sort without removing a valid group", () => {
+    setup({
+      query: {
+        sort: "_status",
+        groupBy: "family",
+        page: 1,
+        limit: 10,
+        where: { or: [{ and: [{ _status: { equals: "published" } }] }] },
+      },
+      docs: [],
+      totalDocs: 0,
+    });
+    expect(fixture.refineListData).toHaveBeenCalledExactlyOnceWith({
+      sort: "",
+      where: {},
+    });
+  });
+
+  it("keeps an old visible Payload status column off a phone card with no slug or date", () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    });
+
+    const view = setup({
+      docs: [{ id: 1, title: "Home", _status: "draft" }],
+      totalDocs: 1,
+    });
+
+    fixture.columns = [
+      column("title", "Title", "text", true),
+      column("_status", "Status", "select", true, ["Draft"]),
+    ];
+    view.rerender(
+      <PagePublicationContext
+        value={{ status: "ready", states: { "1": "public" } }}
+      >
+        <NativeCollectionGrid
+          title="Pages"
+          useAsTitle="title"
+          hasDrafts
+          listPath="/web-studio/collections/pages"
+          fields={[]}
+        />
+      </PagePublicationContext>,
+    );
+    const cards = screen.getByRole("list", { name: "Pages" });
+    expect(within(cards).getByText("Public")).toBeTruthy();
+    expect(within(cards).queryByText(/^draft$/i)).toBeNull();
+  });
+
   it("names the grouped list and the trash-off message as regions, so their names are spoken", () => {
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedTable: <div data-testid="payload-grouped">Grouped tables</div>,
     });
     expect(screen.getByRole("region", { name: "Pages, grouped" })).toBeTruthy();
@@ -723,15 +804,15 @@ describe("NativeCollectionGrid", () => {
 
   it("shows each group on Core's grid, under its own heading and count", () => {
     const view = setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       // Payload's own tables are not used when the grouped data is given.
       groupedTable: <div data-testid="payload-grouped">Grouped tables</div>,
       groupedData: [
         {
-          heading: "Published",
-          value: "published",
+          heading: "Standard",
+          value: "standard",
           data: {
-            docs: [{ id: 1, title: "Year-End Giving", _status: "published" }],
+            docs: [{ id: 1, title: "Year-End Giving", family: "standard" }],
             totalDocs: 1,
             page: 1,
             limit: 10,
@@ -742,12 +823,12 @@ describe("NativeCollectionGrid", () => {
           },
         },
         {
-          heading: "Draft",
-          value: "draft",
+          heading: "Project",
+          value: "project",
           data: {
             docs: [
-              { id: 2, title: "Kenya School Build", _status: "draft" },
-              { id: 3, title: "Spring Appeal", _status: "draft" },
+              { id: 2, title: "Kenya School Build", family: "project" },
+              { id: 3, title: "Spring Appeal", family: "project" },
             ],
             totalDocs: 12,
             page: 1,
@@ -762,14 +843,14 @@ describe("NativeCollectionGrid", () => {
     });
 
     expect(view.queryByTestId("payload-grouped")).toBeNull();
-    const published = screen.getByRole("region", { name: /^Published/ });
-    expect(within(published).getByText("1")).toBeTruthy();
+    const standard = screen.getByRole("region", { name: /^Standard/ });
+    expect(within(standard).getByText("1")).toBeTruthy();
     expect(
-      within(published).getByRole("link", { name: "Year-End Giving" }),
+      within(standard).getByRole("link", { name: "Year-End Giving" }),
     ).toBeTruthy();
-    const draft = screen.getByRole("region", { name: /^Draft/ });
-    expect(within(draft).getByText("12")).toBeTruthy();
-    expect(within(draft).getAllByRole("row")).toHaveLength(3);
+    const project = screen.getByRole("region", { name: /^Project/ });
+    expect(within(project).getByText("12")).toBeTruthy();
+    expect(within(project).getAllByRole("row")).toHaveLength(3);
     // The shared toolbar stays above the groups.
     expect(
       screen.getByRole("searchbox", { name: /search pages/i }),
@@ -778,13 +859,13 @@ describe("NativeCollectionGrid", () => {
 
   it("lines grouped tables up: heading in each card's top row, shared column widths, toolbar in a card", () => {
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedData: [
         {
-          heading: "Draft",
-          value: "draft",
+          heading: "Project",
+          value: "project",
           data: {
-            docs: [{ id: 2, title: "Kenya School Build", _status: "draft" }],
+            docs: [{ id: 2, title: "Kenya School Build", family: "project" }],
             totalDocs: 1,
             page: 1,
             limit: 10,
@@ -795,10 +876,10 @@ describe("NativeCollectionGrid", () => {
           },
         },
         {
-          heading: "Published",
-          value: "published",
+          heading: "Standard",
+          value: "standard",
           data: {
-            docs: [{ id: 1, title: "Year-End Giving", _status: "published" }],
+            docs: [{ id: 1, title: "Year-End Giving", family: "standard" }],
             totalDocs: 1,
             page: 1,
             limit: 10,
@@ -810,10 +891,10 @@ describe("NativeCollectionGrid", () => {
         },
       ],
     });
-    const draft = screen.getByRole("region", { name: /^Draft/ });
+    const project = screen.getByRole("region", { name: /^Project/ });
     // The heading is the card's toolbar row, so no empty band sits above
     // the column headers.
-    const heading = within(draft).getByRole("heading", { name: /^Draft/ });
+    const heading = within(project).getByRole("heading", { name: /^Project/ });
     expect(
       heading.closest("[data-slot='data-grid-panel-toolbar']"),
     ).not.toBeNull();
@@ -830,15 +911,15 @@ describe("NativeCollectionGrid", () => {
 
   it("pages a single group through Payload's per-group query", async () => {
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedData: [
         {
-          heading: "Draft",
-          value: "draft",
+          heading: "Project",
+          value: "project",
           data: {
             docs: [
-              { id: 2, title: "Kenya School Build", _status: "draft" },
-              { id: 3, title: "Spring Appeal", _status: "draft" },
+              { id: 2, title: "Kenya School Build", family: "project" },
+              { id: 3, title: "Spring Appeal", family: "project" },
             ],
             totalDocs: 12,
             page: 1,
@@ -851,14 +932,14 @@ describe("NativeCollectionGrid", () => {
         },
       ],
     });
-    const draft = screen.getByRole("region", { name: /^Draft/ });
+    const project = screen.getByRole("region", { name: /^Project/ });
     await act(async () => {
       fireEvent.click(
-        within(draft).getByRole("button", { name: /go to next page/i }),
+        within(project).getByRole("button", { name: /go to next page/i }),
       );
     });
     expect(fixture.refineListData).toHaveBeenCalledWith({
-      queryByGroup: { draft: { page: 2, limit: 2 } },
+      queryByGroup: { project: { page: 2, limit: 2 } },
     });
   });
 
@@ -889,11 +970,11 @@ describe("NativeCollectionGrid", () => {
 
     const groupedData = [
       {
-        heading: "Draft",
-        value: "draft",
+        heading: "Project",
+        value: "project",
         data: {
           docs: [
-            { id: 9, title: "Grouped page", tenant: "t-1", _status: "draft" },
+            { id: 9, title: "Grouped page", tenant: "t-1", family: "project" },
           ],
           totalDocs: 1,
           page: 1,
@@ -907,7 +988,7 @@ describe("NativeCollectionGrid", () => {
     ];
 
     const view = setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       fields,
       groupedData,
     });
@@ -938,10 +1019,12 @@ describe("NativeCollectionGrid", () => {
         groupedData={groupedData}
       />,
     );
-    const draft = screen.getByRole("region", { name: /^Draft/ });
-    expect(within(draft).queryByText("Flat tenant cell")).toBeNull();
+    const project = screen.getByRole("region", { name: /^Project/ });
+    expect(within(project).queryByText("Flat tenant cell")).toBeNull();
     await waitFor(() =>
-      expect(within(draft).getAllByText("Give Hope").length).toBeGreaterThan(0),
+      expect(within(project).getAllByText("Give Hope").length).toBeGreaterThan(
+        0,
+      ),
     );
     vi.unstubAllGlobals();
   });
@@ -1010,7 +1093,7 @@ describe("NativeCollectionGrid", () => {
     // Payload's grouped tables select through the same SelectionProvider.
     fixture.selected = new Map([[2, true]]);
     setup({
-      query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
+      query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
       groupedTable: <div>Grouped tables</div>,
       bulk: { ...pagesBulk, hasDeletePermission: true },
     });

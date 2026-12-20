@@ -741,11 +741,9 @@ function headsHandler({
 const PAGE_PUBLICATION_MAX_IDS = 100;
 
 const latestPageVersionSchema = z.object({
-  id: z.union([z.string(), z.number()]).transform(String),
-  parent: z.union([
-    z.string(),
-    z.object({ id: z.union([z.string(), z.number()]).transform(String) }),
-  ]),
+  id: uuid,
+  parent: z.union([uuid, z.object({ id: uuid })]),
+  updatedAt: z.iso.datetime({ offset: true }),
 });
 
 function parsePageIds(raw: string | null): string[] | null {
@@ -769,7 +767,7 @@ async function readLatestPageVersions(
   req: PayloadRequest,
   tenantId: string,
   ids: readonly string[],
-): Promise<Map<string, string> | null> {
+): Promise<Map<string, { id: string; updatedAt: string }> | null> {
   if (!isCallable(req.payload?.findVersions)) {
     return null;
   }
@@ -782,7 +780,7 @@ async function readLatestPageVersions(
       overrideAccess: false,
       pagination: false,
       req,
-      select: { parent: true },
+      select: { parent: true, updatedAt: true },
       user: req.user,
       where: {
         and: [
@@ -801,10 +799,10 @@ async function readLatestPageVersions(
           return [];
         }
 
-        const { parent } = parsed.data;
+        const { parent, id, updatedAt } = parsed.data;
         const parentId = isString(parent) ? parent : parent.id;
 
-        return [[parentId.toLowerCase(), parsed.data.id.toLowerCase()]];
+        return [[parentId, { id, updatedAt }]];
       }),
     );
   } catch {
@@ -862,8 +860,8 @@ function pagePublicationHandler({
 
     const states: Record<string, PagePublicationState> = {};
 
-    for (const [id, versionId] of latest) {
-      states[id] = pagePublicationState(heads.value.get(id) ?? null, versionId);
+    for (const [id, version] of latest) {
+      states[id] = pagePublicationState(heads.value.get(id) ?? null, version);
     }
 
     return json({ states });

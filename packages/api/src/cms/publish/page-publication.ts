@@ -5,30 +5,35 @@ export type PagePublicationState =
   | "public"
   | "shared_by_link"
   | "older_version_public"
+  | "older_version_shared_by_link"
   | "withdrawn"
   | "withdrawn_automatically";
 
-export type PagePublicationHead = {
-  status: "live" | "withdrawn";
-  reach: "listed" | "link_only" | null;
-  sourceVersionId: string | null;
-  withdrawalCause: WithdrawalCause | null;
+type LivePage = {
+  status: "live";
+  reach: "listed" | "link_only";
+  sourceVersionId: string;
+  publishedAt: string;
 };
+
+export type PagePublicationHead =
+  | LivePage
+  | { status: "withdrawn"; withdrawalCause: WithdrawalCause | null };
 
 export function pagePublicationState(
   head: PagePublicationHead | null,
-  latestVersionId: string | null,
+  latest: { id: string; updatedAt: string },
 ): PagePublicationState {
   if (head?.status === "live") {
-    if (
-      latestVersionId &&
-      head.sourceVersionId &&
-      latestVersionId.toLowerCase() !== head.sourceVersionId
-    ) {
-      return "older_version_public";
+    const newerDraft =
+      latest.id.toLowerCase() !== head.sourceVersionId ||
+      Date.parse(latest.updatedAt) > Date.parse(head.publishedAt);
+
+    if (head.reach === "link_only") {
+      return newerDraft ? "older_version_shared_by_link" : "shared_by_link";
     }
 
-    return head.reach === "link_only" ? "shared_by_link" : "public";
+    return newerDraft ? "older_version_public" : "public";
   }
 
   if (head?.status === "withdrawn") {
@@ -75,15 +80,12 @@ export async function readPagePublicationHeads(
     ),
   ];
 
-  const releases = new Map<
-    string,
-    { reach: PagePublicationHead["reach"]; sourceVersionId: string | null }
-  >();
+  const releases = new Map<string, LivePage>();
 
   if (releaseIds.length > 0) {
     const releaseRes = await client
       .from("site_releases")
-      .select("id, reach, doc_version_id")
+      .select("id, reach, doc_version_id, published_at")
       .eq("tenant_id", input.tenantId)
       .in("id", releaseIds);
 
@@ -92,31 +94,41 @@ export async function readPagePublicationHeads(
     }
 
     for (const release of releaseRes.data) {
+      if (
+        (release.reach !== "listed" && release.reach !== "link_only") ||
+        !release.doc_version_id ||
+        !Number.isFinite(Date.parse(release.published_at))
+      ) {
+        return { ok: false };
+      }
+
       releases.set(release.id.toLowerCase(), {
-        reach:
-          release.reach === "listed" || release.reach === "link_only"
-            ? release.reach
-            : null,
-        sourceVersionId:
-          release.doc_version_id === null
-            ? null
-            : release.doc_version_id.toLowerCase(),
+        status: "live",
+        reach: release.reach,
+        sourceVersionId: release.doc_version_id.toLowerCase(),
+        publishedAt: release.published_at,
       });
     }
   }
 
   for (const head of heads) {
-    const live = head.status === "live";
+    const id = head.doc_id.toLowerCase();
 
-    const release =
-      live && head.release_id
+    if (head.status === "live") {
+      const release = head.release_id
         ? releases.get(head.release_id.toLowerCase())
         : undefined;
 
-    value.set(head.doc_id.toLowerCase(), {
-      status: live ? "live" : "withdrawn",
-      reach: release?.reach ?? null,
-      sourceVersionId: release?.sourceVersionId ?? null,
+      if (!release) {
+        return { ok: false };
+      }
+
+      value.set(id, release);
+      continue;
+    }
+
+    value.set(id, {
+      status: "withdrawn",
       withdrawalCause:
         head.withdrawal_cause === "manual" ||
         head.withdrawal_cause === "worker_restriction"

@@ -22,6 +22,9 @@ const R_LINK = "a2222222-2222-4222-8222-222222222222";
 const R_FOREIGN = "a5555555-5555-4555-8555-555555555555";
 const V_LIVE = "f1111111-1111-4111-8111-111111111111";
 
+const PUBLISHED_AT = "2026-12-16T10:00:00.500+00:00";
+const SAVED_AT = "2026-12-16T10:00:00.000Z";
+
 const head = (
   tenant: string,
   doc: string,
@@ -39,7 +42,10 @@ const head = (
   withdrawal_cause: cause,
 });
 
-function store(failures?: Record<string, { message: string }>) {
+function store(
+  failures?: Record<string, { message: string }>,
+  release?: Record<string, string | null>,
+) {
   return strictTableClient<Record<string, string | null>>(
     {
       site_release_heads: [
@@ -55,18 +61,22 @@ function store(failures?: Record<string, { message: string }>) {
           id: R_LIVE,
           reach: "listed",
           doc_version_id: V_LIVE.toUpperCase(),
+          published_at: PUBLISHED_AT,
+          ...release,
         },
         {
           tenant_id: TENANT,
           id: R_LINK,
           reach: "link_only",
-          doc_version_id: null,
+          doc_version_id: LINK,
+          published_at: PUBLISHED_AT,
         },
         {
           tenant_id: OTHER,
           id: R_FOREIGN,
           reach: "listed",
-          doc_version_id: null,
+          doc_version_id: LINK,
+          published_at: PUBLISHED_AT,
         },
       ],
     },
@@ -120,22 +130,36 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
         status: "live",
         reach: "listed",
         sourceVersionId: V_LIVE,
-        withdrawalCause: null,
+        publishedAt: PUBLISHED_AT,
       },
       [LINK]: {
         status: "live",
         reach: "link_only",
-        sourceVersionId: null,
-        withdrawalCause: null,
+        sourceVersionId: LINK,
+        publishedAt: PUBLISHED_AT,
       },
       [WITHDRAWN]: {
         status: "withdrawn",
-        reach: null,
-        sourceVersionId: null,
         withdrawalCause: "worker_restriction",
       },
     });
   });
+
+  it.each<Record<string, string | null>>([
+    { id: R_FOREIGN },
+    { reach: null },
+    { reach: "unknown" },
+    { doc_version_id: null },
+    { published_at: null },
+    { published_at: "invalid" },
+  ])(
+    "rejects a successful but incomplete live release read (%j)",
+    async (release) => {
+      await expect(read(store(undefined, release), [LIVE])).resolves.toEqual({
+        ok: false,
+      });
+    },
+  );
 
   it("reads nothing for no pages, and fails closed when either read fails", async () => {
     const empty = store();
@@ -157,26 +181,28 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
       status: "live",
       reach: "listed",
       sourceVersionId: V_LIVE,
-      withdrawalCause: null,
+      publishedAt: PUBLISHED_AT,
     } as const;
 
-    expect(pagePublicationState(null, V_LIVE)).toBe("editors_only");
-    expect(pagePublicationState(live, V_LIVE.toUpperCase())).toBe("public");
-    expect(pagePublicationState(live, null)).toBe("public");
-    expect(pagePublicationState(live, NEVER)).toBe("older_version_public");
-    expect(pagePublicationState({ ...live, reach: "link_only" }, V_LIVE)).toBe(
+    const latest = { id: V_LIVE.toUpperCase(), updatedAt: SAVED_AT };
+    expect(pagePublicationState(null, latest)).toBe("editors_only");
+    expect(pagePublicationState(live, latest)).toBe("public");
+    expect(pagePublicationState(live, { ...latest, id: NEVER })).toBe(
+      "older_version_public",
+    );
+    expect(pagePublicationState({ ...live, reach: "link_only" }, latest)).toBe(
       "shared_by_link",
     );
     expect(
       pagePublicationState(
         { ...live, status: "withdrawn", withdrawalCause: "manual" },
-        V_LIVE,
+        latest,
       ),
     ).toBe("withdrawn");
     expect(
       pagePublicationState(
         { ...live, status: "withdrawn", withdrawalCause: "worker_restriction" },
-        V_LIVE,
+        latest,
       ),
     ).toBe("withdrawn_automatically");
   });

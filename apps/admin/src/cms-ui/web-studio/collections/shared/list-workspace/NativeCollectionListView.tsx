@@ -79,7 +79,14 @@ function StudioCollectionListView({
   const publication = usePagePublication(
     studioConfig.hasDrafts
       ? [...listedDocs, ...groupedDocs].flatMap((doc) =>
-          isJsonBodyRecord(doc) && isString(doc.id) ? [doc.id] : [],
+          isJsonBodyRecord(doc) && isString(doc.id)
+            ? [
+                {
+                  id: doc.id,
+                  updatedAt: isString(doc.updatedAt) ? doc.updatedAt : null,
+                },
+              ]
+            : [],
         )
       : [],
   );

@@ -905,6 +905,9 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
   const url = (ids: string, locale = "") =>
     `https://admin.test/web-studio/api/web-studio/page-publication?ids=${ids}${locale}`;
 
+  const publishedAt = "2026-12-16T10:00:00.500+00:00";
+  const savedAt = "2026-12-16T10:00:00.000Z";
+
   function seedHeads() {
     const filters: Record<string, string> = {};
 
@@ -955,7 +958,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
             { id: R_LIVE, reach: "listed", doc_version_id: V_LIVE },
             { id: R_OLDER, reach: "listed", doc_version_id: V_OLDER_SOURCE },
             { id: R_LINKED, reach: "link_only", doc_version_id: V_LINKED },
-          ],
+          ].map((release) => ({ ...release, published_at: publishedAt })),
           error: null,
         };
       }
@@ -974,8 +977,63 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
         { id: V_LINKED, parent: LINKED },
         { id: randomUUID(), parent: PULLED },
         { id: randomUUID(), parent: NEVER },
+      ].map((version) => ({ ...version, updatedAt: savedAt })),
+    });
+
+  it("shows newer autosaves even when Payload reuses both published version IDs", async () => {
+    seedHeads();
+    const req = await makeReq(url([LIVE, LINKED].join(",")), "GET");
+
+    const versions = [
+      { id: V_LIVE, parent: LIVE },
+      { id: V_LINKED, parent: LINKED },
+    ];
+
+    const findVersions = vi
+      .fn()
+      .mockResolvedValueOnce({
+        docs: versions.map((version) => ({ ...version, updatedAt: savedAt })),
+      })
+      .mockResolvedValueOnce({
+        docs: versions.map((version) => ({
+          ...version,
+          updatedAt: "2026-12-16T10:00:02.000Z",
+        })),
+      });
+
+    req.payload.findVersions = findVersions;
+
+    const published = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(published.json()).resolves.toEqual({
+      states: { [LIVE]: "public", [LINKED]: "shared_by_link" },
+    });
+
+    const edited = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(edited.json()).resolves.toEqual({
+      states: {
+        [LIVE]: "older_version_public",
+        [LINKED]: "older_version_shared_by_link",
+      },
+    });
+    expect(findVersions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: { parent: true, updatedAt: true },
+      }),
+    );
+  });
+
+  it("omits missing and malformed Payload versions instead of assuming a live page is current", async () => {
+    seedHeads();
+    const req = await makeReq(url([LIVE, OLDER, LINKED].join(",")), "GET");
+    req.payload.findVersions = latestVersions().mockResolvedValueOnce({
+      docs: [
+        { id: V_LIVE, parent: LIVE },
+        { id: V_LINKED, parent: LINKED, updatedAt: "invalid" },
       ],
     });
+    const response = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(response.json()).resolves.toEqual({ states: {} });
+  });
 
   it("answers the editor's state for every page the editor may read, and none for a page it may not", async () => {
     const filters = seedHeads();

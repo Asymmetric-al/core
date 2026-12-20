@@ -65,7 +65,7 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
   {
     file: "packages/api/src/cms/publish/page-publication.ts",
     table: "site_releases",
-    match: "id, reach, doc_version_id",
+    match: "id, reach, doc_version_id, published_at",
     reason:
       "Web Studio lists read live page releases on the caller's session; service_role has no privilege on site_releases.",
   },

@@ -61,6 +61,7 @@ import type { GridBulkOptions } from "./grid-bulk-actions";
 import { GridGroupByMenu } from "./grid-group-by-menu";
 import { GridSortMenu } from "./grid-sort-menu";
 import { GridViewMenu } from "./grid-view-menu";
+import { pageListQueryCorrection } from "./page-list-query";
 import { PagePublicationBadge } from "./page-publication";
 import {
   activeAccessors,
@@ -424,15 +425,9 @@ function useGridColumns({
       ]
     : [];
 
-  // Drafts collections get one status badge column; Payload's own
-  // `_status` column would repeat it as plain text.
   const rest: DataGridColumnDef<GridRow>[] = columns.flatMap(
     (payloadColumn) => {
-      if (
-        !isDataColumn(payloadColumn) ||
-        payloadColumn.accessor === primaryAccessor ||
-        (hasDrafts && payloadColumn.accessor === "_status")
-      ) {
+      if (payloadColumn.accessor === primaryAccessor) {
         return [];
       }
 
@@ -822,7 +817,7 @@ function GroupGrid({
  * query and column state, and every sort, page, size, search, filter and
  * column change goes back through Payload's own handlers (URL + preferences).
  */
-export function NativeCollectionGrid({
+function CollectionGrid({
   title,
   useAsTitle,
   hasDrafts,
@@ -867,7 +862,11 @@ export function NativeCollectionGrid({
   const [refiningFrom, setRefiningFrom] = useState<unknown>(null);
 
   const columns: Column[] = payloadColumns ?? [];
-  const dataColumns = columns.filter(isDataColumn);
+
+  const dataColumns = columns.filter(
+    (column) =>
+      isDataColumn(column) && !(hasDrafts && column.accessor === "_status"),
+  );
 
   const primaryAccessor = dataColumns.some(
     (column) => column.accessor === useAsTitle,
@@ -1174,8 +1173,7 @@ export function NativeCollectionGrid({
     : visibleOthers.find(
         (column) =>
           column.accessor === sorting[0]?.id &&
-          column.accessor !== secondaryColumn?.accessor &&
-          !(hasDrafts && column.accessor === "_status"),
+          column.accessor !== secondaryColumn?.accessor,
       );
 
   // Records with the same title differ by tenant, so a shown Tenant column
@@ -1478,5 +1476,26 @@ export function NativeCollectionGrid({
       }
       toolbar={toolbar}
     />
+  );
+}
+
+export function NativeCollectionGrid(props: NativeCollectionGridProps) {
+  const { query, refineListData } = useListQuery();
+
+  const correction = useMemo(
+    () => (props.hasDrafts ? pageListQueryCorrection(query) : null),
+    [props.hasDrafts, query],
+  );
+
+  useEffect(() => {
+    if (correction) {
+      runDetached(refineListData(correction));
+    }
+  }, [correction, refineListData]);
+
+  return correction ? (
+    <div role="status">Loading pages…</div>
+  ) : (
+    <CollectionGrid {...props} />
   );
 }

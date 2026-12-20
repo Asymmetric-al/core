@@ -9,6 +9,11 @@ import { z } from "zod";
 
 import type { PagePublicationState } from "@asym/api/cms/publish/page-publication";
 
+export const PAGE_PUBLICATION_QUERY_KEY = [
+  "web-studio",
+  "page-publication",
+] as const;
+
 const PAGE_PUBLICATION_BATCH = 100;
 
 const PAGE_ID =
@@ -24,6 +29,7 @@ const PAGE_PUBLICATION_STATES = [
   "public",
   "shared_by_link",
   "older_version_public",
+  "older_version_shared_by_link",
   "withdrawn",
   "withdrawn_automatically",
 ] as const satisfies readonly PagePublicationState[];
@@ -37,6 +43,10 @@ const BADGES = {
   public: { label: "Public", variant: "success" },
   shared_by_link: { label: "Shared by link", variant: "success" },
   older_version_public: { label: "Older version public", variant: "warning" },
+  older_version_shared_by_link: {
+    label: "Older version shared by link",
+    variant: "warning",
+  },
   withdrawn: { label: "Withdrawn", variant: "info" },
   withdrawn_automatically: {
     label: "Withdrawn automatically",
@@ -51,7 +61,9 @@ export const PagePublicationContext = createContext<PagePublication | null>(
   null,
 );
 
-export function usePagePublication(ids: readonly string[]): PagePublication {
+export function usePagePublication(
+  rows: readonly { id: string; updatedAt: string | null }[],
+): PagePublication {
   const {
     config: {
       routes: { api },
@@ -60,16 +72,30 @@ export function usePagePublication(ids: readonly string[]): PagePublication {
 
   const locale = useLocale()?.code || "en";
 
-  const pageIds = [
-    ...new Set(
-      ids.flatMap((id) => (PAGE_ID.test(id) ? [id.toLowerCase()] : [])),
-    ),
-  ].sort((first, second) => first.localeCompare(second));
+  const revisions = new Map<string, string | null>();
+
+  for (const row of rows) {
+    if (PAGE_ID.test(row.id)) {
+      revisions.set(row.id.toLowerCase(), row.updatedAt);
+    }
+  }
+
+  const pageIds = [...revisions.keys()].sort((first, second) =>
+    first.localeCompare(second),
+  );
 
   const query = useQuery({
-    queryKey: ["web-studio", "page-publication", api, locale, pageIds],
+    queryKey: [
+      ...PAGE_PUBLICATION_QUERY_KEY,
+      api,
+      locale,
+      pageIds,
+      pageIds.map((id) => revisions.get(id)),
+    ],
     enabled: pageIds.length > 0,
+    gcTime: 0,
     staleTime: 0,
+    refetchOnWindowFocus: true,
     retry: false,
     queryFn: async ({ signal }) => {
       const batches = await Promise.all(
@@ -113,7 +139,7 @@ export function usePagePublication(ids: readonly string[]): PagePublication {
     return { status: "unavailable", states: {} };
   }
 
-  return query.data
+  return query.data && !query.isFetching
     ? { status: "ready", states: query.data }
     : { status: pageIds.length > 0 ? "loading" : "ready", states: {} };
 }
@@ -121,14 +147,14 @@ export function usePagePublication(ids: readonly string[]): PagePublication {
 export function PagePublicationBadge({ id }: { id: string }) {
   const publication = useContext(PagePublicationContext);
 
-  if (publication?.status === "unavailable") {
-    return <Badge variant="outline">Status unavailable</Badge>;
+  if (!publication || publication.status === "loading") {
+    return null;
   }
 
-  const state = publication?.states[id.toLowerCase()];
+  const state = publication.states[id.toLowerCase()];
 
-  if (!state) {
-    return null;
+  if (!state || publication.status === "unavailable") {
+    return <Badge variant="outline">Status unavailable</Badge>;
   }
 
   const badge = BADGES[state];

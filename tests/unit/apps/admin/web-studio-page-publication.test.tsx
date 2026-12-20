@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  focusManager,
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -25,8 +26,14 @@ vi.mock(
 const page = (n: number) =>
   `${n.toString(16).padStart(8, "0")}-1111-4111-8111-111111111111`;
 
-function List({ ids }: { ids: string[] }) {
-  const publication = usePagePublication(ids);
+function List({
+  ids,
+  updatedAt = "2026-12-16T10:00:00.000Z",
+}: {
+  ids: string[];
+  updatedAt?: string;
+}) {
+  const publication = usePagePublication(ids.map((id) => ({ id, updatedAt })));
 
   return (
     <PagePublicationContext value={publication}>
@@ -48,6 +55,7 @@ function renderList(ids: string[]) {
 
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   vi.unstubAllGlobals();
 });
 
@@ -93,6 +101,50 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     expect(asked.flat().toSorted(byText)).toEqual(ids.toSorted(byText));
     expect(screen.getAllByText("Public")).toHaveLength(2);
     expect(screen.getAllByText("Editors only")).toHaveLength(100);
+  });
+
+  it("shows unavailable only for a visible page omitted from an otherwise successful read", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        states: { [page(1)]: "shared_by_link" },
+      }),
+    );
+    renderList([page(1), page(2)]);
+    await screen.findByText("Shared by link");
+    expect(screen.getByText("Status unavailable")).toBeTruthy();
+  });
+
+  it("rechecks an in-place autosave and a withdrawal in another tab, even with focus refetch off by default", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { refetchOnWindowFocus: false } },
+    });
+
+    const id = page(1);
+    let state = "shared_by_link";
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ states: { [id]: state } }),
+    );
+
+    const list = (updatedAt: string) => (
+      <QueryClientProvider client={client}>
+        <List ids={[id]} updatedAt={updatedAt} />
+      </QueryClientProvider>
+    );
+
+    const view = render(list("2026-12-16T10:00:00.000Z"));
+    await screen.findByText("Shared by link");
+    state = "older_version_shared_by_link";
+    view.rerender(list("2026-12-16T10:00:02.000Z"));
+    await screen.findByText("Older version shared by link");
+    expect(screen.queryByText("Shared by link")).toBeNull();
+
+    state = "withdrawn";
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await screen.findByText("Withdrawn");
+    expect(screen.queryByText("Older version shared by link")).toBeNull();
   });
 
   it("shows the state as unavailable, never as a guess, when Core cannot answer", async () => {
