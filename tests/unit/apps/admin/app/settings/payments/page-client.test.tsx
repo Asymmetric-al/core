@@ -292,22 +292,21 @@ describe("Mission Control payment accounts screen", () => {
     expect(screen.queryByRole("button", { name: /onboarding/i })).toBeNull();
   });
 
-  it("ISM-21: offers a restricted binding a hosted Stripe link to resolve its requirements", async () => {
+  const restricted = {
+    id: "00000000-0000-0000-0000-000000000099",
+    version: 1,
+    status: "restricted",
+    provider_account_ref: "acct_restricted1",
+    livemode: false,
+    activated_at: "2026-11-23T01:00:00Z",
+    restricted_at: "2026-12-01T00:00:00Z",
+    disconnected_at: null,
+    created_at: "2026-11-23T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+  };
+
+  function mockRemediation(bindingId: string, accountId: string) {
     requests.push(onboard);
-
-    const restricted = {
-      id: "00000000-0000-0000-0000-000000000099",
-      version: 1,
-      status: "restricted",
-      provider_account_ref: "acct_restricted1",
-      livemode: false,
-      activated_at: "2026-11-23T01:00:00Z",
-      restricted_at: "2026-12-01T00:00:00Z",
-      disconnected_at: null,
-      created_at: "2026-11-23T00:00:00Z",
-      updated_at: "2026-12-01T00:00:00Z",
-    };
-
     mocks.fetch
       .mockResolvedValueOnce(
         Response.json({
@@ -332,12 +331,12 @@ describe("Mission Control payment accounts screen", () => {
               version: 1,
               status: "confirmed",
               provider_account_id: "acct_restricted1",
-              binding_id: restricted.id,
+              binding_id: bindingId,
               binding_status: "restricted",
               created_at: null,
               replayed: true,
             },
-            providerAccountId: "acct_restricted1",
+            providerAccountId: accountId,
             onboardingUrl: "https://connect.stripe.com/setup/restricted-link",
             expiresAt: "2030-01-01T00:00:00.000Z",
             requestId: "req-onboarding",
@@ -345,7 +344,9 @@ describe("Mission Control payment accounts screen", () => {
           { status: 200 },
         ),
       );
+  }
 
+  async function resolveRequirements() {
     render(<PaymentAccountsPage />);
 
     await screen.findByText("Restricted (v1)");
@@ -355,13 +356,47 @@ describe("Mission Control payment accounts screen", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Resolve Stripe requirements" }),
     );
+  }
 
+  it("ISM-21: offers a restricted binding a hosted Stripe link to resolve its requirements", async () => {
+    mockRemediation(restricted.id, restricted.provider_account_ref);
+    await resolveRequirements();
     await waitFor(() => {
       expect(mocks.loadDocument).toHaveBeenCalledWith(
         "https://connect.stripe.com/setup/restricted-link",
       );
     });
+    expect(mocks.fetch).toHaveBeenLastCalledWith(
+      "/api/admin/payment-accounts",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          restricted_binding: {
+            id: restricted.id,
+            legal_entity_id: entityA.id,
+          },
+          reason: "Stripe restricted card payments",
+        }),
+      }),
+    );
   });
+
+  it.each([
+    ["another-binding", restricted.provider_account_ref],
+    [restricted.id, "acct_another"],
+  ])(
+    "does not redirect to a different binding or Stripe account (%s, %s)",
+    async (bindingId, accountId) => {
+      mockRemediation(bindingId, accountId);
+      requests.push(readAccounts);
+      mocks.fetch.mockResolvedValueOnce(
+        Response.json({ error: "Unavailable" }, { status: 503 }),
+      );
+      await resolveRequirements();
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      expect(mocks.loadDocument).not.toHaveBeenCalled();
+    },
+  );
 
   it("ISM-21: says onboarding started when Stripe has not yet confirmed the account, never Not connected", async () => {
     mocks.fetch.mockResolvedValueOnce(

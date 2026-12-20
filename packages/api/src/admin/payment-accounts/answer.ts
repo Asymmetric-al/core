@@ -73,12 +73,27 @@ export const paymentOnboardingAnswerSchema = z.object({
   requestId: z.string(),
 });
 
-export function paymentOnboardingReceiptSchema(legalEntityId: string) {
-  return paymentOnboardingAnswerSchema.extend({
-    intent: paymentOnboardingIntentSchema.extend({
-      legal_entity_id: z.literal(legalEntityId),
-    }),
-  });
+export function paymentOnboardingReceiptSchema(
+  legalEntityId: string,
+  restricted?: PaymentLegalEntity["currentBinding"],
+) {
+  return paymentOnboardingAnswerSchema
+    .extend({
+      intent: paymentOnboardingIntentSchema.extend({
+        legal_entity_id: z.literal(legalEntityId),
+      }),
+    })
+    .refine(
+      ({ intent, providerAccountId }) =>
+        !restricted ||
+        (intent.status === "confirmed" &&
+          intent.binding_status === "restricted" &&
+          intent.binding_id === restricted.id &&
+          intent.version === restricted.version &&
+          intent.livemode === restricted.livemode &&
+          intent.provider_account_id === restricted.provider_account_ref &&
+          providerAccountId === restricted.provider_account_ref),
+    );
 }
 
 export const paymentTaxIdAnswerSchema = z.object({

@@ -6,14 +6,21 @@ import {
   PAYMENT_BINDING_STATUSES,
   paymentOnboardingIntentSchema,
 } from "./answer";
-import type { PaymentAccountsAnswer, PaymentOnboardingAnswer } from "./answer";
+import type {
+  PaymentAccountsAnswer,
+  PaymentOnboardingAnswer,
+  PaymentOnboardingIntent,
+} from "./answer";
+import { requireFreshProof } from "../../identity/require-fresh-proof";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
+  ApiHttpError,
   ensureJsonBody,
   logApiError,
   toErrorResponse,
 } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import type { OperationContext } from "../../shared/with-operation";
 import { createStripeClient } from "../../stripe/client";
 import {
   ConnectedAccountMismatchError,
@@ -70,12 +77,29 @@ type OnboardingIntentRow = z.infer<typeof onboardingIntentRowSchema>;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const beginOnboardingBodySchema = z.object({
-  legal_entity_id: z
-    .string()
-    .regex(UUID_PATTERN, "Valid legal_entity_id is required."),
-  reason: z.string().trim().min(1, "A non-blank reason is required.").max(500),
+const legalEntityId = z
+  .string()
+  .regex(UUID_PATTERN, "Valid legal_entity_id is required.");
+
+const reason = z
+  .string()
+  .trim()
+  .min(1, "A non-blank reason is required.")
+  .max(500);
+
+const restrictedBinding = z.object({
+  id: z.string().regex(UUID_PATTERN),
+  legal_entity_id: legalEntityId,
 });
+
+const beginOnboardingBodySchema = z.union([
+  z.strictObject({ restricted_binding: restrictedBinding, reason }),
+  z.object({
+    legal_entity_id: legalEntityId,
+    reason,
+    restricted_binding: z.never().optional(),
+  }),
+]);
 
 const PROGRAM_LIVEMODE = false;
 
@@ -174,6 +198,53 @@ function keyStateUnavailableMessage(
   }
 
   return keyState.message;
+}
+
+async function restrictedBindingIntent(
+  client: OperationContext["sessionClient"],
+  tenantId: string,
+  expected: z.infer<typeof restrictedBinding>,
+) {
+  const { data: binding, error } = await client
+    .from("payment_account_bindings")
+    .select("status, version, provider_account_ref, onboarding_intent_id")
+    .eq("tenant_id", tenantId)
+    .eq("legal_entity_id", expected.legal_entity_id)
+    .eq("livemode", PROGRAM_LIVEMODE)
+    .eq("id", expected.id)
+    .maybeSingle();
+
+  if (error) {
+    return { data: null, error };
+  }
+
+  if (
+    binding?.status !== "restricted" ||
+    !binding.onboarding_intent_id ||
+    !binding.provider_account_ref
+  ) {
+    throw new ApiHttpError(
+      409,
+      "The restricted payment account changed. Refresh payment accounts before continuing.",
+    );
+  }
+
+  return {
+    data: {
+      intent_id: binding.onboarding_intent_id,
+      tenant_id: tenantId,
+      legal_entity_id: expected.legal_entity_id,
+      livemode: PROGRAM_LIVEMODE,
+      version: binding.version,
+      status: "confirmed",
+      provider_account_id: binding.provider_account_ref,
+      binding_id: expected.id,
+      binding_status: binding.status,
+      created_at: null,
+      replayed: true,
+    } satisfies PaymentOnboardingIntent,
+    error: null,
+  };
 }
 
 export interface PaymentAccountsHandlerDeps {
@@ -361,15 +432,28 @@ export function createPaymentAccountsHandlers(
           );
         }
 
-        const intentRes = await sessionClient.rpc(
-          "begin_payment_account_onboarding",
-          {
-            p_tenant_id: auth.tenantId,
-            p_legal_entity_id: parsed.data.legal_entity_id,
-            p_livemode: PROGRAM_LIVEMODE,
-            p_reason: parsed.data.reason,
-          },
-        );
+        const command = parsed.data;
+
+        if (command.restricted_binding) {
+          const refusal = await requireFreshProof(request, auth, sessionClient);
+
+          if (refusal) {
+            return refusal;
+          }
+        }
+
+        const intentRes = command.restricted_binding
+          ? await restrictedBindingIntent(
+              sessionClient,
+              auth.tenantId,
+              command.restricted_binding,
+            )
+          : await sessionClient.rpc("begin_payment_account_onboarding", {
+              p_tenant_id: auth.tenantId,
+              p_legal_entity_id: command.legal_entity_id,
+              p_livemode: PROGRAM_LIVEMODE,
+              p_reason: command.reason,
+            });
 
         if (intentRes.error || intentRes.data === null) {
           const staffRefusal = databaseStaffRefusal(intentRes.error);
@@ -462,6 +546,10 @@ export function createPaymentAccountsHandlers(
 
           if (staffRefusal) {
             return staffRefusal;
+          }
+
+          if (entitiesRes.error?.code === "42501") {
+            throw entitiesRes.error;
           }
 
           return NextResponse.json(

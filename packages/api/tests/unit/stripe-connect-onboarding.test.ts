@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { defined } from "../fixtures/defined";
+import { strictTableClient } from "../fixtures/strict-table-client";
 import { createPaymentAccountsHandlers } from "../../src/admin/payment-accounts/route";
 import {
   CONNECTED_ACCOUNT_INCLUDE,
@@ -51,12 +52,13 @@ type FakeSessionClient = {
 };
 
 type PostBody = {
-  legal_entity_id: string;
+  legal_entity_id?: string;
+  restricted_binding?: { id: string; legal_entity_id: string };
   reason: string;
   idempotency_key?: string;
 };
 
-const DEFAULT_POST_BODY: PostBody = {
+const DEFAULT_POST_BODY = {
   legal_entity_id: "22222222-2222-2222-2222-222222222222",
   reason: "Initial setup",
 };
@@ -87,11 +89,57 @@ const rpcArgsSchema = z.looseObject({
 });
 
 let sessionClient: FakeSessionClient | undefined;
+const staffProof = vi.fn<() => string | null>();
 const ORIGIN = "https://admin.asymmetric.al";
+const ENTITY_ID = DEFAULT_POST_BODY.legal_entity_id;
+
+const RESTRICTED = {
+  id: "55555555-5555-5555-5555-555555555555",
+  tenant_id: tenantId,
+  legal_entity_id: ENTITY_ID,
+  livemode: false,
+  version: 1,
+  status: "restricted",
+  provider_account_ref: "acct_mine",
+  onboarding_intent_id: "44444444-4444-4444-4444-444444444444",
+};
+
+const REMEDIATION = {
+  restricted_binding: { id: RESTRICTED.id, legal_entity_id: ENTITY_ID },
+  reason: "Stripe restricted card payments",
+};
+
+let binding: Omit<typeof RESTRICTED, "onboarding_intent_id"> & {
+  onboarding_intent_id: string | null;
+};
+
+async function readBinding(url: URL) {
+  const table = "payment_account_bindings";
+
+  const db = strictTableClient({
+    [table]: [binding, { ...RESTRICTED, tenant_id: "another-tenant" }],
+  });
+
+  const query = db.from(table).select(defined(url.searchParams.get("select")));
+
+  for (const [field, filter] of url.searchParams) {
+    if (field !== "select") {
+      expect(filter).toMatch(/^eq\./);
+      query.eq(
+        field,
+        field === "livemode" ? filter === "eq.true" : filter.slice(3),
+      );
+    }
+  }
+
+  return Response.json((await query).data);
+}
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN);
   sessionClient = undefined;
+  binding = RESTRICTED;
+  staffProof.mockReset().mockReturnValue("password");
   offlineCaller(
     async (url, request) => {
       if (url.pathname === "/rest/v1/rpc/check_staff_session") {
@@ -104,8 +152,15 @@ beforeEach(() => {
           state: "active",
           user_id: userId,
           session_id: "staff-session",
-          proof: "password",
+          proof: staffProof(),
         });
+      }
+
+      if (
+        url.pathname === "/rest/v1/payment_account_bindings" &&
+        url.searchParams.has("id")
+      ) {
+        return await readBinding(url);
       }
 
       if (
@@ -133,8 +188,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
-const ENTITY_ID = "22222222-2222-2222-2222-222222222222";
 
 const ENTITY = {
   id: ENTITY_ID,
@@ -722,6 +775,84 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     );
   });
 
+  it.each([
+    ["disconnected", { status: "disconnected" }],
+    ["active", { status: "active" }],
+    ["pending", { status: "pending" }],
+    ["replaced", { id: "66666666-6666-6666-6666-666666666666" }],
+    ["another legal entity", { legal_entity_id: "another-entity" }],
+    ["live mode", { livemode: true }],
+    ["missing intent", { onboarding_intent_id: null }],
+    ["missing account", { provider_account_ref: "" }],
+  ] as const)(
+    "refuses a stale restricted binding (%s) without starting another account",
+    async (_state, change) => {
+      const fake = createFakeStripe();
+      const { session, rpcCalls } = createFakeSession();
+      sessionClient = session;
+      binding = { ...RESTRICTED, ...change };
+      const { handlers } = handlersWith(fake);
+
+      const res = await post(handlers, REMEDIATION);
+
+      expect(res.status).toBe(409);
+      expect(rpcCalls.map(({ fn }) => fn)).not.toContain(
+        "begin_payment_account_onboarding",
+      );
+      expect(fake.providerCallCount()).toBe(0);
+    },
+  );
+
+  it("never falls back to a start for malformed or ambiguous remediation", async () => {
+    const fake = createFakeStripe();
+    const { session, rpcCalls } = createFakeSession();
+    sessionClient = session;
+    const { handlers } = handlersWith(fake);
+
+    for (const body of [
+      { ...DEFAULT_POST_BODY, ...REMEDIATION },
+      {
+        ...REMEDIATION,
+        restricted_binding: { id: "", legal_entity_id: ENTITY_ID },
+      },
+    ]) {
+      expect((await post(handlers, body)).status).toBe(400);
+    }
+
+    expect(rpcCalls).toHaveLength(0);
+    expect(fake.providerCallCount()).toBe(0);
+  });
+
+  it("refuses remediation when proof expires while the command is being read", async () => {
+    const fake = createFakeStripe();
+    staffProof.mockReturnValueOnce("password").mockReturnValue(null);
+    sessionClient = createFakeSession().session;
+    const res = await post(handlersWith(fake).handlers, REMEDIATION);
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "FRESH_PROOF_REQUIRED",
+    });
+    expect(fake.providerCallCount()).toBe(0);
+  });
+
+  it("requires the database capability for remediation before calling Stripe", async () => {
+    const fake = createFakeStripe();
+
+    const { session, rpcCalls } = createFakeSession({
+      refuseWith: { code: "42501", message: "no authority" },
+    });
+
+    sessionClient = session;
+    const res = await post(handlersWith(fake).handlers, REMEDIATION);
+
+    expect(res.status).toBe(403);
+    expect(rpcCalls.map(({ fn }) => fn)).toEqual([
+      "list_payment_legal_entities",
+    ]);
+    expect(fake.providerCallCount()).toBe(0);
+  });
+
   it("a crash after Stripe created the account, then a retry, leaves one account", async () => {
     const fake = createFakeStripe();
     const { session } = createFakeSession();
@@ -849,11 +980,23 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       },
     });
 
-    sessionClient = createFakeSession({
-      confirmed: { accountId: "acct_mine", bindingStatus: "restricted" },
-    }).session;
-    const ok = await post(handlersWith(fake).handlers);
+    const { session, rpcCalls } = createFakeSession();
+    sessionClient = session;
+    const ok = await post(handlersWith(fake).handlers, REMEDIATION);
+    expect(rpcCalls.map(({ fn }) => fn)).toEqual([
+      "list_payment_legal_entities",
+    ]);
     expect(ok.status).toBe(200);
+    await expect(ok.json()).resolves.toMatchObject({
+      providerAccountId: "acct_mine",
+      intent: {
+        intent_id: intentId,
+        status: "confirmed",
+        binding_id: RESTRICTED.id,
+        binding_status: "restricted",
+        replayed: true,
+      },
+    });
     expect(fake.calls.create).toHaveLength(0);
     expect(fake.calls.retrieve).toEqual(["acct_mine"]);
     expect(fake.calls.links.at(-1)).toEqual(
@@ -862,6 +1005,15 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     expect(fake.calls.links.at(-1)).toMatchObject({
       use_case: { type: "account_onboarding" },
     });
+
+    for (const bindingStatus of ["restricted", "pending"]) {
+      sessionClient = createFakeSession({
+        confirmed: { accountId: "acct_mine", bindingStatus },
+      }).session;
+      const legacy = await post(handlersWith(fake).handlers);
+      expect(legacy.status).toBe(200);
+      expect(fake.calls.create).toHaveLength(0);
+    }
 
     sessionClient = createFakeSession({
       confirmed: { accountId: "acct_theirs", bindingStatus: "pending" },

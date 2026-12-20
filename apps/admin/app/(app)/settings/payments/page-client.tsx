@@ -362,6 +362,17 @@ export default function PaymentAccountsPage() {
   const handleStartOnboarding = async (entity: LegalEntityPaymentAccount) => {
     const reason = (reasons[entity.id] ?? "").trim();
 
+    const restricted =
+      entity.currentBinding?.status === "restricted"
+        ? entity.currentBinding
+        : null;
+
+    const target = restricted
+      ? {
+          restricted_binding: { id: restricted.id, legal_entity_id: entity.id },
+        }
+      : { legal_entity_id: entity.id };
+
     if (!reason) {
       toast.error("Reason required", {
         description:
@@ -379,12 +390,9 @@ export default function PaymentAccountsPage() {
           ownApiFetch("/api/admin/payment-accounts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              legal_entity_id: entity.id,
-              reason,
-            }),
+            body: JSON.stringify({ ...target, reason }),
           }),
-        paymentOnboardingReceiptSchema(entity.id),
+        paymentOnboardingReceiptSchema(entity.id, restricted),
         { refused: "Request failed.", unknown: UNKNOWN_ONBOARDING },
       );
 
