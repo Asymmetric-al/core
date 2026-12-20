@@ -72,7 +72,6 @@ export type {
 
 export type {
   AdminLocation,
-  AdminLinkedMissionary,
   AdminLocationLinkedEntities,
 } from "./admin-locations";
 
