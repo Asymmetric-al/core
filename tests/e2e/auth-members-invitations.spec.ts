@@ -1277,7 +1277,6 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       [noContact, "asked not to be contacted"],
       [bounced, "This address bounced."],
       [spam, "reported mail as spam"],
-      [uncertain, "Delivery could not be confirmed"],
     ] as const) {
       const row = page
         .getByRole("listitem")
@@ -1288,6 +1287,18 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         "Revoke this invitation and invite again",
       );
     }
+
+    const uncertainRow = page
+      .getByRole("listitem")
+      .filter({ has: page.getByText(uncertain, { exact: true }) });
+
+    await expect(uncertainRow).toContainText("Delivery could not be confirmed");
+    await expect(uncertainRow).toContainText(
+      /private link.*unavailable.*even after revocation/i,
+    );
+    await expect(uncertainRow).toContainText(
+      /revoke this invitation and invite again when your email sender is ready/i,
+    );
 
     expect(recorder.uncertainKeys).toHaveLength(1);
     expect(records.rows.map(({ status }) => status)).toEqual([
@@ -1351,6 +1362,36 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           .getByRole("listitem")
           .filter({ has: page.getByText(noSender, { exact: true }) }),
       ).toContainText("Check the organization’s email settings");
+
+      await uncertainRow
+        .getByRole("button", { name: `Revoke invitation for ${uncertain}` })
+        .click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Reason").fill("Replace unconfirmed invitation");
+      await dialog.getByRole("button", { name: "Revoke invitation" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(uncertainRow).toContainText("Revoked");
+
+      await page.getByRole("button", { name: "Invite member" }).click();
+      await dialog.getByLabel("Email address").fill(uncertain);
+      await dialog.getByLabel("Reason").fill("Request a replacement");
+
+      const refusal = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          response.url().endsWith("/api/admin/members/invitations"),
+      );
+
+      await dialog.getByRole("button", { name: "Create invitation" }).click();
+      const response = await refusal;
+      expect(response.status()).toBe(409);
+      expect(await response.json()).not.toHaveProperty("handoffUrl");
+      await expect(dialog.getByRole("alert")).toContainText(
+        /private link.*unavailable.*even after revocation.*email sender is ready/i,
+      );
+      await expect(dialog.getByLabel("Private invitation link")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
     } finally {
       await withOwner(stack, (db) =>
         db.query(
@@ -1360,6 +1401,14 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       );
     }
 
+    const replacement = await createInviteFromMembersScreen(page, {
+      email: uncertain,
+      role: "staff",
+      reason: "Replace by email once the sender is ready",
+    });
+
+    await expect.poll(() => recorder.events.has(replacement)).toBe(true);
+    expect(recorder.uncertainKeys).toHaveLength(1);
     recorder.transport.available = false;
 
     const reissued = await createInviteFromMembersScreen(page, {
