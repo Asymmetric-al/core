@@ -38,6 +38,20 @@ For each claim, the runtime:
 7. records run, finding, dedupe, downstream, and audit outcomes before
    releasing the lease.
 
+## Reading a successful run
+
+Each list source returns one sample of up to `threshold.maxItems` records. The
+defaults request 25 completed runs for CI or evals and 50 open PRs or alerts
+per source, with a maximum of 100. A missing signal may have fallen outside
+that sample. Its absence does not resolve a finding.
+
+For each sampled PR, the protected-area monitor checks changed files in pages
+of 100. A configured PR comment checks for its existing marker the same way
+and stops on a match. A full 30th page without proof of completion fails the
+run. Eve withholds partial file evidence and skips posting when it cannot
+rule out a duplicate. Multi-page reads recheck the PR head before returning
+file evidence or posting a new comment.
+
 ## Operator response
 
 - Use the `active_runs` kill switch to stop monitor execution globally.

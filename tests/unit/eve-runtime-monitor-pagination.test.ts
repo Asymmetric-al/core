@@ -1,0 +1,318 @@
+import { generateKeyPairSync } from "node:crypto";
+
+import {
+  createEveEngineeringMonitorDefaults,
+  prepareEveEngineeringFinding,
+} from "@asym/api/eve/engineering-monitors";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+
+import { collectEveEngineeringMonitorEvidence } from "../../packages/eve-runtime/src/monitors/collect";
+import { runEveEngineeringMonitorFollowup } from "../../packages/eve-runtime/src/monitors/github";
+import { governance } from "./packages/api/eve-notification-test-fixture";
+
+vi.hoisted(() => {
+  vi.stubEnv("EVE_GITHUB_CONNECT_UID", undefined);
+});
+
+const { privateKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { format: "pem", type: "pkcs8" },
+  publicKeyEncoding: { format: "pem", type: "spki" },
+});
+
+const now = new Date("2026-07-18T08:30:00.000Z");
+
+const defaults = createEveEngineeringMonitorDefaults({
+  now: now.toISOString(),
+  policyVersion: 7,
+  tenantId: "11111111-1111-4111-8111-111111111111",
+}).find((config) => config.type === "protected_area_pull_request");
+
+assert.isDefined(defaults);
+
+const config = { ...defaults, threshold: { maxItems: 1 } };
+const root = "/repos/Asymmetric-al/core";
+
+const pull = {
+  head: { sha: "abc123" },
+  html_url: "https://github.com/Asymmetric-al/core/pull/42",
+  number: 42,
+};
+
+const firstPage = Array.from({ length: 100 }, (_, i) => ({
+  filename: `docs/example-${i}.md`,
+}));
+
+const currentRevision = { sha: pull.head.sha, changedFiles: 102 };
+
+function collectFiles(
+  readPage: (page: number) => { filename: string | null }[],
+  revision = currentRevision,
+) {
+  const requests: string[] = [];
+
+  const result = collectEveEngineeringMonitorEvidence({
+    config,
+    now,
+    github: async (path) => {
+      requests.push(path);
+
+      if (path.startsWith(`${root}/pulls?`)) {
+        return [pull];
+      }
+
+      if (path === `${root}/pulls/42`) {
+        return {
+          head: { sha: revision.sha },
+          changed_files: revision.changedFiles,
+        };
+      }
+
+      const { searchParams } = new URL(path, "https://api.github.com");
+
+      return readPage(Number(searchParams.get("page") ?? 1));
+    },
+  });
+
+  return { requests, result };
+}
+
+describe("Eve protected-area monitor", () => {
+  it("checks file 101 of the selected PR without widening maxItems", async () => {
+    const { requests, result } = collectFiles((page) =>
+      page === 1
+        ? firstPage
+        : [{ filename: "AGENTS.md" }, { filename: "docs/AGENTS.md" }],
+    );
+
+    await expect(result).resolves.toMatchObject([
+      {
+        type: "protected_area_pull_request",
+        matchedRules: ["agent_instructions"],
+        targetRevision: "abc123",
+        pullRequestNumber: 42,
+      },
+    ]);
+    expect(requests).toEqual([
+      `${root}/pulls?state=open&per_page=1`,
+      `${root}/pulls/42/files?per_page=100&page=1`,
+      `${root}/pulls/42/files?per_page=100&page=2`,
+      `${root}/pulls/42`,
+    ]);
+  });
+
+  it("keeps one finding with all rule classes across overlapping file pages", async () => {
+    const { result } = collectFiles((page) =>
+      page === 1
+        ? [{ filename: "AGENTS.md" }, ...firstPage.slice(1)]
+        : [
+            { filename: "AGENTS.md" },
+            { filename: "package.json" },
+            { filename: "bun.lock" },
+          ],
+    );
+
+    await expect(result).resolves.toMatchObject([
+      { matchedRules: ["agent_instructions", "packages_and_dependencies"] },
+    ]);
+  });
+
+  it("reads only the PR list and one file page for a small change", async () => {
+    const { requests, result } = collectFiles(() => firstPage.slice(0, 99));
+
+    await expect(result).resolves.toEqual([]);
+    expect(requests).toHaveLength(2);
+  });
+
+  it.each([
+    { sha: "new-head", changedFiles: 101 },
+    { sha: "abc123", changedFiles: 102 },
+  ])(
+    "rejects a changed revision or incomplete file set ($sha, $changedFiles)",
+    async (revision) => {
+      const { result } = collectFiles(
+        (page) => (page === 1 ? firstPage : [{ filename: "AGENTS.md" }]),
+        revision,
+      );
+
+      await expect(result).rejects.toThrow(/stale|incomplete/u);
+    },
+  );
+
+  it("rejects partial findings if the thirtieth file page is full", async () => {
+    const { requests, result } = collectFiles(() => [
+      { filename: "AGENTS.md" },
+      ...firstPage.slice(1),
+    ]);
+
+    await expect(result).rejects.toThrow(/incomplete/u);
+    expect(requests).toHaveLength(31);
+    expect(requests.at(-1)).toBe(`${root}/pulls/42/files?per_page=100&page=30`);
+  });
+
+  it("cannot clear a PR if a later file has no filename", async () => {
+    const { result } = collectFiles((page) =>
+      page === 1 ? firstPage : [{ filename: null }],
+    );
+
+    await expect(result).rejects.toThrow(/filename/u);
+  });
+});
+
+const finding = prepareEveEngineeringFinding({
+  config,
+  evidence: {
+    type: "protected_area_pull_request",
+    matchedRules: ["agent_instructions"],
+    observedAt: now.toISOString(),
+    pullRequestNumber: 42,
+    repository: "Asymmetric-al/core",
+    reviewState: "unreviewed",
+    safeUrl: pull.html_url,
+    targetId: "pull-request:42",
+    targetRevision: pull.head.sha,
+  },
+  now: now.toISOString(),
+  runId: "22222222-2222-4222-8222-222222222222",
+});
+
+const comments = Array.from({ length: 100 }, (_, i) => ({
+  id: i + 1,
+  body: "Unrelated",
+}));
+
+function followup() {
+  return runEveEngineeringMonitorFollowup({
+    config: {
+      ...config,
+      enabled: true,
+      paused: false,
+      destinationPolicy: { kind: "comment", minimumSeverity: "high" },
+    },
+    finding,
+    installationId: 42,
+    auditStore: { append: vi.fn() },
+    governanceStore: {
+      loadSnapshot: async () => governance,
+      recordDecision: vi.fn().mockResolvedValue(undefined),
+    },
+    policyConsult: async () => ({
+      actionId: "engineering.github_operation.write",
+      decision: "allow",
+      reason: "operational_policy_allowed",
+      trustZone: "engineering",
+      writeClass: "operational",
+    }),
+  });
+}
+
+function serveComments(
+  readPage: (page: number) => { body: string; id?: number }[],
+  currentHead = () => pull.head.sha,
+) {
+  const calls: string[] = [];
+
+  vi.stubEnv("GITHUB_APP_ID", "12345");
+  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", privateKey);
+
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const { pathname, search, searchParams } = new URL(url);
+
+    if (pathname === "/app/installations/42/access_tokens") {
+      return Response.json({ token: "fixture" }, { status: 201 });
+    }
+
+    calls.push(`${init.method} ${pathname}${search}`);
+
+    if (pathname === `${root}/pulls/42`) {
+      return Response.json({ head: { sha: currentHead() } });
+    }
+
+    if (init.method === "POST") {
+      return Response.json({ id: 303 });
+    }
+
+    return Response.json(readPage(Number(searchParams.get("page") ?? 1)));
+  });
+
+  return calls;
+}
+
+describe("Eve monitor comment deduplication", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("reuses a marker on the second page without posting or reading further", async () => {
+    const calls = serveComments((page) =>
+      page === 1
+        ? comments
+        : [
+            {
+              id: 101,
+              body: `<!-- eve:engineering-monitor:${finding.dedupeKey} -->`,
+            },
+            ...comments.slice(1),
+          ],
+    );
+
+    await expect(followup()).resolves.toMatchObject({
+      published: true,
+      resourceId: "101",
+    });
+    expect(calls).toEqual([
+      `GET ${root}/pulls/42`,
+      `GET ${root}/issues/42/comments?per_page=100&page=1`,
+      `GET ${root}/issues/42/comments?per_page=100&page=2`,
+    ]);
+  });
+
+  it("posts once after an empty page confirms an exact multiple with no marker", async () => {
+    const calls = serveComments((page) => (page === 1 ? comments : []));
+
+    await expect(followup()).resolves.toMatchObject({ resourceId: "303" });
+    expect(calls).toEqual([
+      `GET ${root}/pulls/42`,
+      `GET ${root}/issues/42/comments?per_page=100&page=1`,
+      `GET ${root}/issues/42/comments?per_page=100&page=2`,
+      `GET ${root}/pulls/42`,
+      `POST ${root}/issues/42/comments`,
+    ]);
+  });
+
+  it("does not post if the head changes while reading more comments", async () => {
+    let sha = pull.head.sha;
+
+    const calls = serveComments(
+      (page) => {
+        sha = "new-head";
+
+        return page === 1 ? comments : [];
+      },
+      () => sha,
+    );
+
+    await expect(followup()).rejects.toThrow(/revision is stale/u);
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+  });
+
+  it("does not post if the comment window ends on a full page", async () => {
+    const calls = serveComments(() => comments);
+
+    await expect(followup()).rejects.toThrow(/incomplete/u);
+    expect(calls).toHaveLength(31);
+    expect(calls.at(-1)).toBe(
+      `GET ${root}/issues/42/comments?per_page=100&page=30`,
+    );
+  });
+
+  it("does not post when a matching marker is missing its comment id", async () => {
+    const calls = serveComments(() => [
+      { body: `<!-- eve:engineering-monitor:${finding.dedupeKey} -->` },
+    ]);
+
+    await expect(followup()).rejects.toThrow(/unexpected response/u);
+    expect(calls).toHaveLength(2);
+  });
+});

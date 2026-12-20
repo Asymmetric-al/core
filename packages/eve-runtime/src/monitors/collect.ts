@@ -2,6 +2,7 @@ import { detectEveGithubProtectedAreas } from "@asym/api/eve/github-review";
 import { z } from "zod";
 
 import { isNumber } from "../value-guards";
+import { monitorGithubPages } from "./pages";
 
 import type { GithubJsonValue } from "../value-guards";
 import type {
@@ -91,9 +92,12 @@ const protectedPullRequestsResponse = z.array(
   }),
 );
 
-const changedFilesResponse = z.array(
-  z.object({ filename: z.string().nullish() }),
-);
+const changedFilesResponse = z.array(z.object({ filename: z.string().min(1) }));
+
+const pullRequestRevision = z.object({
+  changed_files: z.number().int().nonnegative(),
+  head: z.object({ sha: z.string() }),
+});
 
 const rateLimitResponse = z.object({
   resources: z
@@ -333,6 +337,41 @@ async function collectSecurityAlerts(
   return [...dependencyEvidence, ...scanningEvidence];
 }
 
+async function readPullRequestFilenames(
+  github: EveMonitorGithubReader,
+  number: number,
+  headSha: string,
+) {
+  const path = `/repos/Asymmetric-al/core/pulls/${number}`;
+  const filenames = new Set<string>();
+  let pages = 0;
+
+  for await (const files of monitorGithubPages(`${path}/files`, async (url) =>
+    changedFilesResponse.parse(await github(url)),
+  )) {
+    pages += 1;
+
+    for (const file of files) {
+      filenames.add(file.filename);
+    }
+  }
+
+  if (pages > 1) {
+    const current = pullRequestRevision.parse(await github(path));
+
+    if (
+      current.head.sha !== headSha ||
+      current.changed_files !== filenames.size
+    ) {
+      throw new Error(
+        "Engineering monitor PR file list is stale or incomplete.",
+      );
+    }
+  }
+
+  return [...filenames];
+}
+
 async function collectProtectedPullRequests(
   config: EveEngineeringMonitorConfig,
   github: EveMonitorGithubReader,
@@ -351,15 +390,13 @@ async function collectProtectedPullRequests(
       continue;
     }
 
-    const files = changedFilesResponse.parse(
-      await github(
-        `/repos/Asymmetric-al/core/pulls/${pull.number}/files?per_page=100`,
-      ),
+    const filenames = await readPullRequestFilenames(
+      github,
+      pull.number,
+      pull.head.sha,
     );
 
-    const protectedAreas = detectEveGithubProtectedAreas(
-      files.flatMap((file) => (file.filename ? [file.filename] : [])),
-    );
+    const protectedAreas = detectEveGithubProtectedAreas(filenames);
 
     if (protectedAreas.length === 0) {
       continue;

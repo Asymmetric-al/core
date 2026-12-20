@@ -6,6 +6,7 @@ import { z } from "zod";
 import { eveGithubRequest } from "../github/client";
 import { performEveGithubOperation } from "../github/operator";
 import { isString } from "../value-guards";
+import { monitorGithubPages } from "./pages";
 
 import type { EveMonitorGithubReader } from "./collect";
 import type { EvePolicyConsultResult } from "@asym/api/eve/approval-budget";
@@ -26,9 +27,9 @@ const pullRequestHeadResponse = z.object({
 
 const issueCommentsResponse = z.array(
   z.object({
-    body: z.string().nullish(),
+    body: z.string(),
     html_url: z.string().optional(),
-    id: z.number().optional(),
+    id: z.number().int().positive(),
   }),
 );
 
@@ -76,36 +77,51 @@ async function postDeduplicatedComment(input: {
 }) {
   const root = `/repos/Asymmetric-al/core`;
 
-  const pull = await eveGithubRequest(
-    {
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root}/pulls/${input.pullRequestNumber}`,
-    },
-    pullRequestHeadResponse,
-  );
+  async function verifyHead() {
+    const pull = await eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root}/pulls/${input.pullRequestNumber}`,
+      },
+      pullRequestHeadResponse,
+    );
 
-  if (pull.body.head?.sha !== input.headSha) {
-    throw new Error("Engineering monitor comment target revision is stale.");
+    if (pull.body.head?.sha !== input.headSha) {
+      throw new Error("Engineering monitor comment target revision is stale.");
+    }
   }
 
+  await verifyHead();
+
   const marker = `<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
+  const commentsPath = `${root}/issues/${input.pullRequestNumber}/comments`;
 
-  const comments = await eveGithubRequest(
-    {
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root}/issues/${input.pullRequestNumber}/comments?per_page=100`,
-    },
-    issueCommentsResponse,
-  );
+  const readComments = async (path: string) =>
+    (
+      await eveGithubRequest(
+        { installationId: input.installationId, method: "GET", path },
+        issueCommentsResponse,
+      )
+    ).body;
 
-  const existing = comments.body.find((comment) =>
-    comment.body?.includes(marker),
-  );
+  let pages = 0;
 
-  if (existing?.id !== undefined && existing.id > 0) {
-    return { resourceId: String(existing.id), resourceUrl: existing.html_url };
+  for await (const comments of monitorGithubPages(commentsPath, readComments)) {
+    pages += 1;
+
+    const existing = comments.find((comment) => comment.body.includes(marker));
+
+    if (existing) {
+      return {
+        resourceId: String(existing.id),
+        resourceUrl: existing.html_url,
+      };
+    }
+  }
+
+  if (pages > 1) {
+    await verifyHead();
   }
 
   const created = await eveGithubRequest(
@@ -113,7 +129,7 @@ async function postDeduplicatedComment(input: {
       body: { body: input.body },
       installationId: input.installationId,
       method: "POST",
-      path: `${root}/issues/${input.pullRequestNumber}/comments`,
+      path: commentsPath,
     },
     createdCommentResponse,
   );
