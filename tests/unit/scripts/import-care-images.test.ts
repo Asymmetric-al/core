@@ -19,6 +19,8 @@ describe("import-care-images target identity guard (T2)", () => {
   it("allows matching hosted direct database and storage project refs", () => {
     expect(() =>
       assertMatchingImportTargets({
+        environment: undefined,
+        expectedProjectRef: undefined,
         storage: new URL("https://projalpha123.supabase.co"),
         dbUrl:
           "postgresql://postgres:secret@db.projalpha123.supabase.co:5432/postgres",
@@ -29,6 +31,7 @@ describe("import-care-images target identity guard (T2)", () => {
   it("allows matching hosted pooler database username ref and storage ref", () => {
     expect(() =>
       assertMatchingImportTargets({
+        environment: undefined,
         storage: new URL("https://projalpha123.supabase.co"),
         dbUrl:
           "postgresql://postgres.projalpha123:secret@aws-0-us-east-1.pooler.supabase.com:6543/postgres",
@@ -40,12 +43,16 @@ describe("import-care-images target identity guard (T2)", () => {
   it("allows loopback-to-loopback local development targets", () => {
     expect(() =>
       assertMatchingImportTargets({
+        environment: undefined,
+        expectedProjectRef: undefined,
         storage: new URL("http://127.0.0.1:54321"),
         dbUrl: "postgresql://postgres:postgres@localhost:54322/postgres",
       }),
     ).not.toThrow();
     expect(() =>
       assertMatchingImportTargets({
+        environment: undefined,
+        expectedProjectRef: undefined,
         storage: new URL("http://[::1]:54321"),
         dbUrl: "postgresql://postgres:postgres@[::1]:54322/postgres",
       }),
@@ -110,9 +117,13 @@ describe("import-care-images target identity guard (T2)", () => {
       },
     ],
   ])("rejects %s before any DB or upload call", (_label, input) => {
-    expect(() => assertMatchingImportTargets(input)).toThrow(
-      "Database and Storage targets identify different projects",
-    );
+    expect(() =>
+      assertMatchingImportTargets({
+        environment: undefined,
+        expectedProjectRef: undefined,
+        ...input,
+      }),
+    ).toThrow("Database and Storage targets identify different projects");
   });
 });
 
@@ -226,7 +237,13 @@ describe("import-care-images DB routing override and unverified hosted target gu
       },
     ],
   ])("rejects %s before connecting", (_label, input) => {
-    expect(() => assertMatchingImportTargets(input)).toThrow(
+    expect(() =>
+      assertMatchingImportTargets({
+        environment: undefined,
+        expectedProjectRef: undefined,
+        ...input,
+      }),
+    ).toThrow(
       /Database URL|database URL|Invalid service origin|Database and Storage targets|Unverified hosted import targets/,
     );
   });
@@ -555,6 +572,7 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     const store = vi.fn(async () => assetId);
 
     const result = await importCareParents(db, {
+      onFailure: undefined,
       tenant: TENANT,
       author: AUTHOR,
       storage: STORAGE,
@@ -664,6 +682,7 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     const store = vi.fn(async () => assetId);
 
     const result = await importCareParents(db, {
+      onFailure: undefined,
       tenant: TENANT,
       author: AUTHOR,
       storage: STORAGE,

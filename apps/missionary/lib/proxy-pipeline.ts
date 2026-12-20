@@ -158,14 +158,14 @@ export async function runProxy(
     return nextTraversalRefusal;
   }
 
+  const exemptPaths: readonly string[] = MISSIONARY_EXEMPT_PATHS;
+
   if (
     isOrganizationNameRequest(request, process.env) &&
     !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
     !(
       isServeUnderPathsEnabled() &&
-      (MISSIONARY_EXEMPT_PATHS as readonly string[]).includes(
-        request.nextUrl.pathname,
-      )
+      exemptPaths.includes(request.nextUrl.pathname)
     )
   ) {
     return organizationNameRefusal();
