@@ -1,6 +1,7 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import * as React from "react";
 import { z } from "zod";
 
@@ -309,7 +310,10 @@ export function useAdminCrmRelationshipsGrid() {
       ...CRM_RELATIONSHIPS_QUERY_KEY,
       { domains: selectedDomains, search: debouncedSearch, sorting },
     ],
-    queryFn: ({ signal, pageParam }) =>
+    queryFn: ({
+      signal,
+      pageParam,
+    }: QueryFunctionContext<QueryKey, string | null>) =>
       fetchCrmRelationships({
         domains: selectedDomains,
         after: pageParam,
@@ -317,7 +321,7 @@ export function useAdminCrmRelationshipsGrid() {
         signal,
         sorting,
       }),
-    initialPageParam: null as string | null,
+    initialPageParam: null,
     getNextPageParam: (lastPage) =>
       lastPage.hasMore ? (lastPage.nextCursor ?? undefined) : undefined,
     gcTime: 5 * 60 * 1000,

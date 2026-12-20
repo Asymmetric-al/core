@@ -2,10 +2,11 @@
 
 import { toast } from "sonner";
 import {
-  dataTableFeatures,
-  flexRender,
+  dataGridFeatures,
   useTable,
-} from "@asym/ui/components/shadcn/data-table/tanstack";
+} from "@asym/ui/components/data-grid-panel";
+import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
+import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   cleanup,
   fireEvent,
@@ -18,19 +19,18 @@ import { getContributionColumns } from "../../../../../apps/admin/app/(app)/cont
 import { getCrmColumns } from "../../../../../apps/admin/app/(app)/crm/columns";
 import type { ContributionGridRow } from "@asym/api/admin/contributions/types";
 import type { CrmGridRow } from "@asym/database/types";
-import type { ColumnDef } from "@asym/ui/components/shadcn/data-table/tanstack";
 
 afterEach(cleanup);
 
-function ActionCell<TData>({
+function ActionCell<TData extends ContributionGridRow | CrmGridRow>({
   columns,
   record,
 }: {
-  columns: ColumnDef<TData>[];
+  columns: DataGridColumnDef<TData>[];
   record: TData;
 }) {
   const table = useTable({
-    features: dataTableFeatures,
+    features: dataGridFeatures,
     data: [record],
     columns,
   });

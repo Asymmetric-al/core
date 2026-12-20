@@ -15,7 +15,7 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 type CookieWrite = { name: string; value: string }[];
 
 const ssr = vi.hoisted(() => ({
-  writes: [] as [CookieWrite, Record<string, string>][],
+  writes: new Array<[CookieWrite, Record<string, string>]>(),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: One user read deliberately invokes setAll twice with different cookies and cache headers to exercise the Studio proxy's accumulation of both writes.

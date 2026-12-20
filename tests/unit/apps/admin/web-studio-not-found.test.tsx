@@ -6,8 +6,11 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { WebStudioNotFoundView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/WebStudioNotFoundView";
 
-const fixture = vi.hoisted(() => ({
-  user: { id: 1 } as { id: number } | null,
+const fixture = vi.hoisted<{
+  user: { id: number } | null;
+  canAccessAdmin: boolean;
+}>(() => ({
+  user: { id: 1 },
   canAccessAdmin: true,
 }));
 

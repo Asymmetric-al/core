@@ -202,7 +202,8 @@ function isStoredDocObject(value: unknown): value is CanonicalJsonObject {
     value !== null &&
     typeof value === "object" &&
     !Array.isArray(value) &&
-    (value as { type?: unknown }).type === "doc" &&
+    "type" in value &&
+    value.type === "doc" &&
     isCanonicalJsonValue(value)
   );
 }

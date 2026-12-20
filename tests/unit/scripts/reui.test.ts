@@ -12,10 +12,20 @@ import { afterEach, describe, assert, expect, it, vi } from "vitest";
 import { isString } from "../helpers/workflow-values";
 import { z } from "zod";
 
-import { verifyReui } from "../../../scripts/verify/reui.mjs";
+import { verifyReui as verifyRegistry } from "../../../scripts/verify/reui.mjs";
+
+const verifyReui: (
+  options: NonNullable<Parameters<typeof verifyRegistry>[0]> & {
+    fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
+  },
+) => ReturnType<typeof verifyRegistry> = verifyRegistry;
 
 const roots: string[] = [];
 const testLicense = "test-reui-license";
+
+const licensedEnv = {
+  REUI_LICENSE_KEY: testLicense,
+};
 
 const rpcRequest = z.looseObject({
   id: z.number().optional(),
@@ -287,7 +297,13 @@ describe("ReUI readiness verification", () => {
     const { root } = fixture();
     const fetchImpl = vi.fn();
     const before = readFileSync(path.join(root, ".mcp.json"));
-    const result = await verifyReui({ root, env: {}, fetchImpl });
+
+    const result = await verifyReui({
+      root,
+      env: {},
+      fetchImpl,
+    });
+
     expect(result.checks).toEqual([
       "canonical ReUI skill and all mirrors",
       "Base UI/base-maia authenticated registry",
@@ -335,7 +351,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow("canonical ReUI skill and all mirrors");
@@ -383,7 +399,7 @@ describe("ReUI readiness verification", () => {
     const result = await verifyReui({
       root,
       live: true,
-      env: { REUI_LICENSE_KEY: testLicense },
+      env: licensedEnv,
       fetchImpl,
     });
 
@@ -444,7 +460,7 @@ describe("ReUI readiness verification", () => {
       verifyReui({
         root,
         live: true,
-        env: { REUI_LICENSE_KEY: testLicense },
+        env: licensedEnv,
         fetchImpl,
       }),
     ).resolves.toHaveProperty(
@@ -474,7 +490,7 @@ describe("ReUI readiness verification", () => {
       verifyReui({
         root,
         live: true,
-        env: { REUI_LICENSE_KEY: testLicense },
+        env: licensedEnv,
         fetchImpl,
       }),
     ).rejects.toThrow("unsupported MCP protocol version");
@@ -488,7 +504,7 @@ describe("ReUI readiness verification", () => {
       verifyReui({
         root,
         live: true,
-        env: { REUI_LICENSE_KEY: testLicense },
+        env: licensedEnv,
         fetchImpl,
       }),
     ).resolves.toHaveProperty(
@@ -574,7 +590,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow("unsupported response content type");
@@ -608,7 +624,7 @@ describe("ReUI readiness verification", () => {
       verifyReui({
         root,
         live: true,
-        env: { REUI_LICENSE_KEY: testLicense },
+        env: licensedEnv,
         fetchImpl,
       }),
     ).rejects.toThrow("mutually supported modern MCP protocol");
@@ -653,7 +669,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).resolves.toHaveProperty(
@@ -697,7 +713,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow(`JSON-RPC error (${code})`);
@@ -742,7 +758,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow("Unsupported MCP result type");
@@ -767,7 +783,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow("MCP response exceeds the byte limit");
@@ -781,7 +797,7 @@ describe("ReUI readiness verification", () => {
       verifyReui({
         root,
         live: true,
-        env: { REUI_LICENSE_KEY: testLicense },
+        env: licensedEnv,
         fetchImpl,
       }),
     ).resolves.toHaveProperty(
@@ -832,7 +848,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow(expected);
@@ -851,7 +867,7 @@ describe("ReUI readiness verification", () => {
       verifyReui({
         root,
         live: true,
-        env: { REUI_LICENSE_KEY: testLicense },
+        env: licensedEnv,
         fetchImpl,
       }),
     ).rejects.toThrow("MCP auth/style forwarding");
@@ -871,7 +887,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow("MCP auth/style forwarding");
@@ -957,7 +973,7 @@ describe("ReUI readiness verification", () => {
         await verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         });
       } catch (error) {
@@ -1002,7 +1018,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow("usable Base UI block source");
@@ -1049,7 +1065,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow("usable Base UI block source");
@@ -1068,7 +1084,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toMatchObject({ message: expectedMessage });
@@ -1087,7 +1103,7 @@ describe("ReUI readiness verification", () => {
       verifyReui({
         root,
         live: true,
-        env: { REUI_LICENSE_KEY: testLicense },
+        env: licensedEnv,
         fetchImpl,
       }),
     ).rejects.toThrow("Proxy rejected <redacted>");
@@ -1154,7 +1170,7 @@ describe("ReUI readiness verification", () => {
         verifyReui({
           root,
           live: true,
-          env: { REUI_LICENSE_KEY: testLicense },
+          env: licensedEnv,
           fetchImpl,
         }),
       ).rejects.toThrow(expected);

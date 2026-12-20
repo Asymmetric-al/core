@@ -21,8 +21,6 @@ import {
   noCommentsPlugin,
 } from "../../../tooling/eslint-config/no-comments.mjs";
 
-RuleTester.afterAll = afterAll;
-
 RuleTester.describe = describe;
 
 RuleTester.it = it;
@@ -49,7 +47,7 @@ const rule = createNoCommentsRule({
   allowance: (file: string) => allowances.get(file) ?? 0,
 });
 
-const banned = [{ messageId: "banned" }] as const;
+const banned = [{ messageId: "banned" } as const];
 const VITEST_ENVIRONMENT = ["@vitest", "environment"].join("-");
 
 ruleTester.run("core/no-comments", rule, {

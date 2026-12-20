@@ -275,7 +275,7 @@ export async function runSupportMacro({
         }
 
         default: {
-          const _exhaustive: never = action;
+          action satisfies never;
           status = "skipped";
           message = `${actor.name} ran "${macro.name}": unknown action kind, skipped.`;
         }

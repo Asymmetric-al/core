@@ -907,7 +907,9 @@ export function cmsRolePasswords(env, roleVariables = CMS_ROLES) {
 export function setCmsRolePasswords({
   settings,
   env = process.env,
-  roles: roleVariables = CMS_ROLES,
+  roles: roleVariables = /** @type {Readonly<Record<string, string>>} */ (
+    CMS_ROLES
+  ),
   query = queryJson,
   run = runPsql,
   log = console.log,

@@ -164,7 +164,8 @@ export function readCommentBaseline(root = repositoryRoot) {
 }
 
 export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
-  return {
+  /** @satisfies {import("eslint").Rule.RuleModule} */
+  const rule = {
     meta: {
       type: "suggestion",
       docs: {
@@ -210,6 +211,8 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
       };
     },
   };
+
+  return rule;
 }
 
 let baseline;

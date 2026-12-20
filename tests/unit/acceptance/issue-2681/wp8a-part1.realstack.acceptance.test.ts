@@ -64,9 +64,12 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     const sessions: Client[] = [];
 
-    const created = {
-      tenantlessConnectEvents: [] as string[],
-      legacyEvents: [] as string[],
+    const created: Record<
+      "tenantlessConnectEvents" | "legacyEvents",
+      string[]
+    > = {
+      tenantlessConnectEvents: [],
+      legacyEvents: [],
     };
 
     beforeAll(() => db.connect());
@@ -2036,7 +2039,12 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("Item 7 / R36: the catalog gate passes the migrated database and rejects planted wrappers it cannot verify", async () => {
-      const clean = runTenantRlsCatalogGate({ databaseUrl: ADMIN_URL });
+      const clean = runTenantRlsCatalogGate({
+        appliedThrough: undefined,
+        authenticatedDefiners: undefined,
+        databaseUrl: ADMIN_URL,
+      });
+
       expect(clean.failures).toEqual([]);
       expect(clean.ok).toBe(true);
 

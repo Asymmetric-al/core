@@ -369,6 +369,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - name: Install dependencies
         run: |
           bun ci --no-cache --backend=copyfile
@@ -440,6 +442,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
       - name: Verify installed canvas prebuild
@@ -553,6 +557,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
       - name: Verify installed canvas prebuild
@@ -860,6 +866,9 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false' || steps.scope.outputs.idle != 'false'
+        run: node scripts/verify/bun-version.mjs --runtime
       - name: Install dependencies
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false' || steps.scope.outputs.idle != 'false'
         run: bun ci --no-cache --backend=copyfile

@@ -214,7 +214,7 @@ describe("the policy report route answers with no body and writes one bounded li
       },
     });
 
-    const declared = new Request("https://give.example.org/api/csp-report", {
+    const declaredInit = {
       method: "POST",
       headers: {
         "content-type": "application/csp-report",
@@ -222,7 +222,12 @@ describe("the policy report route answers with no body and writes one bounded li
       },
       body: unread,
       duplex: "half",
-    } as RequestInit);
+    } satisfies RequestInit & { duplex: "half" };
+
+    const declared = new Request(
+      "https://give.example.org/api/csp-report",
+      declaredInit,
+    );
 
     await expectNoBody(await createPolicyReportHandler("donor")(declared), 413);
     expect(pulled).toBeLessThanOrEqual(1);
@@ -238,12 +243,17 @@ describe("the policy report route answers with no body and writes one bounded li
       },
     });
 
-    const streamed = new Request("https://give.example.org/api/csp-report", {
+    const streamedInit = {
       method: "POST",
       headers: { "content-type": "application/csp-report" },
       body: endless,
       duplex: "half",
-    } as RequestInit);
+    } satisfies RequestInit & { duplex: "half" };
+
+    const streamed = new Request(
+      "https://give.example.org/api/csp-report",
+      streamedInit,
+    );
 
     await expectNoBody(await createPolicyReportHandler("donor")(streamed), 413);
     expect(cancelled).toBe(true);

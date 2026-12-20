@@ -156,10 +156,6 @@ function encodeBase64Url(value: string) {
     .replace(/=+$/g, "");
 }
 
-function compareText(left: string | null, right: string | null) {
-  return (left ?? "").localeCompare(right ?? "");
-}
-
 // ---------------------------------------------------------------------------
 // Reference data: missionaries, funds, staff
 // ---------------------------------------------------------------------------
