@@ -224,19 +224,6 @@ export function fakeServiceClient(
   return client;
 }
 
-/**
- * A mock `rpc` answer for `tenant_member_profiles`: `rows` as the first page
- * and an empty page once the reader passes a cursor, as the SQL function
- * answers. The reader goes on until a page comes back empty (council round 2
- * on WP2a, R2), so a mock that ignored the cursor would repeat its page.
- */
-export function memberPages(rows: readonly JsonObject[]) {
-  return async (_fn?: string, args?: MemberFilters) => ({
-    data: args?.p_after_membership_id ? [] : [...rows],
-    error: null,
-  });
-}
-
 /** One `tenant_member_profiles` row, for tests that mock `rpc` directly. */
 export function memberRow(input: {
   profileId: string;

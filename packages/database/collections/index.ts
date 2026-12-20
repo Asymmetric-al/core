@@ -14,8 +14,6 @@ export * from "./schemas/giving";
 
 export * from "./schemas/people";
 
-export * from "./schemas/app";
-
 export { adminLocationsCollection } from "./admin-locations";
 
 export { donorHistoryTransactionsCollection } from "./donor-history";
