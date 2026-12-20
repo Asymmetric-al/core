@@ -548,7 +548,6 @@ function DonorRosterResults({
         // The open partner's row is the selected row: a muted fill, with a
         // primary edge on its photo.
         state={tableState}
-        // The narrow list keeps Partner + Status so neither is clipped.
         initialState={{
           columnVisibility: { frequency: false },
         }}
