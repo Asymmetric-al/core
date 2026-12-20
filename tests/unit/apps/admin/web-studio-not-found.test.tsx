@@ -87,3 +87,18 @@ test.each(["anonymous", "denied"])(
     expect(screen.queryByTestId("web-studio-native-shell")).toBeNull();
   },
 );
+
+test("gives a missing preview the Studio recovery view in its own segment", async () => {
+  const { default: PreviewNotFound } =
+    await import("../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/not-found");
+
+  render(<PreviewNotFound />);
+  expect(
+    screen.getByRole("heading", { level: 1, name: "This page isn’t here" }),
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", { name: "Back to Web Studio" })
+      .getAttribute("href"),
+  ).toBe("/web-studio");
+});
