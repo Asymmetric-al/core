@@ -5442,7 +5442,7 @@
   {
     "file": "tests/unit/acceptance/issue-2676/domain-readiness-refusals.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 429,
+    "line": 600,
     "column": 30,
     "kind": "call",
     "name": "worker",
