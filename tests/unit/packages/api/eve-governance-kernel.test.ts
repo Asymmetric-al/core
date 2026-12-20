@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   evaluateEveGovernance,
@@ -191,6 +191,8 @@ describe("Eve governance kernel", () => {
 
     const [start, completion, retry] = store.recordDecision.mock.calls;
 
+    assert.isDefined(start);
+    expect(start[0]).toMatchObject({ status: "started" });
     expect(completion).toEqual([{ ...start[0], status: "completed" }]);
     expect(retry).toEqual(completion);
     expect(store.recordDecision).toHaveBeenCalledTimes(3);
