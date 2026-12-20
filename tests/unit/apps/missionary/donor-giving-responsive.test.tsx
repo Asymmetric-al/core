@@ -163,25 +163,93 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function selectPartner(rows: Donor[]) {
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("giving-fixture-missionary", rows)}
+      >
+        <DonorsPageViewProvider>
+          <SelectPartner />
+          <DonorsPageDetail />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Select giving fixture partner" }),
+  );
+}
+
+test.each([
+  [null, "Unavailable", 0],
+  ["", "Unavailable", 0],
+  ["  ", "Unavailable", 0],
+  ["ach", "ach", 0],
+  ["card", "card", 2],
+  ["Bank Transfer", "Bank Transfer", 0],
+  ["Online", "Online", 2],
+] as const)(
+  "shows only the projected payment method for a recurring pledge with %j",
+  async (paymentMethod, expected, cardIcons) => {
+    const donorId = "giving-fixture-partner";
+    const workerId = "giving-fixture-missionary";
+
+    const rows = buildMissionaryDonorRows({
+      workerId,
+      donors: [
+        {
+          id: donorId,
+          ministry_assignment_id: workerId,
+          named_to_worker: true,
+          donor_is_restricted_party: false,
+          name: "Giving Fixture Partner",
+        },
+      ],
+      activities: [],
+      pledges: [
+        {
+          id: "monthly-pledge",
+          donor_id: donorId,
+          missionary_id: workerId,
+          amount: 5075,
+          currency: "usd",
+          frequency: "monthly",
+          status: "active",
+          created_at: "2026-01-01T12:00:00Z",
+          total_paid: 5075,
+          total_expected: 10_150,
+          payments_completed: 1,
+          payments_remaining: 1,
+          payment_method: paymentMethod,
+        },
+      ],
+    });
+
+    await selectPartner(rows);
+    fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
+
+    const panel = screen.getByRole("tabpanel", { name: "Recurring" });
+    const recurring = within(panel);
+
+    await expect(
+      recurring.findByRole("heading", { name: "$50.75" }),
+    ).resolves.toBeTruthy();
+    const method = recurring.getByText("Payment Method").parentElement;
+
+    assert.isNotNull(method);
+    expect(within(method).getByText(expected)).toBeTruthy();
+    expect(panel.querySelectorAll("svg.lucide-credit-card")).toHaveLength(
+      cardIcons,
+    );
+  },
+);
+
 test.each([1440, 390])(
   "keeps actual selected-partner gift records and actions visible at %ipx",
   async (width) => {
     vi.stubGlobal("innerWidth", width);
-    await act(async () => {
-      render(
-        <QueryClientProvider
-          client={servePartners("giving-fixture-missionary", fixture.rows)}
-        >
-          <DonorsPageViewProvider>
-            <SelectPartner />
-            <DonorsPageDetail />
-          </DonorsPageViewProvider>
-        </QueryClientProvider>,
-      );
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select giving fixture partner" }),
-    );
+    await selectPartner(fixture.rows);
     fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
     const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
@@ -244,21 +312,7 @@ test.each([1440, 390])(
 
 test("names the partner's gift table instead of leaving a generic label", async () => {
   vi.stubGlobal("innerWidth", 1440);
-  await act(async () => {
-    render(
-      <QueryClientProvider
-        client={servePartners("giving-fixture-missionary", fixture.rows)}
-      >
-        <DonorsPageViewProvider>
-          <SelectPartner />
-          <DonorsPageDetail />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
-    );
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Select giving fixture partner" }),
-  );
+  await selectPartner(fixture.rows);
   fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
   const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
@@ -272,21 +326,7 @@ test("reveals keyboard-focused detail tabs within their horizontal rail without 
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("scrollY", 240);
   const pageScroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  await act(async () => {
-    render(
-      <QueryClientProvider
-        client={servePartners("giving-fixture-missionary", fixture.rows)}
-      >
-        <DonorsPageViewProvider>
-          <SelectPartner />
-          <DonorsPageDetail />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
-    );
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Select giving fixture partner" }),
-  );
+  await selectPartner(fixture.rows);
   const giving = screen.getByRole("tab", { name: "Giving" });
   const recurring = screen.getByRole("tab", { name: "Recurring" });
   const overview = screen.getByRole("tab", { name: "Overview" });
