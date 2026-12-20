@@ -1,6 +1,7 @@
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -609,17 +610,19 @@ function installBackend(repo: string, variant: string) {
     "@tsrs",
   );
 
-  if (variant === "missing binary") {
-    for (const name of readdirSync(platforms)) {
-      const platform = path.join(modules, "@tsrs", name);
+  for (const name of readdirSync(platforms)) {
+    const sourcePackage = realpathSync(path.join(platforms, name));
+    const platform = path.join(modules, "@tsrs", name);
+
+    if (variant === "missing binary") {
       mkdirSync(platform, { recursive: true });
       copyFileSync(
-        path.join(platforms, name, "package.json"),
+        path.join(sourcePackage, "package.json"),
         path.join(platform, "package.json"),
       );
+    } else {
+      cpSync(sourcePackage, platform, { recursive: true });
     }
-  } else {
-    symlinkSync(platforms, path.join(modules, "@tsrs"), "junction");
   }
 
   mkdirSync(path.join(modules, ".bin"));
@@ -645,10 +648,32 @@ function installBackend(repo: string, variant: string) {
   }
 }
 
+test(
+  "the isolated backend check runs with a local platform package",
+  { timeout },
+  () => {
+    const repo = mkdtempSync(path.join(tmpdir(), "quality-backend-check-"));
+
+    try {
+      installBackend(repo, "intact");
+      const platforms = path.join(realpathSync(repo), "node_modules/@tsrs");
+
+      for (const name of readdirSync(platforms)) {
+        const binary = path.join(platforms, name, bin("tsrs"));
+        expect(realpathSync(binary)).toBe(binary);
+      }
+
+      expect(verifyLintBackends(repo, [])).toBe("7.1.0");
+    } finally {
+      removeFixture(tmpdir(), repo);
+    }
+  },
+);
+
 test.each([
   ["missing shim", /tsrs-lint must resolve to/],
   ["missing CLI", /tsrs must resolve to/],
-  ["missing binary", /@tsrs\/.*binary/],
+  ["missing binary", /@tsrs\/\S+ must provide its platform binary/],
   ["wrong lint program", /tsrs-lint.*headless/],
   ["wrong release", /typecheck\.mts.*tsrs 7\.1\.0/],
   ["wrong compiler", /typecheck\.mts.*Version 7\.1\.2/],
