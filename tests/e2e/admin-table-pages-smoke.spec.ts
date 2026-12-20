@@ -195,6 +195,24 @@ async function ensureSupportHubDatabase(page: Page) {
   );
 }
 
+async function enterTicketContact(page: Page) {
+  const saved = page.getByRole("combobox", { name: "Contact", exact: true });
+  const name = page.getByLabel("Contact name", { exact: true });
+  await expect(saved.or(name)).toBeVisible();
+
+  if (await saved.isVisible()) {
+    await saved.click();
+    await page.getByRole("option").first().click();
+
+    return;
+  }
+
+  await name.fill("Support smoke contact");
+  await page
+    .getByLabel("Contact email", { exact: true })
+    .fill("support-smoke@example.test");
+}
+
 async function ensureSupportHubDatabaseForRoute(page: Page, routePath: string) {
   if (routePath === "/support" || routePath === "/support/tickets") {
     await ensureSupportHubDatabase(page);
@@ -326,7 +344,7 @@ test.describe("Admin table pages smoke", () => {
       await page.goto(adminPath("/support/tickets/new"));
       await page.waitForLoadState("domcontentloaded");
 
-      await expect(page.getByLabel("Contact")).toBeVisible();
+      await enterTicketContact(page);
       await expect(page.getByLabel("Subject")).toBeVisible();
       await expect(page.getByLabel("Support track")).toBeVisible();
       await expect(page.getByLabel("Priority")).toBeVisible();
@@ -369,10 +387,7 @@ test.describe("Admin table pages smoke", () => {
       await page.goto(adminPath("/support/tickets/new"));
       await page.waitForLoadState("domcontentloaded");
 
-      await page
-        .getByRole("combobox", { name: "Contact", exact: true })
-        .click();
-      await page.getByRole("option").first().click();
+      await enterTicketContact(page);
       await page.getByLabel("Subject").fill(subject);
       await page
         .getByRole("combobox", { name: "Support track", exact: true })
