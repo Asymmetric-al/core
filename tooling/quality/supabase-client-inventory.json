@@ -12629,7 +12629,34 @@
   {
     "file": "tests/unit/packages/api/eve-admin-memory-store.test.ts",
     "scope": "test",
-    "line": 13,
+    "line": 47,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-admin-memory-store.test.ts",
+    "scope": "test",
+    "line": 109,
+    "column": 27,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-admin-memory-store.test.ts",
+    "scope": "test",
+    "line": 149,
+    "column": 27,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-admin-memory-store.test.ts",
+    "scope": "test",
+    "line": 171,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
