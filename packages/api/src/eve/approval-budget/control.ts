@@ -89,6 +89,7 @@ function mapError(error: { message?: string } | null): never {
 const evePolicyConsultResultSchema = z.object({
   actionId: z.string(),
   artifactId: z.string().optional(),
+  consumedApprovalId: z.uuid().optional(),
   decision: z.enum(["allow", "deny", "pause"]),
   reason: z.enum([
     "approval_required",

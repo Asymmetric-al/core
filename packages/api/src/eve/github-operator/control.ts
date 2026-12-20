@@ -15,7 +15,7 @@ export async function executeEveGithubOperation(
   rawInput: EveGithubOperatorInput,
   dependencies: EveGithubOperatorDependencies,
 ): Promise<EveGithubOperatorResult> {
-  const input = prepareEveGithubOperation(rawInput);
+  const { requiresApproval, ...input } = prepareEveGithubOperation(rawInput);
   const { request } = input;
   const target = `${input.owner}/${input.repo}:${request.operation}`;
 
@@ -31,11 +31,21 @@ export async function executeEveGithubOperation(
       const approvalId =
         request.operation === "push_safe_fix" ? request.approvalId : undefined;
 
-      const policy = await dependencies.consultPolicy({
+      let policy = await dependencies.consultPolicy({
         approvalId,
         identity: input.identity,
         targetKey: eveGithubOperationTargetKey(input),
       });
+
+      if (
+        requiresApproval &&
+        policy.decision === "allow" &&
+        (!approvalId ||
+          policy.actionId !== "engineering.github_operation.write" ||
+          policy.consumedApprovalId !== approvalId.toLowerCase())
+      ) {
+        policy = { ...policy, decision: "deny", reason: "approval_required" };
+      }
 
       const auditBase = {
         action: `github.operator.${request.operation}`,
