@@ -1,4 +1,3 @@
-/** #2407 PR (a) criterion 17 (B): editor image purpose set. */
 import { describe, expect, it } from "vitest";
 
 import { isEditorImagePurpose } from "../../../../../packages/api/src/editor-images/key";

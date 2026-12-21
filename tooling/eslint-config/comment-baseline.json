@@ -1858,7 +1858,6 @@
   "tests/unit/packages/api/document-purpose-digest.test.ts": 24,
   "tests/unit/packages/api/donor-portal/model.test.ts": 1,
   "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts": 1,
-  "tests/unit/packages/api/editor-images/key.test.ts": 1,
   "tests/unit/packages/api/email/assets.test.ts": 2,
   "tests/unit/packages/api/email/template-test-send.test.ts": 2,
   "tests/unit/packages/api/email/webhooks-resend.test.ts": 4,
