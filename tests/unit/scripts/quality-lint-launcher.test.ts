@@ -137,7 +137,7 @@ test.each([
 });
 
 test.each(["default", "json"])(
-  "accepts a zero-file report for an ignored directory in %s mode",
+  "explains the zero-file report for an ignored directory in %s mode",
   { timeout },
   (format) => {
     const args = format === "json" ? ["--format", "json"] : [];
@@ -145,7 +145,7 @@ test.each(["default", "json"])(
     const result = run(...args, "node_modules");
 
     expect(result.status).toBe(0);
-    expect(result.stderr).toBe("");
+    expect(result.stderr).toContain("Oxlint skipped: node_modules");
     expect(result.stdout).toContain(
       format === "json" ? "number_of_files" : "0 files",
     );
@@ -468,6 +468,23 @@ test("applies a safe fix only when --fix is requested", { timeout }, () => {
     original.replace("value: value", "value"),
   );
 });
+
+test(
+  "keeps constructible functions when object-shorthand requests a method",
+  { timeout },
+  () => {
+    config('export default { rules: { "object-shorthand": "error" } };');
+
+    const source =
+      "export const api = { worker: function () { this.ready = true; } };\n";
+
+    sample(source);
+    const result = run("--fix", "sample.js");
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain("object-shorthand");
+    expect(readFileSync(path.join(repo, "sample.js"), "utf-8")).toBe(source);
+  },
+);
 
 test.each(["warn", "error"])(
   "returns 1 for a %s finding",
@@ -973,7 +990,7 @@ test(
 );
 
 test(
-  "treats an existing path the config ignores as a clean no-op",
+  "names every explicit target the config ignores, including in mixed JSON selections",
   { timeout },
   () => {
     config(
@@ -982,9 +999,18 @@ test(
     mkdirSync(path.join(repo, "ignored"));
     writeFileSync(path.join(repo, "ignored/sample.js"), "debugger;\n");
 
+    sample("export const good = true;\n");
+
     for (const target of ["ignored", "ignored/sample.js"]) {
       const result = run("--format", "json", target);
       expect(result).toMatchObject({ status: 0 });
+      expect(result.stderr).toContain(`Oxlint skipped: ${target}`);
+
+      const mixed = run("--format", "json", target, "sample.js");
+
+      expect(mixed.status).toBe(0);
+      expect(JSON.parse(mixed.stdout)).toMatchObject({ number_of_files: 1 });
+      expect(mixed.stderr.trim()).toBe(`Oxlint skipped: ${target}`);
     }
   },
 );

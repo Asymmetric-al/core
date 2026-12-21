@@ -48,9 +48,9 @@ describe("CRM identity concepts", () => {
 
   it("keeps CRM person identity owned by Asym Postgres", () => {
     expect(getCrmIdentityConcept("crm_person").owner).toBe("asym");
-    expect(
-      CRM_IDENTITY_CONCEPTS.every((concept) => concept.owner !== "twenty"),
-    ).toBe(true);
+    expect(CRM_IDENTITY_CONCEPTS.map((concept) => concept.owner)).not.toContain(
+      "twenty",
+    );
   });
 
   it("keeps Stripe and money execution records out of the CRM person identity", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import {
@@ -10,6 +11,10 @@ import {
 } from "../../../../packages/api/src/pdf-templates/native-adapter";
 
 import { starterPdfTemplateFixtureByCategory } from "@asym/pdf-template-schema";
+
+const client = createFakeSupabaseClient(async () => {
+  throw new Error("Unexpected database request from PDF Studio");
+});
 
 const auth = {
   isAuthenticated: true as const,
@@ -39,6 +44,7 @@ describe("core native PDF Studio adapter", () => {
 
     const adapter = createCorePdfStudioAdapter({
       auth,
+      client,
       env: {
         PDF_STUDIO_NATIVE_BUILDER_ENABLED: true,
         PDF_STUDIO_NATIVE_BUILDER_ROLLOUT: "native_preview",
@@ -63,6 +69,7 @@ describe("core native PDF Studio adapter", () => {
 
     const adapter = createCorePdfStudioAdapter({
       auth,
+      client,
       env: {
         PDF_STUDIO_NATIVE_BUILDER_ENABLED: true,
         PDF_STUDIO_NATIVE_BUILDER_ROLLOUT: "native_render_test",

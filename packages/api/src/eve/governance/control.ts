@@ -48,10 +48,19 @@ async function runKillSwitchRpc(input: {
   reason: string;
 }): Promise<KillSwitchRpcResult> {
   if (input.sessionClient) {
+    const { tenantId } = input.identity;
+
+    if (!tenantId?.trim()) {
+      throw new ApiHttpError(
+        403,
+        "An operator session requires a tenant to change a kill switch.",
+      );
+    }
+
     return await commandClient(input.sessionClient).rpc(
       "set_eve_kill_switch_for_operator",
       rpcArgs("set_eve_kill_switch_for_operator", {
-        p_tenant_id: input.identity.tenantId ?? null,
+        p_tenant_id: tenantId,
         p_switch_key: input.switchKey,
         p_enabled: input.enabled,
         p_expected_state_version: input.expectedStateVersion,
