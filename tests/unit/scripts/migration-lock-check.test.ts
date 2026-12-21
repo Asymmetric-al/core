@@ -49,7 +49,7 @@ describe("the large-table list", () => {
     expect(Object.keys(LARGE_TABLES).length).toBeGreaterThanOrEqual(15);
 
     for (const [table, reason] of Object.entries(LARGE_TABLES)) {
-      expect(table, table).toMatch(/^public\.[a-z_]+$/);
+      expect(table, table).toMatch(/^(?:public|private|authz)\.[a-z_]+$/);
       expect(reason.split(/\s+/).length, table).toBeGreaterThan(3);
     }
   });
@@ -66,6 +66,35 @@ describe("the large-table list", () => {
       ]),
     );
   });
+
+  const GROWING_TABLES_OF_SC_11 = [
+    "private.import_bindings",
+    "private.donor_giving",
+    "private.donor_email_provenance",
+    "private.giving_month",
+    "private.receipt_reissues",
+    "public.payment_observations",
+    "public.gift_receipt_files",
+    "public.donation_intake_lines",
+    "public.donation_intake_contacts",
+    "public.staged_gift_allocations",
+    "authz.memberships",
+  ];
+
+  it("lists the growing private and authz tables and the gift, intake and payment tables the scale run found unlisted", () => {
+    expect(Object.keys(LARGE_TABLES)).toEqual(
+      expect.arrayContaining([...GROWING_TABLES_OF_SC_11, "public.profiles"]),
+    );
+  });
+
+  it.each(GROWING_TABLES_OF_SC_11)(
+    "refuses a plain index build on %s",
+    (table) => {
+      expect(
+        kinds(`CREATE INDEX fr_probe_idx ON ${table} (tenant_id);`),
+      ).toEqual([["INDEX_NOT_CONCURRENT", table]]);
+    },
+  );
 
   function tableChanges(root: string) {
     const created = new Set<string>();
@@ -122,6 +151,143 @@ describe("the large-table list", () => {
 
     return { created, dropped, renamed };
   }
+
+  const SMALL_DONOR_AND_GIFT_CHILDREN = {
+    "public.campaigns":
+      "one row per campaign a tenant runs; creator_donor_id only names who started it",
+    "public.contribution_correction_requests":
+      "one row per correction a staff member asks for on a posted gift",
+    "public.donor_avatar_clears":
+      "one row per donor who clears an avatar, at most one each",
+    "public.donor_avatar_uploads":
+      "one row per avatar a signed-in donor uploads",
+    "public.donor_merge_audit": "one row per merge staff confirm",
+    "public.donor_merge_candidates":
+      "a review queue: one row per possible duplicate, a small share of donors, each resolved by staff",
+    "public.donor_merge_redirects": "one row per merged-away donor",
+    "public.legacy_account_invitations":
+      "the invitations sent once to legacy donors, single use",
+    "public.media_uses":
+      "one row per image an approved update uses; the donor key is an avatar's owner",
+    "private.posted_item_commands":
+      "one row per staff command on a posted gift",
+    "private.posted_refund_reservations":
+      "one row per staff refund of a posted gift",
+  } satisfies Record<string, string>;
+
+  function foreignKeyHolders(root: string, parents: readonly string[]) {
+    const holders = new Set<string>();
+    const dir = path.join(root, "supabase", "migrations");
+
+    const holder = new RegExp(
+      `\\b(?:CREATE\\s+(?:UNLOGGED\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?|ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?)(${QUALIFIED_NAME_SOURCE})`,
+      "i",
+    );
+
+    const references = new RegExp(
+      `\\bREFERENCES\\s+(${QUALIFIED_NAME_SOURCE})`,
+      "gi",
+    );
+
+    const doBody = z.array(z.object({ text: z.string() }));
+
+    for (const file of readdirSync(dir)
+      .filter((name) => /^\d{14}_.+\.sql$/.test(name))
+      .toSorted()) {
+      const sql = readFileSync(path.join(dir, file), "utf-8");
+      const bodies: unknown[] = [];
+
+      const statements = statementsWithText.parse(
+        splitStatementsWithLines(stripCommentsAndLiteralsFromSql(sql, bodies)),
+      );
+
+      const pieces = statements.flatMap(({ text }) => {
+        const block = /^\s*DO\b[^$]*\$(\d+)\$/i.exec(text);
+        const body = block ? doBody.parse(bodies)[Number(block[1])] : undefined;
+
+        return body
+          ? statementsWithText.parse(
+              splitStatementsWithLines(
+                stripCommentsAndLiteralsFromSql(body.text),
+              ),
+            )
+          : [{ text }];
+      });
+
+      for (const { text } of pieces) {
+        const owner = holder.exec(text);
+
+        if (!owner?.[1]) {
+          continue;
+        }
+
+        const table = tableName(owner[1]);
+
+        for (const [, referenced = ""] of text
+          .slice(owner.index)
+          .matchAll(references)) {
+          const parent = tableName(referenced);
+
+          if (parents.includes(parent) && parent !== table) {
+            holders.add(table);
+          }
+        }
+      }
+    }
+
+    const { dropped, renamed } = tableChanges(root);
+
+    return [...holders]
+      .filter((table) => !dropped.has(table) && !renamed.includes(table))
+      .toSorted();
+  }
+
+  it("lists every table that holds a foreign key to a donor or a posted gift, or names why it stays small", () => {
+    const holders = foreignKeyHolders(repoRoot, [
+      "public.donors",
+      "public.posted_gifts",
+    ]);
+
+    expect(holders).toEqual(
+      expect.arrayContaining([
+        "private.donor_giving",
+        "private.receipt_reissues",
+        "public.gift_receipt_facts",
+        "public.posted_gift_lines",
+      ]),
+    );
+
+    const unlisted = holders.filter(
+      (table) =>
+        !(table in LARGE_TABLES) && !(table in SMALL_DONOR_AND_GIFT_CHILDREN),
+    );
+
+    expect(
+      unlisted,
+      "add each to LARGE_TABLES in scripts/lib/migration-locks.mjs with what makes it grow, or to SMALL_DONOR_AND_GIFT_CHILDREN with why it stays small",
+    ).toEqual([]);
+
+    for (const table of Object.keys(SMALL_DONOR_AND_GIFT_CHILDREN)) {
+      expect(holders, table).toContain(table);
+      expect(table in LARGE_TABLES, table).toBe(false);
+    }
+  });
+
+  it("fails the foreign-key rule for a new child of a donor or a posted gift", () => {
+    const { dir } = migrationsRepo({
+      "20270301010000_child.sql":
+        "CREATE TABLE private.donor_notes (tenant_id uuid, donor_id uuid, FOREIGN KEY (tenant_id, donor_id) REFERENCES public.donors (tenant_id, id));\nCREATE TABLE public.gift_tags (id uuid, posted_gift_id uuid REFERENCES posted_gifts (id));\nALTER TABLE public.funds ADD COLUMN donor_id uuid REFERENCES public.donors;\nCREATE TABLE public.donors_copy (id uuid REFERENCES public.donors_archive (id));\nDO $$ BEGIN IF true THEN ALTER TABLE private.donor_flags ADD CONSTRAINT f FOREIGN KEY (donor_id) REFERENCES public.donors (id); END IF; END $$;\nCREATE FUNCTION public.never_run() RETURNS void LANGUAGE plpgsql AS $$ BEGIN ALTER TABLE public.ledger_notes ADD FOREIGN KEY (g) REFERENCES public.posted_gifts (id); END $$;",
+    });
+
+    expect(
+      foreignKeyHolders(dir, ["public.donors", "public.posted_gifts"]),
+    ).toEqual([
+      "private.donor_flags",
+      "private.donor_notes",
+      "public.funds",
+      "public.gift_tags",
+    ]);
+  });
 
   it.each([" ", "\n"])("recognizes a table rename across %j", (space) => {
     const { dir } = migrationsRepo({

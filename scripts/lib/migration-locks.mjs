@@ -69,6 +69,51 @@ export const LARGE_TABLES = Object.freeze({
     "one receipt record per online donation, with a frozen snapshot of the gift",
   "public.account_links":
     "one row per sign-in account linked to a person in a tenant, added at every account claim",
+  "private.import_bindings":
+    "one row per imported gift and per imported person, kept so an import can run again",
+  "private.donor_giving":
+    "one row per donor, its giving totals rewritten by every posting",
+  "private.donor_email_provenance":
+    "one row per donor address, recording where it came from",
+  "private.giving_month":
+    "one row per tenant, currency, month and shard, written by every posting",
+  "private.receipt_reissues":
+    "one row per reissued receipt of a posted gift, kept for the tax record",
+  "public.payment_observations":
+    "one row per payment effect the provider reports, from every payment event",
+  "public.gift_receipt_files":
+    "one receipt file per receipt fact version, for every receipted gift and correction",
+  "public.donation_intake_lines":
+    "one or more rows per online gift, the lines the donor chose",
+  "public.donation_intake_contacts":
+    "one row per online gift, the contact the donor gave",
+  "public.staged_gift_allocations":
+    "one or more rows per staged gift, its fund and worker allocations",
+  "authz.memberships":
+    "one row per person's role in a tenant, added for every donor who signs in",
+  "public.profiles":
+    "one row per sign-in account, added for every donor who signs in",
+  "public.account_claim_requests":
+    "one row per request to claim a donor record when a donor signs in",
+  "public.contribution_notification_events":
+    "one row per notification sent about a contribution",
+  "public.donor_activities":
+    "the donor timeline, rows added as each donor gives and is contacted",
+  "public.donor_feed_preferences":
+    "one row per donor who chooses what the feed shows and sends",
+  "public.donor_pledges": "one row per pledge a donor makes",
+  "public.donor_provider_customers":
+    "one row per donor and payment provider customer, added by online giving",
+  "public.external_identifiers":
+    "one row per identifier another system gave a donor, Party or fund, added by every import",
+  "public.follower_requests":
+    "one row per request by a donor to follow a worker",
+  "public.follows": "one row per donor following a worker",
+  "public.missionary_tasks":
+    "the workers' tasks, rows added about each donor over time",
+  "public.pledge_charge_attempts":
+    "one row per charge attempt of every recurring pledge",
+  "public.recurring_groups": "one row per recurring gift a donor sets up",
 });
 
 export const LOCK_KINDS = Object.freeze({
