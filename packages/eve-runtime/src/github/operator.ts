@@ -42,6 +42,8 @@ const listedPullRequestsResponse = z.array(
   }),
 );
 
+type ListedPullRequest = z.infer<typeof listedPullRequestsResponse>[number];
+
 const refResponse = z.object({ object: z.object({ sha: z.string() }) });
 
 const comparedFilesResponse = z.object({
@@ -210,6 +212,37 @@ async function createBranch(
   return { resourceId: request.branch };
 }
 
+async function* pullRequestsOnHead(
+  input: EveGithubOperatorInput,
+  pullsPath: string,
+  branch: string,
+) {
+  const head = pathPart(`${input.owner}:${branch}`);
+  const perPage = 100;
+  const maxPages = 30;
+
+  for (let page = 1; page <= maxPages; page += 1) {
+    const { body } = await githubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${pullsPath}?state=all&head=${head}&per_page=${perPage}&page=${page}`,
+      },
+      listedPullRequestsResponse,
+    );
+
+    yield* body;
+
+    if (body.length < perPage) {
+      return;
+    }
+  }
+
+  throw new Error(
+    `Eve could not check the full pull request history for ${branch}.`,
+  );
+}
+
 async function openPullRequest(
   input: EveGithubOperatorInput,
   request: Extract<
@@ -241,31 +274,29 @@ async function openPullRequest(
     }
   }
 
-  const existing = await githubRequest(
-    {
-      installationId: input.installationId,
-      method: "GET",
-      path: `${pullsPath}?state=all&head=${pathPart(`${input.owner}:${request.branch}`)}&per_page=100`,
-    },
-    listedPullRequestsResponse,
-  );
+  let closedToBase: ListedPullRequest | undefined;
+  let openToOtherBase: ListedPullRequest | undefined;
 
-  const toRequestedBase = existing.body.filter(
-    (pullRequest) => pullRequest.base.ref === request.baseBranch,
-  );
+  for await (const pullRequest of pullRequestsOnHead(
+    input,
+    pullsPath,
+    request.branch,
+  )) {
+    const toRequestedBase = pullRequest.base.ref === request.baseBranch;
 
-  const openToBase = toRequestedBase.find(
-    (pullRequest) => pullRequest.state === "open",
-  );
+    if (toRequestedBase && pullRequest.state === "open") {
+      return {
+        resourceId: String(pullRequest.number),
+        resourceUrl: pullRequest.html_url,
+      };
+    }
 
-  if (openToBase !== undefined) {
-    return {
-      resourceId: String(openToBase.number),
-      resourceUrl: openToBase.html_url,
-    };
+    if (toRequestedBase) {
+      closedToBase ??= pullRequest;
+    } else if (pullRequest.state === "open") {
+      openToOtherBase ??= pullRequest;
+    }
   }
-
-  const closedToBase = toRequestedBase.at(0);
 
   if (closedToBase !== undefined) {
     const outcome = closedToBase.merged_at ? "merged" : "closed";
@@ -274,10 +305,6 @@ async function openPullRequest(
       `Pull request #${closedToBase.number} on ${request.branch} is ${outcome}. Eve does not reopen or replace a closed pull request.`,
     );
   }
-
-  const openToOtherBase = existing.body.find(
-    (pullRequest) => pullRequest.state === "open",
-  );
 
   if (openToOtherBase !== undefined) {
     throw new Error(
