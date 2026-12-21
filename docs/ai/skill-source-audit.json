@@ -4288,7 +4288,7 @@
       "rawSkillHash": "5ed3ee0194ee5236582ac95c5686f59d5cee07428663adf3066e4f7164b11c54",
       "lockHash": "282a4585f756e098318a3d778e7480cb61e90617c290b79d2fd206845e7f82b6",
       "entrypointHash": "69eedaffac1fad83dd0af04b0611ffe45aaa07ef51f70611866ad6a0d8de7944",
-      "treeHash": "8ae3f50265fdbf7a1cb3c2122588d4058adf84fbef2406767c78d607d390241f",
+      "treeHash": "23c6700246ebb1fd0ef7cd717801ed91ecf37a7799e276c2a7c093c8a0f0a701",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -4300,7 +4300,8 @@
         ]
       },
       "adaptations": [
-        "Retain Core backend/data-access authority and repository idempotency paths."
+        "Retain Core backend/data-access authority and repository idempotency paths.",
+        "Omit scripts/validate-api.sh because it reports success without reading the specification."
       ],
       "evidence": "docs/ai/skills/idempotency-handling/references/upstream.md",
       "reviewEvidence": [
@@ -4349,6 +4350,7 @@
             }
           ],
           "missingFiles": [],
+          "localPayloadScope": "Historical comparison before Core removed the validate-api.sh stub.",
           "method": "Git blob identity, or trusted repository Prettier normalization; no imported script execution."
         },
         {
