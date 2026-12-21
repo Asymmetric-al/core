@@ -288,7 +288,7 @@ test("The file goes straight to storage and its rejected rows block the import",
   await page.goto(imports.toString());
   await expect(
     page.getByText(
-      "Use demo data only. Uploaded files are not deleted automatically.",
+      "Use demo data only. The uploaded file is deleted 14 days after it is checked, or 30 days after it is imported.",
     ),
   ).toBeVisible();
 

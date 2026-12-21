@@ -3217,6 +3217,65 @@ the missing prerequisite before retrying.
   and moderation. Keep the expansion installed. Any return to pre-reader
   builds requires this database reversal first and a new retirement review.
 
+### Import file and staging purge (AL-2671: `20270258010000`)
+
+`20270258010000_al2671_import_purge.sql` adds the import worker's purge
+step. Once `apps/admin` is promoted, each ten-minute `import-schedule` run
+first purges expired imports, at most ten steps, then works on active
+imports as before. A step removes the batch's uploaded file from the private
+`core-imports` bucket through the storage service and checks that it is
+gone, then deletes up to 1,000 of the batch's staged rows. The step that
+deletes the last row records `purged_at` and one `import.purged` audit row
+with no row content.
+
+The file and the staged rows are kept until the batch's `purge_at`, which the
+import commands set:
+
+| Batch                                 | File and staged rows are deleted                        |
+| ------------------------------------- | ------------------------------------------------------- |
+| An upload that was never checked      | 24 hours after the upload was issued                    |
+| A checked file that was not committed | 14 days after the check finished                        |
+| A rejected or stopped batch           | 14 days after the check finished                        |
+| A committed batch, reversed or not    | 30 days after the commit, when its reversal window ends |
+
+An unchecked upload or an uncommitted checked file is first marked
+`rejected` with the problem `expired`, so nothing can check, commit or upload
+it again. A paused or running batch is never purged. A batch whose `held` is
+set is never purged; once the hold is released the next run purges it. No
+command sets a hold yet.
+
+The purge keeps the batch record for the life of the account: its state,
+counts, digest, expected and actual totals, problem, who issued and committed
+it, its outcomes and its bindings. Every Party, donor, worker, fund, gift and
+external identifier the import wrote keeps its `import_batch_id`.
+
+A batch whose file cannot be removed keeps its file and its rows. The Imports
+page shows it with the problem `file_not_removed`, and the schedule's run
+output counts it under `purge.unremoved`. The next run after its 60-second
+lease tries again, and the problem clears when a step succeeds. To list such
+batches, and batches whose purge is more than a day late, run this read-only
+query:
+
+```sql
+SELECT tenant_id, id, state, purge_at, purge_problem
+  FROM private.import_batches
+ WHERE purged_at IS NULL
+   AND NOT held
+   AND (purge_problem IS NOT NULL
+        OR (purge_at < now() - INTERVAL '1 day'
+            AND state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')))
+ ORDER BY purge_at;
+```
+
+For a release that carries it:
+
+- Until `apps/admin` is promoted, the older build never calls the purge
+  step: nothing is deleted, and the Imports page shows what it showed before.
+- After the promotion, batches whose date passed before the release are
+  purged over the first runs, ten steps a run.
+- Its committed-check, its locks, its Recovery and its Down are in the file's
+  header.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run
