@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DEFAULT_TIMESTAMP,
   asString,
   coerceString,
   findFirstString,
-  getNestedName,
   isRecord,
-  timestampOrDefault,
 } from "../../src/shared/json-coerce";
 
 describe("isRecord", () => {
@@ -97,40 +94,5 @@ describe("findFirstString", () => {
   it("returns null when no key matches", () => {
     expect(findFirstString({ id: "" }, ["id", "recordId"])).toBeNull();
     expect(findFirstString({}, [])).toBeNull();
-  });
-});
-
-describe("getNestedName", () => {
-  it("prefers name-like keys", () => {
-    expect(getNestedName({ name: "Team Alpha" })).toBe("Team Alpha");
-    expect(getNestedName({ displayName: "Alpha" })).toBe("Alpha");
-    expect(getNestedName({ fullName: "Ada Lovelace" })).toBe("Ada Lovelace");
-  });
-
-  it("falls back to firstName + lastName", () => {
-    expect(getNestedName({ firstName: "Ada", lastName: "Lovelace" })).toBe(
-      "Ada Lovelace",
-    );
-    expect(getNestedName({ firstName: "Ada" })).toBe("Ada");
-  });
-
-  it("returns null for non-records and empty names", () => {
-    expect(getNestedName(null)).toBeNull();
-    expect(getNestedName("Ada")).toBeNull();
-    expect(getNestedName({})).toBeNull();
-    expect(getNestedName({ name: "   " })).toBeNull();
-  });
-});
-
-describe("timestampOrDefault", () => {
-  it("normalizes parseable timestamps to ISO strings", () => {
-    expect(timestampOrDefault("2026-07-13T00:00:00Z")).toBe(
-      "2026-07-13T00:00:00.000Z",
-    );
-  });
-
-  it("returns the default for null and invalid input", () => {
-    expect(timestampOrDefault(null)).toBe(DEFAULT_TIMESTAMP);
-    expect(timestampOrDefault("not-a-date")).toBe(DEFAULT_TIMESTAMP);
   });
 });

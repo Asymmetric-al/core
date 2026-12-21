@@ -19,22 +19,23 @@ function availabilityFor(
 }
 
 describe("admin/contribution-operations/action-availability", () => {
-  it("blocks staged-gift workflow actions with clear reasons when no staged gift exists", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: null,
-      paymentStatus: "completed",
-    });
+  it.each(["completed", "failed"])(
+    "blocks staged-gift workflow actions without suggesting a second entry for a %s payment",
+    (paymentStatus) => {
+      const entries = buildContributionActionAvailability({
+        stagedGift: null,
+        paymentStatus,
+      });
 
-    const approveEntry = availabilityFor(entries, "approve_staged_gift");
-    expect(approveEntry.available).toBe(false);
-    expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
-    expect(approveEntry.nextStep).toMatch(/valid/i);
-
-    const receiptEntry = availabilityFor(entries, "resend_receipt");
-    expect(receiptEntry.available).toBe(false);
-    expect(receiptEntry.blockedReason).toMatch(/no staged gift/i);
-    expect(receiptEntry.nextStep).toMatch(/valid/i);
-  });
+      for (const action of ["approve_staged_gift", "resend_receipt"]) {
+        const entry = availabilityFor(entries, action);
+        expect(entry.available).toBe(false);
+        expect(entry.blockedReason).toMatch(/no finance review record/i);
+        expect(entry.nextStep).toMatch(/gift record is valid and read-only/i);
+        expect(entry.nextStep).not.toMatch(/import|create|staged gift/i);
+      }
+    },
+  );
 
   it("computes staged-gift action availability from workflow state", () => {
     const reviewable = buildContributionActionAvailability({
