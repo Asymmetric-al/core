@@ -192,6 +192,35 @@ own password.
    admission and `GET`/`HEAD /api/auth/session`, each with its `x-asym-*`
    headers stripped. The password route stays refused there.
 
+9. **A failed session read leaves the page unavailable.** A network error,
+   unreadable JSON or a non-success response other than `401` settles the
+   affected subscription with no user or profile and `readFailed` set. A
+   scope refusal takes precedence and does not offer a retry. A failed read
+   alone leaves the query cache and browser storage intact.
+
+   `retryClientAuthState` retries only open subscriptions whose last read
+   failed. A pending read, a settled refusal and an authenticated subscription
+   stay out of the retry. This keeps another page's unsaved edits in the
+   document's retained draft store through a continuing outage. A retry that
+   confirms sign-out, a scope refusal, a different user, or a changed or
+   missing requested profile retires conflicting owners. A changed browser
+   session signal still invalidates an old answer and the document's scope
+   guards still apply.
+
+   The failed subscriptions share one session request per retry. It asks
+   for a profile if any of them needs one. User-only subscribers still
+   receive no profile. A confirmed sign-out or refusal ends older pending
+   reads too. When a retry overlaps another read, an older, contradictory
+   response cannot replace a newer identity or clear its cache. Tasks
+   keeps Add task and Refresh disabled until the initial session resolves.
+   The task list itself can still load while the user drafts a task.
+
+   Partners, Tasks, Analytics and the giving page offer Try again on a failed
+   read. When the session route returns a user with `profile: null`, including
+   when its profile query failed, the pages show their unavailable notice
+   without a retry. The route deliberately gives both cases the same answer
+   (AL-3338, UI-010).
+
 ## Consequences
 
 - Until N4's second pull request, the provider's own limits see the server's
