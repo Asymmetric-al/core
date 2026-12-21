@@ -1,5 +1,10 @@
 # CI Reference
 
+During the development pilot, use the [delivery runbook](delivery-pilot.md)
+to coordinate submissions, investigate cancelled checks and compare the
+database, browser and local compiler trials. Pilot results do not replace a
+required check or the independent review.
+
 ## Overview
 
 Two workflow files run on every PR base, including internal stacked branches,
@@ -290,6 +295,8 @@ without the network:
    When the push changes TypeScript or tsconfig files outside `apps/` and
    `packages/`, the same command also requests `//#typecheck:programs`. Turbo
    runs this task once even when a workspace also depends on it.
+   The [opt-in local trial](delivery-pilot.md#local-type-checking) adds a
+   direct comparison only when this root task is explicitly requested.
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
