@@ -1,5 +1,4 @@
 import {
-  assertEveSessionOwnership,
   claimEveSessionOwnership,
   createServiceEveSessionIdentity,
   identityFromEveSessionAuthSnapshot,
@@ -44,20 +43,6 @@ export function resolveEveSpecialistIdentity(
     initiatorType: "system",
     serviceId,
     tenantId,
-  });
-}
-
-export async function assertEveSpecialistRunOwnership(input: {
-  identity: EveSessionIdentity;
-  rootSessionId: string;
-  sessionClient?: RequestSessionClient;
-  supabaseAdmin?: AdminSupabaseClient;
-}): Promise<void> {
-  await assertEveSessionOwnership({
-    identity: input.identity,
-    sessionId: input.rootSessionId,
-    sessionClient: input.sessionClient,
-    supabaseAdmin: input.supabaseAdmin,
   });
 }
 

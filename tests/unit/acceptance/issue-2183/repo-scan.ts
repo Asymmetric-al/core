@@ -18,9 +18,6 @@ export const REPO_ROOT = path.resolve(
   "..",
 );
 
-/** develop tip the spec and these tests were written against. */
-export const SPEC_BASE_SHA = "c4fd85dd0201d3d0e2d0406c3a0524c239f47f5c";
-
 /** This directory (Acceptance-owned; quotes the patterns it scans for). */
 export const ACCEPTANCE_DIR = "tests/unit/acceptance/issue-2183/";
 

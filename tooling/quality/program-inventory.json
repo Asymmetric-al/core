@@ -14,9 +14,9 @@
     "evidence": "Documentation evidence and source probes, kept as recorded.",
     "vendored": "Unpacked third-party distributions."
   },
-  "trackedFiles": 6140,
+  "trackedFiles": 6128,
   "counts": {
-    "compiled": 5962,
+    "compiled": 5950,
     "compiled-elsewhere": 0,
     "negative-fixture": 4,
     "evidence": 2,
@@ -28,7 +28,7 @@
       "config": "apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/admin)",
-      "trackedMembers": 1881,
+      "trackedMembers": 1879,
       "importedOnly": 988,
       "reason": "Workspace program."
     },
@@ -36,7 +36,7 @@
       "config": "apps/donor/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/donor)",
-      "trackedMembers": 757,
+      "trackedMembers": 753,
       "importedOnly": 608,
       "reason": "Workspace program."
     },
@@ -76,8 +76,8 @@
       "config": "packages/config/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/config)",
-      "trackedMembers": 24,
-      "importedOnly": 12,
+      "trackedMembers": 22,
+      "importedOnly": 11,
       "reason": "Workspace program."
     },
     {
@@ -116,7 +116,7 @@
       "config": "packages/lib/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/lib)",
-      "trackedMembers": 130,
+      "trackedMembers": 128,
       "importedOnly": 73,
       "reason": "Workspace program."
     },
@@ -244,16 +244,16 @@
       "config": "tests/tsconfig.node.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1126,
-      "importedOnly": 454,
+      "trackedMembers": 1124,
+      "importedOnly": 453,
       "reason": "Script, workflow, and documentation tests run in Node without Next's process environment declarations."
     },
     {
       "config": "tests/tsconfig.application.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 2959,
-      "importedOnly": 1581,
+      "trackedMembers": 2958,
+      "importedOnly": 1580,
       "reason": "Product tests use Next's environment and application aliases."
     },
     {
@@ -276,8 +276,8 @@
       "config": "tests/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 3980,
-      "importedOnly": 1690,
+      "trackedMembers": 3977,
+      "importedOnly": 1688,
       "reason": "Common strict editor and typed lint context for central tests. Node, browser and product test programs compile the active suites."
     }
   ],
@@ -368,14 +368,14 @@
     },
     {
       "path": "apps/admin/**",
-      "files": 895,
+      "files": 891,
       "class": "compiled",
       "roots": "apps/admin/tsconfig.json",
       "kind": ""
     },
     {
       "path": "apps/donor/**",
-      "files": 149,
+      "files": 145,
       "class": "compiled",
       "roots": "apps/donor/tsconfig.json",
       "kind": ""
@@ -462,7 +462,7 @@
     },
     {
       "path": "packages/config/**",
-      "files": 12,
+      "files": 11,
       "class": "compiled",
       "roots": "packages/config/tsconfig.json",
       "kind": ""
@@ -497,7 +497,7 @@
     },
     {
       "path": "packages/lib/**",
-      "files": 57,
+      "files": 55,
       "class": "compiled",
       "roots": "packages/lib/tsconfig.json",
       "kind": ""
@@ -894,13 +894,6 @@
     },
     {
       "path": "tests/unit/query-provider-retry.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/reaction-idempotency.test.ts",
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
