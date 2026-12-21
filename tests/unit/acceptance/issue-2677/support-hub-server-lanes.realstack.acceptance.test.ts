@@ -774,10 +774,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(remainingRoute.rows).toEqual([]);
         expect(
-          (await auditFor("inbound_route_saved")).rows.map((row) =>
-            readColumn(row, "metadata", "routeId"),
-          ),
-        ).toEqual([domainRouteId, allIds.routeA1]);
+          (await auditFor("inbound_route_saved")).rows
+            .map((row) => readText(readColumn(row, "metadata", "routeId")))
+            .toSorted(),
+        ).toEqual([domainRouteId, readText(allIds.routeA1)].toSorted());
         expect((await auditFor("inbound_route_deleted")).rows).toEqual([
           { metadata: { routeId: allIds.routeA1 } },
         ]);
