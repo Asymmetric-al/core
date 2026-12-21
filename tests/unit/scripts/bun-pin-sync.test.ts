@@ -44,7 +44,7 @@ const verifierSourcePath = path.join(
 );
 
 const VERIFIED_STABLE_BUN = "1.5.0";
-const PINNED_TURBO = "2.11.10";
+const PINNED_TURBO = "2.11.17";
 
 const WORKFLOW_DIR = path.join(repositoryRoot, ".github", "workflows");
 

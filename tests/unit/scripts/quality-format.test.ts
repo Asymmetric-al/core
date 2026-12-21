@@ -71,6 +71,13 @@ afterEach(() => {
   removeFixture(tmpdir(), directory);
 });
 
+test("a clean format request finishes with the checked selection", () => {
+  const result = run(["format", "--", source]);
+  expect(result.status, result.output).toBe(0);
+  expect(result.output).toContain("All matched files use the correct format");
+  expect(read(source)).toBe(valid);
+});
+
 test(
   "rejects nonexistent, ignored and unsupported files even in a mixed selection",
   { timeout },
