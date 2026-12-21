@@ -54,9 +54,7 @@ export {
 
 export type {
   ColumnFiltersState,
-  DataGridCellContext,
   DataGridColumnDef,
-  DataGridHeaderContext,
   DataGridRow,
   DataGridTableOf,
   PaginationState,

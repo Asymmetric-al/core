@@ -333,9 +333,6 @@ export function ProfileFormColumn({
               <AvatarFallback>{initials || "?"}</AvatarFallback>
             </Avatar>
             <div className="space-y-2 text-center sm:text-left">
-              <p className="text-sm font-medium text-foreground">
-                Profile picture
-              </p>
               <p className="text-xs text-muted-foreground max-w-55">
                 Choose a photo and crop it to a square before uploading.
               </p>

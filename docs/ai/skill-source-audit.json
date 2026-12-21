@@ -203,8 +203,8 @@
       "sourcePath": "docs/ai/skills/anim/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "7b9b6d44eec18623170b402aef4f81bbdca09770a7f9aa10e3db6cbcd415b71b",
-      "treeHash": "274ccc0fa7cd0e7cfe3d71ced1dd86a2b43265b106444361f011e3e20439f860",
+      "entrypointHash": "4b9ace38fc7cf2e1e9d7875eb2d30a6291f7a1928c984647500f4c9cd37d7a71",
+      "treeHash": "7de715266ff9e5fbe66e07531ab6f7303616cf095a550208d55d8c9378066f26",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -4288,7 +4288,7 @@
       "rawSkillHash": "5ed3ee0194ee5236582ac95c5686f59d5cee07428663adf3066e4f7164b11c54",
       "lockHash": "282a4585f756e098318a3d778e7480cb61e90617c290b79d2fd206845e7f82b6",
       "entrypointHash": "69eedaffac1fad83dd0af04b0611ffe45aaa07ef51f70611866ad6a0d8de7944",
-      "treeHash": "8ae3f50265fdbf7a1cb3c2122588d4058adf84fbef2406767c78d607d390241f",
+      "treeHash": "d677ccc5b557efc7b29cf75bb92701ab20be5d892897f109b71bd56c647be360",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -4300,7 +4300,8 @@
         ]
       },
       "adaptations": [
-        "Retain Core backend/data-access authority and repository idempotency paths."
+        "Retain Core backend/data-access authority and repository idempotency paths.",
+        "Omit scripts/validate-api.sh because it reports success without reading the specification."
       ],
       "evidence": "docs/ai/skills/idempotency-handling/references/upstream.md",
       "reviewEvidence": [
@@ -4349,6 +4350,7 @@
             }
           ],
           "missingFiles": [],
+          "localPayloadScope": "Historical comparison before Core removed the validate-api.sh stub.",
           "method": "Git blob identity, or trusted repository Prettier normalization; no imported script execution."
         },
         {

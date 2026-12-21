@@ -96,25 +96,6 @@
       "cache": false,
       "persistent": true
     },
-    "test:e2e": {
-      "cache": false
-    },
-    "test:e2e:ui": {
-      "cache": false,
-      "persistent": true
-    },
-    "test:a11y": {
-      "cache": false
-    },
-    "test:perf": {
-      "cache": false
-    },
-    "lighthouse": {
-      "cache": false
-    },
-    "verify": {
-      "cache": false
-    },
     "verify:e2e": {
       "cache": false
     },
@@ -243,12 +224,6 @@
         "NO_COLOR",
         "TERM"
       ]
-    },
-    "setup": {
-      "cache": false
-    },
-    "setup:verify": {
-      "cache": false
     },
     "clean": {
       "cache": false
