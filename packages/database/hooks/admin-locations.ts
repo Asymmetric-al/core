@@ -19,11 +19,7 @@ import {
   invalidateAdminSurfaceQuery,
 } from "../query-keys";
 
-export type {
-  AdminLocation as Location,
-  AdminLinkedMissionary as LinkedMissionary,
-  AdminLocationLinkedEntities as LinkedEntities,
-} from "../collections/admin-locations";
+export type { AdminLocation as Location } from "../collections/admin-locations";
 
 export type LocationType = "missionary" | "project" | "custom" | "partner";
 

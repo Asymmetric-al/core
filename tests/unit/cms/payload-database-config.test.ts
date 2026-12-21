@@ -654,6 +654,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
         cwd: adminDir,
         encoding: "utf-8",
         env: {
+          NODE_ENV: "production",
           PATH: process.env.PATH,
           PAYLOAD_DATABASE_URI: SUPAVISOR_POOLER_URL,
           ...targetEnv,
@@ -675,6 +676,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
       cwd: adminDir,
       encoding: "utf-8",
       env: {
+        NODE_ENV: "production",
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
         PAYLOAD_DATABASE_SSL_CA: " \n\t ",
@@ -695,6 +697,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
       cwd: adminDir,
       encoding: "utf-8",
       env: {
+        NODE_ENV: "production",
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
         PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
@@ -711,6 +714,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
       cwd: adminDir,
       encoding: "utf-8",
       env: {
+        NODE_ENV: "production",
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI: SUPAVISOR_POOLER_URL,
         VERCEL_ENV: "preview",
@@ -725,6 +729,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
       cwd: adminDir,
       encoding: "utf-8",
       env: {
+        NODE_ENV: "production",
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI:
           "postgresql://cms_runtime:super-secret@db.internal.example:5432/postgres?sslmode=no-verify",
@@ -742,6 +747,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
       cwd: adminDir,
       encoding: "utf-8",
       env: {
+        NODE_ENV: "production",
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI:
           "postgresql://cms_runtime:super-secret@db.internal.example:5432/postgres?sslmode=verify-full",
@@ -756,6 +762,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
       cwd: adminDir,
       encoding: "utf-8",
       env: {
+        NODE_ENV: "production",
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI:
           "postgresql://cms_runtime:super-secret@localhost:5432/postgres",

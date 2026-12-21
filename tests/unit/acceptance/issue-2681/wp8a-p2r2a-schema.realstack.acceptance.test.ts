@@ -255,13 +255,13 @@ describe.skipIf(!ADMIN_URL)(
           over: Partial<TablesInsert<"donation_intake_lines">>,
           as: "tenant_guard" | "postgres" = "tenant_guard",
         ) => {
-          const v = {
+          const v: TablesInsert<"donation_intake_lines"> = {
             tenant_id: fx.A.tenant,
             donation_id: id,
             legal_entity_id: fx.A.entity,
             line_number: 1,
-            fund_id: fx.A.fund as string | null,
-            missionary_id: null as string | null,
+            fund_id: fx.A.fund,
+            missionary_id: null,
             is_fee_cover: false,
             amount: 1000,
             ...over,

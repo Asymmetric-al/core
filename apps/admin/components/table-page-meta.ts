@@ -38,18 +38,6 @@ export const CONTRIBUTIONS_PAGE_META: TablePageMeta = {
   density: "compact",
 };
 
-export const TASKS_PAGE_META: TablePageMeta = {
-  title: "Tasks",
-  description: "Calls, follow-ups and to-dos for the team.",
-  density: "compact",
-};
-
-export const EVENTS_PAGE_META: TablePageMeta = {
-  title: "Events",
-  description: "Plan events, sessions, speakers, registrations, and logistics.",
-  density: "compact",
-};
-
 export const SUPPORT_TICKETS_PAGE_META: TablePageMeta = {
   title: "Support tickets",
   description:

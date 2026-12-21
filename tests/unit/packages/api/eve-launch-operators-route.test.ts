@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
     (name: string, args?: unknown) => Promise<{ data: unknown; error: unknown }>
   >(),
   serviceKeyUsed: vi.fn(),
-  scopes: [] as unknown[],
+  scopes: new Array<unknown>(),
 }));
 
 function GET(req: NextRequest) {

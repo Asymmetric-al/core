@@ -224,3 +224,88 @@ test("each surface changes the password only by the current one (AL-2671 N4)", a
     await deleteUser(activeEnv, userId);
   }
 });
+
+test("a refused sign-in from the Sign in button returns focus to the form, and leaves it where the person moved it (KB-13)", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  const { surface, activeEnv } = requireSignInRun(
+    testInfo.project.name,
+    baseURL,
+  );
+
+  const email = uniqueTestEmail(`kb13-refused-${surface.membership.role}`);
+
+  const userId = await createConfirmedUser(activeEnv, {
+    email,
+    password: PASSWORD,
+    membership: surface.membership,
+  });
+
+  const held: (() => void)[] = [];
+  let signInRequests = 0;
+
+  await page.route("**/api/auth/sign-in", async (route) => {
+    signInRequests += 1;
+    await new Promise<void>((resolve) => {
+      held.push(resolve);
+    });
+    await route.continue();
+  });
+
+  async function releaseHeldSignIn() {
+    await expect.poll(() => held.length).toBe(1);
+    held.shift()?.();
+  }
+
+  try {
+    await page.goto("/login");
+    await waitForHydratedForm(page);
+
+    const form = page.locator("form").filter({ has: page.locator("#email") });
+    const emailField = form.getByLabel("Email");
+    const passwordField = form.getByLabel("Password", { exact: true });
+    const showPassword = form.getByRole("button", { name: "Show password" });
+    const signIn = form.getByRole("button", { name: "Sign in" });
+    const refusal = page.locator('[data-slot="alert"][role="alert"]');
+
+    await emailField.fill(email);
+    await passwordField.fill(NEW_PASSWORD);
+
+    await signIn.focus();
+    await page.keyboard.press("Enter");
+    await expect(signIn).toBeDisabled();
+    await releaseHeldSignIn();
+    await expect(refusal).toBeVisible();
+    await expect(signIn).toBeEnabled();
+    await expect(emailField).toBeFocused();
+    await expect(emailField).toHaveAttribute("aria-invalid", "true");
+    await expect(emailField).toHaveAttribute(
+      "aria-describedby",
+      String(await refusal.getAttribute("id")),
+    );
+    await page.keyboard.press("Tab");
+    await expect(form.locator(":focus")).toHaveCount(1);
+
+    await signIn.focus();
+    await page.keyboard.press("Enter");
+    await expect(signIn).toBeDisabled();
+    await page.keyboard.press("Shift+Tab");
+    await expect(showPassword).toBeFocused();
+    await releaseHeldSignIn();
+    await expect(refusal).toBeVisible();
+    await expect(signIn).toBeEnabled();
+    await expect(showPassword).toBeFocused();
+
+    await passwordField.press("Enter");
+    await expect(signIn).toBeDisabled();
+    await passwordField.press("Enter");
+    await releaseHeldSignIn();
+    await expect(refusal).toBeVisible();
+    await expect(signIn).toBeEnabled();
+    await expect(passwordField).toBeFocused();
+    expect(signInRequests).toBe(3);
+  } finally {
+    await deleteUser(activeEnv, userId);
+  }
+});

@@ -68,4 +68,4 @@ export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
   );
 }
 
-export { ChevronRight, ArrowRight, Globe, Settings } from "lucide-react";
+export { ChevronRight, Settings } from "lucide-react";
