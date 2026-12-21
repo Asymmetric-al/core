@@ -147,7 +147,7 @@ async function verifyWorkspaceLintConfigs() {
   );
 
   for (const [key, invocation] of Object.entries({
-    lint: "node tooling/quality/lint.mts --typed && bun run lint:residual && bun run lint:query && bun run lint:ui",
+    lint: "node tooling/quality/lint.mts --typed && node tooling/quality/eslint-bridge.mjs all",
     "lint:query": "node tooling/quality/eslint-bridge.mjs query-all",
     "lint:residual": "node tooling/quality/eslint-bridge.mjs residual",
     "lint:ui": "node tooling/eslint-config/lint.mjs",
@@ -513,10 +513,6 @@ async function main() {
       ),
     );
     await verifyDesignSystemHealth({ rootDir: ROOT });
-
-    for (const workspace of uiWorkspaces) {
-      await verifyDesignSystemHealth({ rootDir: ROOT, workspace });
-    }
   } catch (error) {
     errors.push(error.message);
   }

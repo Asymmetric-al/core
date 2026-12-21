@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { statSync } from "node:fs";
+import { globSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -438,7 +438,14 @@ function fastLintStage(stage, changedFiles, exists) {
   const lintable = changedFiles.filter((file) => LINTABLE.test(file));
   const ui = changedUiWorkspaces(changedFiles);
 
-  if (lintable.length === 0 && ui.length === 0) {
+  const nextConfigs = touchesInputs(changedFiles, [/(?:^|\/)turbo\.jsonc?$/])
+    ? globSync("apps/*/next.config.{js,mjs,ts,mts}", { cwd: REPO_ROOT })
+        .map((file) => file.replaceAll("\\", "/"))
+        .filter((file) => !lintable.includes(file))
+        .sort()
+    : [];
+
+  if (lintable.length === 0 && ui.length === 0 && nextConfigs.length === 0) {
     return {
       ...stage,
       runs: [],
@@ -458,7 +465,10 @@ function fastLintStage(stage, changedFiles, exists) {
       ...chunks.map((chunk) => ({
         args: ["run", "lint:fast", "--typed", ...chunk],
       })),
-      ...chunks.map((chunk) => ({
+      ...formatChunks([
+        ...files,
+        ...nextConfigs.map((file) => `./${file}`),
+      ]).map((chunk) => ({
         command: "node",
         args: ["tooling/quality/eslint-bridge.mjs", "residual-files", ...chunk],
       })),
@@ -545,10 +555,16 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
           id: stage.id,
           runs: [
             {
-              args: ["run", "turbo", "run", stage.id, ...AFFECTED_FILTERS],
+              args: [
+                "run",
+                "turbo",
+                "run",
+                stage.id,
+                ...(programs ? ["//#typecheck:programs"] : []),
+                ...AFFECTED_FILTERS,
+              ],
               env: { TURBO_SCM_BASE: "origin/develop" },
             },
-            ...(programs ? [{ args: ["run", "typecheck:programs"] }] : []),
           ],
         };
       }
