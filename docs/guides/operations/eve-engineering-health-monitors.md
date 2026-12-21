@@ -38,6 +38,30 @@ For each claim, the runtime:
 7. records run, finding, dedupe, downstream, and audit outcomes before
    releasing the lease.
 
+## Reading a successful run
+
+Each list source returns one sample of up to `threshold.maxItems` records. The
+defaults request 25 completed runs for CI or evals and 50 open PRs or alerts
+per source, with a maximum of 100. A missing signal may have fallen outside
+that sample. Its absence does not resolve a finding.
+
+For each sampled PR, the protected-area monitor checks changed files in pages
+of 100. A configured PR comment checks for its marker in pages of the same
+size. Eve reuses a marker only when GitHub identifies the author as the Eve
+bot account. If the marker's author is unknown and no verified match turns
+up, Eve withholds the post. Multi-page reads recheck the PR head before
+returning file evidence or posting a new comment.
+
+Eve withholds incomplete file evidence. If a comment check detects that
+the PR head changed, Eve records `stale_revision` and skips both the comment
+and the notification for that finding. If only the comment history is
+incomplete, the saved finding remains eligible for notification.
+
+Other verified findings still proceed. Malformed entries, a changed
+revision or 30 full pages without proof of completion cause the run to
+fail and retry on the failure schedule without advancing its checkpoint.
+Shared failures such as a GitHub rate limit still stop processing.
+
 ## Operator response
 
 - Use the `active_runs` kill switch to stop monitor execution globally.
