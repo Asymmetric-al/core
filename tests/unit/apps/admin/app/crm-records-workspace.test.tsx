@@ -1598,6 +1598,7 @@ describe("CRM records workspace", () => {
       detailStatus = 500;
       renderWorkspace();
 
+      await waitFor(() => expect(details).toHaveBeenCalledTimes(4));
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).not.toMatch(/removed/);
       fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
