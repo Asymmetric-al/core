@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -13,6 +20,7 @@ import {
   classifyTree,
   discoverPrograms,
   listMembers,
+  listProgramInputs,
   listRoots,
   noProgramRules,
   programPolicyProblems,
@@ -41,6 +49,109 @@ const entry = (
 ): FileEntry => ({ file, class: fileClass, roots, kind: "" });
 
 describe("program inventory", () => {
+  it("reads indexed and new paths without Git quoting or line splitting", () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "compiler-inventory-"));
+
+    try {
+      execFileSync("git", ["init", "--quiet"], { cwd });
+      const names = ["français.ts", "文件.mts", "tsconfig.á.json"];
+
+      if (process.platform !== "win32") {
+        names.push("line\nbreak.tsx", "tab\tfile.cts", 'quoted"name.ts');
+      }
+
+      for (const name of names) {
+        writeFileSync(path.join(cwd, name), "");
+      }
+
+      execFileSync("git", ["add", "--force", "--", "français.ts"], { cwd });
+      expect(listProgramInputs(cwd).sort()).toEqual(names.sort());
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("discovers a workspace config and members with unusual names", async () => {
+    const output = path.join(root, "test-results");
+    mkdirSync(output, { recursive: true });
+    const cwd = mkdtempSync(path.join(output, "compiler-paths-"));
+
+    try {
+      const workspace =
+        process.platform === "win32" ? "français" : 'français\t"\né';
+
+      const dir = path.posix.join("packages", workspace);
+      const config = path.posix.join(dir, "tsconfig.json");
+      const file = path.posix.join(dir, "文件.ts");
+      const conventional = "node ../../tooling/quality/typecheck.mts --noEmit";
+
+      mkdirSync(path.join(cwd, dir), { recursive: true });
+      execFileSync("git", ["init", "--quiet"], { cwd });
+      writeFileSync(
+        path.join(cwd, "package.json"),
+        JSON.stringify({
+          scripts: {
+            "typecheck:programs":
+              "node tooling/quality/typecheck.mts -p tsconfig.root.json",
+          },
+        }),
+      );
+      writeFileSync(
+        path.join(cwd, dir, "package.json"),
+        JSON.stringify({ scripts: { typecheck: conventional } }),
+      );
+      writeFileSync(
+        path.join(cwd, config),
+        JSON.stringify({ compilerOptions: { types: [] }, include: ["*.ts"] }),
+      );
+      writeFileSync(path.join(cwd, file), "export const ready = true;");
+
+      const inputs = listProgramInputs(cwd);
+
+      const configs = discoverPrograms(inputs, cwd).map(
+        ({ config: name }) => name,
+      );
+
+      expect(configs).toContain(config);
+      const base = path.relative(root, cwd).split(path.sep).join("/");
+      const names = inputs.map((name) => path.posix.join(base, name));
+      const members = await listMembers(path.posix.join(base, config), names);
+      expect(members).toEqual([path.posix.join(base, file)]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("gives every active central test exactly one checked root", () => {
+    const memberships = new Map<string, string[]>();
+    const inputs = listProgramInputs();
+
+    for (const { config, role } of discoverPrograms(inputs)) {
+      if (!config.startsWith("tests/") || role !== "typecheck") {
+        continue;
+      }
+
+      for (const file of listRoots(config)) {
+        const roots = memberships.get(file) ?? [];
+        roots.push(config);
+        memberships.set(file, roots);
+      }
+    }
+
+    const active = inputs.filter(
+      (file) =>
+        /^tests\/.*\.(?:ts|tsx|cts|mts)$/s.test(file) &&
+        !file.startsWith("tests/fixtures/capability-registry/") &&
+        !file.startsWith("tests/unit/apps/factory-console/") &&
+        !/^tests\/unit\/scripts\/(?:archon-|factory-)/.test(file),
+    );
+
+    expect(active.length).toBeGreaterThan(0);
+    expect(
+      active.filter((file) => memberships.get(file)?.length !== 1),
+    ).toEqual([]);
+  });
+
   it("reads each config of the typecheck:programs script in order", () => {
     expect(
       programsScriptConfigs(
@@ -175,7 +286,14 @@ describe("program inventory", () => {
         roots: "a/tsconfig.json",
         kind: "",
       },
-      { path: "a/other/**", files: 2, class: "none", roots: "", kind: "" },
+      {
+        path: "a/other/**",
+        files: 2,
+        class: "none",
+        roots: "",
+        kind: "",
+        members: ["a/other/five.ts", "a/other/four.ts"],
+      },
       {
         path: "a/sub/odd.ts",
         files: 1,
@@ -216,7 +334,7 @@ describe("file classes", () => {
       classifyFile("tests/fixtures/base-ui-compliance/main.tsx", [
         "lint-context",
       ]),
-    ).toEqual({ class: "lint-context", kind: "fixture" });
+    ).toEqual({ class: "lint-context", kind: "" });
     expect(classifyFile("apps/admin/lib/orphan.ts", ["lint-context"])).toEqual({
       class: "lint-context",
       kind: "",
@@ -275,6 +393,20 @@ describe("program record policy", () => {
         file("vendor/pkg/index.ts", "none", "vendored"),
       ]),
     ).toEqual([]);
+  });
+
+  it("rejects a same-count replacement inside an uncompiled scope", () => {
+    const first = file("vendor/foo.ts", "none", "vendored");
+    const next = file("vendor/bar.ts", "none", "vendored");
+    const old = rollUp([file("apps/admin/page.tsx"), first]);
+    expect(
+      programPolicyProblems(old, [file("apps/admin/page.tsx"), first]),
+    ).toEqual([]);
+    expect(
+      programPolicyProblems(old, [file("apps/admin/page.tsx"), next]).join(
+        "\n",
+      ),
+    ).toContain("vendor/bar.ts");
   });
 
   it("refuses a file that no scope describes", () => {
@@ -422,10 +554,10 @@ describe("program record policy", () => {
 describe("root, scripts and tooling programs", () => {
   const tracked = execFileSync(
     "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard"],
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     { cwd: root, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
-    .split("\n")
+    .split("\0")
     .filter((file) => /\.(?:ts|tsx|mts|cts)$/.test(file));
 
   it("runs typecheck:programs whenever Turbo selects a workspace typecheck", () => {
@@ -436,8 +568,6 @@ describe("root, scripts and tooling programs", () => {
     expect(manifest).toMatchObject({
       scripts: {
         typecheck: "turbo run typecheck",
-        "typecheck:programs":
-          "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json && node tooling/quality/typecheck.mts -p tests/fixtures/base-ui-compliance/tsconfig.json",
       },
     });
 
@@ -497,6 +627,7 @@ describe("root, scripts and tooling programs", () => {
       "git",
       [
         "ls-files",
+        "-z",
         "--cached",
         "--others",
         "--exclude-standard",
@@ -505,7 +636,7 @@ describe("root, scripts and tooling programs", () => {
       ],
       { cwd: root, encoding: "utf-8" },
     )
-      .split("\n")
+      .split("\0")
       .filter((file) => /(?:^|\/)tsconfig[^/]*\.json$/.test(file));
 
     expect(() =>

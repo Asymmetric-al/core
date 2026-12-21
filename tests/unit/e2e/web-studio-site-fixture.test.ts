@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { once } from "node:events";
 import { isString } from "../helpers/workflow-values";
 import { createServer } from "node:http";
@@ -34,9 +35,11 @@ test("finds the fixture Site after a single connection reset", async () => {
       throw new Error("Expected a loopback port for the fixture server.");
     }
 
-    await expect(
-      siteOf({ request: context }, `http://127.0.0.1:${address.port}`),
-    ).resolves.toBe("fixture-site");
+    const origin = `http://127.0.0.1:${address.port}`;
+    allowUnitLoopback(origin);
+    await expect(siteOf({ request: context }, origin)).resolves.toBe(
+      "fixture-site",
+    );
     expect(requests).toBe(2);
   } finally {
     await context.dispose();

@@ -244,9 +244,7 @@ function toQueryError(
   error: QueryError,
   fallback: string,
 ): Error & { code?: string } {
-  const err = new Error(error?.message || fallback) as Error & {
-    code?: string;
-  };
+  const err: Error & { code?: string } = new Error(error?.message || fallback);
 
   if (error?.code !== undefined) {
     err.code = error.code;
@@ -757,24 +755,6 @@ export async function readMemberCareDirectorySnapshot(
     ),
     total: directoryRows.total,
   };
-}
-
-export async function readMemberCareDirectory(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-): Promise<MemberCarePersonnel[]> {
-  return (await readMemberCareDirectorySnapshot(sessionClient, tenantId))
-    .personnel;
-}
-
-export async function readMemberCareActivities(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  missionaryId?: string,
-): Promise<MemberCareActivity[]> {
-  const rows = await readActivityRows(sessionClient, tenantId, missionaryId);
-
-  return rows.map(toActivity);
 }
 
 async function readLastContacts(

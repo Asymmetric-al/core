@@ -442,10 +442,13 @@ describe.each(CASES)("$name", (hook) => {
 test("keeps useCareActivity's filtered list the same array across renders while the activities are unchanged", async () => {
   getQueryClient().setQueryData(DASHBOARD_KEY, DASHBOARD);
 
-  const { result, rerender } = renderHook(
-    ({ id }: { id?: string }) => useCareActivity(id).data,
-    { wrapper: Wrapper, initialProps: { id: PERSON_ID } },
-  );
+  const { result, rerender } = renderHook<
+    ReturnType<typeof useCareActivity>["data"],
+    { id?: string }
+  >(({ id }) => useCareActivity(id).data, {
+    wrapper: Wrapper,
+    initialProps: { id: PERSON_ID },
+  });
 
   const first = result.current;
   expect(first.map((entry) => entry.id)).toEqual(["a-1"]);
@@ -485,7 +488,7 @@ test.each([
   ({ useBoth }) => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    const { result } = renderHook(useBoth, { wrapper: Wrapper });
+    const { result } = renderHook(() => useBoth(), { wrapper: Wrapper });
     expect(result.current.raw).toMatchObject({
       isPending: true,
       isLoading: false,

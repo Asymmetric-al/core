@@ -21,7 +21,7 @@ const passingChecks = z.array(z.object({ ok: z.literal(true) })).min(1);
 const localConfig = {
   $schema: "https://openapi.vercel.sh/vercel.json",
   installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-  buildCommand: "cd ../.. && bun run build:admin",
+  buildCommand: "cd ../.. && bunx bun@1.5.0 run build:admin",
   ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs admin",
   git: {
     deploymentEnabled: {
@@ -53,7 +53,7 @@ describe("Vercel build controls verifier", () => {
         rootDirectory: "apps/admin",
         vercelConfigPath: "apps/admin/vercel.json",
         installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-        buildCommand: "cd ../.. && bun run build:admin",
+        buildCommand: "cd ../.. && bunx bun@1.5.0 run build:admin",
         ignoreCommand:
           "node ../../scripts/vercel/should-ignore-build.mjs admin",
       },
@@ -63,7 +63,7 @@ describe("Vercel build controls verifier", () => {
         rootDirectory: "apps/donor",
         vercelConfigPath: "apps/donor/vercel.json",
         installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-        buildCommand: "cd ../.. && bun run build:donor",
+        buildCommand: "cd ../.. && bunx bun@1.5.0 run build:donor",
         ignoreCommand:
           "node ../../scripts/vercel/should-ignore-build.mjs donor",
       },
@@ -73,7 +73,7 @@ describe("Vercel build controls verifier", () => {
         rootDirectory: "apps/missionary",
         vercelConfigPath: "apps/missionary/vercel.json",
         installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-        buildCommand: "cd ../.. && bun run build:missionary",
+        buildCommand: "cd ../.. && bunx bun@1.5.0 run build:missionary",
         ignoreCommand:
           "node ../../scripts/vercel/should-ignore-build.mjs missionary",
       },

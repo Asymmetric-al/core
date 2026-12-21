@@ -65,7 +65,12 @@ async function endpoint(env: Record<string, string | undefined> = {}) {
   const handlers =
     await import("../../../../../packages/api/src/workflows/serve");
 
-  return { ...handlers, sent: service.sent };
+  return {
+    GET: (req: NextRequest) => handlers.GET(req, undefined),
+    POST: (req: NextRequest) => handlers.POST(req, undefined),
+    PUT: (req: NextRequest) => handlers.PUT(req, undefined),
+    sent: service.sent,
+  };
 }
 
 function request(

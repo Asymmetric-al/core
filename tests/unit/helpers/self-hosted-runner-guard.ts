@@ -5,10 +5,12 @@
  */
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { isObject, isString } from "./workflow-values";
 import {
   MODELED_TRIGGER_EVENTS,
+  SAME_REPO_GUARD,
   isHostedUbuntuLabels,
   jobCallsReusableWorkflow,
   jobRunsOn,
@@ -95,6 +97,91 @@ function isHostedJob(job: WorkflowJob): boolean {
   );
 }
 
+function expressions(text: string): string[] {
+  return [...text.matchAll(EXPRESSION)].map((match) => match[0].slice(3, -2));
+}
+
+function strings(value: unknown): string[] {
+  if (isString(value)) {
+    return [value];
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap(strings);
+  }
+
+  if (isObject(value)) {
+    return Object.values(value).flatMap(strings);
+  }
+
+  return [];
+}
+
+/** `secrets.*` / `secrets[...]` in any expression; `github.token` is allowed (R3e). */
+function usesSecrets(value: unknown): boolean {
+  return strings(value).some((text) =>
+    expressions(text).some((e) => /\bsecrets\b/i.test(e)),
+  );
+}
+
+const windowsToolchainTriggers = {
+  workflow_dispatch: null,
+  pull_request: {
+    paths: [
+      ".github/workflows/windows-toolchain.yml",
+      ".bun-version",
+      ".node-version",
+      ".husky/**",
+      "bun.lock",
+      "package.json",
+      "oxfmt.config.mts",
+      "oxlint.config.mts",
+      "vitest.config.mts",
+      "scripts/agent-hooks/**",
+      "scripts/git/**",
+      "scripts/verify/bun-version.mjs",
+      "scripts/verify/node-version.mjs",
+      "scripts/verify/typescript-*",
+      "tooling/quality/**",
+      "tooling/eslint-config/**",
+      "tooling/typescript-config/**",
+      "tests/fixtures/quality/**",
+      "tests/setup/**",
+      "tests/unit/helpers/self-hosted-runner-guard.ts",
+      "tests/unit/scripts/agent-checkout.test.ts",
+      "tests/unit/scripts/quality-*.test.ts",
+      "tests/unit/scripts/typescript-*.test.ts",
+      "tests/unit/workflows/windows-toolchain.test.ts",
+    ],
+  },
+};
+
+function isHostedPlacement(
+  file: string,
+  doc: WorkflowDocument,
+  id: string,
+  job: WorkflowJob,
+): boolean {
+  if (isHostedJob(job)) {
+    return true;
+  }
+
+  return (
+    file === "windows-toolchain.yml" &&
+    id === "windows-toolchain" &&
+    jobRunsOn(job) === "windows-2025" &&
+    jobsOf(doc).length === 1 &&
+    job.if === SAME_REPO_GUARD &&
+    job.strategy === undefined &&
+    job.environment === undefined &&
+    job.permissions === undefined &&
+    job.secrets === undefined &&
+    isDeepStrictEqual(doc.permissions, { contents: "read" }) &&
+    isDeepStrictEqual(doc.on, windowsToolchainTriggers) &&
+    !usesSecrets(doc)
+  );
+}
+
 /** The called workflow's file name for a local reusable call, else undefined. */
 function localCallee(job: WorkflowJob): string | undefined {
   return LOCAL_WORKFLOW.exec(String(job.uses))?.[1];
@@ -108,9 +195,14 @@ function isRemoteCall(job: WorkflowJob): boolean {
 function reachability(parsed: Parsed): Map<string, boolean> {
   const reach = new Map(Object.keys(parsed).map((file) => [file, false]));
 
-  const jobReaches = (job: WorkflowJob): boolean => {
+  const jobReaches = (
+    file: string,
+    doc: WorkflowDocument,
+    id: string,
+    job: WorkflowJob,
+  ): boolean => {
     if (!jobCallsReusableWorkflow(job)) {
-      return !isHostedJob(job);
+      return !isHostedPlacement(file, doc, id, job);
     }
 
     const callee = localCallee(job);
@@ -128,7 +220,10 @@ function reachability(parsed: Parsed): Map<string, boolean> {
     changed = false;
 
     for (const [file, doc] of Object.entries(parsed)) {
-      if (reach.get(file) || !jobsOf(doc).some(([, job]) => jobReaches(job))) {
+      if (
+        reach.get(file) ||
+        !jobsOf(doc).some(([id, job]) => jobReaches(file, doc, id, job))
+      ) {
         continue;
       }
 
@@ -176,13 +271,13 @@ function r1Problems(parsed: Parsed, reach: Map<string, boolean>): string[] {
             ),
           );
         }
-      } else if (!isHostedJob(job)) {
+      } else if (!isHostedPlacement(file, doc, jobId, job)) {
         problems.push(
           problem(
             file,
             jobId,
             1,
-            `runs-on ${JSON.stringify(jobRunsOn(job) ?? null)} is not a literal ubuntu-* label; the approved self-hosted reachability set is empty`,
+            `runs-on ${JSON.stringify(jobRunsOn(job) ?? null)} is outside the approved hosted placements; the approved self-hosted reachability set is empty`,
           ),
         );
       }
@@ -209,33 +304,6 @@ function r2Problems(parsed: Parsed, reach: Map<string, boolean>): string[] {
           ),
         ),
     );
-}
-
-function expressions(text: string): string[] {
-  return [...text.matchAll(EXPRESSION)].map((match) => match[0].slice(3, -2));
-}
-
-function strings(value: unknown): string[] {
-  if (isString(value)) {
-    return [value];
-  }
-
-  if (Array.isArray(value)) {
-    return value.flatMap(strings);
-  }
-
-  if (isObject(value)) {
-    return Object.values(value).flatMap(strings);
-  }
-
-  return [];
-}
-
-/** `secrets.*` / `secrets[...]` in any expression; `github.token` is allowed (R3e). */
-function usesSecrets(value: unknown): boolean {
-  return strings(value).some((text) =>
-    expressions(text).some((e) => /\bsecrets\b/i.test(e)),
-  );
 }
 
 function grantsWrite(permissions: unknown): boolean {
