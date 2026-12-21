@@ -583,7 +583,9 @@ export function createReactDoctorReport({
   scans,
   configHash,
   raw = false,
-  changedSince = null,
+  changedSince = /** @type {ReturnType<typeof resolveChangedSince> | null} */ (
+    null
+  ),
   expectedTargets = REACT_DOCTOR_TARGETS,
   version = REACT_DOCTOR_VERSION,
 }) {
@@ -659,7 +661,9 @@ export function runReactDoctorAudit({
   outputDirectory,
   raw = false,
   changedSince,
-  scanTarget = scanTargetWithCli,
+  scanTarget = /** @type {(input: {target: string, directory: string, snapshot: string}) => Pick<import("node:child_process").SpawnSyncReturns<string>, "status" | "stdout" | "stderr" | "error">} */ (
+    scanTargetWithCli
+  ),
   log = console.log,
 }) {
   const absoluteRoot = realpathSync(root);
@@ -871,7 +875,12 @@ export function runReactDoctorAuditCommand(
     runAudit = runReactDoctorAudit,
     log = console.log,
     logError = console.error,
-  } = {},
+  } = /** @type {{
+   *   root?: string,
+   *   runAudit?: typeof runReactDoctorAudit,
+   *   log?: (message: string) => void,
+   *   logError?: (message: string) => void
+   * }} */ ({}),
 ) {
   try {
     const options = parseReactDoctorAuditArgs(args);

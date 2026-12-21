@@ -22,6 +22,8 @@ import { inspect } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { spawnFixture } from "./support/spawn-fixture";
+
 import {
   DATABASE_URL_QUERY_KEYS,
   DATABASE_URL_QUERY_ENV,
@@ -303,6 +305,7 @@ describe("runPsqlQuery", () => {
       const psql = fakePsql("t\n");
 
       const out = runPsqlQuery({
+        cwd: undefined,
         databaseUrl: "postgresql://postgres:s3cret@127.0.0.1:5432/d",
         sql: "select true",
         psqlBin: psql.bin,
@@ -332,6 +335,7 @@ describe("runPsqlQuery", () => {
       const psql = fakePsql("", 2);
       expect(() =>
         runPsqlQuery({
+          cwd: undefined,
           databaseUrl: "postgresql://u:pw@127.0.0.1/d",
           sql: "select 1",
           psqlBin: psql.bin,
@@ -347,10 +351,15 @@ describe("runPsqlQuery", () => {
       const psql = fakePsql("");
 
       const result = spawnPsql({
+        cwd: undefined,
+        input: undefined,
         databaseUrl: "postgresql://postgres:s3cret@127.0.0.1:54322/postgres",
         args: ["-v", "ON_ERROR_STOP=1", "-f", "migration.sql"],
         psqlBin: psql.bin,
-        baseEnv: { PATH: process.env.PATH ?? "", PGHOST: "elsewhere" },
+        baseEnv: {
+          PATH: process.env.PATH ?? "",
+          PGHOST: "elsewhere",
+        },
       });
 
       expect(result.status).toBe(0);
@@ -381,6 +390,7 @@ describe("runPsqlQuery", () => {
       chmodSync(bin, 0o755);
 
       const query = {
+        cwd: undefined,
         databaseUrl: "postgresql://u:pw@127.0.0.1/d",
         sql: "select true",
         psqlBin: bin,
@@ -420,6 +430,7 @@ describe("runPsqlQuery", () => {
 
       try {
         runPsqlQuery({
+          cwd: undefined,
           databaseUrl:
             "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
           sql: "select true",
@@ -440,11 +451,11 @@ describe("runPsqlQuery", () => {
   it("bounds the psql --version spawn with SIGTERM and 10,000 ms or a smaller positive timeoutMs", () => {
     const seen: SpawnSyncOptions[] = [];
 
-    const run = (_bin: string, _args: string[], options: SpawnSyncOptions) => {
+    const run = spawnFixture((_bin, _args, options) => {
       seen.push(options);
 
-      return { status: 0, stdout: "psql (PostgreSQL) 17.11\n", error: null };
-    };
+      return { status: 0, stdout: "psql (PostgreSQL) 17.11\n" };
+    });
 
     requirePsqlHonoursRequireAuth({ psqlBin: "psql", run });
     requirePsqlHonoursRequireAuth({ psqlBin: "psql", run, timeoutMs: 0 });
@@ -475,6 +486,7 @@ describe("runPsqlQuery", () => {
 
       try {
         runPsqlQuery({
+          cwd: undefined,
           databaseUrl: "postgresql://u:pw@127.0.0.1/d",
           sql: "select 'deadline statement marker'",
           psqlBin: bin,
@@ -510,6 +522,7 @@ describe("runPsqlQuery", () => {
 
     try {
       runPsqlQuery({
+        cwd: undefined,
         databaseUrl: "postgresql://u:pw@127.0.0.1/d",
         sql: "select 'unstarted statement marker'",
         psqlBin: "definitely-not-a-psql-binary",
@@ -541,6 +554,7 @@ describe("runPsqlQuery", () => {
   it("throws when psql cannot be started", () => {
     expect(() =>
       runPsqlQuery({
+        cwd: undefined,
         databaseUrl: "postgresql://u:pw@127.0.0.1/d",
         sql: "select 1",
         psqlBin: "definitely-not-a-psql-binary",
@@ -842,6 +856,8 @@ describe("the query a URL may carry (review K1)", () => {
     () => {
       const psql = fakePsql("");
       spawnPsql({
+        cwd: undefined,
+        input: undefined,
         databaseUrl:
           "postgresql://postgres.abcdefghijklmnopqrst:s3cret@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Ftmp%2Fproject-ca.pem",
         args: ["-c", "select 1"],
@@ -900,7 +916,7 @@ describe("the host an address may name (review L1)", () => {
     for (const host of [
       "aws-0-us-west-2.pooler.supabase.com",
       "aws-1-us-east-1.pooler.supabase.com",
-    ]) {
+    ] as const) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(true);
     }
 
@@ -911,7 +927,7 @@ describe("the host an address may name (review L1)", () => {
         "the pooler's name under another domain",
         "aws-0-x.pooler.supabase.com.evil.example",
       ],
-    ]) {
+    ] as const) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(false);
     }
   });
@@ -1160,6 +1176,7 @@ describe.skipIf(process.platform === "win32")(
         "spawnPsql",
         (cwd: string) =>
           spawnPsql({
+            input: undefined,
             databaseUrl: hosted,
             args: ["-c", "select 1"],
             psqlBin: "./psql",
@@ -1187,6 +1204,7 @@ describe.skipIf(process.platform === "win32")(
 
       try {
         runPsqlQuery({
+          cwd: undefined,
           databaseUrl:
             "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
           sql: "select 1",

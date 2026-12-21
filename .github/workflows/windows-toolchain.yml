@@ -1,0 +1,114 @@
+name: Windows toolchain
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-toolchain.yml"
+      - ".bun-version"
+      - ".node-version"
+      - ".husky/**"
+      - "bun.lock"
+      - "package.json"
+      - "oxfmt.config.mts"
+      - "oxlint.config.mts"
+      - "vitest.config.mts"
+      - "scripts/agent-hooks/**"
+      - "scripts/git/**"
+      - "scripts/verify/bun-version.mjs"
+      - "scripts/verify/node-version.mjs"
+      - "scripts/verify/typescript-*"
+      - "tooling/quality/**"
+      - "tooling/eslint-config/**"
+      - "tooling/typescript-config/**"
+      - "tests/fixtures/quality/**"
+      - "tests/setup/**"
+      - "tests/unit/helpers/self-hosted-runner-guard.ts"
+      - "tests/unit/scripts/agent-checkout.test.ts"
+      - "tests/unit/scripts/quality-*.test.ts"
+      - "tests/unit/scripts/typescript-*.test.ts"
+      - "tests/unit/workflows/windows-toolchain.test.ts"
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.5.0"
+  NODE_VERSION: "24.22.3"
+
+concurrency:
+  group: windows-toolchain-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-toolchain:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Preserve LF hooks and support long paths in this VM
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          no-cache: true
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
+      - name: Record the candidate and require a cold native checkout
+        run: |
+          git rev-parse HEAD
+          test "$(node --version)" = "v$NODE_VERSION"
+          test "$(bun --version)" = "$BUN_VERSION"
+          node -e 'const os = require("node:os"); console.log(process.platform, os.release(), process.arch, os.cpus()[0].model, os.availableParallelism(), os.totalmem(), os.freemem()); if (process.platform !== "win32") process.exit(1)'
+          for path in node_modules apps/*/node_modules packages/*/node_modules apps/*/.next .turbo "$RUNNER_TEMP/core-bun" "$RUNNER_TEMP/core-npm"; do
+            test ! -e "$path"
+          done
+          for suite in tests/unit/scripts/{quality-residual,typescript-lint-programs,quality-tsrs-backend,quality-typecheck,quality-lint-launcher,agent-checkout}.test.ts; do
+            test -s "$suite"
+          done
+          echo "BUN_INSTALL_CACHE_DIR=$RUNNER_TEMP/core-bun" >> "$GITHUB_ENV"
+          echo "npm_config_cache=$RUNNER_TEMP/core-npm" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: bun ci --no-cache --backend=copyfile
+      - name: Cold residual and typed program probes
+        run: >-
+          node node_modules/vitest/vitest.mjs run --reporter=verbose --no-file-parallelism
+          tests/unit/scripts/quality-residual.test.ts tests/unit/scripts/typescript-lint-programs.test.ts
+      - name: Warm residual and typed program probes
+        run: >-
+          node node_modules/vitest/vitest.mjs run --reporter=verbose --no-file-parallelism
+          tests/unit/scripts/quality-residual.test.ts tests/unit/scripts/typescript-lint-programs.test.ts
+      - name: Verify installed compiler identities and launchers
+        run: node scripts/verify/typescript-toolchain.mjs
+      - name: Verify the installed Git hooks
+        run: node scripts/agent-hooks/verify-checkout.mjs
+      - name: Exercise compiler failures, lint launchers and Git hooks in fresh and linked checkouts
+        run: >-
+          node node_modules/vitest/vitest.mjs run --reporter=verbose --no-file-parallelism
+          tests/unit/scripts/quality-tsrs-backend.test.ts tests/unit/scripts/quality-typecheck.test.ts
+          tests/unit/scripts/quality-lint-launcher.test.ts tests/unit/scripts/agent-checkout.test.ts
+      - name: Lint a route group and a UI fixture
+        run: >-
+          node tooling/quality/lint.mts --typed "apps/donor/app/(public)/(solid)/checkout/checkout-turnstile.tsx"
+          tests/fixtures/base-ui-compliance/ui-utilities-main.tsx
+      - name: Check formatting of the same paths
+        run: >-
+          bun run format:check "apps/donor/app/(public)/(solid)/checkout/checkout-turnstile.tsx"
+          tests/fixtures/base-ui-compliance/ui-utilities-main.tsx
+      - name: Require a clean checkout after the probes
+        run: |
+          git status --porcelain | tee "$RUNNER_TEMP/core-status"
+          test ! -s "$RUNNER_TEMP/core-status"

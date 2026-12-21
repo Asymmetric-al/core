@@ -138,7 +138,7 @@ describe("summarizeContributions", () => {
         status: "completed",
         shared: {
           ...shared,
-          refundState: "partial",
+          refundState: "partial_refund",
           refundedAmountCents: 3000,
         },
       }),
@@ -197,7 +197,7 @@ describe("summarizeContributions", () => {
         ...makeMobileContribution().shared,
         amountCents: 7500,
         refundedAmountCents: 8000,
-        refundState: "partial",
+        refundState: "partial_refund",
       },
     });
 
@@ -295,7 +295,7 @@ describe("effectiveContributionStatus", () => {
       effectiveContributionStatus(
         makeMobileContribution({
           status: "completed",
-          shared: { ...shared, refundState: "partial" },
+          shared: { ...shared, refundState: "partial_refund" },
         }),
       ),
     ).toBe("completed");

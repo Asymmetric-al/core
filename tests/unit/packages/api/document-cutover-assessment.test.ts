@@ -16,12 +16,13 @@ import {
 
 import type {
   DocumentCutoverBlockingCode,
+  DocumentCutoverBlockingReason,
   DocumentCutoverSurfaceInspection,
 } from "../../../../packages/api/src/document-cutover";
 
 function reasonCodes(
-  blockingReasons: { code: DocumentCutoverBlockingCode }[],
-): DocumentCutoverBlockingCode[] {
+  blockingReasons: readonly DocumentCutoverBlockingReason[],
+) {
   return blockingReasons.map((reason) => reason.code);
 }
 

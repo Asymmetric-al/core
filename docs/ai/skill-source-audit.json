@@ -1624,8 +1624,8 @@
       "sourcePath": "docs/ai/skills/cache-components/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "10d3a67dfbf74aebb275aa10d7fbfef5b918934d5616abd19b7416adb4016861",
-      "treeHash": "c35eac291985df18362040d41ea07d84bcc0fbd1d7feb9e1024ae5421b22515d",
+      "entrypointHash": "77cdcd891244aa0ba19681a05734152f74fb25927f4dace555aca68dcc6630f1",
+      "treeHash": "04149bd9590189ee5f1c74fa0d68a7a99ac4202b27a6a9be28c66e4f61658f60",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -6719,8 +6719,8 @@
       "sourcePath": "docs/ai/skills/nextjs-app-router/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "2e04cc49c061c72b88b72d04e288ebe87c58fd973e77ac0662d913219d06bc55",
-      "treeHash": "f16bebb1af934e85cf2dcb556489f520eb95e1e6fcf60ac761eeffe4f77d7802",
+      "entrypointHash": "d43e3a5e99940dfc4b33a4ad848ce81d4b3479eb17342cbca4a8d9f58d5fd9ba",
+      "treeHash": "42561b43ade642f235cfd96e16c86ed956fb59c7ca6c5e572ba51e23ac32ca46",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -12076,8 +12076,8 @@
       "sourcePath": "skills/ultracite/SKILL.md",
       "rawSkillHash": "0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3",
       "lockHash": null,
-      "entrypointHash": "f6d9c27777d83e351c9ed684eb6a8e922d0bb02220ef7a14a96d987c6ff8edb1",
-      "treeHash": "c59f788a06cbe58e0a090bf24fcfddf1e17f0ab40896b60770ee34608e7a290e",
+      "entrypointHash": "bd48af83c3b8503c646098b6f0f8e60732047d72de4285512591c42cb0478ccc",
+      "treeHash": "9ae41826667d3565d37a8e4366e9ba6d9cda5bc8c6adc5f212cbd91a9f0903dd",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -12518,8 +12518,8 @@
       "sourcePath": "skills/vitest/SKILL.md",
       "rawSkillHash": "d0c470a07b90936ca77fea9fbe25ab657a5bc1f386eb45b18bb70899df7e6baf",
       "lockHash": "0efd9cf8c56aada060d418d009cfe621a7915d0c73a958fe611985bc0c2fa4b8",
-      "entrypointHash": "138104a698bd55a7535f941dbc39f43bc6b09acce711fbba47cbbf4650beeee9",
-      "treeHash": "99e6b30c8fbdcedead385a9a7995b51e389d2957f34fb781470113c823c24523",
+      "entrypointHash": "881fc981969dbee8a5152ae87f4fb0a72897b58aafe315903feb2b72982d69e4",
+      "treeHash": "b91a00a796e39f878b48955bf10fbdba77238e1228e295ce4792472574287250",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
