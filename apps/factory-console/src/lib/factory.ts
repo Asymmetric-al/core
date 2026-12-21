@@ -19,8 +19,6 @@ export const ISSUE_STATUSES = [
   "stopped",
 ] as const;
 
-export const TERMINAL_STATUSES = ["PR_READY", "MERGED", "BLOCKED", "stopped"];
-
 export const ROUTES = [
   "initial",
   "repair",
@@ -59,10 +57,6 @@ const list = <Item extends z.ZodType>(
 
 const stringList = (max = 200) => list(text(4000), max);
 const count = z.number().int().nonnegative();
-
-export const leaseSchema = z
-  .object({ runId: text(200), live: z.boolean().optional() })
-  .nullish();
 
 export const factoryDocSchema = z.object({
   v: z.literal(1),
@@ -624,8 +618,6 @@ export type AnalysisIndexEntry = z.infer<
 export type AnalysisReport = z.infer<typeof analysisReportSchema>;
 
 export type AttentionItem = z.infer<typeof attentionDocSchema>["items"][number];
-
-export type Lease = z.infer<typeof leaseSchema>;
 
 // ---------------------------------------------------------------------------
 // Operator controls. One validated union shared by the browser (types only)
