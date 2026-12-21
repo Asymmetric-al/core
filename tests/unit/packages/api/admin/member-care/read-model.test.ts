@@ -61,15 +61,27 @@ afterEach(() => {
   }
 });
 
-function createFakeSession() {
+type Goal = Pick<
+  Tables<"member_care_goals">,
+  | "id"
+  | "tenant_id"
+  | "missionary_id"
+  | "title"
+  | "status"
+  | "target_date"
+  | "updated_at"
+>;
+
+function createFakeSession(cap: number | null = null) {
   const rpcRows: QueryResult<DirectoryFixture> = { data: [], error: null };
   const lastContactsData: QueryResult<LastContacts> = { data: [], error: null };
   const activity: Activity[] = [];
 
-  const requirements: Pick<
+  const requirements: (Pick<
     Tables<"member_care_requirements">,
     "id" | "tenant_id" | "missionary_id" | "activity_type" | "interval_days"
-  >[] = [];
+  > &
+    Partial<Pick<Tables<"member_care_requirements">, "updated_at">>)[] = [];
 
   const privateNotes: Pick<
     Tables<"member_care_private_notes">,
@@ -81,14 +93,15 @@ function createFakeSession() {
     | "created_at"
   >[] = [];
 
+  const goals: Goal[] = [];
+
   const rows = {
     member_care_activities: activity,
-    member_care_goals: [],
+    member_care_goals: goals,
     member_care_private_notes: privateNotes,
     member_care_requirements: requirements,
   };
 
-  const tables = strictTableClient<JsonObject>(rows);
   const reads = new Map<string, URLSearchParams[]>();
   const rpc: unknown[] = [];
 
@@ -127,13 +140,26 @@ function createFakeSession() {
         throw new Error(`Unexpected care table ${table}`);
       }
 
-      const query = tables.from(table);
+      const after = url.searchParams.get("id")?.replace(/^gt\./, "");
+
+      const query = strictTableClient<JsonObject>(
+        {
+          [table]: Object.entries(rows)
+            .flatMap(([name, list]) => (name === table ? list : []))
+            .filter((row) => after === undefined || row.id > after),
+        },
+        { cap },
+      ).from(table);
 
       for (const [key, value] of url.searchParams) {
         if (key === "select") {
           query.select(value);
         } else if (key === "order" && value.endsWith(".desc")) {
           query.order(value.slice(0, -5), { ascending: false });
+        } else if (key === "order" && value.endsWith(".asc")) {
+          query.order(value.slice(0, -4), { ascending: true });
+        } else if (key === "id" && after !== undefined) {
+          continue;
         } else if (key === "limit" && /^\d+$/.test(value)) {
           query.limit(Number(value));
         } else if (value.startsWith("eq.")) {
@@ -156,6 +182,7 @@ function createFakeSession() {
     rpcRows,
     lastContactsData,
     activity,
+    goals,
     requirements,
     privateNotes,
     rpc,
@@ -371,5 +398,75 @@ describe("Member Care read truth", () => {
     expect(
       fake.reads.get("member_care_private_notes")?.[0]?.get("author_user_id"),
     ).toBe(`eq.${ACTOR_ID}`);
+  });
+
+  it("reads every goal and requirement of the organization past the row cap (FR-05, SD-07)", async () => {
+    const capped = createFakeSession(5);
+    const SECOND_ID = "44444444-4444-4444-8444-444444444444";
+    const [member] = fake.rpcRows.data;
+
+    if (!member) {
+      throw new TypeError("The fixture has no member");
+    }
+
+    capped.rpcRows.data = [member, { ...member, id: SECOND_ID }];
+
+    const goal = (n: number, tenant: string, missionary: string): Goal => ({
+      id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      tenant_id: tenant,
+      missionary_id: missionary,
+      title: `Goal ${n}`,
+      status: "active",
+      target_date: null,
+      updated_at: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`,
+    });
+
+    for (let n = 1; n <= 7; n += 1) {
+      capped.goals.push(
+        goal(n, TENANT_ID, n % 2 === 0 ? SECOND_ID : MEMBER_ID),
+      );
+    }
+
+    capped.goals.push(goal(8, OTHER_TENANT_ID, MEMBER_ID));
+
+    for (let n = 1; n <= 6; n += 1) {
+      capped.requirements.push({
+        id: `00000000-0000-4000-9000-${String(n).padStart(12, "0")}`,
+        tenant_id: TENANT_ID,
+        missionary_id: MEMBER_ID,
+        activity_type: "check_in",
+        interval_days: n,
+        updated_at: `2026-02-${String(n).padStart(2, "0")}T00:00:00Z`,
+      });
+    }
+
+    const result = await readMemberCareDashboardSnapshot(
+      capped.client,
+      TENANT_ID,
+    );
+
+    expect(result.goals.map((item) => item.title)).toEqual([
+      "Goal 7",
+      "Goal 6",
+      "Goal 5",
+      "Goal 4",
+      "Goal 3",
+      "Goal 2",
+      "Goal 1",
+    ]);
+    expect(result.requirements).toHaveLength(6);
+
+    const gaps = new Map(
+      result.personnel.map((person) => [person.id, person.careGaps]),
+    );
+
+    expect(gaps.get(MEMBER_ID)).toEqual([
+      "Goal 7",
+      "Goal 5",
+      "Goal 3",
+      "Goal 1",
+      ...[6, 5, 4, 3, 2, 1].map((days) => `Check-in every ${days} days`),
+    ]);
+    expect(gaps.get(SECOND_ID)).toEqual(["Goal 6", "Goal 4", "Goal 2"]);
   });
 });
