@@ -1056,6 +1056,49 @@ describe("CRM record drawer", () => {
     expect(within(activity).queryByText("+$5,000.00")).toBeNull();
   });
 
+  it.each([
+    { amountCents: 0, display: "€0.00" },
+    { amountCents: -1234, display: "-€12.34" },
+    { amountCents: 1234, display: "€12.34" },
+    { amountCents: null, display: null },
+    { amountCents: Number.NaN, display: null },
+    { amountCents: Number.POSITIVE_INFINITY, display: null },
+    { amountCents: Number.NEGATIVE_INFINITY, display: null },
+  ])(
+    "shows only finite amounts for a pending gift of $amountCents cents",
+    ({ amountCents, display }) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            timeline: [
+              {
+                id: "gift-pending",
+                kind: "gift",
+                occurredAt: "2026-10-25T12:00:00.000Z",
+                title: "Gift pending",
+                description: null,
+                amountCents,
+                currencyCode: "EUR",
+                paymentStatus: "pending",
+                source: "platform",
+                visibility: "standard",
+              },
+            ],
+          }),
+        ),
+      );
+
+      const timeline = within(renderDrawer()).getByRole("region", {
+        name: "Timeline",
+      });
+
+      expect(within(timeline).getByText("Gift pending")).toBeTruthy();
+      expect(
+        within(timeline).queryByText(/€|\$|NaN|∞/)?.textContent ?? null,
+      ).toBe(display);
+    },
+  );
+
   it("adds a plus only to gifts that settled, and says what happened to the rest", () => {
     const giftEntry = (
       id: string,

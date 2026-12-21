@@ -555,6 +555,9 @@ describe("Contributions hub grid", () => {
     search("nobody-matches-this");
     expect(screen.getByText("No contributions found")).toBeTruthy();
     expect(
+      screen.getByText("Try another search or clear the filters."),
+    ).toBeTruthy();
+    expect(
       screen.queryByRole("button", { name: /add contribution/i }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -630,7 +633,7 @@ describe("Contributions hub grid", () => {
     // single channel: card, bank-transfer and phone gifts all arrive the same
     // way.
     expect(
-      screen.getByText("Gifts appear here as soon as they're received."),
+      screen.getByText("Contributions appear here when they're received."),
     ).toBeTruthy();
     expect(screen.queryByText(/staff record|online/i)).toBeNull();
     expect(

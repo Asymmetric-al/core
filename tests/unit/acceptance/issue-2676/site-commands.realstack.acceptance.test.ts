@@ -264,7 +264,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [ADM, id.TA, host.readyA],
         [DEV, id.TA, host.readyA],
         [ADM, id.TB, host.hostB],
-      ] as [Caller, string, string | null][]) {
+      ] satisfies [Caller, string, string | null][]) {
         await refused(who, designate(tenant, value), "42501");
       }
 
@@ -595,7 +595,12 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       ),
     });
 
-    for (const [label, prepare, sql, targets] of [
+    const commands: [
+      label: string,
+      prepare: string | null,
+      sql: string,
+      targets: [string, string][],
+    ][] = [
       [
         "create_site",
         null,
@@ -624,7 +629,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
           ],
         ],
       ],
-    ] as [string, string | null, string, [string, string][]][]) {
+    ];
+
+    for (const [label, prepare, sql, targets] of commands) {
       await db.query("begin");
 
       try {

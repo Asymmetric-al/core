@@ -1,6 +1,8 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { once } from "node:events";
 import { isString } from "../helpers/workflow-values";
 import http from "node:http";
+import { setImmediate } from "node:timers/promises";
 
 import { Client } from "pg";
 
@@ -45,6 +47,8 @@ export async function loadFixture() {
     calls[fn] += n;
   }
 
+  let hangingResponse: Promise<unknown> | undefined;
+
   const server = http.createServer((req, res) => {
     const path = new URL(String(req.url), "http://localhost").pathname;
 
@@ -72,6 +76,8 @@ export async function loadFixture() {
       read("admit_public_media", fixture.imageReads);
 
       if (fixture.hangingImage) {
+        hangingResponse = once(res, "close");
+
         return;
       }
 
@@ -136,6 +142,7 @@ export async function loadFixture() {
   }
 
   const origin = `http://127.0.0.1:${address.port}`;
+  allowUnitLoopback(origin);
 
   const db = Object.assign(new Client(), {
     query: async () => ({ rows: rows() }),
@@ -155,6 +162,11 @@ export async function loadFixture() {
     async close() {
       if (!server.listening) {
         return;
+      }
+
+      if (hangingResponse) {
+        await hangingResponse;
+        await setImmediate();
       }
 
       const closed = once(server, "close");

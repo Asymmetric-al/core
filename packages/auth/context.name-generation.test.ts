@@ -99,9 +99,18 @@ const network = vi.hoisted(() => {
   return { reached, fetchSpy };
 });
 
-const mocks = {
-  user: null as { id: string } | null,
-  rows: [] as Json[],
+type NameGenerationRequest = {
+  user: { id: string } | null;
+  rows: Json[];
+  rpcCalls: number;
+  headers: Map<string, string>;
+  headersCalls: number;
+  headersThrow: boolean;
+};
+
+const mocks: NameGenerationRequest = {
+  user: null,
+  rows: [],
   rpcCalls: 0,
   headers: new Map<string, string>(),
   headersCalls: 0,
