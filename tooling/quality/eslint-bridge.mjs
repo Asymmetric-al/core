@@ -18,8 +18,8 @@ import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 
-function runTool(file, args) {
-  const result = spawnSync(process.execPath, [path.join(root, file), ...args], {
+function runTool(command, args) {
+  const result = spawnSync(command, args, {
     stdio: "inherit",
     shell: false,
   });
@@ -68,8 +68,18 @@ function runBridge([mode, ...args]) {
     }
   } else if (cwd !== root) {
     throw new Error("Run this bridge from the repository root.");
+  } else if (mode === "all") {
+    return runTool("bun", [
+      "run",
+      "--parallel",
+      "--no-exit-on-error",
+      "lint:residual",
+      "lint:query",
+      "lint:ui",
+    ]);
   } else if (mode === "query-all") {
-    return runTool("node_modules/turbo/bin/turbo", [
+    return runTool(process.execPath, [
+      path.join(root, "node_modules/turbo/bin/turbo"),
       "run",
       "lint:query",
       "--concurrency=1",
@@ -98,7 +108,8 @@ function runBridge([mode, ...args]) {
     const empty = path.join(temporary, "suppressions.json");
     writeFileSync(empty, "{}\n");
 
-    return runTool("node_modules/eslint/bin/eslint.js", [
+    return runTool(process.execPath, [
+      path.join(root, "node_modules/eslint/bin/eslint.js"),
       "--no-config-lookup",
       "--config",
       path.join(import.meta.dirname, config),

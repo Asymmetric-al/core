@@ -606,4 +606,4 @@ async function runCli() {
   }
 }
 
-runCli();
+await runCli();
