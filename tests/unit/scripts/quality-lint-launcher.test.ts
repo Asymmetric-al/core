@@ -262,6 +262,13 @@ test.each([
 const cleanSummary =
   "Found 0 warnings and 0 errors.\nFinished in 1ms on 1 file with 1 rule using 1 thread.\n";
 
+test("a clean fix preview needs no second lint pass", () => {
+  fakeOxlint(0, jsonReport([]));
+  const result = run("--fix", "sample.js");
+  expect(result.status, result.output).toBe(0);
+  expect(result.stdout).toContain("1 file");
+});
+
 test("refuses fixes when a protected assertion cannot be matched to a target", () => {
   fakeOxlint(
     1,

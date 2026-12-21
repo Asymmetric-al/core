@@ -163,7 +163,9 @@ function runFormat([mode, ...args]: string[]) {
     checks.push(inspect([...files], changed, false));
   }
 
-  if (mode === "--write") {
+  const needsFormatting = checks.some((check) => check.status !== 0);
+
+  if (mode === "--write" && needsFormatting) {
     process.stdout.write(oxfmt(targets, mode).output);
 
     return 0;
@@ -173,7 +175,7 @@ function runFormat([mode, ...args]: string[]) {
     process.stdout.write(check.output);
   }
 
-  return checks.some((check) => check.status !== 0) ? 1 : 0;
+  return needsFormatting ? 1 : 0;
 }
 
 if (invokedDirectly(import.meta.url)) {

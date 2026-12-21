@@ -34,6 +34,7 @@ export declare function changedUiWorkspaces(
 export declare function getFastStages(options: {
   changedFiles: readonly string[] | null;
   exists?: (file: string) => boolean;
+  typecheckPilot?: boolean;
 }): Stage[];
 
 export declare function getPreflightStages(options?: {
