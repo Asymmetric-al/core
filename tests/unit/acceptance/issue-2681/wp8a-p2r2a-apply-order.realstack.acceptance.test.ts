@@ -474,7 +474,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const outcomes: ReturnType<typeof coreOutcome>[] = [];
 
-        for (const e of [applied, stale, contradicted] as StoredEvent[]) {
+        for (const e of [
+          applied,
+          stale,
+          contradicted,
+        ] satisfies StoredEvent[]) {
           outcomes.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
         }
 
@@ -486,7 +490,11 @@ describe.skipIf(!ADMIN_URL)(
         const before = digest(await moneyRows(db, fx.A.tenant));
         const again: ReturnType<typeof coreOutcome>[] = [];
 
-        for (const e of [applied, stale, contradicted] as StoredEvent[]) {
+        for (const e of [
+          applied,
+          stale,
+          contradicted,
+        ] satisfies StoredEvent[]) {
           again.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
         }
 

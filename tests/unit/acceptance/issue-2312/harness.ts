@@ -29,8 +29,6 @@ export const TABLES = [
   "campaigns",
 ] as const;
 
-export type Table = (typeof TABLES)[number];
-
 /** §1.1: the four tenant-floor tables and the follows policy name. */
 export const FLOOR_TABLES = ["missionaries", "funds", "assets", "campaigns"];
 export const FLOOR_POLICY = "tenant scoped read";
@@ -38,9 +36,6 @@ export const FOLLOWS_POLICY = "tenant scoped own or staff read";
 
 export const policyName = (t: string) =>
   t === "follows" ? FOLLOWS_POLICY : FLOOR_POLICY;
-
-/** §2 In 1.1: the only legacy names the pre-assert accepts. */
-export const LEGACY = ["public read", "tanstack browser read"] as const;
 
 /** §1.1 USING clauses, verbatim (normative; compared through pg's deparser). */
 export const FLOOR_QUAL =

@@ -46,8 +46,8 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
             case "login_recovery_unused": {
               return {
                 data: await fixture.recoveryUnused(
-                  args.p_user_id,
-                  new Date(args.p_started_at),
+                  z.string().parse(args.p_user_id),
+                  new Date(z.string().parse(args.p_started_at)),
                 ),
                 error: null,
               };

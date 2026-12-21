@@ -733,6 +733,7 @@ ${copy}`,
     );
 
     expect(backups).toHaveLength(1);
+    assert.isDefined(backups[0]);
     await expect(
       readFile(
         path.join(root, "docs/ai/skills", backups[0], "SKILL.md"),
@@ -857,6 +858,7 @@ ${copy}`,
     );
 
     expect(backups).toHaveLength(1);
+    assert.isDefined(backups[0]);
     await expect(
       readFile(path.join(folder, backups[0]), "utf-8"),
     ).resolves.toBe("old ci-watcher.md\n");

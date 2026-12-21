@@ -1,7 +1,4 @@
-export {
-  useDataTableUrlState,
-  createDataTableSearchParams,
-} from "./use-data-table-url-state";
+export { useDataTableUrlState } from "./use-data-table-url-state";
 
 export type {
   DataTableUrlStateOptions,
@@ -15,7 +12,6 @@ export {
 
 export type {
   KeyboardNavigationOptions,
-  KeyboardNavigationState,
   UseDataTableKeyboardReturn,
 } from "./use-data-table-keyboard";
 

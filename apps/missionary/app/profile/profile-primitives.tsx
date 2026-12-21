@@ -169,7 +169,6 @@ export function SocialIcon({
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.8 }}
       whileHover={{ scale: 1.1, y: -1 }}
-      whileTap={{ scale: 0.98 }}
       transition={springTransition}
     >
       {renderSocialIcon(platform)}
@@ -202,18 +201,18 @@ export function PreviewToggle({
   value: "mobile" | "desktop";
   onChange: (v: "mobile" | "desktop") => void;
 }) {
+  const indicatorStyle = {
+    "--preview-indicator-left": value === "mobile" ? "4px" : "50%",
+    width: "calc(50% - 4px)",
+  } satisfies React.CSSProperties & { "--preview-indicator-left": string };
+
   return (
     <div className="relative bg-muted border border-border p-1 rounded-lg flex">
       <motion.div
         className="absolute top-1 bottom-1 left-(--preview-indicator-left) bg-card rounded-md shadow-sm"
         layout
         transition={springTransition}
-        style={
-          {
-            "--preview-indicator-left": value === "mobile" ? "4px" : "50%",
-            width: "calc(50% - 4px)",
-          } as React.CSSProperties
-        }
+        style={indicatorStyle}
       />
       <ToggleGroup
         aria-label="Live preview"
@@ -598,11 +597,7 @@ export function ProfileHeaderActions({
         )}
       </AnimatePresence>
 
-      <motion.div
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        layout
-      >
+      <motion.div whileHover={{ scale: 1.02 }} layout>
         <Button
           ref={saveRef}
           aria-labelledby={`${pendingActionLabelId}-28`}

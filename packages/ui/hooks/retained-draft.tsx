@@ -289,8 +289,14 @@ const DraftContext = createContext<DraftStore | null>(null);
 
 const SessionPendingContext = createContext(false);
 
+const SessionReadFailedContext = createContext(false);
+
 export function useRetainedDraftSessionPending() {
   return useContext(SessionPendingContext);
+}
+
+export function useRetainedDraftSessionReadFailed() {
+  return useContext(SessionReadFailedContext);
 }
 
 function OwnedDraftProvider({
@@ -397,7 +403,7 @@ export function SessionRetainedDraftProvider({
 }: {
   children: ReactNode;
 }) {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, readFailed } = useAuth();
   const documentScope = useFixedDocumentScope();
 
   const page = documentScope
@@ -413,7 +419,9 @@ export function SessionRetainedDraftProvider({
 
   return (
     <SessionPendingContext value={loading}>
-      <RetainedDraftProvider owner={owner}>{children}</RetainedDraftProvider>
+      <SessionReadFailedContext value={readFailed}>
+        <RetainedDraftProvider owner={owner}>{children}</RetainedDraftProvider>
+      </SessionReadFailedContext>
     </SessionPendingContext>
   );
 }
