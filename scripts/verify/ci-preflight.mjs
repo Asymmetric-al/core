@@ -9,6 +9,7 @@ import {
   readCompilationChanges,
   resolveCompilation,
 } from "./ci-build-policy.mjs";
+import { reportTypecheckPilot } from "./ci-typecheck-pilot.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -852,7 +853,7 @@ export function runTeed(
 }
 
 /** Runs one stage: "passed", "skipped" or "failed". */
-async function runStage(stage, { profile, full }) {
+async function runStage(stage, { profile, full, samples }) {
   console.log(`==> CI preflight: ${stage.id}`);
 
   if (stage.skip) {
@@ -864,9 +865,25 @@ async function runStage(stage, { profile, full }) {
   const started = Date.now();
   const runs = stage.runs ?? [{ args: ["run", stage.script] }];
 
+  const pilot =
+    samples &&
+    stage.id === "typecheck" &&
+    runs.length === 2 &&
+    runs[1].args[1] === "typecheck:programs";
+
   for (const run of runs) {
     const env = { ...process.env, ...stage.env, ...run.env };
-    const result = await runTeed(run.args, env, { command: run.command });
+    const start = pilot ? Date.now() : 0;
+    const observe = pilot && run === runs[0];
+    const args = observe ? [...run.args, "--summarize"] : run.args;
+    const result = await runTeed(args, env, { command: run.command });
+
+    if (pilot) {
+      samples.push({
+        ms: Date.now() - start,
+        tail: observe ? result.tail : undefined,
+      });
+    }
 
     if (result.error || result.status !== 0) {
       for (const line of failureLines({
@@ -900,6 +917,7 @@ function describeChanges(changedFiles) {
 }
 
 async function main() {
+  const preflightStart = Date.now();
   const { profile, full, only } = parsePreflightArgs(process.argv.slice(2));
   const changedFiles = readCompilationChanges({ includeWorkingTree: true });
   let selected;
@@ -930,17 +948,25 @@ async function main() {
   }
 
   selected = selectStages(selected, only);
+
+  const samples =
+    profile === "fast" && process.env.CORE_TYPECHECK_PILOT === "1" ? [] : null;
+
   const started = Date.now();
   const outcomes = [];
 
   for (const stage of selected) {
-    const outcome = await runStage(stage, { profile, full });
+    const outcome = await runStage(stage, { profile, full, samples });
 
     if (outcome === "failed") {
       return 1;
     }
 
     outcomes.push(outcome);
+  }
+
+  if (samples?.length === 2) {
+    reportTypecheckPilot(samples, AFFECTED_FILTERS, preflightStart, only);
   }
 
   for (const line of completionLines({
