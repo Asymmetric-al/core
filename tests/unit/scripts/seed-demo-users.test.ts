@@ -16,8 +16,12 @@ import { describe, expect, it } from "vitest";
 
 const seeder = "packages/database/scripts/seed-demo-users.ts";
 
-function seed(supabaseUrl: string, demoPassword: string) {
-  return spawnSync("bun", [seeder], {
+function seed(
+  supabaseUrl: string,
+  demoPassword: string,
+  options: string[] = [],
+) {
+  return spawnSync("bun", [...options, seeder], {
     encoding: "utf-8",
     timeout: 60_000,
     env: {
@@ -60,16 +64,22 @@ describe("seed:demo:users seeds only a project on this machine", () => {
   });
 
   it.each(["http://127.0.0.1:9", "http://localhost:9", "http://[::1]:9"])(
-    "lets a local stack at %s keep the seed's password (it fails later, on the closed port)",
+    "lets a local stack at %s keep the seed's password and asks for its environment marker",
     (url) => {
-      const result = seed(url, "demo-password");
+      const result = seed(url, "demo-password", [
+        "--preload",
+        "./tests/fixtures/unreadable-seed-marker.mjs",
+      ]);
+
       expect(result.status).toBe(1);
       expect(result.stderr).not.toContain(NOT_LOCAL);
       expect(result.stderr).not.toContain("published in the repository");
       // It got as far as asking the database for its environment marker,
       // which it does only after it accepted the address; an earlier failure
       // would show neither refusal either (review 4650094410 on #2741).
-      expect(result.stderr).toContain("has no readable environment marker");
+      expect(result.stderr).toContain(
+        "has no readable environment marker (marker fixture unavailable)",
+      );
     },
   );
 });

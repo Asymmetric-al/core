@@ -182,11 +182,14 @@ async function fetchCrmReport({
   });
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to load CRM report (${response.status})`,
+    throw Object.assign(
+      new Error(
+        await readErrorText(
+          response,
+          `Failed to load CRM report (${response.status})`,
+        ),
       ),
+      { status: response.status },
     );
   }
 

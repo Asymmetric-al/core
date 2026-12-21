@@ -41,18 +41,6 @@ const AFFECTED_FILTERS = [
   "--filter=./tooling/*",
 ];
 
-/**
- * Full profile (`bun run ci:preflight`). Mirrors blocking GitHub CI checks:
- * runtime -> format -> skills:verify -> verify:phase25-spec -> verify:phase27-spec -> verify:phase28-spec
- * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> verify:down-sql-ownership
- * -> verify:migration-expand-only -> verify:supabase-client-inventory -> verify:module-mocks
- * -> verify:typescript-programs -> lint (typed Oxlint and the ESLint bridges) -> verify:comments
- * -> verify:service-role-clients -> verify:data-boundary
- * -> verify:cms-public-sole-entry -> verify:cms-override-inventory
- * -> verify:workspace-contract -> verify:bun-lock-drift
- * -> verify:eslint (lint config contract) -> verify:shadcn-config
- * -> typecheck -> build -> test-unit -> acceptance -> oracles
- */
 // Exception to the mirror: getPreflightStages replaces `build` with the
 // selected compilation (none for routine development changes). The shadcn
 // upstream review is deliberately not a stage: it depends on the public
@@ -61,7 +49,7 @@ const AFFECTED_FILTERS = [
 const stages = [
   {
     id: "runtime",
-    script: "verify:node-version",
+    script: "verify:runtime",
   },
   {
     id: "format",
@@ -122,6 +110,10 @@ const stages = [
   {
     id: "verify-comments",
     script: "verify:comments",
+  },
+  {
+    id: "verify-ui-suppressions",
+    script: "verify:ui-suppressions",
   },
   {
     id: "verify-service-role-clients",
@@ -208,10 +200,12 @@ const FAST_EXCLUDED = new Set([
 // Oxfmt configuration, ignore policy and this selection code.
 const FORMAT_INPUTS = [
   "oxfmt.config.mts",
+  "tooling/quality/format.mts",
+  "tooling/quality/targets.mts",
   "scripts/lib/format-options.mts",
   "scripts/lib/format-source.mts",
   ".prettierignore",
-  ".gitignore",
+  /(?:^|\/)\.gitignore$/iu,
   /(?:^|\/)\.editorconfig$/,
 ];
 
@@ -238,6 +232,12 @@ const PRD = "docs/prds/sitestacker-parity/";
 // directories they read or list, plus the scripts themselves. Each of these
 // stages also runs in the required CI `integrity` or `lint` job.
 const STAGE_INPUTS = {
+  "verify-ui-suppressions": [
+    "scripts/lib/quality-base.mjs",
+    "scripts/verify/ui-suppressions.mjs",
+    "tooling/eslint-config/lint.mjs",
+    "tooling/eslint-config/suppressions.json",
+  ],
   "verify-phase25-spec": [
     `${PRD}phase-25-donor-dashboard-depth/`,
     `${PRD}phase-25-donor-dashboard-depth.md`,
@@ -334,6 +334,8 @@ const STAGE_INPUTS = {
 const LINTABLE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
 const LINT_CONFIG_INPUTS = [
+  "scripts/lib/eslint-policy.mjs",
+  "scripts/verify-eslint-config.mjs",
   "oxlint.config.mts",
   "oxfmt.config.mts",
   "tooling/quality/",
@@ -343,24 +345,14 @@ const LINT_CONFIG_INPUTS = [
   /(?:^|\/)package\.json$/,
   /(?:^|\/)[^/]*eslint[^/]*\.config\.[cm]?[jt]s$/,
   /(?:^|\/)\.eslintrc(?:\.[^/]+)?$/,
-  /(?:^|\/)\.eslintignore$/,
   /(?:^|\/)tsconfig[^/]*\.json$/,
 ];
 
 const UI_SHARED_WORKSPACE = "packages/ui";
 const UI_LINT_INPUT = /(?:\.(?:[cm]?[jt]s|[jt]sx|css)|\/components\.json)$/;
 
-const RESIDUAL_ESLINT = [
-  "node_modules/eslint/bin/eslint.js",
-  "--no-config-lookup",
-  "--config",
-  "tooling/quality/eslint-residual.config.mjs",
-  "--no-inline-config",
-  "--exit-on-fatal-error",
-  "--no-warn-ignored",
-  "--max-warnings",
-  "0",
-];
+const LINT_DISCOVERY =
+  /(?:^|\/)(?:\.(?:git|eslint)ignore|(?:eslint|oxlint)-suppressions\.json)$/iu;
 
 function matchesInput(file, input) {
   if (input instanceof RegExp) {
@@ -432,6 +424,13 @@ export function changedUiWorkspaces(changedFiles, workspaces = uiWorkspaces) {
 }
 
 function fastLintStage(stage, changedFiles, exists) {
+  if (touchesInputs(changedFiles, [LINT_DISCOVERY])) {
+    return {
+      id: stage.id,
+      runs: [{ args: ["run", "verify:eslint"] }, { args: ["run", "lint"] }],
+    };
+  }
+
   if (touchesInputs(changedFiles, LINT_CONFIG_INPUTS)) {
     return stage;
   }
@@ -461,7 +460,7 @@ function fastLintStage(stage, changedFiles, exists) {
       })),
       ...chunks.map((chunk) => ({
         command: "node",
-        args: [...RESIDUAL_ESLINT, ...chunk],
+        args: ["tooling/quality/eslint-bridge.mjs", "residual-files", ...chunk],
       })),
       ...(lintable.length > 0
         ? [
@@ -483,24 +482,6 @@ function fastLintStage(stage, changedFiles, exists) {
   };
 }
 
-/**
- * Fast-profile stages. `changedFiles` is the branch diff against
- * origin/develop with working-tree changes (readCompilationChanges), or null
- * when that diff is unknown: then every stage runs and checks the whole
- * repository. An empty list is uncertain too (the pushed ref may not be the
- * checked-out tree), so every scoped stage runs.
- *
- * Lint takes the changed files through typed Oxlint and the residual ESLint
- * pass (--no-warn-ignored, so a changed file the configuration ignores is no
- * warning), the TanStack Query pass in the workspaces turbo finds affected,
- * and the UI bridge in each UI workspace whose code, stylesheets or
- * components.json changed (all of them for packages/ui). A change to lint
- * configuration, shared lint or TypeScript tooling, the lock, any package
- * manifest or any tsconfig (typed rules read them) lints the whole repository
- * instead; a push with nothing to lint skips the stage. The comment ratchet
- * reads the whole repository and runs in the CI lint job, so this profile
- * leaves it out.
- */
 export function getFastStages({ changedFiles, exists = isExistingFile }) {
   const known = Array.isArray(changedFiles);
   const scopeKnown = known && changedFiles.length > 0;
@@ -540,9 +521,11 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
           : {
               id: stage.id,
               runs: formatChunks(files).map((chunk) => ({
+                command: "node",
                 args: [
-                  "run",
-                  "format:check",
+                  "tooling/quality/format.mts",
+                  "--changed",
+                  "--",
                   ...chunk.map((file) => `./${file}`),
                 ],
               })),

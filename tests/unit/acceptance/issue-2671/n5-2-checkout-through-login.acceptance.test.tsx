@@ -9,10 +9,16 @@ import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { isValidElement, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = {
-  user: null as null | { id: string; email: string },
+type CheckoutState = {
+  user: { id: string; email: string } | null;
+  userReads: number;
+  calls: string[];
+};
+
+const state: CheckoutState = {
+  user: null,
   userReads: 0,
-  calls: [] as string[],
+  calls: [],
 };
 
 const A_NAME = "www.hope-mission.org";

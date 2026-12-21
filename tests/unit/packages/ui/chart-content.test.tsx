@@ -43,6 +43,7 @@ describe("shared chart content contracts", () => {
     const row = { donations: 0, pledges: -10 };
 
     const donations = {
+      graphicalItemId: "donations",
       dataKey: "donations",
       name: "donations",
       value: 0,
@@ -50,6 +51,7 @@ describe("shared chart content contracts", () => {
     };
 
     const pledges = {
+      graphicalItemId: "pledges",
       dataKey: "pledges",
       name: "pledges",
       value: -10,
@@ -61,7 +63,12 @@ describe("shared chart content contracts", () => {
     renderContent(
       <ChartTooltipContent
         active
-        payload={[{ type: "none" }, donations, { type: "none" }, pledges]}
+        payload={[
+          { graphicalItemId: "hidden", type: "none" },
+          donations,
+          { graphicalItemId: "hidden", type: "none" },
+          pledges,
+        ]}
         formatter={formatter}
       />,
     );
@@ -92,6 +99,7 @@ describe("shared chart content contracts", () => {
         label="donations"
         payload={[
           {
+            graphicalItemId: "donations",
             dataKey: "donations",
             name: "donations",
             value: 1250,
@@ -111,6 +119,7 @@ describe("shared chart content contracts", () => {
     const row = { donations: 35 };
 
     const item = {
+      graphicalItemId: "donations",
       dataKey: "donations",
       name: "donations",
       value: 35,
@@ -174,6 +183,7 @@ describe("shared chart config lookups", () => {
         nameKey="month"
         payload={[
           {
+            graphicalItemId: "total",
             dataKey: "total",
             name: "total",
             value: 5,
@@ -189,6 +199,7 @@ describe("shared chart config lookups", () => {
 
   it("prefers a text field on the series item over the same field on its row", () => {
     const item = {
+      graphicalItemId: "total",
       dataKey: "total",
       name: "total",
       value: 5,
@@ -212,6 +223,7 @@ describe("shared chart config lookups", () => {
         labelKey="month"
         payload={[
           {
+            graphicalItemId: "total",
             dataKey: "total",
             name: "total",
             value: 5,
@@ -230,7 +242,15 @@ describe("shared chart config lookups", () => {
       <ChartTooltipContent
         active
         label="Q3"
-        payload={[{ dataKey: "total", name: "total", value: 5, payload: {} }]}
+        payload={[
+          {
+            graphicalItemId: "total",
+            dataKey: "total",
+            name: "total",
+            value: 5,
+            payload: {},
+          },
+        ]}
       />,
     );
 
@@ -239,6 +259,7 @@ describe("shared chart config lookups", () => {
 
   it("does not fall back to the value config for a function dataKey without a name", () => {
     const item = {
+      graphicalItemId: "total",
       dataKey: (row: { total: number }) => row.total,
       name: "",
       value: 5,
@@ -255,6 +276,7 @@ describe("shared chart config lookups", () => {
 
   it("colours the indicator from the row fill unless a colour is passed", () => {
     const item = {
+      graphicalItemId: "total",
       dataKey: "total",
       name: "total",
       value: 5,
@@ -284,7 +306,15 @@ describe("shared chart config lookups", () => {
         active
         hideLabel
         formatter={formatter}
-        payload={[{ dataKey: "total", name: "", value: 5, payload: {} }]}
+        payload={[
+          {
+            graphicalItemId: "total",
+            dataKey: "total",
+            name: "",
+            value: 5,
+            payload: {},
+          },
+        ]}
       />,
     );
 

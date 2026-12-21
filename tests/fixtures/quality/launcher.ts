@@ -34,6 +34,8 @@ export const policyFiles = [
 
 export const launcherFiles = [
   "tooling/quality/lint.mts",
+  "tooling/quality/compiler-identity.mjs",
+  "tooling/quality/targets.mts",
   "scripts/lib/invoked-directly.mjs",
 ];
 
