@@ -251,6 +251,31 @@ function byTaskListOrder(left: OwnTaskRpcRow, right: OwnTaskRpcRow) {
   return left.id.localeCompare(right.id);
 }
 
+function byLastGiftNewest(
+  left: { id: string; last_gift_date: string | null },
+  right: { id: string; last_gift_date: string | null },
+) {
+  const leftAt = left.last_gift_date ? Date.parse(left.last_gift_date) : null;
+
+  const rightAt = right.last_gift_date
+    ? Date.parse(right.last_gift_date)
+    : null;
+
+  if (leftAt !== rightAt) {
+    if (leftAt === null) {
+      return 1;
+    }
+
+    if (rightAt === null) {
+      return -1;
+    }
+
+    return rightAt - leftAt;
+  }
+
+  return left.id.localeCompare(right.id);
+}
+
 export type MissionaryPortalContext = {
   profile: MissionaryPortalProfileRow;
   missionary: MissionaryPortalMissionaryRow;
@@ -331,10 +356,24 @@ export async function getMissionaryPortalSnapshot(
       .order("gift_date", { ascending: false })
       .limit(250),
     loadPostedEffectiveLinesForMissionary(input.sessionClient),
-    input.sessionClient
-      .rpc("missionary_own_partners")
-      .order("last_gift_date", { ascending: false, nullsFirst: false })
-      .limit(250),
+    readAllAfterId(async (afterId, pageSize) => {
+      let query = input.sessionClient
+        .rpc("missionary_own_partners")
+        .order("id", { ascending: true })
+        .limit(pageSize);
+
+      if (afterId) {
+        query = query.gt("id", afterId);
+      }
+
+      return {
+        data: assertArrayResult(
+          await query,
+          "Unable to load missionary donor relationships",
+        ),
+        error: null,
+      };
+    }),
     readOwnTasks(input.sessionClient),
     input.sessionClient
       .from("posts")
@@ -460,10 +499,7 @@ export async function getMissionaryPortalSnapshot(
     }
   }
 
-  const donors = assertArrayResult(
-    donorsResult,
-    "Unable to load missionary donor relationships",
-  ).map((donor) => {
+  const donors = donorsResult.sort(byLastGiftNewest).map((donor) => {
     const posted = postedByDonor.get(donor.id);
 
     const mergedDonor = posted

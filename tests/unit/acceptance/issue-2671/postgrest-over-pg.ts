@@ -1,3 +1,6 @@
+import { expect } from "vitest";
+
+import { offlineFetch } from "../../../../packages/api/tests/unit/offline-supabase";
 import { readText } from "../../../fixtures/pg-results";
 import { asCaller } from "../issue-2681/wp8a-rest1-harness";
 
@@ -215,4 +218,37 @@ export function postgrestOverPg(options: {
 
     return Response.json(rows[0]);
   };
+}
+
+export function missionaryOverPg(
+  caller: PostgrestCaller,
+  respond: (address: URL, request: Request) => Promise<Response>,
+  bearer: string,
+) {
+  offlineFetch((address, request) => {
+    expect(request.headers.get("authorization")).toBe(`Bearer ${bearer}`);
+
+    if (address.pathname === "/auth/v1/user") {
+      return Response.json({ id: caller.user });
+    }
+
+    if (address.pathname === "/rest/v1/rpc/current_user_assignments") {
+      return Response.json([
+        {
+          id: caller.assignment,
+          user_id: caller.user,
+          tenant_id: caller.tenant,
+          role: "missionary",
+          staff_role: null,
+          is_tenant_admin: false,
+          updated_at: "1",
+        },
+      ]);
+    }
+
+    expect(request.headers.get("x-asym-tenant")).toBe(caller.tenant);
+    expect(request.headers.get("x-asym-assignment")).toBe(caller.assignment);
+
+    return respond(address, request);
+  });
 }
