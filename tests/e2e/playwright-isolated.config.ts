@@ -12,7 +12,6 @@ export default defineConfig({
     "repeated-navigation-skip-link.spec.ts",
     "react-cleanup-contributions.spec.ts",
     "react-cleanup-grid.spec.ts",
-    "react-cleanup-map.spec.ts",
     "react-cleanup-memory.spec.ts",
     "ui-sdk-rating.spec.ts",
     "ui-sdk-pattern-conformance.spec.ts",
