@@ -1356,7 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify(PROVIDER_FACTS),
             ],
           ],
-        ] as [string, unknown[]][]) {
+        ] satisfies [string, unknown[]][]) {
           expectRefused(await asCaller(db, admin, sql, params), "42501");
         }
 
@@ -2210,7 +2210,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 1, $3, NULL, false)",
               [T, template.id, template.version],
             ],
-          ] as [string, unknown[]][]) {
+          ] satisfies [string, unknown[]][]) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
           }
 
@@ -2302,7 +2302,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.archive_pdf_template($1::uuid, $2::uuid)",
               [T, template],
             ],
-          ] as [string, unknown[]][]) {
+          ] satisfies [string, unknown[]][]) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
           }
 

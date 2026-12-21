@@ -61,7 +61,8 @@ const { QueryProvider } =
 
 const DONOR_PORTAL_QUERY_KEY = ["donor", "portal"];
 
-function makeSnapshot(): DonorPortalSnapshot {
+function makeSnapshot(): DonorPortalSnapshot &
+  Required<Pick<DonorPortalSnapshot, "profile" | "donor">> {
   return {
     profile: {
       id: "profile-1",
@@ -241,8 +242,8 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       DONOR_PORTAL_QUERY_KEY,
     );
 
-    expect(updated?.profile.displayName).toBe("Dr. Janet Smith");
-    expect(updated?.donor.address).toBeNull();
+    expect(updated?.profile?.displayName).toBe("Dr. Janet Smith");
+    expect(updated?.donor?.address).toBeNull();
   });
 
   it("Audit C1 F8.3: keeps an explicit display name the server keeps, and builds the shown name from a full-name-only profile as the server does", async () => {
@@ -315,7 +316,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     );
 
     await waitFor(() =>
-      expect(result.current.snapshot.data?.profile.displayName).toBe(
+      expect(result.current.snapshot.data?.profile?.displayName).toBe(
         "Jane Doe",
       ),
     );
@@ -340,10 +341,10 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     await waitFor(() => expect(answers.getCalls).toBe(2));
     await waitFor(() => expect(result.current.snapshot.error).toBeTruthy());
 
-    expect(result.current.snapshot.data?.profile.displayName).toBe(
+    expect(result.current.snapshot.data?.profile?.displayName).toBe(
       "Janet Smith",
     );
-    expect(result.current.snapshot.data?.donor.doNotEmail).toBe(true);
+    expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(true);
   });
 
   it("stores the refreshed portal when the save returns one", async () => {
@@ -397,7 +398,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     );
 
     await waitFor(() =>
-      expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false),
+      expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false),
     );
 
     answers.body = {
@@ -412,7 +413,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     await waitFor(() => expect(answers.getCalls).toBe(2));
     expect(
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
-        ?.donor.doNotEmail,
+        ?.donor?.doNotEmail,
     ).toBe(true);
 
     answers.body = { portal: freshAfterSave2, saved: true };
@@ -427,14 +428,14 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
 
     expect(
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
-        ?.donor.doNotEmail,
+        ?.donor?.doNotEmail,
     ).toBe(false);
     await waitFor(() =>
-      expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false),
+      expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false),
     );
     expect(
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
-        ?.donor.doNotEmail,
+        ?.donor?.doNotEmail,
     ).toBe(false);
     expect(save1Signal?.aborted).toBe(true);
   });
@@ -475,7 +476,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     );
 
     await waitFor(() =>
-      expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false),
+      expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false),
     );
 
     answers.body = {
@@ -506,8 +507,8 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       DONOR_PORTAL_QUERY_KEY,
     );
 
-    expect(cached?.donor.doNotEmail).toBe(false);
-    expect(cached?.profile.displayName).toBe("Janet Smith");
+    expect(cached?.donor?.doNotEmail).toBe(false);
+    expect(cached?.profile?.displayName).toBe("Janet Smith");
 
     const freshAfterSave2: DonorPortalSnapshot = {
       ...makeSnapshot(),
@@ -521,10 +522,10 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     });
 
     await waitFor(() =>
-      expect(result.current.snapshot.data?.profile.displayName).toBe(
+      expect(result.current.snapshot.data?.profile?.displayName).toBe(
         "Janet Smith",
       ),
     );
-    expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false);
+    expect(result.current.snapshot.data?.donor?.doNotEmail).toBe(false);
   });
 });

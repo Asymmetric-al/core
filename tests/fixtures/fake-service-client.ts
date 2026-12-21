@@ -30,9 +30,9 @@ type MemberFilters = {
   p_user_ids?: string[] | null;
   p_role?: string | null;
   p_tenant_admin?: boolean | null;
-  p_include_revoked?: boolean;
+  p_include_revoked?: boolean | null;
   p_after_membership_id?: string | null;
-  p_limit?: number | string;
+  p_limit?: number | string | null;
 };
 
 export interface FakeMembership {

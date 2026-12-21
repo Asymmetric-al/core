@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
+import type { Mock } from "vitest";
 import {
   afterEach,
   assert,
@@ -90,41 +91,50 @@ type PaymentOptions = {
   fields?: { billingDetails?: Partial<Record<string, string>> };
 };
 
-const stripe = vi.hoisted(() => {
-  type CardState = { waiting: boolean; fail: (() => void) | undefined };
+type StripeFixture = {
+  loads: { key: string; options: { stripeAccount?: string } }[];
+  submit: Mock<() => Promise<SubmitResult>>;
+  confirms: (Confirmation & { key: string; account?: string })[];
+  refused: string[];
+  outcomes: Outcome[];
+  intents: Map<string, Intent>;
+  retrieved: { secret: string; key: string; account?: string }[];
+  elementsOptions: ElementsOptions[];
+  paymentElementOptions: PaymentOptions[];
+  failLoad: boolean;
+  card: { waiting: boolean; fail: (() => void) | undefined };
+  loadGate: Promise<void> | null;
+  retrieveGate: Promise<void> | null;
+  confirmGate: Promise<void> | null;
+};
 
-  const card: CardState = {
-    waiting: false,
-    fail: undefined,
-  };
+const stripe = vi.hoisted<StripeFixture>(() => ({
+  loads: [],
+  submit: vi.fn(async (): Promise<SubmitResult> => ({})),
+  confirms: [],
+  refused: [],
+  outcomes: [],
+  intents: new Map<string, Intent>(),
+  retrieved: [],
+  elementsOptions: [],
+  paymentElementOptions: [],
+  failLoad: false,
+  card: { waiting: false, fail: undefined },
+  loadGate: null,
+  retrieveGate: null,
+  confirmGate: null,
+}));
 
-  const confirms: (Confirmation & { key: string; account?: string })[] = [];
-  const elementsOptions: ElementsOptions[] = [];
-  const paymentElementOptions: PaymentOptions[] = [];
-
-  return {
-    loads: [] as { key: string; options: { stripeAccount?: string } }[],
-    submit: vi.fn(async (): Promise<SubmitResult> => ({})),
-    confirms,
-    refused: [] as string[],
-    outcomes: [] as Outcome[],
-    intents: new Map<string, Intent>(),
-    retrieved: [] as { secret: string; key: string; account?: string }[],
-    elementsOptions,
-    paymentElementOptions,
-    failLoad: false,
-    card,
-    loadGate: null as Promise<void> | null,
-    retrieveGate: null as Promise<void> | null,
-    confirmGate: null as Promise<void> | null,
-  };
-});
-
-const turnstile = vi.hoisted(() => ({
+const turnstile = vi.hoisted<{
+  resets: number;
+  issued: number;
+  withhold: boolean;
+  onRefresh: ((deliver: () => void) => void) | null;
+}>(() => ({
   resets: 0,
   issued: 0,
   withhold: false,
-  onRefresh: null as ((deliver: () => void) => void) | null,
+  onRefresh: null,
 }));
 
 function instance(key: string, options: { stripeAccount?: string }) {
@@ -3535,7 +3545,7 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
     return { gates, state };
   }
 
-  it.each([
+  it.each<[string, Answer]>([
     ["a 400", { status: 400, body: { error: "invalid_request" } }],
     ["a 503", { status: 503, body: { error: "giving_unavailable" } }],
     ["a 409 gift_closed", { status: 409, body: { error: "gift_closed" } }],
@@ -3545,7 +3555,7 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
     ],
     ["a 200 without a client secret", { status: 200, body: { intakeId: "i" } }],
     ["the account-changed answer", created("pi_old_secret_a", "acct_other")],
-  ] as [string, Answer][])(
+  ])(
     "R1 (a): the old form's stale %s arrives first and leaves the new form's claim and gift record alone; the new form's payment is confirmed",
     async (_label, stale) => {
       const { gates, state } = gateDonates();
