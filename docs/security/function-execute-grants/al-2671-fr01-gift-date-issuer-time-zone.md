@@ -1,4 +1,4 @@
-## AL-2671 FR-01 gift date in the issuer's tax time zone
+## Functions changed by AL-2671 FR01 (finding FR-01, gift dates in the issuer's tax time zone)
 
 | Function                                                                         | Security | EXECUTE grantees (exact)                |
 | -------------------------------------------------------------------------------- | -------- | --------------------------------------- |
