@@ -22,6 +22,8 @@ export interface BuildCrmGiftHistoryRowInput {
   stagedGift:
     | (BuildSharedContributionRowFieldsInput["stagedGift"] & {
         twenty_record_id?: string | null;
+        gift_date?: string | null;
+        paid_at?: string | null;
       })
     | null;
   corrections?: SharedContributionCorrectionInput[];
@@ -97,6 +99,8 @@ export function buildCrmGiftHistoryRow(
           id: stagedGift.id,
           status: stagedGift.status,
           receiptStatus: stagedGift.receipt_status,
+          giftDate: stagedGift.gift_date,
+          paidAt: stagedGift.paid_at,
         }
       : null,
     donorId: donation.donor_id,
