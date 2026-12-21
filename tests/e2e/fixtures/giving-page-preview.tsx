@@ -6,13 +6,19 @@ import { initialProfile } from "../../../apps/missionary/app/profile/profile-mod
 import type { PreviewMode } from "../../../apps/missionary/app/profile/profile-model";
 import { ProfilePreviewColumn } from "../../../apps/missionary/app/profile/profile-preview";
 
+const longDraft = document.body.hasAttribute("data-long-draft");
+
 const draft = {
   ...initialProfile,
   firstName: "Sam",
   lastName: "Ortiz",
   location: "Nairobi, Kenya",
-  ministryFocus: "Teaching in the Rift Valley",
-  bio: "We serve alongside local churches.",
+  ministryFocus: longDraft
+    ? "Teaching in the Rift Valley and helping local churches as they train the next generation of leaders"
+    : "Teaching in the Rift Valley",
+  bio: longDraft
+    ? `${"We serve alongside local churches.\n".repeat(30)}Thank you for joining us.`
+    : "We serve alongside local churches.",
   instagram: "https://instagram.com/example",
   facebook: "https://facebook.com/example",
   twitter: "https://x.com/example",

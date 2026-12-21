@@ -103,6 +103,16 @@ test.each(["mobile", "desktop"] as const)(
 );
 
 test.each(["mobile", "desktop"] as const)(
+  "uses the public fallback for a whitespace-only name on %s",
+  (previewMode) => {
+    const preview = renderPreview(previewMode, { displayName: "   " });
+    expect(within(preview).getByRole("heading", { level: 2 }).textContent).toBe(
+      "Support this work",
+    );
+  },
+);
+
+test.each(["mobile", "desktop"] as const)(
   "names the %s preview by the public display name once one is set",
   (previewMode) => {
     const preview = renderPreview(previewMode, { displayName: "The Does" });

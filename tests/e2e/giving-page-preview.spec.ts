@@ -7,6 +7,8 @@ import { expect, test } from "@playwright/test";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 
+import type { Page } from "@playwright/test";
+
 const root = process.cwd();
 
 const bundleState = {
@@ -51,20 +53,64 @@ for (const { width, previewMode } of [
   { width: 375, previewMode: "mobile" },
   { width: 1280, previewMode: "desktop" },
 ] as const) {
-  test(`the ${previewMode} Giving Page preview at ${width}px shows only the public page's contents`, async ({
-    page,
-  }) => {
+  const openPreview = async (page: Page, longDraft = false) => {
     await page.route("**/*", (route) => route.abort());
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setContent(
-      `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Giving Page preview</title><script>window.process = { env: {} };</script></head><body data-preview-mode="${previewMode}"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Giving Page preview</title><script>window.process = { env: {} };</script></head><body data-preview-mode="${previewMode}" ${longDraft ? "data-long-draft" : ""}><div id="root"></div></body></html>`,
     );
     await page.addStyleTag({ content: bundleState.css });
     await page.addScriptTag({ content: bundleState.javascript });
 
     const preview = page.locator("[data-giving-page-preview]");
     await expect(preview).toBeVisible();
+
+    return preview;
+  };
+
+  test(`the ${previewMode} preview lets readers scroll through the full tagline and story`, async ({
+    page,
+  }) => {
+    const preview = await openPreview(page, true);
+    const tagline = preview.getByText(/next generation of leaders/);
+    const story = preview.getByText(/Thank you for joining us/);
+
+    for (const paragraph of [tagline, story]) {
+      const clipped = await paragraph.evaluate(
+        (node) => node.scrollHeight - node.clientHeight,
+      );
+
+      expect(clipped).toBeLessThanOrEqual(1);
+    }
+
+    const viewport = page.getByRole("region", {
+      name: "Draft preview content",
+    });
+
+    await viewport.hover();
+    await page.mouse.wheel(0, 120);
+    await expect
+      .poll(() => viewport.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(0);
+
+    await page.getByRole("button", { pressed: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(viewport).toBeFocused();
+    await page.keyboard.press("End");
+    await expect
+      .poll(() =>
+        viewport.evaluate(
+          (node) => node.scrollHeight - node.clientHeight - node.scrollTop,
+        ),
+      )
+      .toBeLessThanOrEqual(1);
+  });
+
+  test(`the ${previewMode} Giving Page preview at ${width}px shows only the public page's contents`, async ({
+    page,
+  }) => {
+    const preview = await openPreview(page);
     await expect(page.getByText("Draft preview")).toBeVisible();
 
     const heading = preview.getByRole("heading", { level: 2 });
@@ -89,6 +135,9 @@ for (const { width, previewMode } of [
       preview.getByText("We serve alongside local churches."),
     ).toBeVisible();
     await expect(preview).toHaveJSProperty("inert", true);
+    await expect(
+      page.getByRole("region", { name: "Draft preview content" }),
+    ).toHaveJSProperty("tabIndex", -1);
     await expect(preview.locator("input, button, a, form")).toHaveCount(0);
     await expect(preview).not.toContainText(/USD|\$|Give|Donation amount/i);
     await expect(preview).not.toContainText(/Updates|approved public posts/);
