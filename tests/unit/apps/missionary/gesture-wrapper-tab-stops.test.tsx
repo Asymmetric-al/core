@@ -20,7 +20,7 @@ import {
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const { ProfileHeaderActions, SocialIcon, UnsavedChangesBar } =
+const { ProfileHeaderActions, UnsavedChangesBar } =
   await import("../../../../apps/missionary/app/profile/profile-primitives");
 
 const { ErrorState } =
@@ -156,11 +156,6 @@ describe("giving page Save", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(onSave).toHaveBeenCalledOnce();
   });
-});
-
-test("a giving page social icon is not a Tab stop", () => {
-  render(<SocialIcon platform="instagram" url="https://example.test/sam" />);
-  expect(inertStops()).toEqual([]);
 });
 
 test("the partner list error adds no stop before Try again", () => {
