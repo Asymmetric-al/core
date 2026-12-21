@@ -89,6 +89,7 @@ test.each(["mobile", "desktop"] as const)(
     );
     expect(frame.queryByText("Public display name")).toBeNull();
     expect(frame.queryAllByRole("tab")).toHaveLength(0);
+    expect(preview.querySelector('[tabindex="0"]')).toBeNull();
     expect(frame.queryByText(/Our Story|Field Journal/)).toBeNull();
     expect(preview.querySelector(".lucide-check")).toBeNull();
     expect(preview.textContent).not.toMatch(/Nairobi|Jane|Doe|JD/);

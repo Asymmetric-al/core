@@ -539,11 +539,7 @@ export function ProfileHeaderActions({
         )}
       </AnimatePresence>
 
-      <motion.div
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        layout
-      >
+      <motion.div whileHover={{ scale: 1.02 }} layout>
         <Button
           ref={saveRef}
           aria-labelledby={`${pendingActionLabelId}-28`}
