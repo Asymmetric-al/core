@@ -3234,6 +3234,60 @@ PostgREST to reload its schema cache.
 
 On a fresh database, replay every forward migration in order instead.
 
+### Gift dates in the issuer's tax time zone (AL-2671 FR-01: `20270257010000` and `20270257020000`)
+
+`20270257010000_al2671_issuer_tax_time_zone.sql` adds
+`legal_entities.tax_time_zone`, with no default. `20270257020000_al2671_gift_date_at_payment.sql`
+dates each new online gift once, when its payment is recorded: it takes the
+provider's payment time and converts it to that zone. Posting copies the date
+and the zone onto the posted gift and its receipt facts. Posting no longer reads
+the database session's date.
+
+After a release that carries them, set the tax time zone of every legal entity.
+Use Mission Control, **Settings → Payments**, field **Tax time zone**, with an
+audit reason. It needs `payments.manage_account` and fresh staff proof.
+
+Until a legal entity has a zone, its new online gifts are received and their
+payments are recorded, but none of them posts. Automatic posting answers
+`waiting` and skips them, and staff approval is refused with
+`staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
+entity has no tax time zone. Once the zone is set, each waiting gift is dated
+from its own payment time and posts at the next run or approval. A later change
+of zone leaves dated gifts as they are.
+
+A tenant provisioned with the 7-argument `public.provision_tenant` gets its
+first legal entity's zone from the last argument. The 6-argument form leaves it
+unset, so set it in Payments.
+
+Read-only checks after the release, both expected to answer no rows once every
+zone is set:
+
+```sql
+SELECT le.tenant_id, le.id, le.legal_name
+  FROM public.legal_entities AS le
+ WHERE le.tax_time_zone IS NULL;
+
+SELECT g.tenant_id, g.id, g.paid_at
+  FROM public.staged_gifts AS g
+ WHERE g.intake_format = 'line_based'
+   AND g.gift_date IS NULL
+   AND g.status NOT IN ('posted', 'refunded', 'voided', 'failed');
+```
+
+A row of the second query whose `paid_at` is empty has no stored provider record
+of its payment time. It answers `staged_gift_payment_time_unknown` and does not
+post.
+
+Both files set `lock_timeout` to `5s`. They add nullable columns with no default
+and create triggers on `public.legal_entities` and `public.staged_gifts`. A long
+reader can make them stop with `55P03` before anything is applied: dispatch the
+release again. Their committed-checks are in their headers.
+
+To roll back, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
+first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
+role `postgres`. The added columns and every value already resolved stay, so the
+forward files cannot be applied again as they stand.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
