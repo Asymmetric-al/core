@@ -17222,7 +17222,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 74,
+    "line": 63,
     "column": 1,
     "kind": "wrapper",
     "name": "createRoutingClientMock",
@@ -17231,7 +17231,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 226,
+    "line": 164,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17240,7 +17240,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 233,
+    "line": 171,
     "column": 18,
     "kind": "call",
     "name": "createRoutingClientMock",
@@ -17249,7 +17249,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 252,
+    "line": 190,
     "column": 18,
     "kind": "call",
     "name": "createRoutingClientMock",
@@ -17258,7 +17258,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 270,
+    "line": 208,
     "column": 18,
     "kind": "call",
     "name": "createRoutingClientMock",
@@ -17267,7 +17267,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 297,
+    "line": 235,
     "column": 18,
     "kind": "call",
     "name": "createRoutingClientMock",
@@ -17276,7 +17276,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 324,
+    "line": 262,
     "column": 18,
     "kind": "call",
     "name": "createRoutingClientMock",
@@ -17285,7 +17285,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 350,
+    "line": 288,
     "column": 18,
     "kind": "call",
     "name": "createRoutingClientMock",
@@ -17294,61 +17294,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
     "scope": "test",
-    "line": 387,
-    "column": 18,
-    "kind": "call",
-    "name": "createRoutingClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
-    "scope": "test",
-    "line": 424,
-    "column": 18,
-    "kind": "call",
-    "name": "createRoutingClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
-    "scope": "test",
-    "line": 469,
-    "column": 18,
-    "kind": "call",
-    "name": "createRoutingClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
-    "scope": "test",
-    "line": 512,
-    "column": 18,
-    "kind": "call",
-    "name": "createRoutingClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
-    "scope": "test",
-    "line": 530,
-    "column": 18,
-    "kind": "call",
-    "name": "createRoutingClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
-    "scope": "test",
-    "line": 565,
-    "column": 18,
-    "kind": "call",
-    "name": "createRoutingClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-routing.test.ts",
-    "scope": "test",
-    "line": 592,
+    "line": 325,
     "column": 18,
     "kind": "call",
     "name": "createRoutingClientMock",
