@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { SESSION_PROFILE_FIELDS } from "@asym/auth/session-profile";
 import {
   afterAll,
   assert,
@@ -17,7 +18,7 @@ import { z } from "zod";
 
 import fixtures from "../../e2e/fixtures/tenant-people.json";
 
-describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => {
+describe("tests/e2e/fixtures/supabase-stub.mjs", () => {
   let child: ChildProcess | null = null;
   let baseUrl = "";
 
@@ -132,7 +133,28 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
     return { status: res.status, body };
   }
 
-  it("answers only for an active staff selection matching x-asym-tenant and x-asym-assignment", async () => {
+  it("returns every session profile field for the signed-in missionary, including nullable fields", async () => {
+    const { userId } = fixtures.people.missionary;
+    const token = await signIn(userId);
+    const select = SESSION_PROFILE_FIELDS.join(",");
+
+    const response = await fetch(
+      `${baseUrl}/rest/v1/profiles?select=${select}&user_id=eq.${userId}`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+
+    expect(response.status).toBe(200);
+
+    const [profile] = z
+      .tuple([z.looseObject({ user_id: z.literal(userId) })])
+      .parse(await response.json());
+
+    expect(Object.keys(profile)).toEqual(
+      expect.arrayContaining([...SESSION_PROFILE_FIELDS]),
+    );
+  });
+
+  it("current_tenant_shell answers only for an active staff selection matching x-asym-tenant and x-asym-assignment", async () => {
     const demoTenant = fixtures.tenants.demo;
     const secondTenant = fixtures.tenants.second;
     const adminToken = await signIn(fixtures.people.demoAdmin.userId);

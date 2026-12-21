@@ -11,7 +11,6 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 
-import { mockContributions } from "./data";
 import { ADMIN_CONTRIBUTIONS_LOAD_CEILING } from "./hub-model";
 import { runDetached } from "../_lib/route-guards";
 
@@ -37,15 +36,6 @@ type ContributionsPageCursor = string | null;
 
 function cloneContribution(contribution: Contribution): Contribution {
   return { ...contribution };
-}
-
-/**
- * Fixture loader with no network I/O: clones `mockContributions` so each
- * caller gets its own rows. Only unit tests call it; the hub reads
- * `GET /api/admin/contributions` (`readListPage` below).
- */
-export function loadMockAdminContributions(): Contribution[] {
-  return mockContributions.map(cloneContribution);
 }
 
 async function readListPage(
