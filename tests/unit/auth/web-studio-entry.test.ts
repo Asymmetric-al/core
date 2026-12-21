@@ -33,7 +33,7 @@ const allowedA = {
     staffRole: "development",
     isTenantAdmin: false,
   },
-} as WebStudioDecision;
+} satisfies WebStudioDecision;
 
 function entering(path: string) {
   const request = new NextRequest(`${ORIGIN}${path}`);

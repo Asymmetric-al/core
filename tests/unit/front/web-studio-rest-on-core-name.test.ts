@@ -33,8 +33,8 @@ const SECRET = "unit-test-web-studio-core-name-secret";
 const FRONT_ORIGIN = "https://one.asymmetric.al";
 const ADMIN_INTERNAL = "https://admin-internal.asymmetric.al";
 
-const state = vi.hoisted(() => ({
-  rows: [] as unknown[],
+const state = vi.hoisted<{ rows: unknown[]; lookups: number }>(() => ({
+  rows: [],
   lookups: 0,
 }));
 

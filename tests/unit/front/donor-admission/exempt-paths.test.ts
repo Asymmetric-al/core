@@ -15,20 +15,17 @@ import {
   TB,
 } from "./fixtures";
 
-import type { Answer } from "./fixtures";
+import type { AdmissionState } from "./fixtures";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count session reads on exact exemptions and their near misses, including calls an SDK could answer from an empty cookie jar without contacting Auth.

@@ -823,6 +823,7 @@ function isCalledOrAllowed(node) {
   return parent.type === "AssignmentExpression" && parent.left === child;
 }
 
+/** @satisfies {import("eslint").Rule.RuleModule} */
 export const noDirectOwnApiCall = {
   meta: {
     type: "problem",
@@ -1031,6 +1032,7 @@ export const ownApiWorkspaces = {
  * the packages their pages import) composes it into its own config, because
  * `bun run lint` lints every workspace with that workspace's config.
  */
+/** @satisfies {import("eslint").Linter.Config[]} */
 export const ownApiConfig = [
   {
     files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
