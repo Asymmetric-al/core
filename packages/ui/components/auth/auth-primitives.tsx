@@ -1,9 +1,5 @@
 "use client";
 
-// Auth screens compose Core's base-maia owners (Card, Input, Label, Button,
-// Alert) so sign-in looks like the rest of the product. The
-// exported names stay stable for the donor, missionary and admin screens.
-
 import { Loader2, LockKeyhole } from "lucide-react";
 import * as React from "react";
 
