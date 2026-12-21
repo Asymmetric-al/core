@@ -11,6 +11,8 @@ import { runEveEngineeringMonitorFollowup } from "../../packages/eve-runtime/src
 import { processMonitorSample } from "../../packages/eve-runtime/src/monitors/sample";
 import { governance } from "./packages/api/eve-notification-test-fixture";
 
+import type { GithubJsonValue } from "../../packages/eve-runtime/src/value-guards";
+
 vi.hoisted(() => {
   vi.stubEnv("EVE_GITHUB_CONNECT_UID", undefined);
 });
@@ -65,7 +67,7 @@ function collectFiles(
   const result = collectEveEngineeringMonitorEvidence({
     config,
     now,
-    github: async (path) => {
+    github: async (path): Promise<GithubJsonValue> => {
       requests.push(path);
 
       if (path.startsWith(`${root}/pulls?`)) {
