@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   partnersCsvFilename,
+  partnersHaveExportValues,
   partnersToCsv,
 } from "../../../../apps/missionary/app/donors/partners-export";
 
@@ -98,5 +99,21 @@ describe("partnersToCsv", () => {
     expect(partnersCsvFilename(new Date(2026, 10, 10))).toBe(
       "partners-2026-11-10.csv",
     );
+  });
+
+  it("finds an exportable value only when a partner has an avatar URL", () => {
+    expect(partnersHaveExportValues([])).toBe(false);
+    expect(
+      partnersHaveExportValues([
+        donor({ avatar_url: undefined }),
+        donor({ avatar_url: undefined, is_anonymous: true }),
+      ]),
+    ).toBe(false);
+    expect(
+      partnersHaveExportValues([
+        donor({ avatar_url: undefined }),
+        donor({ avatar_url: "https://cdn.example.test/grace.png" }),
+      ]),
+    ).toBe(true);
   });
 });

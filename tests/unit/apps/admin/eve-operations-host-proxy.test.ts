@@ -3,12 +3,18 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
+const state = vi.hoisted<{
+  clientsBuilt: number;
+  cookieReads: number;
+  getUserCalls: number;
+  rpcCalls: string[];
+  user: { id: string } | null;
+}>(() => ({
   clientsBuilt: 0,
   cookieReads: 0,
   getUserCalls: 0,
-  rpcCalls: [] as string[],
-  user: null as { id: string } | null,
+  rpcCalls: [],
+  user: null,
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Eve's page and transport paths must agree on whether an operations request can construct a client or read cookies, even when getUser would return no user.

@@ -537,15 +537,3 @@ export const PDF_STUDIO_SETUP_INSTRUCTIONS = {
     },
   ],
 };
-
-export const pdfStudioConfig = {
-  getConfig: getPDFStudioConfig,
-  getAccountConfig: getUnlayerAccountConfig,
-  getBrandConfig: getPDFStudioBrandConfig,
-  getSetupStatus: getPDFStudioSetupStatus,
-  setupInstructions: PDF_STUDIO_SETUP_INSTRUCTIONS,
-  defaults: {
-    appearance: DEFAULT_PDF_APPEARANCE,
-    mergeTags: DEFAULT_PDF_MERGE_TAGS,
-  },
-};
