@@ -5,6 +5,16 @@ import { fileURLToPath } from "node:url";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+function section(text: string, start: string, end: string) {
+  const after = text.split(start)[1];
+  assert.isDefined(after);
+  assert.include(after, end);
+  const part = after.split(end)[0];
+  assert.isDefined(part);
+
+  return part;
+}
+
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 const PINNED_OPENSPEC_VERSION = "2.3.0";
@@ -268,9 +278,11 @@ describe("OpenSpec skill provenance", () => {
     expect(router).not.toContain("verify (optional)");
     expect(router).toContain("independent whole-change verification");
 
-    const operative = router
-      .split("**Pick the skill**")[1]
-      .split("**Several steps at once**")[0];
+    const operative = section(
+      router,
+      "**Pick the skill**",
+      "**Several steps at once**",
+    );
 
     const routes = [
       ...operative.matchAll(/^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|$/gm),
@@ -303,9 +315,7 @@ describe("OpenSpec skill provenance", () => {
   it("requires a valid current Apply read before handling an already-complete or newly-completed change", () => {
     const apply = readRepoFile("docs/ai/skills/openspec-apply-change/SKILL.md");
 
-    const states = apply
-      .split("**Handle states:**")[1]
-      .split("Treat `context`")[0];
+    const states = section(apply, "**Handle states:**", "Treat `context`");
 
     expect(states.indexOf("`lifecycleError`")).toBeGreaterThanOrEqual(0);
     expect(states.indexOf("`lifecycleError`")).toBeLessThan(
@@ -316,9 +326,11 @@ describe("OpenSpec skill provenance", () => {
       "Ignore `lifecycle` and `lifecycleError` on these reruns",
     );
 
-    const final = apply
-      .split("**On completion or pause, show status**")[1]
-      .split("**Output During Implementation**")[0];
+    const final = section(
+      apply,
+      "**On completion or pause, show status**",
+      "**Output During Implementation**",
+    );
 
     expect(final).toContain("fresh Apply instructions for the same change");
     expect(

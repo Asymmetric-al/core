@@ -7,7 +7,10 @@ import * as React from "react";
 import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "./button";
-import { mergeBaseUIClassName } from "../../lib/base-ui";
+import {
+  holdTabOnPendingFocusGuard,
+  mergeBaseUIClassName,
+} from "../../lib/base-ui";
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -21,8 +24,17 @@ function SheetClose({ ...props }: SheetPrimitive.Close.Props) {
   return <SheetPrimitive.Close data-slot="sheet-close" {...props} />;
 }
 
-function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
+function SheetPortal({ onKeyDown, ...props }: SheetPrimitive.Portal.Props) {
+  return (
+    <SheetPrimitive.Portal
+      data-slot="sheet-portal"
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        holdTabOnPendingFocusGuard(event);
+      }}
+      {...props}
+    />
+  );
 }
 
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {

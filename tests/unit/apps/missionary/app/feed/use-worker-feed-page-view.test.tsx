@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { requiredItem } from "../../../../helpers/required-item";
 import { readFileSync } from "node:fs";
 
 import {
@@ -754,11 +755,11 @@ describe("composer autosave", () => {
       publishing = result.current.handlePost("published");
     });
     await act(async () => {
-      finish[0](jsonResponse(200, { post: draft }));
+      requiredItem(finish, 0)(jsonResponse(200, { post: draft }));
       await publishing;
     });
     expect(patchCalls()).toHaveLength(2);
-    expect(readPost(patchCalls()[1][1])).toMatchObject({
+    expect(readPost(requiredItem(patchCalls(), 1)[1])).toMatchObject({
       status: "published",
       content: "<p>Latest edit</p>",
     });
@@ -822,7 +823,7 @@ describe("composer autosave", () => {
       await publishing;
     });
     expect(patchCalls()).toHaveLength(2);
-    expect(readPost(patchCalls()[1][1])).toMatchObject({
+    expect(readPost(requiredItem(patchCalls(), 1)[1])).toMatchObject({
       status: "published",
       content: "<p>Latest editor</p>",
       expected_updated_at: "2026-11-11T12:01:00.000Z",
