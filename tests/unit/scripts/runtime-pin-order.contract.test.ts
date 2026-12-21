@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 
 import { assert, describe, expect, it } from "vitest";
 
-import { isString } from "../helpers/workflow-values";
+import { isObject, isString } from "../helpers/workflow-values";
 import {
   allSteps,
   loadWorkflowDocument,
@@ -135,6 +135,27 @@ const installingJobs = workflows.filter(({ job }) =>
 );
 
 describe("CI runtime ownership", () => {
+  it("only gives the jobs that run cacheable tasks the Turbo cache and credentials", () => {
+    const ci = workflows.filter(({ where }) => where.startsWith("ci.yml "));
+    const owners = new Set(["ci.yml build", "ci.yml typecheck"]);
+
+    for (const { where, job } of ci) {
+      const cached = owners.has(where);
+
+      const stores = allSteps(job).filter(
+        (step) => step.with?.path === ".turbo",
+      );
+
+      expect(stores, where).toHaveLength(cached ? 1 : 0);
+
+      for (const key of ["TURBO_TOKEN", "TURBO_TEAM"]) {
+        expect(isObject(job.env) && Object.hasOwn(job.env, key), where).toBe(
+          cached,
+        );
+      }
+    }
+  });
+
   it.each(installingJobs)(
     "$where checks its Bun and Node before installation and cache restoration",
     ({ job }) => {
@@ -163,10 +184,10 @@ describe("CI runtime ownership", () => {
 
         expect(guard).toBeLessThan(index);
         expect(step.with.key).toBe(
-          `turbo-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-\${{ github.sha }}`,
+          `turbo-\${{ github.job }}-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-\${{ github.sha }}`,
         );
         expect(step.with["restore-keys"]).toBe(
-          `turbo-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-`,
+          `turbo-\${{ github.job }}-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-`,
         );
       }
     },

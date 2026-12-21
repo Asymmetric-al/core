@@ -67,6 +67,35 @@ function run(cwd: string, command: string, ...args: string[]) {
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
+test.each(["lint:residual", "lint:query", "lint:ui"])(
+  "the combined bridge runs all three scripts and fails if %s fails",
+  { timeout },
+  (failing) => {
+    const names = ["lint:residual", "lint:query", "lint:ui"];
+
+    const scripts = Object.fromEntries(
+      names.map((name) => [
+        name,
+        `node -e "console.log('checked ${name}'); process.exitCode = ${name === failing ? 1 : 0}"`,
+      ]),
+    );
+
+    writeFileSync(
+      path.join(directory, "package.json"),
+      JSON.stringify({ scripts }),
+    );
+    const script = path.join(directory, "tooling/quality/eslint-bridge.mjs");
+    const result = invoke(["all"], directory, script);
+    expect(result.status, result.output).toBe(1);
+
+    for (const name of names) {
+      expect(result.output).toContain(`checked ${name}`);
+    }
+
+    expect(invoke(["all", "--fix"], directory, script).status).toBe(2);
+  },
+);
+
 test.each([
   {
     command: "lint:query",
