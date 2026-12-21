@@ -11,6 +11,7 @@ import {
   readServerNameTenantState,
 } from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site-client";
+import { SkipLink } from "@asym/ui/components/primitives/skip-link";
 import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
 import { redirect } from "next/navigation";
@@ -144,9 +145,14 @@ export default function DonorDashboardLayout({
       <div className="flex min-h-dvh flex-col">
         <Suspense fallback={<DonorPortalFrameSkeleton />}>
           <DonorPortalDocument>
+            <SkipLink targetId="main-content" />
             <DonorPortalHeader />
             <div className="flex flex-1 flex-col">
-              <main id="main-content" className="flex-1 pt-8 pb-20">
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className="flex-1 pt-8 pb-20"
+              >
                 <RouteMainViewTransitionBoundary className="container-responsive">
                   {children}
                 </RouteMainViewTransitionBoundary>
