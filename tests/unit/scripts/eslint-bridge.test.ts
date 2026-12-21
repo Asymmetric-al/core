@@ -67,16 +67,23 @@ function run(cwd: string, command: string, ...args: string[]) {
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
-test.each(["lint:residual", "lint:query", "lint:ui"])(
-  "the combined bridge runs all three scripts and fails if %s fails",
+test.each([
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+  [2, 1, 0],
+  [1, 2, 0],
+])(
+  "runs all bridges and preserves the first nonzero exit for %i, %i, %i",
   { timeout },
-  (failing) => {
+  (residual, query, ui) => {
     const names = ["lint:residual", "lint:query", "lint:ui"];
+    const statuses = [residual, query, ui];
 
     const scripts = Object.fromEntries(
-      names.map((name) => [
+      names.map((name, index) => [
         name,
-        `node -e "console.log('checked ${name}'); process.exitCode = ${name === failing ? 1 : 0}"`,
+        `node -e "console.log('checked ${name}'); process.exitCode = ${statuses[index]}"`,
       ]),
     );
 
@@ -86,7 +93,7 @@ test.each(["lint:residual", "lint:query", "lint:ui"])(
     );
     const script = path.join(directory, "tooling/quality/eslint-bridge.mjs");
     const result = invoke(["all"], directory, script);
-    expect(result.status, result.output).toBe(1);
+    expect(result.status, result.output).toBe(residual || query || ui);
 
     for (const name of names) {
       expect(result.output).toContain(`checked ${name}`);
