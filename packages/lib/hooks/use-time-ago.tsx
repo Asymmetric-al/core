@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { useLocaleFormat } from "./use-locale-format";
 import type { LocaleFormatters } from "./use-locale-format";
@@ -117,18 +117,4 @@ export function TimeAgo({
   const timeAgo = useTimeAgo(date, { shortFormat, updateInterval });
 
   return <span className={className}>{timeAgo}</span>;
-}
-
-export function useLastSynced(): string {
-  const { hydrated, formatTime } = useLocaleFormat();
-
-  const [syncedAt] = useState(() =>
-    typeof window === "undefined" ? null : new Date(),
-  );
-
-  if (!hydrated || syncedAt === null) {
-    return "";
-  }
-
-  return formatTime(syncedAt, { hour: "2-digit", minute: "2-digit" });
 }

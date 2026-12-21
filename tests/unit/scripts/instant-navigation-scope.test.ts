@@ -55,6 +55,8 @@ describe("glob matching", () => {
 });
 
 describe("changed-file reader", () => {
+  const range = { base: BASE, head: HEAD };
+
   const gitFixture = (outputs: Record<string, string | Error>) =>
     vi.fn((args: string[]) => {
       const [command] = args;
@@ -74,7 +76,7 @@ describe("changed-file reader", () => {
       diff: "docs/a.md\0scripts/old.mjs\0scripts/new.mjs\0",
     });
 
-    expect(readChangedFiles({ base: BASE, head: HEAD, git: run })).toEqual([
+    expect(readChangedFiles({ ...range, git: run })).toEqual([
       "docs/a.md",
       "scripts/old.mjs",
       "scripts/new.mjs",
@@ -96,7 +98,7 @@ describe("changed-file reader", () => {
       diff: ' docs/lead space.md\0docs/"quoted".md\0docs/two\nlines.md\0',
     });
 
-    expect(readChangedFiles({ base: BASE, head: HEAD, git: run })).toEqual([
+    expect(readChangedFiles({ ...range, git: run })).toEqual([
       " docs/lead space.md",
       'docs/"quoted".md',
       "docs/two\nlines.md",
@@ -115,7 +117,7 @@ describe("changed-file reader", () => {
 
   it("returns null in a shallow checkout", () => {
     const run = gitFixture({ "rev-parse": "true\n", diff: "docs/a.md" });
-    expect(readChangedFiles({ base: BASE, head: HEAD, git: run })).toBeNull();
+    expect(readChangedFiles({ ...range, git: run })).toBeNull();
   });
 
   it("returns null when git fails", () => {
@@ -124,7 +126,7 @@ describe("changed-file reader", () => {
       diff: new Error("bad object"),
     });
 
-    expect(readChangedFiles({ base: BASE, head: HEAD, git: run })).toBeNull();
+    expect(readChangedFiles({ ...range, git: run })).toBeNull();
   });
 });
 

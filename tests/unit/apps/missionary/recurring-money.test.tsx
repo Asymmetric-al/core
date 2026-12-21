@@ -25,8 +25,14 @@ import {
 } from "vitest";
 import { DonorsPageDetailRecurring } from "../../../../apps/missionary/app/donors/donors-page-detail-recurring";
 
-const fixture = vi.hoisted(() => ({
-  currency: "USD" as string | null,
+const fixture = vi.hoisted<{
+  currency: string | null;
+  amount: number;
+  onlyMonthly: boolean;
+  failedRead: boolean;
+  expected: number;
+}>(() => ({
+  currency: "USD",
   amount: 70_667,
   onlyMonthly: false,
   failedRead: false,

@@ -273,9 +273,11 @@ describe("Support real Tiptap suggestion focus", () => {
     expect(document.activeElement).toBe(editable);
     fireEvent.keyDown(editable, { key: "Enter" });
     await waitFor(() => expect(selected).toHaveBeenCalledWith(agents[1]));
-    expect(editor.getJSON().content?.[0]?.content?.[0]?.attrs).toMatchObject({
-      id: "agent-riley",
-      label: "Riley",
+    expect(editor.getJSON().content?.[0]?.content?.[0]).toMatchObject({
+      attrs: {
+        id: "agent-riley",
+        label: "Riley",
+      },
     });
     await waitFor(() => {
       if (screen.queryByRole("listbox") !== null) {

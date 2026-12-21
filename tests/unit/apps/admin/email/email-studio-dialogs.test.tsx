@@ -13,6 +13,8 @@ import { EmailStudioTemplatePickerDialog } from "../../../../../apps/admin/app/(
 import { EmailStudioExportDialog } from "../../../../../apps/admin/app/(app)/email/email-studio-export-dialog";
 import { EmailStudioSaveDialog } from "../../../../../apps/admin/app/(app)/email/email-studio-save-dialog";
 
+import type { EmailTemplateListEntry } from "../../../../../apps/admin/app/(app)/email/email-studio-types";
+
 afterEach(cleanup);
 
 describe("Email Studio dialogs", () => {
@@ -84,7 +86,23 @@ describe("Email Studio dialogs", () => {
   it("lists saved templates as list items that each hold their open button", () => {
     const onSelect = vi.fn<() => void>();
 
-    const template = (id: string, name: string, builder: string) => ({
+    const template = (
+      id: string,
+      name: string,
+      builder: EmailTemplateListEntry["builder"],
+    ): EmailTemplateListEntry => ({
+      tenant_id: "tenant-1",
+      description: null,
+      category: "campaign",
+      html_exported_at: null,
+      text_exported_at: null,
+      editor_metadata: null,
+      legacy_unlayer_project_id: null,
+      is_active: true,
+      is_system: false,
+      created_at: "2026-04-15T12:00:00.000Z",
+      updated_at: "2026-04-15T12:00:00.000Z",
+      created_by: null,
       id,
       name,
       builder,

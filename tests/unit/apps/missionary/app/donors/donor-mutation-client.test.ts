@@ -14,22 +14,12 @@ const donorFormValues: EditDonorFormValues = {
   mobile: "",
   work_phone: "",
   preferred_contact: "email",
-  type: "Individual",
-  status: "Active",
-  frequency: "Monthly",
   location: "",
   website: "",
   organization: "",
-  title: "",
   spouse: "",
   birthday: "",
   anniversary: "",
-  notes: "",
-  street: "",
-  street2: "",
-  city: "",
-  state: "",
-  zip: "",
 };
 
 afterEach(() => {

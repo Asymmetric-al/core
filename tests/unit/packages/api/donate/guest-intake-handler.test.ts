@@ -163,7 +163,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       { enabled: () => false },
       { challengeSecret: () => undefined },
       { rpc: () => null },
-    ] as Partial<GuestIntakeDeps>[]) {
+    ] satisfies Partial<GuestIntakeDeps>[]) {
       const s = setup(over);
       const res = await s.handler(request(body()));
       expect(res.status).toBe(503);

@@ -57,7 +57,7 @@ const savedViews: SupportSavedView[] = [
   scope: "workspace",
   filter: {
     view: "all",
-    layout: "list",
+    layout: "table",
     status: "all",
     q: "",
     labelSlugs: [],
