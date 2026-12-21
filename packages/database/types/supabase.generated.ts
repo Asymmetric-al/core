@@ -7269,6 +7269,7 @@ export type Database = {
           fact_reason: string;
           facts_version: number;
           gift_date: string;
+          gift_date_time_zone: string | null;
           id: string;
           issued_at: string;
           issuer_country_code: string;
@@ -7292,6 +7293,7 @@ export type Database = {
           fact_reason: string;
           facts_version?: number;
           gift_date: string;
+          gift_date_time_zone?: string | null;
           id?: string;
           issued_at?: string;
           issuer_country_code: string;
@@ -7314,6 +7316,7 @@ export type Database = {
           fact_reason?: string;
           facts_version?: number;
           gift_date?: string;
+          gift_date_time_zone?: string | null;
           id?: string;
           issued_at?: string;
           issuer_country_code?: string;
@@ -7729,6 +7732,7 @@ export type Database = {
           legal_name: string;
           name: string;
           tax_id: string | null;
+          tax_time_zone: string | null;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -7740,6 +7744,7 @@ export type Database = {
           legal_name: string;
           name: string;
           tax_id?: string | null;
+          tax_time_zone?: string | null;
           tenant_id: string;
         };
         Update: {
@@ -7750,6 +7755,7 @@ export type Database = {
           legal_name?: string;
           name?: string;
           tax_id?: string | null;
+          tax_time_zone?: string | null;
           tenant_id?: string;
         };
         Relationships: [
@@ -11564,6 +11570,7 @@ export type Database = {
           entry_surface: string | null;
           fee_cover_amount_cents: number;
           gift_date: string;
+          gift_date_time_zone: string | null;
           id: string;
           import_batch_id: string | null;
           is_anonymous: boolean;
@@ -11594,6 +11601,7 @@ export type Database = {
           entry_surface?: string | null;
           fee_cover_amount_cents?: number;
           gift_date: string;
+          gift_date_time_zone?: string | null;
           id?: string;
           import_batch_id?: string | null;
           is_anonymous?: boolean;
@@ -11623,6 +11631,7 @@ export type Database = {
           entry_surface?: string | null;
           fee_cover_amount_cents?: number;
           gift_date?: string;
+          gift_date_time_zone?: string | null;
           id?: string;
           import_batch_id?: string | null;
           is_anonymous?: boolean;
@@ -14197,6 +14206,8 @@ export type Database = {
           donor_id: string | null;
           donor_match_status: string;
           fund_id: string | null;
+          gift_date: string | null;
+          gift_date_time_zone: string | null;
           id: string;
           intake_format: string;
           last_error_code: string | null;
@@ -14204,6 +14215,7 @@ export type Database = {
           legal_entity_id: string | null;
           metadata: NonNullable<Json>;
           missionary_id: string | null;
+          paid_at: string | null;
           posted_at: string | null;
           posted_by_profile_id: string | null;
           receipt_send_log_id: string | null;
@@ -14232,6 +14244,8 @@ export type Database = {
           donor_id?: string | null;
           donor_match_status?: string;
           fund_id?: string | null;
+          gift_date?: string | null;
+          gift_date_time_zone?: string | null;
           id?: string;
           intake_format: string;
           last_error_code?: string | null;
@@ -14239,6 +14253,7 @@ export type Database = {
           legal_entity_id?: string | null;
           metadata?: NonNullable<Json>;
           missionary_id?: string | null;
+          paid_at?: string | null;
           posted_at?: string | null;
           posted_by_profile_id?: string | null;
           receipt_send_log_id?: string | null;
@@ -14266,6 +14281,8 @@ export type Database = {
           donor_id?: string | null;
           donor_match_status?: string;
           fund_id?: string | null;
+          gift_date?: string | null;
+          gift_date_time_zone?: string | null;
           id?: string;
           intake_format?: string;
           last_error_code?: string | null;
@@ -14273,6 +14290,7 @@ export type Database = {
           legal_entity_id?: string | null;
           metadata?: NonNullable<Json>;
           missionary_id?: string | null;
+          paid_at?: string | null;
           posted_at?: string | null;
           posted_by_profile_id?: string | null;
           receipt_send_log_id?: string | null;
@@ -20189,17 +20207,30 @@ export type Database = {
           tenant_id: string;
         }[];
       };
-      provision_tenant: {
-        Args: {
-          p_admin_email: string | null;
-          p_name: string | null;
-          p_provisioning_key: string | null;
-          p_reason: string | null;
-          p_slug: string | null;
-          p_staff_role: string | null;
-        };
-        Returns: Json;
-      };
+      provision_tenant:
+        | {
+            Args: {
+              p_admin_email: string | null;
+              p_name: string | null;
+              p_provisioning_key: string | null;
+              p_reason: string | null;
+              p_slug: string | null;
+              p_staff_role: string | null;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_admin_email: string | null;
+              p_name: string | null;
+              p_provisioning_key: string | null;
+              p_reason: string | null;
+              p_slug: string | null;
+              p_staff_role: string | null;
+              p_tax_time_zone: string | null;
+            };
+            Returns: Json;
+          };
       publish_media_finalize: {
         Args: {
           p_asset_id: string | null;
@@ -21284,6 +21315,15 @@ export type Database = {
           p_reason: string | null;
           p_tax_id: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      set_legal_entity_tax_time_zone: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+          p_time_zone: string | null;
         };
         Returns: Json;
       };
