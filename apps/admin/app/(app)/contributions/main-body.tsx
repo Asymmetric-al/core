@@ -1151,8 +1151,8 @@ function ContributionsEmptyState({
         </EmptyTitle>
         <EmptyDescription>
           {isFiltered
-            ? "No gifts match the current search or filters."
-            : "Gifts appear here as soon as they're received."}
+            ? "Try another search or clear the filters."
+            : "Contributions appear here when they're received."}
         </EmptyDescription>
       </EmptyHeader>
       {emptyAction}
