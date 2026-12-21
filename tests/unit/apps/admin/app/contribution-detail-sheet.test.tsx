@@ -1045,14 +1045,13 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("shows Being reissued in the staff file field and no download for the held file", async () => {
     const prior = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () =>
+    globalThis.fetch = async () =>
       Response.json({
         state: "pending",
         reason: "awaiting_safe_reissue",
         receiptNumber: 51,
         factsVersion: 2,
-      }),
-    ) as typeof fetch;
+      });
 
     try {
       const view = render(

@@ -33,6 +33,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
 
       const result = spawnPsql({
+        cwd: undefined,
+        input: undefined,
         databaseUrl: ADMIN_URL,
         args: ["-q", "-X", "-v", "ON_ERROR_STOP=1", "-f", GRID],
       });

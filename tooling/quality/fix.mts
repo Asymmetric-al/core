@@ -4,9 +4,10 @@ import type {
   SpawnSyncReturns,
 } from "node:child_process";
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
+import { partitionTargets } from "./targets.mts";
 
 const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
 
@@ -63,7 +64,7 @@ export function runFix(
   }
 
   for (const target of paths) {
-    if (target.startsWith("-")) {
+    if (!target || target.startsWith("-")) {
       console.error(`Unsupported fix option: ${target}`);
 
       return 2;
@@ -84,54 +85,78 @@ export function runFix(
     ...paths,
   ];
 
-  const firstPass = spawn(process.execPath, lintArgs, {
-    cwd: process.cwd(),
-    stdio: "pipe",
-    shell: false,
-    maxBuffer: constants.MAX_STRING_LENGTH,
-  });
+  const lint = () =>
+    spawn(process.execPath, lintArgs, {
+      cwd: process.cwd(),
+      stdio: "pipe",
+      shell: false,
+      maxBuffer: constants.MAX_STRING_LENGTH,
+    });
 
-  if (stopped(firstPass) || firstPass.status === 2) {
-    flushOutput(firstPass.stdout, firstPass.stderr);
+  const failed = (result: SpawnSyncReturns<Buffer>) =>
+    stopped(result) ||
+    (result.status !== 0 && result.status !== 1) ||
+    Boolean(result.stderr?.length);
+
+  let result = lint();
+
+  if (failed(result)) {
+    flushOutput(result.stdout, result.stderr);
 
     return 2;
   }
 
-  let lintStatus = firstPass.status ?? 2;
+  if (result.status === 1) {
+    result = lint();
+  }
 
-  if (lintStatus === 1) {
-    const secondPass = spawn(process.execPath, lintArgs, {
-      cwd: process.cwd(),
-      stdio: "inherit",
-      shell: false,
-    });
+  flushOutput(result.stdout, result.stderr);
 
-    if (stopped(secondPass) || secondPass.status === 2) {
-      return 2;
+  if (failed(result)) {
+    return 2;
+  }
+
+  let targets;
+
+  try {
+    const { included, ignored } = partitionTargets(
+      root,
+      paths.map((target) =>
+        path.relative(root, path.resolve(target)).split(path.sep).join("/"),
+      ),
+    );
+
+    if (!included.length) {
+      throw new Error("No files to format after linting");
     }
 
-    lintStatus = secondPass.status ?? 2;
-  } else {
-    flushOutput(firstPass.stdout, firstPass.stderr);
+    if (ignored.length) {
+      process.stdout.write(
+        `Skipped Git-ignored paths: ${ignored.join(", ")}\n`,
+      );
+    }
+
+    targets = included;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+
+    return 2;
   }
 
   const format = spawn(
     process.execPath,
     [
       path.join(root, "node_modules/oxfmt/bin/oxfmt"),
+      "--config",
+      "oxfmt.config.mts",
       "--no-error-on-unmatched-pattern",
       "--disable-nested-config",
-      ...[".gitignore", ".prettierignore"].flatMap((file) => {
-        const candidate = path.join(root, file);
-
-        return existsSync(candidate) ? ["--ignore-path", candidate] : [];
-      }),
       "--write",
       "--",
-      ...paths,
+      ...targets.map((target) => `./${target}`),
     ],
     {
-      cwd: process.cwd(),
+      cwd: root,
       stdio: "inherit",
       shell: false,
     },
@@ -141,7 +166,7 @@ export function runFix(
     return 2;
   }
 
-  return lintStatus;
+  return result.status ?? 2;
 }
 
 if (invokedDirectly(import.meta.url)) {

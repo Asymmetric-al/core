@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   PROJECTS,
@@ -13,7 +14,29 @@ const DEFAULT_REPO = "Asymmetric-al/core";
 const DEFAULT_SCOPE = "asymmetric-al";
 const PRODUCTION_BRANCH = "production";
 const DEVELOPMENT_BRANCH = "develop";
+const GITHUB_ACTIONS_APP_ID = 15_368;
 const REQUIRED_BUILD_QUEUE_CONFIGURATION = "WAIT_FOR_NAMESPACE_QUEUE";
+
+const DEVELOP_CONTEXTS = [
+  "api-contract",
+  "ci-gate",
+  "e2e-smoke-gate",
+  "local-supabase",
+  "local-supabase-auth-mail-a",
+  "local-supabase-auth-mail-b",
+  "migrate",
+  "smoke",
+];
+
+const DEVELOP_QUEUE_PARAMETERS = {
+  merge_method: "MERGE",
+  max_entries_to_build: 3,
+  min_entries_to_merge: 1,
+  max_entries_to_merge: 5,
+  min_entries_to_merge_wait_minutes: 1,
+  grouping_strategy: "ALLGREEN",
+  check_response_timeout_minutes: 120,
+};
 
 export const EXPECTED_IGNORE_COMMANDS = Object.freeze({
   admin: "node ../../scripts/vercel/should-ignore-build.mjs admin",
@@ -109,7 +132,7 @@ function contextNames(protection) {
 
   if (Array.isArray(checks) && checks.length > 0) {
     return checks
-      .map((item) => item.context)
+      .map((item) => item?.context)
       .filter((context) => typeof context === "string");
   }
 
@@ -134,16 +157,85 @@ function deploymentEnvironmentNames({ protection, branchRule }) {
   return [];
 }
 
+function mergeQueueRule(rules) {
+  if (!Array.isArray(rules)) {
+    return null;
+  }
+
+  const queues = rules.filter((rule) => rule?.type === "merge_queue");
+
+  return queues.length === 1 ? queues[0] : null;
+}
+
+function developQueueProblem(queue, checks) {
+  const active = mergeQueueRule(queue?.activeRules);
+  const ruleset = queue?.ruleset;
+  const repo = queue?.repo;
+
+  if (
+    !repo ||
+    active?.ruleset_source_type !== "Repository" ||
+    active.ruleset_source !== repo ||
+    !Number.isSafeInteger(active.ruleset_id) ||
+    active.ruleset_id <= 0 ||
+    !isDeepStrictEqual(active.parameters, DEVELOP_QUEUE_PARAMETERS)
+  ) {
+    return "missing or unexpected effective develop merge queue";
+  }
+
+  if (
+    ruleset?.id !== active.ruleset_id ||
+    ruleset.source_type !== "Repository" ||
+    ruleset.source !== repo ||
+    ruleset.target !== "branch" ||
+    ruleset.enforcement !== "active" ||
+    !isDeepStrictEqual(ruleset.bypass_actors, []) ||
+    !isDeepStrictEqual(ruleset.conditions?.ref_name, {
+      include: [`refs/heads/${DEVELOPMENT_BRANCH}`],
+      exclude: [],
+    }) ||
+    !isDeepStrictEqual(
+      mergeQueueRule(ruleset.rules)?.parameters,
+      active.parameters,
+    )
+  ) {
+    return "unconfirmed, inactive or bypassable develop queue ruleset";
+  }
+
+  if (
+    !Array.isArray(checks) ||
+    checks.length !== DEVELOP_CONTEXTS.length ||
+    queue.activeRules.some((rule) => rule?.type === "required_status_checks") ||
+    !DEVELOP_CONTEXTS.every((context) =>
+      checks.some(
+        (item) =>
+          item?.context === context && item.app_id === GITHUB_ACTIONS_APP_ID,
+      ),
+    )
+  ) {
+    return "expected exactly the eight required GitHub Actions checks";
+  }
+
+  return null;
+}
+
 export function validateGitHubBranchProtection({
   branch,
   protection,
   branchRule,
-  requiredApprovingReviewCount = 1,
+  queue = {},
+  requiredApprovingReviewCount = /** @type {number | null} */ (1),
   requiredContexts,
-  forbiddenContexts = [],
+  forbiddenContexts = /** @type {readonly string[]} */ ([]),
 }) {
   const checks = [];
   const contexts = contextNames(protection);
+  const status = protection?.required_status_checks;
+  const useQueue = branch === DEVELOPMENT_BRANCH && status?.strict === false;
+
+  const queueProblem = useQueue
+    ? developQueueProblem(queue, status.checks)
+    : null;
 
   const requiredDeploymentEnvironments = deploymentEnvironmentNames({
     protection,
@@ -168,9 +260,12 @@ export function validateGitHubBranchProtection({
   );
   requireCheck(
     checks,
-    protection?.required_status_checks?.strict === true,
+    useQueue ? queueProblem === null : status?.strict === true,
     `${branch} requires up-to-date status checks`,
-    `strict=${protection?.required_status_checks?.strict ?? "unknown"}`,
+    useQueue
+      ? (queueProblem ??
+          "strict=false, active ALLGREEN merge queue without bypass actors")
+      : `strict=${status?.strict ?? "unknown"}`,
   );
 
   for (const context of requiredContexts) {
@@ -302,6 +397,33 @@ function readGitHubProtection(repo, branch) {
   return parseJson(output);
 }
 
+function readDevelopQueue(repo, protection) {
+  if (protection?.required_status_checks?.strict !== false) {
+    return {};
+  }
+
+  const pages = parseJson(
+    run("gh", [
+      "api",
+      `repos/${repo}/rules/branches/${DEVELOPMENT_BRANCH}`,
+      "--paginate",
+      "--slurp",
+    ]),
+  );
+
+  const activeRules =
+    Array.isArray(pages) && pages.every(Array.isArray) ? pages.flat() : [];
+
+  const id = mergeQueueRule(activeRules)?.ruleset_id;
+
+  const ruleset =
+    Number.isSafeInteger(id) && id > 0
+      ? parseJson(run("gh", ["api", `repos/${repo}/rulesets/${id}`]))
+      : null;
+
+  return { repo, activeRules, ruleset };
+}
+
 function readGitHubBranchProtectionRule(repo, branch) {
   const [owner, name] = repo.split("/");
 
@@ -396,6 +518,12 @@ async function main() {
 
   if (!args.skipRemote) {
     const defaultBranch = readDefaultBranch(args.repo);
+
+    const developProtection = readGitHubProtection(
+      args.repo,
+      DEVELOPMENT_BRANCH,
+    );
+
     requireCheck(
       checks,
       defaultBranch === DEVELOPMENT_BRANCH,
@@ -423,19 +551,14 @@ async function main() {
       }),
       ...validateGitHubBranchProtection({
         branch: DEVELOPMENT_BRANCH,
-        protection: readGitHubProtection(args.repo, DEVELOPMENT_BRANCH),
+        protection: developProtection,
+        queue: readDevelopQueue(args.repo, developProtection),
         branchRule: readGitHubBranchProtectionRule(
           args.repo,
           DEVELOPMENT_BRANCH,
         ),
         requiredApprovingReviewCount: 0,
-        requiredContexts: [
-          "api-contract",
-          "ci-gate",
-          "e2e-smoke-gate",
-          "migrate",
-          "smoke",
-        ],
+        requiredContexts: DEVELOP_CONTEXTS,
         forbiddenContexts: ["e2e-gate", "release-source-gate"],
       }),
     );
