@@ -351,10 +351,6 @@ export class Factory {
     return summary;
   }
 
-  async state(): Promise<Availability<FactoryState>> {
-    return (await this.readState()).state;
-  }
-
   /** Factory state plus every recorded round's run, mapped to its issues. */
   private async readState(): Promise<{
     state: Availability<FactoryState>;

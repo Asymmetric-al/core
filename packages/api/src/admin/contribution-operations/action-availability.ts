@@ -4,6 +4,8 @@ import {
   getContributionReceiptSendBlock,
   isClosedReturnedLineBasedGift,
   isCompletedContributionPaymentStatus,
+  NO_STAGED_GIFT_NEXT_STEP,
+  NO_STAGED_GIFT_REASON,
 } from "./catalog";
 import { getContributionActionRiskLevel } from "./policy";
 import { isObjectValue } from "../../shared/json-coerce";
@@ -51,16 +53,6 @@ export interface BuildContributionActionAvailabilityInput {
     hasProviderCharge: boolean;
   };
 }
-
-/**
- * A gift without a staged gift is valid read-only financial truth — never
- * describe the donation itself as missing or invalid (issue #258).
- */
-const NO_STAGED_GIFT_REASON =
-  "This gift has no staged gift workflow record, so finance workflow actions are unavailable.";
-
-const NO_STAGED_GIFT_NEXT_STEP =
-  "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
 
 export const DONOR_REQUIRED_APPROVAL_REASON =
   "This gift needs a linked donor before it can be posted.";
@@ -142,6 +134,10 @@ function blockedAsClosedReturnedGift(
   });
 }
 
+/**
+ * A gift without a staged gift is valid read-only financial truth — never
+ * describe the donation itself as missing or invalid (issue #258).
+ */
 function blockedWithoutStagedGift(
   actionType: ContributionActionType,
 ): ContributionActionAvailability {

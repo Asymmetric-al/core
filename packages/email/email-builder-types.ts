@@ -106,27 +106,3 @@ export function isReactEmailDesignJSON(
 ): value is ReactEmailDesignJSON {
   return isRecord(value) && value.type === "doc";
 }
-
-export function isEmailDesignEnvelope(
-  value: unknown,
-): value is EmailDesignEnvelope {
-  return (
-    isRecord(value) &&
-    isEmailBuilderKind(value.builder) &&
-    typeof value.builderVersion === "string" &&
-    isRecord(value.design)
-  );
-}
-
-export function createEmailDesignEnvelope<
-  TDesign extends Record<string, unknown>,
->(
-  input: Omit<EmailDesignEnvelope<TDesign>, "builderVersion"> & {
-    builderVersion?: string | null;
-  },
-): EmailDesignEnvelope<TDesign> {
-  return {
-    ...input,
-    builderVersion: input.builderVersion || "unknown",
-  };
-}
