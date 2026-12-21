@@ -16,11 +16,12 @@ import {
 } from "../../../shared/gift-currency";
 import { ApiHttpError } from "../../../shared/http-errors";
 import {
-  loadPostedEffectiveLinesForStaff,
   loadPostedGiftAnonymityForStaff,
+  readPostedStaffGiftsNewestFirst,
 } from "../../../shared/line-based-gifts";
 import { mapContributionAdjustmentRow } from "../../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../../contribution-shared/effective-values";
+import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 
 import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";
@@ -42,6 +43,8 @@ const REPORT_PAGE_SIZE = 1000;
  * incomplete rather than presented as the whole period.
  */
 export const CRM_REPORT_DONATION_LIMIT = 50_000;
+
+const POSTED_REPORT_READ_ATTEMPTS = 4;
 
 /** Donation ids per adjustments request, keeping the request URL short. */
 
@@ -667,48 +670,129 @@ async function fetchPostedGiftAnonymity(
   return result;
 }
 
-async function fetchPostedReportGifts(
+function postedReportGift(lines: PostedEffectiveLineForStaff[]): ReportGift {
+  const [first] = lines;
+
+  if (first === undefined) {
+    throw new ApiHttpError(500, "A posted gift was read without lines.");
+  }
+
+  const giftLines = lines.map((line) => ({
+    amountCents: Math.max(0, line.effective_amount_cents),
+    currency: lineCurrency(line.currency),
+    fundId: line.fund_id,
+    missionaryId: line.missionary_id,
+  }));
+
+  return {
+    id: first.posted_gift_id,
+    donorId: first.donor_id,
+    createdAt: `${first.gift_date}T00:00:00.000Z`,
+    netAmountCents: giftLines.reduce((sum, line) => sum + line.amountCents, 0),
+    lines: giftLines,
+  };
+}
+
+async function readPostedReportGiftsOnce(
   sessionClient: RequestSessionClient,
   params: AdminCrmReportParams,
+  maxGifts: number,
 ): Promise<ReportGift[]> {
-  const lines = await loadPostedEffectiveLinesForStaff(sessionClient, {
+  const gifts: ReportGift[] = [];
+
+  for await (const lines of readPostedStaffGiftsNewestFirst(sessionClient, {
     dateFrom: params.filters.dateFrom?.slice(0, 10) ?? null,
     dateTo: params.filters.dateTo?.slice(0, 10) ?? null,
-  });
+  })) {
+    const gift = postedReportGift(lines);
 
-  const byGift = new Map<string, ReportGift>();
+    if (gift.netAmountCents > 0) {
+      gifts.push(gift);
+    }
 
-  for (const line of lines) {
-    const cents = Math.max(0, line.effective_amount_cents);
-    const existing = byGift.get(line.posted_gift_id);
-
-    if (existing) {
-      existing.netAmountCents += cents;
-      existing.lines.push({
-        amountCents: cents,
-        currency: lineCurrency(line.currency),
-        fundId: line.fund_id,
-        missionaryId: line.missionary_id,
-      });
-    } else {
-      byGift.set(line.posted_gift_id, {
-        id: line.posted_gift_id,
-        donorId: line.donor_id,
-        createdAt: `${line.gift_date}T00:00:00.000Z`,
-        netAmountCents: cents,
-        lines: [
-          {
-            amountCents: cents,
-            currency: lineCurrency(line.currency),
-            fundId: line.fund_id,
-            missionaryId: line.missionary_id,
-          },
-        ],
-      });
+    if (gifts.length > maxGifts) {
+      break;
     }
   }
 
-  return [...byGift.values()].filter((gift) => gift.netAmountCents > 0);
+  return gifts;
+}
+
+function samePostedReportGifts(left: ReportGift[], right: ReportGift[]) {
+  return (
+    left.length === right.length &&
+    left.every((gift, index) => {
+      const other = right[index];
+
+      return (
+        other !== undefined &&
+        gift.id === other.id &&
+        gift.donorId === other.donorId &&
+        gift.createdAt === other.createdAt &&
+        gift.netAmountCents === other.netAmountCents &&
+        gift.lines.length === other.lines.length &&
+        gift.lines.every((line, lineIndex) => {
+          const otherLine = other.lines[lineIndex];
+
+          return (
+            otherLine !== undefined &&
+            line.amountCents === otherLine.amountCents &&
+            line.currency === otherLine.currency &&
+            line.fundId === otherLine.fundId &&
+            line.missionaryId === otherLine.missionaryId
+          );
+        })
+      );
+    })
+  );
+}
+
+async function fetchPostedReportGifts(
+  sessionClient: RequestSessionClient,
+  params: AdminCrmReportParams,
+  maxGifts: number,
+): Promise<ReportGift[]> {
+  let previous = await readPostedReportGiftsOnce(
+    sessionClient,
+    params,
+    maxGifts,
+  );
+
+  for (let attempt = 1; attempt < POSTED_REPORT_READ_ATTEMPTS; attempt += 1) {
+    const next = await readPostedReportGiftsOnce(
+      sessionClient,
+      params,
+      maxGifts,
+    );
+
+    if (samePostedReportGifts(previous, next)) {
+      return next;
+    }
+
+    previous = next;
+  }
+
+  throw new ApiHttpError(
+    503,
+    "Giving changed while this report was read. Try again.",
+  );
+}
+
+function postedGiftsInReportOrder(gifts: ReportGift[]): ReportGift[] {
+  return [...gifts].sort((left, right) => {
+    const leftDate = left.createdAt ?? "";
+    const rightDate = right.createdAt ?? "";
+
+    if (leftDate !== rightDate) {
+      return leftDate < rightDate ? 1 : -1;
+    }
+
+    if (left.id === right.id) {
+      return 0;
+    }
+
+    return left.id < right.id ? -1 : 1;
+  });
 }
 
 async function buildReport(
@@ -736,7 +820,7 @@ async function buildReport(
         input.params,
         donationLimit,
       ),
-      fetchPostedReportGifts(input.sessionClient, input.params),
+      fetchPostedReportGifts(input.sessionClient, input.params, donationLimit),
     ]);
 
   const adjustments = await fetchAppliedAdjustments(
@@ -746,7 +830,10 @@ async function buildReport(
   );
 
   const remainingLimit = Math.max(0, donationLimit - donations.length);
-  const postedGifts = allPostedGifts.slice(0, remainingLimit);
+
+  const postedGifts = postedGiftsInReportOrder(
+    allPostedGifts.slice(0, remainingLimit),
+  );
 
   for (const gift of postedGifts) {
     giftSets?.posted.add(gift.id);

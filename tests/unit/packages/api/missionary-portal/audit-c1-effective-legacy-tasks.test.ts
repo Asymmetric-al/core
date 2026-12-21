@@ -70,7 +70,7 @@ function createFakeClient(
 
       if (
         name === "missionary_posted_effective_lines" ||
-        name === "posted_gift_effective_lines_for_staff" ||
+        name === "staff_posted_lines_page" ||
         name === "crm_missionary_labels"
       ) {
         return answer(name, []);

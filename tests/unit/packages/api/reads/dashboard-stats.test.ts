@@ -111,7 +111,7 @@ function dashboardClient(queries: Page[], adjustments: Page[]) {
       const { pathname, searchParams } = postgrestRequestUrl(input);
 
       if (
-        pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
+        pathname === "/rest/v1/rpc/staff_posted_lines_page" &&
         init?.method === "POST"
       ) {
         await parsePostgrestJsonBody(init, jsonObjectSchema);
@@ -318,8 +318,9 @@ describe("api/reads/dashboard-stats", () => {
     expect(adjQuery.select).toHaveBeenCalledWith(
       "id,donation_id,status,effective_values,created_at",
     );
-    expect(rpc).toHaveBeenCalledWith("posted_gift_effective_lines_for_staff", {
-      p_date_from: "2025-11-01",
+    expect(rpc).toHaveBeenCalledWith("staff_posted_lines_page", {
+      p_from: "2025-11-01",
+      p_take: 1000,
     });
     expect(rpc).not.toHaveBeenCalledWith(
       "posted_gift_effective_lines_for_tenant",

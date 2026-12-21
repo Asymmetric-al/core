@@ -273,7 +273,7 @@ const dispatched: string[] = [];
 
 const otherRpcs = new Set([
   "missionary_posted_effective_lines",
-  "posted_gift_effective_lines_for_staff",
+  "staff_posted_lines_page",
   "staff_resolve_metrics_worker",
   "feed_post_authors",
   "get_user_post_interactions",
@@ -892,9 +892,9 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     ]);
     expect(observed.rpc.mock.calls).toEqual([
       [
-        "posted_gift_effective_lines_for_staff",
+        "staff_posted_lines_page",
         expect.objectContaining({
-          p_missionary_id: OTHER,
+          p_worker_id: OTHER,
         }),
       ],
     ]);

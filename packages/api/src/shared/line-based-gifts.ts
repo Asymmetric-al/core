@@ -227,116 +227,275 @@ function mapStaffPostedLine(
   return line;
 }
 
-export async function loadPostedEffectiveLinesForStaff(
+type StaffPostedPageArgs =
+  Database["public"]["Functions"]["staff_posted_lines_page"]["Args"];
+
+type StaffPostedPageRow =
+  Database["public"]["Functions"]["staff_posted_lines_page"]["Returns"][number];
+
+type KeyedStaffLine = {
+  line: PostedEffectiveLineForStaff;
+  lineNumber: number;
+};
+
+function staffPageFilterArgs(
+  filter: PostedEffectiveLinesFilter,
+): StaffPostedPageArgs {
+  const args: StaffPostedPageArgs = {};
+
+  if (filter.donorId) {
+    args.p_donor_id = filter.donorId;
+  }
+
+  if (filter.fundId) {
+    args.p_fund_id = filter.fundId;
+  }
+
+  if (filter.missionaryId) {
+    args.p_worker_id = filter.missionaryId;
+  }
+
+  if (filter.dateFrom) {
+    args.p_from = filter.dateFrom;
+  }
+
+  if (filter.dateTo) {
+    args.p_to = filter.dateTo;
+  }
+
+  return args;
+}
+
+function compareText(left: string, right: string): number {
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
+function compareNullsLast(left: string | null, right: string | null): number {
+  if (left === right) {
+    return 0;
+  }
+
+  if (left === null) {
+    return 1;
+  }
+
+  if (right === null) {
+    return -1;
+  }
+
+  return compareText(left, right);
+}
+
+function compareWithinGift(left: KeyedStaffLine, right: KeyedStaffLine) {
+  return (
+    compareNullsLast(left.line.fund_id, right.line.fund_id) ||
+    compareNullsLast(left.line.missionary_id, right.line.missionary_id) ||
+    left.lineNumber - right.lineNumber
+  );
+}
+
+function compareGiftsNewestFirst(
+  left: { gift_date: string; posted_gift_id: string },
+  right: { gift_date: string; posted_gift_id: string },
+): number {
+  return (
+    compareText(right.gift_date, left.gift_date) ||
+    compareText(left.posted_gift_id, right.posted_gift_id)
+  );
+}
+
+function completeStaffGift(lines: KeyedStaffLine[]) {
+  return lines.sort(compareWithinGift).map((keyed) => keyed.line);
+}
+
+export async function* readPostedStaffGiftsNewestFirst(
   client: LineBasedGiftRpcClient,
   filter: PostedEffectiveLinesFilter = {},
-): Promise<PostedEffectiveLineForStaff[]> {
-  const rows: PostedEffectiveLineForStaff[] = [];
-  const args = postedFilterArgs(filter);
+): AsyncGenerator<PostedEffectiveLineForStaff[]> {
+  const args = staffPageFilterArgs(filter);
+  let after: StaffPostedPageArgs = {};
+  let pending: KeyedStaffLine[] = [];
 
-  for (let from = 0; ;) {
-    const { data, error } = await client
-      .rpc("posted_gift_effective_lines_for_staff", args)
-      .range(from, from + POSTED_LINES_PAGE - 1);
+  for (;;) {
+    const { data, error } = await client.rpc("staff_posted_lines_page", {
+      ...args,
+      ...after,
+      p_take: POSTED_LINES_PAGE,
+    });
 
     if (error) {
       throw toApiHttpError(error, "Unable to load posted gift effective lines");
     }
 
-    const page = Array.isArray(data) ? data : [];
+    const page: StaffPostedPageRow[] = Array.isArray(data) ? data : [];
 
     for (const row of page) {
-      rows.push(mapStaffPostedLine(row));
+      const giftOpen = pending[0]?.line.posted_gift_id;
+
+      if (giftOpen !== undefined && giftOpen !== row.posted_gift_id) {
+        yield completeStaffGift(pending);
+        pending = [];
+      }
+
+      pending.push({
+        line: mapStaffPostedLine(row),
+        lineNumber: row.line_number,
+      });
     }
 
+    const last = page.at(-1);
+
+    if (page.length < POSTED_LINES_PAGE || last === undefined) {
+      if (pending.length > 0) {
+        yield completeStaffGift(pending);
+      }
+
+      return;
+    }
+
+    after = {
+      p_after_date: last.gift_date,
+      p_after_gift_id: last.posted_gift_id,
+      p_after_line: last.line_number,
+    };
+  }
+}
+
+export async function loadPostedEffectiveLinesForStaff(
+  client: LineBasedGiftRpcClient,
+  filter: PostedEffectiveLinesFilter = {},
+): Promise<PostedEffectiveLineForStaff[]> {
+  const lines: PostedEffectiveLineForStaff[] = [];
+
+  for await (const gift of readPostedStaffGiftsNewestFirst(client, filter)) {
+    lines.push(...gift);
+  }
+
+  return lines.sort(compareGiftsNewestFirst);
+}
+
+async function readPostedGiftPages<Row extends PostedGiftPageRow>(
+  readPage: (after: string | null) => PromiseLike<{
+    data: Row[] | null;
+    error: { message: string } | null;
+  }>,
+  onError: (error: { message: string }) => Error,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  let after: string | null = null;
+
+  for (;;) {
+    const { data, error } = await readPage(after);
+
+    if (error) {
+      throw onError(error);
+    }
+
+    const page = Array.isArray(data) ? data : [];
+
     if (page.length < POSTED_LINES_PAGE) {
+      rows.push(...page);
+
       return rows;
     }
 
-    from += page.length;
+    const lastGiftId = page.at(-1)?.posted_gift_id;
+
+    const firstOfLastGift = page.findIndex(
+      (row) => row.posted_gift_id === lastGiftId,
+    );
+
+    const whole = page.slice(0, firstOfLastGift);
+    const lastWhole = whole.at(-1);
+
+    if (lastWhole === undefined) {
+      throw new Error(
+        "A posted gift has more lines than one page of the gift reader holds",
+      );
+    }
+
+    rows.push(...whole);
+    after = `gift_date.lt.${lastWhole.gift_date},and(gift_date.eq.${lastWhole.gift_date},posted_gift_id.gt.${lastWhole.posted_gift_id})`;
   }
+}
+
+type PostedGiftPageRow = { gift_date: string; posted_gift_id: string };
+
+function giftPageOf<
+  Query extends {
+    order: (
+      column: string,
+      options?: { ascending?: boolean; nullsFirst?: boolean },
+    ) => Query;
+    or: (filters: string) => Query;
+    limit: (count: number) => Query;
+  },
+>(query: Query, after: string | null): Query {
+  const ordered = query
+    .order("gift_date", { ascending: false })
+    .order("posted_gift_id", { ascending: true })
+    .order("fund_id", { ascending: true, nullsFirst: false })
+    .order("missionary_id", { ascending: true, nullsFirst: false })
+    .limit(POSTED_LINES_PAGE);
+
+  return after === null ? ordered : ordered.or(after);
 }
 
 export async function loadPostedEffectiveLinesForMissionary(
   client: LineBasedGiftRpcClient,
   input: { dateFrom?: string | null } = {},
 ): Promise<PostedEffectiveLineForTenant[]> {
-  const rows: PostedEffectiveLineForTenant[] = [];
-
   const args: MissionaryPostedLinesArgs = input.dateFrom
     ? { p_date_from: input.dateFrom }
     : {};
 
-  for (let from = 0; ;) {
-    const { data, error } = await client
-      .rpc("missionary_posted_effective_lines", args)
-      .range(from, from + POSTED_LINES_PAGE - 1);
+  const rows = await readPostedGiftPages(
+    (after) =>
+      giftPageOf(client.rpc("missionary_posted_effective_lines", args), after),
+    (error) =>
+      toApiHttpError(error, "Unable to load posted gift effective lines"),
+  );
 
-    if (error) {
-      throw toApiHttpError(error, "Unable to load posted gift effective lines");
-    }
-
-    const page = Array.isArray(data) ? data : [];
-
-    for (const row of page) {
-      rows.push({
-        ...mapStaffPostedLine(row),
-        donor_id: textOrEmpty(row.donor_id),
-        donation_id: nullableText(row.donation_id),
-        is_anonymous: failClosedAnonymous(row.is_anonymous),
-        fee_cover_amount_cents: parseFeeCoverCents(row.fee_cover_amount_cents),
-        posted_at: textOrEmpty(row.posted_at),
-      });
-    }
-
-    if (page.length < POSTED_LINES_PAGE) {
-      return rows;
-    }
-
-    from += page.length;
-  }
+  return rows.map((row) => ({
+    ...mapStaffPostedLine(row),
+    donor_id: textOrEmpty(row.donor_id),
+    donation_id: nullableText(row.donation_id),
+    is_anonymous: failClosedAnonymous(row.is_anonymous),
+    fee_cover_amount_cents: parseFeeCoverCents(row.fee_cover_amount_cents),
+    posted_at: textOrEmpty(row.posted_at),
+  }));
 }
 
 export async function loadPostedEffectiveLinesForTenant(
   client: LineBasedGiftRpcClient,
   input: PostedEffectiveLinesFilter & { tenantId: string },
 ): Promise<PostedEffectiveLineForTenant[]> {
-  const rows: PostedEffectiveLineForTenant[] = [];
-
   const args: StaffPostedLinesArgs & { p_tenant_id: string } = {
     p_tenant_id: input.tenantId,
     ...postedFilterArgs(input),
   };
 
-  for (let from = 0; ;) {
-    const { data, error } = await client
-      .rpc("posted_gift_effective_lines_for_tenant", args)
-      .range(from, from + POSTED_LINES_PAGE - 1);
+  const rows = await readPostedGiftPages(
+    (after) =>
+      giftPageOf(
+        client.rpc("posted_gift_effective_lines_for_tenant", args),
+        after,
+      ),
+    (error) =>
+      new Error(error.message || "Unable to load posted gift effective lines"),
+  );
 
-    if (error) {
-      throw new Error(
-        error.message || "Unable to load posted gift effective lines",
-      );
-    }
-
-    const page = Array.isArray(data) ? data : [];
-
-    for (const row of page) {
-      rows.push({
-        ...mapStaffPostedLine(row),
-        donation_id: nullableText(row.donation_id),
-        is_anonymous: failClosedAnonymous(row.is_anonymous),
-        fee_cover_amount_cents: parseFeeCoverCents(row.fee_cover_amount_cents),
-        posted_at: textOrEmpty(row.posted_at),
-      });
-    }
-
-    if (page.length < POSTED_LINES_PAGE) {
-      return rows;
-    }
-
-    from += page.length;
-  }
+  return rows.map((row) => ({
+    ...mapStaffPostedLine(row),
+    donation_id: nullableText(row.donation_id),
+    is_anonymous: failClosedAnonymous(row.is_anonymous),
+    fee_cover_amount_cents: parseFeeCoverCents(row.fee_cover_amount_cents),
+    posted_at: textOrEmpty(row.posted_at),
+  }));
 }
 
 const POSTED_ANONYMITY_CHUNK_SIZE = 150;

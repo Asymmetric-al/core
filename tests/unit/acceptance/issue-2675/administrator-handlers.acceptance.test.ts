@@ -212,10 +212,10 @@ const dataRequests = new Set([
   "POST /rest/v1/rpc/approve_and_post_staged_gift",
   "POST /rest/v1/rpc/decide_contribution_change_request",
   "POST /rest/v1/rpc/donor_own_donations",
-  "POST /rest/v1/rpc/posted_gift_effective_lines_for_staff",
   "POST /rest/v1/rpc/read_eve_governance_snapshot_for_session",
   "POST /rest/v1/rpc/request_contribution_change",
   "POST /rest/v1/rpc/set_contribution_approval_policy",
+  "POST /rest/v1/rpc/staff_posted_lines_page",
   "POST /rest/v1/rpc/tenant_member_directory",
 ]);
 

@@ -276,7 +276,7 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
         return Response.json([]);
       }
 
-      if (pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff") {
+      if (pathname === "/rest/v1/rpc/staff_posted_lines_page") {
         return Response.json([]);
       }
 

@@ -101,6 +101,20 @@ function donationsTable(rows: Gift[], failAtFrom?: number) {
   return { reader, calls, selected };
 }
 
+type FailingGiftPage = {
+  order: () => FailingGiftPage;
+  limit: () => Promise<never>;
+};
+
+function failingGiftPage(failure: unknown): FailingGiftPage {
+  const page: FailingGiftPage = {
+    order: () => page,
+    limit: vi.fn<() => Promise<never>>().mockRejectedValueOnce(failure),
+  };
+
+  return page;
+}
+
 function gifts(count: number, missionaryId = "m-1"): Gift[] {
   return Array.from({ length: count }, (_, index) => ({
     id: `gift-${String(index).padStart(5, "0")}`,
@@ -126,7 +140,7 @@ describe("missionary metrics gift history", () => {
         .mockReturnValueOnce(
           strictTableClient({ donations: [] }).from("donations"),
         )
-        .mockReturnValueOnce({ range: vi.fn().mockRejectedValueOnce(failure) });
+        .mockReturnValueOnce(failingGiftPage(failure));
 
       const result = await readMissionaryGiftHistory(
         { from: vi.fn(), rpc },

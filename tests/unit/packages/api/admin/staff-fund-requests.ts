@@ -8,6 +8,7 @@ import {
 } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
 import type { JsonObject } from "@asym/database/types";
+import { staffPostedLinesPage } from "../../../../../packages/api/tests/fixtures/staff-posted-lines-page";
 
 function filterRows(query: QueryBuilder, params: URLSearchParams) {
   const limit = params.get("limit");
@@ -83,11 +84,19 @@ export function fundRequests() {
         let table: string;
 
         if (
-          pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
+          pathname === "/rest/v1/rpc/staff_posted_lines_page" &&
           request.method === "POST"
         ) {
-          table = "posted_gift_effective_lines";
-          rpcCalls.push("posted_gift_effective_lines_for_staff");
+          rpcCalls.push("staff_posted_lines_page");
+
+          return Response.json(
+            staffPostedLinesPage(
+              (tables.posted_gift_effective_lines ?? []).filter(
+                (row) => row.tenant_id === tenantId,
+              ),
+              await request.json(),
+            ),
+          );
         } else if (
           request.method === "GET" &&
           pathname.startsWith("/rest/v1/") &&

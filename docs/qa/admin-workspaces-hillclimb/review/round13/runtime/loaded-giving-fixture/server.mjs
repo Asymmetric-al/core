@@ -241,8 +241,7 @@ function dashboardRows(request, url, tables, asOf) {
   };
 }
 
-const POSTED_LINES_RPC_PATH =
-  "/rest/v1/rpc/posted_gift_effective_lines_for_staff";
+const POSTED_LINES_RPC_PATH = "/rest/v1/rpc/staff_posted_lines_page";
 
 async function readJsonBody(request) {
   const chunks = [];
@@ -262,32 +261,28 @@ async function readJsonBody(request) {
 function postedLinesRpcRows(url, payload, asOf) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload))
     reject(400, "RPC payload must be a JSON object.");
-  const keys = Object.keys(payload);
-  if (keys.length !== 1 || keys[0] !== "p_date_from")
-    reject(400, "Only p_date_from is accepted for the staff posted lines RPC.");
+  const keys = Object.keys(payload).sort();
+  if (keys.length !== 2 || keys[0] !== "p_from" || keys[1] !== "p_take")
+    reject(
+      400,
+      "Only p_from and p_take are accepted for the first staff posted lines page.",
+    );
   const expectedDateFrom = monthStart(asOf, -12).slice(0, 10);
-  if (payload.p_date_from !== expectedDateFrom)
+  if (payload.p_from !== expectedDateFrom)
     reject(400, "The fixture requires the declared UTC dashboard window.");
-  const params = url.searchParams;
-  const offset = params.get("offset");
-  const limit = params.get("limit");
   if (
-    !/^\d+$/.test(offset ?? "") ||
-    !/^\d+$/.test(limit ?? "") ||
-    Number(offset) > 10000 ||
-    Number(limit) < 1 ||
-    Number(limit) > 1000
+    !Number.isInteger(payload.p_take) ||
+    payload.p_take < 1 ||
+    payload.p_take > 1000
   )
-    reject(400, "An explicit bounded offset/limit is required.");
-  for (const key of params.keys()) {
-    if ((key !== "offset" && key !== "limit") || params.getAll(key).length !== 1)
-      reject(400, "Unsupported or repeated dashboard query parameter.");
-  }
+    reject(400, "A page of 1 to 1000 posted lines is required.");
+  if ([...url.searchParams.keys()].length !== 0)
+    reject(400, "The staff posted lines page takes no query parameters.");
   return {
-    table: "rpc/posted_gift_effective_lines_for_staff",
+    table: "rpc/staff_posted_lines_page",
     tenantId: FIXTURE_TENANT_ID,
     total: 0,
-    offset: Number(offset),
+    offset: 0,
     rows: [],
   };
 }

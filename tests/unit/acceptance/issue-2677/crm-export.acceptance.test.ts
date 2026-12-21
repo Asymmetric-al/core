@@ -81,9 +81,7 @@ if (!hasSessionMethods(prototype)) {
   throw new Error("Session methods unavailable");
 }
 
-type ObservedRpc =
-  | "check_staff_session"
-  | "posted_gift_effective_lines_for_staff";
+type ObservedRpc = "check_staff_session" | "staff_posted_lines_page";
 
 type ExportRpc = {
   [Name in ObservedRpc]: typeof session.rpc<
@@ -184,7 +182,7 @@ function installTransport(mounted = false) {
           if (
             mounted &&
             request.method === "POST" &&
-            pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff"
+            pathname === "/rest/v1/rpc/staff_posted_lines_page"
           ) {
             return Response.json([]);
           }
@@ -595,7 +593,7 @@ async function mountedDownload(auditError: { message: string } | null) {
   }
 
   const lines = rpc.mock.calls.findIndex(
-    ([name]) => name === "posted_gift_effective_lines_for_staff",
+    ([name]) => name === "staff_posted_lines_page",
   );
 
   expect(rpc.mock.contexts[lines]).toBe(caller);

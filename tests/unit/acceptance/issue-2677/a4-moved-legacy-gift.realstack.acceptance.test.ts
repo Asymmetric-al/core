@@ -502,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
             ).then((outcome) => ({ data: rowsOf(outcome), error: null }));
           }
 
-          expect(name).toBe("posted_gift_effective_lines_for_staff");
+          expect(name).toBe("staff_posted_lines_page");
 
           return builder([]);
         },
@@ -969,8 +969,8 @@ describe.skipIf(!ADMIN_URL)(
           return postgrestResult(result);
         }
 
-        if (resource === "rpc/posted_gift_effective_lines_for_staff") {
-          const empty = reader.rpc("posted_gift_effective_lines_for_staff", {});
+        if (resource === "rpc/staff_posted_lines_page") {
+          const empty = reader.rpc("staff_posted_lines_page", {});
 
           if (!("execute" in empty)) {
             throw new Error("Expected posted lines");

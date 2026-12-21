@@ -3,6 +3,10 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  staffPostedLinesPage,
+  staffPostedPageBody,
+} from "../../../../packages/api/tests/fixtures/staff-posted-lines-page";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -254,11 +258,11 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
 
-    if (route === "rpc/posted_gift_effective_lines_for_staff") {
+    if (route === "rpc/staff_posted_lines_page") {
       return Response.json(
-        readRows(
-          new QueryBuilder(tables.posted_gift_effective_lines ?? []),
-          searchParams,
+        staffPostedLinesPage(
+          tables.posted_gift_effective_lines ?? [],
+          await staffPostedPageBody(init),
         ),
       );
     }

@@ -899,10 +899,11 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
           missionary_id: index === 0 ? "worker-1" : null,
           legal_entity_id: "le-1",
           donor_id: "donor-1",
-          gift_date: "2026-11-10",
+          gift_date: "2026-11-11",
           currency: "usd",
           effective_amount_cents: [0, -400][index] ?? 1000,
           recorded_outside_asym: index === 0,
+          line_number: 1,
         }),
       );
 
@@ -914,11 +915,12 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
           missionary_id: null,
           legal_entity_id: "le-1",
           donor_id: "donor-2",
-          gift_date: "2026-11-11",
+          gift_date: "2026-11-10",
           currency: "eur",
           effective_amount_cents: "2500",
           recorded_outside_asym: false,
           posted_at: "2026-11-11T12:00:00.000Z",
+          line_number: 1,
         },
       ];
 
@@ -938,13 +940,24 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
 
       expect(requests).toHaveLength(2);
       expect(requests[0]?.pathname).toBe(
-        "/rest/v1/rpc/posted_gift_effective_lines_for_staff",
+        "/rest/v1/rpc/staff_posted_lines_page",
       );
       expect(parsedRequestBody(requests[0])).toEqual({
         p_donor_id: "donor-1",
-        p_missionary_id: "worker-1",
-        p_date_from: "2026-01-01",
-        p_date_to: "2026-12-31",
+        p_worker_id: "worker-1",
+        p_from: "2026-01-01",
+        p_to: "2026-12-31",
+        p_take: POSTED_LINES_PAGE,
+      });
+      expect(parsedRequestBody(requests[1])).toEqual({
+        p_donor_id: "donor-1",
+        p_worker_id: "worker-1",
+        p_from: "2026-01-01",
+        p_to: "2026-12-31",
+        p_after_date: "2026-11-11",
+        p_after_gift_id: `pg-${POSTED_LINES_PAGE - 1}`,
+        p_after_line: 1,
+        p_take: POSTED_LINES_PAGE,
       });
       expect(lines).toHaveLength(POSTED_LINES_PAGE + 1);
       expect(lines[0]).toEqual({
@@ -954,7 +967,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
         missionary_id: "worker-1",
         legal_entity_id: "le-1",
         donor_id: "donor-1",
-        gift_date: "2026-11-10",
+        gift_date: "2026-11-11",
         currency: "usd",
         effective_amount_cents: 0,
         recorded_outside_asym: true,
@@ -968,7 +981,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
         missionary_id: null,
         legal_entity_id: "le-1",
         donor_id: "donor-2",
-        gift_date: "2026-11-11",
+        gift_date: "2026-11-10",
         currency: "eur",
         effective_amount_cents: 2500,
         recorded_outside_asym: false,

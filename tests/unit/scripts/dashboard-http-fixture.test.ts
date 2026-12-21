@@ -713,13 +713,14 @@ describe("round13 local dashboard HTTP fixture", () => {
 
     const rejectedTenantArg = await fixtureRequest(
       fixture,
-      "/rest/v1/rpc/posted_gift_effective_lines_for_staff?offset=0&limit=1000",
+      "/rest/v1/rpc/staff_posted_lines_page",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           p_tenant_id: FIXTURE_TENANT_ID,
-          p_date_from: "2025-11-01",
+          p_from: "2025-11-01",
+          p_take: 1000,
         }),
       },
     );

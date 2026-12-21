@@ -3,6 +3,7 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffPostedLinesPage } from "../../../../packages/api/tests/fixtures/staff-posted-lines-page";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { z } from "zod";
 import { assert, describe, expect, it, vi } from "vitest";
@@ -192,8 +193,11 @@ function createSupabaseFixture(
   const from = vi.fn();
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
-    if (name === "posted_gift_effective_lines_for_staff") {
-      return tables.posted_gift_effective_lines ?? [];
+    if (name === "staff_posted_lines_page") {
+      return staffPostedLinesPage(
+        tables.posted_gift_effective_lines ?? [],
+        args,
+      );
     }
 
     if (name === "posted_gift_anonymity_for_staff") {
@@ -659,7 +663,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name)).toEqual([
-      "posted_gift_effective_lines_for_staff",
+      "staff_posted_lines_page",
       "crm_missionary_labels",
     ]);
 

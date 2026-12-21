@@ -38,7 +38,7 @@ globalThis.fetch = async (input, options) => {
     options?.method ?? (input instanceof Request ? input.method : "GET");
   const isPostedLinesRpc =
     method === "POST" &&
-    url.pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff";
+    url.pathname === "/rest/v1/rpc/staff_posted_lines_page";
   if (
     url.origin !== baseUrl ||
     !url.pathname.startsWith("/rest/v1/") ||

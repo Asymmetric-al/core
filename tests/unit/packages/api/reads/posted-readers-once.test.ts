@@ -4,6 +4,7 @@ import {
   FAKE_SUPABASE_URL,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { staffPostedLinesPage } from "../../../../../packages/api/tests/fixtures/staff-posted-lines-page";
 import { isObject, isString } from "../../../helpers/workflow-values";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
@@ -302,6 +303,9 @@ const readerArgs = z.looseObject({
   p_missionary_id: z.string().nullish(),
   p_date_from: z.string().nullish(),
   p_date_to: z.string().nullish(),
+  p_worker_id: z.string().nullish(),
+  p_from: z.string().nullish(),
+  p_to: z.string().nullish(),
   p_posted_gift_ids: z.array(z.string()).nullish(),
   p_ids: z.array(z.string()).nullish(),
 });
@@ -446,6 +450,20 @@ function createFakeClient(
         const rows = rpcHandlers.missionary_workspace_activities?.(args) ?? [];
 
         return new FakeQuery(rows);
+      }
+
+      if (fn === "staff_posted_lines_page") {
+        const rows = rpcHandlers.posted_gift_effective_lines_for_staff?.({
+          p_donor_id: args.p_donor_id,
+          p_fund_id: args.p_fund_id,
+          p_missionary_id: args.p_worker_id,
+          p_date_from: args.p_from,
+          p_date_to: args.p_to,
+        });
+
+        return new FakeQuery(
+          staffPostedLinesPage(Array.isArray(rows) ? rows : [], args),
+        );
       }
 
       if (fn === "missionary_posted_effective_lines") {
@@ -1272,10 +1290,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       ).not.toMatch(/getAdminClient|createAdminClient|supabase\/admin/);
       expect(clients).not.toHaveBeenCalled();
       expect(sessionTables).toHaveBeenCalledWith("donations");
-      expect(sessionRpc).toHaveBeenCalledWith(
-        "posted_gift_effective_lines_for_staff",
-        { p_date_from: "2025-11-01" },
-      );
+      expect(sessionRpc).toHaveBeenCalledWith("staff_posted_lines_page", {
+        p_from: "2025-11-01",
+        p_take: 1000,
+      });
       expect(
         sessionTables.mock.contexts.every((context) => context === client),
       ).toBe(true);
@@ -1301,7 +1319,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     }
   });
 
-  it("CRM reports read posted_gift_effective_lines_for_staff, count split posted gifts once, and never count unposted line-based donations", async () => {
+  it("CRM reports read staff_posted_lines_page, count split posted gifts once, and never count unposted line-based donations", async () => {
     const { client } = createFakeClient(
       {
         donations: MIXED_DONATIONS,

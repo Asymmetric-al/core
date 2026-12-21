@@ -253,7 +253,7 @@ const functions = new Set([
   "record_missionary_partner_activity",
   "update_own_profile",
   "donor_own_avatar_state",
-  "posted_gift_effective_lines_for_staff",
+  "staff_posted_lines_page",
   "admin_missionary_directory_rows",
 ]);
 

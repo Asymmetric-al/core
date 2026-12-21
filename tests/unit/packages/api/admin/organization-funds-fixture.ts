@@ -10,6 +10,10 @@ import {
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  staffPostedLinesPage,
+  staffPostedPageBody,
+} from "../../../../../packages/api/tests/fixtures/staff-posted-lines-page";
 
 type Row = JsonObject;
 
@@ -391,24 +395,28 @@ export function createCallerClient(
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
 
-  const client = createFakeSupabaseClient(async (input) => {
+  const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = z.string().parse(pathname.split("/").at(-1));
-    let table = name;
 
     if (pathname.includes("/rpc/")) {
       rpcCalls.push(name);
 
-      if (name !== "posted_gift_effective_lines_for_staff") {
+      if (name !== "staff_posted_lines_page") {
         throw new Error(`Unexpected rpc ${name}`);
       }
 
-      table = "posted_gift_effective_lines";
-    } else {
-      fromCalls.push(name);
+      return Response.json(
+        staffPostedLinesPage(
+          ownTenant(tables.posted_gift_effective_lines ?? []),
+          await staffPostedPageBody(init),
+        ),
+      );
     }
 
-    const query = new QueryBuilder(ownTenant(tables[table] ?? []));
+    fromCalls.push(name);
+
+    const query = new QueryBuilder(ownTenant(tables[name] ?? []));
     applyReadFilters(query, searchParams);
 
     return Response.json((await query).data);
