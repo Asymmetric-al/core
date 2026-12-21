@@ -52,12 +52,14 @@ bot account. If the marker's author is unknown and no verified match turns
 up, Eve withholds the post. Multi-page reads recheck the PR head before
 returning file evidence or posting a new comment.
 
-If a PR changes revision during that check, returns malformed entries or
-fills all 30 pages without proving completion, Eve withholds its incomplete
-file evidence or records a refused comment. Other verified findings still
-proceed. A refused comment leaves the saved finding eligible for the
-independent notification policy. The run records the incomplete reads as a
-failure and retries on the failure schedule without advancing its checkpoint.
+Eve withholds incomplete file evidence. If a comment check detects that
+the PR head changed, Eve records `stale_revision` and skips both the comment
+and the notification for that finding. If only the comment history is
+incomplete, the saved finding remains eligible for notification.
+
+Other verified findings still proceed. Malformed entries, a changed
+revision or 30 full pages without proof of completion cause the run to
+fail and retry on the failure schedule without advancing its checkpoint.
 Shared failures such as a GitHub rate limit still stop processing.
 
 ## Operator response

@@ -1,10 +1,15 @@
 const PER_PAGE = 100;
 const MAX_PAGES = 30;
 
+type MonitorReadFailure = "incomplete_read" | "stale_revision";
+
 export class IncompleteMonitorReadError extends Error {
-  constructor(message: string) {
+  readonly reason: MonitorReadFailure;
+
+  constructor(message: string, reason: MonitorReadFailure = "incomplete_read") {
     super(message);
     this.name = "IncompleteMonitorReadError";
+    this.reason = reason;
   }
 }
 

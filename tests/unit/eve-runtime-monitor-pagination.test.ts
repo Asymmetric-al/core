@@ -401,6 +401,16 @@ function processPulls(readMiddle: Sample["github"], next: Sample["followup"]) {
   return { result, saved, notified, record };
 }
 
+function processWithMiddleComment() {
+  return processPulls(
+    async () => [{ filename: "AGENTS.md" }],
+    async (item) =>
+      item.targetId === "pull-request:42"
+        ? await followup(item)
+        : { executed: false, reason: "destination_policy_suppressed" },
+  );
+}
+
 describe("Eve monitor sweep with incomplete GitHub reads", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -443,16 +453,41 @@ describe("Eve monitor sweep with incomplete GitHub reads", () => {
     expect(notified).toEqual(saved);
   });
 
+  it.each([1, 2])(
+    "withholds only the stale notification when head check %i detects a change",
+    async (staleOnCheck) => {
+      let checks = 0;
+
+      const calls = serveComments(
+        (page) => (page === 1 ? comments : []),
+        () => {
+          checks += 1;
+
+          return checks === staleOnCheck ? "new-head" : pull.head.sha;
+        },
+      );
+
+      const { result, saved, notified, record } = processWithMiddleComment();
+
+      await expect(result).rejects.toThrow(
+        /stale revision for pull-request:42/u,
+      );
+      expect(notified).toEqual(["pull-request:41", "pull-request:43"]);
+      expect(saved).toHaveLength(3);
+      expect(record).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ targetId: "pull-request:42" }),
+        { published: false, reason: "stale_revision" },
+      );
+      expect(checks).toBe(staleOnCheck);
+      expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+    },
+  );
+
   it("records a refused comment, notifies independently and still handles the next PR", async () => {
     const calls = serveComments(() => comments);
 
-    const { result, saved, notified, record } = processPulls(
-      async () => [{ filename: "AGENTS.md" }],
-      async (item) =>
-        item.targetId === "pull-request:42"
-          ? await followup(item)
-          : { executed: false, reason: "destination_policy_suppressed" },
-    );
+    const { result, saved, notified, record } = processWithMiddleComment();
 
     await expect(result).rejects.toThrow(/incomplete/u);
     expect(record).toHaveBeenNthCalledWith(

@@ -13,7 +13,10 @@ type FollowupOutcome = Awaited<
   ReturnType<typeof runEveEngineeringMonitorFollowup>
 >;
 
-type CommentRefusal = { published: false; reason: "comment_lookup_incomplete" };
+type CommentRefusal = {
+  published: false;
+  reason: "comment_lookup_incomplete" | "stale_revision";
+};
 
 export async function processMonitorSample<NotificationResult>(input: {
   config: EveEngineeringMonitorConfig;
@@ -47,6 +50,12 @@ export async function processMonitorSample<NotificationResult>(input: {
     } catch (error) {
       if (!(error instanceof IncompleteMonitorReadError)) {
         throw error;
+      }
+
+      if (error.reason === "stale_revision") {
+        incomplete.push(`stale revision for ${finding.targetId}`);
+        await input.record(finding, { published: false, reason: error.reason });
+        continue;
       }
 
       incomplete.push(`comment for ${finding.targetId}`);

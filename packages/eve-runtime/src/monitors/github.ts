@@ -94,6 +94,7 @@ async function postDeduplicatedComment(input: {
     if (pull.body.head?.sha !== input.headSha) {
       throw new IncompleteMonitorReadError(
         "Engineering monitor comment target revision is stale.",
+        "stale_revision",
       );
     }
   }
