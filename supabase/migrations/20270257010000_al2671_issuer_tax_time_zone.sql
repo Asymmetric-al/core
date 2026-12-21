@@ -137,7 +137,7 @@ GRANT SELECT (tax_time_zone) ON public.legal_entities TO tenant_guard, service_r
 GRANT UPDATE (tax_time_zone) ON public.legal_entities TO tenant_guard;
 GRANT SELECT (paid_at, gift_date, gift_date_time_zone) ON public.staged_gifts
   TO tenant_guard, service_role;
-GRANT SELECT (paid_at, gift_date, gift_date_time_zone) ON public.staged_gifts TO authenticated;
+GRANT SELECT (paid_at, gift_date) ON public.staged_gifts TO authenticated;
 GRANT SELECT (gift_date_time_zone) ON public.gift_receipt_facts TO authenticated;
 
 INSERT INTO public.field_policies (

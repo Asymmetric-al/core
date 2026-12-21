@@ -66,7 +66,7 @@ DROP FUNCTION private.legal_entities_tax_time_zone_guard();
 DROP FUNCTION private.is_tax_time_zone(text);
 
 REVOKE UPDATE (tax_time_zone) ON public.legal_entities FROM tenant_guard;
-REVOKE SELECT (paid_at, gift_date, gift_date_time_zone) ON public.staged_gifts FROM authenticated;
+REVOKE SELECT (paid_at, gift_date) ON public.staged_gifts FROM authenticated;
 REVOKE SELECT (gift_date_time_zone) ON public.gift_receipt_facts FROM authenticated;
 
 NOTIFY pgrst, 'reload schema';
