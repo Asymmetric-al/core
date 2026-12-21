@@ -87,7 +87,6 @@
   "apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page.tsx": 6,
   "apps/admin/app/_providers/boneyard-registry.tsx": 1,
   "apps/admin/app/_providers/tanstack-devtools.tsx": 6,
-  "apps/admin/app/api/admin/support/counts/route.ts": 1,
   "apps/admin/app/api/admin/support/reports/route.ts": 1,
   "apps/admin/app/api/auth/signout/route.ts": 1,
   "apps/admin/app/layout.tsx": 2,
