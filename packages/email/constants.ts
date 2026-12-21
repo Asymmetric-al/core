@@ -54,6 +54,8 @@ export const RESEND_LIMITS = {
   defaultRequestsPerSecond: 5,
   requestTimeoutMs: 30_000,
   maxDomainListPages: 50,
+  maxReceivedEmailListPages: 20,
+  maxReceivedAttachmentListPages: 10,
 } as const;
 
 export const DELIVERABILITY_HELP_URLS = {

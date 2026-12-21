@@ -188,7 +188,7 @@ function lifecycleTransport(
         throw new Error("Unexpected inbound request");
       }
 
-      if (pathname === "/emails/receiving" && url.search === "?limit=25") {
+      if (pathname === "/emails/receiving" && url.search === "?limit=100") {
         const data = await wire.list();
 
         return Response.json({ object: "list", has_more: false, data });
@@ -199,7 +199,13 @@ function lifecycleTransport(
           pathname,
         );
 
-      if (!match?.[1] || !messages.has(match[1]) || searchParams.size !== 0) {
+      const expectedSearch = match?.[2] ? "?limit=100" : "";
+
+      if (
+        !match?.[1] ||
+        !messages.has(match[1]) ||
+        url.search !== expectedSearch
+      ) {
         throw new Error("Unexpected inbound provider request");
       }
 
