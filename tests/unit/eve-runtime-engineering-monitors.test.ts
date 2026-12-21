@@ -264,7 +264,14 @@ describe("Eve engineering monitor collectors", () => {
       config: config("protected_area_pull_request"),
       github: async (path) => {
         if (path.includes("/files")) {
-          return [{ filename: ".env.production" }];
+          return [
+            {
+              filename: ".env.production",
+              status: "added",
+              contents_url:
+                "https://api.github.com/repos/Asymmetric-al/core/contents/.env.production?ref=abc123",
+            },
+          ];
         }
 
         if (path.endsWith("/pulls/42")) {

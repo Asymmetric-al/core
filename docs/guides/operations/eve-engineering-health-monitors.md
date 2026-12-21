@@ -45,10 +45,20 @@ defaults request 25 completed runs for CI or evals and 50 open PRs or alerts
 per source, with a maximum of 100. A missing signal may have fallen outside
 that sample. Its absence does not resolve a finding.
 
-For each sampled PR, the protected-area monitor checks changed files in pages
-of 100. If a file matches a protected area or the list spans multiple pages,
-Eve checks that the PR head still matches the sampled revision and that the
-changed-file count matches the number of distinct filenames it read.
+For each sampled PR, the protected-area monitor reads changed files in pages
+of 100. Every file still present must link to the sampled head in GitHub’s
+`contents_url`. This catches an intervening force-push even if the head
+returns to its original commit and the file count stays the same.
+
+GitHub links deleted files to a revision where they still existed. If any
+nonempty page contains only deletions and the PR has a protected match,
+Eve checks the complete filename set against a comparison of the sampled
+base and head commits. [GitHub limits comparison results to 300 files](https://docs.github.com/en/rest/commits/commits#compare-two-commits).
+If the comparison cannot confirm the full set, Eve withholds the finding.
+Pages with a head reference still use the normal pagination limit.
+
+After a protected match or a multipage read, Eve verifies the PR head again
+and checks the changed-file count against the number of distinct filenames.
 
 A configured PR comment checks for its marker in pages of 100. Eve reuses a
 marker only when GitHub identifies the author as the Eve bot account. If the
