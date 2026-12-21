@@ -94,7 +94,7 @@ function serveSession(answer: () => Response | Promise<Response>) {
     domainReads.push(`${method} ${path}`);
 
     return (
-      domainAnswer(path) ??
+      (await domainAnswer(path)) ??
       Response.json({ error: "Unexpected" }, { status: 500 })
     );
   });

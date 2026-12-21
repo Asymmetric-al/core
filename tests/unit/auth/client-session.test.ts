@@ -684,7 +684,11 @@ describe("a session read that fails (AL-3338 UI-010)", () => {
 
     vi.stubGlobal("fetch", read);
     const page = vi.fn<() => void>();
-    const stop = subscribeToClientAuthState(vi.fn(), { includeProfile: false });
+
+    const stop = subscribeToClientAuthState(vi.fn<() => void>(), {
+      includeProfile: false,
+    });
+
     const close = subscribeToClientAuthState(page);
 
     try {

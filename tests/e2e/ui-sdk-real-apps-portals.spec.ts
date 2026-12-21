@@ -1737,9 +1737,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       async (route) => {
         await identity.released;
 
-        return unavailable
+        await (unavailable
           ? json(route, { user: null, profile: null }, 503)
-          : route.fallback();
+          : route.fallback());
       },
     );
 
