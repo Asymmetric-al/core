@@ -93,6 +93,10 @@ const stages = [
     script: "verify:migration-expand-only",
   },
   {
+    id: "verify-migration-file-rules",
+    script: "verify:migration-file-rules",
+  },
+  {
     id: "verify-supabase-client-inventory",
     script: "verify:supabase-client-inventory",
   },
@@ -295,6 +299,11 @@ const STAGE_INPUTS = {
     "scripts/lib/migration-sql.mjs",
     "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
+  ],
+  "verify-migration-file-rules": [
+    "supabase/migrations/",
+    "scripts/verify/migration-file-rules.mjs",
+    "scripts/lib/migration-sql.mjs",
   ],
   "verify-service-role-clients": [
     "apps/",

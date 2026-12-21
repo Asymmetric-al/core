@@ -1,0 +1,407 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import {
+  MAX_LOCK_TIMEOUT_MS,
+  RULES_CUTOFF,
+  checkMigrationFileRules,
+  lockTimeoutProblems,
+  recoveryProblems,
+  runsOwnTransaction,
+} from "../../../scripts/verify/migration-file-rules.mjs";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const problems = z.array(
+  z.object({ line: z.number().int(), detail: z.string() }),
+);
+
+const VERSION = "20270301010000";
+
+const PROSE_RECOVERY = [
+  "-- Recovery. Nothing here is written to run twice: a run lost between its",
+  "-- COMMIT and its ledger row stops on the next run at its first ALTER TABLE",
+  "-- (the column exists, 42701). This file has committed when this read-only",
+  "-- check is true: SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE",
+  "-- attrelid = 'public.gifts'::regclass AND attname = 'note' AND NOT",
+  '-- attisdropped). Then follow the steps of docs/ops/release-job.md, "If the',
+  '-- migration committed but its ledger row is missing", with this check and',
+  `-- this file's version, ${VERSION}, in place of the section's own.`,
+];
+
+const BLOCK_RECOVERY = [
+  "-- Recovery. Every statement is CREATE OR REPLACE and runs again unchanged.",
+  "-- This file has committed when this read-only check returns true:",
+  "-- Check begins",
+  "--   SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.f()'::pg_catalog.regprocedure), 'v2') > 0 AS committed;",
+  "-- Check ends",
+  '-- Then follow docs/ops/release-job.md, "If the migration committed but its',
+  `-- ledger row is missing", with this check and this file's version, ${VERSION}.`,
+];
+
+const BODY = [
+  "BEGIN;",
+  "SET LOCAL lock_timeout = '5s';",
+  "ALTER TABLE public.gifts ADD COLUMN note text;",
+  "COMMIT;",
+];
+
+function file(...parts: string[][]) {
+  return `${parts.flat().join("\n")}\n`;
+}
+
+function recovery(sql: string, version = VERSION) {
+  return problems.parse(recoveryProblems(sql, version));
+}
+
+function lockTimeout(sql: string) {
+  return problems.parse(lockTimeoutProblems(sql));
+}
+
+describe("AL-2671 FR-25: a migration that runs its own transaction names its recovery", () => {
+  it("knows a file that runs its own BEGIN ... COMMIT from one that does not", () => {
+    expect(runsOwnTransaction(file(BODY))).toBe(true);
+    expect(runsOwnTransaction("START TRANSACTION;\nSELECT 1;\nCOMMIT;\n")).toBe(
+      true,
+    );
+    expect(
+      runsOwnTransaction("ALTER TABLE public.gifts ADD COLUMN n text;\n"),
+    ).toBe(false);
+    expect(
+      runsOwnTransaction(
+        "DO $$\nBEGIN\n  PERFORM 1;\nEND $$;\nCREATE FUNCTION public.f() RETURNS int LANGUAGE plpgsql AS $f$ BEGIN RETURN 1; END $f$;\n",
+      ),
+    ).toBe(false);
+    expect(
+      runsOwnTransaction(
+        "CREATE FUNCTION public.f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END;\n",
+      ),
+    ).toBe(false);
+    expect(
+      runsOwnTransaction(
+        "-- BEGIN;\nDROP INDEX CONCURRENTLY IF EXISTS public.i;\nCREATE INDEX CONCURRENTLY i ON public.t (a);\n",
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["the prose form", PROSE_RECOVERY],
+    ["the Check begins ... Check ends form", BLOCK_RECOVERY],
+  ])("accepts %s", (_case, header) => {
+    expect(
+      recovery(file(["-- A migration.", "--"], header, [""], BODY)),
+    ).toEqual([]);
+  });
+
+  it("names each of the three facts that is missing", () => {
+    expect(recovery(file(["-- A migration."], BODY))).toMatchObject([
+      { line: 1, detail: expect.stringContaining('no "Recovery." paragraph') },
+    ]);
+
+    const withoutRerun = PROSE_RECOVERY.map((line) =>
+      line
+        .replace(
+          "Nothing here is written to run twice: a run lost between its",
+          "A run lost between its",
+        )
+        .replace(
+          "COMMIT and its ledger row stops on the next run at its first ALTER TABLE",
+          "COMMIT and its ledger row leaves the column",
+        )
+        .replace("(the column exists, 42701).", "in place."),
+    );
+
+    expect(recovery(file(withoutRerun, BODY))).toMatchObject([
+      { detail: expect.stringContaining("where a second run fails") },
+    ]);
+
+    const withoutCheck = [
+      "-- Recovery. A second run stops at its first ALTER TABLE (42701). Look at",
+      `-- the table to see whether it committed; this file's version is ${VERSION}.`,
+    ];
+
+    expect(recovery(file(withoutCheck, BODY))).toMatchObject([
+      { detail: expect.stringContaining("read-only check") },
+    ]);
+
+    const withoutVersion = PROSE_RECOVERY.map((line) =>
+      line.replace(`version, ${VERSION},`, "version"),
+    );
+
+    expect(recovery(file(withoutVersion, BODY))).toMatchObject([
+      { detail: expect.stringContaining(VERSION) },
+    ]);
+  });
+
+  it("refuses another file's version and a check that writes", () => {
+    const copied = PROSE_RECOVERY.map((line) =>
+      line.replace(VERSION, "20270201010000"),
+    );
+
+    expect(recovery(file(copied, BODY))).toMatchObject([
+      { detail: expect.stringContaining(VERSION) },
+    ]);
+
+    const writing = BLOCK_RECOVERY.map((line) =>
+      line.startsWith("--   SELECT")
+        ? "--   UPDATE public.gifts SET note = 'x' RETURNING true;"
+        : line,
+    );
+
+    expect(recovery(file(writing, BODY))).toMatchObject([
+      { detail: expect.stringContaining("read-only check") },
+    ]);
+
+    const selectThenWrite = BLOCK_RECOVERY.map((line) =>
+      line.startsWith("--   SELECT")
+        ? `${line} DELETE FROM public.gifts;`
+        : line,
+    );
+
+    expect(recovery(file(selectThenWrite, BODY))).toMatchObject([
+      { detail: expect.stringContaining("read-only check") },
+    ]);
+  });
+
+  it("reads the paragraph only in the header, before the first statement", () => {
+    expect(
+      recovery(file(["-- A migration."], BODY, PROSE_RECOVERY)),
+    ).toMatchObject([
+      { detail: expect.stringContaining('no "Recovery." paragraph') },
+    ]);
+  });
+
+  it("does not judge a file that runs no transaction of its own", () => {
+    expect(
+      recovery(
+        "DROP INDEX CONCURRENTLY IF EXISTS public.i;\nCREATE INDEX CONCURRENTLY i ON public.gifts (a);\n",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
+  it("allows at most five seconds", () => {
+    expect(MAX_LOCK_TIMEOUT_MS).toBe(5000);
+  });
+
+  it.each([
+    ["SET LOCAL after BEGIN", file(BODY)],
+    [
+      "a session SET before an unwrapped statement",
+      "SET lock_timeout = '2s';\nALTER TABLE public.gifts ADD COLUMN note text;\n",
+    ],
+    [
+      "milliseconds and TO",
+      "BEGIN;\nSET LOCAL lock_timeout TO '1500ms';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+    ],
+    [
+      "a bare number of milliseconds",
+      "BEGIN;\nSET LOCAL lock_timeout = 5000;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+    ],
+    [
+      "each transaction its own SET LOCAL",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT 1;\nCOMMIT;\nBEGIN;\nSET LOCAL lock_timeout = '5s';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+    ],
+    [
+      "a concurrent index file, whose lock blocks no reader or writer",
+      "DROP INDEX CONCURRENTLY IF EXISTS public.i;\nCREATE INDEX CONCURRENTLY i ON public.gifts (a);\n",
+    ],
+  ])("accepts %s", (_case, sql) => {
+    expect(lockTimeout(sql)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "no lock_timeout",
+      "BEGIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      2,
+    ],
+    [
+      "SET LOCAL outside a transaction, which sets nothing",
+      "SET LOCAL lock_timeout = '5s';\nALTER TABLE public.gifts ADD COLUMN note text;\n",
+      2,
+    ],
+    [
+      "a wait longer than five seconds",
+      "BEGIN;\nSET LOCAL lock_timeout = '10s';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      3,
+    ],
+    [
+      "a wait in minutes",
+      "BEGIN;\nSET LOCAL lock_timeout = '1min';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      3,
+    ],
+    [
+      "zero, which waits for ever",
+      "BEGIN;\nSET LOCAL lock_timeout = 0;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      3,
+    ],
+    [
+      "a SET after the first statement",
+      "BEGIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nSET LOCAL lock_timeout = '5s';\nCOMMIT;\n",
+      2,
+    ],
+    [
+      "a second transaction without its own SET LOCAL",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT 1;\nCOMMIT;\nBEGIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      6,
+    ],
+    [
+      "a RESET that lifts the bound",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nRESET lock_timeout;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+  ])("refuses %s", (_case, sql, line) => {
+    expect(lockTimeout(sql)).toMatchObject([
+      { line, detail: expect.stringContaining("lock_timeout") },
+    ]);
+  });
+});
+
+describe("the migration file rules over a migrations directory", () => {
+  function repo(files: Record<string, string>) {
+    const root = mkdtempSync(path.join(os.tmpdir(), "migration-file-rules-"));
+    tempDirs.push(root);
+    const dir = path.join(root, "supabase", "migrations");
+    mkdirSync(dir, { recursive: true });
+
+    for (const [name, sql] of Object.entries(files)) {
+      writeFileSync(path.join(dir, name), sql);
+    }
+
+    const errors: string[] = [];
+    const logs: string[] = [];
+
+    const result = z
+      .object({
+        ok: z.boolean(),
+        checkedFiles: z.number().int(),
+        problems: z.array(
+          z.object({
+            file: z.string(),
+            line: z.number().int(),
+            detail: z.string(),
+          }),
+        ),
+      })
+      .parse(
+        checkMigrationFileRules({
+          repoRoot: root,
+          cutoff: "20270201010000",
+          log: (line: string) => {
+            logs.push(line);
+          },
+          error: (line: string) => {
+            errors.push(line);
+          },
+        }),
+      );
+
+    return { result, errors: errors.join("\n"), logs: logs.join("\n") };
+  }
+
+  it("judges only forward files newer than the cut-off", () => {
+    const bare =
+      "BEGIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n";
+
+    const { result, errors } = repo({
+      "20270201010000_at_cutoff.sql": bare,
+      "rollback_20270301010000_new.sql": bare,
+      [`${VERSION}_new.sql`]: bare,
+      "20270301020000_index.sql":
+        "DROP INDEX CONCURRENTLY IF EXISTS public.i;\nCREATE INDEX CONCURRENTLY i ON public.gifts (a);\n",
+      "20270301030000_good.sql": file(
+        PROSE_RECOVERY.map((line) => line.replace(VERSION, "20270301030000")),
+        BODY,
+      ),
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.checkedFiles).toBe(3);
+    expect(result.problems.map((p) => [p.file, p.line])).toEqual([
+      [`supabase/migrations/${VERSION}_new.sql`, 1],
+      [`supabase/migrations/${VERSION}_new.sql`, 2],
+    ]);
+    expect(errors).toContain(`supabase/migrations/${VERSION}_new.sql:1`);
+    expect(errors).toContain(
+      "If the migration committed but its ledger row is missing",
+    );
+  });
+
+  it("passes on the repository, and its cut-off leaves the open repair migrations from 20270255010000 judged", () => {
+    const logs: string[] = [];
+    const errors: string[] = [];
+
+    const result = z
+      .object({ ok: z.boolean(), checkedFiles: z.number().int() })
+      .parse(
+        checkMigrationFileRules({
+          repoRoot,
+          log: (line: string) => {
+            logs.push(line);
+          },
+          error: (line: string) => {
+            errors.push(line);
+          },
+        }),
+      );
+
+    expect(errors.join("\n")).toBe("");
+    expect(result.ok).toBe(true);
+    expect(RULES_CUTOFF).toMatch(/^\d{14}$/);
+    expect(RULES_CUTOFF < "20270255010000").toBe(true);
+    expect(RULES_CUTOFF >= "20270254010000").toBe(true);
+  });
+
+  it("runs in CI beside the expand-only check and in the preflight", () => {
+    const packageJson = z
+      .object({ scripts: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8")),
+      );
+
+    expect(packageJson.scripts["verify:migration-file-rules"]).toBe(
+      "node scripts/verify/migration-file-rules.mjs",
+    );
+
+    const steps = Object.values(
+      loadWorkflowJobs(".github/workflows/ci.yml"),
+    ).map((job) => (job.steps ?? []).map((step) => step.run ?? ""));
+
+    expect(
+      steps.some(
+        (runs) =>
+          runs.includes(
+            "bun run verify:migration-expand-only -- --require-base",
+          ) && runs.includes("bun run verify:migration-file-rules"),
+      ),
+    ).toBe(true);
+
+    expect(
+      readFileSync(
+        path.join(repoRoot, "scripts/verify/ci-preflight.mjs"),
+        "utf-8",
+      ),
+    ).toContain('script: "verify:migration-file-rules"');
+  });
+});

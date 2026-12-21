@@ -1237,7 +1237,32 @@ SQL files in total) give their own three in their headers under "Recovery." too.
 and `20261126190000` give none: work the three out from the file, as the
 worked example does, before any repair.
 
+Every forward migration newer than `20270254010000` that runs its own
+`BEGIN ... COMMIT` gives its three in its header:
+`bun run verify:migration-file-rules` (CI's integrity job and the preflight)
+refuses one whose header has no "Recovery." paragraph that says where a second run
+fails (or that the file runs again unchanged), gives a `SELECT` that only
+reads and is true only once the file has committed, and names the file's own
+version. The check stands in the prose, where it ends at its `;` or at the
+period that closes its sentence, or whole between a line `Check begins` and a
+line `Check ends`. The same gate requires each such file to bound its lock
+waits: `supabase/AGENTS.md`, "Locks on large tables".
+
 WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once WP4b Wave 3 (`20270144010000`) has committed, because Wave 3 grants `authenticated` `SELECT` on `public.locations` under "locations staff tenant select": during a ledger recovery at or after Wave 3, a `false` from that check does not mean 4b is missing, so do not run 4b again on it (`tests/unit/acceptance/issue-2680/anon-closed-migration.realstack.acceptance.test.ts`, the check's case).
+
+**`20260704140000` (donor matching) cannot simply run again after an interrupted index build (AL-2671).** It runs no transaction of its own: its two `CREATE INDEX CONCURRENTLY IF NOT EXISTS` (the unique `public.donors_tenant_id_id_uidx` and `public.donors_tenant_lower_email_idx`) each commit on their own. A build stopped part way (a cancelled run, a lost connection, a lock wait cut short) leaves its index invalid, and the next run's `IF NOT EXISTS` keeps the invalid index. With `donors_tenant_id_id_uidx` invalid, the run then stops at the file's first foreign key to `public.donors (tenant_id, id)` with `42830` ("there is no unique constraint matching given keys for referenced table \"donors\""), and the chain stops there; with `donors_tenant_lower_email_idx` invalid, the run passes and the invalid-index gate refuses the database. Only a database that has not yet applied this file meets this: a new project, a preview rebuild, or a restore rehearsal built from the migrations. Before you dispatch again after a stop in this file, run this read-only check:
+
+```sql
+SELECT c.relname, i.indisvalid
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+WHERE c.oid IN (
+  to_regclass('public.donors_tenant_id_id_uidx'),
+  to_regclass('public.donors_tenant_lower_email_idx')
+);
+```
+
+For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURRENTLY IF EXISTS public.<relname>;`, then dispatch again: the file builds the index afresh and runs on. If the ledger already holds `20260704140000` and the invalid-index gate names `donors_tenant_lower_email_idx`, drop it the same way and build it again by hand with the file's own statement, `CREATE INDEX CONCURRENTLY donors_tenant_lower_email_idx ON public.donors (tenant_id, lower(email));`. Never mark `20260704140000` applied while either index reads `f`, and do not edit the file (council R9).
 
 **Batch tenant key (`20270152000100`–`20270152020000`) and donor key (`20270155010000`–`20270157010000`) recovery (AL-2671).**
 
