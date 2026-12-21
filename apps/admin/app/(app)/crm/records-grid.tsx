@@ -68,6 +68,7 @@ import {
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
 import { isString, runDetached } from "../_lib/route-guards";
+import { useLatestCallback } from "../_lib/use-latest-callback";
 
 import type { CrmGridRow } from "./types";
 import type { useAdminCrmRecordsInfiniteGrid } from "@asym/database/hooks";
@@ -560,9 +561,11 @@ export function CrmRecordsGrid({
     tableError,
   } = state;
 
+  const openRecord = useLatestCallback(onOpenRecord);
+
   const columns = useMemo(
-    () => getCrmColumns({ onViewRecord: onOpenRecord }),
-    [onOpenRecord],
+    () => getCrmColumns({ onViewRecord: openRecord }),
+    [openRecord],
   );
 
   // The sorted and filtered columns stay on screen at every panel width.
