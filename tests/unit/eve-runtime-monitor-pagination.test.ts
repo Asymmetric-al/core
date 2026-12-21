@@ -7,7 +7,10 @@ import {
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { collectEveEngineeringMonitorEvidence } from "../../packages/eve-runtime/src/monitors/collect";
-import { runEveEngineeringMonitorFollowup } from "../../packages/eve-runtime/src/monitors/github";
+import {
+  createEveMonitorGithubReader,
+  runEveEngineeringMonitorFollowup,
+} from "../../packages/eve-runtime/src/monitors/github";
 import { processMonitorSample } from "../../packages/eve-runtime/src/monitors/sample";
 import { governance } from "./packages/api/eve-notification-test-fixture";
 
@@ -513,7 +516,11 @@ function processPulls(readMiddle: Sample["github"], next: Sample["followup"]) {
         }));
       }
 
-      if (path.startsWith(`${root}/pulls/42/`) || path === `${root}/pulls/42`) {
+      if (
+        path.startsWith(`${root}/pulls/42/`) ||
+        path === `${root}/pulls/42` ||
+        path === `${root}/compare/base123...abc123?per_page=1`
+      ) {
         return await readMiddle(path);
       }
 
@@ -549,11 +556,93 @@ function processWithMiddleComment() {
   );
 }
 
+function processWithRefusal(
+  target: "comparison" | "detail" | "files",
+  response: Response,
+) {
+  vi.stubEnv("GITHUB_APP_ID", "12345");
+  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", privateKey);
+  vi.stubGlobal("fetch", async (url: string) =>
+    new URL(url).pathname === "/app/installations/42/access_tokens"
+      ? Response.json({ token: "fixture" }, { status: 201 })
+      : response,
+  );
+
+  const read = createEveMonitorGithubReader(42);
+
+  const refusedPath = {
+    comparison: `${root}/compare/base123...abc123?per_page=1`,
+    detail: `${root}/pulls/42`,
+    files: `${root}/pulls/42/files?per_page=100&page=1`,
+  }[target];
+
+  return processPulls(
+    async (path) => {
+      if (path === refusedPath) {
+        return await read(path);
+      }
+
+      if (target === "comparison" && path.includes("/files?")) {
+        return [{ filename: "AGENTS.md", status: "removed" }];
+      }
+
+      return await readProtectedPull(path);
+    },
+    async () => ({ executed: false, reason: "destination_policy_suppressed" }),
+  );
+}
+
 describe("Eve monitor sweep with incomplete GitHub reads", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
+
+  it.each([
+    ["comparison", 403, "Resource not accessible by integration"],
+    ["comparison", 404, "Not Found"],
+    ["detail", 404, "Not Found"],
+    ["detail", 410, "Gone"],
+    ["files", 404, "Not Found"],
+  ] as const)(
+    "keeps other verified PRs when the %s request returns %i",
+    async (target, status, message) => {
+      const { result, saved, notified } = processWithRefusal(
+        target,
+        Response.json({ message }, { status }),
+      );
+
+      await expect(result).rejects.toThrow(/files for #42/u);
+      expect(saved).toEqual(["pull-request:41", "pull-request:43"]);
+      expect(notified).toEqual(saved);
+    },
+  );
+
+  it.each([
+    [401, "Bad credentials", {}],
+    [403, "Forbidden", {}],
+    [403, "You have exceeded a secondary rate limit", {}],
+    [403, "Resource not accessible by integration", { "retry-after": "60" }],
+    [404, "Not Found", { "x-ratelimit-remaining": "0" }],
+    [422, "Validation failed", {}],
+    [429, "Too Many Requests", {}],
+    [503, "Service Unavailable", {}],
+  ] as const)(
+    "stops the sample for shared or ambiguous comparison errors (%i, %s)",
+    async (status, message, headers) => {
+      const { result, saved, notified } = processWithRefusal(
+        "comparison",
+        Response.json({ message }, { status, headers }),
+      );
+
+      await expect(result).rejects.toMatchObject({
+        name: "EveGithubRequestError",
+        status,
+      });
+      expect(saved).toEqual([]);
+      expect(notified).toEqual([]);
+    },
+  );
 
   it("retains valid findings on either side of an incomplete PR and fails the run", async () => {
     const { result, saved, notified } = processPulls(

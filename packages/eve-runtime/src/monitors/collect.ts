@@ -1,6 +1,7 @@
 import { detectEveGithubProtectedAreas } from "@asym/api/eve/github-review";
 import { z } from "zod";
 
+import { EveGithubRequestError } from "../github/client";
 import { isNumber } from "../value-guards";
 import { IncompleteMonitorReadError, monitorGithubPages } from "./pages";
 
@@ -473,7 +474,8 @@ async function collectProtectedPullRequests(
         !onIncompletePullRequest ||
         !(
           error instanceof IncompleteMonitorReadError ||
-          error instanceof z.ZodError
+          error instanceof z.ZodError ||
+          (error instanceof EveGithubRequestError && error.resourceUnavailable)
         )
       ) {
         throw error;

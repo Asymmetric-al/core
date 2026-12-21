@@ -71,10 +71,12 @@ the PR head changed, Eve records `stale_revision` and skips both the comment
 and the notification for that finding. If only the comment history is
 incomplete, the saved finding remains eligible for notification.
 
-Other verified findings still proceed. Malformed entries, a changed
-revision or 30 full pages without proof of completion cause the run to
-fail and retry on the failure schedule without advancing its checkpoint.
-Shared failures such as a GitHub rate limit still stop processing.
+Other verified findings still proceed when a PR's files, details or
+comparison are missing (404 or 410) or GitHub explicitly denies the app
+access to that resource. As with malformed entries, changed revisions or
+30 full pages without proof of completion, Eve marks the run incomplete and
+retries without advancing its checkpoint. Authentication failures, rate
+limits, other 403 responses and service errors still stop the sample.
 
 ## Operator response
 
