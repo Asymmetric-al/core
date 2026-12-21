@@ -50,7 +50,9 @@ without repairing it. Setup does not start an issue trial.
   [tooling qualification record](docs/maintenance/modernization/development-tools.md).
 - **Lint and formatting:** From the root, use `bun run lint:fast -- <paths>`
   for untyped Oxlint feedback and `bun run format:check <paths>` for Oxfmt.
-  `bun run lint` covers typed Oxlint plus all three ESLint bridges. See the
+  `bun run lint` runs typed Oxlint, then all three ESLint bridges in parallel.
+  Use `bun run lint:residual` to check Turbo environment declarations after
+  changing a Next.js build configuration. See the
   [quality rulebook](docs/ai/rules/code-quality.md) for Core's Ultracite
   policy, editor setup and fixes that need manual review.
 - **UI lint:** use `bun run lint:ui <repo-relative-path>` during iteration.

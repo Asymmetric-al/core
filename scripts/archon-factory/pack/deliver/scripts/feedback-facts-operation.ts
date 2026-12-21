@@ -6,7 +6,6 @@ import path from "node:path";
 
 import { createGitHub, githubToken } from "../../.shared/github.mjs";
 import {
-  FACTORY_MARKER,
   feedbackItems,
   requiredChecksFromRules,
 } from "../../.shared/readiness.mjs";
@@ -19,7 +18,6 @@ import {
 
 import { DISPOSITION_CHOICES } from "./readiness-logic.mjs";
 
-export const MARKER = FACTORY_MARKER;
 type Round = ReturnType<typeof openRound>;
 type PullRequestClient = Pick<
   ReturnType<typeof createGitHub>,

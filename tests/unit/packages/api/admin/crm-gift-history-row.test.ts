@@ -625,11 +625,11 @@ describe("admin/crm/detail/gift-history", () => {
     expect(approveEntry).toMatchObject({ available: false });
     expect(approveEntry).toHaveProperty(
       "blockedReason",
-      expect.stringMatching(/no staged gift/i),
+      expect.stringMatching(/no finance review record/i),
     );
     expect(approveEntry).toHaveProperty(
       "nextStep",
-      expect.stringMatching(/valid/i),
+      expect.stringMatching(/gift record is valid and read-only/i),
     );
     expect(approveEntry?.blockedReason).not.toMatch(
       /invalid|missing donation/i,
@@ -642,11 +642,11 @@ describe("admin/crm/detail/gift-history", () => {
     expect(receiptEntry).toMatchObject({ available: false });
     expect(receiptEntry).toHaveProperty(
       "blockedReason",
-      expect.stringMatching(/no staged gift/i),
+      expect.stringMatching(/no finance review record/i),
     );
     expect(receiptEntry).toHaveProperty(
       "nextStep",
-      expect.stringMatching(/valid/i),
+      expect.stringMatching(/gift record is valid and read-only/i),
     );
 
     const refundEntry = defined(row.inlineActions).entries.find(

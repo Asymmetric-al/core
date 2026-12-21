@@ -208,7 +208,7 @@ test("keeps the post-save refresh after auth bootstrap starts the initial fetch"
 
   const { result } = renderHook(() => useTasks({ donorId: "donor-fixture" }));
 
-  expect(result.current.loading).toBe(false);
+  expect(result.current.loading).toBe(true);
   expect(fetchMock).not.toHaveBeenCalled();
 
   await signIn();

@@ -197,6 +197,8 @@ directories only for tools that require app-local env files.
 | -------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `bun run check`                  | Run lint, typecheck, all unit tests and `verify:down-sql-ownership` on a dedicated machine only |
 | `bun run format:check`           | Oxfmt check over the repository                                                                 |
+| `bun run lint:fast -- <paths>`   | Untyped Oxlint feedback for an edit                                                             |
+| `bun run lint`                   | Typed Oxlint followed by the three ESLint checks in parallel                                    |
 | `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the factory run it)            |
 | `bun run ci:preflight -- --fast` | On push, check changed files and affected workspaces, with full lint for shared policy changes  |
 | `bun run ci:preflight -- --full` | Full QA or release checkpoint, including compilation of all apps                                |
