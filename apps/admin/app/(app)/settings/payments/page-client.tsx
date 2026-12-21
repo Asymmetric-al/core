@@ -57,6 +57,8 @@ import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
 
+import { TaxTimeZoneForm } from "./tax-time-zone-form";
+
 import {
   isUnknownOutcome,
   readRoute,
@@ -83,7 +85,7 @@ const UNREAD_ACCOUNTS = unreadAnswer("Payment accounts");
 const UNKNOWN_ONBOARDING =
   "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
-type HeldAct = "onboarding" | "taxId";
+type HeldAct = "onboarding" | "taxId" | "taxTimeZone";
 
 const heldKey = (act: HeldAct, entityId: string) => `${act}:${entityId}`;
 
@@ -712,6 +714,18 @@ export default function PaymentAccountsPage() {
                         </Button>
                       </div>
                     </form>
+
+                    <TaxTimeZoneForm
+                      entity={entity}
+                      held={isHeld("taxTimeZone", entity.id)}
+                      onSaved={() => runDetached(readAccounts())}
+                      onUnknown={(error) =>
+                        reread.afterWriteError(
+                          error,
+                          heldKey("taxTimeZone", entity.id),
+                        )
+                      }
+                    />
 
                     {canStartOnboarding ? (
                       <Field>

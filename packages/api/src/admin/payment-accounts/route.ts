@@ -36,6 +36,7 @@ const legalEntityRowSchema = z.object({
   country_code: z.string(),
   currency: z.string(),
   tax_id: z.string().nullable(),
+  tax_time_zone: z.string().nullable(),
   created_at: z.string(),
 });
 
