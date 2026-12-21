@@ -1,6 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import * as React from "react";
 import { z } from "zod";
 
@@ -144,11 +145,14 @@ async function fetchCrmNotes({
   });
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to load CRM notes (${response.status})`,
+    throw Object.assign(
+      new Error(
+        await readErrorText(
+          response,
+          `Failed to load CRM notes (${response.status})`,
+        ),
       ),
+      { status: response.status },
     );
   }
 
@@ -169,14 +173,17 @@ export function useAdminCrmNotesGrid() {
   // 50 notes ("Load more").
   const notesQuery = useInfiniteQuery({
     queryKey: [...CRM_NOTES_QUERY_KEY, { search: debouncedSearch, sorting }],
-    queryFn: ({ signal, pageParam }) =>
+    queryFn: ({
+      signal,
+      pageParam,
+    }: QueryFunctionContext<QueryKey, string | null>) =>
       fetchCrmNotes({
         after: pageParam,
         search: debouncedSearch,
         signal,
         sorting,
       }),
-    initialPageParam: null as string | null,
+    initialPageParam: null,
     getNextPageParam: (lastPage) =>
       lastPage.hasMore ? (lastPage.nextCursor ?? undefined) : undefined,
     gcTime: 5 * 60 * 1000,

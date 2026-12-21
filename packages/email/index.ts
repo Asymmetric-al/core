@@ -25,9 +25,7 @@ export type { ResendValidationSnapshot, TestSendEmailResponse } from "./types";
 export {
   EMAIL_BUILDER_KINDS,
   EMPTY_REACT_EMAIL_DESIGN,
-  createEmailDesignEnvelope,
   isEmailBuilderKind,
-  isEmailDesignEnvelope,
   isReactEmailDesignJSON,
   normalizeEmailBuilderKind,
   type EmailBuilderKind,
@@ -72,10 +70,6 @@ export {
 } from "./merge-tag-render";
 
 export {
-  RESEND_API_BASE,
-  RESEND_ENDPOINTS,
-  RESEND_REQUIRED_PERMISSIONS,
-  RESEND_OPTIONAL_PERMISSIONS,
   RESEND_ERROR_CODES,
   HTTP_STATUS,
   RETRY_CONFIG,

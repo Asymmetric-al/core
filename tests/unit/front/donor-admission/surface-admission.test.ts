@@ -26,21 +26,18 @@ import {
   USER_D,
 } from "./fixtures";
 
-import type { Answer } from "./fixtures";
+import type { AdmissionState } from "./fixtures";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState & { homeReads: string[] }>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
-  homeReads: [] as string[],
+  lookups: [],
+  homeReads: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Website-only and account paths need distinguishable session reads and cookie refreshes while surface admission varies by name.

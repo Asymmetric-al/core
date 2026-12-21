@@ -26,6 +26,7 @@ export interface ClientAuthState {
 export interface SubscribeToClientAuthStateOptions {
   includeProfile?: boolean;
   logger?: Pick<Console, "warn">;
+  onReadFailed?: (failed: boolean) => void;
 }
 
 export interface SignOutClientSessionOptions {
@@ -111,7 +112,8 @@ function clearClientQueryCache(logger: Pick<Console, "warn">) {
 type SessionReadOutcome =
   | { kind: "authenticated"; state: ClientAuthState }
   | { kind: "signed_out"; state: ClientAuthState }
-  | { kind: "unavailable"; state: ClientAuthState };
+  | { kind: "unavailable"; state: ClientAuthState }
+  | { kind: "failed"; state: ClientAuthState };
 
 function isolateQueryCacheForOutcome(
   outcome: SessionReadOutcome,
@@ -119,7 +121,7 @@ function isolateQueryCacheForOutcome(
   previousSignal: string | null | undefined,
   readSignal: string | null | undefined,
 ) {
-  if (outcome.kind === "unavailable") {
+  if (outcome.kind === "unavailable" || outcome.kind === "failed") {
     return;
   }
 
@@ -220,7 +222,7 @@ async function fetchClientAuthOutcome(
     }
 
     if (!response.ok) {
-      return { kind: "unavailable", state: createSignedOutState() };
+      return { kind: "failed", state: createSignedOutState() };
     }
 
     const body: unknown = await response.json();
@@ -243,8 +245,109 @@ async function fetchClientAuthOutcome(
       state: { user: body.user, profile, loading: false },
     };
   } catch {
-    return { kind: "unavailable", state: createSignedOutState() };
+    return { kind: "failed", state: createSignedOutState() };
   }
+}
+
+type SessionRequest = {
+  order: number;
+  signal: string | null | undefined;
+  includeProfile: boolean;
+  result: Promise<SessionReadOutcome>;
+  refresh?: SessionRequest;
+};
+
+let readOrder = 0;
+
+function requestSession(includeProfile: boolean): SessionRequest {
+  return {
+    order: ++readOrder,
+    signal: readBrowserSessionSignal(),
+    includeProfile,
+    result: fetchClientAuthOutcome({ includeProfile }),
+  };
+}
+
+type SessionOwner = {
+  userId: string;
+  profileId: string | null | undefined;
+  signal: string | null | undefined;
+};
+
+type PendingRead = {
+  kind: "pending";
+  order: number;
+  retry: boolean;
+  newerOwner?: SessionOwner;
+};
+
+type SessionRead =
+  | PendingRead
+  | {
+      kind: "failed";
+      includeProfile: boolean;
+      retry: (request: SessionRequest) => Promise<void>;
+    }
+  | { kind: "authenticated"; owner: SessionOwner };
+
+const sessionReads = new Map<() => void, SessionRead>();
+
+function differentOwner(a: SessionOwner, b: SessionOwner | undefined) {
+  return (
+    !b ||
+    a.signal !== b.signal ||
+    a.userId !== b.userId ||
+    (a.profileId !== undefined &&
+      b.profileId !== undefined &&
+      a.profileId !== b.profileId)
+  );
+}
+
+function reconcileSessionReads(
+  current: PendingRead,
+  request: SessionRequest,
+  failed: boolean,
+  owner: SessionOwner | undefined,
+) {
+  for (const [retire, read] of sessionReads) {
+    if (
+      read.kind === "pending" &&
+      read.order < current.order &&
+      (current.retry || read.retry) &&
+      !failed
+    ) {
+      if (!owner) {
+        retire();
+      } else if (
+        owner.profileId !== undefined ||
+        differentOwner(owner, read.newerOwner)
+      ) {
+        read.newerOwner = owner;
+      }
+    }
+
+    if (
+      current.retry &&
+      read.kind === "authenticated" &&
+      (read.owner.signal !== request.signal ||
+        (!failed && differentOwner(read.owner, owner)))
+    ) {
+      retire();
+    }
+  }
+}
+
+export async function retryClientAuthState() {
+  const failed = [...sessionReads.values()].filter(
+    (read) => read.kind === "failed",
+  );
+
+  if (failed.length === 0) {
+    return;
+  }
+
+  const request = requestSession(failed.some((read) => read.includeProfile));
+  await Promise.all(failed.map((read) => read.retry(request)));
 }
 
 export async function loadClientAuthState(
@@ -261,34 +364,93 @@ export function subscribeToClientAuthState(
 ) {
   const includeProfile = options.includeProfile ?? true;
   const logger = options.logger ?? console;
-  let active = true;
-  let version = 0;
   let seenSignal = readBrowserSessionSignal();
 
   function reportLoadFailure(cause: unknown) {
     logger.warn("[auth] client auth state load failed", cause);
   }
 
-  async function load(previousSignal = seenSignal) {
-    const current = ++version;
-    const readSignal = seenSignal;
-    const outcome = await fetchClientAuthOutcome({ includeProfile });
+  function retire() {
+    sessionReads.delete(retire);
+    options.onReadFailed?.(false);
+    onState(createSignedOutState());
+  }
 
-    if (!active || current !== version) {
+  async function load(
+    previousSignal = seenSignal,
+    retry = false,
+    request = requestSession(includeProfile),
+  ): Promise<void> {
+    const current: PendingRead = {
+      kind: "pending",
+      order: request.order,
+      retry,
+    };
+
+    sessionReads.set(retire, current);
+    seenSignal = request.signal;
+    const outcome = await request.result;
+
+    if (sessionReads.get(retire) !== current) {
       return;
     }
 
-    const liveSignal = readBrowserSessionSignal();
-
-    if (readSignal !== liveSignal) {
-      seenSignal = liveSignal;
-      load(readSignal).catch(reportLoadFailure);
+    if (request.signal !== readBrowserSessionSignal()) {
+      request.refresh ??= requestSession(request.includeProfile);
+      await load(request.signal, retry, request.refresh);
 
       return;
     }
 
-    isolateQueryCacheForOutcome(outcome, logger, previousSignal, readSignal);
-    onState(outcome.state);
+    const failed = outcome.kind === "failed";
+
+    const owner = outcome.state.user
+      ? {
+          signal: request.signal,
+          userId: outcome.state.user.id,
+          profileId: request.includeProfile
+            ? (outcome.state.profile?.id ?? null)
+            : undefined,
+        }
+      : undefined;
+
+    if (
+      !failed &&
+      current.newerOwner &&
+      differentOwner(current.newerOwner, owner)
+    ) {
+      retire();
+
+      return;
+    }
+
+    isolateQueryCacheForOutcome(
+      outcome,
+      logger,
+      previousSignal,
+      request.signal,
+    );
+    reconcileSessionReads(current, request, failed, owner);
+
+    if (failed) {
+      sessionReads.set(retire, {
+        kind: "failed",
+        includeProfile,
+        retry: (next) => load(seenSignal, true, next).catch(reportLoadFailure),
+      });
+    } else if (owner) {
+      sessionReads.set(retire, {
+        kind: "authenticated",
+        owner: includeProfile ? owner : { ...owner, profileId: undefined },
+      });
+    } else {
+      sessionReads.delete(retire);
+    }
+
+    options.onReadFailed?.(failed);
+    onState(
+      includeProfile ? outcome.state : { ...outcome.state, profile: null },
+    );
   }
 
   function recheck() {
@@ -305,9 +467,7 @@ export function subscribeToClientAuthState(
       return;
     }
 
-    const previousSignal = seenSignal;
-    seenSignal = signal;
-    load(previousSignal).catch(reportLoadFailure);
+    load().catch(reportLoadFailure);
   }
 
   load().catch(reportLoadFailure);
@@ -319,7 +479,7 @@ export function subscribeToClientAuthState(
   }
 
   return () => {
-    active = false;
+    sessionReads.delete(retire);
 
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", recheck);

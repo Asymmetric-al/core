@@ -36,7 +36,6 @@ export {
   type RefusalsCheck,
 } from "./records";
 
-export const WEBSITE_SURFACES = ["website"] as const;
 export const websiteSurfacesSchema = z.tuple([z.literal("website")]);
 
 export { isWebsiteName } from "./website-name";

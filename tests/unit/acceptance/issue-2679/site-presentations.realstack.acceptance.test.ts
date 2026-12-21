@@ -67,10 +67,10 @@ describe.skipIf(!ADMIN_URL)(
     let s: CmsStack;
     const runtimePassword = randomBytes(24).toString("hex");
 
-    const made = {
-      tenants: [] as string[],
-      sites: [] as string[],
-      users: [] as string[],
+    const made: Record<"tenants" | "sites" | "users", string[]> = {
+      tenants: [],
+      sites: [],
+      users: [],
     };
 
     const caller = {
@@ -524,6 +524,7 @@ describe.skipIf(!ADMIN_URL)(
       const { readReleaseSettings } = await releaseModule();
 
       return readReleaseSettings({
+        NODE_ENV: "test",
         RELEASE_ENVIRONMENT: "preview",
         RELEASE_SUPABASE_PROJECT_REF: REF,
         RELEASE_DATABASE_URL: ADMIN_URL,
