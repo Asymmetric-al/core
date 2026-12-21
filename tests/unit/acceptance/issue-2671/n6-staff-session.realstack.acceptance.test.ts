@@ -283,6 +283,10 @@ describe.skipIf(!ADMIN_URL)(
             await other.query("delete from auth.sessions where id=$1", [
               session,
             ]);
+            await other.query(
+              "delete from authz.memberships where tenant_id=$1",
+              [tenant],
+            );
             await other.query("delete from auth.users where id in ($1,$2)", [
               user,
               targetUser,
