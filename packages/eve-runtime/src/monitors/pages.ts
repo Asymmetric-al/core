@@ -1,6 +1,18 @@
 const PER_PAGE = 100;
 const MAX_PAGES = 30;
 
+type MonitorReadFailure = "incomplete_read" | "stale_revision";
+
+export class IncompleteMonitorReadError extends Error {
+  readonly reason: MonitorReadFailure;
+
+  constructor(message: string, reason: MonitorReadFailure = "incomplete_read") {
+    super(message);
+    this.name = "IncompleteMonitorReadError";
+    this.reason = reason;
+  }
+}
+
 export async function* monitorGithubPages<T>(
   path: string,
   read: (url: string) => Promise<T[]>,
@@ -15,5 +27,7 @@ export async function* monitorGithubPages<T>(
     }
   }
 
-  throw new Error("Engineering monitor GitHub result window is incomplete.");
+  throw new IncompleteMonitorReadError(
+    "Engineering monitor GitHub result window is incomplete.",
+  );
 }

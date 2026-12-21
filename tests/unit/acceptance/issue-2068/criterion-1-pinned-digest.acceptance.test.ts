@@ -1,35 +1,3 @@
-/**
- * Acceptance tests for GitHub issue #2068, done criterion 1.
- * Spec (rev 1, Blake-approved 2026-10-22 9:28 PM PT, decisions D1a and D2a):
- * {@link https://github.com/Asymmetric-al/core/issues/2068#issuecomment-6357332555}
- *
- * Criterion 1: "The new test asserts a literal 64-character hex digest at both
- * seams, plus serializer "1", "sha256" and the schema version. Changing any
- * one field of any entry, or the serializer, makes it fail."
- *
- * How it is checked:
- * - The pin: `tests/unit/packages/api/document-purpose-digest.test.ts` (In
- *   item 1) contains a quoted 64-character hex literal equal to the live
- *   digest from both seams, and names both seams. This holds on both commits
- *   of criterion 2's flow (pre-change pin, then updated pin), because it reads
- *   whatever the current pin is.
- * - "Changing any one field of any entry": every primitive leaf of every
- *   catalog entry is changed in turn, and the
- *   public seam's digest must then differ from the pinned literal.
- * - "makes it fail": that test file is run in a child Vitest with a mutated
- *   catalog leaf or a mutated serializer and must fail with an assertion
- *   error; a control run with no mutation must pass. The serializer cases are
- *   described in `mutation/serialization-mutant.ts`.
- *
- * Interpretation (reported as open questions):
- * - "pins the serializer version" is read as asserting the exported
- *   `DOCUMENT_PURPOSE_SERIALIZER_VERSION` is "1"; "the algorithm" as
- *   `manifest.digest_algorithm` is "sha256"; "the catalog schema version" as
- *   `manifest.schema_version`.
- *
- * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
- */
-
 import { spawn } from "node:child_process";
 import path from "node:path";
 

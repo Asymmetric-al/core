@@ -15,10 +15,16 @@ import {
 
 import type { PgClientConfig } from "../../../scripts/document-cutover/assess-document-cutover";
 
-const pgCalls = vi.hoisted(() => ({
-  configs: [] as unknown[],
+type PgCalls = {
+  configs: unknown[];
+  connects: number;
+  failWith: string | null;
+};
+
+const pgCalls = vi.hoisted((): PgCalls => ({
+  configs: [],
   connects: 0,
-  failWith: null as string | null,
+  failWith: null,
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Capture the reader configuration and fail its first connect with the selected certificate error without contacting a pooler.

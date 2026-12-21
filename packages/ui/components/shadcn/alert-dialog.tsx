@@ -6,7 +6,10 @@ import * as React from "react";
 import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "./button";
-import { mergeBaseUIClassName } from "../../lib/base-ui";
+import {
+  holdTabOnPendingFocusGuard,
+  mergeBaseUIClassName,
+} from "../../lib/base-ui";
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
@@ -18,9 +21,19 @@ function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
   );
 }
 
-function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
+function AlertDialogPortal({
+  onKeyDown,
+  ...props
+}: AlertDialogPrimitive.Portal.Props) {
   return (
-    <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />
+    <AlertDialogPrimitive.Portal
+      data-slot="alert-dialog-portal"
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        holdTabOnPendingFocusGuard(event);
+      }}
+      {...props}
+    />
   );
 }
 

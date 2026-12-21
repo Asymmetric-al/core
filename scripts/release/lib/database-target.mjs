@@ -43,7 +43,7 @@ export function assertDatabaseTarget({
   databaseUrl,
   projectRef,
   role,
-  forbiddenRefs = [],
+  forbiddenRefs = /** @type {readonly string[]} */ ([]),
   allowLoopback = false,
 }) {
   if (!REF.test(projectRef ?? "")) {

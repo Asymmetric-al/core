@@ -29,7 +29,7 @@ export type {
   DonationMetrics,
 } from "./use-donation-metrics";
 
-export { useTimeAgo, useLastSynced, TimeAgo } from "./use-time-ago";
+export { useTimeAgo, TimeAgo } from "./use-time-ago";
 
 export {
   createLocaleFormatters,

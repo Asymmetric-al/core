@@ -42,12 +42,13 @@ const PATCH = (request: NextRequest, context: typeof params) =>
     return await patchPost(request, context);
   });
 
+let postRow: Record<string, Json> | null = null;
+
 const s = {
   rpc: vi.fn<
     (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>
   >(),
-  reads: [] as [string, ...unknown[]][],
-  row: null as Record<string, Json> | null,
+  reads: new Array<[string, ...unknown[]]>(),
 };
 
 const transport = callerTransport(
@@ -101,7 +102,7 @@ const transport = callerTransport(
         }
       }
 
-      return Response.json(s.row);
+      return Response.json(postRow);
     }
 
     throw new Error(`Unexpected post request ${pathname}`);
@@ -191,7 +192,7 @@ beforeEach(() => {
   s.rpc.mockReset();
   s.reads.length = 0;
 
-  s.row = {
+  postRow = {
     image_url: "https://example.org/cover.jpg",
     media: [{ type: "image", url: "https://example.org/old.jpg" }],
     id: postId,
@@ -248,7 +249,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       ["a later write", { id: postId, updated_at: "2026-11-11T12:00:09.000Z" }],
       ["no row", null],
     ] as const) {
-      s.row = row;
+      postRow = row;
 
       const log = vi.spyOn(console, "error").mockReturnValue(undefined);
 

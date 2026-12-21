@@ -77,6 +77,8 @@ describe("Eve engineering monitor collectors", () => {
         },
         {
           head: { sha: "def456" },
+          draft: false,
+          labels: [],
           html_url: "https://github.com/Asymmetric-al/core/pull/43",
           number: 43,
           updated_at: "2026-07-18T08:00:00.000Z",

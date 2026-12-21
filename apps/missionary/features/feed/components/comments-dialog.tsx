@@ -49,20 +49,15 @@ interface Comment {
 const NAMELESS_AUTHOR = "Commenter";
 
 function isCommentUser(value: unknown): value is NonNullable<Comment["user"]> {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as {
-    first_name?: unknown;
-    last_name?: unknown;
-    avatar_url?: unknown;
-  };
-
   return (
-    typeof candidate.first_name === "string" &&
-    typeof candidate.last_name === "string" &&
-    (candidate.avatar_url === null || typeof candidate.avatar_url === "string")
+    value !== null &&
+    typeof value === "object" &&
+    "first_name" in value &&
+    typeof value.first_name === "string" &&
+    "last_name" in value &&
+    typeof value.last_name === "string" &&
+    "avatar_url" in value &&
+    (value.avatar_url === null || typeof value.avatar_url === "string")
   );
 }
 
@@ -71,39 +66,32 @@ function isComment(value: unknown): value is Comment {
     return false;
   }
 
-  const candidate = value as {
-    id?: unknown;
-    parent_id?: unknown;
-    content?: unknown;
-    created_at?: unknown;
-    user?: unknown;
-  };
+  const parentId = "parent_id" in value ? value.parent_id : undefined;
+  const createdAt = "created_at" in value ? value.created_at : undefined;
+  const user = "user" in value ? value.user : undefined;
 
   return (
-    typeof candidate.id === "string" &&
-    (candidate.parent_id === null ||
-      candidate.parent_id === undefined ||
-      typeof candidate.parent_id === "string") &&
-    typeof candidate.content === "string" &&
-    (candidate.created_at === null ||
-      candidate.created_at === undefined ||
-      typeof candidate.created_at === "string") &&
-    (candidate.user === null ||
-      candidate.user === undefined ||
-      isCommentUser(candidate.user))
+    "id" in value &&
+    typeof value.id === "string" &&
+    (parentId === null ||
+      parentId === undefined ||
+      typeof parentId === "string") &&
+    "content" in value &&
+    typeof value.content === "string" &&
+    (createdAt === null ||
+      createdAt === undefined ||
+      typeof createdAt === "string") &&
+    (user === null || user === undefined || isCommentUser(user))
   );
 }
 
 function isCommentsPayload(value: unknown): value is { comments?: Comment[] } {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as { comments?: unknown };
-
   return (
-    candidate.comments === undefined ||
-    (Array.isArray(candidate.comments) && candidate.comments.every(isComment))
+    value !== null &&
+    typeof value === "object" &&
+    (!("comments" in value) ||
+      value.comments === undefined ||
+      (Array.isArray(value.comments) && value.comments.every(isComment)))
   );
 }
 

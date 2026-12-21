@@ -79,7 +79,8 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
       openWithVerifier(sealed, newLinkSecrets().verifier, context),
     ).toBeNull();
     const tampered = Buffer.from(sealed);
-    tampered[tampered.length - 1] ^= 1;
+    const last = tampered.length - 1;
+    tampered.writeUInt8(tampered.readUInt8(last) ^ 1, last);
     expect(openWithVerifier(tampered, verifier, context)).toBeNull();
     expect(openWithVerifier(Buffer.alloc(3), verifier, context)).toBeNull();
     expect(sealWithVerifier(TOKEN, verifier, context).equals(sealed)).toBe(
