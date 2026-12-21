@@ -369,7 +369,7 @@
   "apps/factory-console/src/components/console.tsx": 8,
   "apps/factory-console/src/components/controls.tsx": 9,
   "apps/factory-console/src/components/data.ts": 11,
-  "apps/factory-console/src/components/health.tsx": 23,
+  "apps/factory-console/src/components/health.tsx": 22,
   "apps/factory-console/src/components/issue-detail.tsx": 31,
   "apps/factory-console/src/components/issues.tsx": 10,
   "apps/factory-console/src/components/ledger.tsx": 10,
