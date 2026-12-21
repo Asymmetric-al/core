@@ -1,0 +1,118 @@
+name: Program balance trial
+
+on:
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: Compare logging first, then test assignments after parity
+        type: choice
+        options: [logging, balance]
+        default: logging
+        required: true
+      shuffle:
+        description: Shuffle files with seed 2671 to check order dependence
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: program-balance-trial
+  cancel-in-progress: false
+
+env:
+  BUN_VERSION: "1.5.0"
+  NODE_VERSION: "24.22.3"
+  PROGRAM_SHUFFLE: ${{ inputs.shuffle }}
+  PROGRAM_TRIAL: ${{ inputs.trial }}
+
+jobs:
+  migrate:
+    name: Program balance trial (${{ matrix.group }})
+    if: github.repository == 'Asymmetric-al/core' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        group: ${{ fromJSON(inputs.trial == 'logging' && '["current-log","candidate-notice"]' || '["current-a","current-b","current-c","candidate-a","candidate-b","candidate-c"]') }}
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-migration-database
+      - name: Confirm disposable database
+        run: node scripts/db/require-disposable-database.mjs --url-env DATABASE_URL
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Time the serial program tests
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        env:
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
+          TRIAL_GROUP: ${{ matrix.group }}
+          CORE_GIVING_LOG_CONTROL: ${{ matrix.group == 'current-log' && '1' || '0' }}
+        run: node scripts/ci/program-balance.mjs "$TRIAL_GROUP"
+      - name: Measure service output before cleanup
+        if: inputs.trial == 'logging'
+        shell: bash
+        env:
+          POSTGRES_ID: ${{ job.services.postgres.id }}
+        run: |
+          bytes=$(docker logs "$POSTGRES_ID" 2>&1 | wc -c)
+          echo "PostgreSQL output before cleanup in bytes — $bytes" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ github.run_attempt }}-${{ matrix.group }}
+          path: ${{ runner.temp }}/${{ matrix.group }}.json
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    name: Compare program trials
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: program-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/program-balance
+          merge-multiple: true
+      - name: Match inventories and compare timings
+        run: node scripts/ci/program-balance.mjs compare

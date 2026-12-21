@@ -18,6 +18,7 @@ import {
   selectStages,
   stagePassLine,
 } from "../../../scripts/verify/ci-preflight.mjs";
+import { compareTypecheckPlans } from "../../../scripts/verify/ci-typecheck-pilot.mjs";
 
 const PREFLIGHT_PATH = "scripts/verify/ci-preflight.mjs";
 
@@ -842,6 +843,137 @@ describe("fast pre-push profile", () => {
       expect(stage(stages, id).skip, id).toBeUndefined();
       expect(stage(stages, id).script, id).toBeDefined();
     }
+  });
+});
+
+describe("local typecheck pilot", () => {
+  function trial(changedFiles: string[] | null) {
+    const stages = getFastStages({
+      changedFiles,
+      exists: everyFileExists,
+      typecheckPilot: true,
+    });
+
+    return stage(z.array(stageSchema).parse(stages), "typecheck");
+  }
+
+  it("compares the normal rooted graph with a direct check only on opted-in pushes", () => {
+    const central = "tests/unit/scripts/ci-preflight.contract.test.ts";
+
+    for (const files of [[central], [central, "apps/admin/next.config.ts"]]) {
+      const normal = stage(fastStages(files), "typecheck");
+      expect(normal.runs).toHaveLength(1);
+      expect(trial(files).runs).toEqual([
+        {
+          args: [
+            "run",
+            "turbo",
+            "run",
+            "typecheck",
+            "//#typecheck:programs",
+            ...AFFECTED_FILTERS,
+            "--summarize",
+          ],
+          env: { TURBO_SCM_BASE: "origin/develop" },
+        },
+        { args: ["run", "typecheck:programs"] },
+      ]);
+    }
+  });
+
+  it("does not add work for workspace-only, empty or unknown changes", () => {
+    for (const files of [["packages/api/src/index.ts"], [], null]) {
+      expect(trial(files)).toEqual(stage(fastStages(files), "typecheck"));
+    }
+  });
+
+  const command =
+    "node tooling/quality/typecheck.mts -p tests/tsconfig.node.json";
+
+  const root = {
+    taskId: "//#typecheck:programs",
+    command,
+    hash: "abc123",
+    envMode: "loose",
+    inputs: { "tests/unit/workflows/required-ci-checks.test.ts": "42" },
+    environmentVariables: {},
+    cliArguments: [],
+  };
+
+  const workspace = { ...root, taskId: "@asym/ui#typecheck", command: "check" };
+
+  const executed = {
+    ...root,
+    execution: { exitCode: 0 },
+    cache: { status: "MISS" },
+  };
+
+  const summary = {
+    turboVersion: "2.11.10",
+    execution: { exitCode: 0 },
+    tasks: [executed, { ...executed, ...workspace }],
+  };
+
+  const plan = {
+    turboVersion: summary.turboVersion,
+    tasks: [
+      workspace,
+      root,
+      { taskId: "config#typecheck", command: "<NONEXISTENT>" },
+    ],
+  };
+
+  const compare = (tasks: readonly unknown[]) =>
+    compareTypecheckPlans(summary, { ...plan, tasks }, command);
+
+  it("counts only a real second execution of the same programs", () => {
+    expect(compare(plan.tasks)).toBe("executed");
+    const cached = { ...executed, cache: { status: "HIT" } };
+    expect(
+      compareTypecheckPlans(
+        { ...summary, tasks: [cached, summary.tasks[1]] },
+        plan,
+        command,
+      ),
+    ).toBe("cached");
+  });
+
+  it("rejects a graph that omitted the explicitly requested root task", () => {
+    expect(
+      compareTypecheckPlans(
+        { ...summary, tasks: [] },
+        { ...plan, tasks: [root] },
+        command,
+      ),
+    ).toBe("unverified");
+    expect(
+      compareTypecheckPlans(
+        { ...summary, tasks: [summary.tasks[1]] },
+        plan,
+        command,
+      ),
+    ).toBe("unverified");
+  });
+
+  it("rejects a missing, repeated, changed or failed proof", () => {
+    expect(compare([root])).toBe("unverified");
+    expect(compare([workspace])).toBe("unverified");
+    expect(compare([...plan.tasks, root])).toBe("unverified");
+    expect(compare([workspace, { ...root, inputs: {} }])).toBe("unverified");
+    expect(compare([workspace, { ...root, envMode: "strict" }])).toBe(
+      "unverified",
+    );
+    expect(compareTypecheckPlans(summary, plan, "different")).toBe(
+      "unverified",
+    );
+    expect(compareTypecheckPlans(null, plan, command)).toBe("unverified");
+    expect(
+      compareTypecheckPlans(
+        { ...summary, execution: { exitCode: 1 } },
+        plan,
+        command,
+      ),
+    ).toBe("unverified");
   });
 });
 
