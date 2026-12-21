@@ -1,5 +1,10 @@
 # CI Reference
 
+During the development pilot, use the [delivery runbook](delivery-pilot.md)
+to coordinate submissions, investigate cancelled checks and compare the
+database, browser and local compiler trials. Pilot results do not replace a
+required check or the independent review.
+
 ## Overview
 
 Two workflow files run on every PR base, including internal stacked branches,
