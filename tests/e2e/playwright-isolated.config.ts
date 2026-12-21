@@ -9,6 +9,7 @@ export default defineConfig({
     "donor-wallet-layout.spec.ts",
     "data-table-accessibility.spec.ts",
     "popover-positioning.spec.ts",
+    "repeated-navigation-skip-link.spec.ts",
     "react-cleanup-contributions.spec.ts",
     "react-cleanup-grid.spec.ts",
     "react-cleanup-memory.spec.ts",
