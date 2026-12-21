@@ -89,7 +89,7 @@ describe("post interaction helpers", () => {
     ).rejects.toThrow("rpc failed");
   });
 
-  it("maps rows to membership sets", () => {
+  it("includes only posts with the corresponding reaction in each set", () => {
     const rows: UserPostInteractionRow[] = [
       {
         post_id: "post-1",
@@ -103,12 +103,18 @@ describe("post interaction helpers", () => {
         user_prayed: true,
         user_fired: false,
       },
+      {
+        post_id: "post-3",
+        user_liked: false,
+        user_prayed: false,
+        user_fired: true,
+      },
     ];
 
-    const setsFromRows = toUserPostInteractionSets(rows);
-
-    expect(setsFromRows.likedPostIds.has("post-1")).toBe(true);
-    expect(setsFromRows.prayedPostIds.has("post-2")).toBe(true);
-    expect(setsFromRows.firedPostIds.has("post-1")).toBe(true);
+    expect(toUserPostInteractionSets(rows)).toEqual({
+      likedPostIds: new Set(["post-1"]),
+      prayedPostIds: new Set(["post-2"]),
+      firedPostIds: new Set(["post-1", "post-3"]),
+    });
   });
 });
