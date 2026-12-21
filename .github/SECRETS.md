@@ -9,12 +9,12 @@ This file documents every secret and variable required by `.github/workflows/ci.
 
 ## Required secrets and variables
 
-| Name                            | Type                      | Used by                                                                | Purpose                                                                            |
-| ------------------------------- | ------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `TURBO_TOKEN`                   | Secret                    | `format`, `lint`, `typecheck`, `build` and `test-unit` jobs (`ci.yml`) | Vercel Turborepo remote cache authentication                                       |
-| `TURBO_TEAM`                    | **Variable** (not Secret) | `format`, `lint`, `typecheck`, `build` and `test-unit` jobs (`ci.yml`) | Vercel team slug for remote cache scoping                                          |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Secret                    | `build` job (`ci.yml`)                                                 | Supabase project URL — stub value is fine for `build` with `SKIP_ENV_VALIDATION=1` |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Secret                    | `build` job (`ci.yml`)                                                 | Supabase anon key — stub value is fine for `build` with `SKIP_ENV_VALIDATION=1`    |
+| Name                            | Type                      | Used by                                 | Purpose                                                                            |
+| ------------------------------- | ------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------- |
+| `TURBO_TOKEN`                   | Secret                    | `typecheck` and `build` jobs (`ci.yml`) | Vercel Turborepo remote cache authentication                                       |
+| `TURBO_TEAM`                    | **Variable** (not Secret) | `typecheck` and `build` jobs (`ci.yml`) | Vercel team slug for remote cache scoping                                          |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Secret                    | `build` job (`ci.yml`)                  | Supabase project URL — stub value is fine for `build` with `SKIP_ENV_VALIDATION=1` |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Secret                    | `build` job (`ci.yml`)                  | Supabase anon key — stub value is fine for `build` with `SKIP_ENV_VALIDATION=1`    |
 
 ## Notes
 
