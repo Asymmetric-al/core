@@ -125,13 +125,9 @@ export const PATCH = withOperation(
           logApiError("admin.payment_accounts.tax_time_zone", error);
         }
 
-        return NextResponse.json(
-          {
-            error: safeTaxTimeZoneErrorMessage(status, error.message),
-            requestId,
-          },
-          { status },
-        );
+        const refusal = safeTaxTimeZoneErrorMessage(status, error.message);
+
+        return NextResponse.json({ error: refusal, requestId }, { status });
       }
 
       const answer = paymentTaxTimeZoneAnswerSchema.safeParse({

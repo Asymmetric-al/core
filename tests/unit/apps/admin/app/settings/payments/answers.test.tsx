@@ -36,6 +36,7 @@ const entity = {
   country_code: "US",
   currency: "usd",
   tax_id: null,
+  tax_time_zone: null,
   currentBinding: null,
   bindings: [],
 };
