@@ -23,10 +23,8 @@ export { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 export const MIG = "supabase/migrations";
 export const COMMAND_LANE_MIGRATION = `${MIG}/20261117034638_command_lane_human_entry_points.sql`;
 export const PLATFORM_MIGRATION = `${MIG}/20261117034650_platform_schema_marker_and_health.sql`;
-export const HYGIENE_MIGRATION = `${MIG}/20261117034708_definer_execute_hygiene.sql`;
 export const DEFAULTS_MIGRATION = `${MIG}/20261117034926_close_default_privileges_and_demo_grants.sql`;
 export const GUARD_CLI = "scripts/db/require-disposable-database.mjs";
-export const CATALOG = "scripts/verify/tenant-rls-catalog.mjs";
 
 export const read = (file: string) =>
   existsSync(file) ? readFileSync(file, "utf-8") : "";
