@@ -2546,6 +2546,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(tab("Giving")).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(tab("Giving")).toHaveAttribute("aria-selected", "true");
+      const partnerTag = page.getByText("Monthly Partner", { exact: true });
+      await expect.poll(() => effectiveOpacity(partnerTag)).toBe(1);
       await snap(page, testInfo, `missionary-partner-tabs-${viewport.label}`);
       expect(
         await axeViolations(page, testInfo, "missionary-partners"),
