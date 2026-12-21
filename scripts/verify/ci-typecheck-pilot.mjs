@@ -59,9 +59,7 @@ export function compareTypecheckPlans(summary, proposed, command) {
   }
 
   if (candidates.size > 0) {
-    return candidates.size === 1 && candidates.has(ROOT_TYPECHECK)
-      ? "direct-only"
-      : "unverified";
+    return "unverified";
   }
 
   const root = summary.tasks.find((task) => task.taskId === ROOT_TYPECHECK);
@@ -141,6 +139,7 @@ export function reportTypecheckPilot(samples, filters, started, only) {
   console.log(
     "==> TYPECHECK PILOT",
     JSON.stringify({
+      graph: "explicit-root",
       evidence,
       scope: only ? "stage" : "fast",
       affectedMs: affected.ms,

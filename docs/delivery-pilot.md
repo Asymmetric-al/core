@@ -183,26 +183,29 @@ result without a separate decision.
 
 ### Local type checking
 
-On a normal authorized push, prefix the existing command with
-`CORE_TYPECHECK_PILOT=1`. Do not run a duplicate preflight to manufacture
-data. The trial observes fast profiles selecting both the affected graph
-and the direct root type checks. Both checks remain authoritative. Keep
-the local Turbo summaries private. Disable the probe by unsetting the
-variable.
+An ordinary push that changes central TypeScript files requests the root
+compiler task explicitly alongside affected workspaces. A workspace-only
+query once missed an error in a central test when it selected zero tasks.
+Keep the explicit request even when no workspace changed.
 
-Count only successful, eligible full fast pushes in the pilot. A stage
-rerun is diagnostic. Compare the measured time spent in the direct
-check with the preflight duration and record the probe overhead separately.
-Only `executed` confirms duplicate root execution with a matching candidate
-plan. `cached` and `direct-only` do not demonstrate duplicated execution.
-Investigate `unverified` observations. Compare cold and warm behavior,
-central-only and mixed changes and a deliberate invalid central type.
-Keep the fallback. In an isolated change to a central test, the ordinary
-pull request workspace command selected zero tasks and missed a real
-type error. The direct root check detected it. The queue still runs the
-full check. After twenty representative pushes, require
-equal diagnostics and at least 30 seconds or 15% median savings before
-proposing a default change.
+To compare results on a planned push, prefix it with
+`CORE_TYPECHECK_PILOT=1`. When the fast profile explicitly requests
+`//#typecheck:programs`, it also saves a private Turbo summary and runs
+`bun run typecheck:programs` directly. Either command can stop that push.
+Unset the variable to return to one command. Do not repeat the preflight
+to collect data. Stage reruns are diagnostic only.
+
+Count twenty representative successful fast pushes tagged
+`graph: "explicit-root"` separately from earlier two-command observations.
+Compare cold and warm runs, central-only and mixed changes, and separately
+verify that a deliberate central type error fails. Only `executed` confirms
+that the graph ran the same compiler task as the direct check. A cache hit
+is `cached`. Investigate `unverified`, including a missing root result.
+The reported `preflightMs` includes the trial's extra `directMs`.
+`probeMs` measures the subsequent plan comparison. Neither is a saving
+on ordinary pushes. Require equal diagnostics and at least 30 seconds or
+15% median savings in a matched comparison before proposing a further
+default change.
 
 ## Decide whether to continue
 

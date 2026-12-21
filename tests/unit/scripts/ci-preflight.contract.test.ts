@@ -784,17 +784,23 @@ describe("fast pre-push profile", () => {
     "scripts/tsconfig.json",
     "tooling/typescript-config/base.json",
   ])(
-    "adds the programs outside the workspaces to typecheck when %s changed",
+    "requests the root programs in the same Turbo graph as affected workspaces when %s changed",
     (file) => {
-      expect(stage(fastStages(["docs/ci.md", file]), "typecheck").runs).toEqual(
-        [
+      for (const files of [[file], ["apps/admin/next.config.ts", file]]) {
+        expect(stage(fastStages(files), "typecheck").runs).toEqual([
           {
-            args: ["run", "turbo", "run", "typecheck", ...AFFECTED_FILTERS],
+            args: [
+              "run",
+              "turbo",
+              "run",
+              "typecheck",
+              "//#typecheck:programs",
+              ...AFFECTED_FILTERS,
+            ],
             env: { TURBO_SCM_BASE: "origin/develop" },
           },
-          { args: ["run", "typecheck:programs"] },
-        ],
-      );
+        ]);
+      }
     },
   );
 
@@ -841,6 +847,46 @@ describe("fast pre-push profile", () => {
 });
 
 describe("local typecheck pilot", () => {
+  function trial(changedFiles: string[] | null) {
+    const stages = getFastStages({
+      changedFiles,
+      exists: everyFileExists,
+      typecheckPilot: true,
+    });
+
+    return stage(z.array(stageSchema).parse(stages), "typecheck");
+  }
+
+  it("compares the normal rooted graph with a direct check only on opted-in pushes", () => {
+    const central = "tests/unit/scripts/ci-preflight.contract.test.ts";
+
+    for (const files of [[central], [central, "apps/admin/next.config.ts"]]) {
+      const normal = stage(fastStages(files), "typecheck");
+      expect(normal.runs).toHaveLength(1);
+      expect(trial(files).runs).toEqual([
+        {
+          args: [
+            "run",
+            "turbo",
+            "run",
+            "typecheck",
+            "//#typecheck:programs",
+            ...AFFECTED_FILTERS,
+            "--summarize",
+          ],
+          env: { TURBO_SCM_BASE: "origin/develop" },
+        },
+        { args: ["run", "typecheck:programs"] },
+      ]);
+    }
+  });
+
+  it("does not add work for workspace-only, empty or unknown changes", () => {
+    for (const files of [["packages/api/src/index.ts"], [], null]) {
+      expect(trial(files)).toEqual(stage(fastStages(files), "typecheck"));
+    }
+  });
+
   const command =
     "node tooling/quality/typecheck.mts -p tests/tsconfig.node.json";
 
@@ -892,14 +938,21 @@ describe("local typecheck pilot", () => {
     ).toBe("cached");
   });
 
-  it("recognizes the central-only fallback from #3332 without claiming a saving", () => {
+  it("rejects a graph that omitted the explicitly requested root task", () => {
     expect(
       compareTypecheckPlans(
         { ...summary, tasks: [] },
         { ...plan, tasks: [root] },
         command,
       ),
-    ).toBe("direct-only");
+    ).toBe("unverified");
+    expect(
+      compareTypecheckPlans(
+        { ...summary, tasks: [summary.tasks[1]] },
+        plan,
+        command,
+      ),
+    ).toBe("unverified");
   });
 
   it("rejects a missing, repeated, changed or failed proof", () => {
@@ -975,6 +1028,35 @@ describe("fast profile lint scoped to the change", () => {
 
     expect(lint.runs).toEqual([QUERY_AFFECTED]);
   });
+
+  it.each(["turbo.json", "apps/donor/turbo.json"])(
+    "rechecks Next environment reads when %s changes",
+    (file) => {
+      const configs = [
+        "./apps/admin/next.config.ts",
+        "./apps/donor/next.config.ts",
+        "./apps/factory-console/next.config.ts",
+        "./apps/missionary/next.config.ts",
+      ];
+
+      expect(stage(fastStages([file]), "lint").runs).toEqual([
+        { command: "node", args: [...RESIDUAL, ...configs] },
+      ]);
+
+      const mixed = stage(
+        fastStages([file, "apps/admin/next.config.ts"]),
+        "lint",
+      );
+
+      expect(mixed.runs).toContainEqual({
+        args: ["run", "lint:fast", "--typed", "./apps/admin/next.config.ts"],
+      });
+      expect(mixed.runs).toContainEqual({
+        command: "node",
+        args: [...RESIDUAL, ...configs],
+      });
+    },
+  );
 
   it("splits a long list of changed files into several lint runs", () => {
     const changed = Array.from(

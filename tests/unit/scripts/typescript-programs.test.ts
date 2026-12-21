@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   checkListedPrograms,
@@ -592,7 +593,65 @@ describe("root, scripts and tooling programs", () => {
     );
 
     // The same-repository unit matrix also covers changes that select no workspace.
-    expect(workflow).toContain("run: bunx turbo run typecheck --affected");
+    expect(workflow).toContain(
+      "run: bunx turbo run typecheck //#typecheck:programs --affected",
+    );
+  });
+
+  it("keeps code and compiler inputs in the root task without hashing manuals or deployment SHAs", () => {
+    const result = execFileSync(
+      process.execPath,
+      [
+        "node_modules/turbo/bin/turbo",
+        "run",
+        "typecheck:programs",
+        "--dry=json",
+        "--cache=local:rw",
+      ],
+      { cwd: root, encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 },
+    );
+
+    const { globalCacheInputs, tasks } = z
+      .object({
+        globalCacheInputs: z.object({
+          environmentVariables: z.object({
+            specified: z.object({ env: z.array(z.string()) }),
+          }),
+        }),
+        tasks: z.tuple([
+          z.object({
+            taskId: z.literal("//#typecheck:programs"),
+            inputs: z.record(z.string(), z.string()),
+          }),
+        ]),
+      })
+      .parse(JSON.parse(result));
+
+    expect(globalCacheInputs.environmentVariables.specified.env).not.toContain(
+      "VERCEL_GIT_COMMIT_SHA",
+    );
+
+    const inputs = new Set(Object.keys(tasks[0].inputs));
+
+    for (const file of [
+      "tests/unit/scripts/typescript-programs.test.ts",
+      "apps/donor/next.config.ts",
+      "scripts/verify/ci-preflight.mjs",
+      "tooling/quality/typecheck.mts",
+      "tooling/typescript-config/base.json",
+      "tsconfig.root.json",
+      "bun.lock",
+    ]) {
+      expect(inputs.has(file), file).toBe(true);
+    }
+
+    for (const file of [
+      "docs/ci.md",
+      "openspec/project.md",
+      ".agents/skills/tdd/SKILL.md",
+    ]) {
+      expect(inputs.has(file), file).toBe(false);
+    }
   });
 
   it("compiles the Base UI browser fixture program in bun run typecheck, not only before its Playwright run", () => {

@@ -276,5 +276,5 @@ async function runCli(argv) {
 }
 
 if (invokedDirectly(import.meta.url)) {
-  runCli(process.argv.slice(2));
+  await runCli(process.argv.slice(2));
 }
