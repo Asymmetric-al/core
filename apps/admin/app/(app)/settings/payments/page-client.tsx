@@ -220,6 +220,7 @@ export default function PaymentAccountsPage() {
   const [taxIds, setTaxIds] = useState<Record<string, string>>({});
   const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
   const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
+  const [taxTimeZones, setTaxTimeZones] = useState<Record<string, string>>({});
 
   const [savingTaxIds, setSavingTaxIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -228,6 +229,7 @@ export default function PaymentAccountsPage() {
   const readSeq = useRef(0);
   const appliedRead = useRef(0);
   const unconfirmedTaxIds = useRef<Record<string, string>>({});
+  const unconfirmedTaxTimeZones = useRef<Record<string, string>>({});
 
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
@@ -280,6 +282,18 @@ export default function PaymentAccountsPage() {
     setTaxIdErrors((prev) => without(prev, entityIds));
   };
 
+  const dropZoneDrafts = (
+    entityIds: string[],
+    sent: Readonly<Record<string, string>>,
+  ) => {
+    setTaxTimeZones((prev) =>
+      without(
+        prev,
+        entityIds.filter((id) => prev[id] === sent[id]),
+      ),
+    );
+  };
+
   const reread = useRereadAfterUnknown(
     ACCOUNTS_KEY,
     {
@@ -294,6 +308,14 @@ export default function PaymentAccountsPage() {
       const sent = { ...unconfirmedTaxIds.current };
       unconfirmedTaxIds.current = without(sent, released);
       dropDrafts(released, sent);
+
+      const releasedZones = things
+        .filter((thing) => thing.startsWith("taxTimeZone:"))
+        .map((thing) => thing.slice("taxTimeZone:".length));
+
+      const sentZones = { ...unconfirmedTaxTimeZones.current };
+      unconfirmedTaxTimeZones.current = without(sentZones, releasedZones);
+      dropZoneDrafts(releasedZones, sentZones);
     },
   );
 
@@ -331,6 +353,7 @@ export default function PaymentAccountsPage() {
     setLoadError(null);
     setTaxIds({});
     setTaxIdErrors({});
+    setTaxTimeZones({});
     reread.readAgain();
   };
 
@@ -717,14 +740,35 @@ export default function PaymentAccountsPage() {
 
                     <TaxTimeZoneForm
                       entity={entity}
+                      draft={taxTimeZones[entity.id] ?? null}
                       held={isHeld("taxTimeZone", entity.id)}
-                      onSaved={() => runDetached(readAccounts())}
-                      onUnknown={(error) =>
+                      onDraftChange={(zone) =>
+                        setTaxTimeZones((prev) => ({
+                          ...prev,
+                          [entity.id]: zone,
+                        }))
+                      }
+                      onSaved={(sent) => {
+                        const refreshAfterSave = async () => {
+                          const { applied } = await readAccounts();
+
+                          if (applied) {
+                            dropZoneDrafts([entity.id], { [entity.id]: sent });
+                          }
+                        };
+
+                        runDetached(refreshAfterSave());
+                      }}
+                      onUnknown={(error, sent) => {
+                        unconfirmedTaxTimeZones.current = {
+                          ...unconfirmedTaxTimeZones.current,
+                          [entity.id]: sent,
+                        };
                         reread.afterWriteError(
                           error,
                           heldKey("taxTimeZone", entity.id),
-                        )
-                      }
+                        );
+                      }}
                     />
 
                     {canStartOnboarding ? (

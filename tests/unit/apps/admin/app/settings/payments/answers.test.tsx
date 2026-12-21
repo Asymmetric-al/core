@@ -833,3 +833,146 @@ describe("The payment accounts screen reads each answer through the route's sche
     );
   });
 });
+
+describe("tax time zone drafts after the authoritative read (AL-2671 FR-01, review thread B)", () => {
+  const zoneReceipt = (zone: string) => ({
+    result: {
+      tenant_id: "00000000-0000-0000-0000-000000000001",
+      legal_entity_id: entity.id,
+      tax_time_zone: zone,
+      changed: true,
+    },
+    requestId: "request-zone",
+  });
+
+  const zoneField = () =>
+    screen.getByRole("combobox", { name: "Tax time zone" });
+
+  async function chooseZone(name: string) {
+    fireEvent.click(zoneField());
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search time zones",
+    });
+
+    fireEvent.change(search, { target: { value: name } });
+    await screen.findByRole("option", { name });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(zoneField().textContent).toContain(name));
+  }
+
+  async function saveZone(name: string) {
+    await screen.findByText("GiveHope Organization");
+    await chooseZone(name);
+    fireEvent.change(screen.getByLabelText("Time zone audit reason"), {
+      target: { value: "The ministry files its taxes there" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save time zone" }));
+  }
+
+  it("after an unconfirmed save, shows the zone the read that releases it finds stored, never the zone it sent", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(read.promise);
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    expect(toast.error).toHaveBeenCalledWith(
+      "Tax time zone may have been saved",
+      { description: UNKNOWN_CHANGE },
+    );
+
+    read.answer(json(accounts([entity])));
+
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save time zone" })),
+      ).toBe(false),
+    );
+    expect(zoneField().textContent).toContain("Not set");
+    expect(zoneField().textContent).not.toContain("America/Chicago");
+  });
+
+  it("keeps a zone chosen while an unconfirmed save is read again, once that read releases the save", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(read.promise);
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    await chooseZone("America/Denver");
+
+    read.answer(json(accounts([entity])));
+
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save time zone" })),
+      ).toBe(false),
+    );
+    expect(zoneField().textContent).toContain("America/Denver");
+  });
+
+  it("after the route's receipt, shows the zone the read after it finds stored", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json(zoneReceipt("America/Chicago")))
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/New_York" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(zoneField().textContent).toContain("America/New_York"),
+    );
+  });
+
+  it("Refresh shows the stored zone in place of a zone chosen and not saved", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json(accounts([entity])));
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Organization");
+    await chooseZone("America/Chicago");
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(zoneField().textContent).toContain("Not set"));
+  });
+
+  it("after a saved zone, a later Refresh shows what is stored then, not the zone this screen sent", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json(zoneReceipt("America/Chicago")))
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/Chicago" }])),
+      )
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/New_York" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Tax time zone saved",
+        expect.anything(),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(4));
+    await waitFor(() =>
+      expect(zoneField().textContent).toContain("America/New_York"),
+    );
+  });
+});

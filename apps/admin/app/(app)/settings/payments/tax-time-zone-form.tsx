@@ -37,16 +37,19 @@ function timeZoneOptions(current: string | null): SearchableSelectOption[] {
 
 export function TaxTimeZoneForm({
   entity,
+  draft,
   held,
+  onDraftChange,
   onSaved,
   onUnknown,
 }: {
   entity: PaymentLegalEntity;
+  draft: string | null;
   held: boolean;
-  onSaved: () => void;
-  onUnknown: (error: UnknownOutcomeError) => void;
+  onDraftChange: (zone: string) => void;
+  onSaved: (sent: string) => void;
+  onUnknown: (error: UnknownOutcomeError, sent: string) => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -106,7 +109,7 @@ export function TaxTimeZoneForm({
       toast.success("Tax time zone saved", {
         description: `${entity.legal_name} now dates gifts in ${answer.result.tax_time_zone}.`,
       });
-      onSaved();
+      onSaved(zone);
     } catch (error_) {
       const message =
         error_ instanceof Error ? error_.message : "Request failed.";
@@ -115,7 +118,7 @@ export function TaxTimeZoneForm({
         toast.error("Tax time zone may have been saved", {
           description: message,
         });
-        onUnknown(error_);
+        onUnknown(error_, zone);
 
         return;
       }
@@ -141,7 +144,7 @@ export function TaxTimeZoneForm({
             value={zone}
             onValueChange={(value) => {
               if (value !== null) {
-                setDraft(value);
+                onDraftChange(value);
               }
             }}
             disabled={saving}
