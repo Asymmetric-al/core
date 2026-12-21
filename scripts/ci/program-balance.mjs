@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { appendFileSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 
 function select(pattern) {
   const files = globSync(
