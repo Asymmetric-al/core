@@ -8,7 +8,6 @@ import type {
   EveEngineeringMonitorConfig,
   EveEngineeringMonitorEvidence,
 } from "@asym/api/eve/engineering-monitors";
-import type { enqueueEveEngineeringFindingNotifications } from "@asym/api/eve/notifications";
 
 type FollowupOutcome = Awaited<
   ReturnType<typeof runEveEngineeringMonitorFollowup>
@@ -16,7 +15,7 @@ type FollowupOutcome = Awaited<
 
 type CommentRefusal = { published: false; reason: "comment_lookup_incomplete" };
 
-export async function processMonitorSample(input: {
+export async function processMonitorSample<NotificationResult>(input: {
   config: EveEngineeringMonitorConfig;
   github: EveMonitorGithubReader;
   now: Date;
@@ -26,9 +25,7 @@ export async function processMonitorSample(input: {
     finding: EveEngineeringFinding,
     outcome: FollowupOutcome | CommentRefusal,
   ) => Promise<void>;
-  notify: (
-    finding: EveEngineeringFinding,
-  ) => ReturnType<typeof enqueueEveEngineeringFindingNotifications>;
+  notify: (finding: EveEngineeringFinding) => Promise<NotificationResult>;
 }) {
   const incomplete: string[] = [];
 
