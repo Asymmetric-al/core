@@ -434,6 +434,7 @@ const server = http.createServer((req, res) => {
         email: `${person.userId}@example.test`,
         first_name: "Fixture",
         last_name: "Person",
+        display_name: null,
         avatar_url: process.env.SUPABASE_STUB_AVATAR_URL || null,
       };
 
