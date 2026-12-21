@@ -43,10 +43,12 @@ const gift = (overrides: Partial<Transaction>): Transaction => ({
   ...overrides,
 });
 
-const fixture = vi.hoisted(() => ({
-  data: [] as unknown[],
-  donorName: null as string | null,
-}));
+const fixture = vi.hoisted<{ data: unknown[]; donorName: string | null }>(
+  () => ({
+    data: [],
+    donorName: null,
+  }),
+);
 
 const originalTz = process.env.TZ;
 

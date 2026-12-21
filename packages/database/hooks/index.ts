@@ -259,13 +259,7 @@ export type {
   MemberCareDetailResponse,
 } from "./member-care";
 
-export type {
-  LinkedEntities,
-  LinkedMissionary,
-  Location,
-  LocationStatus,
-  LocationType,
-} from "./admin-locations";
+export type { Location, LocationStatus, LocationType } from "./admin-locations";
 
 export type { CrmGridRow } from "@asym/database/types";
 

@@ -8,7 +8,6 @@ import {
   MACRO_ACTION_LABELS,
   INBOX_VIEW_LABELS,
   INBOX_LAYOUT_LABELS,
-  SAVED_VIEW_SCOPE_LABELS,
 } from "../../../../../../../apps/admin/features/support-hub/lib/status-labels";
 
 test("uses one typed sentence-case settings vocabulary", () => {
@@ -22,7 +21,6 @@ test("uses one typed sentence-case settings vocabulary", () => {
   );
   expect(INBOX_VIEW_LABELS.mine).toBe("Mine");
   expect(INBOX_LAYOUT_LABELS.table).toBe("Table");
-  expect(SAVED_VIEW_SCOPE_LABELS.personal).toBe("Personal");
 });
 
 test("reuses view and layout label maps at both switchers", () => {

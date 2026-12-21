@@ -258,8 +258,8 @@ For each Vercel project (`admin`, `donor`, `missionary`):
 | `RESEND_API_KEY`                     |
 | `RESEND_WEBHOOK_SECRET`              |
 | `RESEND_ENCRYPTION_KEY`              |
-| `CLOUDINARY_CLOUD_NAME`              |
-| `CLOUDINARY_API_KEY`                 |
+| `NEXT_PUBLIC_CLOUDINARY_ENABLED`     |
+| `NEXT_PUBLIC_CLOUDINARY_API_KEY`     |
 | `CLOUDINARY_API_SECRET`              |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`  |
 

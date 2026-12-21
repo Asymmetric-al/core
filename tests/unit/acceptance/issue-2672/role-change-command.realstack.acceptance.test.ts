@@ -283,7 +283,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       return { role: "staff", staff: "finance", admin: false };
     }
 
-    return { role, staff: null as string | null, admin: false };
+    return { role, staff: null, admin: false };
   }
 
   const lit = (v: string | null) =>
