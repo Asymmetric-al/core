@@ -216,9 +216,9 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
       [s.tenant, `R1a ${label}`],
     );
     await db.query(
-      `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
-       VALUES ($1, $3, 'R1a entity', 'US', 'usd', 'R1a Legal Inc.'),
-              ($2, $3, 'R1a second entity', 'US', 'usd', 'R1a Second Inc.')`,
+      `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name, tax_time_zone)
+       VALUES ($1, $3, 'R1a entity', 'US', 'usd', 'R1a Legal Inc.', 'America/New_York'),
+              ($2, $3, 'R1a second entity', 'US', 'usd', 'R1a Second Inc.', 'America/New_York')`,
       [s.entity, s.otherEntity, s.tenant],
     );
     await db.query(
