@@ -1001,15 +1001,6 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/auth/cleanup-demo-users.ts",
-    "scope": "production",
-    "line": 217,
-    "column": 53,
-    "kind": "call",
-    "name": "getAdminClient",
-    "database": "generated"
-  },
-  {
     "file": "packages/api/src/auth/demo-account.ts",
     "scope": "production",
     "line": 165,
