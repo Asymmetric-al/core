@@ -7,12 +7,12 @@ separately define the behavior still to implement and qualify.
 
 ## Project Overview
 
-| Application          | Source                    | Current route examples                                                                                                                                                                          | Responsibility                             |
-| -------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Mission Control      | `apps/admin`              | `/<tenant>`, `/<tenant>/crm`, `/<tenant>/contributions`, `/<tenant>/support`, `/web-studio`                                                                                                     | Staff operations and tenant administration |
-| Donor experience     | `apps/donor`              | `/donor-dashboard` and its `history`, `pledges` (recurring gifts), `wallet`, `feed` and `settings` pages; `/auth/monthly-gifts`, the one page a suspended organization's donor keeps (plan 5.5) | Authenticated donor self-service           |
-| Missionary workspace | `apps/missionary`         | `/<tenant>`, `/<tenant>/donors`, `/<tenant>/feed`, `/<tenant>/tasks`                                                                                                                            | Role-scoped missionary work                |
-| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/terms`, `/` and each page through the release catch-all                                                                                                              | Existing public content and giving paths   |
+| Application          | Source                    | Current route examples                                                                                   | Responsibility                             |
+| -------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Mission Control      | `apps/admin`              | `/<tenant>`, `/<tenant>/crm`, `/<tenant>/contributions`, `/<tenant>/support`, `/web-studio`              | Staff operations and tenant administration |
+| Donor experience     | `apps/donor`              | `/donor-dashboard` and its `history`, `pledges` (recurring gifts), `wallet`, `feed` and `settings` pages | Authenticated donor self-service           |
+| Missionary workspace | `apps/missionary`         | `/<tenant>`, `/<tenant>/donors`, `/<tenant>/feed`, `/<tenant>/tasks`                                     | Role-scoped missionary work                |
+| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/terms`, `/` and each page through the release catch-all                       | Existing public content and giving paths   |
 
 API routes are listed in [`runtime-map.md`](./runtime-map.md). The public route examples include prototype and partial implementations. Their
 existence does not establish the adopted Phase 22–26 privacy, publication,
@@ -22,7 +22,8 @@ screens is a demo tenant, not the platform's organization or authoritative data.
 Mission Control's ordinary routes live under `apps/admin/app/(app)`; its
 Payload engine routes live under `apps/admin/app/(payload)`. The donor portal
 lives under `apps/donor/app/(dashboard)/donor-dashboard` and the public site
-under `apps/donor/app/(public)`.
+under `apps/donor/app/(public)`. A donor of a suspended organization keeps one
+page, `/auth/monthly-gifts`: their live monthly gifts and the stop (plan 5.5).
 
 The [December 2 domain decision](../../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) assigns each verified organization domain its public website, including guest checkout when enabled. The public host identifies the Site and organization. Sign-in, callbacks, session cookies, the donor portal, signed-in or repeat checkout, Mission Control, the missionary workspace and Web Studio use Core-controlled origins. A public handoff can return a visitor only to a validated public page on an active website name of the same organization.
 
