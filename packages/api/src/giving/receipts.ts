@@ -293,24 +293,6 @@ const contentOf = (receipt: DonationReceiptEmail) => ({
   text: receipt.text,
 });
 
-export async function receiptRecipientDonorId(input: {
-  supabaseAdmin: SupabaseAdminClient;
-  tenantId: string;
-  stagedGiftId: string | null;
-}): Promise<string | null> {
-  if (!input.stagedGiftId) {
-    return null;
-  }
-
-  const gift = await loadStagedGiftById({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    stagedGiftId: input.stagedGiftId,
-  });
-
-  return gift.donorId;
-}
-
 type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>> & {
   corrections?: ContributionAdjustmentRecord[];
   correctedPaymentStatus?: string | null;

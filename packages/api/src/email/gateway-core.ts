@@ -1236,25 +1236,3 @@ export async function deferMailTarget(
 
   return { deferred: row.deferred === true };
 }
-
-export async function repairMailGift(
-  client: MailClient,
-  input: {
-    tenantId: string;
-    purpose: MailPurpose;
-    stagedGiftId: string;
-    sourceId: string;
-  },
-) {
-  const row = await call(client, {
-    fn: "mail_delivery_repair_anchored",
-    args: {
-      p_expected_tenant_id: input.tenantId,
-      p_gift_id: input.stagedGiftId,
-      p_purpose: input.purpose,
-      p_source_id: input.sourceId,
-    },
-  });
-
-  return { repaired: row.repaired === true, recordId: asString(row.id) };
-}

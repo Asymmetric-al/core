@@ -29,10 +29,6 @@ export interface RunMacroResult {
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/**
- * Prefer the adapter's atomic macro command when it is available.
- * Other adapters apply the individual actions below.
- */
 export async function runSupportMacroOnServer(
   input: RunMacroInput,
   supportHubAdapter = defaultAdapter,
