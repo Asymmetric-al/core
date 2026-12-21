@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   fetchUserPostInteractions,
-  fetchUserPostInteractionSets,
   toUserPostInteractionSets,
 } from "../../packages/database/supabase/post-interactions";
 import type { UserPostInteractionRow } from "../../packages/database/supabase/post-interactions";
@@ -90,7 +89,7 @@ describe("post interaction helpers", () => {
     ).rejects.toThrow("rpc failed");
   });
 
-  it("maps rows to membership sets", async () => {
+  it("includes only posts with the corresponding reaction in each set", () => {
     const rows: UserPostInteractionRow[] = [
       {
         post_id: "post-1",
@@ -104,24 +103,18 @@ describe("post interaction helpers", () => {
         user_prayed: true,
         user_fired: false,
       },
+      {
+        post_id: "post-3",
+        user_liked: false,
+        user_prayed: false,
+        user_fired: true,
+      },
     ];
 
-    const { supabaseAdmin } = interactionClient(rows);
-
-    const setsFromRows = toUserPostInteractionSets(rows);
-
-    const setsFromFetch = await fetchUserPostInteractionSets(
-      supabaseAdmin,
-      "user-1",
-      ["post-1", "post-2"],
-    );
-
-    expect(setsFromRows.likedPostIds.has("post-1")).toBe(true);
-    expect(setsFromRows.prayedPostIds.has("post-2")).toBe(true);
-    expect(setsFromRows.firedPostIds.has("post-1")).toBe(true);
-
-    expect([...setsFromFetch.likedPostIds]).toEqual(["post-1"]);
-    expect([...setsFromFetch.prayedPostIds]).toEqual(["post-2"]);
-    expect([...setsFromFetch.firedPostIds]).toEqual(["post-1"]);
+    expect(toUserPostInteractionSets(rows)).toEqual({
+      likedPostIds: new Set(["post-1"]),
+      prayedPostIds: new Set(["post-2"]),
+      firedPostIds: new Set(["post-1", "post-3"]),
+    });
   });
 });

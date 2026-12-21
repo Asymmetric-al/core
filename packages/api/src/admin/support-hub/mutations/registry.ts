@@ -7,8 +7,6 @@ import {
   saveInboxSettingsSchema,
   saveLabelSchema,
   saveMacroSchema,
-  saveNotificationPreferencesSchema,
-  saveSavedViewSchema,
   saveSignatureSchema,
   saveSlaPolicySchema,
   saveTeamSchema,
@@ -22,8 +20,6 @@ import type {
   SaveInboxSettingsInput,
   SaveLabelInput,
   SaveMacroInput,
-  SaveNotificationPreferencesInput,
-  SaveSavedViewInput,
   SaveSignatureInput,
   SaveSlaPolicyInput,
   SaveTeamInput,
@@ -84,12 +80,6 @@ export const saveSupportCannedResponse = async (
 export const deleteSupportCannedResponse = (id: string) =>
   supportHubAdapter.cannedResponses.delete(id);
 
-export const saveSupportSavedView = (input: SaveSavedViewInput) =>
-  supportHubAdapter.savedViews.save(saveSavedViewSchema.parse(input));
-
-export const deleteSupportSavedView = (id: string) =>
-  supportHubAdapter.savedViews.delete(id);
-
 export const saveSupportTeam = (input: SaveTeamInput) =>
   supportHubAdapter.teams.save(saveTeamSchema.parse(input));
 
@@ -133,10 +123,3 @@ export const deleteSupportAutomationRule = (id: string) =>
 
 export const saveSupportInboxSettings = (input: SaveInboxSettingsInput) =>
   supportHubAdapter.inboxSettings.save(saveInboxSettingsSchema.parse(input));
-
-export const saveSupportNotificationPreferences = (
-  input: SaveNotificationPreferencesInput,
-) =>
-  supportHubAdapter.notificationPreferences.save(
-    saveNotificationPreferencesSchema.parse(input),
-  );
