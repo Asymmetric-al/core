@@ -1,7 +1,7 @@
 # Code Quality, Linting, Formatting, and Comments
 
-Core uses Ultracite `8.4.0` presets, Oxlint `1.98.0` with TSRS `7.1.0` for
-typed lint, Oxfmt `0.83.0` and three narrow ESLint bridges. TSRS also runs
+Core uses Ultracite `8.4.0` presets, Oxlint `1.99.0` with TSRS `7.1.0` for
+typed lint, Oxfmt `0.84.0` and three narrow ESLint bridges. TSRS also runs
 every type check, through `tooling/quality/typecheck.mts`. Workspaces and the
 root `@typescript/native` alias pin `typescript@7.1.2`, the release TSRS
 `7.1.0` ports, for Next builds, editors and the type tests. The root
