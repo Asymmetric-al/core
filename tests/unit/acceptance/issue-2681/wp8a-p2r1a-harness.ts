@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import type pg from "pg";
@@ -13,6 +14,29 @@ import {
 } from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+
+const GIFT_DATE_AT_PAYMENT =
+  "supabase/migrations/20270257020000_al2671_gift_date_at_payment.sql";
+
+const GIFT_DATE_AT_PAYMENT_ROLLBACK =
+  "supabase/migrations/rollback_20270257020000_al2671_gift_date_at_payment.sql";
+
+function transactionBody(file: string) {
+  const sql = readFileSync(file, "utf-8");
+
+  return sql.slice(
+    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
+    sql.lastIndexOf("\nCOMMIT;"),
+  );
+}
+
+export async function unwindGiftDateAtPayment(db: pg.Client) {
+  await db.query(transactionBody(GIFT_DATE_AT_PAYMENT_ROLLBACK));
+}
+
+export async function reapplyGiftDateAtPayment(db: pg.Client) {
+  await db.query(transactionBody(GIFT_DATE_AT_PAYMENT));
+}
 
 export type Row = ReturnType<typeof readRow>;
 
@@ -209,6 +233,14 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
   const fx = { A: side(), B: side() };
   await role(db, null);
 
+  const zoned = await db.query<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_attribute
+        WHERE attrelid = 'public.legal_entities'::regclass
+          AND attname = 'tax_time_zone' AND NOT attisdropped
+     ) AS present`,
+  );
+
   for (const [label, s] of Object.entries(fx)) {
     const intent = randomUUID();
     await db.query(
@@ -216,11 +248,19 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
       [s.tenant, `R1a ${label}`],
     );
     await db.query(
-      `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name, tax_time_zone)
-       VALUES ($1, $3, 'R1a entity', 'US', 'usd', 'R1a Legal Inc.', 'America/New_York'),
-              ($2, $3, 'R1a second entity', 'US', 'usd', 'R1a Second Inc.', 'America/New_York')`,
+      `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+       VALUES ($1, $3, 'R1a entity', 'US', 'usd', 'R1a Legal Inc.'),
+              ($2, $3, 'R1a second entity', 'US', 'usd', 'R1a Second Inc.')`,
       [s.entity, s.otherEntity, s.tenant],
     );
+
+    if (zoned.rows[0]?.present === true) {
+      await db.query(
+        "UPDATE public.legal_entities SET tax_time_zone = 'America/New_York' WHERE tenant_id = $1",
+        [s.tenant],
+      );
+    }
+
     await db.query(
       `INSERT INTO public.payment_onboarding_intents
          (id, tenant_id, legal_entity_id, livemode, version, status, reason, created_by, assignment_id,
