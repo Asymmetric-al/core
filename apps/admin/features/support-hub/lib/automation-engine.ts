@@ -23,12 +23,6 @@ export interface AutomationEvaluationResult {
   ruleId: string;
   matches: boolean;
   reasons: string[];
-  /**
-   * Actions translated into the existing `SupportMacroAction` shape, the same
-   * action vocabulary the server-side macro run (`support_run_macro`) uses,
-   * so no parallel dispatcher is needed. Returns `[]` when `matches` is `false`
-   * or when every action is unsupported in the current action surface.
-   */
   plannedActions: SupportMacroAction[];
   /**
    * Actions that could not be mapped onto `SupportMacroAction` (currently
@@ -146,7 +140,7 @@ function evaluateCondition(
     }
 
     default: {
-      const _exhaustive: never = condition;
+      condition satisfies never;
 
       return { passed: false, reason: "Unknown condition." };
     }
@@ -193,7 +187,7 @@ function mapActionToMacroAction(
     }
 
     default: {
-      const _exhaustive: never = action;
+      action satisfies never;
 
       return null;
     }

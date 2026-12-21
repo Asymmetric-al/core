@@ -62,11 +62,16 @@ const network = vi.hoisted(() => {
   return { reached, fetchSpy };
 });
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<{
+  userId: string | null;
+  rows: unknown[];
+  sessionReads: number;
+  lookups: string[];
+}>(() => ({
+  userId: null,
+  rows: [],
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: With path routing off, the staff and Studio redirects depend on the fixture's assignment rows and signed-in identity, unavailable from a local cookie.

@@ -118,9 +118,9 @@ describe("useInboxShortcuts", () => {
   });
 
   it("leaves Escape to the palette or menu that is open, even with every action handled", () => {
-    const every = Object.fromEntries(
-      SUPPORT_INBOX_KEYMAP.map((entry) => [entry.action, vi.fn()]),
-    ) as SupportShortcutHandlers;
+    const every: SupportShortcutHandlers = Object.fromEntries(
+      SUPPORT_INBOX_KEYMAP.map((entry) => [entry.action, vi.fn()] as const),
+    );
 
     render(<Inbox handlers={every} onGlobalSearch={vi.fn<() => void>()} />);
     expect(press("Conversation card", { key: "Escape" })).toBe(true);

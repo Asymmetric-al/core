@@ -162,16 +162,28 @@ const adminKey = vi.hoisted(() => {
   return marker;
 });
 
-const storeState = vi.hoisted(() => ({
+interface OwnershipStore {
+  rows: Map<string, OwnershipRow>;
+  adminClientAvailable: boolean;
+  insertError: { code?: string; message: string } | null;
+  getAdminClientCalls: number;
+  insertCalls: number;
+  selectCalls: number;
+  operatorLevels: Map<string, "aal1" | "aal2">;
+  operatorCheckFailure: "error" | "throw" | null;
+  operatorChecks: (string | null)[];
+}
+
+const storeState = vi.hoisted((): OwnershipStore => ({
   rows: new Map<string, OwnershipRow>(),
   adminClientAvailable: true,
-  insertError: null as { code?: string; message: string } | null,
+  insertError: null,
   getAdminClientCalls: 0,
   insertCalls: 0,
   selectCalls: 0,
   operatorLevels: new Map<string, "aal1" | "aal2">(),
-  operatorCheckFailure: null as "error" | "throw" | null,
-  operatorChecks: [] as (string | null)[],
+  operatorCheckFailure: null,
+  operatorChecks: [],
 }));
 
 function createFakeAdminClient() {

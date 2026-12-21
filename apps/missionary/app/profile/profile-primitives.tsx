@@ -143,18 +143,18 @@ export function PreviewToggle({
   value: "mobile" | "desktop";
   onChange: (v: "mobile" | "desktop") => void;
 }) {
+  const indicatorStyle = {
+    "--preview-indicator-left": value === "mobile" ? "4px" : "50%",
+    width: "calc(50% - 4px)",
+  } satisfies React.CSSProperties & { "--preview-indicator-left": string };
+
   return (
     <div className="relative bg-muted border border-border p-1 rounded-lg flex">
       <motion.div
         className="absolute top-1 bottom-1 left-(--preview-indicator-left) bg-card rounded-md shadow-sm"
         layout
         transition={springTransition}
-        style={
-          {
-            "--preview-indicator-left": value === "mobile" ? "4px" : "50%",
-            width: "calc(50% - 4px)",
-          } as React.CSSProperties
-        }
+        style={indicatorStyle}
       />
       <ToggleGroup
         aria-label="Draft preview"

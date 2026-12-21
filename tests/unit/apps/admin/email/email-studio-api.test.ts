@@ -347,7 +347,9 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     preheader: "Preview",
   };
 
-  function replying(reply: "throws" | "cut off" | [unknown, number]) {
+  type Reply = "throws" | "cut off" | [unknown, number];
+
+  function replying(reply: Reply) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -370,17 +372,14 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     );
   }
 
-  it.each([
-    ["an answer cut off", "cut off" as const],
+  it.each<[string, Reply]>([
+    ["an answer cut off", "cut off"],
     [
       "a 2xx that is not the save's receipt",
-      [{ success: true, template: { id: "tmpl_1" } }, 201] as [unknown, number],
+      [{ success: true, template: { id: "tmpl_1" } }, 201],
     ],
-    [
-      "a server failure",
-      [{ error: "Internal error" }, 500] as [unknown, number],
-    ],
-    ["a request that threw after it was sent", "throws" as const],
+    ["a server failure", [{ error: "Internal error" }, 500]],
+    ["a request that threw after it was sent", "throws"],
   ])("says a save may have been made after %s", async (_, reply) => {
     replying(reply);
 
@@ -403,7 +402,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     expect(failure.message).toBe("A template with this name already exists.");
   });
 
-  it.each([
+  it.each<[string, Reply]>([
     [
       "the provider's unanswered reply",
       [
@@ -415,14 +414,14 @@ describe("an email studio write whose outcome is unknown is never a failure and 
           auditLogged: true,
         },
         502,
-      ] as [unknown, number],
+      ],
     ],
     [
       "a server failure that is not the route's refusal",
-      [{ error: "Internal error" }, 500] as [unknown, number],
+      [{ error: "Internal error" }, 500],
     ],
-    ["an answer cut off", "cut off" as const],
-    ["a request that threw after it was sent", "throws" as const],
+    ["an answer cut off", "cut off"],
+    ["a request that threw after it was sent", "throws"],
   ])("says a test email may have been sent after %s", async (_, reply) => {
     replying(reply);
 

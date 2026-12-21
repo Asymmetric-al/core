@@ -61,6 +61,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -87,6 +89,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - name: Verify approved Node runtime
         run: node scripts/verify/node-version.mjs
       - run: bun ci --no-cache --backend=copyfile
@@ -158,6 +162,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -170,14 +176,17 @@ jobs:
         run: bun run lint
       - name: Check the comment ratchet
         env:
-          COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
-          COMMENT_RATCHET_PUSHED_FROM: ${{ github.event_name == 'push' && github.event.before || '' }}
-        run: bun run verify:comments
+          QUALITY_RATCHET_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || github.event_name != 'workflow_dispatch' && 'missing-base' || '' }}
+        run: bun run verify:comments -- --require-base
       - name: Check the service-key ceiling against the base
         env:
           SERVICE_ROLE_CEILING_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
           SERVICE_ROLE_CEILING_PUSHED_FROM: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: bun run verify:service-role-clients -- --require-base
+      - name: Check the UI suppression ledger
+        env:
+          QUALITY_RATCHET_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || github.event_name != 'workflow_dispatch' && 'missing-base' || '' }}
+        run: bun run verify:ui-suppressions
       - name: Check data access boundary
         run: bun run verify:data-boundary
 
@@ -210,6 +219,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -250,6 +261,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -306,6 +319,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
@@ -347,6 +362,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
       - run: bun ci --no-cache --backend=copyfile
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify

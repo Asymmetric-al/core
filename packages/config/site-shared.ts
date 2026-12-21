@@ -1,5 +1,29 @@
 export const DEFAULT_SITE_URL = "https://givehope.org";
 
+export type SiteVerification = Readonly<
+  Record<"google" | "bing" | "yandex", string | undefined>
+>;
+
+interface OptionalSiteDetails {
+  phone: string | undefined;
+  address: Record<
+    "region" | "city" | "street" | "postalCode",
+    string | undefined
+  >;
+  youtube: string | undefined;
+}
+
+const details: OptionalSiteDetails = {
+  phone: undefined,
+  address: {
+    region: undefined,
+    city: undefined,
+    street: undefined,
+    postalCode: undefined,
+  },
+  youtube: undefined,
+};
+
 export const siteConfigShared = {
   name: "GiveHope",
   shortName: "GH",
@@ -13,13 +37,10 @@ export const siteConfigShared = {
     foundingDate: "2019",
     nonprofitStatus: "501c3",
     email: "support@givehope.org",
-    phone: undefined as string | undefined,
+    phone: details.phone,
     address: {
       country: "US",
-      region: undefined as string | undefined,
-      city: undefined as string | undefined,
-      street: undefined as string | undefined,
-      postalCode: undefined as string | undefined,
+      ...details.address,
     },
   },
 
@@ -29,7 +50,7 @@ export const siteConfigShared = {
     facebook: "https://facebook.com/givehope",
     instagram: "https://instagram.com/givehope",
     linkedin: "https://linkedin.com/company/givehope",
-    youtube: undefined as string | undefined,
+    youtube: details.youtube,
   },
 
   keywords: [
