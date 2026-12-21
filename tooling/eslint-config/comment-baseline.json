@@ -649,7 +649,7 @@
   "packages/api/src/stripe/verify-event.ts": 1,
   "packages/api/src/upload/image.ts": 2,
   "packages/api/src/workflows/adapters/inbound-email.ts": 14,
-  "packages/api/src/workflows/adapters/inbound-routing.ts": 21,
+  "packages/api/src/workflows/adapters/inbound-routing.ts": 6,
   "packages/api/src/workflows/admin-client.ts": 1,
   "packages/api/src/workflows/claims.ts": 3,
   "packages/api/src/workflows/dispatch.ts": 2,

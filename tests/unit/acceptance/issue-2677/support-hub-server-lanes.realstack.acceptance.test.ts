@@ -627,6 +627,162 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("confirms domain defaults, redirects an active route on conflict, and keeps route audit history after delete", () =>
+      inTx(async () => {
+        const auditFor = (verb: string) =>
+          db.query(
+            `select metadata from public.support_audit_log where tenant_id = $1 and verb = $2 order by created_at asc`,
+            [allIds.TA, verb],
+          );
+
+        const unconfirmed = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'domain_default', ' Example.ORG ', false) as res`,
+        );
+
+        expect(unconfirmed.code, unconfirmed.message).toBeNull();
+        expect(unconfirmed.rows[0]?.res).toMatchObject({
+          status: "confirmation_required",
+          route_id: null,
+          resumed_pending_reviews: 0,
+        });
+
+        const refusedRoutes = await db.query(
+          `select id from public.support_inbound_routes where tenant_id = $1 and scope = 'domain_default'`,
+          [allIds.TA],
+        );
+
+        expect(refusedRoutes.rows).toEqual([]);
+        expect(
+          (await auditFor("inbound_route_confirmation_required")).rows,
+        ).toEqual([
+          {
+            metadata: {
+              savedScope: "domain_default",
+              savedValue: "example.org",
+              domainDefaultConfirmationAccepted: false,
+              inboundEmailId: allIds.inboundA2,
+            },
+          },
+        ]);
+
+        const stillPending = await db.query(
+          `select status from public.support_inbound_routing_reviews where id = $1`,
+          [allIds.reviewA1],
+        );
+
+        expect(readColumn(stillPending.rows[0], "status")).toBe("pending");
+
+        const confirmed = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A1}', 'domain_default', ' Example.ORG ', true) as res`,
+        );
+
+        expect(confirmed.code, confirmed.message).toBeNull();
+        expect(confirmed.rows[0]?.res).toMatchObject({ status: "saved" });
+
+        const domainRouteId = readText(
+          readColumn(confirmed.rows[0]?.res, "route_id"),
+        );
+
+        const domainRoute = await db.query(
+          `select scope, match_value, inbox_id, is_active from public.support_inbound_routes where id = $1`,
+          [domainRouteId],
+        );
+
+        expect(domainRoute.rows).toEqual([
+          {
+            scope: "domain_default",
+            match_value: "example.org",
+            inbox_id: INBOX_A1,
+            is_active: true,
+          },
+        ]);
+        expect((await auditFor("inbound_route_saved")).rows).toEqual([
+          {
+            metadata: {
+              savedScope: "domain_default",
+              savedValue: "example.org",
+              savedInboxId: INBOX_A1,
+              domainDefaultConfirmationAccepted: true,
+              inboundEmailId: allIds.inboundA2,
+              routeId: domainRouteId,
+            },
+          },
+        ]);
+
+        const resolvedReview = await db.query(
+          `select status, resolved_route_id from public.support_inbound_routing_reviews where id = $1`,
+          [allIds.reviewA1],
+        );
+
+        expect(resolvedReview.rows).toEqual([
+          { status: "resolved", resolved_route_id: domainRouteId },
+        ]);
+
+        const resumeDispatch = await db.query(
+          `select workflow_name, subject_id, context from public.workflow_dispatch_requests where tenant_id = $1 and idempotency_key = $2`,
+          [
+            allIds.TA,
+            `inbound-email-route-resume/${allIds.inboundA2}/route-${domainRouteId}`,
+          ],
+        );
+
+        expect(resumeDispatch.rows).toEqual([
+          {
+            workflow_name: "email/inbound-email.process.requested",
+            subject_id: allIds.inboundA2,
+            context: { resumedByRouteId: domainRouteId },
+          },
+        ]);
+
+        const redirected = await asKeep(
+          "authenticated",
+          { sub: "UDEV", headers: scope("TA", "mDev") },
+          `select public.support_save_inbound_route_and_resume('${allIds.TA}'::uuid, '${allIds.inboundA2}'::uuid, '${INBOX_A2}', 'recipient', 'HELP-A@example.org', false) as res`,
+        );
+
+        expect(redirected.code, redirected.message).toBeNull();
+        expect(redirected.rows[0]?.res).toMatchObject({
+          status: "saved",
+          route_id: allIds.routeA1,
+        });
+
+        const activeHelpRoutes = await db.query(
+          `select id, inbox_id from public.support_inbound_routes where tenant_id = $1 and scope = 'recipient' and match_value = 'help-a@example.org' and is_active`,
+          [allIds.TA],
+        );
+
+        expect(activeHelpRoutes.rows).toEqual([
+          { id: allIds.routeA1, inbox_id: INBOX_A2 },
+        ]);
+
+        const deleted = await asKeep(
+          "authenticated",
+          { sub: "UADM", headers: scope("TA", "mAdm") },
+          `select public.support_delete_inbound_route('${allIds.TA}'::uuid, '${allIds.routeA1}'::uuid) as res`,
+        );
+
+        expect(deleted.code, deleted.message).toBeNull();
+
+        const remainingRoute = await db.query(
+          `select id from public.support_inbound_routes where id = $1`,
+          [allIds.routeA1],
+        );
+
+        expect(remainingRoute.rows).toEqual([]);
+        expect(
+          (await auditFor("inbound_route_saved")).rows.map((row) =>
+            readColumn(row, "metadata", "routeId"),
+          ),
+        ).toEqual([domainRouteId, allIds.routeA1]);
+        expect((await auditFor("inbound_route_deleted")).rows).toEqual([
+          { metadata: { routeId: allIds.routeA1 } },
+        ]);
+      }));
+
     it("worker commands write only in anchor tenant, refuse mismatched anchors, reject authenticated/anon, and deduplicate routing under row lock", () =>
       inTx(async () => {
         const bodyOk = await asKeep(
