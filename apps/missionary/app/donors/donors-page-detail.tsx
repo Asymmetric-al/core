@@ -341,7 +341,6 @@ function DonorDetailActions({
     >
       <motion.div
         whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
         className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         <Button
@@ -363,7 +362,6 @@ function DonorDetailActions({
       </motion.div>
       <motion.div
         whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
         className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         {callHref ? (
@@ -396,7 +394,6 @@ function DonorDetailActions({
       </motion.div>
       <motion.div
         whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
         className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         {emailHref ? (

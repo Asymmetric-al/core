@@ -122,6 +122,7 @@ import {
   hubSharedFilterColumnVisibility,
 } from "./shared-filters";
 import { isString, runDetached } from "../_lib/route-guards";
+import { useLatestCallback } from "../_lib/use-latest-callback";
 
 import type { Contribution } from "./types";
 import type { ContributionsLoadIssue } from "./use-admin-contributions";
@@ -1270,15 +1271,23 @@ function ContributionResultsGrid({
     [needsAttentionGroups],
   );
 
-  const columns = useMemo(
-    () => [
-      ...getContributionColumns({
-        onViewContribution: onSelectContribution,
+  const viewContribution = useLatestCallback(onSelectContribution);
+
+  const contributionColumns = useMemo(
+    () =>
+      getContributionColumns({
+        onViewContribution: viewContribution,
         donorCellLayout: { showAvatar, fundInDonorLine },
       }),
+    [fundInDonorLine, showAvatar, viewContribution],
+  );
+
+  const columns = useMemo(
+    () => [
+      ...contributionColumns,
       needsAttentionFilterColumn(needsAttentionIndex),
     ],
-    [fundInDonorLine, needsAttentionIndex, onSelectContribution, showAvatar],
+    [contributionColumns, needsAttentionIndex],
   );
 
   const table = useTable({

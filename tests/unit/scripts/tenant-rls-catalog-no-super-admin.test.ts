@@ -149,28 +149,20 @@ function run(
     policy_functions: more.functions ?? [],
   };
 
-  const args: unknown[] = [
+  return evaluateTenantRlsCatalog(
     snapshot,
     { entries: [] },
     { entries: [] },
     { entries: [] },
     [],
     { entries: [] },
-  ];
-
-  if ("keptReads" in more) {
-    args.push(more.keptReads);
-  } else {
-    args.push([]);
-  }
-
-  args.push({ entries: [], reviewed: {} }, more.sessionClaimReview);
-
-  return (
-    evaluateTenantRlsCatalog as (
-      ...a: unknown[]
-    ) => ReturnType<typeof evaluateTenantRlsCatalog>
-  )(...args);
+    "keptReads" in more ? more.keptReads : [],
+    { entries: [], reviewed: {} },
+    more.sessionClaimReview,
+    undefined,
+    undefined,
+    undefined,
+  );
 }
 
 const codes = (r: ReturnType<typeof run>) =>

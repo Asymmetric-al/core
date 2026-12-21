@@ -63,8 +63,8 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
           switch (name) {
             case "reserve_sign_in_attempt": {
               const reservation = await fixture.take({
-                account: args.p_account,
-                address: args.p_address,
+                account: z.string().parse(args.p_account),
+                address: z.string().parse(args.p_address),
               });
 
               return { data: reservation?.window ?? null, error: null };
@@ -92,8 +92,8 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
             case "login_recovery_unused": {
               return {
                 data: await fixture.recoveryUnused(
-                  args.p_user_id,
-                  new Date(args.p_started_at),
+                  z.string().parse(args.p_user_id),
+                  new Date(z.string().parse(args.p_started_at)),
                 ),
                 error: null,
               };

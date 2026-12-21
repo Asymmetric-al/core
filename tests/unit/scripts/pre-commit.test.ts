@@ -154,6 +154,7 @@ test("propagates a failing lint task and names the manual fix", () => {
   const result = hook();
 
   expect(result.status).toBe(1);
+  expect(result.output).toContain("docs/ai/rules/code-quality.md");
   expect(result.output).toContain("bun run fix --");
   expect(git("show", ":apps/example/source.ts")).toBe(formatted);
 });

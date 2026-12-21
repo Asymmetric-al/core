@@ -19,7 +19,7 @@ afterAll(() => {
 });
 
 const h = {
-  users: [] as { id: string; email: string; created_at: string }[],
+  users: new Array<{ id: string; email: string; created_at: string }>(),
   deleteUser:
     vi.fn<(id: string) => Promise<{ error: { message: string } | null }>>(),
   rpc: vi.fn<

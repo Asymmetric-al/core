@@ -80,9 +80,17 @@ function asMembership(r: ReturnType<typeof row>): E2EAuthMembership {
   };
 }
 
-const mocks = {
-  user: null as { id: string } | null,
-  rows: [] as Json[],
+type VerifiedNameRequest = {
+  user: { id: string } | null;
+  rows: Json[];
+  rpcCalls: number;
+  headers: Map<string, string>;
+  headersCalls: number;
+};
+
+const mocks: VerifiedNameRequest = {
+  user: null,
+  rows: [],
   rpcCalls: 0,
   headers: new Map<string, string>(),
   headersCalls: 0,

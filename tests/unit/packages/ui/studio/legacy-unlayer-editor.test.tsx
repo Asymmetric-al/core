@@ -31,23 +31,31 @@ type OnSave = NonNullable<LegacyUnlayerEmailEditorProps["onSave"]>;
 
 type OnExport = NonNullable<LegacyUnlayerEmailEditorProps["onExport"]>;
 
-const state = vi.hoisted(() => ({
-  deferReady: false,
-  editorId: "",
-  design: {
-    schemaVersion: 16,
-    body: { rows: [{ id: "legacy-row" }], values: {} },
-  },
-  loadDesign: vi.fn(),
-  readDesign: vi.fn<() => { body: unknown }>(),
-  htmlExtras: vi.fn<() => EmailJsonObject>(),
-  options: vi.fn<(options: CapturedOptions) => void>(),
-  exportHtml: vi.fn(),
-  saveDesign: vi.fn(),
-  addEventListener: vi.fn(),
-  removeEventListener: vi.fn(),
-  listener: undefined as ((event: { design: unknown }) => void) | undefined,
-}));
+interface DesignSubscription {
+  listener: ((event: { design: unknown }) => void) | undefined;
+}
+
+const state = vi.hoisted(() => {
+  const subscription: DesignSubscription = { listener: undefined };
+
+  return {
+    ...subscription,
+    deferReady: false,
+    editorId: "",
+    design: {
+      schemaVersion: 16,
+      body: { rows: [{ id: "legacy-row" }], values: {} },
+    },
+    loadDesign: vi.fn(),
+    readDesign: vi.fn<() => { body: unknown }>(),
+    htmlExtras: vi.fn<() => EmailJsonObject>(),
+    options: vi.fn<(options: CapturedOptions) => void>(),
+    exportHtml: vi.fn(),
+    saveDesign: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  };
+});
 
 // The hosted embed is an external boundary. This checks Core's readiness,
 // refs, event ownership and stored-design adapter without contacting Unlayer.

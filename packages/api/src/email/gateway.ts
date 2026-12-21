@@ -12,7 +12,6 @@ export {
   MAIL_RECORD_MARK,
   mailClient,
   refuseMail,
-  repairMailGift,
   requestDigest,
   suppressionAudit,
   unaddressableMail,

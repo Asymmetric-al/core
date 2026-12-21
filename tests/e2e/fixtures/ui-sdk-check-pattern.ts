@@ -12,10 +12,12 @@ type CheckPatternWindow = Window & {
   __checkPattern?: (selector: string, pattern: Pattern) => Promise<string[]>;
 };
 
+const fixtureWindow: CheckPatternWindow = window;
+
 // Resolves to the problems `checkPattern` lists, one per entry, with the
 // generated ids removed so they compare across runs, the same reading as
 // `tests/e2e/fixtures/ui-sdk-pattern-conformance.tsx`.
-(window as CheckPatternWindow).__checkPattern = async (selector, pattern) => {
+fixtureWindow.__checkPattern = async (selector, pattern) => {
   const root = document.querySelector(selector);
 
   if (!root) {

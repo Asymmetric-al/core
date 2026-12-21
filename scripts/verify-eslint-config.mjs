@@ -11,6 +11,7 @@ import {
   ESLINT_DIRECTIVE,
   eslintDirectiveIsRead,
 } from "../tooling/eslint-config/no-comments.mjs";
+import { usesQuery } from "./lib/eslint-policy.mjs";
 import { invalidOxlintDirectives } from "./lib/oxlint-directives.mjs";
 import { parseSource } from "./lib/source-comments.mjs";
 
@@ -131,12 +132,29 @@ async function verifyWorkspaceLintConfigs() {
   for (const required of [
     "oxlint.config.mts",
     "tooling/quality/lint.mts",
+    "tooling/quality/eslint-bridge.mjs",
     "tooling/quality/eslint-ui.config.mjs",
     "tooling/quality/eslint-query.config.mjs",
     "tooling/quality/eslint-residual.config.mjs",
   ]) {
     if (!(await pathExists(path.join(ROOT, required)))) {
       errors.push(`Missing required lint config: ${required}`);
+    }
+  }
+
+  const { scripts } = JSON.parse(
+    await fs.readFile(path.join(ROOT, "package.json"), "utf-8"),
+  );
+
+  for (const [key, invocation] of Object.entries({
+    lint: "node tooling/quality/lint.mts --typed && bun run lint:residual && bun run lint:query && bun run lint:ui",
+    "lint:query": "node tooling/quality/eslint-bridge.mjs query-all",
+    "lint:residual": "node tooling/quality/eslint-bridge.mjs residual",
+    "lint:ui": "node tooling/eslint-config/lint.mjs",
+    "lint:fast": "node tooling/quality/lint.mts",
+  })) {
+    if (scripts?.[key] !== invocation) {
+      errors.push(`Root ${key} must run ${invocation}`);
     }
   }
 
@@ -175,35 +193,76 @@ async function verifyWorkspaceLintConfigs() {
         await fs.readFile(packageJsonPath, "utf-8"),
       );
 
-      const lintScript = packageJson?.scripts?.lint;
+      const workspace = toRelative(wsPath);
+      const ui = uiWorkspaces.includes(workspace);
 
-      if (
-        typeof lintScript !== "string" ||
-        !lintScript.includes("tooling/quality/lint.mts")
-      ) {
+      const targets =
+        workspace === "packages/eve-runtime" ? "agent evals scripts src" : ".";
+
+      const typed = `node ../../tooling/quality/lint.mts --typed ${targets}`;
+
+      const command = ui
+        ? `${typed} && node ../../tooling/eslint-config/lint.mjs`
+        : typed;
+
+      const lintScript = packageJson.scripts?.lint;
+
+      if (lintScript !== command) {
         errors.push(
-          `Workspace lint script must call tooling/quality/lint.mts: ${toRelative(packageJsonPath)}`,
+          `Workspace lint script must run ${command}: ${toRelative(packageJsonPath)}`,
         );
+
+        if (ui && lintScript === typed) {
+          errors.push(
+            `UI workspace lint script must also call tooling/eslint-config/lint.mjs: ${toRelative(packageJsonPath)}`,
+          );
+        }
       }
 
       if (
-        uiWorkspaces.includes(toRelative(wsPath)) &&
-        (typeof lintScript !== "string" ||
-          !lintScript.includes("tooling/eslint-config/lint.mjs"))
+        (usesQuery(packageJson) ||
+          packageJson.scripts?.["lint:query"] !== undefined) &&
+        packageJson.scripts?.["lint:query"] !==
+          "node ../../tooling/quality/eslint-bridge.mjs query"
       ) {
         errors.push(
-          `UI workspace lint script must also call tooling/eslint-config/lint.mjs: ${toRelative(packageJsonPath)}`,
+          `Query workspace must use the guarded lint:query command: ${toRelative(packageJsonPath)}`,
         );
       }
     }
   }
 }
 
+function git(args) {
+  return execFileSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
 async function verifyRetiredConfigFiles() {
+  const suppressions = new Set(
+    git([
+      "ls-files",
+      "--cached",
+      "-z",
+      "--",
+      ":(icase)eslint-suppressions.json",
+      ":(icase)oxlint-suppressions.json",
+      ":(icase)**/eslint-suppressions.json",
+      ":(icase)**/oxlint-suppressions.json",
+    ])
+      .split("\0")
+      .filter(Boolean),
+  );
+
   for (const filePath of await walkFiles(ROOT, [], true)) {
     const name = path.basename(filePath);
 
-    if (/^\.eslintrc(?:\..+)?$/i.test(name)) {
+    if (/^(?:eslint|oxlint)-suppressions\.json$/iu.test(name)) {
+      suppressions.add(toRelative(filePath));
+    } else if (/^\.eslintrc(?:\..+)?$/i.test(name)) {
       errors.push(
         `Legacy ESLint config is not allowed: ${toRelative(filePath)}`,
       );
@@ -223,6 +282,10 @@ async function verifyRetiredConfigFiles() {
         `Only the root oxlint.config.mts and oxfmt.config.mts may configure Oxlint or Oxfmt: ${toRelative(filePath)}`,
       );
     }
+  }
+
+  for (const file of suppressions) {
+    errors.push(`Implicit lint suppressions are forbidden: ${file}`);
   }
 }
 
@@ -324,14 +387,6 @@ async function verifyDisableCommentFormat() {
       }
     }
   }
-}
-
-function git(args) {
-  return execFileSync("git", args, {
-    cwd: ROOT,
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
 }
 
 async function verifyTrackedSourceNotIgnored() {
