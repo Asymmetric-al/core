@@ -8,6 +8,7 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { collectEveEngineeringMonitorEvidence } from "../../packages/eve-runtime/src/monitors/collect";
 import { runEveEngineeringMonitorFollowup } from "../../packages/eve-runtime/src/monitors/github";
+import { processMonitorSample } from "../../packages/eve-runtime/src/monitors/sample";
 import { governance } from "./packages/api/eve-notification-test-fixture";
 
 vi.hoisted(() => {
@@ -176,12 +177,20 @@ const finding = prepareEveEngineeringFinding({
   runId: "22222222-2222-4222-8222-222222222222",
 });
 
+const marker = `<!-- eve:engineering-monitor:${finding.dedupeKey} -->`;
+
+const botComment = {
+  body: marker,
+  id: 101,
+  user: { id: 299_239_962, type: "Bot" },
+};
+
 const comments = Array.from({ length: 100 }, (_, i) => ({
   id: i + 1,
   body: "Unrelated",
 }));
 
-function followup() {
+function followup(target = finding) {
   return runEveEngineeringMonitorFollowup({
     config: {
       ...config,
@@ -189,7 +198,7 @@ function followup() {
       paused: false,
       destinationPolicy: { kind: "comment", minimumSeverity: "high" },
     },
-    finding,
+    finding: target,
     installationId: 42,
     auditStore: { append: vi.fn() },
     governanceStore: {
@@ -246,15 +255,7 @@ describe("Eve monitor comment deduplication", () => {
 
   it("reuses a marker on the second page without posting or reading further", async () => {
     const calls = serveComments((page) =>
-      page === 1
-        ? comments
-        : [
-            {
-              id: 101,
-              body: `<!-- eve:engineering-monitor:${finding.dedupeKey} -->`,
-            },
-            ...comments.slice(1),
-          ],
+      page === 1 ? comments : [botComment, ...comments.slice(1)],
     );
 
     await expect(followup()).resolves.toMatchObject({
@@ -266,6 +267,42 @@ describe("Eve monitor comment deduplication", () => {
       `GET ${root}/issues/42/comments?per_page=100&page=1`,
       `GET ${root}/issues/42/comments?per_page=100&page=2`,
     ]);
+  });
+
+  it("ignores copied markers before the one published by Eve", async () => {
+    const calls = serveComments((page) =>
+      page === 1
+        ? comments
+        : [
+            { id: 201, body: marker, user: { type: "User", id: 12 } },
+            { id: 202, body: marker, user: { type: "Bot", id: 206_951_365 } },
+            botComment,
+          ],
+    );
+
+    await expect(followup()).resolves.toMatchObject({
+      published: true,
+      resourceId: "101",
+    });
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+  });
+
+  it("posts once if only a participant copied the marker", async () => {
+    const calls = serveComments(() => [
+      { id: 201, body: marker, user: { type: "User", id: 12 } },
+    ]);
+
+    await expect(followup()).resolves.toMatchObject({ resourceId: "303" });
+    expect(calls.filter((call) => call.startsWith("POST"))).toEqual([
+      `POST ${root}/issues/42/comments`,
+    ]);
+  });
+
+  it("cannot claim or repeat a delivery when its author is unknown", async () => {
+    const calls = serveComments(() => [{ id: 201, body: marker }]);
+
+    await expect(followup()).rejects.toThrow(/author/u);
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
   });
 
   it("posts once after an empty page confirms an exact multiple with no marker", async () => {
@@ -314,5 +351,137 @@ describe("Eve monitor comment deduplication", () => {
 
     await expect(followup()).rejects.toThrow(/unexpected response/u);
     expect(calls).toHaveLength(2);
+  });
+});
+
+type Sample = Parameters<typeof processMonitorSample>[0];
+
+function processPulls(readMiddle: Sample["github"], next: Sample["followup"]) {
+  const saved: string[] = [];
+  const notified: string[] = [];
+  const record = vi.fn<Sample["record"]>().mockResolvedValue(undefined);
+
+  const result = processMonitorSample({
+    config: { ...config, threshold: { maxItems: 3 } },
+    now,
+    github: async (path) => {
+      if (path.startsWith(`${root}/pulls?`)) {
+        return [41, 42, 43].map((number) => ({
+          ...pull,
+          number,
+          html_url: `https://github.com/Asymmetric-al/core/pull/${number}`,
+        }));
+      }
+
+      if (path.startsWith(`${root}/pulls/42/`) || path === `${root}/pulls/42`) {
+        return await readMiddle(path);
+      }
+
+      return [{ filename: "AGENTS.md" }];
+    },
+    save: async (evidence) => {
+      saved.push(evidence.targetId);
+
+      return prepareEveEngineeringFinding({
+        config,
+        evidence,
+        now: now.toISOString(),
+        runId: finding.runId,
+      });
+    },
+    followup: next,
+    record,
+    notify: async (item) => {
+      notified.push(item.targetId);
+
+      return { created: 1, deduplicated: 0, suppressed: 0 };
+    },
+  });
+
+  return { result, saved, notified, record };
+}
+
+describe("Eve monitor sweep with incomplete GitHub reads", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("retains valid findings on either side of an incomplete PR and fails the run", async () => {
+    const { result, saved, notified } = processPulls(
+      async () => [{ filename: "AGENTS.md" }, ...firstPage.slice(1)],
+      async () => ({
+        executed: false,
+        reason: "destination_policy_suppressed",
+      }),
+    );
+
+    await expect(result).rejects.toThrow(/incomplete/u);
+    expect(saved).toEqual(["pull-request:41", "pull-request:43"]);
+    expect(notified).toEqual(saved);
+  });
+
+  it("rejects a changed revision without losing the other two findings", async () => {
+    const { result, saved, notified } = processPulls(
+      async (path) => {
+        if (path === `${root}/pulls/42`) {
+          return { head: { sha: "new-head" }, changed_files: 101 };
+        }
+
+        return path.endsWith("page=1")
+          ? firstPage
+          : [{ filename: "AGENTS.md" }];
+      },
+      async () => ({
+        executed: false,
+        reason: "destination_policy_suppressed",
+      }),
+    );
+
+    await expect(result).rejects.toThrow(/files for #42/u);
+    expect(saved).toEqual(["pull-request:41", "pull-request:43"]);
+    expect(notified).toEqual(saved);
+  });
+
+  it("records a refused comment, notifies independently and still handles the next PR", async () => {
+    const calls = serveComments(() => comments);
+
+    const { result, saved, notified, record } = processPulls(
+      async () => [{ filename: "AGENTS.md" }],
+      async (item) =>
+        item.targetId === "pull-request:42"
+          ? await followup(item)
+          : { executed: false, reason: "destination_policy_suppressed" },
+    );
+
+    await expect(result).rejects.toThrow(/incomplete/u);
+    expect(record).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ targetId: "pull-request:42" }),
+      {
+        published: false,
+        reason: "comment_lookup_incomplete",
+      },
+    );
+    expect(saved).toEqual([
+      "pull-request:41",
+      "pull-request:42",
+      "pull-request:43",
+    ]);
+    expect(notified).toEqual(saved);
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+  });
+
+  it("keeps unexpected failures fatal", async () => {
+    const { result, saved, notified } = processPulls(
+      async () => [{ filename: "AGENTS.md" }],
+      async () => {
+        throw new Error("Audit store unavailable");
+      },
+    );
+
+    await expect(result).rejects.toThrow(/Audit store unavailable/u);
+    expect(saved).toEqual(["pull-request:41"]);
+    expect(notified).toEqual([]);
   });
 });

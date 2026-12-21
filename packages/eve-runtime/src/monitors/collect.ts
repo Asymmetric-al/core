@@ -2,7 +2,7 @@ import { detectEveGithubProtectedAreas } from "@asym/api/eve/github-review";
 import { z } from "zod";
 
 import { isNumber } from "../value-guards";
-import { monitorGithubPages } from "./pages";
+import { IncompleteMonitorReadError, monitorGithubPages } from "./pages";
 
 import type { GithubJsonValue } from "../value-guards";
 import type {
@@ -363,7 +363,7 @@ async function readPullRequestFilenames(
       current.head.sha !== headSha ||
       current.changed_files !== filenames.size
     ) {
-      throw new Error(
+      throw new IncompleteMonitorReadError(
         "Engineering monitor PR file list is stale or incomplete.",
       );
     }
@@ -376,6 +376,7 @@ async function collectProtectedPullRequests(
   config: EveEngineeringMonitorConfig,
   github: EveMonitorGithubReader,
   now: Date,
+  onIncompletePullRequest?: (number: number) => void,
 ): Promise<EveEngineeringMonitorEvidence[]> {
   const pulls = protectedPullRequestsResponse.parse(
     await github(
@@ -390,11 +391,28 @@ async function collectProtectedPullRequests(
       continue;
     }
 
-    const filenames = await readPullRequestFilenames(
-      github,
-      pull.number,
-      pull.head.sha,
-    );
+    let filenames: string[];
+
+    try {
+      filenames = await readPullRequestFilenames(
+        github,
+        pull.number,
+        pull.head.sha,
+      );
+    } catch (error) {
+      if (
+        !onIncompletePullRequest ||
+        !(
+          error instanceof IncompleteMonitorReadError ||
+          error instanceof z.ZodError
+        )
+      ) {
+        throw error;
+      }
+
+      onIncompletePullRequest(pull.number);
+      continue;
+    }
 
     const protectedAreas = detectEveGithubProtectedAreas(filenames);
 
@@ -467,6 +485,7 @@ export async function collectEveEngineeringMonitorEvidence(input: {
   config: EveEngineeringMonitorConfig;
   github: EveMonitorGithubReader;
   now: Date;
+  onIncompletePullRequest?: (number: number) => void;
 }): Promise<EveEngineeringMonitorEvidence[]> {
   switch (input.config.type) {
     case "ci_failure": {
@@ -494,6 +513,7 @@ export async function collectEveEngineeringMonitorEvidence(input: {
         input.config,
         input.github,
         input.now,
+        input.onIncompletePullRequest,
       );
     }
 

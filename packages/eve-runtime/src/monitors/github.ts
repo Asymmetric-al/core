@@ -3,10 +3,11 @@ import { executeEveGithubOperation } from "@asym/api/eve/github-operator";
 import { publishEveGithubMonitorComment } from "@asym/api/eve/github-review";
 import { z } from "zod";
 
+import { EVE_GITHUB_BOT_ACCOUNT_ID } from "../github/authorize-trigger";
 import { eveGithubRequest } from "../github/client";
 import { performEveGithubOperation } from "../github/operator";
 import { isString } from "../value-guards";
-import { monitorGithubPages } from "./pages";
+import { IncompleteMonitorReadError, monitorGithubPages } from "./pages";
 
 import type { EveMonitorGithubReader } from "./collect";
 import type { EvePolicyConsultResult } from "@asym/api/eve/approval-budget";
@@ -30,6 +31,9 @@ const issueCommentsResponse = z.array(
     body: z.string(),
     html_url: z.string().optional(),
     id: z.number().int().positive(),
+    user: z
+      .object({ id: z.number().int().positive(), type: z.string() })
+      .nullish(),
   }),
 );
 
@@ -88,7 +92,9 @@ async function postDeduplicatedComment(input: {
     );
 
     if (pull.body.head?.sha !== input.headSha) {
-      throw new Error("Engineering monitor comment target revision is stale.");
+      throw new IncompleteMonitorReadError(
+        "Engineering monitor comment target revision is stale.",
+      );
     }
   }
 
@@ -97,27 +103,55 @@ async function postDeduplicatedComment(input: {
   const marker = `<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
   const commentsPath = `${root}/issues/${input.pullRequestNumber}/comments`;
 
-  const readComments = async (path: string) =>
-    (
-      await eveGithubRequest(
-        { installationId: input.installationId, method: "GET", path },
-        issueCommentsResponse,
-      )
-    ).body;
+  async function readComments(path: string) {
+    const response = await eveGithubRequest(
+      { installationId: input.installationId, method: "GET", path },
+      githubJson,
+    );
+
+    const parsed = issueCommentsResponse.safeParse(response.body);
+
+    if (!parsed.success) {
+      throw new IncompleteMonitorReadError(
+        "Engineering monitor comments returned an unexpected response.",
+      );
+    }
+
+    return parsed.data;
+  }
 
   let pages = 0;
+  let unknownAuthor = false;
 
   for await (const comments of monitorGithubPages(commentsPath, readComments)) {
     pages += 1;
 
-    const existing = comments.find((comment) => comment.body.includes(marker));
+    for (const comment of comments) {
+      if (!comment.body.includes(marker)) {
+        continue;
+      }
 
-    if (existing) {
-      return {
-        resourceId: String(existing.id),
-        resourceUrl: existing.html_url,
-      };
+      if (!comment.user) {
+        unknownAuthor = true;
+        continue;
+      }
+
+      if (
+        comment.user.type === "Bot" &&
+        comment.user.id === EVE_GITHUB_BOT_ACCOUNT_ID
+      ) {
+        return {
+          resourceId: String(comment.id),
+          resourceUrl: comment.html_url,
+        };
+      }
     }
+  }
+
+  if (unknownAuthor) {
+    throw new IncompleteMonitorReadError(
+      "Engineering monitor comment author is unknown.",
+    );
   }
 
   if (pages > 1) {

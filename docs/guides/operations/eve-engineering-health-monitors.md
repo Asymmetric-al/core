@@ -46,11 +46,19 @@ per source, with a maximum of 100. A missing signal may have fallen outside
 that sample. Its absence does not resolve a finding.
 
 For each sampled PR, the protected-area monitor checks changed files in pages
-of 100. A configured PR comment checks for its existing marker the same way
-and stops on a match. A full 30th page without proof of completion fails the
-run. Eve withholds partial file evidence and skips posting when it cannot
-rule out a duplicate. Multi-page reads recheck the PR head before returning
-file evidence or posting a new comment.
+of 100. A configured PR comment checks for its marker in pages of the same
+size. Eve reuses a marker only when GitHub identifies the author as the Eve
+bot account. If the marker's author is unknown and no verified match turns
+up, Eve withholds the post. Multi-page reads recheck the PR head before
+returning file evidence or posting a new comment.
+
+If a PR changes revision during that check, returns malformed entries or
+fills all 30 pages without proving completion, Eve withholds its incomplete
+file evidence or records a refused comment. Other verified findings still
+proceed. A refused comment leaves the saved finding eligible for the
+independent notification policy. The run records the incomplete reads as a
+failure and retries on the failure schedule without advancing its checkpoint.
+Shared failures such as a GitHub rate limit still stop processing.
 
 ## Operator response
 
