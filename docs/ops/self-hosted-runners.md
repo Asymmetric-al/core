@@ -23,9 +23,10 @@ code, review it first and push the reviewed commits to a same-repo branch.
 `test-unit` fails on any violation. Each problem names the file, the job (or
 `on`), the rule and this runbook.
 
-- **R1 reachability allowlist.** A workflow is reachable if any job runs on
-  anything other than a literal `ubuntu-*` label, calls a reachable local
-  reusable workflow, or calls a remote reusable workflow. Expressions, matrix
+- **R1 reachability allowlist.** A workflow is reachable if any job runs outside
+  the approved placements, calls a reachable local reusable workflow, or calls
+  a remote reusable workflow. Approved placements are literal `ubuntu-*` labels
+  and the single Windows job described below. Expressions, matrix
   values, groups, custom labels and other hosted images fail closed. The
   approved reachable set is **empty**: no first-party workflow may reach a
   self-hosted runner. Remote reusable-workflow calls fail in every file. The
@@ -51,6 +52,20 @@ code, review it first and push the reviewed commits to a same-repo branch.
 A new workflow file or trigger that trips R1 or R2 needs an explicit policy/spec
 amendment on #2180, not a weaker guard. The 2026-11-06 hosted-only amendment is
 recorded in `openspec/changes/make-core-ci-hosted/`; it leaves R2/R3 unchanged.
+
+The 2026-12-20 [Windows amendment](../../openspec/changes/enforce-quality-cutover/specs/ci-runner-policy/spec.md)
+adds exactly one R1 placement for `windows-toolchain.yml`. Its sole job,
+`windows-toolchain`, requests the literal GitHub-hosted `windows-2025` image.
+It runs on selected same-repository toolchain pull requests or manual dispatch
+with read-only contents access, no secrets and no stored checkout credentials.
+The workflow contract checks the action pins and the R1 guard checks the
+trigger paths. R2, R3 and all required checks remain unchanged.
+
+Use the run log for the candidate SHA, machine details, install, cold and warm
+suite timings, skipped probes and failures. A valid result includes both suites
+on the first attempt, followed by the compiler, launcher, hook and route checks
+and an empty Git status. A rerun cannot replace a failed cold result. If the
+workflow needs to be withdrawn, revert it and its dedicated R1 allowance together.
 
 ## Hosted CI policy and operation
 

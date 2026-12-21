@@ -8,7 +8,10 @@ import {
   prepareEveGithubReview,
   publishEveGithubReview,
 } from "@asym/api/eve/github-review";
-import type { EveGithubPreparedReview } from "@asym/api/eve/github-review";
+import type {
+  EveGithubPreparedReview,
+  EveGithubReviewPublicationDependencies,
+} from "@asym/api/eve/github-review";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 
@@ -141,12 +144,14 @@ describe("Eve GitHub review publication", () => {
             audit.push(record);
           },
         },
-        consultPolicy: vi.fn(async () => ({
+        consultPolicy: vi.fn<
+          EveGithubReviewPublicationDependencies["consultPolicy"]
+        >(async () => ({
           actionId: "engineering.review_artifact.write",
-          decision: "allow" as const,
-          reason: "operational_policy_allowed" as const,
-          trustZone: "engineering" as const,
-          writeClass: "operational" as const,
+          decision: "allow",
+          reason: "operational_policy_allowed",
+          trustZone: "engineering",
+          writeClass: "operational",
         })),
         governanceStore: {
           loadSnapshot: async () => snapshot,

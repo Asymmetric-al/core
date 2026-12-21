@@ -80,17 +80,6 @@
       "count": 4
     }
   },
-  "apps/donor/features/donor/components/MissionBriefing.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 2
-    },
-    "shadcn/no-raw-colors": {
-      "count": 9
-    },
-    "shadcn/no-restyle": {
-      "count": 8
-    }
-  },
   "apps/missionary/app/donors/donors-page-columns.tsx": {
     "shadcn/no-restyle": {
       "count": 18
@@ -406,11 +395,6 @@
   "packages/ui/components/shadcn/data-table/filters/filter-value-inputs.tsx": {
     "shadcn/no-restyle": {
       "count": 30
-    }
-  },
-  "packages/ui/components/shadcn/data-table/hooks/use-column-resizing.tsx": {
-    "shadcn/no-inline-styles": {
-      "count": 1
     }
   },
   "packages/ui/components/shadcn/drawer.tsx": {

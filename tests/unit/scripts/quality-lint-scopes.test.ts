@@ -212,6 +212,7 @@ const cases: Case[] = [
   })),
   ...[
     "tests/e2e",
+    "tests/perf",
     "tests/fixtures/base-ui-compliance/specs",
     "apps/factory-console/tests/e2e",
   ].map((directory) => ({
