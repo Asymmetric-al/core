@@ -1,4 +1,4 @@
-## AL-2671 FR-02 donor monthly-gift stop while the organization is suspended
+## AL-2671 FR02 donor monthly-gift stop while the organization is suspended
 
 | Function                                                       | Security | EXECUTE grantees (exact)                |
 | -------------------------------------------------------------- | -------- | --------------------------------------- |
