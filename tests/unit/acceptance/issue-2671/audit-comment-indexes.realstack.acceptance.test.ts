@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import type { QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   ADMIN_URL,
@@ -97,18 +98,29 @@ describe("FR-57 index migration files", () => {
   );
 });
 
-type Plan = {
-  "Node Type": string;
-  "Parent Relationship"?: string;
-  "Relation Name"?: string;
-  "Index Name"?: string;
-  "Index Cond"?: string;
-  "Actual Rows": number;
-  "Actual Loops": number;
-  "Rows Removed by Filter"?: number;
-  "Rows Removed by Index Recheck"?: number;
-  Plans?: Plan[];
-};
+const planSchema = z.object({
+  "Node Type": z.string(),
+  "Parent Relationship": z.string().optional(),
+  "Relation Name": z.string().optional(),
+  "Index Name": z.string().optional(),
+  "Index Cond": z.string().optional(),
+  "Actual Rows": z.number(),
+  "Actual Loops": z.number(),
+  "Rows Removed by Filter": z.number().optional(),
+  "Rows Removed by Index Recheck": z.number().optional(),
+  get Plans() {
+    return z.array(planSchema).optional();
+  },
+});
+
+type Plan = z.infer<typeof planSchema>;
+
+const explainOutputSchema = z.tuple([z.object({ Plan: planSchema })]);
+
+const autoExplainSchema = z.object({
+  "Query Text": z.string(),
+  Plan: planSchema,
+});
 
 type Explained = { query: string; plan: Plan };
 
@@ -225,12 +237,12 @@ function expectIndexedRead(
 }
 
 const KEY_INDEXES = [
-  [/"parent_id"/, "post_comments_parent_idx"],
-  [/"post_id"/, "post_comments_post_created_idx"],
+  ['"parent_id"', "post_comments_parent_idx"],
+  ['"post_id"', "post_comments_post_created_idx"],
 ] as const;
 
 const keyIndex = (query: string) =>
-  KEY_INDEXES.find(([pattern]) => pattern.test(query))?.[1] ??
+  KEY_INDEXES.find(([column]) => query.includes(column))?.[1] ??
   "post_comments_pkey";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
@@ -493,12 +505,9 @@ describe.skipIf(!ADMIN_URL)(
           explained: [
             ...read.explained,
             ...notices.map((message) => {
-              const parsed = JSON.parse(
-                message.slice(message.indexOf("{")),
-              ) as {
-                "Query Text": string;
-                Plan: Plan;
-              };
+              const parsed = autoExplainSchema.parse(
+                JSON.parse(message.slice(message.indexOf("{"))),
+              );
 
               return { query: parsed["Query Text"], plan: parsed.Plan };
             }),
@@ -515,17 +524,16 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Read<Row[]>> {
       const { rows } = await db.query<Row>(sql, params);
 
-      const { rows: plan } = await db.query<{ "QUERY PLAN": [{ Plan: Plan }] }>(
+      const { rows: output } = await db.query<{ "QUERY PLAN": unknown }>(
         `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ${sql}`,
         params,
       );
 
-      return {
-        answer: rows,
-        explained: [
-          { query: sql, plan: plan[0]?.["QUERY PLAN"][0].Plan as Plan },
-        ],
-      };
+      const [{ Plan: plan }] = explainOutputSchema.parse(
+        output[0]?.["QUERY PLAN"],
+      );
+
+      return { answer: rows, explained: [{ query: sql, plan }] };
     }
 
     async function traced<Row extends QueryResultRow>(
@@ -852,7 +860,7 @@ describe.skipIf(!ADMIN_URL)(
       const described = describeScans(comments);
 
       expect(
-        comments.filter(({ query }) => /"post_id"/.test(query)).length,
+        comments.filter(({ query }) => query.includes('"post_id"')).length,
         `both cascading keys ran:\n${described}`,
       ).toBeGreaterThanOrEqual(2);
 
