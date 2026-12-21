@@ -22,7 +22,7 @@ import {
 } from "../shared/http-errors";
 import { isRecord, isText } from "../shared/json-coerce";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
-import { readAllPages } from "../shared/read-all-pages";
+import { readAllAfterId } from "../shared/read-all-pages";
 
 import type { MissionaryScope } from "../shared/missionary-authority";
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -208,6 +208,49 @@ function toTaskRow(row: OwnTaskRpcRow): MissionaryPortalTaskRow {
   };
 }
 
+async function readOwnTasks(
+  sessionClient: RequestSessionClient,
+  donorId: string | null = null,
+): Promise<OwnTaskRpcRow[]> {
+  return await readAllAfterId<OwnTaskRpcRow>(async (afterId, pageSize) => {
+    let query = sessionClient
+      .rpc("missionary_own_tasks")
+      .order("id", { ascending: true })
+      .limit(pageSize);
+
+    if (donorId) {
+      query = query.eq("donor_id", donorId);
+    }
+
+    if (afterId) {
+      query = query.gt("id", afterId);
+    }
+
+    return {
+      data: assertArrayResult(await query, "Unable to load missionary tasks"),
+      error: null,
+    };
+  });
+}
+
+function byTaskListOrder(left: OwnTaskRpcRow, right: OwnTaskRpcRow) {
+  const bySortKey =
+    (left.sort_key ?? Number.POSITIVE_INFINITY) -
+    (right.sort_key ?? Number.POSITIVE_INFINITY);
+
+  if (bySortKey !== 0 && !Number.isNaN(bySortKey)) {
+    return bySortKey;
+  }
+
+  const byCreated = Date.parse(right.created_at) - Date.parse(left.created_at);
+
+  if (byCreated !== 0 && !Number.isNaN(byCreated)) {
+    return byCreated;
+  }
+
+  return left.id.localeCompare(right.id);
+}
+
 export type MissionaryPortalContext = {
   profile: MissionaryPortalProfileRow;
   missionary: MissionaryPortalMissionaryRow;
@@ -292,17 +335,7 @@ export async function getMissionaryPortalSnapshot(
       .rpc("missionary_own_partners")
       .order("last_gift_date", { ascending: false, nullsFirst: false })
       .limit(250),
-    readAllPages<OwnTaskRpcRow>(async (from, to) => {
-      const page = await input.sessionClient
-        .rpc("missionary_own_tasks")
-        .order("id", { ascending: true })
-        .range(from, to);
-
-      return {
-        data: assertArrayResult(page, "Unable to load missionary tasks"),
-        error: null,
-      };
-    }),
+    readOwnTasks(input.sessionClient),
     input.sessionClient
       .from("posts")
       .select(POST_SELECT)
@@ -563,23 +596,10 @@ export async function listMissionaryTasks(
     mapTask?: typeof mapMissionaryTask<string>;
   },
 ): Promise<MissionaryPortalTask[]> {
-  let query = input.sessionClient
-    .rpc("missionary_own_tasks")
-    .order("sort_key", { ascending: true })
-    .order("created_at", { ascending: false });
-
-  if (input.donorId) {
-    query = query.eq("donor_id", input.donorId);
-  }
-
-  const rows = assertArrayResult(
-    await query,
-    "Unable to load missionary tasks",
-  );
-
+  const rows = await readOwnTasks(input.sessionClient, input.donorId);
   const mapTask = input.mapTask ?? mapMissionaryTask;
 
-  return rows.map((row) => mapTask(toTaskRow(row)));
+  return rows.sort(byTaskListOrder).map((row) => mapTask(toTaskRow(row)));
 }
 
 export async function writeMissionaryTask(
