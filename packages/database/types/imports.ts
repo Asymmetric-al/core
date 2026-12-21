@@ -196,6 +196,12 @@ export interface ReverseImportChunkArgs {
   p_attempt: number;
 }
 
+export interface PurgeImportChunkArgs {
+  p_batch_id: string;
+  p_attempt: number;
+  p_problem: string | null;
+}
+
 export interface ImportApi {
   issue_import_upload: (args: IssueImportUploadArgs) => Promise<SignedUpload>;
   start_import_dry_run: (args: StartImportDryRunArgs) => Promise<Status>;

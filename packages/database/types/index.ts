@@ -213,6 +213,7 @@ export type {
   ImportWorkerSecurityLevel,
   IssueImportUploadArgs,
   Parsed,
+  PurgeImportChunkArgs,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,
