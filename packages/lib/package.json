@@ -24,7 +24,6 @@
     "./motion": "./motion.ts",
     "./motion-provider": "./motion-provider.tsx",
     "./motion-presets": "./motion-presets.ts",
-    "./responsive": "./responsive.ts",
     "./payments/checkout-confirmation": "./payments/checkout-confirmation.ts",
     "./payments/confirm-checkout-payment": "./payments/confirm-checkout-payment.ts",
     "./audit/logger": "./audit/logger.ts",
