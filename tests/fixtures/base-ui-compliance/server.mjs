@@ -381,10 +381,7 @@ const server = await preview({
 console.log(`Base UI compliance fixture: http://127.0.0.1:${port}`);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, async () => {
-    await new Promise((resolve) => {
-      server.httpServer.close(resolve);
-    });
-    process.exit(0);
+  process.once(signal, () => {
+    server.httpServer.close(() => process.exit(0));
   });
 }

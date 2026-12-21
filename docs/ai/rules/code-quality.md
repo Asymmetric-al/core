@@ -1,7 +1,7 @@
 # Code Quality, Linting, Formatting, and Comments
 
-Core uses Ultracite `8.3.2` presets, Oxlint `1.98.0` with TSRS `7.1.0` for
-typed lint, Oxfmt `0.81.0` and three narrow ESLint bridges. TSRS also runs
+Core uses Ultracite `8.4.0` presets, Oxlint `1.99.0` with TSRS `7.1.0` for
+typed lint, Oxfmt `0.84.0` and three narrow ESLint bridges. TSRS also runs
 every type check, through `tooling/quality/typecheck.mts`. Workspaces and the
 root `@typescript/native` alias pin `typescript@7.1.2`, the release TSRS
 `7.1.0` ports, for Next builds, editors and the type tests. The root
@@ -85,11 +85,14 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   paths with on-disk case checks, disables nested configs, denies warnings
   and refuses a root `oxlint-suppressions.json`. Typed runs clear inherited
   `OXLINT_TSGOLINT_*` and `TSRS_*` settings, pin `OXLINT_TSGOLINT_PATH` to
-  `tsrs-lint` and set `TSRS_FAST=0`. The launcher returns 1 for findings and
+  `tsrs-lint` and set `TSRS_FAST=0`. Typed lint also catches floating and
+  misused promises inferred in JavaScript. The launcher returns 1 for findings and
   2 for tool or configuration failures. `tooling/quality/fix.mts` applies
   only audited mechanical Oxlint fixes followed by Oxfmt to named files or
   subdirectories. It refuses the repository root. Repair other findings by hand.
-- **Three narrow ESLint bridges.** Query and residual lint use
+- **Three narrow ESLint bridges.** After typed Oxlint passes, Bun runs
+  the three bridges in parallel and reports all failures. Query still checks
+  one workspace at a time to bound memory. Query and residual lint use
   `tooling/quality/eslint-bridge.mjs`. Keep the root configuration fixed.
   The launcher rejects implicit suppression files and unapproved options.
   Only the UI bridge may use the reviewed shadcn ledger.
@@ -106,8 +109,11 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
     `@tanstack/eslint-plugin-oracles` (`oracle/*` with `--no-inline-config`),
     the three JavaScript TypeScript-directive/alias checks
     (`@typescript-eslint/{ban-ts-comment,no-this-alias,triple-slash-reference}`),
-    and the remaining React compiler/deprecation rules (`react-hooks/config`,
-    `react-hooks/gating`, `react/no-deprecated`).
+    the remaining React compiler/deprecation rules (`react-hooks/config`,
+    `react-hooks/gating`, `react/no-deprecated`) and Ultracite's ESLint
+    Turborepo preset on Next configs. Its Oxlint counterpart has no rules.
+    Declare build inputs in the owning Turbo task. A variable listed for
+    another task can satisfy the lint rule without affecting the build hash.
 - **Enforcement scope** follows the root policy. Every applicable rule runs
   in its declared scope. The migration list and its count check have been
   retired. `bun run verify:ui-suppressions` rejects new entries or higher

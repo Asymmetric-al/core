@@ -51,6 +51,19 @@ const each = (
 const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   {
     reason:
+      "AL-3506: these new spacing rules would reflow assertions, hooks and existing documentation without detecting a defect.",
+    rules: off([
+      "jsdoc/require-asterisk-prefix",
+      "jsdoc/require-hyphen-before-param-description",
+      "vitest/padding-around-after-each-blocks",
+      "vitest/padding-around-before-all-blocks",
+      "vitest/padding-around-before-each-blocks",
+      "vitest/padding-around-describe-blocks",
+      "vitest/padding-around-expect-groups",
+    ]),
+  },
+  {
+    reason:
       "Design 4.2: these rewrites change observable behavior without establishing a defect.",
     rules: off([
       "require-await",
@@ -557,6 +570,7 @@ const playwrightRules: DummyRuleMap = {
     { includePageLocatorMethods: true },
   ],
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
+  "playwright/no-test-return-statement": "error",
 };
 
 const vitestRules: DummyRuleMap = {
@@ -627,12 +641,14 @@ export const policyRules = new Set([
   ...profiles.flatMap((profile) => enabled({ ...profile, ...adaptations })),
 ]);
 
-const jsSyntaxRules = new Set([
+const jsApplicableRules = new Set([
   "typescript/ban-ts-comment",
   "typescript/ban-tslint-comment",
   "typescript/class-literal-property-style",
   "typescript/no-dynamic-delete",
   "typescript/no-extraneous-class",
+  "typescript/no-floating-promises",
+  "typescript/no-misused-promises",
   "typescript/no-require-imports",
   "typescript/no-this-alias",
   "typescript/no-useless-empty-export",
@@ -645,7 +661,7 @@ const jsSyntaxRules = new Set([
 const jsRules: Record<string, "off"> = {};
 
 for (const rule of Object.keys({ ...core.rules, ...antiSlop.rules })) {
-  if (rule.startsWith("typescript/") && !jsSyntaxRules.has(rule)) {
+  if (rule.startsWith("typescript/") && !jsApplicableRules.has(rule)) {
     jsRules[rule] = "off";
   }
 }
@@ -826,7 +842,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.2: the recommended Playwright rules apply only to browser spec and test files.",
+      "AL-3506: only browser specs and tests use the recommended Playwright rules and reject explicit returns from tests.",
     override: { files: e2e, rules: playwrightRules },
   },
   {
@@ -844,7 +860,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design L2: in JavaScript the typed rules and the type-only anti-slop rules have no types to work with, and the rules for syntax only TypeScript has cannot report.",
+      "AL-3506: JavaScript can infer promises, but rules that require annotations or TypeScript syntax cannot reliably check plain JavaScript.",
     override: { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
   },
   {
@@ -974,6 +990,8 @@ const category = {
 } satisfies { reason: string; categories: RuleCategories };
 
 const sources = {
+  "AL-3506":
+    "Use inferred promise types in JavaScript, check Next build variables and returned Playwright test values, and retain Core's existing spacing conventions on Ultracite 8.4.",
   "Design 4.1":
     "Anti-slop rules: each anti-slop rule has a scope and a repair, its scope is a starting proposal rather than an exemption, and a rule stays on in the test and script profiles unless a recorded reason would hold for a new, clean file of that kind (L6).",
   "Design 4.2":

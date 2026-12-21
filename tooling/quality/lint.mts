@@ -795,9 +795,16 @@ export function run(
       if (safe.length) {
         checkFixScope(safe);
         lint(safe, "json", true);
-      } else if (json) {
+      } else if (json || preview.status === 0) {
         reportSelection(targets, feedback, preview.files, args, env);
-        preview.print();
+
+        if (json) {
+          preview.print();
+        } else {
+          feedback.write(
+            `Oxlint checked ${preview.files} file(s), no fixes needed.\n`,
+          );
+        }
 
         return preview.status;
       }
