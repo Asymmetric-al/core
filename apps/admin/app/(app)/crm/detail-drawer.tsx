@@ -68,7 +68,7 @@ import {
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
-import { hasNonZeroNumber, runDetached } from "../_lib/route-guards";
+import { isFiniteNumber, runDetached } from "../_lib/route-guards";
 import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
 import type { CrmRecordOwner } from "./crm-display";
@@ -530,7 +530,7 @@ function DetailDrawerTimeline({
                   {entry.description}
                 </p>
               ) : null}
-              {hasNonZeroNumber(entry.amountCents) ? (
+              {isFiniteNumber(entry.amountCents) ? (
                 // Pledges, other activity and unsettled gifts carry amounts
                 // that were not received, so only settled gifts read "+$".
                 <p className="text-sm font-medium text-foreground tabular-nums">

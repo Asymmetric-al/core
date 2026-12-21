@@ -105,7 +105,10 @@ export function overviewAlerts({
 
     if (wallet?.status === "linked" || wallet?.status === "not_linked") {
       failedAlert.href = "/donor-dashboard/wallet";
-      failedAlert.action = "Update payment method";
+      failedAlert.action =
+        wallet.status === "linked"
+          ? "Update payment method"
+          : "Go to payment methods";
     }
 
     alerts.push(failedAlert);

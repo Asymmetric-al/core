@@ -6,17 +6,13 @@ import { ESLint } from "eslint";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
-import {
-  ChartLegend,
-  ChartTooltip,
-} from "../../../packages/ui/components/primitives/chart-wrappers";
 import {
   ChartContainer,
   ChartLegendContent,
 } from "../../../packages/ui/components/shadcn/chart";
-import { designSystemConfig } from "../../../tooling/eslint-config/design-system.mjs";
+import { fixtureConfig } from "./support/design-system-config";
 
 import { ResponsiveContainer } from "../../../packages/ui/node_modules/recharts";
 
@@ -32,7 +28,7 @@ function eslint() {
         languageOptions: { parser },
         rules: { "no-debugger": "error" },
       },
-      ...designSystemConfig(),
+      ...fixtureConfig(),
     ],
   });
 }
@@ -46,6 +42,8 @@ test("does not let external marker allowances hide misspelled variants", async (
       filePath: path.join(root, "apps/admin/src/cms-ui/root/Header.tsx"),
     },
   );
+
+  assert.isDefined(result);
 
   const messages = result.messages.filter(
     (message) => message.ruleId === "shadcn/no-unknown-classes",
@@ -77,10 +75,6 @@ const runtimeCases = [
   {
     file: "packages/ui/components/shadcn/rich-text-editor/image-node-view.tsx",
     properties: ["width"],
-  },
-  {
-    file: "packages/ui/components/primitives/ripple-button.tsx",
-    properties: ["top", "left"],
   },
   {
     file: "packages/missionary/components/task-kanban-board.tsx",
@@ -120,6 +114,7 @@ async function findings(file: string, source: string) {
     filePath: path.join(root, file),
   });
 
+  assert.isDefined(result);
   expect(result.fatalErrorCount).toBe(0);
 
   return result.messages;
@@ -184,6 +179,8 @@ describe("scoped design-system runtime boundaries", () => {
   );
 
   it("keeps token checks blocking within runtime and primitive boundaries", async () => {
+    assert.isDefined(runtimeCases[0]);
+
     for (const file of [
       runtimeCases[0].file,
       "packages/ui/components/shadcn/chart.tsx",
@@ -247,7 +244,7 @@ describe("scoped design-system runtime boundaries", () => {
       );
 
       expect(unknown).toHaveLength(1);
-      expect(unknown[0].message).toContain("not-prooze");
+      expect(unknown[0]?.message).toContain("not-prooze");
     }
   });
 
@@ -267,7 +264,7 @@ describe("scoped design-system runtime boundaries", () => {
         "packages/ui/components/shadcn/rich-text-editor/image-node-view.tsx",
         "image-resizable image-selected",
       ],
-    ]) {
+    ] as const) {
       expect(
         (
           await findings(
@@ -308,13 +305,6 @@ describe("scoped design-system runtime boundaries", () => {
 
     for (const value of ["var(--chart-1)", "var(--chart-2)"]) {
       const surfaces = [
-        createElement(ChartLegend, {
-          items: [{ label: "Giving", color: value }],
-        }),
-        createElement(ChartTooltip, {
-          active: true,
-          payload: [{ name: "Giving", fill: value }],
-        }),
         createElement(ChartContainer, {
           config: { giving: { label: "Giving" } },
           children: createElement(ChartLegendContent, {

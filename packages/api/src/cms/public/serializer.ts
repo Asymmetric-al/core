@@ -17,16 +17,6 @@ import type {
   SerializedPublicUpdate,
 } from "./serialized";
 
-/**
- * The allowlist public serializer (Phase 5 (Public Website Runtime Contract),
- * ruling A5; deep module `public-serializer`).
- *
- * Only explicitly named public-safe fields and the typed layout-block set are
- * emitted; new or unknown fields are excluded by default. The page output is
- * behavior-compatible with the shipped published-page serialization in
- * `apps/admin` (the parity baseline the proof-slice test guards).
- */
-
 // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The #522 public CMS serializers accept unvalidated documents, including private keys the output allowlist omits (AL-2728).
 type SourceDocument = Record<string, unknown>;
 
@@ -345,10 +335,6 @@ function serializePublicLayout(
   return blocks;
 }
 
-/**
- * The context is a reserved signature seam. This serializer does not enforce
- * tenant or site ownership; callers must pass an authorized page document.
- */
 export function serializePublicPage(
   _context: PublicRequestContext,
   doc: SourceDocument,
@@ -381,10 +367,6 @@ export function serializePublicPage(
   return page;
 }
 
-/**
- * The context is a reserved signature seam. This serializer does not enforce
- * tenant or site ownership; callers must pass an authorized navigation document.
- */
 export function serializePublicNavigation(
   _context: PublicRequestContext,
   doc: SourceDocument,
@@ -404,10 +386,6 @@ export function serializePublicNavigation(
   return navigation;
 }
 
-/**
- * The context is a reserved signature seam. This serializer does not enforce
- * tenant or site ownership; callers must pass an authorized update document.
- */
 export function serializePublicUpdate(
   _context: PublicRequestContext,
   doc: SourceDocument,
