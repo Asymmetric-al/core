@@ -9,6 +9,7 @@ import {
   readCompilationChanges,
   resolveCompilation,
 } from "./ci-build-policy.mjs";
+import { reportTypecheckPilot } from "./ci-typecheck-pilot.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -492,7 +493,11 @@ function fastLintStage(stage, changedFiles, exists) {
   };
 }
 
-export function getFastStages({ changedFiles, exists = isExistingFile }) {
+export function getFastStages({
+  changedFiles,
+  exists = isExistingFile,
+  typecheckPilot = false,
+}) {
   const known = Array.isArray(changedFiles);
   const scopeKnown = known && changedFiles.length > 0;
   const scoped = scopedStageInputs();
@@ -551,6 +556,8 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
           (file) => !WORKSPACE_FILE.test(file) && ROOT_PROGRAM_FILE.test(file),
         );
 
+        const compare = programs && typecheckPilot;
+
         return {
           id: stage.id,
           runs: [
@@ -562,9 +569,11 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
                 stage.id,
                 ...(programs ? ["//#typecheck:programs"] : []),
                 ...AFFECTED_FILTERS,
+                ...(compare ? ["--summarize"] : []),
               ],
               env: { TURBO_SCM_BASE: "origin/develop" },
             },
+            ...(compare ? [{ args: ["run", "typecheck:programs"] }] : []),
           ],
         };
       }
@@ -868,7 +877,7 @@ export function runTeed(
 }
 
 /** Runs one stage: "passed", "skipped" or "failed". */
-async function runStage(stage, { profile, full }) {
+async function runStage(stage, { profile, full, samples }) {
   console.log(`==> CI preflight: ${stage.id}`);
 
   if (stage.skip) {
@@ -880,9 +889,24 @@ async function runStage(stage, { profile, full }) {
   const started = Date.now();
   const runs = stage.runs ?? [{ args: ["run", stage.script] }];
 
+  const pilot =
+    samples &&
+    stage.id === "typecheck" &&
+    runs.length === 2 &&
+    runs[1].args[1] === "typecheck:programs";
+
   for (const run of runs) {
     const env = { ...process.env, ...stage.env, ...run.env };
+    const start = pilot ? Date.now() : 0;
+    const observe = pilot && run === runs[0];
     const result = await runTeed(run.args, env, { command: run.command });
+
+    if (pilot) {
+      samples.push({
+        ms: Date.now() - start,
+        tail: observe ? result.tail : undefined,
+      });
+    }
 
     if (result.error || result.status !== 0) {
       for (const line of failureLines({
@@ -916,8 +940,13 @@ function describeChanges(changedFiles) {
 }
 
 async function main() {
+  const preflightStart = Date.now();
   const { profile, full, only } = parsePreflightArgs(process.argv.slice(2));
   const changedFiles = readCompilationChanges({ includeWorkingTree: true });
+
+  const typecheckPilot =
+    profile === "fast" && process.env.CORE_TYPECHECK_PILOT === "1";
+
   let selected;
 
   if (profile === "fast") {
@@ -925,7 +954,7 @@ async function main() {
       "==> Profile: fast pre-push checks (the full preflight is `bun run ci:preflight`)",
     );
     console.log(`Scope: ${describeChanges(changedFiles)}`);
-    selected = getFastStages({ changedFiles });
+    selected = getFastStages({ changedFiles, typecheckPilot });
   } else {
     console.log(`==> Profile: full${full ? ", every app compiled" : ""}`);
 
@@ -946,17 +975,24 @@ async function main() {
   }
 
   selected = selectStages(selected, only);
+
+  const samples = typecheckPilot ? [] : null;
+
   const started = Date.now();
   const outcomes = [];
 
   for (const stage of selected) {
-    const outcome = await runStage(stage, { profile, full });
+    const outcome = await runStage(stage, { profile, full, samples });
 
     if (outcome === "failed") {
       return 1;
     }
 
     outcomes.push(outcome);
+  }
+
+  if (samples?.length === 2) {
+    reportTypecheckPilot(samples, AFFECTED_FILTERS, preflightStart, only);
   }
 
   for (const line of completionLines({
