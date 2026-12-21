@@ -17,23 +17,29 @@ historical; this is the current compiler and tsconfig policy.
 | AST/JSONC scripts and ESLint parser         | Root pinned full `typescript` package                              | Supported TypeScript 6 JavaScript API                              |
 | Legacy Next/editor language-service plugins | Root full `node_modules/typescript/lib` SDK                        | Existing `tsserver.js` remains available                           |
 
-Exact tested versions belong to manifests and `bun.lock`. The
-[toolchain verifier](../../scripts/verify/typescript-toolchain.mjs) checks
-installed identities, the root command, all workspace compiler declarations,
-that tsrs ports the pinned release, that no manifest script names `tsc` or
-`tsgo` (behind a wrapper or not; a compiler started under another name, such
-as `tsrs` itself or a file of the `typescript` package, is not refused), that
-each Next app's `typecheck` script is exactly `next typegen && node
-../../tooling/quality/typecheck.mts --noEmit` and the program its
-`tsconfig.json` resolves to reads the four files `next typegen` writes under
-`.next/types/` (the TypeScript API resolves `extends`, `include`, `exclude`
-and the default exclusion of `outDir` over stand-in files with those names),
-the parser's physical API resolution and the
-editor SDK. It runs inside
-`verify:workspace-contract` and therefore normal preflight and CI.
+Run `bun run verify:typescript-toolchain` after a frozen install. The
+[verifier](../../scripts/verify/typescript-toolchain.mjs) also runs in
+`verify:workspace-contract`, outside Turbo's cache. It checks each workspace's
+compiler declaration, runs each distinct native CLI and platform binary, and
+compares the TSRS launcher's release, TypeScript version and upstream commit
+with the pinned pair. It also checks the parser's physical API resolution and
+the editor SDK.
+
+Typed lint and the verifier both resolve `tsrs-lint` to its declared package
+entry, including Bun's `.exe` and `.bunx` pair on Windows. The verifier runs
+that shim in help mode and checks for the headless lint interface. Clear
+inherited `TSRS_*` and `OXLINT_TSGOLINT_*` overrides before verification.
+The launchers discard inherited overrides and set `TSRS_FAST=0`.
+
+Root and workspace scripts must use the approved build and typecheck commands.
+The verifier refuses direct `tsc`, `tsgo` and `tsrs` commands, including calls
+through wrappers, and rejects compiler overrides and bypass flags. The
+`typecheck:programs` command must run the projects recorded for that gate in
+the [program inventory](../../tooling/quality/program-inventory.json) in order.
+Each Next app runs `next typegen && node ../../tooling/quality/typecheck.mts --noEmit`.
+The verifier checks route membership with stand-in files even on a cold checkout.
 [Compatibility tests](../../tests/unit/scripts/typescript-toolchain.test.ts)
-exercise JSONC aliases, TSX parsing and a real native compilation that accepts a
-valid contract and rejects an invalid one.
+exercise JSONC aliases, TSX parsing and both compilers on valid and invalid inputs.
 
 The managed-skill compatibility owner also uses that root API in
 [`components-build-adapter.mjs`](../../scripts/lib/components-build-adapter.mjs)
@@ -91,23 +97,19 @@ generated `next-env.d.ts` out of version control.
 
 ## Programs outside the workspaces
 
-`bun run typecheck` runs each workspace's `typecheck` and the root
-`typecheck:programs` task, which type-checks four programs with tsrs through
-the launcher: `tsconfig.root.json` (root `*.ts` and `*.mts` configuration),
-`scripts/tsconfig.json` and `tooling/tsconfig.json` (`**/*.ts` and `**/*.mts`),
-and the Base UI browser fixture program
-`tests/fixtures/base-ui-compliance/tsconfig.json`, whose include list is fixed.
-The first three are Node programs: `types: ["node"]`, `lib` `ES2023` with
-`ES2023.Intl`, no DOM, `noEmit` with `allowImportingTsExtensions`. Keep include patterns literal:
-`include` has no brace expansion, and a pattern that matches nothing fails with
-TS18003. The factory's Archon pack (`scripts/archon-factory/pack/**`) is
-excluded because the factory reviews that release separately. Any selected
-workspace typecheck depends on the root task. When the affected filter
-selects no workspace, the unit matrix still compiles all four programs on
-same-repository pull requests. A new `.tsx` or `.cts` file in these scopes
-needs an include pattern. The
-[program tests](../../tests/unit/scripts/typescript-programs.test.ts) fail until
-it is compiled.
+Each workspace typecheck depends on the root `typecheck:programs` task.
+That task uses the same TSRS launcher for the root configuration, scripts,
+tooling and central tests. The [program tests](../../tests/unit/scripts/typescript-root-programs.test.ts)
+also compile each of those programs in the unit matrix on same-repository
+pull requests, even when Turbo selects no workspace.
+
+The Node programs `tsconfig.root.json`, `scripts/tsconfig.json` and
+`tooling/tsconfig.json` use Node types, ES2023 and ES2023.Intl without DOM,
+`noEmit` and `allowImportingTsExtensions`. Their includes cover `.ts` and
+`.mts` files. Add a literal include pattern before introducing another
+extension. TypeScript does not expand braces in include patterns. The
+retired factory pack under `scripts/archon-factory/pack/` stays outside
+the scripts program.
 
 Typed lint checks the root configuration files against `tsconfig.root.json`
 too. The root `tsconfig.json` is a solution file: it lists no files, sets no
@@ -123,40 +125,46 @@ unsets an inherited variable for a key set to `undefined`, and these three
 configs clear inherited variables that way. Every other typed rule applies to
 them. The limit ends when Playwright types `env` values as `string | undefined`.
 
-Central tests under `tests/` have lint-context programs instead: a
-directory-rooted `tsconfig.json` per alias owner (Admin, Donor, Missionary, the
-UI package, CMS and the Donor acceptance directory `issue-2364`) and the
-fallback `tests/tsconfig.json`, so typed lint sees them with strict options and
-the aliases of the code they test. The fallback, app and UI test programs also
-include `ES2023.Array` and `ES2024.Promise`. These declare `findLast`, `toSorted`
-and `Promise.withResolvers` for tests running on Node 24. Product targets and
-library declarations stay unchanged. Compiling the central tests as a gate is
-the follow-up #2732.
-[Typed controls](../../tests/unit/scripts/typescript-lint-programs.test.ts)
-prove each one runs strict with working aliases. The
-[program inventory](../../tooling/quality/program-inventory.json)
-classes every tracked TypeScript file by actual program membership. A file
-outside `tests/` that no program of `bun run typecheck` compiles must carry
-the kind of the no-program rule (`noProgramRules`) that names why; a central
-test under `tests/` needs none. The factory pack's rule
-outranks lint context: central tests import some of its scripts, but lint
-ignores the pack, so those files are classed in no program.
-`bun run verify:typescript-programs` (`--policy`, in the required `integrity`
-job and both preflight profiles) fails unless every file has the class and
-kind of the scope that describes it, every scope describes a file, and every
-file outside `tests/` is compiled or has a kind. Only a workspace whose
-`typecheck` script is exactly the launcher form (with `next typegen && ` in
-front for a Next app) and the configs of `typecheck:programs` count as
-type-check programs, and none may set `noCheck`. It compares one kind of
-count: the files of each scope outside `tests/` that is not compiled, so a
-new file that no compiler reads needs a reviewed record change. The other
-counts are a dated record: `node scripts/verify/typescript-programs.mts --write`
-refreshes the whole record and `--check`, which no gate runs, compares it
-with the tree. Two limits remain. A new no-program rule, which classes a
-whole folder as uncompiled, is caught by review of the gate script, not by a
-test. A declaration file counts as compiled, although `skipLibCheck` skips
-its body; pull request #3321 adds a test that compiles the six hand-written
-declaration files, and a new one is not covered.
+Every active central TypeScript test has one compiler root. Choose the
+program that matches its imports and execution environment.
+
+- Admin, Donor, Missionary, CMS, shared UI, Principal, Projection and the Donor
+  acceptance group `issue-2364` each keep their own directory's `tsconfig.json`.
+- `tests/tsconfig.application.json` includes tests that import product code
+  and need Next's global declarations. Keep its roots out of
+  `tests/tsconfig.node.json` so Node-only scripts, documentation and workflow
+  tests can construct isolated environments without Next's required `NODE_ENV`.
+- `tests/tsconfig.browser.json` isolates the Playwright page globals. The
+  Base UI browser program includes all its TypeScript fixtures and specs.
+  Its specific Missionary aliases take precedence over the UI wildcard.
+- `tests/tsconfig.json` supplies the shared strict settings, editor context
+  and typed lint for tests without a nearer config. The retired factory
+  tests stay in that context only. The capability-registry negative fixtures
+  have their own expected-diagnostic tests.
+
+The [ownership test](../../tests/unit/scripts/typescript-programs.test.ts)
+checks for unowned or multiply owned roots. [Typed lint controls](../../tests/unit/scripts/typescript-lint-programs.test.ts)
+check strict settings and alias resolution. The
+[program inventory](../../tooling/quality/program-inventory.json) derives
+actual file membership from the native compiler. Git paths are read with
+NUL delimiters so Unicode, tabs, quotes and newlines survive discovery.
+A product file outside every checked program needs a named exception.
+The factory pack remains outside typed lint even when retired tests import
+its scripts.
+
+`bun run verify:typescript-programs` runs in the required `integrity` job
+and both preflight profiles. Every tracked configuration must be a known
+program or a documented non-program. A checked program must run through
+the launcher in a workspace typecheck or the root task and must not enable
+`noCheck`. Each inventory scope must describe at least one file and match
+its files' class and kind. Scopes outside the ordinary compiler gate record
+exact paths, so replacing one file with another requires review even when
+the count stays the same. Run `node scripts/verify/typescript-programs.mts --write`
+after an intentional change and review the diff. The optional `--check`
+also compares dated totals and generated-file metadata. The
+[declaration tests](../../tests/unit/scripts/hand-written-declarations.test.ts)
+inventory hand-written declarations and check their bodies with
+`skipLibCheck` disabled.
 
 ## Tests and aliases
 

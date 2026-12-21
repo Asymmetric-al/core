@@ -7,10 +7,16 @@ import {
   useTable as useGridTable,
 } from "../../../packages/ui/components/data-grid-panel";
 import { useDataTableVirtualization } from "../../../packages/ui/components/shadcn/data-table/hooks/use-data-table-virtualization";
+import { getColumnResizingTableOptions } from "../../../packages/ui/components/shadcn/data-table/hooks/column-resizing-options";
+import {
+  ColumnResizeHandle,
+  useColumnResizing,
+} from "../../../packages/ui/components/shadcn/data-table/hooks/use-column-resizing";
 import { DataTablePagination } from "../../../packages/ui/components/shadcn/data-table/data-table-pagination";
 import { DataTableToolbarResponsive } from "../../../packages/ui/components/shadcn/data-table/data-table-toolbar-responsive";
 import {
   dataTableFeatures,
+  flexRender,
   useTable,
 } from "../../../packages/ui/components/shadcn/data-table/tanstack";
 import type {
@@ -156,6 +162,60 @@ function RecordGridFixture() {
   );
 }
 
+function ResizableTable() {
+  const sizing = useColumnResizing();
+
+  const table = useTable({
+    features: dataTableFeatures,
+    data: people,
+    columns: [
+      {
+        accessorKey: "name",
+        header: "Name",
+        size: 180,
+        minSize: 88,
+        maxSize: 255,
+      },
+      { accessorKey: "city", header: "City", size: 120, enableResizing: false },
+    ],
+    ...getColumnResizingTableOptions(),
+    state: { columnSizing: sizing.columnSizing },
+  });
+
+  return (
+    <main className="p-4">
+      <h1>Table controls</h1>
+      <button type="button">Before table</button>
+      <table className="table-fixed" style={{ width: table.getTotalSize() }}>
+        <thead>
+          <tr>
+            {table.getFlatHeaders().map((header) => (
+              <th
+                key={header.id}
+                className="relative h-12"
+                style={{ width: header.getSize() }}
+              >
+                {flexRender(
+                  header.column.columnDef.header,
+                  header.getContext(),
+                )}
+                <ColumnResizeHandle {...sizing.getResizeHandleProps(header)} />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Alice</td>
+            <td>London</td>
+          </tr>
+        </tbody>
+      </table>
+      <button type="button">After table</button>
+    </main>
+  );
+}
+
 function MeasuredRows() {
   const scrollElementRef = React.useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = React.useState<number | null>(null);
@@ -203,6 +263,10 @@ if (!root) {
 }
 
 function FixtureRoot({ mount }: { mount: Element }) {
+  if (mount.hasAttribute("data-resize")) {
+    return <ResizableTable />;
+  }
+
   if (mount.hasAttribute("data-grid")) {
     return <RecordGridFixture />;
   }

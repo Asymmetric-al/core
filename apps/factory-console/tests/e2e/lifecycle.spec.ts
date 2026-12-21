@@ -136,3 +136,37 @@ test("reconcile waits for a live lease and records the request on an idle issue"
     sheet.getByText("reconcile · by fixture", { exact: false }),
   ).toBeVisible();
 });
+
+test("moving an issue to the installed release needs confirmation and can be declined", async ({
+  page,
+}) => {
+  await ready(page);
+  const sheet = await openIssue(page, 104);
+
+  const move = sheet.getByRole("button", {
+    name: "Move issue #104 to the installed release",
+    exact: true,
+  });
+
+  await move.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText("dropped and must be earned again", { exact: false }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Keep things as they are" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await controlCalls(page)).toHaveLength(0);
+
+  await move.click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Move issue #104 to the installed release" })
+    .click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await expect
+    .poll(async () =>
+      (await controlCalls(page)).map((call) => call.slice(0, 3)),
+    )
+    .toEqual([["issue", "104", "adopt-policy"]]);
+});

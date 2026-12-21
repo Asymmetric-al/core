@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   DocumentEnvironmentFixture,
@@ -162,6 +162,7 @@ describe("recordDocumentCutoverApproval", () => {
   it("rejects an assessment whose evidence was altered after digesting", async () => {
     const assessment = await cleanAssessment();
     const tampered: DocumentCutoverAssessment = structuredClone(assessment);
+    assert.isDefined(tampered.evidence[0]);
     tampered.evidence[0] = {
       ...tampered.evidence[0],
       relianceCounts: { ...tampered.evidence[0].relianceCounts, rows: 0 },
