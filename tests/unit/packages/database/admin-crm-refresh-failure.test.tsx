@@ -66,9 +66,15 @@ describe("CRM drawer data after a refusal", () => {
   const records = page("records");
   const donors = details["GET /api/admin/crm/records/:recordId"];
 
-  const [first, second] = Object.keys(donors);
-  assert.isDefined(first);
-  assert.isDefined(second);
+  function donorId(index: number): string {
+    const id = Object.keys(donors)[index];
+    assert.isDefined(id);
+
+    return id;
+  }
+
+  const first = donorId(0);
+  const second = donorId(1);
 
   function useRecords() {
     return {
