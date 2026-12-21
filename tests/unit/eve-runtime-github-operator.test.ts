@@ -591,4 +591,242 @@ describe("Eve runtime GitHub operator", () => {
 
     expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: "PATCH" });
   });
+
+  describe("open_pull_request on a reused issue branch", () => {
+    const runId = "33333333-3333-4333-8333-333333333333";
+
+    function pullPage(page: number) {
+      return `GET ${repository}/pulls?state=all&head=Asymmetric-al%3Aeve%2Fissue-431-fix&per_page=100&page=${page}`;
+    }
+
+    function openPullRequest() {
+      return performEveGithubOperation({
+        accountableTrigger: "github:42:delivery:one",
+        actorProfileId: "11111111-1111-4111-8111-111111111111",
+        identity: createGithubBotEveAuditIdentity({
+          botId: "eve[bot]",
+          initiatorId: "github:42",
+          initiatorType: "github_sender",
+        }),
+        installationId: 42,
+        owner: "Asymmetric-al",
+        repo: "core",
+        request: {
+          operation: "open_pull_request",
+          productDirection: false,
+          baseBranch: "develop",
+          body: "Bounded fix.\n\nCloses #431",
+          branch: "eve/issue-431-fix",
+          issueNumber: 431,
+          title: "Fix issue 431",
+        },
+        runId,
+      });
+    }
+
+    function pullRequest(
+      number: number,
+      state: "closed" | "open",
+      mergedAt: string | null = null,
+      base = "develop",
+    ) {
+      return {
+        base: { ref: base },
+        html_url: `https://github.com/Asymmetric-al/core/pull/${number}`,
+        merged_at: mergedAt,
+        number,
+        state,
+      };
+    }
+
+    function closedOnOtherBases() {
+      return Array.from({ length: 100 }, (_, index) =>
+        pullRequest(200 - index, "closed", null, "production"),
+      );
+    }
+
+    function serveHistory(...pages: Response[]) {
+      serveGithub(
+        [
+          `GET ${repository}/issues/431`,
+          ...pages.map((_, index) => pullPage(index + 1)),
+        ],
+        async (url) => {
+          const page = new URL(url).searchParams.get("page");
+
+          return page === null ? Response.json({}) : pages[Number(page) - 1];
+        },
+      );
+    }
+
+    it("refuses to replace a closed pull request on a later page", async () => {
+      serveHistory(
+        Response.json(closedOnOtherBases()),
+        Response.json([pullRequest(99, "closed")]),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #99 on eve/issue-431-fix is closed",
+      );
+    });
+
+    it("refuses an open pull request targeting another base on a later page", async () => {
+      serveHistory(
+        Response.json(closedOnOtherBases()),
+        Response.json([pullRequest(99, "open", null, "production")]),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "targets production, not develop",
+      );
+    });
+
+    it("reuses a later open match even after seeing a closed match", async () => {
+      const firstPage = closedOnOtherBases();
+      firstPage[0] = pullRequest(200, "closed");
+      serveHistory(
+        Response.json(firstPage),
+        Response.json([pullRequest(99, "open")]),
+      );
+
+      await expect(openPullRequest()).resolves.toEqual({
+        resourceId: "99",
+        resourceUrl: "https://github.com/Asymmetric-al/core/pull/99",
+      });
+    });
+
+    it("does not create a pull request when a later page fails", async () => {
+      serveHistory(
+        Response.json(closedOnOtherBases()),
+        Response.json({}, { status: 503 }),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow("failed (503)");
+    });
+
+    it("refuses to create a pull request when every page up to the limit is full", async () => {
+      serveHistory(
+        ...Array.from({ length: 30 }, () =>
+          Response.json(closedOnOtherBases()),
+        ),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "could not check the full pull request history",
+      );
+    });
+
+    it("opens a marked pull request when the branch has none", async () => {
+      const fetchMock = vi
+        .fn<(url: string, init: RequestInit) => Promise<Response>>()
+        .mockResolvedValueOnce(Response.json({}))
+        .mockResolvedValueOnce(Response.json([]))
+        .mockResolvedValueOnce(
+          Response.json(pullRequest(101, "open"), { status: 201 }),
+        );
+
+      serveGithub(
+        [
+          `GET ${repository}/issues/431`,
+          pullPage(1),
+          `POST ${repository}/pulls`,
+        ],
+        fetchMock,
+      );
+
+      await expect(openPullRequest()).resolves.toEqual({
+        resourceId: "101",
+        resourceUrl: "https://github.com/Asymmetric-al/core/pull/101",
+      });
+
+      const created = fetchMock.mock.calls[2]?.[1];
+      expect(created?.method).toBe("POST");
+      expect(created?.body).toEqual(
+        expect.stringContaining(
+          `<!-- eve:github-operation:open_pull_request:${runId} -->`,
+        ),
+      );
+    });
+
+    it("reuses the open pull request even when a closed one is listed first", async () => {
+      serveHistory(
+        Response.json([pullRequest(99, "closed"), pullRequest(100, "open")]),
+      );
+
+      await expect(openPullRequest()).resolves.toEqual({
+        resourceId: "100",
+        resourceUrl: "https://github.com/Asymmetric-al/core/pull/100",
+      });
+    });
+
+    it("refuses to report a closed pull request as opened and does not replace it", async () => {
+      serveHistory(Response.json([pullRequest(99, "closed")]));
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #99 on eve/issue-431-fix is closed. Eve does not reopen or replace a closed pull request.",
+      );
+    });
+
+    it("refuses to report a merged pull request as opened", async () => {
+      serveHistory(
+        Response.json([pullRequest(99, "closed", "2026-12-01T00:00:00Z")]),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #99 on eve/issue-431-fix is merged. Eve does not reopen or replace a closed pull request.",
+      );
+    });
+
+    it("does not report an open pull request to another base as the requested one", async () => {
+      serveHistory(
+        Response.json([
+          pullRequest(100, "open", null, "production"),
+          pullRequest(99, "closed"),
+        ]),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #99 on eve/issue-431-fix is closed. Eve does not reopen or replace a closed pull request.",
+      );
+    });
+
+    it("refuses to open a second pull request beside an open one to another base", async () => {
+      serveHistory(
+        Response.json([pullRequest(100, "open", null, "production")]),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #100 on eve/issue-431-fix targets production, not develop. Eve does not reuse or retarget it.",
+      );
+    });
+
+    it("opens a pull request to the requested base after a full page of closed requests to another base", async () => {
+      const fetchMock = vi
+        .fn<(url: string, init: RequestInit) => Promise<Response>>()
+        .mockResolvedValueOnce(Response.json({}))
+        .mockResolvedValueOnce(Response.json(closedOnOtherBases()))
+        .mockResolvedValueOnce(Response.json([]))
+        .mockResolvedValueOnce(
+          Response.json(pullRequest(201, "open"), { status: 201 }),
+        );
+
+      serveGithub(
+        [
+          `GET ${repository}/issues/431`,
+          pullPage(1),
+          pullPage(2),
+          `POST ${repository}/pulls`,
+        ],
+        fetchMock,
+      );
+
+      await expect(openPullRequest()).resolves.toEqual({
+        resourceId: "201",
+        resourceUrl: "https://github.com/Asymmetric-al/core/pull/201",
+      });
+      expect(fetchMock.mock.calls[3]?.[1]?.body).toEqual(
+        expect.stringContaining('"base":"develop"'),
+      );
+    });
+  });
 });
