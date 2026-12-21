@@ -5,7 +5,10 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import { mergeBaseUIClassName } from "../../lib/base-ui";
+import {
+  holdTabOnPendingFocusGuard,
+  mergeBaseUIClassName,
+} from "../../lib/base-ui";
 import { resolveDrawerSwipeDirection } from "../../lib/drawer-swipe-direction";
 import type { LegacyDrawerDirection } from "../../lib/drawer-swipe-direction";
 
@@ -39,9 +42,19 @@ function DrawerTrigger({
 }
 
 function DrawerPortal({
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Portal>) {
-  return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />;
+  return (
+    <DrawerPrimitive.Portal
+      data-slot="drawer-portal"
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        holdTabOnPendingFocusGuard(event);
+      }}
+      {...props}
+    />
+  );
 }
 
 function DrawerClose({

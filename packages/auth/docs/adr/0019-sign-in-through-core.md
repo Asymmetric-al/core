@@ -140,7 +140,7 @@ own password.
    one that made the change, and both forms say so. Without a current password
    the route saves only on a session whose `amr` shows recovery inside the
    recovery window, read from a token the provider verifies
-   (`recoverySecondsLeft`, `packages/auth`, beside `readPasswordRecovery`).
+   (`readRecoveryWindow`, `packages/auth`, beside `readPasswordRecovery`).
    That save ends the exception: the route signs in with the new password on a
    cookie-free client, puts that fresh session in the cookies, and only then
    ends the recovery session, so a second save needs the current password. If
