@@ -53,10 +53,6 @@ export const read = (f: string) =>
 export const code = (sql: string) =>
   sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
-/** The migration as a batch that runs inside a caller's transaction (top-level BEGIN;/COMMIT; dropped). */
-export const migrationBatch = () =>
-  read(MIGRATION).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
-
 /** Non-test source files under principal/** (relative paths). */
 export function principalSources(dir = PRINCIPAL_DIR): string[] {
   if (!existsSync(dir)) {
