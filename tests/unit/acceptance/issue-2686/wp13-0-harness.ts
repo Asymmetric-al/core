@@ -9,6 +9,7 @@ import type {
   ClaimImportChunkArgs,
   CommitImportArgs,
   IssueImportUploadArgs,
+  PurgeImportChunkArgs,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,
@@ -639,6 +640,35 @@ export async function reverseImportChunkRpc(
     db,
     "SELECT public.reverse_import_chunk(p_batch_id => $1, p_attempt => $2) AS r",
     [built.p_batch_id, built.p_attempt],
+  );
+
+  return mapRpcRow(res, (value) => importTickSchema.parse(value));
+}
+
+export async function claimImportPurgeRpc(
+  db: pg.Client,
+): Promise<RpcCallResult<Claim | null>> {
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.claim_import_purge() AS r",
+    [],
+  );
+
+  return mapRpcRow(res, (value) =>
+    value === null ? null : importClaimSchema.parse(value),
+  );
+}
+
+export async function purgeImportChunkRpc(
+  db: pg.Client,
+  args: PurgeImportChunkArgs,
+): Promise<RpcCallResult<Tick>> {
+  const built = importArgs.purge_import_chunk(args);
+
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.purge_import_chunk(p_batch_id => $1, p_attempt => $2, p_problem => $3) AS r",
+    [built.p_batch_id, built.p_attempt, built.p_problem],
   );
 
   return mapRpcRow(res, (value) => importTickSchema.parse(value));
