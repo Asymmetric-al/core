@@ -258,33 +258,6 @@ export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
   }
 }
 
-export function getPublicCmsDescriptorError(
-  descriptor: PublicCmsPageDescriptor,
-): string | null {
-  switch (descriptor.kind) {
-    case "page": {
-      return null;
-    }
-
-    case "missionary-giving-page": {
-      return normalizePublicCmsLookupValue(descriptor.missionaryId)
-        ? null
-        : "Missionary id required";
-    }
-
-    case "project-page": {
-      return normalizePublicCmsLookupValue(descriptor.slug)
-        ? null
-        : "Slug required";
-    }
-
-    default: {
-      const exhaustive: never = descriptor;
-      throw new Error(`Unhandled public CMS descriptor: ${String(exhaustive)}`);
-    }
-  }
-}
-
 export function buildPublicCmsReadCachePolicy(
   descriptor: PublicCmsPageDescriptor,
   tenantHost?: string | null,
@@ -406,44 +379,4 @@ export function resolvePublicCmsCtaHref({
   }
 
   return sanitizePublicCmsHref(rawHref);
-}
-
-function isPublicCmsPage(value: unknown): value is PublicCmsPage {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  return (
-    "id" in value &&
-    typeof value.id === "string" &&
-    "title" in value &&
-    typeof value.title === "string" &&
-    "slug" in value &&
-    typeof value.slug === "string"
-  );
-}
-
-function isPublicCmsTenant(value: unknown): value is PublicCmsTenantSummary {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  return (
-    "slug" in value && (value.slug === null || typeof value.slug === "string")
-  );
-}
-
-export function isPublicCmsPublishedPagePayload(
-  value: unknown,
-): value is PublicCmsPublishedPagePayload {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-
-  return (
-    "page" in value &&
-    isPublicCmsPage(value.page) &&
-    "tenant" in value &&
-    isPublicCmsTenant(value.tenant)
-  );
 }
