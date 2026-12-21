@@ -68,6 +68,18 @@ export function readErrorStatus(cause: unknown): number | undefined {
   return undefined;
 }
 
+export function readRefusalKind(
+  error: Error | null | undefined,
+): "forbidden" | "unavailable" | null {
+  const status = error ? readErrorStatus(error) : undefined;
+
+  if (status === 401 || status === 403) {
+    return "forbidden";
+  }
+
+  return status === 404 || status === 410 ? "unavailable" : null;
+}
+
 const TRANSIENT_FAILURE_STATUSES = new Set([408, 425, 429]);
 
 function isRejectedAnswer(error: Error): boolean {

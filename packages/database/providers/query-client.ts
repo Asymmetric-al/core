@@ -6,22 +6,16 @@ import {
 } from "@tanstack/react-query";
 import { getDocumentScope } from "../document-scope";
 import { runDetached } from "../detached";
-import { isTransientLoadFailure, readErrorStatus } from "../load-failure";
+import { isTransientLoadFailure, readRefusalKind } from "../load-failure";
 import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 
 import type { QueryKey } from "@tanstack/react-query";
 
-const NON_RETRIABLE_STATUS_CODES = new Set([401, 403]);
-const LIST_REFUSAL_STATUS_CODES = new Set([401, 403, 404, 410]);
-
 function shouldRetryQuery(failureCount: number, error: Error): boolean {
-  if (isWorkerRecordNotSetUpError(error)) {
-    return false;
-  }
-
-  const status = readErrorStatus(error);
-
-  if (status !== undefined && NON_RETRIABLE_STATUS_CODES.has(status)) {
+  if (
+    isWorkerRecordNotSetUpError(error) ||
+    readRefusalKind(error) === "forbidden"
+  ) {
     return false;
   }
 
@@ -56,16 +50,19 @@ function makeQueryClient() {
     onError(error, failed) {
       const list = failed.meta?.withdrawOnRefusal;
 
-      if (list === undefined || isTransientLoadFailure(error)) {
+      if (
+        (list === undefined && failed.meta?.withdrawWithList === undefined) ||
+        isTransientLoadFailure(error)
+      ) {
         return;
       }
 
-      const status = readErrorStatus(error);
-
       const affected =
-        status !== undefined && LIST_REFUSAL_STATUS_CODES.has(status)
+        list !== undefined && readRefusalKind(error) !== null
           ? queryCache.findAll({
-              predicate: (entry) => entry.meta?.withdrawOnRefusal === list,
+              predicate: (entry) =>
+                entry.meta?.withdrawOnRefusal === list ||
+                entry.meta?.withdrawWithList === list,
             })
           : [failed];
 

@@ -2,9 +2,18 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { buildPopulatedBodies } from "../../../../docs/qa/admin-workspaces-hillclimb/fixtures/crm-contrib-fixtures";
+import { useAdminCrmRecordDetail } from "../../../../packages/database/hooks/admin-crm-detail";
 import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
 import { useAdminCrmNotesGrid } from "../../../../packages/database/hooks/admin-crm-notes";
 import { useAdminCrmRelationshipsGrid } from "../../../../packages/database/hooks/admin-crm-relationships";
@@ -15,7 +24,7 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   return <QueryProvider>{children}</QueryProvider>;
 }
 
-const { endpoints } = buildPopulatedBodies();
+const { endpoints, details } = buildPopulatedBodies();
 
 function page(name: "records" | "notes" | "relationships") {
   const first = endpoints[`GET /api/admin/crm/${name}`];
@@ -51,6 +60,84 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   getQueryClient().clear();
+});
+
+describe("CRM drawer data after a refusal", () => {
+  const records = page("records");
+  const donors = details["GET /api/admin/crm/records/:recordId"];
+
+  const [first, second] = Object.keys(donors);
+  assert.isDefined(first);
+  assert.isDefined(second);
+
+  function useRecords() {
+    return {
+      grid: useAdminCrmRecordsInfiniteGrid(),
+      donor: useAdminCrmRecordDetail(first),
+      other: useAdminCrmRecordDetail(second),
+    };
+  }
+
+  async function loadedRecords() {
+    answer = (path) =>
+      Response.json(
+        path.includes("?")
+          ? records
+          : donors[path.endsWith(first) ? first : second],
+      );
+    const view = renderHook(useRecords, { wrapper: Wrapper });
+    await waitFor(() => {
+      expect(view.result.current.grid.rows).toHaveLength(2);
+      expect(view.result.current.donor.data?.donor.id).toBe(first);
+      expect(view.result.current.other.data?.donor.id).toBe(second);
+    });
+
+    return view.result;
+  }
+
+  it("withdraws cached and in-flight details along with a refused list", async () => {
+    const result = await loadedRecords();
+    const pending = Promise.withResolvers<Response>();
+    answer = () => pending.promise;
+    const refresh = result.current.donor.refetch();
+    await waitFor(() => expect(result.current.donor.isFetching).toBe(true));
+    answer = () => Response.json({ error: "Denied" }, { status: 403 });
+    await act(() => result.current.grid.onRefresh());
+    pending.resolve(Response.json(donors[first]));
+    await refresh;
+    await waitFor(() => {
+      expect(result.current.grid.rows).toEqual([]);
+      expect(result.current.donor.data).toBeUndefined();
+      expect(result.current.other.data).toBeUndefined();
+    });
+  });
+
+  it("withdraws only the refused detail and cannot restore it on a later outage", async () => {
+    const result = await loadedRecords();
+    answer = () => Response.json({ error: "Gone" }, { status: 410 });
+    await act(async () => {
+      await result.current.donor.refetch();
+    });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    await waitFor(() => expect(result.current.donor.data).toBeUndefined());
+    answer = () => Response.json({ error: "Busy" }, { status: 503 });
+    await act(async () => {
+      await result.current.donor.refetch();
+    });
+    await waitFor(() =>
+      expect(result.current.donor.error?.message).toBe("Busy"),
+    );
+    expect(result.current.donor.data).toBeUndefined();
+    expect(result.current.other.data?.donor.id).toBe(second);
+    expect(result.current.grid.rows).toHaveLength(2);
+    answer = () => Response.json(donors[first]);
+    await act(async () => {
+      await result.current.donor.refetch();
+    });
+    await waitFor(() =>
+      expect(result.current.donor.data?.donor.id).toBe(first),
+    );
+  });
 });
 
 const grids = [

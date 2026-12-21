@@ -864,19 +864,102 @@ describe("CRM records workspace", () => {
     );
   });
 
-  it("withdraws loaded records when CRM access has ended", async () => {
+  it.each(["table", "board"])(
+    "withdraws loaded records without Retry on the %s when CRM access ends",
+    async (view) => {
+      route.search = `view=${view}`;
+      seed(
+        gridState({
+          rows: [makeRow(0)],
+          tableError: Object.assign(new Error("Cannot read records"), {
+            status: 403,
+          }),
+        }),
+      );
+      renderWorkspace();
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Access required");
+      expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /^Record person/ }),
+      ).toBeNull();
+      expect(screen.queryByText("Couldn't refresh CRM records")).toBeNull();
+    },
+  );
+
+  it("withdraws an open donor immediately when a retained list is refused", async () => {
     seed(
       gridState({
         rows: [makeRow(0)],
-        tableError: Object.assign(new Error("Forbidden"), { status: 403 }),
+        tableError: Object.assign(new Error("Temporary failure"), {
+          status: 503,
+        }),
       }),
     );
     renderWorkspace();
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Access required");
-    expect(screen.queryByRole("button", { name: /^Record person/ })).toBeNull();
-    expect(screen.queryByText("Couldn't refresh CRM records")).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Record person 01/ }),
+    );
+
+    const drawer = await screen.findByRole("dialog", {
+      name: /^Record person/,
+    });
+
+    act(() =>
+      seed(
+        gridState({
+          rows: [],
+          tableError: Object.assign(new Error("Forbidden"), { status: 403 }),
+        }),
+      ),
+    );
+    await screen.findByText("Access required");
+    expect(drawer.isConnected).toBe(false);
+    expect(screen.queryByText("Record person 01")).toBeNull();
+
+    act(() =>
+      seed(
+        gridState({
+          rows: [],
+          tableError: Object.assign(new Error("Server busy"), { status: 503 }),
+        }),
+      ),
+    );
+    await screen.findByText("Server busy");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it.each([401, 403, 404, 410])(
+    "withdraws a selected donor when the detail read returns %i",
+    async (status) => {
+      route.search = "donor=record-01";
+      seed(gridState({ rows: [makeRow(0)] }));
+      renderWorkspace();
+
+      const drawer = await screen.findByRole("dialog", {
+        name: /^Record person/,
+      });
+
+      await act(async () => {
+        pending.resolve(
+          Response.json({ error: "Cannot read record" }, { status }),
+        );
+      });
+      await waitFor(() => expect(drawer.isConnected).toBe(false));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Couldn't open that record");
+      expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+
+      detailStatus = 503;
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["admin", "crm", "records", "detail", "record-01"],
+        });
+      });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.getByText("Couldn't open that record")).toBeTruthy();
+    },
+  );
 
   it("keeps the donor report when only a search or filter is empty", async () => {
     // The report ignores search and filters, so it still has rows to export.

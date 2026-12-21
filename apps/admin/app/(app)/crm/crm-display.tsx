@@ -1,4 +1,5 @@
 import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { DATA_GRID_ROW_PRIMARY_ATTRIBUTE } from "@asym/ui/components/data-grid-panel";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -61,7 +62,11 @@ export function crmLoadErrorMessage(error: Error): string {
 export function isCrmPermissionError(error: Error | null | undefined) {
   const message = error?.message.toLowerCase() ?? "";
 
-  return message.includes("forbidden") || message.includes("unauthorized");
+  return (
+    readRefusalKind(error) === "forbidden" ||
+    message.includes("forbidden") ||
+    message.includes("unauthorized")
+  );
 }
 
 /**
@@ -71,7 +76,7 @@ export function isCrmPermissionError(error: Error | null | undefined) {
  */
 export function crmPanelError(
   error: Error | null | undefined,
-  { resource, onRetry }: { resource: string; onRetry: () => void },
+  { resource, onRetry }: { resource: string; onRetry?: () => void },
 ): { title: string; message: string; onRetry?: () => void } | null {
   if (!error) {
     return null;

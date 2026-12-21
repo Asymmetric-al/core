@@ -40,7 +40,7 @@ import {
   CRM_LIFECYCLE_ORDER,
   CRM_RECORD_OPEN_ATTRIBUTE,
   crmInitials,
-  crmLoadErrorMessage,
+  crmPanelError,
   crmRecordOwner,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
@@ -406,7 +406,9 @@ export function KanbanView({
 
   let body;
 
-  if (error) {
+  const panelError = crmPanelError(error, { resource: "CRM records", onRetry });
+
+  if (panelError) {
     body = (
       <div role="alert" className="mx-4 rounded-lg border border-dashed">
         <Empty>
@@ -414,12 +416,12 @@ export function KanbanView({
             <EmptyMedia variant="icon">
               <AlertCircle aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>Couldn&apos;t load CRM records</EmptyTitle>
-            <EmptyDescription>{crmLoadErrorMessage(error)}</EmptyDescription>
+            <EmptyTitle>{panelError.title}</EmptyTitle>
+            <EmptyDescription>{panelError.message}</EmptyDescription>
           </EmptyHeader>
-          {onRetry ? (
+          {panelError.onRetry ? (
             <EmptyContent>
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" size="sm" onClick={panelError.onRetry}>
                 <RotateCw aria-hidden="true" />
                 Retry
               </Button>

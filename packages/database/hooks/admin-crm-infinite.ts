@@ -12,6 +12,7 @@ import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
 import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
+import { ADMIN_CRM_RECORDS_QUERY_KEY } from "./admin-crm-detail";
 import { readListFilter, readTextFilter } from "./column-filters";
 import { useGridStaging } from "./use-grid-staging";
 
@@ -65,7 +66,7 @@ const pageSchema = z.looseObject({
     .optional(),
 });
 
-const CRM_QUERY_KEY = ["admin", "crm", "records", "infinite"] as const;
+const CRM_QUERY_KEY = [...ADMIN_CRM_RECORDS_QUERY_KEY, "infinite"] as const;
 
 type CrmLoadedRow = {
   id: string;
@@ -259,7 +260,7 @@ export function useAdminCrmRecordsInfiniteGrid(
   );
 
   const infiniteQuery = useInfiniteQuery({
-    ...useListLoadOptions(CRM_QUERY_KEY),
+    ...useListLoadOptions(ADMIN_CRM_RECORDS_QUERY_KEY),
     queryKey: [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }],
     initialPageParam: null,
     queryFn: ({

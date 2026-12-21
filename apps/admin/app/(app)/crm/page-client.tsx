@@ -10,6 +10,7 @@ import {
   useAdminCrmRecordDetail,
   useAdminCrmRecordsInfiniteGrid,
 } from "@asym/database/hooks";
+import { readErrorStatus, readRefusalKind } from "@asym/database/load-failure";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -163,19 +164,10 @@ function useCrmUrlStateSync({
 type LinkedRecordFailure = "unavailable" | "forbidden" | "failed";
 
 /** Only the status is known; the copy never claims more than it says. */
-function linkedRecordFailureKind(cause: unknown): LinkedRecordFailure {
-  const status =
-    cause instanceof Error && "status" in cause ? cause.status : null;
-
-  if (status === 400 || status === 404) {
-    return "unavailable";
-  }
-
-  if (status === 401 || status === 403) {
-    return "forbidden";
-  }
-
-  return "failed";
+function linkedRecordFailureKind(error: Error | null): LinkedRecordFailure {
+  return readErrorStatus(error) === 400
+    ? "unavailable"
+    : (readRefusalKind(error) ?? "failed");
 }
 
 const LINKED_RECORD_FAILURE_COPY: Record<LinkedRecordFailure, string> = {
@@ -513,6 +505,35 @@ export function CrmWorkspace({
   // its snapshot can distinguish cached detail from a subsequent fresh read.
 
   const detailUpdatedAt = routeDonorDetailQuery.dataUpdatedAt ?? 0;
+  const listRefused = readRefusalKind(gridState.tableError) !== null;
+
+  const detailFailure = routeDonorDetailQuery.isError
+    ? linkedRecordFailureKind(routeDonorDetailQuery.error)
+    : null;
+
+  const [withdrawnDonorId, setWithdrawnDonorId] = useState<string | null>(null);
+
+  const refused =
+    listRefused ||
+    detailFailure === "forbidden" ||
+    detailFailure === "unavailable";
+
+  const restored =
+    !detailFailure && routeDonorDetailQuery.data?.donor.id === selectedDonorId;
+
+  if (refused && withdrawnDonorId !== selectedDonorId) {
+    setWithdrawnDonorId(selectedDonorId);
+  } else if (
+    !refused &&
+    withdrawnDonorId &&
+    (restored || withdrawnDonorId !== selectedDonorId)
+  ) {
+    setWithdrawnDonorId(null);
+  }
+
+  const recordRefused =
+    refused ||
+    (withdrawnDonorId !== null && withdrawnDonorId === selectedDonorId);
 
   /**
    * Prefer the actively selected grid row, and use the canonical detail route
@@ -522,7 +543,7 @@ export function CrmWorkspace({
    */
   const resolvedRecordSnapshot =
     useMemo<SelectedCrmRecordSnapshot | null>(() => {
-      if (!selectedDonorId) {
+      if (!selectedDonorId || recordRefused) {
         return null;
       }
 
@@ -585,6 +606,7 @@ export function CrmWorkspace({
       return matchingSnapshot && { ...matchingSnapshot, owner };
     }, [
       detailUpdatedAt,
+      recordRefused,
       selectedDonorId,
       routeDonorDetailQuery.data,
       routeDonorRow,
@@ -615,23 +637,21 @@ export function CrmWorkspace({
   const [closingRecord, setClosingRecord] = useState<CrmRecord | null>(null);
   const [previousSelected, setPreviousSelected] = useState(selectedRecord);
 
-  if (previousSelected !== selectedRecord) {
+  if (previousSelected !== selectedRecord || (recordRefused && closingRecord)) {
     setPreviousSelected(selectedRecord);
-    setClosingRecord(selectedRecord ? null : previousSelected);
+    setClosingRecord(selectedRecord || recordRefused ? null : previousSelected);
   }
 
   const drawerRecord = selectedRecord ?? closingRecord;
 
   // A linked donor with nothing to show: neither in the list nor readable.
   const linkedRecordFailure =
-    selectedDonorId && !selectedRecord && routeDonorDetailQuery.isError
-      ? linkedRecordFailureKind(routeDonorDetailQuery.error)
-      : null;
+    selectedDonorId && !selectedRecord && !listRefused ? detailFailure : null;
 
   // Keep the latest resolved values before a row disappears. These records
   // contain only serializable values; comparing those values also prevents
   // the allocating converters from triggering repeated render updates.
-  if (snapshot && selectedRecordSnapshot !== snapshot) {
+  if ((snapshot || recordRefused) && selectedRecordSnapshot !== snapshot) {
     setSelectedRecordSnapshot(snapshot);
   }
 
