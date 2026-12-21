@@ -16,9 +16,9 @@ Core maintains this skill in `docs/ai/skills/idempotency-handling/`. The sync co
 
 ## Refresh from ecosystem
 
-1. Use the `idempotency-handling` command in `docs/ai/rules/agent-skill-routing.md` with a reviewed checkout of the upstream repository.
-2. Copy the skill tree into `docs/ai/skills/idempotency-handling/` if the canonical copy needs updating. Omit the upstream `scripts/validate-api.sh` stub. It reports success even when the input file does not exist.
-3. Preserve this `references/upstream.md` file and the **This repository** section in `SKILL.md`.
-4. Run `bun run skills:sync`, then `node scripts/update-skill-audit-hashes.mjs --skill idempotency-handling` and `bun run skills:verify`.
+1. From an isolated scratch directory, run the `idempotency-handling` command in `docs/ai/rules/agent-skill-routing.md` against a reviewed upstream checkout.
+2. Copy reviewed changes from the staged skill into `docs/ai/skills/idempotency-handling/`. Preserve this file and the **This repository** section in `SKILL.md`. Exclude `scripts/validate-api.sh`, which reports success even for a missing file.
+3. If the CLI installed the stub in this repository, remove `.agents/skills/idempotency-handling/scripts/validate-api.sh` before syncing. Sync propagates extra files from the installed skill to both other clients.
+4. From the repository root, run `bun run skills:sync`, then `node scripts/update-skill-audit-hashes.mjs --skill idempotency-handling` and `bun run skills:verify`.
 
 This skill is **not** updated by `bun run skills:refresh-upstream` today.
