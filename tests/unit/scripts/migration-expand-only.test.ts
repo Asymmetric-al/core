@@ -1,5 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1371,4 +1378,306 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       "bun run verify:migration-expand-only -- --require-base",
     );
   });
+});
+
+describe("AL-2671 FR-27: an expand header waives findings it names, never unseen", () => {
+  const TEMPORARY_CREATE = [
+    "BEGIN;",
+    "SET LOCAL lock_timeout = '5s';",
+    "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+    "SET LOCAL ROLE tenant_guard;",
+    "CREATE OR REPLACE FUNCTION tenant_guard.touch() RETURNS integer",
+    "LANGUAGE sql AS $$ SELECT 1 $$;",
+    "RESET ROLE;",
+    "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+    "COMMIT;",
+  ];
+
+  function runFile(sql: string, earlier?: string) {
+    const root = mkdtempSync(path.join(os.tmpdir(), "expand-waived-"));
+    tempDirs.push(root);
+    const dir = path.join(root, "supabase", "migrations");
+    mkdirSync(dir, { recursive: true });
+
+    if (earlier) {
+      writeFileSync(path.join(dir, "20270201010000_old.sql"), earlier);
+    }
+
+    const file = path.join(dir, "20270301010000_new.sql");
+    writeFileSync(file, sql);
+    const logs: string[] = [];
+    const errors: string[] = [];
+
+    const result = verifyMigrationExpandOnly({
+      repoRoot: root,
+      files: [file],
+      log: (line: string) => {
+        logs.push(line);
+      },
+      error: (line: string) => {
+        errors.push(line);
+      },
+    });
+
+    return {
+      result: z
+        .looseObject({
+          ok: z.boolean(),
+          violations: z.array(z.looseObject({ kind: z.string() })),
+          waived: z.array(
+            z.looseObject({
+              kind: z.string(),
+              line: z.number().int(),
+              detail: z.string(),
+            }),
+          ),
+        })
+        .parse(result),
+      file,
+      logs: logs.join("\n"),
+      errors: errors.join("\n"),
+    };
+  }
+
+  it.each([
+    "-- EXPAND-EXCEPTION: the reader moved to v2 in release 12 issue=AL-2671",
+    "-- CONTRACT-MIGRATION: after-release=12 issue=AL-2671",
+  ])(
+    "still finds every destructive statement under %s and prints each with its line as waived",
+    (header) => {
+      const sql = [
+        header,
+        ...TEMPORARY_CREATE.slice(0, -1),
+        "DROP FUNCTION public.old_reader(uuid);",
+        "ALTER TABLE public.gifts DROP COLUMN legacy_note;",
+        "COMMIT;",
+      ].join("\n");
+
+      const { result, file, logs, errors } = runFile(sql);
+
+      expect(result.ok).toBe(true);
+      expect(errors).toBe("");
+      expect(result.violations).toEqual([]);
+      expect(result.waived).toMatchObject([
+        { kind: "DROP_FUNCTION", line: 10 },
+        { kind: "DROP_COLUMN", line: 11 },
+      ]);
+      expect(logs).toContain(header.slice(3));
+      expect(logs).toContain(
+        `${file}:10 [DROP_FUNCTION] DROP FUNCTION public.old_reader(uuid) (waived)`,
+      );
+      expect(logs).toContain(
+        `${file}:11 [DROP_COLUMN] ALTER TABLE public.gifts DROP COLUMN legacy_note (waived)`,
+      );
+    },
+  );
+
+  it("reports the same statements as violations once the header is gone", () => {
+    const sql = [
+      "-- a migration",
+      ...TEMPORARY_CREATE.slice(0, -1),
+      "DROP FUNCTION public.old_reader(uuid);",
+      "ALTER TABLE public.gifts DROP COLUMN legacy_note;",
+      "COMMIT;",
+    ].join("\n");
+
+    const { result } = runFile(sql);
+
+    expect(result.ok).toBe(false);
+    expect(result.waived).toEqual([]);
+    expect(result.violations).toMatchObject([
+      { kind: "DROP_FUNCTION", line: 10 },
+      { kind: "DROP_COLUMN", line: 11 },
+    ]);
+  });
+
+  it("accepts, with no header, a schema privilege granted and revoked in one transaction to a role that did not hold it", () => {
+    expect(findDestructiveStatements(TEMPORARY_CREATE.join("\n"))).toEqual([]);
+    expect(
+      findDestructiveStatements(TEMPORARY_CREATE.join("\n"), {
+        earlierSql: [
+          "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;\nREVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ],
+      }),
+    ).toEqual([]);
+
+    const { result, logs } = runFile(
+      `-- a migration\n${TEMPORARY_CREATE.join("\n")}`,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.waived).toEqual([]);
+    expect(logs).not.toContain("(waived)");
+  });
+
+  it.each([
+    [
+      "an earlier migration left the privilege granted",
+      TEMPORARY_CREATE,
+      ["GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;"],
+    ],
+    [
+      "an earlier migration granted every schema privilege",
+      TEMPORARY_CREATE,
+      ["GRANT ALL ON SCHEMA tenant_guard TO tenant_guard;"],
+    ],
+    [
+      "an earlier transaction of the same file granted it",
+      [
+        "BEGIN; GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; COMMIT;",
+        ...TEMPORARY_CREATE,
+      ],
+      [],
+    ],
+    [
+      "the revoke undoes an earlier grant in the same transaction before the re-grant",
+      [
+        "BEGIN;",
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        ...TEMPORARY_CREATE.slice(1),
+      ],
+      ["GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;"],
+    ],
+    [
+      "the grant and the revoke are in different transactions",
+      [
+        "BEGIN; GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; COMMIT;",
+        "BEGIN; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard; COMMIT;",
+      ],
+      [],
+    ],
+    [
+      "the revoke takes more than was granted",
+      TEMPORARY_CREATE.map((line) =>
+        line.replace("REVOKE CREATE", "REVOKE ALL"),
+      ),
+      [],
+    ],
+    [
+      "the revoke names another role",
+      TEMPORARY_CREATE.map((line) =>
+        line.replace("FROM tenant_guard", "FROM authenticated"),
+      ),
+      [],
+    ],
+    [
+      "the revoke names another schema",
+      TEMPORARY_CREATE.map((line) =>
+        line.replace(
+          "REVOKE CREATE ON SCHEMA tenant_guard",
+          "REVOKE CREATE ON SCHEMA private",
+        ),
+      ),
+      [],
+    ],
+    [
+      "the revoke cascades",
+      TEMPORARY_CREATE.map((line) =>
+        line.replace("FROM tenant_guard;", "FROM tenant_guard CASCADE;"),
+      ),
+      [],
+    ],
+    [
+      "the grant may have been skipped",
+      [
+        "BEGIN;",
+        "DO $$ BEGIN IF now() > '2000-01-01' THEN GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; END IF; END $$;",
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+        "COMMIT;",
+      ],
+      [],
+    ],
+  ])("still reports the revoke when %s", (_case, lines, earlierSql) => {
+    expect(
+      findDestructiveStatements(lines.join("\n"), { earlierSql }),
+    ).toMatchObject([{ kind: "REVOKE_SCHEMA" }]);
+  });
+
+  it("still reports a table privilege granted and revoked in one transaction, since default privileges the migrations do not show may have held it", () => {
+    expect(
+      findDestructiveStatements(
+        "BEGIN; GRANT SELECT ON public.gifts TO authenticated; REVOKE SELECT ON public.gifts FROM authenticated; COMMIT;",
+      ),
+    ).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+  });
+
+  it("on the repository, no annotated migration waives the temporary tenant_guard CREATE grant any more, and the files whose header covered only that waive nothing", () => {
+    const dir = path.join(repoRoot, "supabase", "migrations");
+
+    const annotated = readdirSync(dir)
+      .filter((name) => /^\d{14}_.+\.sql$/.test(name))
+      .filter((name) =>
+        hasExpandOnlyAnnotation(readFileSync(path.join(dir, name), "utf-8")),
+      )
+      .map((name) => path.join("supabase", "migrations", name));
+
+    expect(annotated.length).toBeGreaterThanOrEqual(46);
+
+    const result = z
+      .looseObject({
+        violations: z.array(z.unknown()),
+        waived: z.array(
+          z.looseObject({
+            file: z.string(),
+            kind: z.string(),
+            detail: z.string(),
+          }),
+        ),
+      })
+      .parse(
+        verifyMigrationExpandOnly({
+          repoRoot,
+          files: annotated,
+          log: () => {},
+          error: () => {},
+        }),
+      );
+
+    expect(result.violations).toEqual([]);
+    expect(
+      result.waived.filter(
+        (finding) =>
+          finding.detail === "REVOKE CREATE ON tenant_guard FROM tenant_guard",
+      ),
+    ).toEqual([]);
+
+    const waiving = new Set(
+      result.waived.map((finding) => path.basename(finding.file).slice(0, 14)),
+    );
+
+    for (const version of [
+      "20270160010000",
+      "20270161010000",
+      "20270167010000",
+      "20270169010000",
+      "20270174010000",
+      "20270175010000",
+      "20270202010000",
+      "20270210010000",
+      "20270215010000",
+      "20270218010000",
+      "20270223010000",
+      "20270230010000",
+      "20270231010000",
+      "20270232010000",
+      "20270233010000",
+      "20270234010000",
+      "20270235010000",
+      "20270240010000",
+      "20270243010000",
+      "20270251010000",
+      "20270254010000",
+    ]) {
+      expect(waiving.has(version), version).toBe(false);
+    }
+
+    for (const version of [
+      "20270146010000",
+      "20270250010000",
+      "20270250020000",
+      "20270250040000",
+    ]) {
+      expect(waiving.has(version), version).toBe(true);
+    }
+  }, 120_000);
 });
