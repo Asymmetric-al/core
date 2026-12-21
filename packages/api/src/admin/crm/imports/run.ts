@@ -1,5 +1,10 @@
 import { IMPORT_ACTIVE_PHASES, IMPORT_MAX_CHUNK_BYTES } from "./contract";
-import type { Claim, WorkerImports, ImportStore } from "./contract";
+import type {
+  Claim,
+  ImportStore,
+  PurgeImports,
+  WorkerImports,
+} from "./contract";
 import { parseImportChunk } from "./parse";
 
 const MAX_FAILED_CLAIMS = 3;
@@ -101,4 +106,56 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
   } catch {
     throw new Error("import_chunk_failed");
   }
+}
+
+const MAX_PURGES = 10;
+const PURGE_BUDGET_MS = 10_000;
+
+export async function purgeImports(db: PurgeImports, store: ImportStore) {
+  const deadline = Date.now() + PURGE_BUDGET_MS;
+  let chunks = 0;
+  let unremoved = 0;
+  let failed = 0;
+
+  while (
+    chunks + unremoved + failed < MAX_PURGES &&
+    failed < MAX_FAILED_CLAIMS &&
+    Date.now() + WRITE_BUDGET_MS < deadline
+  ) {
+    try {
+      const claim = await db.claim_import_purge();
+
+      if (!claim) {
+        break;
+      }
+
+      if (claim.phase !== "purge") {
+        throw new Error("invalid_claim");
+      }
+
+      const args = { p_batch_id: claim.batch_id, p_attempt: claim.attempt };
+      let removed = true;
+
+      try {
+        await store.remove(claim);
+      } catch {
+        removed = false;
+      }
+
+      await db.purge_import_chunk({
+        ...args,
+        p_problem: removed ? null : "file_not_removed",
+      });
+
+      if (removed) {
+        chunks++;
+      } else {
+        unremoved++;
+      }
+    } catch {
+      failed++;
+    }
+  }
+
+  return { chunks, unremoved, failed };
 }

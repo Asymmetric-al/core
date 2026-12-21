@@ -3,10 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
-import { runImports } from "../../../../../packages/api/src/admin/crm/imports/run";
+import {
+  purgeImports,
+  runImports,
+} from "../../../../../packages/api/src/admin/crm/imports/run";
 import type {
   Claim,
   ImportStore,
+  PurgeImports,
   WorkerImports,
 } from "../../../../../packages/api/src/admin/crm/imports/contract";
 
@@ -124,7 +128,7 @@ describe("bounded import decoding", () => {
 function ports() {
   const tick = { state: "ready", cursor: 5, problem: null } as const;
 
-  const db: WorkerImports = {
+  const db: WorkerImports & PurgeImports = {
     claim_import_chunk: vi.fn<WorkerImports["claim_import_chunk"]>(
       async ({ p_phase }) => ({
         ...claim,
@@ -134,6 +138,10 @@ function ports() {
     stage_import_chunk: vi.fn(async () => tick),
     apply_import_chunk: vi.fn(async () => tick),
     reverse_import_chunk: vi.fn(async () => tick),
+    claim_import_purge: vi.fn<PurgeImports["claim_import_purge"]>(
+      async () => null,
+    ),
+    purge_import_chunk: vi.fn(async () => tick),
   };
 
   const store: ImportStore = {
@@ -360,5 +368,148 @@ describe("import schedule", () => {
     });
     expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
     expect(db.stage_import_chunk).not.toHaveBeenCalled();
+  });
+});
+
+describe("expired import purge", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function expired(): Claim {
+    const id = randomUUID();
+
+    return {
+      batch_id: id,
+      attempt: 3,
+      byte_offset: 40,
+      cursor: 4,
+      phase: "purge",
+      object_key: `${randomUUID()}/${id}/input.ndjson`,
+    };
+  }
+
+  it("purges at most ten batches a run and leaves the rest for the next run", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_purge).mockImplementation(async () => expired());
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      chunks: 10,
+      unremoved: 0,
+      failed: 0,
+    });
+    expect(db.claim_import_purge).toHaveBeenCalledTimes(10);
+    expect(store.remove).toHaveBeenCalledTimes(10);
+    expect(
+      vi.mocked(db.purge_import_chunk).mock.calls.map(([arg]) => arg.p_problem),
+    ).toEqual(Array.from({ length: 10 }, () => null));
+    expect(db.claim_import_chunk).not.toHaveBeenCalled();
+  });
+
+  it("removes the file before it deletes the rows", async () => {
+    const { db, store } = ports();
+    const due = expired();
+    vi.mocked(db.claim_import_purge)
+      .mockResolvedValueOnce(due)
+      .mockResolvedValue(null);
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      unremoved: 0,
+      failed: 0,
+    });
+    expect(store.remove).toHaveBeenCalledExactlyOnceWith(due);
+    expect(db.purge_import_chunk).toHaveBeenCalledExactlyOnceWith({
+      p_batch_id: due.batch_id,
+      p_attempt: 3,
+      p_problem: null,
+    });
+    expect(vi.mocked(store.remove).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(db.purge_import_chunk).mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("records a file that cannot be removed on its batch and goes on to the next batch", async () => {
+    const { db, store } = ports();
+    const stuck = expired();
+    const next = expired();
+    vi.mocked(db.claim_import_purge)
+      .mockResolvedValueOnce(stuck)
+      .mockResolvedValueOnce(next)
+      .mockResolvedValue(null);
+    vi.mocked(store.remove).mockRejectedValueOnce(new Error("raw provider"));
+
+    const result = await purgeImports(db, store);
+
+    expect(result).toEqual({ chunks: 1, unremoved: 1, failed: 0 });
+    expect(JSON.stringify(result)).not.toContain("raw provider");
+    expect(vi.mocked(db.purge_import_chunk).mock.calls).toEqual([
+      [
+        {
+          p_batch_id: stuck.batch_id,
+          p_attempt: 3,
+          p_problem: "file_not_removed",
+        },
+      ],
+      [{ p_batch_id: next.batch_id, p_attempt: 3, p_problem: null }],
+    ]);
+  });
+
+  it("stops after three failed steps without throwing or returning provider details", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_purge).mockImplementation(async () => expired());
+    vi.mocked(db.purge_import_chunk).mockRejectedValue(new Error("raw"));
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      unremoved: 0,
+      failed: 3,
+    });
+    expect(db.claim_import_purge).toHaveBeenCalledTimes(3);
+  });
+
+  it("removes nothing for a claim of another phase", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_purge).mockImplementation(async () => ({
+      ...expired(),
+      phase: "validate",
+    }));
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      unremoved: 0,
+      failed: 3,
+    });
+    expect(store.remove).not.toHaveBeenCalled();
+    expect(db.purge_import_chunk).not.toHaveBeenCalled();
+  });
+
+  it("stops at an empty queue and when no time is left to write", async () => {
+    const { db, store } = ports();
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      unremoved: 0,
+      failed: 0,
+    });
+    expect(db.claim_import_purge).toHaveBeenCalledOnce();
+    expect(store.remove).not.toHaveBeenCalled();
+
+    vi.mocked(db.claim_import_purge).mockClear();
+    vi.mocked(db.claim_import_purge).mockImplementation(async () => {
+      vi.advanceTimersByTime(9000);
+
+      return expired();
+    });
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      unremoved: 0,
+      failed: 0,
+    });
+    expect(db.claim_import_purge).toHaveBeenCalledOnce();
   });
 });

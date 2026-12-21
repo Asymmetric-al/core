@@ -253,7 +253,7 @@
       "count": 1,
       "lines": [12],
       "path_ref": "AL-2686 import storage",
-      "reason": "Only sign the fixed private upload returned by the administrator command and read bounded ranges from a worker claim. No table access, listing or overwrite.",
+      "reason": "Only sign the fixed private upload returned by the administrator command, read bounded ranges from a worker claim, and remove and confirm absent the one file of an expired purge claim. No table access, listing or overwrite.",
       "follow_up": "#2686"
     },
     {
@@ -315,9 +315,9 @@
       "file": "packages/api/src/workflows/functions/import-schedule.ts",
       "kind": "workflow_admin_wrapper",
       "count": 1,
-      "lines": [16],
+      "lines": [15],
       "path_ref": "AL-2686 import schedule",
-      "reason": "The ten-minute schedule has no input and calls only claim_import_chunk, stage_import_chunk, apply_import_chunk and reverse_import_chunk. The batch chooses tenant and assignment.",
+      "reason": "The ten-minute schedule has no input and calls only claim_import_purge, purge_import_chunk, claim_import_chunk, stage_import_chunk, apply_import_chunk and reverse_import_chunk. The batch chooses tenant and assignment.",
       "follow_up": "#2686"
     },
     {

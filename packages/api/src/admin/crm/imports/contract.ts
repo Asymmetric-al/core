@@ -11,6 +11,7 @@ import type {
   ImportRowError,
   ImportSummaryCounts,
   IssueImportUploadArgs,
+  PurgeImportChunkArgs,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,
@@ -148,6 +149,11 @@ export interface WorkerImports {
   reverse_import_chunk: (args: ReverseImportChunkArgs) => Promise<Tick>;
 }
 
+export interface PurgeImports {
+  claim_import_purge: () => Promise<Claim | null>;
+  purge_import_chunk: (args: PurgeImportChunkArgs) => Promise<Tick>;
+}
+
 export interface ImportStore {
   sign: (upload: Upload) => Promise<{ signedUrl: string }>;
   read: (
@@ -173,6 +179,7 @@ export type {
   ImportSummaryCounts,
   IssueImportUploadArgs,
   Parsed,
+  PurgeImportChunkArgs,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,

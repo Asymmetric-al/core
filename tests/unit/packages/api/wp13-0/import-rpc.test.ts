@@ -25,6 +25,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   HumanImports,
   ImportStore,
+  PurgeImports,
   WorkerImports,
 } from "../../../../../packages/api/src/admin/crm/imports/contract";
 import {
@@ -346,6 +347,38 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         error.hint === "retry" &&
         error.message === "Import chunk lease is stale or expired",
     );
+  });
+
+  it("forwards the purge claim and step with the problem the worker recorded", async () => {
+    const purgeClaim: Claim = { ...SAMPLE_CLAIM, phase: "purge" };
+    const claims: (Claim | null)[] = [purgeClaim, null];
+
+    const fake = fakeRpcClient(async (fn) =>
+      fn === "claim_import_purge"
+        ? { data: claims.shift() ?? null, error: null }
+        : { data: SAMPLE_TICK, error: null },
+    );
+
+    const client: SupabaseClient<Database> = fake.client;
+    const worker: PurgeImports = workerImports(client);
+
+    await expect(worker.claim_import_purge()).resolves.toEqual(purgeClaim);
+    await expect(worker.claim_import_purge()).resolves.toBeNull();
+    await expect(
+      worker.purge_import_chunk({
+        p_batch_id: BATCH_ID,
+        p_attempt: 4,
+        p_problem: "file_not_removed",
+      }),
+    ).resolves.toEqual(SAMPLE_TICK);
+    expect(fake.rpc.mock.calls).toEqual([
+      ["claim_import_purge", {}],
+      ["claim_import_purge", {}],
+      [
+        "purge_import_chunk",
+        { p_batch_id: BATCH_ID, p_attempt: 4, p_problem: "file_not_removed" },
+      ],
+    ]);
   });
 
   it("exposes compatible ImportApi, ImportStore, and ImportPostRequest contracts", async () => {

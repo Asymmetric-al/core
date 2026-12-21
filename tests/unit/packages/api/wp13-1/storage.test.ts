@@ -280,3 +280,95 @@ describe("private import files", () => {
     ]);
   });
 });
+
+describe("expired import files", () => {
+  const purge: Claim = { ...claim, phase: "purge" };
+
+  function storageApi(head: number, remove: Response = Response.json([])) {
+    const calls: { method: string; url: string; body: unknown }[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        const method = init?.method ?? "GET";
+
+        const body: unknown =
+          method === "DELETE" ? await new Request(input, init).json() : null;
+
+        calls.push({
+          method,
+          url: input instanceof Request ? input.url : String(input),
+          body,
+        });
+
+        if (method === "DELETE") {
+          return remove;
+        }
+
+        if (method === "HEAD") {
+          return new Response(null, { status: head });
+        }
+
+        throw new Error("Unexpected import storage request");
+      }),
+    );
+
+    return calls;
+  }
+
+  it("removes exactly the claimed file and confirms it is gone", async () => {
+    const calls = storageApi(404, Response.json([{ name: object_key }]));
+    await expect(importStore.remove(purge)).resolves.toBeUndefined();
+    expect(calls.map((call) => call.method)).toEqual(["DELETE", "HEAD"]);
+    expect(calls[0]?.url).toMatch(/\/object\/core-imports$/);
+    expect(calls[0]?.body).toEqual({ prefixes: [object_key] });
+    expect(calls[1]?.url).toMatch(
+      new RegExp(`/object/core-imports/${object_key}$`),
+    );
+  });
+
+  it("treats a file that is already gone as removed", async () => {
+    storageApi(400);
+    await expect(importStore.remove(purge)).resolves.toBeUndefined();
+  });
+
+  it.each([200, 503])(
+    "fails when the file's absence is not confirmed (HEAD %i)",
+    async (head) => {
+      storageApi(head);
+      await expect(importStore.remove(purge)).rejects.toThrow(
+        "import_remove_unverified",
+      );
+    },
+  );
+
+  it("fails without the provider's message when storage refuses the removal", async () => {
+    const calls = storageApi(
+      404,
+      Response.json(
+        { statusCode: "500", error: "internal", message: "raw provider text" },
+        { status: 500 },
+      ),
+    );
+
+    await expect(importStore.remove(purge)).rejects.toThrow(
+      /^import_remove_failed$/,
+    );
+    expect(calls.map((call) => call.method)).toEqual(["DELETE"]);
+  });
+
+  it("refuses a claim that is not a purge or names another batch's file", async () => {
+    await expect(importStore.remove(claim)).rejects.toThrow(
+      "invalid_import_purge",
+    );
+    await expect(
+      importStore.remove({
+        ...purge,
+        object_key: `${randomUUID()}/${randomUUID()}/input.ndjson`,
+      }),
+    ).rejects.toThrow("invalid_import_key");
+    await expect(
+      importStore.remove({ ...purge, object_key: null }),
+    ).rejects.toThrow("invalid_import_key");
+  });
+});
