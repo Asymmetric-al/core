@@ -45,6 +45,7 @@ import {
   isAssignmentReader,
   ownMinistryEntry,
   eveOperatorOpeningExceptions,
+  donorStopOpeningExceptions,
   ownMinistryExceptions,
   reviewedOwnMinistryHelpers,
   preMembershipExceptions,
@@ -170,6 +171,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.current_tenant_shell()",
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
+  "public.current_user_suspended_donor_assignments()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
   "public.donor_annual_activity(p_year integer)",
   "public.donor_own_avatar_state()",
@@ -1266,7 +1268,7 @@ export function stripComments(
 }
 
 const HUMAN_FIRST_STATEMENT =
-  /^\s*(?:PERFORM\s+|[A-Za-z_][A-Za-z0-9_]*\s*:=\s*)tenant_guard\.(?:begin_human_command|begin_eve_operator_command)\s*\(/i;
+  /^\s*(?:PERFORM\s+|[A-Za-z_][A-Za-z0-9_]*\s*:=\s*)tenant_guard\.(?:begin_human_command|begin_eve_operator_command|begin_donor_stop_command)\s*\(/i;
 
 // The operator check is the whole initialiser: `... := platform.require_operator();`.
 const OPERATOR_INITIALISER =
@@ -2784,6 +2786,7 @@ export function evaluateTenantRlsCatalog(
     ...ownMinistry.failures,
     ...eveOperatorOpeningExceptions(commands, undefined, stripComments)
       .failures,
+    ...donorStopOpeningExceptions(commands, undefined, stripComments).failures,
   );
 
   for (const c of commands) {
