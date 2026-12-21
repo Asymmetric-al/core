@@ -5,6 +5,7 @@ import {
 import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
 import type { Database, JsonObject, Tables } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   readMemberCareDashboardSnapshot,
@@ -100,7 +101,11 @@ function createFakeSession(cap: number | null = null) {
     member_care_goals: goals,
     member_care_private_notes: privateNotes,
     member_care_requirements: requirements,
-  };
+  } satisfies Record<string, readonly JsonObject[]>;
+
+  const rowsByTable = new Map<string, readonly JsonObject[]>(
+    Object.entries(rows),
+  );
 
   const reads = new Map<string, URLSearchParams[]>();
   const rpc: unknown[] = [];
@@ -144,9 +149,9 @@ function createFakeSession(cap: number | null = null) {
 
       const query = strictTableClient<JsonObject>(
         {
-          [table]: Object.entries(rows)
-            .flatMap(([name, list]) => (name === table ? list : []))
-            .filter((row) => after === undefined || row.id > after),
+          [table]: (rowsByTable.get(table) ?? []).filter(
+            (row) => after === undefined || z.string().parse(row.id) > after,
+          ),
         },
         { cap },
       ).from(table);
