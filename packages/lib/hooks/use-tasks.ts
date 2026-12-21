@@ -83,6 +83,7 @@ interface UseTasksReturn {
   error: string | null;
   notSetUp: boolean;
   unavailable: boolean;
+  sessionPending: boolean;
   sessionReadFailed: boolean;
   markNotSetUp: () => void;
   filters: TaskFilters;
@@ -683,6 +684,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     error,
     notSetUp,
     unavailable: !authLoading && !profile?.id,
+    sessionPending: authLoading,
     sessionReadFailed: readFailed,
     markNotSetUp,
     filters,

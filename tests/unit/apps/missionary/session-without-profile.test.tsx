@@ -71,7 +71,10 @@ function withProfile() {
 }
 
 const domainReads: string[] = [];
-let domainAnswer: (path: string) => Response | undefined = () => undefined;
+
+let domainAnswer: (
+  path: string,
+) => Response | Promise<Response> | undefined = () => undefined;
 
 function shown(text: string | RegExp) {
   return screen
@@ -321,6 +324,27 @@ describe.each(pages)("$name (UI-010)", (page) => {
 });
 
 describe("Try again after a failed session read (UI-010)", () => {
+  it("allows another attempt after a failed page retry without waiting for a duplicate session read", async () => {
+    const session = serveSession(failedReads["a 503 answer"]);
+    await settle(inWorkspace("/analytics", <AnalyticsPage />));
+    const pending = Promise.withResolvers<Response>();
+    session.mockClear();
+    session.mockImplementationOnce(failedReads["a 503 answer"]);
+    session.mockReturnValueOnce(pending.promise);
+    const button = screen.getByRole("button", { name: "Try again" });
+
+    try {
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      expect(session).toHaveBeenCalledOnce();
+      await waitFor(() => expect(button.textContent).toBe("Try again"));
+      expect(button).toHaveProperty("disabled", false);
+    } finally {
+      await act(async () => pending.resolve(failedReads["a 503 answer"]()));
+    }
+  });
+
   it("reads the session again in place and loads the page, without reloading the document", async () => {
     const session = serveSession(failedReads["a 503 answer"]);
     domainAnswer = (path) =>
@@ -352,6 +376,35 @@ describe("Try again after a failed session read (UI-010)", () => {
 });
 
 describe("useTasks while the session is still being read", () => {
+  it("holds Add task and Refresh until the session settles, then allows drafting while tasks load", async () => {
+    const ready = Promise.withResolvers<boolean>();
+    serveSession(async () => {
+      await ready.promise;
+
+      return withProfile();
+    });
+    const tasks = Promise.withResolvers<Response>();
+    domainAnswer = (path) =>
+      path.startsWith("/api/missionary/tasks")
+        ? tasks.promise
+        : Response.json({ donors: [], hasMore: false });
+    await settle(inWorkspace("/tasks", <TasksPage />));
+    const add = screen.getByRole("button", { name: "Add task" });
+    const refresh = screen.getByRole("button", { name: "Refresh tasks" });
+    fireEvent.click(add);
+    fireEvent.click(refresh);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(add).toHaveProperty("disabled", true);
+    expect(refresh).toHaveProperty("disabled", true);
+    expect(domainReads).toEqual([]);
+    await act(async () => ready.resolve(true));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(refresh).toHaveProperty("disabled", false);
+    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+    await screen.findByRole("dialog", { name: "Create Task" });
+    await act(async () => tasks.resolve(Response.json({ tasks: [] })));
+  });
+
   it("stays loading rather than settling an empty list (red: loading false with no tasks before the profile arrives)", async () => {
     const pending = Promise.withResolvers<Response>();
     serveSession(() => pending.promise);

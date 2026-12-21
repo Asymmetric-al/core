@@ -282,6 +282,7 @@ function TasksPageActions({
         variant="outline"
         size="icon"
         aria-label="Refresh tasks"
+        disabled={paused}
         onClick={() => {
           Promise.resolve(refresh()).catch(() => undefined);
         }}
@@ -305,7 +306,7 @@ function TasksPageActions({
         }}
         onNotSetUp={onNotSetUp}
         trigger={
-          <Button ref={addTaskRef}>
+          <Button ref={addTaskRef} disabled={paused}>
             <Plus aria-hidden data-icon="inline-start" />
             Add task
           </Button>
@@ -1326,7 +1327,7 @@ export function TasksPageView({
                   setEditingTask={setEditingTask}
                   setInitialStatus={setInitialStatus}
                   onNotSetUp={markNotSetUp}
-                  paused={hidesPage}
+                  paused={hidesPage || source.sessionPending}
                 />
               </PageHeader>
               <div className="flex flex-col gap-6">

@@ -207,6 +207,14 @@ own password.
    session signal still invalidates an old answer and the document's scope
    guards still apply.
 
+   The failed subscriptions share one session request per retry. It asks
+   for a profile if any of them needs one. User-only subscribers still
+   receive no profile. A confirmed sign-out or refusal ends older pending
+   reads too. When a retry overlaps another read, an older, contradictory
+   response cannot replace a newer identity or clear its cache. Tasks
+   keeps Add task and Refresh disabled until the initial session resolves.
+   The task list itself can still load while the user drafts a task.
+
    Partners, Tasks, Analytics and the giving page offer Try again on a failed
    read. When the session route returns a user with `profile: null`, including
    when its profile query failed, the pages show their unavailable notice

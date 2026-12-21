@@ -251,37 +251,88 @@ async function fetchClientAuthOutcome(
   }
 }
 
+type SessionRequest = {
+  order: number;
+  signal: string | null | undefined;
+  includeProfile: boolean;
+  result: Promise<SessionReadOutcome>;
+  refresh?: SessionRequest;
+};
+
+let readOrder = 0;
+
+function requestSession(includeProfile: boolean): SessionRequest {
+  return {
+    order: ++readOrder,
+    signal: readBrowserSessionSignal(),
+    includeProfile,
+    result: fetchClientAuthOutcome({ includeProfile }),
+  };
+}
+
+type SessionOwner = {
+  userId: string;
+  profileId: string | null | undefined;
+  signal: string | null | undefined;
+};
+
+type PendingRead = {
+  kind: "pending";
+  order: number;
+  retry: boolean;
+  newerOwner?: SessionOwner;
+};
+
 type SessionRead =
-  | { kind: "failed"; retry: () => Promise<void> }
+  | PendingRead
   | {
-      kind: "authenticated";
-      userId: string;
-      profileId: string | undefined;
-      signal: string | null | undefined;
-    };
+      kind: "failed";
+      includeProfile: boolean;
+      retry: (request: SessionRequest) => Promise<void>;
+    }
+  | { kind: "authenticated"; owner: SessionOwner };
 
 const sessionReads = new Map<() => void, SessionRead>();
 
-function retireConflictingOwners(
-  outcome: SessionReadOutcome,
-  includeProfile: boolean,
-  signal: string | null | undefined,
+function differentOwner(a: SessionOwner, b: SessionOwner | undefined) {
+  return (
+    !b ||
+    a.signal !== b.signal ||
+    a.userId !== b.userId ||
+    (a.profileId !== undefined &&
+      b.profileId !== undefined &&
+      a.profileId !== b.profileId)
+  );
+}
+
+function reconcileSessionReads(
+  current: PendingRead,
+  request: SessionRequest,
+  failed: boolean,
+  owner: SessionOwner | undefined,
 ) {
-  for (const [retire, owner] of sessionReads) {
-    if (owner.kind !== "authenticated") {
-      continue;
+  for (const [retire, read] of sessionReads) {
+    if (
+      read.kind === "pending" &&
+      read.order < current.order &&
+      (current.retry || read.retry) &&
+      !failed
+    ) {
+      if (!owner) {
+        retire();
+      } else if (
+        owner.profileId !== undefined ||
+        differentOwner(owner, read.newerOwner)
+      ) {
+        read.newerOwner = owner;
+      }
     }
 
-    const changedUser = owner.userId !== outcome.state.user?.id;
-
-    const changedProfile =
-      includeProfile &&
-      owner.profileId !== undefined &&
-      owner.profileId !== outcome.state.profile?.id;
-
     if (
-      owner.signal !== signal ||
-      (outcome.kind !== "failed" && (changedUser || changedProfile))
+      current.retry &&
+      read.kind === "authenticated" &&
+      (read.owner.signal !== request.signal ||
+        (!failed && differentOwner(read.owner, owner)))
     ) {
       retire();
     }
@@ -293,7 +344,12 @@ export async function retryClientAuthState() {
     (read) => read.kind === "failed",
   );
 
-  await Promise.all(failed.map((read) => read.retry()));
+  if (failed.length === 0) {
+    return;
+  }
+
+  const request = requestSession(failed.some((read) => read.includeProfile));
+  await Promise.all(failed.map((read) => read.retry(request)));
 }
 
 export async function loadClientAuthState(
@@ -310,8 +366,6 @@ export function subscribeToClientAuthState(
 ) {
   const includeProfile = options.includeProfile ?? true;
   const logger = options.logger ?? console;
-  let active = true;
-  let version = 0;
   let seenSignal = readBrowserSessionSignal();
 
   function reportLoadFailure(cause: unknown) {
@@ -320,54 +374,85 @@ export function subscribeToClientAuthState(
 
   function retire() {
     sessionReads.delete(retire);
+    options.onReadFailed?.(false);
     onState(createSignedOutState());
   }
 
   async function load(
     previousSignal = seenSignal,
     retry = false,
+    request = requestSession(includeProfile),
   ): Promise<void> {
-    sessionReads.delete(retire);
-    const current = ++version;
-    const readSignal = seenSignal;
-    const outcome = await fetchClientAuthOutcome({ includeProfile });
+    const current: PendingRead = {
+      kind: "pending",
+      order: request.order,
+      retry,
+    };
 
-    if (!active || current !== version) {
+    sessionReads.set(retire, current);
+    seenSignal = request.signal;
+    const outcome = await request.result;
+
+    if (sessionReads.get(retire) !== current) {
       return;
     }
 
-    const liveSignal = readBrowserSessionSignal();
-
-    if (readSignal !== liveSignal) {
-      seenSignal = liveSignal;
-
-      await load(readSignal, retry);
+    if (request.signal !== readBrowserSessionSignal()) {
+      request.refresh ??= requestSession(request.includeProfile);
+      await load(request.signal, retry, request.refresh);
 
       return;
     }
 
-    isolateQueryCacheForOutcome(outcome, logger, previousSignal, readSignal);
+    const failed = outcome.kind === "failed";
 
-    if (retry) {
-      retireConflictingOwners(outcome, includeProfile, readSignal);
+    const owner = outcome.state.user
+      ? {
+          signal: request.signal,
+          userId: outcome.state.user.id,
+          profileId: request.includeProfile
+            ? (outcome.state.profile?.id ?? null)
+            : undefined,
+        }
+      : undefined;
+
+    if (
+      !failed &&
+      current.newerOwner &&
+      differentOwner(current.newerOwner, owner)
+    ) {
+      retire();
+
+      return;
     }
 
-    if (outcome.kind === "failed") {
+    isolateQueryCacheForOutcome(
+      outcome,
+      logger,
+      previousSignal,
+      request.signal,
+    );
+    reconcileSessionReads(current, request, failed, owner);
+
+    if (failed) {
       sessionReads.set(retire, {
         kind: "failed",
-        retry: () => load(seenSignal, true).catch(reportLoadFailure),
+        includeProfile,
+        retry: (next) => load(seenSignal, true, next).catch(reportLoadFailure),
       });
-    } else if (outcome.state.user) {
+    } else if (owner) {
       sessionReads.set(retire, {
         kind: "authenticated",
-        signal: readSignal,
-        userId: outcome.state.user.id,
-        profileId: outcome.state.profile?.id,
+        owner: includeProfile ? owner : { ...owner, profileId: undefined },
       });
+    } else {
+      sessionReads.delete(retire);
     }
 
-    options.onReadFailed?.(outcome.kind === "failed");
-    onState(outcome.state);
+    options.onReadFailed?.(failed);
+    onState(
+      includeProfile ? outcome.state : { ...outcome.state, profile: null },
+    );
   }
 
   function recheck() {
@@ -384,9 +469,7 @@ export function subscribeToClientAuthState(
       return;
     }
 
-    const previousSignal = seenSignal;
-    seenSignal = signal;
-    load(previousSignal).catch(reportLoadFailure);
+    load().catch(reportLoadFailure);
   }
 
   load().catch(reportLoadFailure);
@@ -398,7 +481,6 @@ export function subscribeToClientAuthState(
   }
 
   return () => {
-    active = false;
     sessionReads.delete(retire);
 
     if (typeof window !== "undefined") {

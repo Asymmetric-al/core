@@ -1727,28 +1727,44 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
   }) => {
     await signIn(page, MISSIONARY_APP, VIEWPORTS[0]);
     await stubTasks(page);
+    const identity = deferred();
     let unavailable = true;
 
     await page.route(
       (url) =>
         url.pathname === "/api/auth/session" &&
         url.searchParams.get("profile") === "1",
-      (route) =>
-        unavailable
+      async (route) => {
+        await identity.released;
+
+        return unavailable
           ? json(route, { user: null, profile: null }, 503)
-          : route.fallback(),
+          : route.fallback();
+      },
     );
 
-    await open(page, MISSIONARY_APP, "/tasks");
+    const addTask = page.getByRole("button", { name: "Add task", exact: true });
+
+    try {
+      await open(page, MISSIONARY_APP, "/tasks");
+      await hydrated(page, addTask);
+      await expect(addTask).toBeDisabled();
+      await expect(
+        page.getByRole("button", { name: "Refresh tasks" }),
+      ).toBeDisabled();
+    } finally {
+      identity.release();
+    }
+
     const retry = page.getByRole("button", { name: "Try again", exact: true });
     await hydrated(page, retry);
     await expect(page.getByText("We couldn’t load your tasks.")).toBeVisible();
-    const addTask = page.getByRole("button", { name: "Add task", exact: true });
     await expect(addTask).toBeHidden();
     await retry.focus();
     unavailable = false;
     await retry.press("Enter");
     await expect(addTask).toBeVisible();
+    await expect(addTask).toBeEnabled();
     await expect(
       page.getByRole("heading", { name: "Call Avery Brooks", exact: true }),
     ).toBeVisible();
