@@ -1,5 +1,9 @@
 # CI Reference
 
+During the development pilot, use the [delivery runbook](delivery-pilot.md)
+to coordinate submissions and investigate cancelled checks. Its results do
+not replace a required check or the independent review.
+
 ## Overview
 
 Two workflow files run on every PR base, including internal stacked branches,
@@ -13,19 +17,58 @@ on every push to `develop` and `production`, and on the GitHub merge queue's
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
-A further workflow, `.github/workflows/oracles.yml`, runs on pull requests, in
-the merge queue, on pushes to `develop`, on manual dispatch and weekly. It
+A further workflow, `.github/workflows/oracles.yml`, runs on pull requests,
+on pushes to `develop`, on manual dispatch and weekly. It
 does not run on a push to `production`. It is advisory: no required check waits for it (see
 [Oracles workflow](#oracles-workflow-oraclesyml)).
+
+### Where the long tests run
+
+Each change runs the long tests once before it merges, in the merge queue, on
+the commit that lands (AL-3450). The same commit runs them again on the push to
+`develop`.
+
+| Event                                                      | Fast checks | Long tests                                           |
+| ---------------------------------------------------------- | ----------- | ---------------------------------------------------- |
+| Same-repository pull request, any base except `production` | run         | skipped                                              |
+| Merge queue (`merge_group`)                                | run         | run (`test-e2e` stays skipped)                       |
+| Push to `develop` or `production`, manual dispatch         | run         | run                                                  |
+| Pull request into `production`                             | run         | run                                                  |
+| Fork pull request                                          | run         | not deferred: required jobs fail at their first step |
+
+The fast checks are `format`, `integrity`, `lint`, `typecheck` and the build a
+change calls for. The long tests are `test-unit`, `acceptance-tests`, every
+job of `ci-integration.yml` except `instant-nav` and the production-only
+`e2e-gate`, `api-contract`, and the three `local-supabase*` jobs.
+
+GitHub counts a job that its own `if:` skips as a passing required check, so
+the pull request can join the queue. The merge queue asks for the same eight
+contexts on its own commit, where the jobs do run. The triggers stay
+unfiltered: a workflow that a trigger filter leaves out never reports, and the
+pull request would wait for it. `ci-gate` accepts the skip only when
+`compilation-plan` reports `tests-deferred=true` and both `test-unit` and
+`acceptance-tests` were skipped. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
+and `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
+
+The queue is now the only place these tests block a merge. Before anyone turns
+it off, the tests go back on pull requests first: see
+[the runbook](ops/archon-vm100-factory-runbook.md) ("Turn it off").
+
+A pull request is therefore not proof that the whole suites pass. Run the
+tests your change calls for before you queue it, because a failed entry leaves
+the queue and restarts the entries behind it. To run the long tests on a
+branch first, dispatch the workflow on it:
+`gh workflow run ci.yml --ref <branch>` (or `ci-integration.yml`,
+`local-supabase.yml`, `api-contract.yml`).
 
 Current workflow semantics:
 
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
 - `develop` pushes retain correctness feedback but do not repeat full compilation or trigger Vercel deployments. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
-- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
-- `test-unit` runs every non-acceptance unit test on each eligible event (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
-- `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
+- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
+- `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
+- `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. The required migration and smoke checks are long tests, so a same-repository pull request into `develop` leaves them to the merge queue.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
@@ -33,7 +76,7 @@ Current workflow semantics:
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all seven succeeded; `integration-gate` summarizes `migrate`,
-  `smoke`, and that gate. A skipped need never passes either gate (fail closed).
+  `smoke`, and that gate. A skipped need never passes either gate (fail closed). Both gates are skipped with the long tests on a pull request that leaves them to the merge queue.
   On failure each gate logs one `Root cause: <job> (<result>)` line naming the
   first non-success need in dependency order, so an upstream `migrate` or
   `smoke` failure is not reported as an E2E failure. See § Branch protection
@@ -48,8 +91,8 @@ Current workflow semantics:
   the one end-to-end run that does (the disposable `preview` project), and it
   never runs for a `production` pull request or push.
 - `test-e2e` remains informational on `develop` and is summarized by
-  `e2e-gate` on `production`. Its job-level `if:` skips it in merge-queue
-  (`merge_group`) runs; it still runs on the `develop` push that follows the
+  `e2e-gate` on `production`. Its job-level `if:` skips it on pull requests
+  that do not target `production` and in merge-queue (`merge_group`) runs; it still runs on the `develop` push that follows the
   merge. `e2e-gate` also skips in `merge_group` runs, but because its own
   `if:` event and branch predicates (production PR or production push) are
   false there, independently of `test-e2e`: with `always()`, a skipped
@@ -74,9 +117,9 @@ The exact live required-check sets are recorded only in § Branch protection.
 - **Pinned version:** root `package.json` `packageManager` and `.bun-version` (currently `bun@1.5.0`, stable only — never canary).
 - **Runtime vs package manager:** Bun is the install/script runner. Next.js apps still execute on Node.js (Vercel project `nodeVersion` is `24.x`; GitHub Actions pins Node `24.22.3`). Do not pass `bun --bun`, and do not set `bunVersion` in `apps/*/vercel.json`.
 - **Vercel Functions Bun 1.4 is a separate runtime:** [Vercel's Bun 1.4 changelog](https://vercel.com/changelog/bun-1-4-is-now-available-in-vercel-functions) documents opting **Functions and Middleware** onto Bun via `"bunVersion": "1.4.x"`. That is not how you pin the package manager. `"1.x"` still selects Bun 1.3.14 on Functions. Next.js on the Bun runtime also requires `bun run --bun next dev|build` ([runtime docs](https://vercel.com/docs/functions/runtimes/bun)). Core stays on the Node path (`next dev` / `next build` / `next start`) because Payload, Stripe, Supabase SSR, and eve-runtime are validated there; Vercel treats the Bun Functions runtime as an explicit breaking-change opt-in.
-- **Vercel install vs GitHub install:** App `installCommand` is `bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile` (workspace root, pinned package manager, frozen lockfile), following [Vercel's documented build pin](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds). Preview deployment `dpl_8p7c7tAFVzvdLZY5t4FB8NuTxdCx` proved that the build image's Bun 1.3.14 cannot install the current lockfile without drift. Pinning installation does not opt Functions into the Bun runtime. GitHub Actions keeps `bun ci --no-cache --backend=copyfile` for the portable file-copy backend. Corepack does **not** pin Bun (it is for pnpm/Yarn).
+- **Vercel install vs GitHub install:** App `installCommand` is `bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile` (workspace root, pinned package manager, frozen lockfile), following [Vercel's documented build pin](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds). Preview deployment `dpl_8p7c7tAFVzvdLZY5t4FB8NuTxdCx` proved that the build image's Bun 1.3.14 cannot install the current lockfile without drift. Each product app also pins the build runner with `cd ../.. && bunx bun@1.5.0 run build:<app>`. Functions remain on Node. GitHub Actions keeps `bun ci --no-cache --backend=copyfile` for the portable file-copy backend. Corepack does **not** pin Bun (it is for pnpm/Yarn).
 - **GitHub Actions:** `ci.yml`, `ci-integration.yml`, and `qa-smoke-preview-deploy.yml` set `env.BUN_VERSION` to that exact version; every first-party `oven-sh/setup-bun` step is pinned to the reviewed `v2.2.0` commit and uses `bun-version: ${{ env.BUN_VERSION }}`.
-- **Workflow pin verification:** `verify:bun-version` parses workflow YAML with Bun's built-in parser, so it also works before dependencies are installed. It checks each setup step's own `with.bun-version` and the workflow/job/step environment in scope; comments, run-script text, unrelated inputs, and another job's environment cannot satisfy the pin contract. Quoted scalars and YAML aliases remain supported.
+- **Workflow pin verification:** `verify:bun-version` parses workflow YAML with Bun's built-in parser, so it also works before dependencies are installed. It checks the migration composite and each setup step's own `with.bun-version` and the workflow/job/step environment in scope; comments, run-script text, unrelated inputs, and another job's environment cannot satisfy the pin contract. Quoted scalars and YAML aliases remain supported.
 - **Live runtime verification:** `verify:vercel-build-controls` reads all three Vercel projects and requires `nodeVersion: "24.x"` with `bunVersion` absent or `null`. Any explicit Bun runtime value fails, even if source-controlled `vercel.json` files still select Node. This verifier only reads project settings.
 - **Install in CI:** `bun ci --no-cache --backend=copyfile` (frozen lockfile install with Bun's portable file-copy backend). Do not use `bun install --frozen-lockfile` in workflows unless a future Bun release documents a regression.
 - **Lockfile format:** `bun.lock` remains `"lockfileVersion": 1` with `"configVersion": 1` (isolated linker). Bun 1.4 writes lockfileVersion 2 for _new_ lockfiles, but does not bump an existing v1 file on re-save ([oven-sh/bun#31602](https://github.com/oven-sh/bun/pull/31602)). Do not regenerate `bun.lock` just to pick up v2, and do not run `bun install --save-text-lockfile` — that rewrite can retarget nested resolutions without a manifest change. Core preserves the qualified v1 dependency graph until a separate lockfile-format migration is verified. `bun run verify:bun-lock-drift` fails closed on any `lockfileVersion` other than `0` or `1` and tells operators to keep or restore that ceiling — not to run `bun install`, which on Bun 1.4 can rewrite a v1 lock to v2. If a future install rewrites `bun.lock` to lockfileVersion 2 or 3, copy the tree (do not rewrite the committed lock in place) and require both of these to pass on the installed turbo before accepting that lock:
@@ -90,7 +133,7 @@ bunx --no-install turbo prune @asym/donor --docker
 
 - **Lockfile drift:** a frozen-lockfile install does **not** notice when a `package.json` dependency is missing from `bun.lock`'s `workspaces` map — commit `ea9a7673` added a root dependency without the regenerated lockfile and CI stayed green, while every contributor's next plain `bun install` silently rewrote `bun.lock`. `bun run verify:bun-lock-drift` compares the two files directly and is the check that catches this; it is a pure file read, so it needs no install and no network.
 - **Turbo cache keys** in `ci.yml` include `bun-${{ env.BUN_VERSION }}` so cache restores do not cross Bun upgrades.
-- **Local parity:** match the pin (`bun run verify:bun-version`). That command also fails if a first-party `.github/workflows/*.{yml,yaml}` `BUN_VERSION` or `oven-sh/setup-bun` pin disagrees with `packageManager`. Reproducible install from a clean tree is `bun ci`. GitHub Actions uses `bun ci --no-cache --backend=copyfile` so Linux runners use Bun's portable install backend for vendored `file:` tarballs.
+- **Local parity:** check `bun --version` and `node --version` before installation. Run `bun run verify:runtime` through Bun so the verifier can compare the initiating Bun executable with the version on the child process's path. Check workflow pins with `bun run verify:bun-version`. That command also fails if a first-party `.github/workflows/*.{yml,yaml}` `BUN_VERSION` or `oven-sh/setup-bun` pin disagrees with `packageManager`. Reproducible install from a clean tree is `bun ci`. GitHub Actions uses `bun ci --no-cache --backend=copyfile` so Linux runners use Bun's portable install backend for vendored `file:` tarballs.
 
 ## Local CI parity and the pre-push gate
 
@@ -110,11 +153,12 @@ Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a cur
 
 ### Local checks before a handback
 
-Required CI runs the whole unit suite, the whole acceptance suite, the
-`migrate` job, the browser smoke and the API contract check on every push to a
-same-repository pull request, and the build of the apps a change calls for
-(every app on a pull request into `production`), so a handback or a push needs
-only the checks the change itself calls for. The rule and its six items are in
+The merge queue runs every unit and acceptance test, the
+database jobs, the browser smoke, the local Supabase jobs and the API contract
+check once, before the change lands. The pull request itself runs only the fast
+checks and the build of the apps a change calls for (every app on a pull
+request into `production`). So a handback or a push needs the checks the change
+itself calls for, and those are the only tests that run before the queue. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -220,7 +264,7 @@ select `build:<app>`. Use `bun run ci:preflight -- --full` for a complete
 QA/release checkpoint. The release command and any authorized
 production-targeting push always select full mode:
 
-1. `verify:node-version` (Node 24 at or above `.node-version`; other majors fail)
+1. `verify:runtime` (the pinned Bun and a supported Node in the current shell, using `node scripts/verify/bun-version.mjs --runtime`)
 2. `format:check`
 3. `skills:verify`
 4. `verify:phase25-spec`
@@ -233,22 +277,23 @@ production-targeting push always select full mode:
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 13. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-14. `verify:typescript-programs` (design L9). It reads each program's members from the native compiler and fails unless every tracked TypeScript file has the class and kind of the scope of `tooling/quality/program-inventory.json` that describes it (its own path, else the nearest `dir/**`), every scope describes a file, every tracked `tsconfig` is a program or a named non-program, and every file outside `tests/` is in a program that `bun run typecheck` compiles or under a no-program rule whose kind names why. A product file that only a central test's lint-context program holds fails, even when the record says so. A type-check program is only a workspace whose `typecheck` script is exactly `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && ` in front for a workspace with a `next.config` file) or a config of `typecheck:programs`, and it fails when such a program sets `noCheck`. The one count it compares is the file count of each scope outside `tests/` that is not compiled, so that a new file in `docs/`, `vendor/`, a skill mirror or the factory pack, which no compiler reads, needs a record change that a reviewer sees. Every other count is dated: `node scripts/verify/typescript-programs.mts --write` refreshes the whole record, and its `--check`, which compares every count, runs in no gate.
-15. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
-16. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-17. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-18. `verify:data-boundary`
-19. `verify:cms-public-sole-entry`
-20. `verify:cms-override-inventory`
-21. `verify:workspace-contract`
-22. `verify:bun-lock-drift`
-23. `verify:eslint`
-24. `verify:shadcn-config`
-25. `typecheck`
-26. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-27. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-28. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-29. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+14. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
+15. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
+16. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+17. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
+18. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+19. `verify:data-boundary`
+20. `verify:cms-public-sole-entry`
+21. `verify:cms-override-inventory`
+22. `verify:workspace-contract`
+23. `verify:bun-lock-drift`
+24. `verify:eslint`
+25. `verify:shadcn-config`
+26. `typecheck`
+27. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+28. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+29. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+30. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -264,13 +309,14 @@ variable blocks the push. The fast profile checks what the branch changed
 against `origin/develop` (working tree included), in the full profile's
 order. Stages marked _scoped_ run only when the push changes one of their
 inputs and otherwise print `==> SKIP <stage> (no change to its inputs; …)`.
-The shared inputs include `oxfmt.config.mts`, `scripts/lib/format-options.mts`,
-`.gitignore`, `.prettierignore` and EditorConfig files.
+Shared inputs include `oxfmt.config.mts`, `tooling/quality/format.mts`,
+`tooling/quality/targets.mts`, `scripts/lib/format-options.mts`,
+`scripts/lib/format-source.mts`, `.gitignore`, `.prettierignore` and EditorConfig files.
 When the branch diff cannot be read, every stage runs on the whole
 repository; when it is empty, every scoped stage runs. Every stage runs
 without the network:
 
-1. `verify:node-version`
+1. `verify:runtime`
 2. `format:check` (Oxfmt) on the changed files that still exist, or on the
    whole repository when the push changes a formatter input (the Oxfmt
    configuration, `.gitignore`, `.prettierignore` or an EditorConfig file) or
@@ -281,13 +327,15 @@ without the network:
 5. `verify:down-sql-ownership`, `verify:migration-expand-only` (scoped)
 6. `verify:module-mocks`, `verify:typescript-programs`
 7. `lint`, scoped to the change (see below)
-8. `verify:service-role-clients`, `verify:data-boundary`,
+8. `verify:ui-suppressions`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
-9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`),
-   then `bun run typecheck:programs` when the push changes a TypeScript or
-   tsconfig file outside `apps/` and `packages/`, which the affected filter
-   does not select
+9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`).
+   When the push changes TypeScript or tsconfig files outside `apps/` and
+   `packages/`, the same command also requests `//#typecheck:programs`. Turbo
+   runs this task once even when a workspace also depends on it.
+   The [opt-in local trial](delivery-pilot.md#local-type-checking) adds a
+   direct comparison only when this root task is explicitly requested.
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
@@ -298,6 +346,7 @@ profile's order.
 
 The lint stage runs the parts of `bun run lint` on what the push changed:
 
+- the residual ESLint pass also checks all Next.js configurations when a Turbo configuration changes, to catch undeclared build variables,
 - typed Oxlint (`node tooling/quality/lint.mts --typed <files>`) and the
   residual ESLint pass on the changed JavaScript and TypeScript files that
   still exist (the residual pass adds `--no-warn-ignored`, so a changed file
@@ -312,24 +361,27 @@ It runs the whole `bun run lint` instead when the push changes
 `oxlint.config.mts`, `oxfmt.config.mts`, anything under `tooling/quality/` or
 `tooling/eslint-config/` or `tooling/typescript-config/`, any `package.json`,
 `bun.lock`, an ESLint configuration file (`*eslint*.config.*`, `.eslintrc*`,
-`.eslintignore`) or any `tsconfig*.json`, and when the branch diff is unknown
-or empty. A push that changes no JavaScript or TypeScript file and no UI
+`.eslintignore`), a suppression file (`eslint-suppressions.json` or
+`oxlint-suppressions.json`), a `.gitignore` or any `tsconfig*.json`, and when
+the branch diff is unknown or empty. Changes to `.gitignore`, `.eslintignore`
+or either suppression filename at any depth also trigger `bun run verify:eslint`
+inside the lint stage before full lint. A push that changes no JavaScript or TypeScript file, Turbo configuration or UI
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
 
 It leaves out the stages that are slow. Required CI covers each of them on
 every pull request:
 
-| Left out of the fast profile       | Why                                           | Covered by                                          |
-| ---------------------------------- | --------------------------------------------- | --------------------------------------------------- |
-| `skills:verify`                    | 183 s alone on a loaded Windows host          | `integrity` job (required through `ci-gate`)        |
-| `verify:supabase-client-inventory` | 65 s alone on the same host                   | `integrity` job (required through `ci-gate`)        |
-| `verify:eslint`                    | 54 s alone on the same host                   | `lint` job (required through `ci-gate`)             |
-| `verify:comments`                  | 15 s; reads the whole repository              | `lint` job (required through `ci-gate`)             |
-| Compilation                        | Minutes per app                               | `build` job when the compilation plan selects apps  |
-| `test:unit`                        | The longest stage                             | `test-unit` job (required through `ci-gate`)        |
-| `test:acceptance`                  | Runs after the unit suite in the full profile | `acceptance-tests` job (required through `ci-gate`) |
-| `test:oracles`                     | Runs last in the full profile                 | `acceptance-tests` job (required through `ci-gate`) |
+| Left out of the fast profile       | Why                                             | Covered by                                          |
+| ---------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
+| `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
+| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `integrity` job (required through `ci-gate`)        |
+| Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | 15 s; reads the whole repository                | `lint` job (required through `ci-gate`)             |
+| Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
+| `test:unit`                        | The longest stage                               | `test-unit` job (required through `ci-gate`)        |
+| `test:acceptance`                  | Runs after the unit suite in the full profile   | `acceptance-tests` job (required through `ci-gate`) |
+| `test:oracles`                     | Runs last in the full profile                   | `acceptance-tests` job (required through `ci-gate`) |
 
 A failed stage in either profile ends with `==> FAIL <stage>`, the exact
 command that re-runs that stage alone (`bun run <script>` for a plain script
@@ -473,7 +525,7 @@ bun run openspec:validate
 
 - _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled).
 - _Why it exists:_ Reports formatting problems as formatting problems.
-- _Debug locally:_ Run `bun run format:check`; if needed run `bun run format`.
+- _Debug locally:_ Run `bun run format:check`; to repair selected files use `bun run format -- <paths>`.
 
 ### `integrity`
 
@@ -535,30 +587,22 @@ bun run openspec:validate
   `(vi.mock ?? vi.doMock)(…)` or `Reflect.apply(vi.mock, …)`. Those are ways
   around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a
   review refuses them.
-  `verify:typescript-programs` reads each program's members from the native
-  compiler and fails unless every tracked TypeScript file has the class and
-  kind of the scope of `tooling/quality/program-inventory.json` that describes
-  it (its own path, else the nearest `dir/**`), every scope describes a file,
-  every tracked `tsconfig` is a program or a named non-program, and every file
-  outside `tests/` is in a program that `bun run typecheck` compiles or under a
-  no-program rule whose kind names why. A product file that only a central
-  test's lint-context program holds fails, even when the record says so. A
-  type-check program is only a workspace whose `typecheck` script is exactly
-  `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && `
-  in front for a workspace with a `next.config` file) or a config of
-  `typecheck:programs`; a listed program cannot take that role, and a
-  type-check program that sets `noCheck` fails. The one count it compares is
-  the file count of each scope outside `tests/` that is not compiled
-  (`docs/`, `vendor/`, the skill mirrors and the factory pack today): a file
-  added there is read by no compiler, so the record change shows a reviewer
-  the new file and the reason its kind gives. Other counts are not compared,
-  so a pull request that adds a file to a compiled scope or a scope under
-  `tests/`, or removes one of several files from such a scope, needs no
-  record change; removing the last file of a scope does, since a scope must
-  describe a file. When it fails, fix the program, or run
-  `node scripts/verify/typescript-programs.mts --write` when the new class or
-  file is intended and review the record's diff; that also refreshes the
-  record's dated counts, which `--check` compares and no gate runs.
+  `verify:typescript-programs` reads native compiler membership and checks it
+  against `tooling/quality/program-inventory.json`. The most specific scope
+  (the file itself or its nearest `dir/**`) must match each file's class and
+  kind. Every scope must describe a file. Every tracked config must be a
+  registered program or a named non-program. Files outside `tests/` need a
+  checked program or a named exception. Only the launcher commands in
+  workspace typechecks and `typecheck:programs` qualify. A Next workspace
+  also runs `next typegen` first. The gate rejects `noCheck`.
+  The unit matrix compiles the root programs and verifies one checked root
+  per active central test. Retired factory tests retain typed lint only.
+  Capability-registry negative fixtures assert expected diagnostics.
+  For scopes outside the ordinary compiler gate, CI checks the exact paths
+  so an addition, removal or rename needs review even at the same count.
+  After an intentional change run `node scripts/verify/typescript-programs.mts --write`
+  and review the inventory diff. The optional `--check` also compares the
+  dated totals. See [Programs outside the workspaces](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
 - _Why it exists:_ Prevents mirror and specification drift under its own check
   name. `ci-gate` requires it alongside format, lint, typecheck, build, and unit
   tests.
@@ -590,13 +634,13 @@ bun run openspec:validate
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts`, and those of the six UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the six UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
-- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
+- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
 ### `typecheck`
 
-- _What it checks:_ Pull requests run Turbo's affected typechecks against the PR base. Other events run `bun run typecheck`. Workspace checks depend on `typecheck:programs` for root configuration, scripts, tooling and the Base UI browser fixture. See [compiler ownership](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
+- _What it checks:_ Pull requests run Turbo's affected workspace checks against the PR base and explicitly select `//#typecheck:programs` in the same invocation. This checks the root configuration, scripts, tooling and central tests even when no workspace changed. Other events run `bun run typecheck`. Each workspace depends on the same root task. See [compiler ownership](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
 - _Why it exists:_ Catches type errors that TypeScript strict mode would surface at compile time but not at runtime.
 - _Debug locally:_ Run `bun run typecheck`. Per-app: `bun run typecheck:donor`, `bun run typecheck:admin`, `bun run typecheck:missionary`.
 
@@ -621,7 +665,7 @@ The private factory console uses webpack and cannot produce this Turbopack repor
 
 ### `test-unit`
 
-- _What it checks:_ Runs `bun run test:unit` (Vitest with coverage enabled, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each eligible event runs all of these files. Fork pull requests skip this job, and there is no changed-path filter.
+- _What it checks:_ Runs `bun run test:unit` (Vitest with coverage enabled, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each event that runs the long tests runs all of these files. Fork pull requests skip this job, a same-repository pull request leaves it to the merge queue, and there is no changed-path filter.
 - _Shards:_ A matrix of three jobs (`test-unit (1)` to `test-unit (3)` in the checks list), each running `bun run test:unit --shard=<i>/3`. Vitest assigns files to shards by a hash of their path, in equal counts, so each file runs in exactly one shard; `tests/unit/scripts/unit-test-shards.test.ts` checks that against Vitest's own assignment. `fail-fast: false` lets every shard finish, so one red shard cannot hide another's failures. `ci-gate` needs `test-unit` and requires `"unit": "success"`; a matrix job's result is `success` only when every shard succeeded.
 - _Timing:_ Unsharded, the job took 795–1,222 s on the last five develop pushes (test step median about 971 s, with the acceptance directory). Modelled from the per-file times of three of those runs, each shard job takes about 5–7.5 minutes, of which setup (checkout, canvas packages, Node, Bun, install) is about 1.3–1.5 minutes, against about 12–18 minutes for one job without the acceptance directory. Each shard repeats the setup and GitHub rounds each job up to a whole minute, so billed minutes for `test-unit` rise from about 12–18 to about 17–23 per run; the repository is public, so hosted minutes are free. Real timings come from the first PR run.
 - _Artifacts:_ Each shard uploads its `coverage/` as `unit-test-coverage-<i>` (`if-no-files-found: ignore`, retained for 7 days). The supported V8 provider emits measured `coverage-summary.json`, the standard Istanbul `coverage-final.json`, and an HTML report. Each report covers only the files its shard ran; nothing merges or reads them.
@@ -635,9 +679,9 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 
 - _What it checks:_ Runs `bun run test:acceptance` (`scripts/verify/acceptance-tests.mjs`). The script runs the Vitest CLI over `tests/unit/acceptance/` with the JSON reporter, reads the run summary and prints `acceptance-tests: <files> files, <passed> passed, <skipped> skipped, <failed> failed`.
 - _Fails closed:_ The job fails when Vitest is missing, cannot be spawned or exits non-zero; when the JSON summary is missing or unreadable; when zero acceptance test files are collected; when zero tests execute (skipped and todo tests do not count); or when any test fails.
-- _Runner:_ GitHub-hosted `ubuntu-latest`, with no job-level `if:`, no `needs` and no path filter. It runs on every event, including fork PRs and `merge_group`, and never concludes `skipped`. It uses no secrets, variables or Turbo cache and inherits the workflow's read-only token permissions.
-- _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result, including `skipped`, fails `ci-gate`.
-- _Why it exists:_ Acceptance criteria get a named check that cannot be skipped, including on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
+- _Runner:_ GitHub-hosted `ubuntu-latest`, with no `needs` and no path filter. Its job-level `if:` skips it only on a same-repository pull request that does not target `production`; it runs on every other event, including fork PRs and `merge_group`. It uses no secrets, variables or Turbo cache and inherits the workflow's read-only token permissions.
+- _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result fails `ci-gate`, except `skipped` for both this job and `test-unit` on a pull request that leaves them to the merge queue.
+- _Why it exists:_ Acceptance criteria get a named check that runs before every merge, and on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
 - _Debug locally:_ Run one issue's suite with `bunx vitest run tests/unit/acceptance/issue-<number>`, or one file with `bunx vitest run <file>`. For a focused issue-2680 PostgREST run, select the running local stack with `AUTH_MAIL_SUPABASE_WORKDIR` if it uses a separate workdir, then run `ASYM_LOCAL_STACK_SUITE_PROFILE=identity node --import ./tests/fixtures/load-local-stack-suite.mjs node_modules/vitest/vitest.mjs run tests/unit/acceptance/issue-2680/{anon-closed,public-admission}.postgrest.acceptance.test.ts`. The loader supplies both the publishable and legacy anon keys. The whole suite, `bun run test:acceptance`, is CI's: run it locally only on a machine you do not share.
 - _Oracle laws:_ A second step runs `bun run test:oracles` (`scripts/oracles/run.mjs`): for each workspace that has a `vitest.oracle.config.mjs`, Vitest over `tests/oracles/**/*.oracle.ts` with `ORACLE_SEED` set to the repository's seed, so two runs of one commit draw the same histories. It takes seconds and has no `if:`. A workspace with that configuration and no oracle file fails the step. A failing law prints the shrunk history and a `Core replay:` line; run that line from the repository root to reproduce it. Run one workspace with `bun run test:oracles <workspace>`.
 
@@ -693,7 +737,8 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 All five jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
-- `migrate-program-2670-2674`, `migrate-program-2675-2679` and `migrate-program-2680-2689` each discover every `*.realstack.acceptance.test.ts` in their issue range. A new file in the range joins automatically. Files sharing one database run serially. The disk inventory test checks that every real-database file belongs to exactly one blocking step.
+- Three jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689. Issue 2681 holds about half of the files, so it is divided. `migrate-program-1` runs issues 2670 through 2674 and the 2681 files that do not start with `w`. `migrate-program-2` runs 2675 through 2679 and 2682 through 2689. `migrate-program-3` runs 2680 and the 2681 files that start with `w`. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
+- The split follows measured test time. On 22 December 2026 the per-file medians of nine `develop` and queue runs added up to 314, 631 and 1,316 seconds for the former split by issue range, and project 754, 664 and 842 seconds for this one. The former split's third job was the last required result in every queue run read. When one job again takes far longer than the others, measure per file and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
 
@@ -721,8 +766,8 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 ### `test-e2e` (needs: `test-e2e-smoke`)
 
 - _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites, among them the three below; the job's other steps run the tenant-address, request-scope, layout-stability and Web Studio tenant specs (`.github/workflows/ci-integration.yml` lists every step):
-  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary summary/dashboard/chart/loading geometry, the retired public sample addresses and UI SDK controls)
-  2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary` (each capture route has its heading, which may be hidden on the missionary route, and no not-found page, and its `[data-boneyard]` root is in the DOM with the overlay's position style or bone markers; there is no screenshot comparison; AL-2676, WP3b part 4, removed the donor capture route, its `test:e2e:boneyard:donor` script and the step "Boneyard smoke (donor app)", and kept the donor bones as captured)
+  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary summary/dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
+  2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary`. Each check looks for the capture heading, which may be hidden on the missionary route, and verifies that the page loaded and its `[data-boneyard]` root has the overlay position style or bone markers. Neither check compares screenshots. AL-2676 removed the donor capture route, its script and the donor smoke step. AL-3337 removed the remaining donor snapshots and registry.
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
      The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. On failure or cancellation it uploads two artifacts, kept 7 days: `playwright-report` (`playwright-report/` and `test-results/`) and `test-e2e-dev-logs` (the donor, admin and missionary dev servers' logs).
@@ -757,7 +802,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   job still runs; `migrate` and `smoke` are required checks in their own right
   on `develop` and on `production`, so a failed migration still blocks the
   merge and the release.
-- _Branch behavior:_ On `develop`, this job is informational (`continue-on-error: true`). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
+- _Branch behavior:_ On `develop`, this job runs only on pushes and is informational (`continue-on-error: true`). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
 - _Donor-only default projects:_ When a local or CI caller sets
   `PLAYWRIGHT_INCLUDE_ADMIN=0`, `playwright.config.ts` omits the admin web
   server and the default `chromium`/`mobile-chrome` projects ignore specs that
@@ -849,7 +894,8 @@ Its job, `api-contract`, is a required check on `develop` (owner ruling of
 required, the workflow runs on every pull request, with no path filter, in the merge queue
 (`merge_group`), on pushes to `develop` and on manual dispatch: a required
 check that a path filter skips never reports, and the pull request waits for
-it. It starts PostgREST on a fresh Postgres service after applying the same
+it. On a same-repository pull request the job is skipped and the merge queue
+runs it. It starts PostgREST on a fresh Postgres service after applying the same
 migrations and demo seed as `migrate`.
 The tests exercise statically resolvable `packages/api` selects, real missionary
 portal reads, the configured row cap, and tenant isolation. The isolation sweep
@@ -858,7 +904,7 @@ tables produced isolation evidence, lacked fixture evidence, or refused access.
 The required unit job also runs the pure tests under `tests/unit/api-contract/`;
 `workflow-paths.test.ts` there fails if the pull-request trigger gains any
 filter (paths, branches or types), the `merge_group` trigger is removed, or
-the `api-contract` job gains an `if` condition.
+the `api-contract` job's `if` is anything but the merge-queue rule.
 
 For a local run on a disposable Docker stack:
 
@@ -877,7 +923,7 @@ required CI, in `acceptance-tests`. This workflow answers two questions that
 run cannot.
 
 - `gaps` runs `bun run oracles:gaps` on every same-repository pull request,
-  in the merge queue, on pushes to `develop` and on manual dispatch. The gap
+  on pushes to `develop` and on manual dispatch. The queue still runs the required fixed-seed laws. The gap
   check changes the code each law owns, one change at a time, and reports
   each change that no law noticed. The upstream tool exits 0 whenever a run
   completes, with gaps open or not, so the job's result comes from
@@ -948,7 +994,7 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 ## Local Supabase stack workflow (`local-supabase.yml`)
 
-The workflow runs on every pull request, every push to `develop`, every merge group and manual dispatch, with no path filter (AL-2671), so its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change and are required checks on `develop` (see [Branch protection](#branch-protection)). A newer push to a pull request cancels its older run; a run on `develop` or in a merge group is never cancelled.
+The workflow runs on every pull request, every push to `develop`, every merge group and manual dispatch, with no path filter (AL-2671), so its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change and are required checks on `develop` (see [Branch protection](#branch-protection)). On a same-repository pull request they report `skipped` and run in the merge queue instead. A newer push to a pull request cancels its older run; a run on `develop` or in a merge group is never cancelled.
 
 Three jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. `local-supabase-auth-mail-a` runs eight files (including the seeded CMS journey) and `local-supabase-auth-mail-b` runs seven files from the auth-mail Playwright config with one worker and zero retries. A failed job records its own artifacts.
 
@@ -1092,7 +1138,8 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   `gh-readonly-queue/develop/...` branch that holds `develop`, the entries
   ahead of it and the pull request, and `ci.yml`, `ci-integration.yml`,
   `local-supabase.yml` and `api-contract.yml` run on it under `merge_group`
-  and report the eight contexts; `test-e2e` is skipped there by design. So a
+  and report the eight contexts; `test-e2e` is skipped there by design. This
+  is the first run of the long tests for the change. So a
   pull request is tested against the `develop` it merges into without a
   manual branch update and a second run of its own checks. A failed or
   timed-out entry leaves the queue and its pull request stays open. The
@@ -1116,7 +1163,8 @@ Verified through the GitHub branch-protection API on 2026-12-19:
 - `integration-gate` remains a workflow summary job but is not currently a
   required branch-protection context.
 - `acceptance-tests` is not a required status check. It is enforced through
-  `ci-gate`, which needs it and fails unless it succeeded.
+  `ci-gate`, which needs it and fails unless it succeeded or the merge queue
+  will run it.
 - `ci-gate-comment` is not a required status check. It only reports the
   settled `ci-gate` result as a PR comment.
 - The `gaps` and `explore` jobs of `oracles.yml` are not required status
@@ -1125,7 +1173,12 @@ Verified through the GitHub branch-protection API on 2026-12-19:
 - `release-source-gate` is defined in `release-source.yml` for production PRs.
   It runs from the trusted default branch with a read-only token and verifies
   that the PR head is already reachable from `develop` through GitHub's compare
-  API, without checking out PR code.
+  API, without checking out PR code. It does not run when a pull request is
+  edited: one moved onto `production` from another base has skipped its long
+  tests, so it stays blocked until it is closed and reopened (or gets a new
+  commit), which starts those tests too. Checks belong to the commit, so never
+  open a second pull request from a release commit into another branch: its
+  skipped tests would replace the release's results.
 - The canonical repository has no `main` branch. Legacy `main: false`
   deployment configuration is a deny-only compatibility rule, not evidence of
   a live protected branch.
@@ -1153,10 +1206,21 @@ native branch protection control repository writes and merges.
 
 ## Turborepo cache
 
-- **Remote cache (preferred):** Five `ci.yml` jobs set `TURBO_TOKEN` (secret) and `TURBO_TEAM` (variable): `format`, `lint`, `typecheck`, `build` and `test-unit`. `compilation-plan`, `integrity`, `acceptance-tests`, `ci-gate` and `ci-gate-comment` set neither. When both are present, Turborepo uses Vercel's remote cache — unchanged tasks are skipped entirely. To verify: look for `"Remote cache hit"` in the CI job logs.
-- **Local fallback:** The same five jobs restore and save `.turbo/` with `actions/cache` (pinned to the v6.1.0 commit), keyed on `turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}` with a restore prefix of `turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-`. Remote cache hits still skip work when `TURBO_TOKEN` and `TURBO_TEAM` are configured.
-- **Where a cache is used:** only `typecheck` (`turbo run typecheck`) and `build` (`scripts/verify/ci-build.mjs`, which runs `turbo run build`) run a Turbo task that Turbo caches. `format` runs Oxfmt and `test-unit` runs Vitest, neither through Turbo; `lint` runs Turbo only for `lint:query`, which the root `turbo.json` marks `cache: false` as it does `lint`. So in `format`, `lint` and `test-unit` the `.turbo/` cache step and the two remote-cache variables serve no Turbo task today: the step still restores and saves the directory, and nothing reads it. They are left in place: removing them changes the workflow and saves only a cache restore and save per job. For the same reason the `inputs` list of the `lint` task in `tooling/eslint-config/turbo.json` decides no cache hit; it stays as the record of what that task reads.
-- **See also:** `file:.github/SECRETS.md` for how to configure `TURBO_TOKEN` and `TURBO_TEAM`.
+Only `typecheck` and `build` run cacheable Turbo tasks. They use Vercel's
+remote cache when [the token and team](../.github/SECRETS.md) are configured.
+Each job restores and saves its own local `.turbo/` archive with `actions/cache`.
+The key `turbo-${{ github.job }}-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}`
+keeps the jobs from competing to save different outputs under the same key.
+The restore prefix omits only the SHA. Formatting, lint and unit jobs get
+neither the archive nor the remote cache credentials. Both workspace lint
+tasks remain uncached.
+
+The root typecheck task keeps Turbo's default inputs except for Markdown in
+the documentation, specification and skill trees and the bundled Next.js
+manual. Product builds hash the release SHA variables, the preview testing
+flag and their Next.js configuration helpers. Donor also hashes
+`CMS_BASE_URL` because it controls image origins. Package builds that run
+TSRS hash its launcher and invocation helper.
 
 ### Workspace package resolution in unit tests
 

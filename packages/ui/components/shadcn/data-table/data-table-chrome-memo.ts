@@ -37,7 +37,7 @@ export const EMPTY_TABLE_SELECTION_SOURCE: TableSelectionSource<undefined> = {
 export function getTableSliceAtoms<TData extends RowData>(
   table: Table<TData>,
 ): Table<TData>["atoms"] | undefined {
-  return (table as Partial<Table<TData>>).atoms;
+  return table.atoms;
 }
 
 interface ChromeDerivedTableInputs {
@@ -50,7 +50,7 @@ interface ChromeDerivedTableInputs {
 function readChromeDerivedTableInputs<TData extends RowData>(
   table: Table<TData>,
 ): ChromeDerivedTableInputs {
-  const options = (table as Partial<Table<TData>>).options;
+  const { options }: Partial<Table<TData>> = table;
 
   return {
     columns: options?.columns,

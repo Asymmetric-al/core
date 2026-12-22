@@ -524,64 +524,6 @@ export function MarkerContent({
   );
 }
 
-export function MarkerPopup({
-  children,
-  className,
-  offset = 20,
-}: {
-  children: ReactNode;
-  className?: string;
-  offset?: number;
-}) {
-  const { markerRef } = useMarkerContext();
-
-  const container = useMemo<HTMLDivElement | null>(() => {
-    if (typeof document === "undefined") {
-      return null;
-    }
-
-    return document.createElement("div");
-  }, []);
-
-  useEffect((): (() => void) | undefined => {
-    const marker = markerRef.current;
-
-    if (!marker || !container) {
-      return undefined;
-    }
-
-    const popup = new maplibregl.Popup({
-      offset,
-      closeButton: false,
-      className: "custom-maplibre-popup",
-    })
-      .setMaxWidth("none")
-      .setDOMContent(container);
-
-    marker.setPopup(popup);
-
-    return () => {
-      popup.remove();
-    };
-  }, [container, markerRef, offset]);
-
-  if (!container) {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      className={cn(
-        "bg-popover text-popover-foreground border-border/50 relative rounded-2xl border p-0 shadow-2xl",
-        className,
-      )}
-    >
-      {children}
-    </div>,
-    container,
-  );
-}
-
 export function MapOverlay({
   children,
   className,
@@ -873,38 +815,6 @@ export function MapStyleToggle({
       >
         {resolvedTheme === "dark" ? <SunIcon /> : <MoonIcon />}
       </button>
-    </MapOverlay>
-  );
-}
-
-export function MapLegend({
-  children,
-  className,
-  title = "Legend",
-  position = "bottom-left",
-}: {
-  children: ReactNode;
-  className?: string;
-  title?: string;
-  position?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
-}) {
-  const { map, isLoaded } = useMap();
-
-  if (!isLoaded || !map) {
-    return null;
-  }
-
-  return (
-    <MapOverlay
-      position={position}
-      className={cn("hidden lg:block", className)}
-    >
-      <div className="bg-popover/90 border-border/80 ring-border/40 min-w-40 rounded-2xl border p-4 shadow-sm ring-1 backdrop-blur-xl">
-        <p className="text-muted-foreground mb-3 text-xs font-bold uppercase tracking-wider">
-          {title}
-        </p>
-        <div className="space-y-2.5">{children}</div>
-      </div>
     </MapOverlay>
   );
 }

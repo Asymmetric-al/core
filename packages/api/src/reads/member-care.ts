@@ -1,6 +1,8 @@
 import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
+import { readAllAfterId } from "../shared/read-all-pages";
+
 import type { RequestSessionClient } from "../shared/request-session-client";
 
 type QueryError = { message?: string; code?: string } | null;
@@ -121,7 +123,11 @@ type LastContactRow = { id: string } & Partial<
   Record<(typeof ACTIVITY_DB_TYPES)[number], { occurred_at: string }[]>
 >;
 
+type HistoryCursor = { before: string; id: string };
+
 export type MemberCarePersonDetail = {
+  openGoalCount: number;
+  next: Record<HistorySection, HistoryCursor | null>;
   personnel: MemberCarePersonnel | null;
   activities: MemberCareActivity[];
   privateNotes: MemberCarePrivateNote[];
@@ -240,9 +246,7 @@ function toQueryError(
   error: QueryError,
   fallback: string,
 ): Error & { code?: string } {
-  const err = new Error(error?.message || fallback) as Error & {
-    code?: string;
-  };
+  const err: Error & { code?: string } = new Error(error?.message || fallback);
 
   if (error?.code !== undefined) {
     err.code = error.code;
@@ -493,110 +497,220 @@ async function readActivityRows(
   return data ?? [];
 }
 
+function byUpdatedNewest(
+  left: { id: string; updated_at: string },
+  right: { id: string; updated_at: string },
+) {
+  const byUpdated = Date.parse(right.updated_at) - Date.parse(left.updated_at);
+
+  return byUpdated === 0 || Number.isNaN(byUpdated)
+    ? left.id.localeCompare(right.id)
+    : byUpdated;
+}
+
 async function readGoalRows(
   sessionClient: RequestSessionClient,
   tenantId: string,
-  missionaryId?: string,
 ) {
-  let query = sessionClient
-    .from("member_care_goals")
-    .select("id, missionary_id, title, status, target_date")
-    .eq("tenant_id", tenantId)
-    .order("updated_at", { ascending: false })
-    .limit(1000);
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    let query = sessionClient
+      .from("member_care_goals")
+      .select("id, missionary_id, title, status, target_date, updated_at")
+      .eq("tenant_id", tenantId)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  if (missionaryId) {
-    query = query.eq("missionary_id", missionaryId);
-  }
+    if (afterId) {
+      query = query.gt("id", afterId);
+    }
 
-  const { data, error } = await query;
+    const { data, error } = await query;
 
-  if (error) {
-    throw toQueryError(error, "Failed to read member care goals.");
-  }
+    if (error) {
+      throw toQueryError(error, "Failed to read member care goals.");
+    }
 
-  const rows: GoalRow[] = (data ?? []).map((row) => ({
-    ...row,
+    return { data, error: null };
+  });
+
+  return rows.sort(byUpdatedNewest).map((row): GoalRow => ({
+    id: row.id,
+    missionary_id: row.missionary_id,
+    title: row.title,
     status: toGoalStatus(row.status),
+    target_date: row.target_date,
   }));
-
-  if (rows.length === 1000) {
-    console.warn(
-      "member-care: member_care_goals query hit its row limit; results may be truncated.",
-    );
-  }
-
-  return rows;
 }
 
 async function readRequirementRows(
   sessionClient: RequestSessionClient,
   tenantId: string,
-  missionaryId?: string,
 ) {
-  let query = sessionClient
-    .from("member_care_requirements")
-    .select("id, missionary_id, activity_type, interval_days, notes")
-    .eq("tenant_id", tenantId)
-    .order("updated_at", { ascending: false })
-    .limit(1000);
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    let query = sessionClient
+      .from("member_care_requirements")
+      .select(
+        "id, missionary_id, activity_type, interval_days, notes, updated_at",
+      )
+      .eq("tenant_id", tenantId)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  if (missionaryId) {
-    query = query.eq("missionary_id", missionaryId);
-  }
+    if (afterId) {
+      query = query.gt("id", afterId);
+    }
 
-  const { data, error } = await query;
+    const { data, error } = await query;
 
-  if (error) {
-    throw toQueryError(error, "Failed to read member care requirements.");
-  }
+    if (error) {
+      throw toQueryError(error, "Failed to read member care requirements.");
+    }
 
-  const rows = data ?? [];
+    return { data, error: null };
+  });
 
-  if (rows.length === 1000) {
-    console.warn(
-      "member-care: member_care_requirements query hit its row limit; results may be truncated.",
-    );
-  }
-
-  return rows;
+  return rows.sort(byUpdatedNewest);
 }
 
-async function readPrivateNoteRows(
+const HISTORY_PAGE_SIZE = 50;
+
+export const historyPageSchema = z.object({
+  section: z.enum([
+    "activities",
+    "thread",
+    "privateNotes",
+    "goals",
+    "requirements",
+  ]),
+  before: z.iso.datetime({ offset: true }),
+  id: z.string().regex(PG_UUID_REGEX),
+});
+
+type HistoryPageRequest = z.infer<typeof historyPageSchema>;
+
+type HistorySection = HistoryPageRequest["section"];
+
+function olderRows(column: string, { before, id }: HistoryCursor) {
+  return `${column}.lt.${before},and(${column}.eq.${before},id.lt.${id})`;
+}
+
+function historyPage<Row extends { id: string }, Item>(
+  result: { data: Row[] | null; error: QueryError; count: number | null },
+  date: (row: Row) => string,
+  project: (row: Row) => Item,
+) {
+  const { data, error, count } = result;
+
+  if (error || !data || count === null) {
+    throw toQueryError(error, "Failed to read member care history.");
+  }
+
+  const last = data.at(-1);
+
+  return {
+    items: data.map(project),
+    nextCursor:
+      last && data.length < count ? { before: date(last), id: last.id } : null,
+  };
+}
+
+function profileReaders(
   sessionClient: RequestSessionClient,
   tenantId: string,
+  personnelId: string,
   actorUserId: string,
-  missionaryId?: string,
 ) {
-  let query = sessionClient
-    .from("member_care_private_notes")
-    .select(
-      "id, missionary_id, author_user_id, author_name_snapshot, content, created_at",
-    )
-    .eq("tenant_id", tenantId)
-    .eq("author_user_id", actorUserId)
-    .order("created_at", { ascending: false })
-    .limit(500);
+  async function activityPage(thread: boolean, cursor?: HistoryCursor) {
+    const query = sessionClient
+      .from("member_care_activities")
+      .select(
+        "id, missionary_id, author_user_id, author_name_snapshot, type, title, description, occurred_at",
+        { count: "exact" },
+      )
+      .eq("tenant_id", tenantId)
+      .eq("missionary_id", personnelId)
+      .order("occurred_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(HISTORY_PAGE_SIZE);
 
-  if (missionaryId) {
-    query = query.eq("missionary_id", missionaryId);
+    if (thread) {
+      query.eq("title", MEMBER_CARE_THREAD_POST_TITLE);
+    } else {
+      query.or(`title.is.null,title.neq.${MEMBER_CARE_THREAD_POST_TITLE}`);
+    }
+
+    if (cursor) {
+      query.or(olderRows("occurred_at", cursor));
+    }
+
+    return historyPage(await query, (row) => row.occurred_at, toActivity);
   }
 
-  const { data, error } = await query;
+  return {
+    activities: (cursor?: HistoryCursor) => activityPage(false, cursor),
+    thread: (cursor?: HistoryCursor) => activityPage(true, cursor),
+    async privateNotes(cursor?: HistoryCursor) {
+      const query = sessionClient
+        .from("member_care_private_notes")
+        .select(
+          "id, missionary_id, author_user_id, author_name_snapshot, content, created_at",
+          { count: "exact" },
+        )
+        .eq("tenant_id", tenantId)
+        .eq("missionary_id", personnelId)
+        .eq("author_user_id", actorUserId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(HISTORY_PAGE_SIZE);
 
-  if (error) {
-    throw toQueryError(error, "Failed to read member care private notes.");
-  }
+      if (cursor) {
+        query.or(olderRows("created_at", cursor));
+      }
 
-  const rows = data ?? [];
+      return historyPage(await query, (row) => row.created_at, toPrivateNote);
+    },
+    async goals(cursor?: HistoryCursor) {
+      const query = sessionClient
+        .from("member_care_goals")
+        .select("id, missionary_id, title, status, target_date, updated_at", {
+          count: "exact",
+        })
+        .eq("tenant_id", tenantId)
+        .eq("missionary_id", personnelId)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(HISTORY_PAGE_SIZE);
 
-  if (rows.length === 500) {
-    console.warn(
-      "member-care: member_care_private_notes query hit its row limit; results may be truncated.",
-    );
-  }
+      if (cursor) {
+        query.or(olderRows("updated_at", cursor));
+      }
 
-  return rows;
+      return historyPage(
+        await query,
+        (row) => row.updated_at,
+        (row) => toGoal({ ...row, status: toGoalStatus(row.status) }),
+      );
+    },
+    async requirements(cursor?: HistoryCursor) {
+      const query = sessionClient
+        .from("member_care_requirements")
+        .select(
+          "id, missionary_id, activity_type, interval_days, notes, updated_at",
+          { count: "exact" },
+        )
+        .eq("tenant_id", tenantId)
+        .eq("missionary_id", personnelId)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(HISTORY_PAGE_SIZE);
+
+      if (cursor) {
+        query.or(olderRows("updated_at", cursor));
+      }
+
+      return historyPage(await query, (row) => row.updated_at, toRequirement);
+    },
+  };
 }
 
 function applyGoalsAndRequirements(
@@ -659,24 +773,6 @@ export async function readMemberCareDirectorySnapshot(
     ),
     total: directoryRows.total,
   };
-}
-
-export async function readMemberCareDirectory(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-): Promise<MemberCarePersonnel[]> {
-  return (await readMemberCareDirectorySnapshot(sessionClient, tenantId))
-    .personnel;
-}
-
-export async function readMemberCareActivities(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  missionaryId?: string,
-): Promise<MemberCareActivity[]> {
-  const rows = await readActivityRows(sessionClient, tenantId, missionaryId);
-
-  return rows.map(toActivity);
 }
 
 async function readLastContacts(
@@ -769,36 +865,99 @@ export async function readMemberCarePersonDetail(
   personnelId: string,
   actorUserId: string,
 ): Promise<MemberCarePersonDetail> {
+  const read = profileReaders(
+    sessionClient,
+    tenantId,
+    personnelId,
+    actorUserId,
+  );
+
   const [
     personnelRow,
-    activityRows,
-    privateNoteRows,
-    goalRows,
-    requirementRows,
+    activities,
+    thread,
+    privateNotes,
+    goals,
+    requirements,
+    openGoals,
   ] = await Promise.all([
     readDirectoryRowById(sessionClient, tenantId, personnelId),
-    readActivityRows(sessionClient, tenantId, personnelId),
-    readPrivateNoteRows(sessionClient, tenantId, actorUserId, personnelId),
-    readGoalRows(sessionClient, tenantId, personnelId),
-    readRequirementRows(sessionClient, tenantId, personnelId),
+    read.activities(),
+    read.thread(),
+    read.privateNotes(),
+    read.goals(),
+    read.requirements(),
+    sessionClient
+      .from("member_care_goals")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenantId)
+      .eq("missionary_id", personnelId)
+      .neq("status", "completed"),
   ]);
 
-  const goals = goalRows.map(toGoal);
-  const requirements = requirementRows.map(toRequirement);
+  if (openGoals.error || openGoals.count === null) {
+    throw toQueryError(openGoals.error, "Failed to count open care goals.");
+  }
 
   const personnel = personnelRow
     ? (applyGoalsAndRequirements(
         [toPersonnel(personnelRow)],
-        goals,
-        requirements,
+        goals.items,
+        requirements.items,
       )[0] ?? null)
     : null;
 
   return {
     personnel,
-    activities: activityRows.map(toActivity),
-    privateNotes: privateNoteRows.map(toPrivateNote),
-    goals,
-    requirements,
+    activities: [...activities.items, ...thread.items],
+    privateNotes: privateNotes.items,
+    goals: goals.items,
+    requirements: requirements.items,
+    openGoalCount: openGoals.count,
+    next: {
+      activities: activities.nextCursor,
+      thread: thread.nextCursor,
+      privateNotes: privateNotes.nextCursor,
+      goals: goals.nextCursor,
+      requirements: requirements.nextCursor,
+    },
   };
+}
+
+export async function readMemberCareProfile(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+  personnelId: string,
+  actorUserId: string,
+  page: HistoryPageRequest | undefined,
+) {
+  if (!page) {
+    const detail = await readMemberCarePersonDetail(
+      sessionClient,
+      tenantId,
+      personnelId,
+      actorUserId,
+    );
+
+    return detail.personnel ? detail : null;
+  }
+
+  const person = await readDirectoryRowById(
+    sessionClient,
+    tenantId,
+    personnelId,
+  );
+
+  if (!person) {
+    return null;
+  }
+
+  const readers = profileReaders(
+    sessionClient,
+    tenantId,
+    personnelId,
+    actorUserId,
+  );
+
+  return await readers[page.section](page);
 }

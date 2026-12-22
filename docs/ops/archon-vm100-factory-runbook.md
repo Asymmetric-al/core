@@ -647,7 +647,7 @@ factory never enqueues a head whose request is unknown.
 If the issue stops at `PR_READY` instead of being enqueued, with "Required
 human review pending (0/0)", and the round's `readiness-observation` shows
 `state: blocked`, GitHub reports queued-base pull requests as blocked and
-readiness cannot tell; turn the queue off and report it. People merge by hand
+readiness cannot tell; turn the queue off (every step below) and report it. People merge by hand
 with **Merge when ready**.
 
 `develop` requires no code-owner review today. If it ever does, readiness
@@ -656,14 +656,21 @@ counts that review as given only when GitHub reports the pull request
 ("Required human review pending (0/0, code owners)") even under the queue. A
 person checks the code owner's approval and adds it with **Merge when ready**.
 
-Turn it off (restore the rule first, again so `develop` is never unprotected):
+Turn it off (restore the tests and the rule first, so `develop` is never
+unprotected):
 
-1. Settings → Branches → edit the `develop` rule → tick **Require branches to
-   be up to date before merging**. Save.
-2. Empty the queue (remove each entry on the queue page, or let it drain);
+1. Put the long tests back on pull requests. They run only in the queue, so
+   without it a pull request would merge on skipped checks. Revert the change
+   that moved them (AL-3450, pull request #3529) through the queue, then open
+   or update one pull request into `develop` and confirm that all eight
+   required checks ran and none was skipped. Do not continue until they did.
+2. Settings → Branches → edit the `develop` rule → tick **Require branches to
+   be up to date before merging**. Save. Every pull request that ran before
+   the revert must now update, which runs its long tests.
+3. Empty the queue (remove each entry on the queue page, or let it drain);
    GitHub's documentation does not say what happens to entries when the rule
    goes away.
-3. Settings → Rules → Rulesets → `develop merge queue` → Enforcement status
+4. Settings → Rules → Rulesets → `develop merge queue` → Enforcement status
    **Disabled** (or delete it). Read back as in step 4 above: no
    `merge_queue`, `strict` is `true`.
 

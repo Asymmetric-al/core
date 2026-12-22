@@ -34,14 +34,10 @@ describe("report readiness", () => {
   });
 
   it("reports a retry as running until its refetches settle and ignores presses meanwhile", async () => {
-    let settle: (value: unknown) => void = () => {};
+    const { promise, resolve: settle } =
+      Promise.withResolvers<{ isError: boolean }[]>();
 
-    const refetch = vi.fn(
-      () =>
-        new Promise((resolve) => {
-          settle = resolve;
-        }),
-    );
+    const refetch = vi.fn(() => promise);
 
     const { result } = renderHook(() =>
       useReportStatus([{ isError: true, refetch }]),

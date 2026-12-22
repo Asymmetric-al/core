@@ -14,6 +14,8 @@ import {
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
 
+import type { AdmissionState, Answer } from "./donor-admission/fixtures";
+
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -47,20 +49,15 @@ const P_MISS_A = row(TA, "missionary");
 const P_MISS_B = row(TB, "missionary");
 const P = [P_DEV_A, P_FIN_A, P_DEV_B, P_MISS_A, P_MISS_B];
 
-type Answer = { data: unknown; error: unknown };
-
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: false,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    n: number,
-  ) => { data: unknown; error: unknown },
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off control compares refreshed cookies with and without a supplied name header for both staff and missionary requests.

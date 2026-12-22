@@ -120,5 +120,5 @@ const main = async () => {
 };
 
 if (invokedDirectly(import.meta.url)) {
-  main();
+  await main();
 }

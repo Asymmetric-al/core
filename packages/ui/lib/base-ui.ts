@@ -1,3 +1,5 @@
+import type * as React from "react";
+
 import { isCallable } from "./guards";
 import { cn } from "./utils";
 import type { ClassValue } from "./utils";
@@ -26,4 +28,36 @@ export function mergeBaseUIClassName<State>(
   }
 
   return cn(baseClassName, className);
+}
+
+const modalPopupSelector =
+  ':scope > [role="dialog"], :scope > [role="alertdialog"]';
+
+export function holdTabOnPendingFocusGuard(
+  event: React.KeyboardEvent<HTMLElement>,
+) {
+  const guard = event.target;
+
+  if (
+    event.key !== "Tab" ||
+    event.defaultPrevented ||
+    !(guard instanceof HTMLElement) ||
+    !guard.hasAttribute("data-base-ui-focus-guard")
+  ) {
+    return;
+  }
+
+  const popup =
+    guard.parentElement?.querySelector<HTMLElement>(modalPopupSelector);
+
+  if (!popup) {
+    return;
+  }
+
+  event.preventDefault();
+  requestAnimationFrame(() => {
+    if (guard.ownerDocument.activeElement === guard) {
+      popup.focus();
+    }
+  });
 }

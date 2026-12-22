@@ -17,10 +17,10 @@
  * equality check would fail on a lockfile that is actually in sync.
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { globSync } from "glob";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const __filename = import.meta.filename;

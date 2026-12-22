@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Map as MapView,
   MapControls,
-  MapLegend,
   MapStyleToggle,
 } from "../../../../../../packages/ui/components/primitives/map";
 
@@ -63,9 +62,6 @@ function renderFailedMap() {
       <p>map children</p>
       <MapControls />
       <MapStyleToggle />
-      <MapLegend title="Legend">
-        <span>Global Workers</span>
-      </MapLegend>
     </MapView>,
   );
 }
@@ -106,7 +102,5 @@ describe("Map GPU initialization failure", () => {
     expect(
       screen.queryByRole("button", { name: "Toggle map theme" }),
     ).toBeNull();
-    expect(screen.queryByText("Legend")).toBeNull();
-    expect(screen.queryByText("Global Workers")).toBeNull();
   });
 });

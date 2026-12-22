@@ -89,6 +89,7 @@ import {
   CrmRefreshButton,
   CrmSkipLink,
   crmPanelError,
+  crmRefreshNotice,
   isCrmPermissionError,
   formatCrmDate,
 } from "../crm-display";
@@ -494,10 +495,12 @@ export function CrmNotesWorkspace({
     notes: loadedRows,
     hasIncompleteRows,
     onRefresh,
+    onRetry,
     onSearchChange,
     onSortingChange,
     search,
     sorting,
+    refreshError,
     tableError: queryError,
     totalCount,
   } = grid;
@@ -658,6 +661,10 @@ export function CrmNotesWorkspace({
                 onRetry: () => {
                   runDetached(onRefresh());
                 },
+              })}
+              refreshError={crmRefreshNotice(refreshError, {
+                resource: "CRM notes",
+                onRetry,
               })}
               empty={
                 <Empty>
