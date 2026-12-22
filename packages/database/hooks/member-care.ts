@@ -1,10 +1,16 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import * as React from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
@@ -108,7 +114,19 @@ export type MemberCareLastContacts = Record<
   Partial<Record<MemberCareActivityType, string>>
 >;
 
+const historyCursorSchema = z.object({
+  before: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+});
+
+const historyCursorsSchema = z.partialRecord(
+  z.enum(["activities", "thread", "privateNotes", "goals", "requirements"]),
+  historyCursorSchema.nullable(),
+);
+
 export type MemberCareDetailResponse = {
+  openGoalCount: number;
+  next: z.infer<typeof historyCursorsSchema>;
   personnel: MemberCarePersonnel | null;
   activities: MemberCareActivity[];
   privateNotes: MemberCarePrivateNote[];
@@ -224,6 +242,8 @@ const memberCareDashboardResponseSchema: z.ZodType<MemberCareDashboardResponse> 
 
 const memberCareDetailResponseSchema: z.ZodType<MemberCareDetailResponse> =
   z.looseObject({
+    openGoalCount: z.number().int().nonnegative(),
+    next: historyCursorsSchema,
     personnel: memberCarePersonnelSchema.nullable(),
     activities: z.array(memberCareActivitySchema),
     privateNotes: z.array(memberCarePrivateNoteSchema),
@@ -311,6 +331,8 @@ async function fetchMemberCareDetail(
   if (response.status === 404) {
     return {
       personnel: null,
+      openGoalCount: 0,
+      next: {},
       activities: [],
       privateNotes: [],
       goals: [],
@@ -369,6 +391,93 @@ export function useMemberCareDetailQuery(
       return await fetchMemberCareDetail(personnelId);
     },
   });
+}
+
+type HistoryItems = {
+  activities: MemberCareActivity;
+  thread: MemberCareActivity;
+  privateNotes: MemberCarePrivateNote;
+  goals: MemberCareGoal;
+  requirements: MemberCareRequirement;
+};
+
+type HistorySchemas = { [K in keyof HistoryItems]: z.ZodType<HistoryItems[K]> };
+
+const historyItems: HistorySchemas = {
+  activities: memberCareActivitySchema,
+  thread: memberCareActivitySchema,
+  privateNotes: memberCarePrivateNoteSchema,
+  goals: memberCareGoalSchema,
+  requirements: memberCareRequirementSchema,
+};
+
+function useHistoryPages<K extends keyof HistoryItems>(
+  personnelId: string,
+  detail: UseQueryResult<MemberCareDetailResponse>,
+  section: K,
+) {
+  const cursor = detail.data?.next[section];
+
+  const query = useInfiniteQuery({
+    queryKey: [
+      ...getAdminSurfaceQueryKey("memberCareDetail"),
+      personnelId,
+      section,
+      detail.dataUpdatedAt,
+      cursor,
+    ],
+    enabled: false,
+    gcTime: 0,
+    initialPageParam: cursor,
+    queryFn: async ({ pageParam, signal }) => {
+      const params = new URLSearchParams({
+        section,
+        ...historyCursorSchema.parse(pageParam),
+      });
+
+      const response = await ownApiFetch(
+        `/api/admin/member-care/directory/${personnelId}?${params}`,
+        { signal },
+      );
+
+      return await parseJsonResponse(
+        response,
+        z.object({
+          items: z.array(historyItems[section]),
+          nextCursor: historyCursorSchema.nullable(),
+        }),
+      );
+    },
+    getNextPageParam: (page) => page.nextCursor,
+  });
+
+  const hasMore =
+    query.data === undefined ? Boolean(cursor) : query.hasNextPage;
+
+  return {
+    items: query.data?.pages.flatMap((page) => page.items) ?? [],
+    error: query.error,
+    hasMore,
+    loading: query.isFetching,
+    loadMore() {
+      if (hasMore && !query.isFetching) {
+        runDetached(query.fetchNextPage({ cancelRefetch: false }));
+      }
+    },
+  };
+}
+
+export function useMemberCareHistory(
+  personnelId: string,
+  detail: UseQueryResult<MemberCareDetailResponse>,
+) {
+  return {
+    activities: useHistoryPages(personnelId, detail, "activities"),
+    thread: useHistoryPages(personnelId, detail, "thread"),
+    goals: useHistoryPages(personnelId, detail, "goals"),
+    requirements: useHistoryPages(personnelId, detail, "requirements"),
+    privateNotes: useHistoryPages(personnelId, detail, "privateNotes"),
+  };
 }
 
 type CareQuery<T> = UseQueryResult<T>;
