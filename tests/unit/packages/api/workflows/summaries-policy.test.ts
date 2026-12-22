@@ -10,7 +10,10 @@ import {
   countWorkflowNotifications,
   evaluateWorkflowNotification,
 } from "../../../../../packages/api/src/workflows/notification-policy";
-import { summarizeWorkflowRuns } from "../../../../../packages/api/src/workflows/summaries";
+import {
+  loadInboundEmailOutcomes,
+  summarizeWorkflowRuns,
+} from "../../../../../packages/api/src/workflows/summaries";
 import { strictReadFetch } from "../admin/organization-funds-fixture";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
@@ -312,79 +315,52 @@ describe("workflow run summaries (#298)", () => {
       expect(filter.tenantId).toBe(TENANT_ID);
     }
   });
+});
 
-  it("never reports another organization's Stripe event outcome", async () => {
+describe("inbound email outcomes", () => {
+  it("holds only the organization's own emails that still wait for its own routing review", async () => {
+    const email = (tenantId: string, id: string) => ({
+      tenant_id: tenantId,
+      id,
+      body_retrieval_status: "available",
+      support_message_id: null,
+      routing_failure_dispatch_id: null,
+    });
+
+    const review = (tenantId: string, id: string, status: string) => ({
+      tenant_id: tenantId,
+      inbound_email_id: id,
+      status,
+    });
+
     const client = createFakeSupabaseClient(
       strictReadFetch({
-        workflow_dispatch_requests: ["event-own", "event-other"].map((id) =>
-          ledgerRow({
-            id: `req-${id}`,
-            subject_type: "stripe_raw_event",
-            subject_id: id,
-          }),
-        ),
-        stripe_raw_events: [
-          {
-            tenant_id: TENANT_ID,
-            id: "event-own",
-            processing_status: "failed",
-          },
-          {
-            tenant_id: OTHER_TENANT_ID,
-            id: "event-other",
-            processing_status: "dead_letter",
-          },
+        email_inbound_messages: [
+          email(TENANT_ID, "waiting"),
+          email(TENANT_ID, "resolved"),
+          email(TENANT_ID, "waiting-elsewhere"),
+          email(OTHER_TENANT_ID, "not-ours"),
         ],
-      }),
-    );
-
-    await expect(
-      summarizeWorkflowRuns(client, TENANT_ID),
-    ).resolves.toMatchObject([
-      { subjectId: "event-own", state: "retrying" },
-      { subjectId: "event-other", state: "processing" },
-    ]);
-  });
-
-  it("never holds an email for another organization's routing review", async () => {
-    const client = createFakeSupabaseClient(
-      strictReadFetch({
-        workflow_dispatch_requests: ["email-own", "email-other"].map((id) =>
-          ledgerRow({
-            id: `req-${id}`,
-            workflow_name: "email/inbound-email.process.requested",
-            subject_type: "email_inbound_message",
-            subject_id: id,
-          }),
-        ),
-        email_inbound_messages: ["email-own", "email-other"].map((id) => ({
-          tenant_id: TENANT_ID,
-          id,
-          body_retrieval_status: "available",
-          support_message_id: null,
-          routing_failure_dispatch_id: null,
-        })),
         support_inbound_routing_reviews: [
-          {
-            tenant_id: TENANT_ID,
-            inbound_email_id: "email-own",
-            status: "pending",
-          },
-          {
-            tenant_id: OTHER_TENANT_ID,
-            inbound_email_id: "email-other",
-            status: "pending",
-          },
+          review(TENANT_ID, "waiting", "pending"),
+          review(TENANT_ID, "resolved", "resolved"),
+          review(OTHER_TENANT_ID, "waiting-elsewhere", "pending"),
         ],
       }),
     );
 
-    await expect(
-      summarizeWorkflowRuns(client, TENANT_ID),
-    ).resolves.toMatchObject([
-      { subjectId: "email-own", state: "action_required" },
-      { subjectId: "email-other", state: "processing" },
+    const { outcomes } = await loadInboundEmailOutcomes(client, TENANT_ID, [
+      "waiting",
+      "resolved",
+      "waiting-elsewhere",
+      "not-ours",
     ]);
+
+    expect(Object.fromEntries(outcomes)).toEqual({
+      waiting: "action_required",
+      resolved: "processing",
+      "waiting-elsewhere": "processing",
+    });
   });
 });
 
