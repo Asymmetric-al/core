@@ -625,7 +625,7 @@ const ROUTES: [string, () => Promise<Response>][] = [
   ["own record", () => profile.GET(request("GET"))],
   [
     "own record write",
-    () => profile.PATCH(request("PATCH", "/x", { missionField: "Training" })),
+    () => profile.PATCH(request("PATCH", "/x", { location: "Training" })),
   ],
 ];
 
@@ -920,7 +920,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
   it("a profile save asks for the caller's worker once and writes it once, the write's answer being the record it shows (C7; red: the record read three times)", async () => {
     const response = await profile.PATCH(
-      request("PATCH", "/x", { missionField: "Training" }),
+      request("PATCH", "/x", { location: "Training" }),
     );
 
     expect(response.status).toBe(200);
@@ -960,7 +960,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     fake.changed = true;
 
     const response = await profile.PATCH(
-      request("PATCH", "/x", { missionField: "Training" }),
+      request("PATCH", "/x", { location: "Training" }),
     );
 
     expect(response.status).toBe(409);

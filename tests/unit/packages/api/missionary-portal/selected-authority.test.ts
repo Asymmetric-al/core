@@ -408,7 +408,7 @@ const routes = [
     "missionary profile update",
     "update_own_profile",
     (handlers = mounted) =>
-      handlers.profileUpdate(request("PATCH", { missionField: "Training" })),
+      handlers.profileUpdate(request("PATCH", { location: "Training" })),
   ],
 ] as const;
 
