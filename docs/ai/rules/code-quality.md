@@ -25,7 +25,7 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
    `bun run verify:workspace-contract` and
    `node scripts/agent-hooks/verify-checkout.mjs`. The last command checks
    Git's effective hook path, the local launchers and the current `HUSKY`
-   setting. Both checkout verification and pre-commit compare installed
+   setting. Checkout verification, pre-commit and pre-push compare installed
    quality tools with this worktree's package pins. After switching branches
    or merging a lockfile change, run `bun install --frozen-lockfile` again.
    A separate host trust step may still be needed for edit feedback.
@@ -95,8 +95,10 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   subdirectories. It refuses the repository root. Repair other findings by hand.
 - **Three narrow ESLint bridges.** After typed Oxlint passes, the launcher
   runs the three bridges in parallel. A tool failure (exit 2) takes precedence
-  over findings (exit 1) from any other bridge. Query still checks
-  one workspace at a time to bound memory. Query and residual lint use
+  over findings (exit 1) from any other bridge. Query checks one workspace
+  at a time to bound memory and continues after failures. Since Turbo also
+  returns 1 for an invalid task graph, the root Query command checks the
+  graph without running tasks again on that exit code. Query and residual lint use
   `tooling/quality/eslint-bridge.mjs`. Keep the root configuration fixed.
   The launcher rejects implicit suppression files and unapproved options.
   Only the UI bridge may use the reviewed shadcn ledger.

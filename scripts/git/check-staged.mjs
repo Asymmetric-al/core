@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-import { qualityToolProblems } from "../lib/quality-tools.mjs";
+import { checkQualityTools } from "../lib/quality-tools.mjs";
 
 function changedPaths(...args) {
   return execFileSync(
@@ -22,11 +22,7 @@ function changedPaths(...args) {
 
 const staged = new Set(changedPaths("--cached", "--diff-filter=ACMR"));
 
-const problems = qualityToolProblems();
-
-if (problems.length) {
-  console.error(problems.join("\n"));
-  console.error("Run bun install --frozen-lockfile in this checkout.");
+if (!checkQualityTools()) {
   process.exitCode = 1;
 }
 

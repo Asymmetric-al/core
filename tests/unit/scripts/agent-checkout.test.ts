@@ -87,6 +87,9 @@ function fixture() {
     "package.json",
     "scripts/agent-hooks",
     "scripts/git/check-staged.mjs",
+    "scripts/git/environment.mjs",
+    "scripts/git/pre-push-guard.mjs",
+    "scripts/git/pre-push.mjs",
     "scripts/lib/format-options.mts",
     "scripts/lib/quality-tools.mjs",
     "tooling/quality/format.mts",
@@ -216,6 +219,11 @@ test(
     expect(output).toContain("0.0.1");
     expect(output).toContain("eslint-plugin-turbo");
     expect(output).toContain("bun install --frozen-lockfile");
+
+    const push = run(root, ["git", "hook", "run", "pre-push"], 1);
+    expect(push).toContain("ultracite");
+    expect(push).toContain("bun install --frozen-lockfile");
+    expect(push).not.toContain("ci:preflight");
   },
 );
 

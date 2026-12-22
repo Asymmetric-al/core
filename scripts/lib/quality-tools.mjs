@@ -36,3 +36,16 @@ export function qualityToolProblems() {
 
   return problems;
 }
+
+export function checkQualityTools() {
+  const problems = qualityToolProblems();
+
+  if (problems.length === 0) {
+    return true;
+  }
+
+  console.error(problems.join("\n"));
+  console.error("Run bun install --frozen-lockfile in this checkout.");
+
+  return false;
+}
