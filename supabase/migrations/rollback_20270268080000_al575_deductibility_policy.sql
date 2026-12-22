@@ -12,12 +12,20 @@ DROP FUNCTION public.set_deductibility_default(UUID, UUID, TEXT, TEXT);
 DROP FUNCTION public.deductibility_defaults(UUID);
 DROP FUNCTION public.set_gift_line_deductibility(UUID, UUID, JSONB, TEXT);
 DROP FUNCTION public.gift_deductibility_inputs(UUID, UUID);
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 DROP FUNCTION tenant_guard.set_fund_deductibility(UUID, UUID, JSONB, TEXT);
 DROP FUNCTION tenant_guard.set_deductibility_default(UUID, UUID, TEXT, TEXT);
 DROP FUNCTION tenant_guard.deductibility_defaults(UUID);
 DROP FUNCTION tenant_guard.set_gift_line_deductibility(UUID, UUID, JSONB, TEXT);
 DROP FUNCTION tenant_guard.gift_deductibility_inputs(UUID, UUID);
 DROP FUNCTION tenant_guard.log_deductibility(tenant_guard.command_context, TEXT, TEXT, UUID, JSONB);
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 DROP FUNCTION private.set_tenant_deductibility_default(UUID, TEXT);
 DROP FUNCTION private.tenant_deductibility_default(UUID);
 DROP FUNCTION private.read_deductibility_reason(TEXT);

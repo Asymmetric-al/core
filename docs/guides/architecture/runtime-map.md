@@ -153,6 +153,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions`                                     | Node.js (no `runtime` segment export) | Caller-session contribution list (`withOperation`)                      |
 | admin      | `/api/admin/contributions/approve`                             | Node.js (no `runtime` segment export) | Caller-token gift approve/post (`withOperation`)                        |
 | admin      | `/api/admin/contributions/auto-posting`                        | Node.js (no `runtime` segment export) | Caller-token auto-posting setting (`withOperation`)                     |
+| admin      | `/api/admin/contributions/deductibility`                       | Node.js (no `runtime` segment export) | Caller-token answer for one gift line (`withOperation`)                 |
 | admin      | `/api/admin/contributions/large-gift-threshold`                | Node.js (no `runtime` segment export) | Caller-token large-gift threshold setting (`withOperation`)             |
 | admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)      |
 | admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
@@ -209,7 +210,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token organization funds list and create (`withOperation`)       |
 | admin      | `/api/admin/organization-funds/[fundId]`                       | Node.js (no `runtime` segment export) | Caller-token organization fund edit (`withOperation`)                   |
 | admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token organization fund close (`withOperation`)                  |
+| admin      | `/api/admin/organization-funds/[fundId]/deductibility`         | Node.js (no `runtime` segment export) | Caller-token fund deductibility answer (`withOperation`)                |
 | admin      | `/api/admin/organization-funds/[fundId]/visibility`            | Node.js (no `runtime` segment export) | Caller-token organization fund visibility (`withOperation`)             |
+| admin      | `/api/admin/organization-funds/deductibility-defaults`         | Node.js (no `runtime` segment export) | Caller-token deductibility defaults (`withOperation`)                   |
 | admin      | `/api/admin/organization-funds/gifts`                          | Node.js (no `runtime` segment export) | Caller-token organization fund gift set (`withOperation`)               |
 | admin      | `/api/admin/organization-funds/shortcuts`                      | Node.js (no `runtime` segment export) | Caller-token organization fund shortcuts (`withOperation`)              |
 | admin      | `/api/admin/organization-funds/summary`                        | Node.js (no `runtime` segment export) | Caller-token organization fund figures (`withOperation`)                |
@@ -435,6 +438,7 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                                         |
 | admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Set posted gift approval policy                                                                   |
 | admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                                            |
+| admin | `/api/admin/contributions/[contributionId]/deductibility`    | Node.js (no `runtime` segment export) | Caller-token read of what the donor received, by gift line                                        |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file`     | Node.js (no `runtime` segment export) | Staff receipt file state                                                                          |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf` | Node.js (no `runtime` segment export) | Staff receipt file PDF download                                                                   |
 
