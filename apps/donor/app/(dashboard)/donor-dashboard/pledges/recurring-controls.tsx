@@ -580,7 +580,7 @@ function MonthlyGift({
               id={monthlyGiftAnchor(gift.group_id)}
               ref={focus ? focusHeading : focusLinkedHeading}
               tabIndex={-1}
-              className="text-lg font-semibold tabular-nums"
+              className="scroll-mt-24 text-lg font-semibold tabular-nums"
             >
               {money(gift, gift.amount_cents)} a month
             </h2>
