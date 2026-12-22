@@ -2,6 +2,7 @@ import { rpcArgs, toJsonArray, toJsonObject } from "@asym/database/types";
 
 import {
   importClaimSchema,
+  importPurgeReportSchema,
   importStatusSchema,
   importTickSchema,
   importUploadSchema,
@@ -123,6 +124,9 @@ export const importArgs = {
       p_attempt: args.p_attempt,
     });
   },
+  report_import_purge() {
+    return rpcArgs("report_import_purge", {});
+  },
   claim_import_purge() {
     return rpcArgs("claim_import_purge", {});
   },
@@ -238,6 +242,16 @@ export function workerImports(
       );
 
       return importTickSchema.parse(data);
+    },
+    async report_import_purge() {
+      const data = unwrapRpc(
+        await client.rpc(
+          "report_import_purge",
+          importArgs.report_import_purge(),
+        ),
+      );
+
+      return importPurgeReportSchema.parse(data);
     },
     async claim_import_purge() {
       const data = unwrapRpc(

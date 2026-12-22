@@ -9,7 +9,10 @@ import {
   IMPORT_MAX_CHUNK_BYTES,
 } from "../admin/crm/imports/contract";
 import type { ImportStore, Upload } from "../admin/crm/imports/contract";
-import { IMPORT_READ_TIMEOUT_MS } from "../admin/crm/imports/run";
+import {
+  IMPORT_READ_TIMEOUT_MS,
+  IMPORT_REMOVE_TIMEOUT_MS,
+} from "../admin/crm/imports/run";
 
 function bucket() {
   const { client } = getAdminClient();
@@ -90,9 +93,9 @@ type SigningBucket = Pick<ReturnType<typeof bucket>, "createSignedUrl">;
 
 const storageTransport = z.object({ fetch: z.function() });
 
-function hasStorageTransport(
-  files: SigningBucket,
-): files is SigningBucket & { fetch: typeof fetch } {
+function hasStorageTransport<Files extends object>(
+  files: Files,
+): files is Files & { fetch: typeof fetch } {
   return storageTransport.safeParse(files).success;
 }
 
@@ -232,16 +235,43 @@ export const importStore: ImportStore = {
     }
 
     const files = bucket();
-    const { error } = await files.remove([key]);
+    const limit = new AbortController();
 
-    if (error) {
-      throw new Error("import_remove_failed");
+    const expired = new Promise<null>((resolve) => {
+      limit.signal.addEventListener("abort", () => {
+        resolve(null);
+      });
+    });
+
+    const timer = setTimeout(() => {
+      limit.abort();
+    }, IMPORT_REMOVE_TIMEOUT_MS);
+
+    if (hasStorageTransport(files)) {
+      const authenticatedFetch = files.fetch;
+
+      files.fetch = (input, init) =>
+        authenticatedFetch(input, { ...init, signal: limit.signal });
     }
 
-    const check = await files.exists(key).catch(() => null);
+    try {
+      const removal = await Promise.race([files.remove([key]), expired]).catch(
+        () => null,
+      );
 
-    if (!check || !confirmedAbsent(check)) {
-      throw new Error("import_remove_unverified");
+      if (!removal || removal.error) {
+        throw new Error("import_remove_failed");
+      }
+
+      const check = await Promise.race([files.exists(key), expired]).catch(
+        () => null,
+      );
+
+      if (!check || !confirmedAbsent(check)) {
+        throw new Error("import_remove_unverified");
+      }
+    } finally {
+      clearTimeout(timer);
     }
   },
 };
