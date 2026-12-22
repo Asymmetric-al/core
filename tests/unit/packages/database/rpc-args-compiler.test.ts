@@ -14,6 +14,14 @@ const PROBE = "tests/unit/packages/database/rpc-args-probe.virtual.ts";
 const RPC = "packages/database/types/rpc.ts";
 const GENERATED = "packages/database/types/supabase.generated.ts";
 
+const tenantRequiredForEve = [
+  "create_eve_admin_memory",
+  "update_eve_admin_memory",
+  "delete_eve_admin_memory",
+  "set_eve_admin_memory_auto_save",
+  "set_eve_kill_switch_for_operator",
+];
+
 const imports = `
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
@@ -47,7 +55,7 @@ describe("SQL function arguments in the Database type the typed clients take", (
     expect(acceptSqlNullArguments(committed, sqlArgumentRules)).toBe(committed);
   });
 
-  it("lists fifteen functions whose tenant id accepts null, each with what a null tenant means, and names the five where null looks unintended", () => {
+  it("lists only functions where a null tenant has an intended meaning", () => {
     const listed = sqlArgumentRules.tenantArgumentsAcceptingNull;
 
     expect(listed.map((entry) => entry.function)).toEqual([
@@ -56,28 +64,13 @@ describe("SQL function arguments in the Database type the typed clients take", (
       "check_staff_session",
       "claim_media_generation_purges",
       "claim_media_staging_sweeps",
-      "create_eve_admin_memory",
       "create_eve_model_policy_draft",
-      "delete_eve_admin_memory",
       "evaluate_eve_model_policy_draft",
       "fail_abandoned_media_uploads",
       "rollback_eve_model_policy",
-      "set_eve_admin_memory_auto_save",
       "set_eve_kill_switch",
-      "set_eve_kill_switch_for_operator",
-      "update_eve_admin_memory",
     ]);
-    expect(
-      listed
-        .filter((entry) => entry.nullTenant === "unintended")
-        .map((entry) => entry.function),
-    ).toEqual([
-      "create_eve_admin_memory",
-      "delete_eve_admin_memory",
-      "set_eve_admin_memory_auto_save",
-      "set_eve_kill_switch_for_operator",
-      "update_eve_admin_memory",
-    ]);
+    expect(listed.every((entry) => entry.nullTenant === "intended")).toBe(true);
     expect(listed.every((entry) => entry.meaning.length > 0)).toBe(true);
   });
 
@@ -247,6 +240,13 @@ export async function tenants(
   return [unlistedNullTenant, unlistedNullTenantOnTheClient];
 }
 
+${tenantRequiredForEve
+  .map(
+    (name) =>
+      `export const ${name}: Fns["${name}"]["Args"]["p_tenant_id"] = null;`,
+  )
+  .join("\n")}
+
 ${tenantKey}
 type AcceptsNullTenant<A> = A extends unknown
   ? true extends { [K in TenantKey<A>]: null extends A[K] ? true : false }[TenantKey<A>]
@@ -265,6 +265,10 @@ export const exactlyTheListedFunctions: Same<
       expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
         { line: at(source, "const unlistedNullTenant ="), code: 2322 },
         { line: at(source, "const unlistedNullTenantOnTheClient"), code: 2322 },
+        ...tenantRequiredForEve.map((name) => ({
+          line: at(source, `const ${name}:`),
+          code: 2322,
+        })),
       ]);
     });
 

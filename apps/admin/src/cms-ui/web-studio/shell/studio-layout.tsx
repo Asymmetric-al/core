@@ -1,6 +1,8 @@
 "use client";
 
+import { SkipLink } from "@asym/ui/components/primitives/skip-link";
 import { cn } from "@asym/ui/lib/utils";
+import { useId } from "react";
 
 import { StudioNavRail } from "./studio-nav-rail";
 import { StudioTopBar } from "./studio-top-bar";
@@ -33,6 +35,8 @@ export function StudioLayout({
   className,
   contentAs: Content = "main",
 }: StudioLayoutProps) {
+  const contentId = useId();
+
   return (
     <div
       data-testid="web-studio-native-shell"
@@ -42,10 +46,10 @@ export function StudioLayout({
         className,
       )}
     >
+      <SkipLink targetId={contentId} />
       {recordsId ? (
-        <a
-          href={`#${recordsId}`}
-          className="sr-only focus:not-sr-only focus:rounded-md focus:bg-background focus:p-3 focus:text-foreground focus:outline-2 focus:outline-ring"
+        <SkipLink
+          targetId={recordsId}
           onClick={(event) => {
             const records = document.querySelector<HTMLElement>(
               `[id="${recordsId}"]`,
@@ -67,12 +71,14 @@ export function StudioLayout({
           }}
         >
           Skip to records
-        </a>
+        </SkipLink>
       ) : null}
       <StudioTopBar sectionLabel={sectionLabel} currentLabel={currentLabel} />
       <div className="flex min-w-0 flex-1 flex-col md:flex-row">
         <StudioNavRail />
-        <Content className="min-w-0 flex-1">{children}</Content>
+        <Content id={contentId} tabIndex={-1} className="min-w-0 flex-1">
+          {children}
+        </Content>
       </div>
     </div>
   );

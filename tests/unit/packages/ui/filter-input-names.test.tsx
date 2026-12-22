@@ -40,7 +40,7 @@ describe.each([
     render(
       <Input
         field={{ id: "value", label, type }}
-        operator="eq"
+        operator="equals"
         value={10}
         onChange={onChange}
       />,

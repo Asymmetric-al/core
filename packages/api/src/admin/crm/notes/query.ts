@@ -29,7 +29,9 @@ export interface AdminCrmNotesParams {
 }
 
 function isNoteSortField(value: string): value is CrmNoteSortField {
-  return (SUPPORTED_CRM_NOTE_SORT_FIELDS as readonly string[]).includes(value);
+  const fields: readonly string[] = SUPPORTED_CRM_NOTE_SORT_FIELDS;
+
+  return fields.includes(value);
 }
 
 function parseLimit(value: string | null) {

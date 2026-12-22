@@ -447,12 +447,17 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       { highWaterMark: 0 },
     );
 
-    const request = new Request("http://localhost/api/upload/editor-image", {
+    const init = {
       method: "POST",
       headers: { "content-type": "multipart/form-data; boundary=x" },
       body: stream,
       duplex: "half",
-    } as RequestInit);
+    } satisfies RequestInit & { duplex: "half" };
+
+    const request = new Request(
+      "http://localhost/api/upload/editor-image",
+      init,
+    );
 
     const res = await adminPOST(request);
 
@@ -478,7 +483,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       { highWaterMark: 0 },
     );
 
-    const request = new Request("http://localhost/api/upload/editor-image", {
+    const init = {
       method: "POST",
       headers: {
         authorization: "Bearer tok",
@@ -486,7 +491,12 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       },
       body: stream,
       duplex: "half",
-    } as RequestInit);
+    } satisfies RequestInit & { duplex: "half" };
+
+    const request = new Request(
+      "http://localhost/api/upload/editor-image",
+      init,
+    );
 
     const res = await adminPOST(request);
 

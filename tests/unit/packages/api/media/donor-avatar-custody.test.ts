@@ -608,7 +608,6 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       {
         id: DONOR_A,
         profile_id: PROFILE_DONOR_A,
-        missionary_id: null,
         ministry_assignment_id: null,
         name: "Drew Donor",
         email: "donor@example.test",
@@ -636,7 +635,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       id: randomUUID(),
       title: "Call",
       description: null,
-      type: "call",
+      donor_id: DONOR_A,
+      task_type: "call",
+      sort_key: null,
       priority: "medium",
       status: "pending",
       due_date: null,
@@ -1001,6 +1002,8 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const seenAfterIds: (string | undefined)[] = [];
 
     const totals = await cli.runDonorAvatarImport({
+      origin: ORIGIN,
+      tenantId: TENANT_A,
       limit: 2,
       backfill: async (opts: { afterId?: string }) => {
         seenAfterIds.push(opts.afterId);

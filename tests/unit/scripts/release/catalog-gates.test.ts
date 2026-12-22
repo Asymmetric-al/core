@@ -13,7 +13,23 @@ import { EXCLUDED_SCHEMA_PATTERN } from "../../../../scripts/release/schema-fing
 
 const rlsPass = () => ({
   ok: true,
-  counts: { tenant: 1, withPolicy: 1, listed: 0, stale: 0, definers: 0 },
+  failures: [],
+  counts: {
+    tenant: 1,
+    withPolicy: 1,
+    listed: 0,
+    stale: 0,
+    definers: 0,
+    tenantPolicies: 1,
+    policyExceptions: 0,
+    anonAllowed: 0,
+    humanEntryPoints: 0,
+    platformCommands: 0,
+    wrappers: 0,
+    sameTenantKeys: undefined,
+    definerCallerChecks: undefined,
+    storagePolicies: undefined,
+  },
 });
 
 const collisionPass = () => ({ ok: true, unexpected: [], stale: [] });

@@ -23,7 +23,9 @@ type CollectionTableName = (typeof COLLECTION_TABLES)[number];
 export function isSupportedCollectionTable(
   value: string,
 ): value is CollectionTableName {
-  return (COLLECTION_TABLES as readonly string[]).includes(value);
+  const tables: readonly string[] = COLLECTION_TABLES;
+
+  return tables.includes(value);
 }
 
 type QueryOnceCallback = Parameters<typeof supabaseQueryOnce>[0];
