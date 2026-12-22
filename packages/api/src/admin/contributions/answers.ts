@@ -105,6 +105,7 @@ export const adminContributionsListAnswerSchema = z.object({
   rows: z.array(contributionGridRowSchema),
   nextCursor: z.string().nullable(),
   hasMore: z.boolean(),
+  searchTruncated: z.boolean(),
   limit: z.number(),
   sort: z.object({
     field: z.enum(SUPPORTED_SORT_FIELDS),

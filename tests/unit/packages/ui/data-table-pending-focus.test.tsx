@@ -202,7 +202,7 @@ afterEach(() => {
 });
 
 function click(name: string) {
-  fireEvent.click(screen.getByRole("button", { name, exact: true }));
+  fireEvent.click(screen.getByRole("button", { name }));
 }
 
 function expectPendingControl(control: HTMLElement, onAction: () => void) {
@@ -256,7 +256,6 @@ describe("table chrome pending focus ownership", () => {
 
       const controls = screen.getAllByRole("button", {
         name: action,
-        exact: true,
       });
 
       const control =
@@ -292,7 +291,7 @@ describe("table chrome pending focus ownership", () => {
     "respects focus deliberately moved away from %s during a URL update",
     (action) => {
       render(<Harness kind="responsive" search facets={false} />);
-      const control = screen.getByRole("button", { name: action, exact: true });
+      const control = screen.getByRole("button", { name: action });
       control.focus();
       fireEvent.click(control);
       expect(document.activeElement).toBe(control);
@@ -395,7 +394,7 @@ describe("table chrome pending focus ownership", () => {
       const onAction = vi.fn<() => void>();
       render(<Harness kind={kind} onAction={onAction} />);
       const label = kind === "standard" ? "Reset filters" : "Reset";
-      const reset = screen.getByRole("button", { name: label, exact: true });
+      const reset = screen.getByRole("button", { name: label });
       reset.focus();
       fireEvent.click(reset);
       expect(reset.isConnected).toBe(true);
@@ -405,15 +404,11 @@ describe("table chrome pending focus ownership", () => {
       fireEvent.click(reset);
       expect(onAction).toHaveBeenCalledOnce();
       click("Finish");
-      expect(
-        screen.queryByRole("button", { name: label, exact: true }),
-      ).toBeNull();
+      expect(screen.queryByRole("button", { name: label })).toBeNull();
       click("Restore filters");
       click("Unrelated URL transition");
       expect(
-        screen
-          .getByRole("button", { name: label, exact: true })
-          .hasAttribute("disabled"),
+        screen.getByRole("button", { name: label }).hasAttribute("disabled"),
       ).toBe(true);
     },
   );
@@ -424,7 +419,7 @@ describe("table chrome pending focus ownership", () => {
       vi.useFakeTimers();
       render(<Harness kind={kind} delayPending />);
       const label = kind === "standard" ? "Reset filters" : "Reset";
-      const reset = screen.getByRole("button", { name: label, exact: true });
+      const reset = screen.getByRole("button", { name: label });
       reset.focus();
       fireEvent.click(reset);
       await act(async () => {
@@ -445,7 +440,7 @@ describe("table chrome pending focus ownership", () => {
       click("Unrelated URL transition");
       click("Finish");
       const label = kind === "standard" ? "Reset filters" : "Reset";
-      const reset = screen.getByRole("button", { name: label, exact: true });
+      const reset = screen.getByRole("button", { name: label });
       reset.focus();
       fireEvent.click(reset);
       await act(async () => {

@@ -34,9 +34,9 @@ const ROW_FINANCE = "00000000-0000-4000-8000-000000000201";
 const ROW_CARE = "00000000-0000-4000-8000-000000000202";
 const ROW_MISS = "00000000-0000-4000-8000-000000000203";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<{ userId: string | null; rows: unknown[] }>(() => ({
+  userId: null,
+  rows: [],
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Vary the signed-in member and assignment rows independently of the signed front stamp so dashboard admission tests can distinguish a bad stamp from an ineligible role.

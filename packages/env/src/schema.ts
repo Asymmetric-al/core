@@ -5,7 +5,6 @@ import { canonicalUpstreamOrigin } from "./front-origin";
 import { isValidOperationsNamesEnv } from "./operations-names";
 import {
   isProtectedDeployment,
-  resolveDeploymentEnvironment,
   resolvePublicVercelClientSignals,
 } from "./target-env";
 import { turnstileTestingKeyProblem } from "./turnstile-keys";
@@ -531,6 +530,4 @@ export const runtimeEnvFlags = {
   NODE_ENV: runtimeContext.NODE_ENV,
   VERCEL_ENV: runtimeContext.VERCEL_ENV,
   VERCEL_TARGET_ENV: runtimeContext.VERCEL_TARGET_ENV,
-  DEPLOYMENT_ENVIRONMENT: resolveDeploymentEnvironment(runtimeContext),
-  IS_PROTECTED_DEPLOYMENT: isProtectedRuntimeDeployment,
 } as const;

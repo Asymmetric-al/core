@@ -35,13 +35,11 @@ export interface ImageValidationResult {
 export function validateImageFile(file: File): ImageValidationResult {
   const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
 
-  const isValidExtension = (ALLOWED_EXTENSIONS as readonly string[]).includes(
-    extension,
-  );
+  const extensions: readonly string[] = ALLOWED_EXTENSIONS;
+  const mimeTypes: readonly string[] = ALLOWED_IMAGE_TYPES;
+  const isValidExtension = extensions.includes(extension);
 
-  const isValidMime = (ALLOWED_IMAGE_TYPES as readonly string[]).includes(
-    file.type,
-  );
+  const isValidMime = mimeTypes.includes(file.type);
 
   if (!isValidMime && !isValidExtension) {
     return {

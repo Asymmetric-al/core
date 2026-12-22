@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,26 +13,21 @@ import {
   parseSource,
 } from "../lib/source-comments.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import {
+  DEFAULT_BASE,
+  git,
+  parseNameStatus,
+  resolveQualityBase,
+} from "../lib/quality-base.mjs";
+
+export { parseNameStatus } from "../lib/quality-base.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
-const DEFAULT_BASE = "origin/develop";
-const PUSHED_REVISION = /^(?!0{40}$)[0-9a-f]{40}$/;
-const NEW_BRANCH = /^0{40}$/;
-const MAX_BUFFER = 256 * 1024 * 1024;
 const SKILL = "docs/ai/skills/delete-comment/SKILL.md";
 const WRITE_COMMAND = "bun run verify:comments -- --write";
 
 const USAGE =
-  "Usage: node scripts/verify/comment-ratchet.mjs [--write | --report] [--base <git ref>]";
-
-function git(root, args) {
-  return execFileSync("git", args, {
-    cwd: root,
-    encoding: "utf-8",
-    maxBuffer: MAX_BUFFER,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
+  "Usage: node scripts/verify/comment-ratchet.mjs [--write | --report] [--base <git ref>] [--require-base]";
 
 function commentOnlyLines(text, comments) {
   const starts = [0];
@@ -82,14 +76,22 @@ function commentOnlyLines(text, comments) {
   return lines;
 }
 
+function commentsIn(text, file) {
+  return mayHoldComments(text)
+    ? bannedIn(parseSource(text, file), text, file)
+    : [];
+}
+
+function measure(text, comments) {
+  return { count: comments.length, lines: commentOnlyLines(text, comments) };
+}
+
 export function measureComments(text, file) {
-  if (!mayHoldComments(text)) {
-    return { count: 0, lines: 0 };
-  }
+  return measure(text, commentsIn(text, file));
+}
 
-  const banned = bannedIn(parseSource(text, file), text, file);
-
-  return { count: banned.length, lines: commentOnlyLines(text, banned) };
+function commentKey(comment) {
+  return `${comment.type}:${comment.value.replaceAll("\r\n", "\n")}`;
 }
 
 function measureTree(root) {
@@ -112,7 +114,14 @@ function measureTree(root) {
       throw error;
     }
 
-    measured.set(file, measureComments(text, file));
+    const comments = commentsIn(text, file);
+    measured.set(file, {
+      ...measure(text, comments),
+      entries: comments.map((comment) => ({
+        key: commentKey(comment),
+        line: comment.loc.start.line,
+      })),
+    });
   }
 
   return measured;
@@ -136,92 +145,27 @@ export function compareToBaseline(counts, baseline) {
   return mismatches.sort((a, b) => (a.file < b.file ? -1 : 1));
 }
 
-export function parseNameStatus(output) {
-  const fields = output.split("\0");
-  const changes = [];
+function newCommentLines(entries, previous) {
+  const remaining = new Map();
 
-  for (let index = 0; index < fields.length - 1;) {
-    const status = fields[index] ?? "";
+  for (const comment of previous) {
+    const key = commentKey(comment);
+    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+  }
 
-    if (status.startsWith("R") || status.startsWith("C")) {
-      changes.push({
-        status: status[0],
-        from: fields[index + 1],
-        file: fields[index + 2],
-      });
-      index += 3;
+  const lines = [];
+
+  for (const { key, line } of entries) {
+    const available = remaining.get(key) ?? 0;
+
+    if (available > 0) {
+      remaining.set(key, available - 1);
     } else {
-      changes.push({ status: status[0], file: fields[index + 1] });
-      index += 2;
+      lines.push(line);
     }
   }
 
-  return changes;
-}
-
-function mergeBase(root, ref) {
-  return git(root, ["merge-base", ref, "HEAD"]).trim();
-}
-
-function resolveBase(root, requested, pushedFrom) {
-  if (requested !== undefined) {
-    try {
-      return mergeBase(root, requested);
-    } catch (error) {
-      throw new Error(
-        `Cannot find a merge base with ${requested}: ${String(error.stderr ?? error.message).trim()}`,
-        { cause: error },
-      );
-    }
-  }
-
-  if (PUSHED_REVISION.test(pushedFrom ?? "")) {
-    try {
-      git(root, ["cat-file", "-e", `${pushedFrom}^{commit}`]);
-    } catch (error) {
-      throw new Error(
-        `Cannot check this push: the revision before it (${pushedFrom}) is not in this checkout.`,
-        { cause: error },
-      );
-    }
-
-    return pushedFrom;
-  }
-
-  if (pushedFrom && !NEW_BRANCH.test(pushedFrom)) {
-    throw new Error(
-      `Cannot check this push: "${pushedFrom}" is not a revision.`,
-    );
-  }
-
-  let base = null;
-
-  try {
-    base = mergeBase(root, DEFAULT_BASE);
-  } catch {
-    base = null;
-  }
-
-  if (
-    pushedFrom &&
-    (base === null || base === git(root, ["rev-parse", "HEAD"]).trim())
-  ) {
-    throw new Error(
-      `Cannot check this push: it has no revision before it, and ${DEFAULT_BASE} gives no earlier revision to compare with.`,
-    );
-  }
-
-  return base;
-}
-
-function countAt(root, commit, file) {
-  if (!inCommentBanScope(file)) {
-    return 0;
-  }
-
-  const text = git(root, ["show", `${commit}:${file}`]);
-
-  return measureComments(text, file).count;
+  return lines;
 }
 
 function findGrowth(root, base, measured) {
@@ -232,19 +176,28 @@ function findGrowth(root, base, measured) {
   );
 
   for (const change of changes) {
-    const count = measured.get(change.file)?.count ?? 0;
+    const current = measured.get(change.file);
 
-    if (change.status === "D" || count === 0) {
+    if (change.status === "D" || !current?.count) {
       continue;
     }
 
-    const before =
-      change.status === "A"
-        ? 0
-        : countAt(root, base, change.from ?? change.file);
+    const file = change.from ?? change.file;
 
-    if (count > before) {
-      grown.push({ file: change.file, count, before });
+    const previous =
+      change.status === "A" || change.status === "C" || !inCommentBanScope(file)
+        ? []
+        : commentsIn(git(root, ["show", `${base}:${file}`]), file);
+
+    const lines = newCommentLines(current.entries, previous);
+
+    if (lines.length > 0) {
+      grown.push({
+        file: change.file,
+        count: current.count,
+        before: previous.length,
+        lines,
+      });
     }
   }
 
@@ -341,7 +294,7 @@ const total = (counts) =>
 
 export function runCommentRatchet({
   root = repositoryRoot,
-  args = [],
+  args = process.argv.slice(2),
   env = process.env,
   log = console.log,
   error = console.error,
@@ -352,6 +305,7 @@ export function runCommentRatchet({
       write: { type: "boolean" },
       report: { type: "boolean" },
       base: { type: "string" },
+      "require-base": { type: "boolean" },
     },
   });
 
@@ -374,7 +328,13 @@ export function runCommentRatchet({
   );
 
   const requested = values.base ?? (env.COMMENT_RATCHET_BASE || undefined);
-  const base = resolveBase(root, requested, env.COMMENT_RATCHET_PUSHED_FROM);
+
+  const base = resolveQualityBase(root, {
+    requested,
+    pushedFrom: env.COMMENT_RATCHET_PUSHED_FROM,
+    eventSha: env.QUALITY_RATCHET_BASE_SHA,
+    requireBase: values["require-base"],
+  });
 
   if (base === null && values.write) {
     error(
@@ -394,16 +354,18 @@ export function runCommentRatchet({
 
   if (grown.length > 0) {
     error(
-      `comment ratchet: ${grown.length} file(s) gained comments since ${base.slice(0, 12)}.`,
+      `comment ratchet: ${grown.length} file(s) contain new or replaced comments since ${base.slice(0, 12)}.`,
     );
 
-    for (const { file, count, before } of grown) {
+    for (const { file, count, before, lines } of grown) {
       error(`  ${file}: ${before} -> ${count}`);
+
+      for (const line of lines) {
+        error(`  ${file}:${line} new or replaced comment`);
+      }
     }
 
-    error(
-      `Comments are banned in source, so a file's count only goes down. Delete the new comments (${SKILL}).`,
-    );
+    error(`Comments are banned in source. Delete the new comments (${SKILL}).`);
 
     return 1;
   }
@@ -450,7 +412,7 @@ export function runCommentRatchet({
 
 if (invokedDirectly(import.meta.url)) {
   try {
-    process.exitCode = runCommentRatchet({ args: process.argv.slice(2) });
+    process.exitCode = runCommentRatchet();
   } catch (error) {
     console.error(`comment ratchet: ${error.message}`);
     process.exitCode = 2;

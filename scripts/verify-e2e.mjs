@@ -423,5 +423,5 @@ const isEntrypoint = () => {
 };
 
 if (process.argv[1] && isEntrypoint()) {
-  main();
+  await main();
 }

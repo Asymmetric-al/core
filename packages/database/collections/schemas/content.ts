@@ -21,22 +21,6 @@ export const postSchema = z.object({
   updated_at: z.string().min(1),
 });
 
-export const postCommentSchema = z.object({
-  id: z.string().min(1),
-  post_id: z.string().min(1),
-  user_id: z.string().min(1),
-  content: z.string(),
-  created_at: z.string().min(1),
-  updated_at: z.string().min(1),
-});
-
-export const postInteractionSchema = z.object({
-  id: z.string().min(1),
-  post_id: z.string().min(1),
-  user_id: z.string().min(1),
-  created_at: z.string().min(1),
-});
-
 export const followSchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().nullable(),
