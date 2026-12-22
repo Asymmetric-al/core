@@ -1,13 +1,15 @@
--- Rollback of 20270401030000_al695_void_order_line_names.sql (AL-695).
+-- Rollback of 20270268030000_al695_void_order_line_names.sql (AL-695).
 -- Offline recovery only. Stop posting, corrections, refunds and disputes
 -- before this transaction, and keep them stopped until a forward repair is in
 -- place: a line posted meanwhile keeps no name and an entry gets no number.
 -- private.write_posted_correction, private.receipt_fact_lines and
 -- public.donor_annual_activity return to the definitions in force before, with
 -- their owners, marks and grants unchanged, so a void again writes one entry
--- that names no line. The two triggers, their functions and the two rules that
--- the earlier writer does not meet (an entry names its line and has a number)
--- are dropped. Posted rows are never changed, so
+-- that names no line. The two triggers, their functions and the three checks
+-- the forward file added (an entry names its line, has a number, and is
+-- negative when it is a void or a write-off) are dropped: the earlier writer
+-- does not meet the first two and never writes the kinds of the third.
+-- Posted rows are never changed, so
 -- posted_gift_lines.posted_name, posted_gift_entries.entry_number, their
 -- values, their field policies, the unique index and the wider kind check
 -- stay. The forward file then cannot be applied again as it stands.
@@ -20,7 +22,8 @@ DROP TRIGGER posted_gift_lines_name ON public.posted_gift_lines;
 DROP FUNCTION private.name_posted_gift_line();
 ALTER TABLE public.posted_gift_entries
   DROP CONSTRAINT posted_gift_entries_line_required,
-  DROP CONSTRAINT posted_gift_entries_number_required;
+  DROP CONSTRAINT posted_gift_entries_number_required,
+  DROP CONSTRAINT posted_gift_entries_void_write_off_negative;
 
 CREATE OR REPLACE FUNCTION private.write_posted_correction(ctx tenant_guard.command_context, p_gift uuid, p_revision integer, p_command uuid, p_action text, p_proposal jsonb, p_reason text)
  RETURNS uuid

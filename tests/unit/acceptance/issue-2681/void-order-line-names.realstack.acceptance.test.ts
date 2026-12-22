@@ -24,7 +24,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
 
-const MIGRATION = "20270401030000_al695_void_order_line_names.sql";
+const MIGRATION = "20270268030000_al695_void_order_line_names.sql";
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
@@ -322,6 +322,22 @@ describe.skipIf(!ADMIN_URL)(
           message: "posted_gift_line_below_zero",
         });
       }));
+
+    it.each(["void", "write_off"])(
+      "refuses a %s that would add money to its line",
+      (kind) =>
+        inTx(db, async () => {
+          const { A } = await fresh();
+          const gift = await kit.importedGift(A, [10_000]);
+          const refused = await addEntry(A, gift.id, 1, kind, 50_000, kind);
+
+          expect(refused).toMatchObject({ ok: false, code: "23514" });
+          expect(refused.message).toContain(
+            "posted_gift_entries_void_write_off_negative",
+          );
+          await expect(kit.refundable(A, gift.id)).resolves.toEqual([10_000]);
+        }),
+    );
 
     it("numbers the entries of each gift 1, 2, 3, whatever the caller asks for, and a repeated request adds none", () =>
       inTx(db, async () => {

@@ -14,6 +14,7 @@
 --    (23514). A void or write-off that would take its line below zero is
 --    refused where it is written (23514), so every later staff action (AL-700,
 --    AL-762) has the same limit. No command writes a write-off yet.
+--    Both kinds only take money away, so their amount is negative (23514).
 --    public.donor_annual_activity counts both kinds with the corrections: they
 --    lower what the donor gave and are not shown as refunds.
 -- 2. posted_gift_entries.entry_number: 1, 2, 3 and so on within one gift. The
@@ -67,7 +68,7 @@
 -- attrelid = 'public.posted_gift_entries'::regclass AND attname =
 -- 'entry_number' AND NOT attisdropped). Then follow the steps of
 -- docs/ops/release-job.md, "If the migration committed but its ledger row is
--- missing", with this check and this file's version, 20270401030000, in place
+-- missing", with this check and this file's version, 20270268030000, in place
 -- of the section's own.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -89,7 +90,9 @@ ALTER TABLE public.posted_gift_entries
   ADD CONSTRAINT posted_gift_entries_line_required
     CHECK (posted_gift_line_id IS NOT NULL) NOT VALID,
   ADD CONSTRAINT posted_gift_entries_number_required
-    CHECK (entry_number IS NOT NULL AND entry_number > 0) NOT VALID;
+    CHECK (entry_number IS NOT NULL AND entry_number > 0) NOT VALID,
+  ADD CONSTRAINT posted_gift_entries_void_write_off_negative
+    CHECK (entry_kind NOT IN ('void', 'write_off') OR amount_delta_cents < 0) NOT VALID;
 
 CREATE UNIQUE INDEX posted_gift_entries_gift_number_key
   ON public.posted_gift_entries (tenant_id, posted_gift_id, entry_number)
