@@ -75,6 +75,10 @@ const REFUSED = [
     `telemetry.raiseSignal({ monitorId: "M-Q12-4", owner: "engineering_on_call", threshold, facts: {} });`,
   ],
   [
+    "another learning measure raised as a signal",
+    `telemetry.raiseSignal({ monitorId: "M-Q11-1", owner: "engineering_on_call", threshold, facts: {} });`,
+  ],
+  [
     "a learning measure with an owner",
     `telemetry.recordMeasure({ measureId: "M-Q12-4", owner: "engineering_on_call", facts: {} });`,
   ],

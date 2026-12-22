@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   copyProblems,
+  GLOSSARY,
   ratifiedCopy,
   readGlossary,
   scopeOf,
 } from "./copy-rules";
 import { DATA_TOOLS_STRINGS } from "./data-tools-strings";
+import { read } from "./harness";
 
 const problems = (text: string, about?: string) =>
   copyProblems([about === undefined ? { text } : { text, about }]);
@@ -20,8 +22,15 @@ describe("#2545 Data Tools copy check", () => {
   it("loads each Avoid entry with its term and its qualifier", () => {
     const { headwords, avoid } = readGlossary();
 
-    expect(headwords).toHaveLength(93);
-    expect(new Set(avoid.map(({ headword }) => headword)).size).toBe(93);
+    const lines = read(GLOSSARY).split("\n");
+    const terms = lines.filter((line) => line.startsWith("**")).length;
+    const avoided = lines.filter((line) => line.startsWith("_Avoid_")).length;
+    const owners = new Set(avoid.map(({ headword }) => headword)).size;
+
+    expect(terms, "the glossary has no terms").toBeGreaterThan(0);
+    expect(avoided, "the glossary has no Avoid lines").toBeGreaterThan(0);
+    expect(headwords, "a term line was not read").toHaveLength(terms);
+    expect(owners, "an Avoid line was not read").toBe(avoided);
     expect(avoid).toEqual(
       expect.arrayContaining([
         {

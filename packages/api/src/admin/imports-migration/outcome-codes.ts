@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/api-http-error";
+import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
 
 export interface Outcome {
@@ -24,6 +25,11 @@ export const OUTCOMES = {
     status: 403,
     reason: "You don't have permission to do this.",
     nextStep: "Ask the person who manages access for your ministry.",
+  },
+  identity_check_needed: {
+    status: 403,
+    reason: "We need to check that it's you.",
+    nextStep: "Confirm your identity with your password.",
   },
   import_not_found: {
     status: 404,
@@ -53,10 +59,30 @@ export const outcomeCode = z.custom<OutcomeCode>(
   (code) => isText(code) && Object.hasOwn(OUTCOMES, code),
 );
 
+export const FRESH_PROOF_REQUIRED =
+  "FRESH_PROOF_REQUIRED" satisfies StaffRefusal;
+
+const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
+
 export function refusal(code: OutcomeCode): ApiHttpError {
   const { status, reason, nextStep } = OUTCOMES[code];
 
-  return new ApiHttpError(status, reason, undefined, undefined, {
-    safeOutcome: { code, nextStep },
-  });
+  return new ApiHttpError(
+    status,
+    reason,
+    code === "identity_check_needed" ? FRESH_PROOF_HEADERS : undefined,
+    undefined,
+    { safeOutcome: { code, nextStep } },
+  );
+}
+
+export function returnedRefusal(response: Response): ApiHttpError {
+  return new ApiHttpError(
+    response.status,
+    "The handler returned a refusal.",
+    undefined,
+    response.headers.has("x-asym-fresh-proof")
+      ? FRESH_PROOF_REQUIRED
+      : undefined,
+  );
 }

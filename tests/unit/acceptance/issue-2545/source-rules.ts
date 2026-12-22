@@ -15,7 +15,11 @@ export const WRAPPER = `${DOMAIN}with-imports-operation.ts`;
 const HELPER = `${DOMAIN}telemetry.ts`;
 const WRAPPER_NAME = "withImportsOperation";
 const OPERATIONS = "packages/api/src/shared/with-operation";
-const JOB_ENDPOINT = "apps/admin/app/api/inngest/route.ts";
+
+const JOB_ENDPOINT = new Set([
+  "apps/admin/app/api/inngest/route.ts",
+  "packages/api/src/workflows/serve.ts",
+]);
 
 const ERROR_BUILDERS = new Set([
   HELPER,
@@ -46,6 +50,7 @@ const LOGGING_NAMES = new Set([
   "captureMessage",
   "console",
   "createAuditLogger",
+  "invoke",
   "logApiError",
   "logExport",
   "reportOperationFailure",
@@ -223,9 +228,7 @@ function phase30Files(sources: Sources) {
 
   return {
     modules,
-    routes: [...reaching].filter(
-      (file) => ROUTE_FILE.test(file) && file !== JOB_ENDPOINT,
-    ),
+    routes: [...reaching].filter((file) => ROUTE_FILE.test(file)),
   };
 }
 
@@ -238,15 +241,84 @@ function isFixed(node: ts.Expression): boolean {
   );
 }
 
-function isBuiltText(node: ts.Node): boolean {
-  if (ts.isTemplateExpression(node)) {
+const FALLBACKS = new Set([
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
+
+const TEXT_BUILDERS = new Set(["concat", "join"]);
+
+function readsMessage(node: ts.Expression): boolean {
+  return ts.isElementAccessExpression(node)
+    ? ts.isStringLiteralLike(node.argumentExpression) &&
+        node.argumentExpression.text === "message"
+    : ts.isPropertyAccessExpression(node) && node.name.text === "message";
+}
+
+function constantsNamed(name: ts.Identifier): ts.Expression[] {
+  const found: ts.Expression[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === name.text &&
+      node.initializer !== undefined &&
+      ts.isVariableDeclarationList(node.parent) &&
+      (node.parent.flags & ts.NodeFlags.Const) !== 0
+    ) {
+      found.push(node.initializer);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(name.getSourceFile());
+
+  return found;
+}
+
+function isBuiltText(node: ts.Expression, followNames = true): boolean {
+  if (ts.isTemplateExpression(node) || readsMessage(node)) {
     return true;
   }
 
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  ) {
+    return isBuiltText(node.expression, followNames);
+  }
+
+  if (ts.isConditionalExpression(node)) {
+    return (
+      isBuiltText(node.whenTrue, followNames) ||
+      isBuiltText(node.whenFalse, followNames)
+    );
+  }
+
+  if (ts.isCallExpression(node)) {
+    return (
+      ts.isPropertyAccessExpression(node.expression) &&
+      TEXT_BUILDERS.has(node.expression.name.text)
+    );
+  }
+
+  if (ts.isBinaryExpression(node)) {
+    return FALLBACKS.has(node.operatorToken.kind)
+      ? isBuiltText(node.left, followNames) ||
+          isBuiltText(node.right, followNames)
+      : node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+          !(isFixed(node.left) && isFixed(node.right));
+  }
+
   return (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
-    !(isFixed(node.left) && isFixed(node.right))
+    followNames &&
+    ts.isIdentifier(node) &&
+    constantsNamed(node).some((value) => isBuiltText(value, false))
   );
 }
 
@@ -276,6 +348,12 @@ function extendsError(node: ts.Node): boolean {
   return false;
 }
 
+const isScreen = (node: ts.Node) =>
+  node.getSourceFile().fileName.endsWith(".tsx");
+
+const isMessageKey = (node: ts.Identifier | ts.StringLiteral) =>
+  MESSAGE_NAMES.has(node.text) && !(node.text === "message" && isScreen(node));
+
 function buildsErrorMessage(node: ts.Node): boolean {
   if (ts.isNewExpression(node) || ts.isCallExpression(node)) {
     const name = calledName(node.expression);
@@ -292,9 +370,13 @@ function buildsErrorMessage(node: ts.Node): boolean {
   if (ts.isPropertyAssignment(node)) {
     return (
       (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
-      MESSAGE_NAMES.has(node.name.text) &&
+      isMessageKey(node.name) &&
       isBuiltText(node.initializer)
     );
+  }
+
+  if (ts.isShorthandPropertyAssignment(node)) {
+    return isMessageKey(node.name) && isBuiltText(node.name);
   }
 
   return (
@@ -308,7 +390,7 @@ function buildsErrorMessage(node: ts.Node): boolean {
 
 function namesLogging(node: ts.Node): string | undefined {
   if (ts.isIdentifier(node) && LOGGING_NAMES.has(node.text)) {
-    return node.text;
+    return node.text === "send" && isScreen(node) ? undefined : node.text;
   }
 
   return ts.isElementAccessExpression(node) &&
@@ -359,6 +441,16 @@ function moduleProblems(sources: Sources, file: string): string[] {
 
     if (logging !== undefined) {
       problems.add(`uses ${logging} instead of the telemetry helper`);
+    }
+
+    if (
+      file !== WRAPPER &&
+      ts.isIdentifier(node) &&
+      node.text === "toErrorResponse"
+    ) {
+      problems.add(
+        "uses toErrorResponse instead of throwing a catalogue refusal",
+      );
     }
 
     if (!ERROR_BUILDERS.has(file) && buildsErrorMessage(node)) {
@@ -547,14 +639,16 @@ function handlersOf(
 export function confinementProblems(sources: Sources): string[] {
   const { modules, routes } = phase30Files(sources);
 
-  const unwrapped = [...new Set([...routes, ...modules])].flatMap((file) =>
-    handlersOf(sources, file)
-      .filter((handler) => METHODS.has(handler.name) && !handler.wrapped)
-      .map(
-        (handler) =>
-          `${file}: ${handler.name} is not built with ${WRAPPER_NAME}`,
-      ),
-  );
+  const unwrapped = [...new Set([...routes, ...modules])]
+    .filter((file) => !JOB_ENDPOINT.has(file))
+    .flatMap((file) =>
+      handlersOf(sources, file)
+        .filter((handler) => METHODS.has(handler.name) && !handler.wrapped)
+        .map(
+          (handler) =>
+            `${file}: ${handler.name} is not built with ${WRAPPER_NAME}`,
+        ),
+    );
 
   return [
     ...[...modules].flatMap((file) => moduleProblems(sources, file)),

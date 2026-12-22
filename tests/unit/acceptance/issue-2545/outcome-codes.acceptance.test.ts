@@ -41,12 +41,39 @@ describe("#2545 outcome-code catalogue", () => {
       "a chained next step",
       { ...entry, nextStep: "Check the file, then upload it again." },
     ],
+    [
+      "steps joined by and",
+      { ...entry, nextStep: "Fix the file and upload it again." },
+    ],
+    [
+      "steps joined by a comma and and",
+      {
+        ...entry,
+        nextStep: "Go back to the Imports list, and start a new import.",
+      },
+    ],
+    [
+      "steps joined by commas",
+      { ...entry, nextStep: "Check the file, upload it again, ask for help." },
+    ],
+    [
+      "a second step after a ratified label",
+      { ...entry, nextStep: "Go to Review and import and start again." },
+    ],
     ["no reason", { ...entry, reason: " " }],
     ["a code for a reason", { ...entry, reason: "import_not_found" }],
     ["no refusal status", { ...entry, status: 200 }],
   ])("refuses an entry with %s", (_name, broken) => {
     expect(outcomeProblems({ import_not_found: entry })).toEqual([]);
     expect(outcomeProblems({ import_not_found: broken })).not.toEqual([]);
+  });
+
+  it("accepts a ratified label that holds a joining word", () => {
+    expect(
+      outcomeProblems({
+        import_not_found: { ...entry, nextStep: "Go to Review and import." },
+      }),
+    ).toEqual([]);
   });
 
   it.each([

@@ -5,13 +5,15 @@ import type {
 import {
   captureError,
   captureMessage,
+  captureWithoutRequest,
   startTransaction,
 } from "@asym/lib/monitoring/sentry";
 import { z } from "zod";
 
 import { ApiHttpError, toApiHttpError } from "../../shared/http-errors";
+import { isText } from "../../shared/json-coerce";
 import { parseWorkflowEnvelopeOrThrow } from "../../workflows/envelope-guard";
-import { outcomeCode, OUTCOMES } from "./outcome-codes";
+import { FRESH_PROOF_REQUIRED, outcomeCode, OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 
 const IMPORT_STAGES = [
@@ -37,7 +39,19 @@ const SWITCH_STAGES = [
   "decommissioned",
 ] as const;
 
-const LEARNING_MEASURES = ["M-Q12-4", "M-Q12-5"] as const;
+const LEARNING_MEASURES = [
+  "M-Q9-7",
+  "M-Q10-4",
+  "M-Q10-5",
+  "M-Q11-1",
+  "M-Q11-2",
+  "M-Q12-4",
+  "M-Q12-5",
+  "M-Q13-7",
+  "M-Q14-8",
+] as const;
+
+const MONITOR_ID = /^M-Q[1-9]\d*-[1-9]\d*$/;
 
 const SIGNAL_OWNERS = [
   "engineering_on_call",
@@ -99,9 +113,12 @@ type LearningMeasure = (typeof LEARNING_MEASURES)[number];
 
 type MonitorId = `M-Q${number}-${number}`;
 
-const monitorId = z
-  .templateLiteral(["M-Q", z.int().positive(), "-", z.int().positive()])
-  .refine((id) => LEARNING_MEASURES.every((measure) => measure !== id));
+const monitorId = z.custom<MonitorId>(
+  (id) =>
+    isText(id) &&
+    MONITOR_ID.test(id) &&
+    LEARNING_MEASURES.every((measure) => measure !== id),
+);
 
 const signalSchema = z.strictObject({
   monitorId,
@@ -136,10 +153,7 @@ const jobSchema = z.strictObject({
 });
 
 const auditSchema = z.strictObject({
-  action: z.enum([
-    "crm_export_created",
-    "support_report_exported",
-  ] satisfies ExportAuditAction[]),
+  action: z.enum(["crm_export_created"] satisfies ExportAuditAction[]),
   resource: z.enum(["import", "import_reversal", "switch"]),
   resourceId: identifierSchema,
   facts: factsSchema,
@@ -187,6 +201,9 @@ function codeForStatus(status: number): OutcomeCode {
       return "changed_elsewhere";
     }
 
+    case 408:
+    case 425:
+    case 429:
     case 503: {
       return "temporarily_unavailable";
     }
@@ -209,14 +226,29 @@ function failureOutcome({ error }: Failure): OutcomeCode {
     if (known.success) {
       return known.data;
     }
+
+    if (error.code === FRESH_PROOF_REQUIRED) {
+      return "identity_check_needed";
+    }
   }
 
   return codeForStatus(toApiHttpError(error).status);
 }
 
+const plainDatabaseError = z.object({
+  message: z.string(),
+  code: z.string(),
+  details: z.string().nullable(),
+  hint: z.string().nullable(),
+});
+
 function failureClass({ error }: Failure): string {
-  return error instanceof Error && ERROR_CLASSES.has(error.name)
-    ? error.name
+  if (error instanceof Error) {
+    return ERROR_CLASSES.has(error.name) ? error.name : "Unknown";
+  }
+
+  return plainDatabaseError.safeParse(error).success
+    ? "PostgrestError"
     : "Unknown";
 }
 
@@ -243,8 +275,16 @@ export interface TelemetryPorts {
 }
 
 const sentryPorts: TelemetryPorts = {
-  captureError,
-  captureMessage,
+  captureError: (...report) => {
+    captureWithoutRequest(() => {
+      captureError(...report);
+    });
+  },
+  captureMessage: (...report) => {
+    captureWithoutRequest(() => {
+      captureMessage(...report);
+    });
+  },
   startTrace: startTransaction,
 };
 
@@ -321,16 +361,19 @@ export function createTelemetry(ports: TelemetryPorts = sentryPorts) {
         return false;
       }
 
-      console.warn("[imports-migration] signal_raised", {
+      const fields = {
         ...written(raised.facts),
         monitorId: raised.monitorId,
         owner: raised.owner,
         ...raised.threshold,
-      });
+      };
+
+      console.warn("[imports-migration] signal_raised", fields);
       send(() => {
         ports.captureMessage(
           `${raised.monitorId} for ${raised.owner}`,
           "warning",
+          fields,
         );
       });
 

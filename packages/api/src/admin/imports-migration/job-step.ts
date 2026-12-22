@@ -16,7 +16,7 @@ export async function runImportsStep<T>(
       facts,
     });
 
-    throw error instanceof NonRetriableError
+    throw error instanceof Error && error.name === "NonRetriableError"
       ? new NonRetriableError(code)
       : new Error(code);
   }

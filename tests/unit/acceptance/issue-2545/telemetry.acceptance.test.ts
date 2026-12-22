@@ -63,6 +63,9 @@ const unsafeFacts = [
 
 type Telemetry = ReturnType<typeof createTelemetry>;
 
+const claimedAudit =
+  z.custom<Parameters<ReturnType<typeof safeAudit>["record"]>[0]>();
+
 const claimedJob = z.custom<Parameters<typeof jobPayload>[0]>();
 const claimedSignal = z.custom<Parameters<Telemetry["raiseSignal"]>[0]>();
 const claimedMeasure = z.custom<Parameters<Telemetry["recordMeasure"]>[0]>();
@@ -204,6 +207,28 @@ describe("#2545 identifier-only helper", () => {
     expectNoContent(recorded.written());
   });
 
+  it("names the class of a database error the client returns as plain data", () => {
+    const recorded = recordedTelemetry();
+
+    createTelemetry(recorded.ports).reportFailure("operation_failed", {
+      error: {
+        message: CELL_VALUE,
+        code: "23505",
+        details: null,
+        hint: IMPORT_NAME,
+      },
+      facts: {},
+    });
+
+    expect(recorded.lines()).toEqual([
+      [
+        "[imports-migration] operation_failed",
+        { errorClass: "PostgrestError", outcome: "changed_elsewhere" },
+      ],
+    ]);
+    expectNoContent(recorded.written());
+  });
+
   it.each([
     Object.assign(new Error("x"), { name: FILE_NAME }),
     CELL_VALUE,
@@ -269,6 +294,23 @@ describe("#2545 identifier-only helper", () => {
     ]);
   });
 
+  it("refuses an audit action that is not a Phase 30 act", async () => {
+    const logExport =
+      vi.fn<ReturnType<typeof createAuditLogger>["logExport"]>();
+
+    await expect(
+      safeAudit({ logExport }).record(
+        claimedAudit.parse({
+          action: "support_report_exported",
+          resource: "import",
+          resourceId: importId,
+          facts: {},
+        }),
+      ),
+    ).rejects.toThrow("identifier-only");
+    expect(logExport).not.toHaveBeenCalled();
+  });
+
   it("builds a job payload the workflow envelope accepts", () => {
     const payload = jobPayload(job);
 
@@ -320,6 +362,15 @@ describe("#2545 identifier-only helper", () => {
     expect(recorded.ports.captureMessage).toHaveBeenCalledWith(
       "M-Q19-3 for engineering_on_call",
       "warning",
+      {
+        importId: IMPORT_ID,
+        stage: "importing",
+        monitorId: "M-Q19-3",
+        owner: "engineering_on_call",
+        comparison: "above",
+        limit: 0,
+        observed: 2,
+      },
     );
   });
 
@@ -342,6 +393,10 @@ describe("#2545 identifier-only helper", () => {
     ["a free-text owner", { ...signal, owner: CELL_VALUE }],
     ["a free-text monitor", { ...signal, monitorId: FILE_NAME }],
     ["a learning measure", { ...signal, monitorId: "M-Q12-4" }],
+    ["another learning measure", { ...signal, monitorId: "M-Q11-1" }],
+    ["a padded learning measure", { ...signal, monitorId: "M-Q12-04" }],
+    ["a padded question", { ...signal, monitorId: "M-Q012-4" }],
+    ["a doubled dash", { ...signal, monitorId: "M-Q12--4" }],
   ])("refuses a raised signal with %s", (_name, broken) => {
     const recorded = recordedTelemetry();
     const telemetry = createTelemetry(recorded.ports);
@@ -350,6 +405,26 @@ describe("#2545 identifier-only helper", () => {
       "identifier-only",
     );
     expect(recorded.emitted).toEqual([]);
+  });
+
+  it.each([
+    "M-Q9-7",
+    "M-Q10-4",
+    "M-Q10-5",
+    "M-Q11-1",
+    "M-Q11-2",
+    "M-Q12-4",
+    "M-Q12-5",
+    "M-Q13-7",
+    "M-Q14-8",
+  ] as const)("records the ratified learning signal %s", (measureId) => {
+    const recorded = recordedTelemetry();
+
+    createTelemetry(recorded.ports).recordMeasure({ measureId, facts: {} });
+
+    expect(recorded.lines()).toEqual([
+      ["[imports-migration] measure_recorded", { measureId }],
+    ]);
   });
 
   it("records a learning measure and never raises it", () => {

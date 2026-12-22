@@ -1,4 +1,5 @@
 import type { AuthContextReader } from "@asym/auth/context";
+import { NextResponse } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -10,6 +11,10 @@ import { withImportsOperation } from "../../../../packages/api/src/admin/imports
 import type { ImportsHandler } from "../../../../packages/api/src/admin/imports-migration/with-imports-operation";
 import { runImportsStep } from "../../../../packages/api/src/admin/imports-migration/job-step";
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import {
+  staffRefusalError,
+  staffRefusalResponse,
+} from "../../../../packages/api/src/identity/staff-refusal";
 import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 import { parseWorkflowEnvelopeOrThrow } from "../../../../packages/api/src/workflows/envelope-guard";
 import { offlineFetch } from "../../../../packages/api/tests/unit/offline-supabase";
@@ -116,6 +121,10 @@ describe("#2545 Phase 30 route wrapper", () => {
     [new Error("Unauthorized"), "sign_in_needed"],
     [new ApiHttpError(404, FILE_NAME), "import_not_found"],
     [new ApiHttpError(503, FILE_NAME), "temporarily_unavailable"],
+    [new ApiHttpError(408, FILE_NAME), "temporarily_unavailable"],
+    [new ApiHttpError(425, FILE_NAME), "temporarily_unavailable"],
+    [new ApiHttpError(429, FILE_NAME), "temporarily_unavailable"],
+    [{ status: 429, message: CELL_VALUE }, "temporarily_unavailable"],
     [new z.ZodError([]), "request_refused"],
     [refusal("import_not_found"), "import_not_found"],
     [
@@ -143,6 +152,75 @@ describe("#2545 Phase 30 route wrapper", () => {
       expect(rawReporter).not.toHaveBeenCalled();
     },
   );
+
+  it("asks for the identity check a thrown refusal needs", async () => {
+    const response = await answer(
+      vi
+        .fn<ImportsHandler>()
+        .mockRejectedValue(
+          staffRefusalError({ code: "42501", hint: "FRESH_PROOF_REQUIRED" }),
+        ),
+    );
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("x-asym-fresh-proof")).toBe("required");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(refusalBody.parse(await response.json())).toMatchObject({
+      code: "identity_check_needed",
+      error: "We need to check that it's you.",
+      nextStep: "Confirm your identity with your password.",
+    });
+  });
+
+  it.each([
+    ["a raw message", 400, "request_refused"],
+    ["a raw message", 404, "import_not_found"],
+    ["a raw message", 409, "changed_elsewhere"],
+    ["a raw message", 429, "temporarily_unavailable"],
+    ["a raw message", 500, "unexpected_failure"],
+  ] as const)(
+    "replaces %s returned with status %i",
+    async (_name, status, code) => {
+      const response = await answer(async () =>
+        NextResponse.json(
+          { error: CELL_VALUE, nextStep: FILE_NAME },
+          { status, headers: { "x-file-name": FILE_NAME } },
+        ),
+      );
+
+      const text = await response.text();
+      expect(response.status).toBe(OUTCOMES[code].status);
+      expect(response.headers.has("x-file-name")).toBe(false);
+      expect(refusalBody.parse(JSON.parse(text)).code).toBe(code);
+      expectNoContent(text);
+      expectNoContent(recorded.written());
+    },
+  );
+
+  it.each([
+    ["FRESH_PROOF_REQUIRED", 403, "identity_check_needed", "required"],
+    ["SESSION_EXPIRED", 401, "sign_in_needed", null],
+  ] as const)(
+    "keeps the platform's returned refusal %s",
+    async (refusalCode, status, code, proof) => {
+      const response = await answer(async () =>
+        staffRefusalResponse(refusalCode),
+      );
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get("x-asym-fresh-proof")).toBe(proof);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(refusalBody.parse(await response.json()).code).toBe(code);
+    },
+  );
+
+  it("leaves a returned answer below 400 alone", async () => {
+    const accepted = NextResponse.json({ rows: 3 }, { status: 202 });
+    const response = await answer(async () => accepted);
+
+    expect(response).toBe(accepted);
+    expect(recorded.emitted).toEqual([]);
+  });
 
   it("sends only a server failure to the error tracker", async () => {
     await answer(async () => {
@@ -225,6 +303,20 @@ describe("#2545 job step", () => {
       message: "changed_elsewhere",
     });
     expect(error).not.toHaveProperty("cause");
+  });
+
+  it("keeps a failure the workflow engine renamed", async () => {
+    const renamed = Object.assign(new Error(CELL_VALUE), {
+      name: "NonRetriableError",
+    });
+
+    const rethrown = await failure(renamed);
+    expect(rethrown).toMatchObject({
+      name: "NonRetriableError",
+      message: "unexpected_failure",
+    });
+    expect(rethrown).not.toBe(renamed);
+    expectNoContent(recorded.written());
   });
 
   it("keeps a failure that must not be retried", async () => {

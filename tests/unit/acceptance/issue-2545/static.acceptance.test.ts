@@ -104,6 +104,7 @@ export { list as GET };`),
     ["the workflow events", 'import "../../workflows/events";'],
     ["the workflow dispatcher", 'import "../../workflows/dispatch";'],
     ["an event client", "client.send(value);"],
+    ["a direct function call", 'step.invoke("import", value);'],
     [
       "the shared failure log",
       'import { logApiError } from "../../shared/http-errors";',
@@ -123,8 +124,71 @@ export { list as GET };`),
     "error.message = cell;",
     `answer({ error: \`Bad \${cell}\` });`,
     'answer({ message: "Bad " + cell });',
+    `answer({ error: (\`Bad \${cell}\`) });`,
+    `answer({ error: isBad ? \`Bad \${cell}\` : "Fixed." });`,
+    `answer({ reason: known ?? \`Bad \${cell}\` });`,
+    `answer({ reason: known || "Bad " + cell });`,
+    `const text = \`Bad \${cell}\`; answer({ error: text });`,
+    `const message = \`Bad \${cell}\`; answer({ message });`,
+    `const text = isBad ? \`Bad \${cell}\` : "Fixed."; answer({ error: text });`,
+    "answer({ error: failure.message });",
+    'answer({ error: failure["message"] });',
+    "answer({ error: failure?.message ?? null });",
+    'answer({ nextStep: ["Check", header].join(" ") });',
+    'answer({ reason: "Bad ".concat(cell) });',
   ])("refuses an error message built from content: %s", (line) => {
     expect(inModule(line).join("\n")).toContain("builds an error message");
+  });
+
+  it.each([
+    'import { toErrorResponse } from "../../shared/http-errors";',
+    "errors.toErrorResponse(failure);",
+  ])("refuses an answer built outside the wrapper: %s", (line) => {
+    expect(inModule(line).join("\n")).toContain(
+      "uses toErrorResponse instead of throwing a catalogue refusal",
+    );
+  });
+
+  it("accepts an ordinary answer that lists rows with a reason", () => {
+    expect(
+      inModule("export const row = (reason) => ({ reason, error: null });"),
+    ).toEqual([]);
+  });
+
+  it("accepts a screen's own message and send, and nothing else there", () => {
+    const screen = "apps/admin/features/data-tools/rows.tsx";
+
+    expect(
+      problemsWith({
+        [screen]: `export const Rows = ({ send, count }) => <Notice send={send} {...{ message: \`\${count} rows are ready.\` }} />;`,
+      }),
+    ).toEqual([]);
+
+    for (const line of [
+      "console.error(cell);",
+      "client.sendEvent(cell);",
+      "throw new Error(cell);",
+      `answer({ error: \`Bad \${cell}\` });`,
+      `answer({ reason: \`Bad \${cell}\` });`,
+      `answer({ nextStep: \`Bad \${cell}\` });`,
+    ]) {
+      expect(problemsWith({ [screen]: line })).not.toEqual([]);
+    }
+  });
+
+  it("leaves the shared job endpoint its own handlers", () => {
+    const serve = "packages/api/src/workflows/serve.ts";
+    const job = `${DOMAIN}import-job.ts`;
+
+    const problems = problemsWith({
+      [job]: "export const importJob = 1;",
+      [serve]: `import { importJob } from "../admin/imports-migration/import-job";
+${read(serve)}`,
+    });
+
+    expect(
+      problems.filter((problem) => problem.includes("built with")),
+    ).toEqual([]);
   });
 
   it("accepts a fixed error message and a catalogue refusal", () => {

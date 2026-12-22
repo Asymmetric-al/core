@@ -7,7 +7,7 @@ import type {
   OperationContext,
   OperationOptions,
 } from "../../shared/with-operation";
-import { refusal } from "./outcome-codes";
+import { refusal, returnedRefusal } from "./outcome-codes";
 import { createTelemetry, identifier, safeAudit } from "./telemetry";
 import type { TelemetryPorts } from "./telemetry";
 
@@ -37,12 +37,18 @@ export function withImportsOperation(
   return withOperation(
     async ({ auth, request, requestId, audit }) => {
       try {
-        return await handler({
+        const response = await handler({
           auth,
           request,
           requestId,
           audit: safeAudit(audit),
         });
+
+        if (response.status >= 400) {
+          throw returnedRefusal(response);
+        }
+
+        return response;
       } catch (error) {
         if (isNextPrerenderControlFlowError(error)) {
           throw error;
