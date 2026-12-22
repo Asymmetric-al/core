@@ -157,7 +157,7 @@ describe.skipIf(!ADMIN_URL)(
           ["schedule", "* * * * *"],
           ["repo_name", "another"],
           ["repo_owner", "another"],
-        ]) {
+        ] as const) {
           await expect(
             insert(table, monitor(tenant, "other", { [column]: value })),
             column,
@@ -173,15 +173,16 @@ describe.skipIf(!ADMIN_URL)(
           const B = await eveOrg(db, "B");
           const table = "eve_engineering_monitor_configs";
 
-          for (const [id, more] of [
-            ["due", {}],
-            ["off", { enabled: "false" }],
-            ["paused", { paused: "true" }],
-            ["later", { next_run_at: "2026-01-02T00:00:00Z" }],
+          for (const [id, monitor_type, more] of [
+            ["due", "ci_failure", {}],
+            ["off", "stale_pull_request", { enabled: "false" }],
+            ["paused", "failing_eval", { paused: "true" }],
+            [
+              "later",
+              "budget_rate_limit",
+              { next_run_at: "2026-01-02T00:00:00Z" },
+            ],
           ] as const) {
-            const monitor_type =
-              MONITOR_TYPES[["due", "off", "paused", "later"].indexOf(id)];
-
             await expect(
               insert(table, monitor(A, id, { monitor_type, ...more })),
             ).resolves.toBe("accepted 1");
@@ -194,9 +195,9 @@ describe.skipIf(!ADMIN_URL)(
           const lease = async (tenant: string, now: string) => {
             const rows = await claimDoors[claim](tenant, now);
             expect(rows).toHaveLength(1);
-            expect(rows[0]).toMatchObject({ id: "due" });
+            expect(rows?.[0]).toMatchObject({ id: "due" });
 
-            return readText(readRow(rows[0]).lease_token);
+            return readText(readRow(rows?.[0]).lease_token);
           };
 
           const end = async (tenant: string, token: string) => {
@@ -293,11 +294,7 @@ describe.skipIf(!ADMIN_URL)(
       const tenant = await eveOrg(db, "claim at once");
 
       try {
-        await create(
-          "eve_engineering_monitor_configs",
-          monitor(tenant, "due"),
-          "id",
-        );
+        await create("eve_engineering_monitor_configs", monitor(tenant, "due"));
         await inTx(other, async () => {
           await other.query(
             "SELECT 1 FROM public.eve_engineering_monitor_configs WHERE tenant_id = $1 FOR UPDATE",
@@ -549,14 +546,16 @@ describe.skipIf(!ADMIN_URL)(
             ...more,
           });
 
-          for (const more of [
+          const wrongConflicts: Changes[] = [
             { root_session_id: otherRoot },
             { field_path: "repo.owner" },
             { claim_ids: [first.id, otherField.id] },
             { claim_ids: [second.id, elsewhere.id] },
             { claim_ids: [first.id, first.id] },
             ...(door === "service" ? [{ tenant_id: B.tenant }] : []),
-          ]) {
+          ];
+
+          for (const more of wrongConflicts) {
             await expect(
               append(second, conflict(more)),
               JSON.stringify(more),
@@ -580,11 +579,13 @@ describe.skipIf(!ADMIN_URL)(
               ...more,
             });
 
-          for (const more of [
+          const wrongResolutions: Changes[] = [
             { selected_claim_ids: [second.id, otherField.id] },
             { conflict_id: randomUUID() },
             ...(door === "service" ? [{ tenant_id: B.tenant }] : []),
-          ]) {
+          ];
+
+          for (const more of wrongResolutions) {
             await expect(resolve(more)).resolves.toBe(
               "invalid_eve_shared_context_resolution",
             );

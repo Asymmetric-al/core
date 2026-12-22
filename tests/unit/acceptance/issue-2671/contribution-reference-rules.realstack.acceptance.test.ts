@@ -12,8 +12,12 @@ import {
   inTx,
 } from "../issue-2681/wp8a-p2r1a-harness";
 import { staff } from "../issue-2681/wp8a-rest1-harness";
-import { asService, emptyRefusal, tableWrites } from "./database-rules-harness";
-import type { Values } from "./database-rules-harness";
+import {
+  asService,
+  emptyRefusal,
+  tableWrites,
+} from "../issue-2674/database-rules-harness";
+import type { Values } from "../issue-2674/database-rules-harness";
 
 const REASON = { reason: "Contribution rule check", source_surface: "api" };
 

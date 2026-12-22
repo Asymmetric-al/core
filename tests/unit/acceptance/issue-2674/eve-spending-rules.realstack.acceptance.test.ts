@@ -299,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0],
           );
 
-        for (const more of [
+        const unusable: Record<string, string>[] = [
           { level: "zone" },
           { status: "pending" },
           { status: "denied" },
@@ -309,7 +309,9 @@ describe.skipIf(!ADMIN_URL)(
           { tenant: B.tenant },
           { target: "rule:other" },
           { action: "product.internal_status.write" },
-        ]) {
+        ];
+
+        for (const more of unusable) {
           await expect(
             approvalConsult(A, GIFT_WRITE, await approval(more)),
             JSON.stringify(more),
