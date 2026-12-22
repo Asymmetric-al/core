@@ -27,7 +27,6 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../shared/request-session-client";
-import type { RequestSessionClient } from "../shared/request-session-client";
 import { MEDIA_BUCKET } from "../storage/media-constants";
 import { finalizeMediaUpload, issueSignedUpload } from "../storage/media-store";
 
@@ -107,32 +106,6 @@ export async function validateImageFile(
   }
 
   return value;
-}
-
-export type StorageBucket = ReturnType<RequestSessionClient["storage"]["from"]>;
-
-/** Writes once (`upsert: false`); storage detail stays server-side. */
-export async function uploadOnce(
-  storage: StorageBucket,
-  path: string,
-  file: File & { type: ProfileImageType },
-) {
-  let failed: boolean;
-
-  try {
-    const { error } = await storage.upload(path, file, {
-      contentType: file.type,
-      upsert: false,
-    });
-
-    failed = Boolean(error);
-  } catch {
-    failed = true;
-  }
-
-  if (failed) {
-    throw new ApiResponseContractError(502, UPLOAD_FAILED);
-  }
 }
 
 export function assertUploadSession(request: Request): void {

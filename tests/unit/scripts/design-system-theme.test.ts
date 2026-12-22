@@ -138,6 +138,8 @@ describe("Core shared theme discovery", () => {
         { filePath: fixturePath(workspace) },
       );
 
+      assert.isDefined(valid);
+
       expect(
         valid.messages.filter((message) =>
           message.ruleId?.startsWith("shadcn/"),
@@ -148,6 +150,8 @@ describe("Core shared theme discovery", () => {
         'export const Probe = () => <div className="bg-missing-core-token hovr:flex" />;',
         { filePath: fixturePath(workspace) },
       );
+
+      assert.isDefined(invalid);
 
       expect(
         invalid.messages
@@ -171,6 +175,8 @@ describe("Core shared theme discovery", () => {
       'export const Probe = () => <div className="rounded-[16px] rounded-[12px] text-[14px]" />;',
       { filePath: fixturePath("apps/donor") },
     );
+
+    assert.isDefined(result);
 
     const messages = result.messages
       .filter((message) => message.ruleId === "shadcn/no-arbitrary-values")

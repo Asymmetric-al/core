@@ -26,10 +26,18 @@ import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/im
 
 type Row = Record<string, Json>;
 
+interface AvatarUrls {
+  profile: string | null;
+  donor: string | null;
+}
+
+const initialUrls: AvatarUrls = { profile: null, donor: null };
+const writeErrors: Record<string, { message: string } | null> = {};
+
 const m = {
-  stored: { profile: null as string | null, donor: null as string | null },
-  writes: [] as { table: string; values: Row }[],
-  writeErrors: {} as Record<string, { message: string } | null>,
+  stored: initialUrls,
+  writes: new Array<{ table: string; values: Row }>(),
+  writeErrors,
   sessionRpc: vi.fn<(name: string, args: Row) => void>(),
   refuseAvatar: false,
   storageUnset: false,

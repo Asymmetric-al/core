@@ -24,25 +24,13 @@ import type { PublicBlockSurface } from "./surface";
 import type { PublicCmsField } from "@asym/lib/cms/public-page";
 import type { ComponentType, ReactNode } from "react";
 
-/**
- * The one list of layout block types that Core renders.
- *
- * Web Studio's private preview renders through it today. The public site
- * renders through it from WP7, so every block type that previews also renders
- * live (NC-02). A block type is declared here and nowhere else: adding one
- * means adding an entry, and a stored block whose type has no entry is not
- * rendered.
- */
-
 interface BlockRenderContext {
   key: string;
   surface: PublicBlockSurface;
 }
 
 export interface PublicBlockDefinition<TData> {
-  /** Reads a stored block into the data its section renders. */
   parse: (raw: RawBlock) => TData;
-  /** Reads and renders a stored block. */
   render: (raw: RawBlock, context: BlockRenderContext) => ReactNode;
 }
 
@@ -71,7 +59,6 @@ export const publicBlockRegistry = {
 export type PublicBlockType = keyof typeof publicBlockRegistry;
 
 export function isPublicBlockType(value: unknown): value is PublicBlockType {
-  // Own keys only, so `constructor` or `__proto__` never count as a type.
   return typeof value === "string" && Object.hasOwn(publicBlockRegistry, value);
 }
 
@@ -79,12 +66,6 @@ export const PUBLIC_BLOCK_TYPES = Object.freeze(
   Object.keys(publicBlockRegistry).filter(isPublicBlockType),
 );
 
-/**
- * Renders a stored layout, in order, through the registry. Entries that are
- * not blocks, and blocks whose type the registry does not declare, are
- * dropped. Returns an empty list when nothing renders, so the caller can say
- * that there is nothing to show.
- */
 export function renderPublicBlocks(
   layout: readonly unknown[] | PublicCmsField,
   options: { keyPrefix: string; surface: PublicBlockSurface },

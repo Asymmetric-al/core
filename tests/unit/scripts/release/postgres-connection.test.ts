@@ -7,6 +7,8 @@ import {
   runPsql,
 } from "../../../../scripts/release/lib/postgres.mjs";
 
+import { spawnFixture } from "../support/spawn-fixture";
+
 const hosted =
   "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full";
 
@@ -23,7 +25,9 @@ describe("the release job's psql connection", () => {
       }
 
       expect(() =>
-        connectionEnvironment(address.href, { PGSSLMODE: "verify-full" }),
+        connectionEnvironment(address.href, {
+          PGSSLMODE: "verify-full",
+        }),
       ).toThrow(/must set sslmode=verify-full/);
     },
   );
@@ -152,7 +156,11 @@ describe("the release builder's ambient settings (review M3)", () => {
   it("keeps nothing of a hostile environment but what the address sets", () => {
     const env = connectionEnvironment(
       "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
-      { ...HOSTILE_PG_ENV, DATABASE_URL: "postgresql://evil", KEEP: "1" },
+      {
+        ...HOSTILE_PG_ENV,
+        DATABASE_URL: "postgresql://evil",
+        KEEP: "1",
+      },
     );
 
     expect(pgOnly(env)).toEqual({
@@ -187,7 +195,7 @@ describe("the release builder on an older psql (review N6)", () => {
         databaseUrl:
           "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
         sql: "select 1",
-        run,
+        run: spawnFixture(run),
         label: "probe",
       }),
     ).toThrow(/probe: .*psql 15\.8.*16 or later/);
@@ -207,7 +215,7 @@ describe("the release builder on an older psql (review N6)", () => {
         databaseUrl: "postgres://localhost/unit",
         sql: "select 1",
         variables: { [name]: "fixture" },
-        run,
+        run: spawnFixture(run),
       }),
     ).toThrow(/reserved/i);
     expect(run).not.toHaveBeenCalled();
@@ -220,14 +228,14 @@ describe("the release builder on an older psql (review N6)", () => {
         databaseUrl:
           "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
         sql: "select 1",
-        run: hostedRun,
+        run: spawnFixture(hostedRun),
       }),
     ).toBe("1\n");
     const loopback = fake("psql (PostgreSQL) 15.8\n");
     runPsql({
       databaseUrl: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
       sql: "select 1",
-      run: loopback,
+      run: spawnFixture(loopback),
     });
     expect(loopback.mock.calls.map((c) => c[1][0])).not.toContain("--version");
   });

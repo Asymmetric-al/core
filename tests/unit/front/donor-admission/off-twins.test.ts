@@ -23,20 +23,17 @@ import {
   USER_E,
 } from "./fixtures";
 
-import type { Answer } from "./fixtures";
+import type { AdmissionState } from "./fixtures";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off comparison observes getUser counts and an SSR refresh write on both versions of the same request. A cookie-free SDK would skip that refresh.

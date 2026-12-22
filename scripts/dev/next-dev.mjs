@@ -31,7 +31,7 @@ export function devPort(app, defaultPort, env = process.env) {
 export function nextDevArgs({
   app,
   defaultPort,
-  extra = [],
+  extra = /** @type {readonly string[]} */ ([]),
   env = process.env,
 }) {
   return [
