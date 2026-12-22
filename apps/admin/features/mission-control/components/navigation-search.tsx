@@ -1,7 +1,7 @@
 "use client";
 
 import { getNavItemsByRole } from "@asym/config/navigation";
-import type { NavItem, NavSubItem, Role } from "@asym/config/navigation";
+import type { NavItem, Role } from "@asym/config/navigation";
 import { useOrganizationFundsSummary } from "@asym/database/hooks";
 import {
   useShortcut,
@@ -15,10 +15,13 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  commandScore,
+  useCommandState,
 } from "@asym/ui/components/shadcn/command";
 import { Kbd } from "@asym/ui/components/shadcn/kbd";
 import { Landmark, Search } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import {
   ALL_TIME_PERIOD,
@@ -32,74 +35,174 @@ import type { OrganizationFundSummary } from "@asym/database/types";
 
 const SEARCH_SHORTCUT = "mod+k";
 
-function OrganizationFundCommand({
-  fund,
-  onSelect,
-}: {
-  fund: OrganizationFundSummary;
+interface NavigationCommand {
+  title: string;
+  parent?: string;
+  href: string;
+  icon: NavItem["icon"];
+  keywords?: readonly string[];
+  fund?: OrganizationFundSummary;
+}
+
+function pageCommands(item: NavItem): NavigationCommand[] {
+  return [
+    item,
+    // A module's sub-pages, except the one that is the module home.
+    ...(item.items ?? [])
+      .filter((sub) => sub.href !== item.href)
+      .map((sub) => ({ ...sub, parent: item.title, icon: item.icon })),
+  ];
+}
+
+function fundCommand(fund: OrganizationFundSummary): NavigationCommand {
+  return {
+    title: fund.name,
+    href: fundsGivingHref(fund.id),
+    icon: Landmark,
+    keywords: ["fund", "giving"],
+    fund,
+  };
+}
+
+function matchScore(command: NavigationCommand, query: string) {
+  const { title, parent, href, fund, keywords } = command;
+
+  if (!query || title.toLowerCase() === query.toLowerCase()) {
+    return 1;
+  }
+
+  const label = parent ? `${parent} ${title}` : title;
+
+  const value = fund
+    ? `${title} organization fund ${fund.id}`
+    : `${label} ${href}`;
+
+  return commandScore(value, query, [...(keywords ?? [])]);
+}
+
+function rankGroup(
+  heading: string,
+  commands: NavigationCommand[],
+  query: string,
+) {
+  const matches = commands
+    .flatMap((command) => {
+      const score = matchScore(command, query);
+
+      return score > 0 ? [{ command, score }] : [];
+    })
+    .sort((a, b) => b.score - a.score);
+
+  return { heading, matches, score: matches[0]?.score ?? 0 };
+}
+
+interface NavigationResultsProps {
+  inputRef: RefObject<HTMLInputElement | null>;
+  items: NavItem[];
+  query: string;
   onSelect: (href: string) => void;
+}
+
+function NavigationOption({
+  command,
+  inputRef,
+  onSelect,
+}: Pick<NavigationResultsProps, "inputRef" | "onSelect"> & {
+  command: NavigationCommand;
 }) {
+  const optionRef = useRef<HTMLDivElement>(null);
+  const selected = useCommandState((state) => state.value === command.href);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    const option = optionRef.current;
+
+    if (!selected || !input || !option) {
+      return () => undefined;
+    }
+
+    input.setAttribute("aria-activedescendant", option.id);
+
+    return () => input.removeAttribute("aria-activedescendant");
+  }, [inputRef, selected]);
+
   return (
     <CommandItem
-      value={`${fund.name} organization fund ${fund.id}`}
-      keywords={["fund", "giving"]}
-      onSelect={() => onSelect(fundsGivingHref(fund.id))}
+      ref={optionRef}
+      value={command.href}
+      onSelect={() => onSelect(command.href)}
     >
-      <Landmark aria-hidden />
-      <span className="flex min-w-0 flex-col wrap-anywhere">
-        <span>{fund.name}</span>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {RESTRICTION_CLASS_LABELS[fund.restrictionClass]} ·{" "}
-          {fundNetGivingText(fund)} all time
+      <command.icon aria-hidden />
+      {command.fund ? (
+        <span className="flex min-w-0 flex-col wrap-anywhere">
+          <span>{command.title}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {RESTRICTION_CLASS_LABELS[command.fund.restrictionClass]} ·{" "}
+            {fundNetGivingText(command.fund)} all time
+          </span>
         </span>
-      </span>
+      ) : (
+        <span>
+          {command.parent
+            ? `${command.parent} › ${command.title}`
+            : command.title}
+        </span>
+      )}
     </CommandItem>
   );
 }
 
-function OrganizationFundCommands({
-  searching,
+function NavigationResults({
+  inputRef,
+  items,
+  query,
   onSelect,
-}: {
-  searching: boolean;
-  onSelect: (href: string) => void;
-}) {
+  funds,
+}: NavigationResultsProps & { funds?: OrganizationFundSummary[] }) {
+  const pinned = pinnedOrganizationFunds(funds ?? []);
+  const pinnedIds = new Set(pinned.map((fund) => fund.id));
+  const pages = rankGroup("Pages", items.flatMap(pageCommands), query);
+
+  const pins = rankGroup(
+    "Pinned organization funds",
+    pinned.map(fundCommand),
+    query,
+  );
+
+  const groups = query
+    ? [
+        pages,
+        pins,
+        rankGroup(
+          "Organization funds",
+          (funds ?? []).flatMap((fund) =>
+            pinnedIds.has(fund.id) ? [] : [fundCommand(fund)],
+          ),
+          query,
+        ),
+      ].sort((a, b) => b.score - a.score)
+    : [pins, pages];
+
+  return groups
+    .filter(({ score }) => score > 0)
+    .map(({ heading, matches }) => (
+      <CommandGroup key={heading} heading={heading}>
+        {matches.map(({ command }) => (
+          <NavigationOption
+            key={command.href}
+            command={command}
+            inputRef={inputRef}
+            onSelect={onSelect}
+          />
+        ))}
+      </CommandGroup>
+    ));
+}
+
+function NavigationResultsWithFunds(props: NavigationResultsProps) {
   const { summary } = useOrganizationFundsSummary(ALL_TIME_PERIOD);
 
-  if (!summary) {
-    return null;
-  }
-
-  const pinned = pinnedOrganizationFunds(summary.funds);
-  const pinnedIds = new Set(pinned.map((fund) => fund.id));
-  const others = summary.funds.filter((fund) => !pinnedIds.has(fund.id));
-
-  return (
-    <>
-      {pinned.length > 0 ? (
-        <CommandGroup heading="Pinned organization funds">
-          {pinned.map((fund) => (
-            <OrganizationFundCommand
-              key={fund.id}
-              fund={fund}
-              onSelect={onSelect}
-            />
-          ))}
-        </CommandGroup>
-      ) : null}
-      {searching && others.length > 0 ? (
-        <CommandGroup heading="Organization funds">
-          {others.map((fund) => (
-            <OrganizationFundCommand
-              key={fund.id}
-              fund={fund}
-              onSelect={onSelect}
-            />
-          ))}
-        </CommandGroup>
-      ) : null}
-    </>
-  );
+  return <NavigationResults {...props} funds={summary?.funds} />;
 }
 
 export function MissionControlNavigationSearch({
@@ -116,11 +219,13 @@ export function MissionControlNavigationSearch({
   const returnFocus = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const items: (NavItem & { keywords?: readonly string[] })[] =
-    getNavItemsByRole(role, capabilities);
+  const items = getNavItemsByRole(role, capabilities);
 
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
   const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;
+
+  const Results =
+    open && canSeeFunds ? NavigationResultsWithFunds : NavigationResults;
 
   const openSearch = useCallback((origin: HTMLElement | null) => {
     returnFocus.current = origin;
@@ -181,6 +286,7 @@ export function MissionControlNavigationSearch({
         title="Mission Control navigation"
         description="Search the pages available to your role."
         commandLabel="Search Mission Control pages"
+        shouldFilter={false}
         open={open}
         onOpenChange={setOpen}
         onOpenChangeComplete={(isOpen) => {
@@ -198,48 +304,15 @@ export function MissionControlNavigationSearch({
         />
         <CommandList>
           <CommandEmpty>No matching pages. Try another page name.</CommandEmpty>
-          {open && canSeeFunds ? (
-            <OrganizationFundCommands
-              searching={query.trim().length > 0}
-              onSelect={(href) => {
-                setOpen(false);
-                onNavigate(href);
-              }}
-            />
-          ) : null}
-          <CommandGroup heading="Pages">
-            {items.flatMap((item) => [
-              <CommandItem
-                key={item.id}
-                value={`${item.title} ${item.href}`}
-                keywords={[...(item.keywords ?? [])]}
-                onSelect={() => {
-                  setOpen(false);
-                  onNavigate(item.href);
-                }}
-              >
-                <item.icon aria-hidden />
-                {item.title}
-              </CommandItem>,
-              // A module's sub-pages, except the one that is the module home.
-              ...(item.items ?? [])
-                .filter((sub) => sub.href !== item.href)
-                .map((sub: NavSubItem & { keywords?: readonly string[] }) => (
-                  <CommandItem
-                    key={sub.id}
-                    value={`${item.title} ${sub.title} ${sub.href}`}
-                    keywords={[...(sub.keywords ?? [])]}
-                    onSelect={() => {
-                      setOpen(false);
-                      onNavigate(sub.href);
-                    }}
-                  >
-                    <item.icon aria-hidden />
-                    <span>{`${item.title} › ${sub.title}`}</span>
-                  </CommandItem>
-                )),
-            ])}
-          </CommandGroup>
+          <Results
+            inputRef={inputRef}
+            items={items}
+            query={query.trim()}
+            onSelect={(href) => {
+              setOpen(false);
+              onNavigate(href);
+            }}
+          />
         </CommandList>
       </CommandDialog>
     </>

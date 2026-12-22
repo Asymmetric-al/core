@@ -661,6 +661,56 @@ describe("Mission Control payment accounts screen", () => {
       ).toBe("");
     });
 
+    it("locks the zone form while the accounts are read again", async () => {
+      requests.push(readAccounts);
+      const reread = Promise.withResolvers<Response>();
+      mocks.fetch
+        .mockResolvedValueOnce(accounts("America/Chicago"))
+        .mockReturnValueOnce(reread.promise);
+
+      render(<PaymentAccountsPage />);
+      await screen.findByText("GiveHope Organization");
+      fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+      const reason = () =>
+        screen.getByLabelText<HTMLInputElement>("Time zone audit reason");
+
+      const save = () =>
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: "Save time zone",
+        });
+
+      await screen.findByText(/Refreshing payment accounts/);
+      expect(reason().disabled).toBe(true);
+      expect(save().disabled).toBe(true);
+
+      reread.resolve(accounts("America/Chicago"));
+      await waitFor(() => expect(save().disabled).toBe(false));
+      expect(reason().disabled).toBe(false);
+    });
+
+    it("withdraws the accounts when a zone save is refused for lost access", async () => {
+      requests.push(taxTimeZone);
+      mocks.fetch
+        .mockResolvedValueOnce(accounts("America/Chicago"))
+        .mockResolvedValueOnce(
+          Response.json(
+            { error: "You no longer have access to payment accounts." },
+            { status: 403, headers: { "content-type": "application/json" } },
+          ),
+        );
+
+      render(<PaymentAccountsPage />);
+      await screen.findByText("GiveHope Organization");
+      fireEvent.change(screen.getByLabelText("Time zone audit reason"), {
+        target: { value: "Moved the filing office" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save time zone" }));
+
+      await screen.findByText("Unable to load payment accounts");
+      expect(screen.queryByText("GiveHope Organization")).toBeNull();
+    });
+
     it("shows the saved zone and the server's refusal in plain words", async () => {
       requests.push(taxTimeZone);
       mocks.fetch

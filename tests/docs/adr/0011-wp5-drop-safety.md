@@ -292,9 +292,10 @@ built from a variable, each on the `profile_backfill` branch of
     its `DO UPDATE SET` or an update's `SET` once, in order (decision 2).
     A reference pins its `uses` too, so one more operation fails while the
     same chain moved or re-wrapped stays allowed. Retiring the GraphQL
-    handler removed both of its chains. The ten remaining pins cover three
-    chains in `cleanup-demo-users.ts` and seven writes in `supabase/seed.sql`.
-    Within those seven pins, each of the two profiles upserts reads
+    handler removed both of its chains, and retiring the demo-user cleanup
+    (AL-2671, FR-32) removed the three chains of `cleanup-demo-users.ts`. The
+    seven remaining pins are seven writes in `supabase/seed.sql`. Within
+    those seven pins, each of the two profiles upserts reads
     `EXCLUDED.role` and `EXCLUDED.tenant_id` into the corresponding fields.
     One missionaries upsert reads `EXCLUDED.profile_id` into `profile_id`.
     The pin records these five uses separately from the column names.
