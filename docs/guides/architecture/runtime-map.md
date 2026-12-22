@@ -215,6 +215,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/organization-funds/summary`                        | Node.js (no `runtime` segment export) | Caller-token organization fund figures (`withOperation`)                |
 | admin      | `/api/admin/payment-accounts`                                  | Node.js (no `runtime` segment export) | Caller-token Stripe Connect onboarding (`withOperation`)                |
 | admin      | `/api/admin/payment-accounts/tax-id`                           | Node.js (no `runtime` segment export) | Caller-token legal entity tax ID (`withOperation`)                      |
+| admin      | `/api/admin/payment-accounts/tax-time-zone`                    | Node.js (no `runtime` segment export) | Caller-token legal entity tax time zone (`withOperation`)               |
 | admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; `staff_post_authors` RPC names authors            |
 | admin      | `/api/admin/posts/[postId]`                                    | Node.js (no `runtime` segment export) | Request-scoped reads; `staff_post_authors` RPC names authors            |
 | admin      | `/api/admin/posts/[postId]/review`                             | Node.js (no `runtime` segment export) | Request-scoped review command (updates.review)                          |
@@ -341,7 +342,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/[...slug]`                                               | Node.js (no `runtime` segment export) | Reserved-address miss: `404`, `no-store`, reads nothing                 |
 | donor      | `/api/account/claim`                                           | Node.js (no `runtime` segment export) | Requests a mailed giving-history link for the login and its entry Site  |
 | donor      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
-| donor      | `/api/auth/cleanup-demo-users`                                 | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | donor      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
 | donor      | `/api/auth/other-sessions`                                     | Node.js (no `runtime` segment export) | Signs out the person's other sessions on the server                     |

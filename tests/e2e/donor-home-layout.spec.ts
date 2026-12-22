@@ -341,7 +341,8 @@ for (const viewport of [
           "href",
           "/donor-dashboard/wallet",
         );
-        await expect(support.getByText("and 1 more")).toBeVisible();
+        const showMore = support.getByRole("button", { name: "Show 1 more" });
+        await expect(showMore).toBeVisible();
         await expect(supportedGive).toBeVisible();
         await expect(allUpdates).toBeVisible();
         await expect(latest.getByText("No ministry updates yet")).toBeVisible();
@@ -430,6 +431,23 @@ for (const viewport of [
             .flatMap((shift) => shift.sources)
             .filter((source) => source.inMain),
         ).toEqual([]);
+
+        const fourth = support.getByRole("link", { name: "Give to Morgan" });
+        await expect(fourth).toHaveCount(0);
+        await expect(showMore).toHaveAttribute("aria-expanded", "false");
+        await showMore.press("Enter");
+        await page.keyboard.press("Tab");
+        await expect(fourth).toBeFocused();
+        await expect(fourth).toBeVisible();
+        await expect(fourth).toHaveAttribute(
+          "href",
+          "/checkout?missionary_id=Morgan",
+        );
+        const showFewer = support.getByRole("button", { name: "Show fewer" });
+        await expect(showFewer).toHaveAttribute("aria-expanded", "true");
+        await showFewer.press("Space");
+        await expect(fourth).toHaveCount(0);
+        await expect(showMore).toBeFocused();
 
         await updateCard.click();
         await expect(page).toHaveURL(/\/donor-dashboard\/wallet$/, {

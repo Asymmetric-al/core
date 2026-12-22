@@ -35,10 +35,13 @@ test("gift totals, long updates and the chosen missionary fit on phones and tabl
               amount: 123_456.78,
               status: "Paid",
               type: "One-Time",
+              method: "Card",
+              statementYear: new Date(now).getUTCFullYear(),
               date: now,
               currency: "USD",
               designation: { ...missionary, type: "missionary" },
               missionary,
+              fund: null,
             },
           ],
           donationsComplete: true,
@@ -204,6 +207,53 @@ test("all donor settings sections fit on a small phone and preserve an edit betw
   await expect(security).toHaveAttribute("aria-selected", "true");
   await tabs.getByRole("tab", { name: "Profile" }).tap();
   await expect(firstName).toHaveValue("Marin");
+});
+
+test("an unlinked wallet points to giving without promising card storage or a Stripe portal", async ({
+  page,
+}) => {
+  await hideNextDevOverlay(page.context());
+  await page.setViewportSize({ width: 390, height: 844 });
+  const session = await installDemoSessionInBrowser(page, "donor");
+  expect(session.ok).toBe(true);
+  await page.route("**/api/donor/portal", (route) =>
+    route.fulfill({
+      json: {
+        portal: {
+          organizationWebsiteHost: "harbor.example.org",
+          donationsComplete: false,
+          recurringGiftsComplete: false,
+          paymentMethods: [
+            {
+              id: "history:card",
+              label: "Historical card",
+              source: "donation_history",
+              stripeManaged: true,
+              recurringGiftIds: [],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.route("**/api/donor/payment-methods", (route) =>
+    route.fulfill({ json: { status: "not_linked", methods: [] } }),
+  );
+
+  await page.goto("/donor-dashboard/wallet");
+  const main = page.getByRole("main");
+  const give = main.getByRole("link", { name: "Support our ministry" });
+  await expect(give).toBeVisible();
+  await expect(give).toHaveAttribute(
+    "href",
+    "https://harbor.example.org/#support-our-ministry",
+  );
+  await expect(main).not.toContainText(
+    /Historical card|manage .*in Stripe|save a card for next time/i,
+  );
+  await expect(
+    main.getByRole("button", { name: /manage payment methods/i }),
+  ).toHaveCount(0);
 });
 
 for (const width of [320, 768, 1024, 1280]) {

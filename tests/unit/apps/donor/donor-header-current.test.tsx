@@ -21,10 +21,16 @@ import { DonorPortalHeader } from "../../../../apps/donor/features/donor/compone
 
 const navigation = { pathname: "/donor-dashboard/settings" };
 
-function renderHeader() {
+function renderHeader(displayName?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
+  if (displayName) {
+    client.setQueryData(["donor", "portal"], {
+      profile: { displayName, email: "old@example.test" },
+    });
+  }
 
   vi.stubGlobal("fetch", async (path: string) => {
     if (path === "/api/auth/session?profile=1") {
@@ -36,7 +42,7 @@ function renderHeader() {
           display_name: "Avery Lopez",
           first_name: "Avery",
           last_name: "Lopez",
-          email: "avery@example.test",
+          email: "old@example.test",
           avatar_url: null,
         },
       });
@@ -88,6 +94,21 @@ test("marks Settings as the current page in the header itself, not only inside a
     ).toHaveLength(0);
   }
 });
+
+test.each(["Avery Lopez", "old@example.test"])(
+  "uses the current login in the account menu when the donor display name is %s",
+  async (displayName) => {
+    renderHeader(displayName);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Account menu for Avery Lopez",
+      }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(menu.textContent).toContain("avery@example.test");
+    expect(menu.textContent).not.toContain("old@example.test");
+  },
+);
 
 test("leaves Settings unmarked on other pages", () => {
   navigation.pathname = "/donor-dashboard/history";

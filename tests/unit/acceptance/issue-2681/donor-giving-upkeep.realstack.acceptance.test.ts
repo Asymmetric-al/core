@@ -14,6 +14,7 @@ import {
   removeTwoTenants,
   role,
   seedTwoTenants,
+  unwindGiftDateAtPayment,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
@@ -1415,6 +1416,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query("SAVEPOINT previous_release");
+        await unwindGiftDateAtPayment(db);
         await db.query(downOf(NET_POSTING));
 
         const restored = await db.query(

@@ -103,6 +103,7 @@ const monitorConfig = {
   freshnessWindowSeconds: 3600,
   policyVersion: 1,
   nextRunAt: AT,
+  lastRun: null,
 };
 
 const notificationChannel = {
@@ -342,6 +343,44 @@ const cases: {
     },
   },
 ];
+
+describe("Engineering monitor cards", () => {
+  it("shows a paused monitor's last result even when another monitor occupies all 50 recent runs", async () => {
+    answering("/api/admin/eve/engineering-monitors", {
+      body: {
+        configs: [
+          {
+            ...monitorConfig,
+            paused: true,
+            lastRun: { status: "failed", findingCount: 3 },
+          },
+          {
+            ...monitorConfig,
+            id: "busy",
+            type: "failing_eval",
+            lastRun: { status: "running", findingCount: 0 },
+          },
+          { ...monitorConfig, id: "unused", type: "stale_pull_request" },
+        ],
+        recentRuns: Array.from({ length: 50 }, (_, index) => ({
+          id: String(index),
+          monitorId: "busy",
+          status: index === 0 ? "running" : "succeeded",
+          findingCount: 0,
+          startedAt: AT,
+        })),
+        findings: [],
+        requestId: "request-1",
+      },
+    });
+
+    show(EveEngineeringMonitorsPanel);
+    await screen.findByText("Paused");
+    expect(screen.getByText("Last run: Failed · 3 findings")).toBeDefined();
+    expect(screen.getByText("Last run: Running · 0 findings")).toBeDefined();
+    expect(screen.getAllByText("No run recorded.")).toHaveLength(1);
+  });
+});
 
 describe("Eve settings read each route's answer through the route's schema (review of pull request 2993, the same class)", () => {
   describe.each(cases)(

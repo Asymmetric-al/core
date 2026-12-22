@@ -27,6 +27,7 @@ const legalEntity = z.object({
   country_code: z.string(),
   currency: z.string(),
   tax_id: z.string().nullable(),
+  tax_time_zone: z.string().nullable(),
   currentBinding: binding.nullable(),
   bindings: z.array(binding),
 });
@@ -86,6 +87,16 @@ export const paymentTaxIdAnswerSchema = z.object({
   requestId: z.string(),
 });
 
+export const paymentTaxTimeZoneAnswerSchema = z.object({
+  result: z.object({
+    tenant_id: z.string(),
+    legal_entity_id: z.string(),
+    tax_time_zone: z.string(),
+    changed: z.boolean(),
+  }),
+  requestId: z.string(),
+});
+
 export type PaymentAccountsAnswer = z.infer<typeof paymentAccountsAnswerSchema>;
 
 export type PaymentOnboardingAnswer = z.infer<
@@ -97,6 +108,10 @@ export type PaymentOnboardingIntent = z.infer<
 >;
 
 export type PaymentTaxIdAnswer = z.infer<typeof paymentTaxIdAnswerSchema>;
+
+export type PaymentTaxTimeZoneAnswer = z.infer<
+  typeof paymentTaxTimeZoneAnswerSchema
+>;
 
 export type PaymentLegalEntity = z.infer<typeof legalEntity>;
 
