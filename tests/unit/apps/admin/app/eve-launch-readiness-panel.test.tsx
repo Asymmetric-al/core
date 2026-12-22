@@ -29,19 +29,21 @@ import {
 import { z } from "zod";
 
 import { EveLaunchReadinessPanel } from "../../../../../apps/admin/app/(app)/settings/eve/launch-readiness-panel";
+import type { EveLaunchReadinessAnswer } from "../../../../../packages/api/src/eve/launch-readiness/answer";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../packages/database/providers/query-provider";
 
-const CLEARED_GOVERNANCE = {
-  emergencyOff: false,
-  killSwitchState: createClearedEveKillSwitchState(),
-  policyStatus: "ready",
-  releaseEnabled: false,
-  source: "persisted",
-  stateVersion: 12,
-  updatedAt: "2026-11-01T12:00:00.000Z",
-};
+const CLEARED_GOVERNANCE: NonNullable<EveLaunchReadinessAnswer["governance"]> =
+  {
+    emergencyOff: false,
+    killSwitchState: createClearedEveKillSwitchState(),
+    policyStatus: "ready",
+    releaseEnabled: false,
+    source: "persisted",
+    stateVersion: 12,
+    updatedAt: "2026-11-01T12:00:00.000Z",
+  };
 
 const DISABLE_RELEASE_LABEL = "Disable release (no emergency)";
 
@@ -60,7 +62,9 @@ const PLATFORM_OPERATORS = [
   },
 ];
 
-function readinessBody(governance: typeof CLEARED_GOVERNANCE) {
+function readinessBody(
+  governance: typeof CLEARED_GOVERNANCE,
+): EveLaunchReadinessAnswer {
   return {
     canActivate: false,
     canReview: false,
@@ -75,6 +79,8 @@ type PeopleAnswer = { status: number; operators?: unknown[] | { id: string } };
 function stubReadinessFetch(
   governance: typeof CLEARED_GOVERNANCE,
   answer?: PeopleAnswer,
+  readiness = readinessBody(governance),
+  older?: EveLaunchReadinessAnswer,
 ) {
   const people = answer ?? { status: 200, operators: PLATFORM_OPERATORS };
 
@@ -100,7 +106,10 @@ function stubReadinessFetch(
     return {
       ok: true,
       status: 200,
-      json: async () => readinessBody(governance),
+      json: async () =>
+        url === "/api/admin/eve/launch-readiness?manifestPage=1"
+          ? older
+          : readiness,
     };
   });
 
@@ -543,6 +552,268 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     // No runtime target in the response, so setup is incomplete.
     expect(tone("Runtime target")).toBe("warning");
     expect(tone("Latest manifest")).toBe("outline");
+  });
+});
+
+type Manifest = EveLaunchReadinessAnswer["manifests"][number];
+
+const launchTarget = {
+  deploymentId: "dpl_candidate",
+  environment: "staging",
+  evalConfigRevision: "e".repeat(64),
+  governanceStateVersion: 12,
+  migrationVersion: "20260718102000_eve_final_launch_verification",
+  modelPolicyRevision: "d".repeat(64),
+  policyVersion: 4,
+  revision: "a".repeat(40),
+} as const;
+
+function manifest(id: string, status: Manifest["status"]): Manifest {
+  const createdAt = "2026-11-01T12:00:00.000Z";
+
+  return {
+    id: `43700000-0000-4000-8000-00000000000${id}`,
+    auditId: "audit",
+    createdAt,
+    createdByProfileId: "creator",
+    tenantId: "organization",
+    contentHash: id.repeat(64),
+    document: {
+      composition: [],
+      expiresAt: "2026-11-02T12:00:00.000Z",
+      generatedAt: createdAt,
+      observations: [],
+      reversal: [],
+      runbooks: [],
+      schemaVersion: "eve-launch-manifest-v1",
+      slices: [],
+      target: launchTarget,
+    },
+    evaluation: {
+      blockers: [],
+      evaluatedAt: createdAt,
+      evidenceCount: 72,
+      ready: status === "ready" || status === "evidence_passed",
+    },
+    reviews: [],
+    status,
+  };
+}
+
+async function chooseManifest(
+  view: ReturnType<typeof renderPanel>,
+  name: RegExp,
+) {
+  const picker = await view.findByRole("combobox", { name: "Launch manifest" });
+  await waitFor(() => expect(picker.hasAttribute("data-disabled")).toBe(false));
+  fireEvent.click(picker);
+  const option = await view.findByRole("option", { name });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+  await waitFor(() => expect(document.activeElement).toBe(picker));
+}
+
+async function refreshManifests() {
+  await act(async () => {
+    await getQueryClient().refetchQueries();
+  });
+}
+
+function renderLaunchManifests(manifests: Manifest[], older?: Manifest[]) {
+  const readiness = {
+    ...readinessBody(CLEARED_GOVERNANCE),
+    canActivate: true,
+    canReview: true,
+    manifests,
+    hasOlderManifests: Boolean(older),
+    runtimeTarget: launchTarget,
+  };
+
+  const fetchMock = stubReadinessFetch(
+    CLEARED_GOVERNANCE,
+    undefined,
+    readiness,
+    older && { ...readiness, manifests: older, hasOlderManifests: false },
+  );
+
+  const view = renderPanel();
+  const reason = view.getByRole("textbox", { name: "Reason for this change" });
+
+  const activate = view.getByRole("button", {
+    name: "Activate this deployment",
+  });
+
+  return {
+    fetchMock,
+    view,
+    readiness,
+    reason,
+    activate,
+    explain(value: string) {
+      fireEvent.change(reason, { target: { value } });
+    },
+    async openConfirmation() {
+      fireEvent.click(activate);
+
+      return await view.findByRole("button", {
+        name: "Activate and start trial run",
+      });
+    },
+    async posted() {
+      const calls = () =>
+        fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+
+      await waitFor(() => expect(calls()).toHaveLength(1));
+
+      return z
+        .record(z.string(), z.json())
+        .parse(JSON.parse(z.string().parse(calls()[0]?.[1]?.body)));
+    },
+  };
+}
+
+describe("Launch manifest selection", () => {
+  it("withholds the previous status after an unconfirmed review until the next successful read", async () => {
+    const original = manifest("a", "ready");
+    const panel = renderLaunchManifests([original]);
+    const { view, fetchMock } = panel;
+    const picker = { name: "Launch manifest" };
+
+    await view.findByRole("combobox", picker);
+    panel.explain("Reviewing the selected evidence");
+    fetchMock
+      .mockRejectedValueOnce(new Error("Review response lost"))
+      .mockRejectedValueOnce(new Error("Reread failed"));
+    fireEvent.click(view.getByRole("button", { name: "Approve as release" }));
+    const retry = await view.findByRole("button", { name: "Read again" });
+    expect(view.queryByRole("combobox", picker)).toBeNull();
+    expect(view.queryByText(`SHA-256: ${original.contentHash}`)).toBeNull();
+    fireEvent.click(retry);
+    await view.findByText(`SHA-256: ${original.contentHash}`);
+  });
+
+  it("can confirm a ready manifest beyond the newest page while keeping the latest status visible", async () => {
+    const older = manifest("a", "ready");
+    const panel = renderLaunchManifests([manifest("b", "not_ready")], [older]);
+    const { view } = panel;
+
+    fireEvent.click(
+      await view.findByRole("button", { name: "Older manifests" }),
+    );
+    await chooseManifest(view, /Ready/);
+    expect(
+      view.getByText("Latest manifest").parentElement?.textContent,
+    ).toContain("Not ready");
+    panel.explain("Reviewed the older candidate");
+    fireEvent.click(await panel.openConfirmation());
+    await expect(panel.posted()).resolves.toMatchObject({
+      kind: "activate",
+      manifestId: older.id,
+    });
+  });
+
+  it("drops the action if the chosen evidence expires or disappears, even with a ready replacement", async () => {
+    const older = manifest("a", "ready");
+    const newer = manifest("b", "ready");
+    newer.document.target = { ...launchTarget, deploymentId: "dpl_other" };
+    const panel = renderLaunchManifests([newer, older]);
+    const { view, readiness } = panel;
+
+    await view.findByText(`SHA-256: ${newer.contentHash}`);
+    panel.explain("Other deployment");
+    expect(panel.activate).toHaveProperty("disabled", true);
+    await chooseManifest(view, /dpl_candidate/);
+    expect(panel.reason).toHaveProperty("value", "");
+    panel.explain("This deployment");
+
+    const confirm = await panel.openConfirmation();
+    expect(view.getByRole("alertdialog").textContent).toContain(
+      older.contentHash,
+    );
+
+    readiness.manifests = [manifest("c", "ready"), manifest("a", "expired")];
+    await refreshManifests();
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", true));
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await expect(
+      view.findByRole("button", { name: "Approve as release" }),
+    ).resolves.toHaveProperty("disabled", true);
+    readiness.manifests = [manifest("c", "ready")];
+    await refreshManifests();
+    await view.findByText("Choose a manifest");
+    expect(
+      view.queryByRole("button", { name: "Approve as release" }),
+    ).toBeNull();
+    expect(panel.activate).toHaveProperty("disabled", true);
+    expect(view.getByRole("button", { name: "Emergency off" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("keeps the confirmation bound to the evidence the operator saw before a refresh", async () => {
+    const original = manifest("a", "ready");
+    const panel = renderLaunchManifests([original]);
+    const { view, readiness } = panel;
+
+    await view.findByText(`SHA-256: ${original.contentHash}`);
+    panel.explain("Reviewed this candidate");
+    const confirm = await panel.openConfirmation();
+
+    readiness.manifests.unshift(manifest("b", "ready"));
+    readiness.hasOlderManifests = true;
+    await refreshManifests();
+    await view.findByText("Older manifests");
+    fireEvent.click(confirm);
+    await expect(panel.posted()).resolves.toEqual({
+      kind: "activate",
+      manifestId: original.id,
+      expectedStateVersion: 12,
+      justification: "Reviewed this candidate",
+    });
+  });
+
+  it("keeps the evidence being inspected selected before a reason is entered", async () => {
+    const original = manifest("a", "ready");
+    const { view, readiness } = renderLaunchManifests([original]);
+
+    fireEvent.click(
+      await view.findByText("Show the full evidence and its fingerprint"),
+    );
+    readiness.manifests.unshift(manifest("b", "not_ready"));
+    await refreshManifests();
+    await waitFor(() =>
+      expect(
+        view.getByText("Latest manifest").parentElement?.textContent,
+      ).toContain("Not ready"),
+    );
+    expect(
+      view.getByText(`SHA-256: ${original.contentHash}`).closest("details"),
+    ).toHaveProperty("open", true);
+  });
+
+  it("shows the older evidence and reviews its ID even after another import", async () => {
+    const older = manifest("a", "evidence_passed");
+    const panel = renderLaunchManifests([manifest("b", "not_ready"), older]);
+    const { view, readiness } = panel;
+
+    await chooseManifest(view, /Evidence passed/);
+    expect(view.getByText(`SHA-256: ${older.contentHash}`)).toBeTruthy();
+    panel.explain("Checked the candidate");
+    readiness.manifests.unshift(manifest("c", "ready"));
+    await refreshManifests();
+    await waitFor(() =>
+      expect(
+        view.getByText("Latest manifest").parentElement?.textContent,
+      ).toContain("Ready"),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Approve as release" }));
+    await expect(panel.posted()).resolves.toMatchObject({
+      kind: "review",
+      manifestId: older.id,
+      reviewerRole: "release",
+      decision: "approved",
+    });
   });
 });
 

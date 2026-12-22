@@ -149,20 +149,28 @@ function isStaffSubrole(
   return STAFF_SUBROLE_OPTIONS.some((option) => option.value === value);
 }
 
+const INVITATION_CONFLICT_GUIDANCE =
+  "A private link is unavailable while an earlier invitation email is pending or unconfirmed, even after revocation. In that case, invite again when your email sender is ready.";
+
+const REISSUE =
+  "Revoke this invitation and invite again if a new invitation is needed.";
+
+const REISSUE_BY_EMAIL =
+  "To send a replacement by email, revoke this invitation and invite again when your email sender is ready.";
+
 const mailDeliveryText: Record<
   NonNullable<PendingInvitation["mail_delivery"]>,
   string
 > = {
   waiting: "Waiting to send.",
   sent: "Email sent.",
-  bounced: "This address bounced. Check the email address before reissuing.",
-  spam: "This address reported mail as spam. Check with the recipient before reissuing.",
-  sender_unready: "Email not sent. Check the organization’s email settings.",
-  suppressed: "Email not sent. This address bounced or was blocked.",
-  do_not_contact:
-    "Email not sent. This person asked not to be contacted. Wait for their permission before reissuing.",
-  uncertain: "Delivery could not be confirmed.",
-  not_sent: "Email not sent.",
+  bounced: `This address bounced. Check the email address before reissuing. ${REISSUE}`,
+  spam: `This address reported mail as spam. Check with the recipient before reissuing. ${REISSUE}`,
+  sender_unready: `Email not sent. Check the organization’s email settings. ${REISSUE}`,
+  suppressed: `Email not sent. This address bounced or was blocked. ${REISSUE}`,
+  do_not_contact: `Email not sent. This person asked not to be contacted. Wait for their permission before reissuing. ${REISSUE}`,
+  uncertain: `Delivery could not be confirmed. A private link is unavailable even after revocation. ${REISSUE_BY_EMAIL}`,
+  not_sent: `Email not sent. ${REISSUE_BY_EMAIL}`,
 };
 
 function isPendingInvitationLive(invitation: PendingInvitation): boolean {
@@ -203,6 +211,9 @@ type CreatedInviteBanner = {
 const ANSWER_UNREAD =
   "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
 
+const HANDOFF_NEW_ACCOUNT =
+  "If the person needs an account, revoke this invitation and invite them again once your email sender is ready.";
+
 function invitationRoleLabel(invitation: PendingInvitation): string {
   if (invitation.role === "missionary") {
     return "Missionary";
@@ -224,7 +235,7 @@ function inviteDialogTitle(created: CreatedInviteBanner | null): string {
     }
 
     case "handoff": {
-      return "Share this invitation";
+      return "This link requires an existing account";
     }
 
     case "already_issued": {
@@ -256,7 +267,7 @@ function inviteDialogDescription(created: CreatedInviteBanner | null): string {
     }
 
     case "handoff": {
-      return "Your organization’s email sender isn’t ready. Share this one-time link privately with the invited person. It is shown only here.";
+      return `Your organization’s email sender isn’t ready. If the person can sign in with the invited email address, share this one-time link privately with them. It’s shown only here. ${HANDOFF_NEW_ACCOUNT}`;
     }
 
     case "already_issued": {
@@ -617,7 +628,11 @@ function InviteMemberDialog({
       if (isUnknownOutcome(failure)) {
         onUnknown(failure);
       } else if (requestIdRef.current === requestId) {
-        setError(failure.message);
+        setError(
+          failure instanceof RefusedWrite && failure.status === 409
+            ? `${failure.message} ${INVITATION_CONFLICT_GUIDANCE}`
+            : failure.message,
+        );
       }
     } finally {
       if (requestIdRef.current === requestId) {
@@ -1520,12 +1535,15 @@ function MembersDirectory({
                   {invitationRoleLabel(invitation)}
                   {` · Expires ${formatExpiry(invitation.expires_at)}`}
                 </ItemDescription>
+                {invitation.delivery_mode === "member_handoff" && (
+                  <ItemDescription className="line-clamp-none">
+                    Private link for existing accounts only.{" "}
+                    {HANDOFF_NEW_ACCOUNT}
+                  </ItemDescription>
+                )}
                 {invitation.mail_delivery && (
                   <ItemDescription className="line-clamp-none">
                     {mailDeliveryText[invitation.mail_delivery]}
-                    {invitation.mail_delivery !== "waiting" &&
-                      invitation.mail_delivery !== "sent" &&
-                      " Revoke this invitation and invite again if a new invitation is needed."}
                   </ItemDescription>
                 )}
               </ItemContent>

@@ -15,6 +15,7 @@ interface CreateMCBootstrapStateInput {
   canManageMembers?: boolean;
   currentMembershipId?: string | null;
   email?: string | null;
+  signInEmail?: string | null;
   firstName?: string | null;
   lastName?: string | null;
   role?: string | null;
@@ -75,6 +76,7 @@ export function createMCBootstrapState(
         ? {
             id: input.userId,
             email: input.email ?? "",
+            signInEmail: input.signInEmail ?? "",
             name: toDisplayName(input.firstName, input.lastName),
             role,
             tenantId: input.tenantId,
