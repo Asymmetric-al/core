@@ -85,7 +85,10 @@ describe("development compilation policy", () => {
   );
 
   it.each([
+    ".bun-version",
     ".vercelignore",
+    "turbo.json",
+    "packages/ui/package.json",
     "scripts/load-workspace-env.mjs",
     "scripts/repair-workspace-links.mjs",
     "scripts/resolve-monorepo-root.mjs",
