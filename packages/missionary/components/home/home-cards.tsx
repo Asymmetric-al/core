@@ -113,6 +113,7 @@ export function SupportCard({
   goalCents,
   goalCurrency,
   metricsCurrency,
+  metricsNoGifts = false,
   thisMonthCents,
   lastMonthCents,
   yearCents,
@@ -126,6 +127,7 @@ export function SupportCard({
   goalCents: number | null;
   goalCurrency: string | null;
   metricsCurrency: string | null;
+  metricsNoGifts?: boolean;
   thisMonthCents: number | null;
   lastMonthCents: number | null;
   yearCents: number | null;
@@ -148,6 +150,9 @@ export function SupportCard({
   // No commitments have no currency to show a zero in.
   const noCommitments = monthlyPartners === 0 && committedCents === null;
   const totalsRetryButton = React.useRef<HTMLButtonElement>(null);
+
+  const totalText = (minorUnits: number | null) =>
+    metricsNoGifts ? "No gifts" : formatCents(minorUnits, metricsCurrency);
 
   const { failureView, ...totalsRetry } = useLoadRetry({
     retryRef: totalsRetryButton,
@@ -205,7 +210,10 @@ export function SupportCard({
           )}
           {noCommitments ? null : goalProgressContent}
         </div>
-        {!metricsLoading && !metricsCurrency && !metricsFailed ? (
+        {!metricsLoading &&
+        !metricsCurrency &&
+        !metricsFailed &&
+        !metricsNoGifts ? (
           <p className="text-sm text-muted-foreground">{MONEY_UNAVAILABLE}</p>
         ) : null}
         {totalsRetry.error ? (
@@ -235,17 +243,17 @@ export function SupportCard({
           <dl className="grid grid-cols-2 gap-4 border-t border-border pt-4 @2xl/support:grid-cols-4">
             <Stat
               label="This month so far"
-              value={formatCents(thisMonthCents, metricsCurrency)}
+              value={totalText(thisMonthCents)}
               loading={metricsLoading}
             />
             <Stat
               label="Last month"
-              value={formatCents(lastMonthCents, metricsCurrency)}
+              value={totalText(lastMonthCents)}
               loading={metricsLoading}
             />
             <Stat
               label="This year"
-              value={formatCents(yearCents, metricsCurrency)}
+              value={totalText(yearCents)}
               loading={metricsLoading}
             />
             <Stat

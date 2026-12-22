@@ -24,6 +24,7 @@ type Row = JsonObject & {
 const text = z.coerce.string();
 
 const parameters = z.looseObject({
+  p_contribution_ids: z.array(z.string()).optional(),
   p_ids: z.array(z.string()).optional(),
   p_posted_gift_ids: z.array(z.string()).optional(),
   p_profile_ids: z.array(z.string()).optional(),
@@ -199,6 +200,12 @@ function createSupabaseFixture(
     if (name === "posted_gift_anonymity_for_staff") {
       return (tables.posted_gift_anonymity ?? []).filter((row) =>
         args.p_posted_gift_ids?.includes(String(row.posted_gift_id)),
+      );
+    }
+
+    if (name === "staff_receipt_delivery_states") {
+      return (tables.staff_receipt_delivery_states ?? []).filter((row) =>
+        args.p_contribution_ids?.includes(text.parse(row.contribution_id)),
       );
     }
 
@@ -658,9 +665,10 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor).not.toHaveProperty("missionaryId");
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
-    expect(client.rpc.mock.calls.map(([name]) => name)).toEqual([
-      "posted_gift_effective_lines_for_staff",
+    expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
       "crm_missionary_labels",
+      "posted_gift_effective_lines_for_staff",
+      "staff_receipt_delivery_states",
     ]);
 
     const labelCall = client.rpc.mock.calls.find(
@@ -732,6 +740,63 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(JSON.stringify(detail)).not.toContain("worker-b");
     },
   );
+
+  it.each([
+    ["bounced", "withheld", "not_sent"],
+    ["complained", "withheld", "not_sent"],
+    ["failed", "failed", "failed"],
+  ])(
+    "shows the Hub's current receipt status after a %s delivery, not the staged gift's sent",
+    async (_mail, state, receiptStatus) => {
+      const client = createSupabaseFixture({
+        ...baseTables,
+        staff_receipt_delivery_states: [
+          {
+            contribution_id: "donation-1",
+            state,
+            receipt_status: receiptStatus,
+            facts_version: 1,
+            receipt_number: 7,
+            reason: null,
+            attempted_at: "2026-05-10T00:02:00.000Z",
+            next_attempt_at: null,
+          },
+        ],
+      });
+
+      const detail = await getAdminCrmDonorDetail({
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: client.sessionClient,
+        tenantId: "tenant-1",
+        viewerCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(detail.giftHistory[0]).toMatchObject({
+        receiptStatus,
+        shared: { receiptStatus },
+      });
+      expect(
+        client.rpc.mock.calls.find(
+          ([name]) => name === "staff_receipt_delivery_states",
+        )?.[1],
+      ).toEqual({
+        p_contribution_ids: ["donation-1"],
+        p_include_attempts: true,
+      });
+    },
+  );
+
+  it("keeps the staged receipt status when the Hub reader has no answer for a gift", async () => {
+    const detail = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture(baseTables).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory[0]?.receiptStatus).toBe("sent");
+  });
 
   it("exposes historical provider record ids only to provider operators", async () => {
     const detail = await getAdminCrmDonorDetail({

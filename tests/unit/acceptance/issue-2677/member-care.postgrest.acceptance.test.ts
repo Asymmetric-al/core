@@ -849,7 +849,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(detailOk.status).toBe(200);
       expect(readColumn(await detailOk.json(), "personnel", "id")).toBe(mA1);
 
-      for (const badId of [randomUUID(), mB1]) {
+      for (const badId of [randomUUID(), mB1, "does-not-exist-w04"]) {
         const detailMiss = await getDetail(
           scopedRequest(`/api/admin/member-care/directory/${badId}`, careA, {
             tenantId: tenantA,
@@ -859,6 +859,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
 
         expect(detailMiss.status).toBe(404);
+        const requestId: unknown = expect.any(String);
+
+        await expect(detailMiss.json()).resolves.toEqual({
+          error: "Not found",
+          requestId,
+        });
       }
 
       const auditMarker = readRequiredRow(

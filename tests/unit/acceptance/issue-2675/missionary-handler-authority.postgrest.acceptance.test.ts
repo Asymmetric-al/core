@@ -247,6 +247,10 @@ describe.skipIf(!configured)(
             "delete from public.account_links where tenant_id=any($1::uuid[])",
             [orgs.map((org) => org.tenant)],
           );
+          await db.query(
+            "delete from authz.memberships where tenant_id=any($1::uuid[])",
+            [orgs.map((org) => org.tenant)],
+          );
           await db.query("delete from auth.users where id=$1", [person]);
 
           for (const table of ["missionaries", "parties", "legal_entities"]) {

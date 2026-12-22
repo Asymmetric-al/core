@@ -1,15 +1,17 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { isTileAllowed } from "@asym/config/tiles";
-import { useMC } from "@asym/lib/mission-control/context";
 import { resolveMissionControlHref } from "@asym/lib/mission-control/routes";
-import { TILES } from "@asym/lib/mission-control/tiles";
+import { WORKFLOWS } from "@asym/lib/mission-control/tiles";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 
 import { getIcon } from "../icon-map";
 
+import type { QuickAction, Role, Tile } from "@asym/lib/mission-control/types";
+
 type QuickActionRef = { tileId: string; actionIndex: number };
+
+type HomeAction = QuickAction & { description?: string };
 
 const ROLE_QUICK_ACTIONS = new Map<string, QuickActionRef[]>(
   Object.entries({
@@ -59,11 +61,17 @@ const ROLE_QUICK_ACTIONS = new Map<string, QuickActionRef[]>(
   }),
 );
 
-export function QuickActionsRow() {
-  const { role, capabilities } = useMC();
+export function getHomeTasks(role: Role, visibleTiles: readonly Tile[]) {
+  const tiles = new Map(visibleTiles.map((tile) => [tile.id, tile]));
+
+  const remainingTasks = new Map(
+    WORKFLOWS.filter((workflow) => tiles.has(workflow.primaryTile)).map(
+      (workflow) => [resolveMissionControlHref(workflow.route), workflow],
+    ),
+  );
 
   const actionRefs =
-    role === "staff" && capabilities.includes("care.access")
+    role === "staff" && tiles.has("care")
       ? [
           { tileId: "care", actionIndex: 0 },
           { tileId: "care", actionIndex: 1 },
@@ -71,28 +79,34 @@ export function QuickActionsRow() {
         ]
       : (ROLE_QUICK_ACTIONS.get(role) ?? ROLE_QUICK_ACTIONS.get("staff") ?? []);
 
-  const actions = actionRefs
-    .flatMap(({ tileId, actionIndex }) => {
-      const tile = TILES.find((t) => t.id === tileId);
+  const actions: HomeAction[] = [];
 
-      if (
-        !tile ||
-        tile.unavailableReason ||
-        !isTileAllowed(tile, role, capabilities)
-      ) {
-        return [];
-      }
+  for (const { tileId, actionIndex } of actionRefs) {
+    const action = tiles.get(tileId)?.quickActions[actionIndex];
 
-      const action = tile.quickActions[actionIndex];
+    if (!action || (action.roles && !action.roles.includes(role))) {
+      continue;
+    }
 
-      if (!action || (action.roles && !action.roles.includes(role))) {
-        return [];
-      }
+    const href = resolveMissionControlHref(action.href);
+    const task = remainingTasks.get(href);
+    remainingTasks.delete(href);
+    actions.push({
+      ...action,
+      href,
+      label: task?.title ?? action.label,
+      description: task?.description,
+    });
 
-      return [{ ...action, tile }];
-    })
-    .slice(0, 4);
+    if (actions.length === 4) {
+      break;
+    }
+  }
 
+  return { actions, workflows: [...remainingTasks.values()] };
+}
+
+export function QuickActionsRow({ actions }: { actions: HomeAction[] }) {
   return (
     <div className="flex flex-wrap gap-4">
       {actions.map((action) => {
@@ -100,11 +114,18 @@ export function QuickActionsRow() {
 
         return (
           <Link
-            key={`${action.tile.id}-${action.label}`}
-            href={resolveMissionControlHref(action.href)}
+            key={action.href}
+            href={action.href}
+            title={action.description}
             className={buttonVariants({ variant: "outline" })}
           >
-            {Icon && <Icon aria-hidden="true" data-icon="inline-start" />}
+            {Icon && (
+              <Icon
+                aria-hidden="true"
+                data-icon="inline-start"
+                className="hidden sm:block"
+              />
+            )}
             {action.label}
           </Link>
         );

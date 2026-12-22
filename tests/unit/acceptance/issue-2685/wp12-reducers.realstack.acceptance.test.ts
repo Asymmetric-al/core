@@ -1916,6 +1916,62 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([{ donor_id: giver.donor, receipted: true }]);
       }));
 
+    it("a monthly renewal is dated by its paid invoice's payment time in the issuer's tax time zone, however late its event is applied (AL-2671 FR-01)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.set_legal_entity_tax_time_zone($1, $2, $3, $4) AS r",
+            [
+              A.tenant,
+              A.entity,
+              "America/Los_Angeles",
+              "Issuer tax time zone for receipts",
+            ],
+          ),
+        );
+
+        const c = await commitment(A, { status: "active" });
+        expect((await paid(c)).outcome).toBe("applied");
+
+        const renewal = invoiceObject(c, { cycle: 1 });
+        const paidAt = 1_802_676_600;
+        const appliedAt = 1_802_952_000;
+        const pi = sid("pi");
+
+        const applied = await invoiceEvent(
+          A,
+          "invoice.paid",
+          {
+            ...renewal,
+            amount_paid: renewal.amount_due,
+            status_transitions: { paid_at: paidAt },
+          },
+          paymentsOf(renewal.id, pi),
+          appliedAt,
+        );
+
+        expect(applied.outcome).toBe("applied");
+
+        await expect(
+          rows(
+            `SELECT pg_catalog.to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS paid_at,
+                    gift_date::text AS gift_date, gift_date_time_zone
+               FROM public.staged_gifts WHERE id = $1`,
+            [applied.staged_gift_id],
+          ),
+        ).resolves.toEqual([
+          {
+            paid_at: "2027-02-15T07:30:00Z",
+            gift_date: "2027-02-14",
+            gift_date_time_zone: "America/Los_Angeles",
+          },
+        ]);
+      }));
+
     it("a monthly gift whose first payment is never made reads as not started and creates no gift, in any event order", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);

@@ -633,7 +633,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
 
       const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}`,
+        `/api/posts?status=${status}&scope=own`,
         (body) => postsResponse.parse(body),
       );
 
@@ -719,7 +719,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   const findStored = useCallback(async (postId: string, status: ReadStatus) => {
     const read = (which: ReadStatus) =>
       fetchDecodedJsonResult(
-        `/api/posts?status=${which}&id=${encodeURIComponent(postId)}&limit=1`,
+        `/api/posts?status=${which}&scope=own&id=${encodeURIComponent(postId)}&limit=1`,
         (body) => postsResponse.parse(body),
       );
 
@@ -994,7 +994,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           : beginDraftRead();
 
       const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}`,
+        `/api/posts?status=${status}&scope=own`,
         (body) => postsResponse.parse(body),
       );
 
@@ -1786,10 +1786,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     }
 
     Promise.resolve(refreshPendingFollowRequestCount()).catch(() => undefined);
-    const name = request?.name ?? "They";
-    toast.success(
-      approved ? `${name} can now follow your updates` : "Request declined",
-    );
+    toast.success(approved ? "Request accepted" : "Request declined");
   };
 
   const heldUpdate = editingPostId
