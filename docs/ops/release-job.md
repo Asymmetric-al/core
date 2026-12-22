@@ -3220,41 +3220,80 @@ the missing prerequisite before retrying.
 ### Import file and staging purge (AL-2671: `20270258010000`)
 
 `20270258010000_al2671_import_purge.sql` adds the import worker's purge
-step. Once `apps/admin` is promoted, each ten-minute `import-schedule` run
-first purges expired imports, at most ten steps, then works on active
-imports as before. A step removes the batch's uploaded file from the private
-`core-imports` bucket through the storage service and checks that it is
-gone, then deletes up to 1,000 of the batch's staged rows. The step that
-deletes the last row records `purged_at` and one `import.purged` audit row
-with no row content.
+step. It ships report-only: it finds and reports what it would delete and
+deletes nothing until the owner turns deletion on (ADR-IM-015 point 12).
+
+Once `apps/admin` is promoted, each ten-minute `import-schedule` run first
+works on active imports as before, then runs the purge with its own budget of
+10 seconds. It always reads the report first. The run output carries it as
+`purge.deletes`, `purge.total` (batches due now) and `purge.due` (the first
+100 in the order the purge takes them: batch, organization, state, date and
+any purge problem, no row content). While `purge.deletes` is false the run
+stops there.
+
+With deletion on, a run takes up to ten due batches. A step removes the
+batch's uploaded file from the private `core-imports` bucket through the
+storage service and checks that it is gone, each call limited to 5 seconds,
+then deletes up to 1,000 of the batch's staged rows. A call that runs out of
+time counts as not removed. The step that deletes the last row records
+`purged_at` and one `import.purged` audit row with no row content.
+
+To turn deletion on, the owner runs this in the production project's SQL
+editor, as `postgres`, with the reason:
+
+```sql
+SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
+```
+
+It records the new value, the time, the database role that ran it and the
+reason in `private.import_purge_settings`, and one `import.purge_deletes_changed`
+audit row. `false` with a reason returns the purge to report-only. No tenant,
+staff or service session can read or change the setting. To read it:
+
+```sql
+SELECT deletes, changed_at, changed_by, reason FROM private.import_purge_settings;
+```
 
 The file and the staged rows are kept until the batch's `purge_at`, which the
 import commands set:
 
 | Batch                                 | File and staged rows are deleted                        |
 | ------------------------------------- | ------------------------------------------------------- |
-| An upload that was never checked      | 24 hours after the upload was issued                    |
+| An upload that was never checked      | 24 hours after the last upload attempt                  |
 | A checked file that was not committed | 14 days after the check finished                        |
 | A rejected or stopped batch           | 14 days after the check finished                        |
 | A committed batch, reversed or not    | 30 days after the commit, when its reversal window ends |
 
+An upload attempt either issues the upload or retries it, and a retry signs a
+new upload link. Each link is valid for 7,200 seconds (2 hours, the storage
+service's signed-upload lifetime; the owner confirms the hosted value), so an
+unchecked upload is purged at least 22 hours after every link it was given
+has expired, and within 24 hours and one run of its last attempt.
+
 An unchecked upload or an uncommitted checked file is first marked
 `rejected` with the problem `expired`, so nothing can check, commit or upload
-it again. A paused or running batch is never purged. A batch whose `held` is
-set is never purged; once the hold is released the next run purges it. No
-command sets a hold yet.
+it again, and the Imports page shows it as Discarded. From 7 days before its
+date, the page shows the date on which it will be discarded. A paused or
+running batch is never purged. A batch whose `held` is set is never purged;
+once the hold is released the next run purges it. No command sets a hold yet.
 
 The purge keeps the batch record for the life of the account: its state,
 counts, digest, expected and actual totals, problem, who issued and committed
 it, its outcomes and its bindings. Every Party, donor, worker, fund, gift and
 external identifier the import wrote keeps its `import_batch_id`.
 
-A batch whose file cannot be removed keeps its file and its rows. The Imports
-page shows it with the problem `file_not_removed`, and the schedule's run
-output counts it under `purge.unremoved`. The next run after its 60-second
-lease tries again, and the problem clears when a step succeeds. To list such
-batches, and batches whose purge is more than a day late, run this read-only
-query:
+Each run takes the organization tried least recently first, then the batch
+tried least recently, then the oldest date. One organization's failing,
+locked or large batches therefore never hold back another organization's: a
+due batch of another organization is purged in the same run or the next.
+
+A batch whose file cannot be removed keeps its file and its rows. Its status
+reports `purge_problem` `file_not_removed`, kept apart from the import's own
+`problem`, and the run output counts it under `purge.unremoved`. It is tried
+again no sooner than one hour after its last try, and while fewer than ten
+batches are due a run, within one hour and ten minutes. The problem clears
+when a step succeeds. To list such batches, and batches whose purge is more
+than a day late, run this read-only query:
 
 ```sql
 SELECT tenant_id, id, state, purge_at, purge_problem
@@ -3269,10 +3308,14 @@ SELECT tenant_id, id, state, purge_at, purge_problem
 
 For a release that carries it:
 
-- Until `apps/admin` is promoted, the older build never calls the purge
-  step: nothing is deleted, and the Imports page shows what it showed before.
-- After the promotion, batches whose date passed before the release are
-  purged over the first runs, ten steps a run.
+- Until `apps/admin` is promoted, the older build never calls the purge:
+  nothing is reported or deleted, and the Imports page shows what it showed
+  before.
+- After the promotion, every run reports and nothing is deleted until the
+  owner turns deletion on.
+- Once deletion is on, batches whose date passed while the purge was
+  report-only are purged over the first runs, ten a run. Their drafts are
+  discarded then, without a further notice.
 - Its committed-check, its locks, its Recovery and its Down are in the file's
   header.
 
