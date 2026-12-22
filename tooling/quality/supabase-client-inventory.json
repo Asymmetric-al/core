@@ -8531,6 +8531,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2686/wp13-purge-review.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 165,
+    "column": 26,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts",
     "scope": "test",
     "line": 85,
