@@ -1,16 +1,58 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  POSTGRES_IMAGE as CI_POSTGRES_IMAGE,
+  postgresRunArgs,
+} from "../api-contract/stack.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { isLoopbackDatabaseUrl, psqlConnection } from "../lib/psql.mjs";
+import { readAppliedMigrations } from "../release/lib/ledgers.mjs";
+import { queryJson } from "../release/lib/postgres.mjs";
+import {
+  buildFingerprint,
+  captureFingerprint,
+  diffFingerprints,
+  formatFingerprintDiff,
+} from "../release/schema-fingerprint.mjs";
 
 const POSTGRES_IMAGE =
   "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
 
 const DATABASE_NAME = "asym_phase11_restore";
 const CONTAINER_DUMP_PATH = "/tmp/phase11-restore.dump";
+
+const ROW_COUNTS_SQL = `
+SET row_security = off;
+SELECT coalesce(json_object_agg(name, held ORDER BY name), '{}'::json)::text
+FROM (
+  SELECT n.nspname || '.' || c.relname AS name,
+    (xpath('/row/held/text()', query_to_xml(
+      format('SELECT count(*) AS held FROM %I.%I', n.nspname, c.relname),
+      false, true, '')))[1]::text::bigint AS held
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p') AND n.nspname !~ '^(pg_|information_schema$)'
+) AS counted;`;
+
+const OWNER_ONLY_ACCESS_SQL = `
+SELECT coalesce(json_agg(key), '[]'::json)::text
+FROM (
+  SELECT 'schema ' || nspname AS key FROM pg_namespace
+  WHERE nspacl = acldefault('n', nspowner)
+  UNION ALL
+  SELECT 'relation ' || n.nspname || '.' || c.relname
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relacl =
+    acldefault((CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END)::"char", c.relowner)
+) AS spelled_out;`;
+
+const ROLES_WITHOUT_PASSWORD_SQL = `
+SELECT coalesce(json_agg(rolname ORDER BY rolname), '[]'::json)::text
+FROM pg_authid WHERE rolcanlogin AND rolpassword IS NULL;`;
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
@@ -39,6 +81,8 @@ function waitForPostgres(container) {
     try {
       dockerExec(container, [
         "pg_isready",
+        "-h",
+        "127.0.0.1",
         "-U",
         "postgres",
         "-d",
@@ -52,6 +96,304 @@ function waitForPostgres(container) {
   }
 
   throw new Error(`Timed out waiting for ${container}`);
+}
+
+function withFile(file, flags, work) {
+  const descriptor = openSync(file, flags);
+
+  try {
+    work(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+export function dumpDatabase(databaseUrl) {
+  if (!isLoopbackDatabaseUrl(databaseUrl)) {
+    throw new Error(
+      "The restore rehearsal takes a database on this machine only.",
+    );
+  }
+
+  const { connection, env } = psqlConnection(databaseUrl);
+  const directory = mkdtempSync(path.join(os.tmpdir(), "asym-rehearsal-"));
+  const file = path.join(directory, "database.dump");
+
+  const dump = (args, stdout) =>
+    run(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--network",
+        "host",
+        "-e",
+        "PGPASSWORD",
+        CI_POSTGRES_IMAGE,
+        ...args,
+      ],
+      { env, stdio: ["ignore", stdout, "pipe"] },
+    );
+
+  const remove = () => rmSync(directory, { recursive: true, force: true });
+
+  try {
+    withFile(file, "w", (descriptor) => {
+      dump(["pg_dump", "--format=custom", connection], descriptor);
+    });
+
+    const roles = dump(
+      [
+        "pg_dumpall",
+        "--roles-only",
+        "--no-role-passwords",
+        "--dbname",
+        connection,
+      ],
+      "pipe",
+    );
+
+    return {
+      file,
+      roles,
+      database: decodeURIComponent(new URL(databaseUrl).pathname.slice(1)),
+      remove,
+    };
+  } catch (error) {
+    remove();
+    throw error;
+  }
+}
+
+export function restoreIntoNewServer({ file, roles, database }) {
+  const container = safeName("asym-rehearsal-target");
+  const password = randomBytes(24).toString("hex");
+  const stop = () => run("docker", ["rm", "-f", "-v", container]);
+  const login = ["-U", "postgres", "-d", DATABASE_NAME];
+
+  run(
+    "docker",
+    postgresRunArgs({
+      name: container,
+      network: "bridge",
+      pgPort: 0,
+      database: DATABASE_NAME,
+    }),
+    { env: { ...process.env, POSTGRES_PASSWORD: password } },
+  );
+
+  try {
+    waitForPostgres(container);
+    run(
+      "docker",
+      [
+        "exec",
+        "-i",
+        container,
+        "psql",
+        "-X",
+        "-q",
+        "-v",
+        "ON_ERROR_STOP=1",
+        ...login,
+      ],
+      {
+        input: roles.replace(/^CREATE ROLE postgres;$/m, ""),
+        stdio: ["pipe", "ignore", "pipe"],
+      },
+    );
+    withFile(file, "r", (descriptor) => {
+      run(
+        "docker",
+        [
+          "exec",
+          "-i",
+          container,
+          "pg_restore",
+          "--exit-on-error",
+          "--clean",
+          "--if-exists",
+          "--create",
+          ...login,
+        ],
+        { stdio: [descriptor, "ignore", "pipe"] },
+      );
+    });
+
+    const address = run("docker", ["port", container, "5432/tcp"]).trim();
+
+    return {
+      url: `postgresql://postgres:${password}@${address}/${encodeURIComponent(database)}`,
+      stop,
+    };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}
+
+function comparableDefinition(key, definition, ownerOnly) {
+  if (key.startsWith("function ")) {
+    return definition;
+  }
+
+  if (!/^(?:schema|relation|policy) /.test(key)) {
+    return definition.replaceAll(/[()]/g, "");
+  }
+
+  const parsed = JSON.parse(definition);
+
+  if (ownerOnly.has(key)) {
+    parsed.acl = null;
+  }
+
+  parsed.roles?.sort();
+
+  return JSON.stringify(parsed).replaceAll(/[()]/g, "");
+}
+
+function readDatabase(databaseUrl) {
+  const read = (label, sql) => queryJson({ databaseUrl, sql, label });
+
+  const ownerOnly = new Set(
+    read("read the access lists", OWNER_ONLY_ACCESS_SQL),
+  );
+
+  const { entries } = captureFingerprint({ databaseUrl });
+
+  return {
+    schema: buildFingerprint(
+      entries.map(([key, definition]) => [
+        key,
+        comparableDefinition(key, definition, ownerOnly),
+      ]),
+    ),
+    migrations: readAppliedMigrations({ databaseUrl }),
+    rows: new Map(
+      Object.entries(read("count the rows of each table", ROW_COUNTS_SQL)),
+    ),
+  };
+}
+
+function migrationProblems(label, source, restored) {
+  return [
+    ["the source", source, new Set(restored)],
+    ["the restored copy", restored, new Set(source)],
+  ].flatMap(([side, applied, others]) => {
+    const only = applied.filter((name) => !others.has(name));
+
+    return only.length > 0
+      ? [`${label} migrations only in ${side}: ${only.join(", ")}`]
+      : [];
+  });
+}
+
+const heldBy = (held) =>
+  held === undefined ? "no table" : `${held} ${held === 1 ? "row" : "rows"}`;
+
+function rowProblems(source, restored) {
+  return [...new Set([...source.keys(), ...restored.keys()])].flatMap(
+    (table) => {
+      const before = source.get(table);
+      const after = restored.get(table);
+
+      return before === after
+        ? []
+        : [
+            `${table}: ${heldBy(before)} in the source, ${after ?? "no table"} in the restored copy`,
+          ];
+    },
+  );
+}
+
+const headOf = (applied) => ({
+  head: applied.at(-1) ?? null,
+  applied: applied.length,
+});
+
+export function compareRestoredDatabase({ source, restored }) {
+  const before = readDatabase(source);
+  const after = readDatabase(restored);
+  const { supabase, payload } = before.migrations;
+
+  if (supabase.length + payload.length === 0) {
+    throw new Error(
+      "The source database records no applied migration, so a restore of it proves nothing.",
+    );
+  }
+
+  const schema = diffFingerprints(before.schema, after.schema);
+
+  const problems = [
+    ...(schema.equal
+      ? []
+      : [
+          formatFingerprintDiff(schema, {
+            expectedLabel: "the source",
+            actualLabel: "the restored copy",
+          }),
+        ]),
+    ...migrationProblems("Supabase", supabase, after.migrations.supabase),
+    ...migrationProblems("Payload", payload, after.migrations.payload),
+    ...rowProblems(before.rows, after.rows),
+  ];
+
+  return {
+    status: problems.length === 0 ? "passed" : "failed",
+    problems,
+    schemaObjects: before.schema.count,
+    heads: { supabase: headOf(supabase), payload: headOf(payload) },
+    tables: before.rows.size,
+    rows: [...before.rows.values()].reduce((sum, held) => sum + held, 0),
+    rolesWithoutPassword: queryJson({
+      databaseUrl: restored,
+      sql: ROLES_WITHOUT_PASSWORD_SQL,
+      label: "list the roles without a password",
+    }),
+  };
+}
+
+export function rehearseRestore(databaseUrl) {
+  const dump = dumpDatabase(databaseUrl);
+
+  try {
+    const server = restoreIntoNewServer(dump);
+
+    try {
+      return compareRestoredDatabase({
+        source: databaseUrl,
+        restored: server.url,
+      });
+    } finally {
+      server.stop();
+    }
+  } finally {
+    dump.remove();
+  }
+}
+
+const formatHead = ({ head, applied }) =>
+  head === null ? "none recorded" : `${head} (${applied} applied)`;
+
+export function formatRestoreRehearsal(outcome) {
+  return [
+    "# Restore rehearsal with Core's schema",
+    "",
+    `Status: ${outcome.status.toUpperCase()}`,
+    `Postgres image: ${CI_POSTGRES_IMAGE}`,
+    "Scope: a dump of a database on this machine, restored into a new container. This is not the hosted rehearsal: it says nothing about a hosted project, its backups, its stored files or its Auth settings.",
+    `Schema objects compared: ${outcome.schemaObjects}`,
+    `Supabase migration head: ${formatHead(outcome.heads.supabase)}`,
+    `Payload migration head: ${formatHead(outcome.heads.payload)}`,
+    `Tables compared: ${outcome.tables} (${outcome.rows} rows)`,
+    `Custom roles that need a new password: ${outcome.rolesWithoutPassword.join(", ") || "none"}`,
+    ...(outcome.problems.length > 0
+      ? ["Differences:", ...outcome.problems.map((problem) => `- ${problem}`)]
+      : []),
+    "Production touched: no",
+    "Secrets printed: no",
+    "",
+  ].join("\n");
 }
 
 export function parseRestoreCount(text) {
@@ -220,8 +562,37 @@ export function runBackupRestoreProof() {
   }
 }
 
+export function runCli(
+  argv,
+  { env = process.env, log = console.log, rehearse = rehearseRestore } = {},
+) {
+  if (argv.length === 0) {
+    const summary = runBackupRestoreProof();
+    log(formatBackupRestoreSummary(summary));
+
+    return summary.status === "passed" ? 0 : 1;
+  }
+
+  const [option, variable, ...rest] = argv;
+  const databaseUrl = env[variable];
+
+  if (option !== "--database-url-env" || !databaseUrl || rest.length > 0) {
+    throw new Error(
+      "Usage: backup-restore-proof.mjs [--database-url-env <NAME>], where <NAME> is a set variable that holds the address of a migrated database on this machine.",
+    );
+  }
+
+  const outcome = rehearse(databaseUrl);
+  log(formatRestoreRehearsal(outcome));
+
+  return outcome.status === "passed" ? 0 : 1;
+}
+
 if (invokedDirectly(import.meta.url)) {
-  const summary = runBackupRestoreProof();
-  console.log(formatBackupRestoreSummary(summary));
-  process.exitCode = summary.status === "passed" ? 0 : 1;
+  try {
+    process.exitCode = runCli(process.argv.slice(2));
+  } catch (error) {
+    console.error(`backup-restore-proof: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
