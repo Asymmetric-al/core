@@ -1098,17 +1098,37 @@ describe("CRM record drawer", () => {
     expect(within(activity).getByText("No gifts recorded yet")).toBeTruthy();
   });
 
-  it("explains an empty gift list when lifetime giving includes gifts outside it", () => {
-    const dialog = renderDrawer();
+  it.each([
+    { lifetimeGivingCents: 241_000, lastGiftAt: null, amount: "$2,410.00" },
+    { lifetimeGivingCents: 0, lastGiftAt: contact.lastGiftAt, amount: "$0.00" },
+  ])(
+    "points to the summary without assuming why the gift list is empty at $amount",
+    ({ lifetimeGivingCents, lastGiftAt, amount }) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              lifetimeGivingCents,
+              lastGiftAt,
+            },
+          }),
+        ),
+      );
+      const dialog = renderDrawer();
 
-    const history = within(dialog).getByRole("region", {
-      name: "Gift history",
-    });
+      const history = within(dialog).getByRole("region", {
+        name: "Gift history",
+      });
 
-    expect(within(dialog).getByText("$2,410.00")).toBeTruthy();
-    expect(history.textContent).not.toContain("No gifts recorded yet");
-    expect(history.textContent).toMatch(/imported gifts.*lifetime giving/i);
-  });
+      expect(within(dialog).getByText(amount)).toBeTruthy();
+      expect(within(history).getByText("No gifts listed here")).toBeTruthy();
+      expect(history.textContent).toMatch(/summary above/i);
+      expect(history.textContent).not.toMatch(
+        /imported gifts|no gifts recorded/i,
+      );
+    },
+  );
 
   it("shows loading instead of a false empty timeline while detail loads", () => {
     hooks.detail.mockReturnValue({ ...query(undefined), isLoading: true });
