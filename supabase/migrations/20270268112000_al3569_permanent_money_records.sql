@@ -11,6 +11,10 @@
 -- sweep. service_role keeps SELECT, INSERT and UPDATE, as on
 -- public.contribution_refund_attempts (20260710170000).
 --
+-- This narrows decision D-111 (service_role keeps the platform's default
+-- privileges until WP4's exit) for DELETE on these six tables only. Every other
+-- table, public.donations included, stays as D-111 ruled.
+--
 -- Unchanged: the tables' owner, the cascade from public.donations, which runs
 -- as the owner of the table it deletes from and not as the caller, and every
 -- other role. No row is read or written.
