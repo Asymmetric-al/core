@@ -425,7 +425,7 @@ export const navigation: NavItem[] = [
         id: "admin-funds",
         title: "Funds",
         href: "/settings/funds",
-        requiredCapability: "contributions.apply_corrections",
+        requiredCapability: "contributions.manage_settings",
         keywords: ["organization funds", "fund shortcuts", "restricted funds"],
       },
       {

@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
 import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
-import { POST as createFund } from "../../../../../packages/api/src/admin/funds/index";
+import {
+  GET as listFunds,
+  POST as createFund,
+} from "../../../../../packages/api/src/admin/funds/index";
 import {
   POST as pinFund,
   PUT as setShortcuts,
@@ -49,12 +52,12 @@ function makeRequest(method: string, path: string, body?: unknown) {
   });
 }
 
-describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cross-org P0002 (404) through the fund handlers", () => {
+describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cross-org P0002 (404) through all seven fund handlers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("refuses staff:finance (non-tenant-admin) with 403 across the six fund commands before any sessionClient call", async () => {
+  it("refuses staff:finance (non-tenant-admin) with 403 across all seven handlers before any sessionClient call", async () => {
     const rpc = vi.fn();
     const from = vi.fn();
     vi.stubGlobal(
@@ -75,6 +78,7 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
     };
 
     const responses = await Promise.all([
+      listFunds(makeRequest("GET", "/api/admin/organization-funds")),
       createFund(
         makeRequest("POST", "/api/admin/organization-funds", {
           legalEntityId: ENTITY_OTHER,

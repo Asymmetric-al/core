@@ -804,12 +804,10 @@ type FundDialog =
 
 function FundsSection({
   funds,
-  canManage,
   shortcuts,
   onSettled,
 }: {
   funds: readonly OrganizationFund[];
-  canManage: boolean;
   shortcuts: Shortcuts;
   onSettled: Settle;
 }) {
@@ -823,13 +821,11 @@ function FundsSection({
         <h2 id={headingId} className="text-base font-semibold">
           All funds
         </h2>
-        {canManage ? (
-          <Button type="button" onClick={() => setDialog({ kind: "create" })}>
-            New fund
-          </Button>
-        ) : null}
+        <Button type="button" onClick={() => setDialog({ kind: "create" })}>
+          New fund
+        </Button>
       </div>
-      {canManage && shortcuts.atLimit ? (
+      {shortcuts.atLimit ? (
         <p className="text-sm text-muted-foreground">
           Six funds are pinned. Unpin one to pin another.
         </p>
@@ -854,17 +850,15 @@ function FundsSection({
                   </p>
                 </ItemContent>
                 <ItemActions className="max-w-full flex-wrap">
-                  {canManage ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Edit ${fund.name}`}
-                      onClick={() => setDialog({ kind: "edit", fund })}
-                    >
-                      Edit
-                    </Button>
-                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Edit ${fund.name}`}
+                    onClick={() => setDialog({ kind: "edit", fund })}
+                  >
+                    Edit
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -874,7 +868,7 @@ function FundsSection({
                   >
                     What donors receive
                   </Button>
-                  {canManage && fund.is_active ? (
+                  {fund.is_active ? (
                     <>
                       <Button
                         type="button"
@@ -977,32 +971,23 @@ function FundsLoading() {
 
 function FundsLoaded({
   funds,
-  canManage,
   onSettled,
 }: {
   funds: readonly OrganizationFund[];
-  canManage: boolean;
   onSettled: Settle;
 }) {
   const shortcuts = useShortcuts(funds, onSettled);
 
   return (
     <div className="flex flex-col gap-8">
-      {canManage ? (
-        <ShortcutsSection funds={funds} shortcuts={shortcuts} />
-      ) : null}
-      <FundsSection
-        funds={funds}
-        canManage={canManage}
-        shortcuts={shortcuts}
-        onSettled={onSettled}
-      />
+      <ShortcutsSection funds={funds} shortcuts={shortcuts} />
+      <FundsSection funds={funds} shortcuts={shortcuts} onSettled={onSettled} />
       <DeductibilityDefaultsSection onSettled={onSettled} />
     </div>
   );
 }
 
-function FundsScreen({ canManage }: { canManage: boolean }) {
+function FundsScreen() {
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -1025,13 +1010,7 @@ function FundsScreen({ canManage }: { canManage: boolean }) {
   let body: ReactNode;
 
   if (query.data) {
-    body = (
-      <FundsLoaded
-        funds={query.data}
-        canManage={canManage}
-        onSettled={refresh}
-      />
-    );
+    body = <FundsLoaded funds={query.data} onSettled={refresh} />;
   } else if (query.isError) {
     body = (
       <Alert variant="destructive" role="alert">
@@ -1064,13 +1043,9 @@ function FundsScreen({ canManage }: { canManage: boolean }) {
 export default function FundsPage() {
   const { capabilities } = useMC();
 
-  if (!capabilities.includes("contributions.apply_corrections")) {
+  if (!capabilities.includes("contributions.manage_settings")) {
     return <FundsNoAccess />;
   }
 
-  return (
-    <FundsScreen
-      canManage={capabilities.includes("contributions.manage_settings")}
-    />
-  );
+  return <FundsScreen />;
 }

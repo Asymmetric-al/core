@@ -46,7 +46,7 @@ export const GET = withOperation(
       );
     }
   },
-  { capability: "contributions.apply_corrections" },
+  { capability: ORGANIZATION_FUNDS_CAPABILITY },
 );
 
 export const POST = withOperation(

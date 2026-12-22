@@ -24,20 +24,29 @@
 -- 4. Three commands, each with a reason, a crm_command_logs row and an
 --    audit_logs row: set_fund_deductibility, set_deductibility_default and
 --    set_gift_line_deductibility. Two readers: deductibility_defaults and
---    gift_deductibility_inputs. All five need contributions.apply_corrections,
---    which Finance and administrators hold; the other fund commands need
---    contributions.manage_settings, which Finance does not hold.
+--    gift_deductibility_inputs. A fund's answer, the defaults and their
+--    reader need contributions.manage_settings, like every other fund command;
+--    only administrators hold it. A gift's reader and the answer for one line
+--    need contributions.apply_corrections, which Finance holds too.
 --    The precedence itself is one pure function,
 --    packages/api/src/receipts/deductibility.ts.
 --
 -- Nothing is backfilled. A fund or gift from before this file has no answer,
 -- which the resolver counts as fully deductible and reports as unconfirmed.
 --
--- Locks: each ADD COLUMN is nullable with no default, so nothing is
--- rewritten. The check on donation_intake_lines is NOT VALID, so its rows are
--- not scanned; they are all NULL there. The checks on funds, legal_entities
--- and tenants scan those small tables once. lock_timeout = '5s' stops rather
--- than queue behind traffic.
+-- Locks. This file never waits for a table while it holds another, so no live
+-- giving command, which locks the tenant's row first and a fund later, is ever
+-- the victim of a deadlock with it. It takes ACCESS EXCLUSIVE on
+-- public.tenants, public.legal_entities, public.funds and
+-- public.donation_intake_lines in one step, tenants first and each NOWAIT.
+-- When one is in use, it lets go of all four, sleeps 0.10 to 0.25 seconds and
+-- tries again, 40 times at most (about 4 to 10 seconds). Then it stops with
+-- 55P03 al575_deductibility_busy, having changed nothing, and can be run
+-- again. Once it holds them, reads and writes of the four tables wait until
+-- COMMIT, which is short: each ADD COLUMN is nullable with no default, so
+-- nothing is rewritten; the check on donation_intake_lines is NOT VALID, so
+-- its rows, all NULL there, are not scanned; and the checks on the other three
+-- scan those small tables once. lock_timeout = '5s' bounds any other lock.
 --
 -- Recovery. Nothing here is written to run twice: a run lost between its
 -- COMMIT and its ledger row stops on the next run at its first ALTER TABLE
@@ -49,6 +58,32 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.tenants IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.legal_entities IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.funds IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.donation_intake_lines IN ACCESS EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'al575_deductibility_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table 20270268080000 needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Run the migration again.';
+      END IF;
+      RAISE NOTICE 'al575_lock_retry try=%', v_try;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
 
 ALTER TABLE public.funds
   ADD COLUMN deductibility_policy TEXT,
@@ -427,8 +462,8 @@ DECLARE
   v_reason TEXT;
   v_before JSONB;
 BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.apply_corrections');
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'contributions.apply_corrections');
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.manage_settings');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'contributions.manage_settings');
   v_answer := private.read_deductibility_answer(p_answer);
   v_reason := private.read_deductibility_reason(p_reason);
 
@@ -480,7 +515,7 @@ DECLARE
   v_reason TEXT;
   v_before TEXT;
 BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.apply_corrections');
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.manage_settings');
   v_reason := private.read_deductibility_reason(p_reason);
   IF p_policy NOT IN ('fully_deductible', 'non_deductible') THEN
     RAISE EXCEPTION 'deductibility_answer_invalid' USING ERRCODE = '22023';
@@ -492,7 +527,7 @@ BEGIN
   IF p_legal_entity_id IS NULL THEN
     v_before := private.set_tenant_deductibility_default(v_ctx.tenant_id, p_policy);
   END IF;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'contributions.apply_corrections');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'contributions.manage_settings');
 
   IF p_legal_entity_id IS NOT NULL THEN
     SELECT le.deductibility_policy
@@ -535,7 +570,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
 BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.apply_corrections');
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.manage_settings');
 
   RETURN pg_catalog.jsonb_build_object(
     'tenant_default', private.tenant_deductibility_default(v_ctx.tenant_id),

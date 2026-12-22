@@ -24,7 +24,9 @@ import {
 import { withOperation } from "../shared/with-operation";
 import type { OperationRouteContext } from "../shared/with-operation";
 
-const CAPABILITY = "contributions.apply_corrections";
+const FUND_CAPABILITY = "contributions.manage_settings";
+
+const GIFT_CAPABILITY = "contributions.apply_corrections";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -178,7 +180,7 @@ export const fundPOST = withOperation(
       return toErrorResponse(error, SAVE_FAILED, requestId);
     }
   },
-  { capability: CAPABILITY },
+  { capability: FUND_CAPABILITY },
 );
 
 export const defaultsGET = withOperation(
@@ -196,7 +198,7 @@ export const defaultsGET = withOperation(
       return toErrorResponse(error, READ_FAILED, requestId);
     }
   },
-  { capability: CAPABILITY },
+  { capability: FUND_CAPABILITY },
 );
 
 export const defaultsPUT = withOperation(
@@ -222,7 +224,7 @@ export const defaultsPUT = withOperation(
       return toErrorResponse(error, SAVE_FAILED, requestId);
     }
   },
-  { capability: CAPABILITY },
+  { capability: FUND_CAPABILITY },
 );
 
 export const giftGET = withOperation(
@@ -272,7 +274,7 @@ export const giftGET = withOperation(
       return toErrorResponse(error, READ_FAILED, requestId);
     }
   },
-  { capability: CAPABILITY },
+  { capability: GIFT_CAPABILITY },
 );
 
 export const giftLinePOST = withOperation(
@@ -298,5 +300,5 @@ export const giftLinePOST = withOperation(
       return toErrorResponse(error, SAVE_FAILED, requestId);
     }
   },
-  { capability: CAPABILITY },
+  { capability: GIFT_CAPABILITY },
 );

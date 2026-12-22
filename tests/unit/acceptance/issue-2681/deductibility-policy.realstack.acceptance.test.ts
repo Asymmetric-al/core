@@ -76,8 +76,9 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
   const world = async () => {
     const seeded = await rest2aWorld(db);
     const finance = await staff(db, seeded.A, "finance");
+    const admin = await staff(db, seeded.A, "admin");
 
-    return { ...seeded, finance };
+    return { ...seeded, finance, admin };
   };
 
   const setFund = (
@@ -294,23 +295,23 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
   });
 
   describe("the fund's answer", () => {
-    it("is saved by Finance with its description and value, and the audit log keeps who, why and what was there", () =>
+    it("is saved by an administrator with its description and value, and the audit log keeps who, why and what was there", () =>
       inTx(db, async () => {
-        const { A, finance } = await world();
-        const saved = await setFund(finance, A.fund, DINNER);
+        const { A, admin } = await world();
+        const saved = await setFund(admin, A.fund, DINNER);
         expect(saved.ok, saved.message).toBe(true);
         expect(readRow(saved.rows[0]?.r)).toMatchObject({
           fund_id: A.fund,
           answer: DINNER,
         });
-        expect((await setFund(finance, A.fund, null)).ok).toBe(true);
+        expect((await setFund(admin, A.fund, null)).ok).toBe(true);
         await expect(audits(A, "fund_deductibility_set")).resolves.toEqual([
           {
-            user_id: finance.user,
+            user_id: admin.user,
             resource_type: "fund",
             resource_id: A.fund,
             details: {
-              assignment_id: finance.assignment,
+              assignment_id: admin.assignment,
               before: null,
               after: DINNER,
               reason: REASON,
@@ -322,14 +323,18 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
         ]);
       }));
 
-    it("is refused to staff who cannot manage giving settings, to another organization, and for the fee fund", () =>
+    it("is refused to Finance and other staff who cannot manage giving settings, to another organization, and for the fee fund", () =>
       inTx(db, async () => {
-        const { A, B, feeA, finance } = await world();
+        const { A, B, feeA, finance, admin } = await world();
         const mobilizer = await staff(db, A, "development");
         const stranger = await staff(db, B, "admin");
-        await expect(setFund(mobilizer, A.fund, RAFFLE)).resolves.toMatchObject(
-          { ok: false, code: "42501" },
-        );
+
+        for (const refused of [mobilizer, finance]) {
+          await expect(setFund(refused, A.fund, RAFFLE)).resolves.toMatchObject(
+            { ok: false, code: "42501" },
+          );
+        }
+
         await expect(setFund(stranger, A.fund, RAFFLE)).resolves.toMatchObject({
           ok: false,
           code: "P0002",
@@ -337,20 +342,20 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
         await expect(
           setFund(stranger, A.fund, RAFFLE, REASON, A.tenant),
         ).resolves.toMatchObject({ ok: false, code: "42501" });
-        await expect(setFund(finance, feeA, RAFFLE)).resolves.toMatchObject({
+        await expect(setFund(admin, feeA, RAFFLE)).resolves.toMatchObject({
           ok: false,
           code: "P0002",
         });
-        await expect(
-          setFund(await staff(db, A, "admin"), A.fund, RAFFLE),
-        ).resolves.toMatchObject({ ok: true });
+        await expect(setFund(admin, A.fund, RAFFLE)).resolves.toMatchObject({
+          ok: true,
+        });
       }));
 
     it("needs a reason and a complete answer", () =>
       inTx(db, async () => {
-        const { A, finance } = await world();
+        const { A, admin } = await world();
         await expect(
-          setFund(finance, A.fund, RAFFLE, "no"),
+          setFund(admin, A.fund, RAFFLE, "no"),
         ).resolves.toMatchObject({
           ok: false,
           code: "22023",
@@ -368,7 +373,7 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
           "in_kind",
         ]) {
           await expect(
-            setFund(finance, A.fund, answer),
+            setFund(admin, A.fund, answer),
             JSON.stringify(answer),
           ).resolves.toMatchObject({
             ok: false,
@@ -382,22 +387,22 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
   describe("the defaults", () => {
     it("are kept for each issuer and for the organization, and the organization keeps its other settings", () =>
       inTx(db, async () => {
-        const { A, B, finance } = await world();
+        const { A, B, admin } = await world();
         await role(db, null);
         await db.query(
           `update public.tenants set org_settings='{"kept":true}' where id=$1`,
           [A.tenant],
         );
-        expect((await setDefault(finance, A.entity, "non_deductible")).ok).toBe(
+        expect((await setDefault(admin, A.entity, "non_deductible")).ok).toBe(
           true,
         );
-        expect((await setDefault(finance, null, "fully_deductible")).ok).toBe(
+        expect((await setDefault(admin, null, "fully_deductible")).ok).toBe(
           true,
         );
 
         const read = await asCaller(
           db,
-          finance,
+          admin,
           "select public.deductibility_defaults($1) as r",
           [A.tenant],
         );
@@ -429,7 +434,7 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
           { s: { kept: true, deductibility_policy: "fully_deductible" } },
         ]);
 
-        expect((await setDefault(finance, null, null)).ok).toBe(true);
+        expect((await setDefault(admin, null, null)).ok).toBe(true);
         await role(db, null);
 
         const cleared = await db.query(
@@ -473,13 +478,11 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
 
     it("cannot describe goods, name another organization's issuer, or be set or read without the right", () =>
       inTx(db, async () => {
-        const { A, B, finance } = await world();
+        const { A, B, finance, admin } = await world();
         const mobilizer = await staff(db, A, "development");
 
         for (const policy of ["has_goods_services", "in_kind", "other"]) {
-          await expect(
-            setDefault(finance, null, policy),
-          ).resolves.toMatchObject({
+          await expect(setDefault(admin, null, policy)).resolves.toMatchObject({
             ok: false,
             code: "22023",
             message: "deductibility_answer_invalid",
@@ -487,19 +490,26 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
         }
 
         await expect(
-          setDefault(finance, B.entity, "non_deductible"),
+          setDefault(admin, B.entity, "non_deductible"),
         ).resolves.toMatchObject({ ok: false, code: "P0002" });
-        await expect(
-          setDefault(mobilizer, null, "non_deductible"),
-        ).resolves.toMatchObject({ ok: false, code: "42501" });
-        await expect(
-          asCaller(
-            db,
-            mobilizer,
-            "select public.deductibility_defaults($1) as r",
-            [A.tenant],
-          ),
-        ).resolves.toMatchObject({ ok: false, code: "42501" });
+
+        for (const refused of [mobilizer, finance]) {
+          for (const entity of [null, A.entity]) {
+            await expect(
+              setDefault(refused, entity, "non_deductible"),
+            ).resolves.toMatchObject({ ok: false, code: "42501" });
+          }
+
+          await expect(
+            asCaller(
+              db,
+              refused,
+              "select public.deductibility_defaults($1) as r",
+              [A.tenant],
+            ),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+        }
+
         await role(db, null);
         await expect(
           attempt(
@@ -512,12 +522,12 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
   });
 
   describe("the answer for one gift line", () => {
-    it("is read beside the fund's answer and both defaults, so that each step of the precedence is known", () =>
+    it("is read by Finance beside the fund's answer and both defaults, so that each step of the precedence is known", () =>
       inTx(db, async () => {
-        const { A, hostsA, finance } = await world();
+        const { A, hostsA, finance, admin } = await world();
         const missionary = await worker(db, A, "standard");
-        await setFund(finance, A.fund, DINNER);
-        await setDefault(finance, A.entity, "fully_deductible");
+        await setFund(admin, A.fund, DINNER);
+        await setDefault(admin, A.entity, "fully_deductible");
 
         const donation = await giftOf(
           hostsA.site,

@@ -155,10 +155,10 @@ test("sets the sections side by side on wide screens instead of one narrow colum
   expect(layout).toContain("max-xl:max-w-3xl");
 });
 
-test("lists Funds under Giving only for an assignment that holds contributions.apply_corrections (AL-2681)", () => {
+test("lists Funds under Giving only for an assignment that holds contributions.manage_settings (AL-2681)", () => {
   workspace.capabilities = [
     "admin.dashboard.access",
-    "contributions.apply_corrections",
+    "contributions.manage_settings",
   ];
   renderSettings();
   const giving = screen.getByRole("region", { name: "Giving" });

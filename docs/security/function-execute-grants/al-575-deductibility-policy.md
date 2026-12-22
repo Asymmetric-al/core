@@ -22,9 +22,12 @@
 
 Migration `20270268080000_al575_deductibility_policy.sql` adds the answer to
 "what did the donor receive in return" and the commands that keep it. The three
-commands and the two readers are human commands that need
-`contributions.apply_corrections`, which Finance and administrators hold. Each
-command writes one `crm_command_logs` row and one `audit_logs` row with the
+commands and the two readers are human commands. `set_fund_deductibility`,
+`set_deductibility_default` and `deductibility_defaults` need
+`contributions.manage_settings`, like every other fund command; only
+administrators hold it. `gift_deductibility_inputs` and
+`set_gift_line_deductibility` need `contributions.apply_corrections`, which
+Finance holds too. Each command writes one `crm_command_logs` row and one `audit_logs` row with the
 answer before, the answer after and the reason. The `private` functions are
 helpers and no request role may run them. `tenant_guard` runs the two that read
 and write the organization's default, because it holds no privilege on

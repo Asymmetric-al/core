@@ -75,7 +75,7 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Your organization's own funds, what donors see about each, and the shortcuts staff use.",
         href: "/settings/funds",
         icon: Landmark,
-        requiredCapability: "contributions.apply_corrections",
+        requiredCapability: "contributions.manage_settings",
       },
     ],
   },

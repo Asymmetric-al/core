@@ -374,7 +374,7 @@ describe("Mission Control destinations by role", () => {
     expect(importHrefs("fundraising", ["crm.read"])).toEqual([]);
   });
 
-  it("finds Funds under Administration, offered to whoever holds contributions.apply_corrections (AL-2681, AL-575)", () => {
+  it("finds Funds under Administration, offered only with contributions.manage_settings (AL-2681)", () => {
     expect(findNavDestination("/settings/funds")).toMatchObject({
       item: { id: "admin" },
       sub: { id: "admin-funds", title: "Funds" },
@@ -391,11 +391,8 @@ describe("Mission Control destinations by role", () => {
     expect(
       fundsHrefs("admin", [
         "admin.dashboard.access",
-        "contributions.apply_corrections",
+        "contributions.manage_settings",
       ]),
-    ).toHaveLength(1);
-    expect(
-      fundsHrefs("finance", ["contributions.apply_corrections"]),
     ).toHaveLength(1);
     expect(
       fundsHrefs("finance", [
@@ -422,7 +419,7 @@ describe("Mission Control destinations narrowed by their pages", () => {
       "admin.dashboard.access",
       "care.access",
       "sites.manage",
-      "contributions.apply_corrections",
+      "contributions.manage_settings",
       "imports.commit",
     ]);
 

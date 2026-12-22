@@ -40,14 +40,17 @@ const staff = staffRequests(
   async (url, request) => await staffRpc(url, request, USER, TENANT, rpc),
 );
 
-function caller(staffRole: "finance" | "development"): Caller {
+function caller(
+  staffRole: "finance" | "development",
+  isTenantAdmin = false,
+): Caller {
   return {
     userId: USER,
     email: "staff@example.org",
     tenantId: TENANT,
     role: "staff",
     staffRole,
-    isTenantAdmin: false,
+    isTenantAdmin,
     assignmentId: "00000000-0000-4000-8000-00000000a0a1",
     revision: "1",
     profileId: "00000000-0000-4000-8000-000000000001",
@@ -103,10 +106,10 @@ const refused = (code: string, message: string) =>
 describe("AL-575: the routes that keep and show deductibility answers", () => {
   beforeEach(() => {
     rpc.mockReset();
-    staff.select(caller("finance"));
+    staff.select(caller("finance", true));
   });
 
-  it("lets Finance answer for a fund and clear the answer, on the caller's token", async () => {
+  it("lets an administrator answer for a fund and clear the answer, on the caller's token", async () => {
     for (const answer of [DINNER, null]) {
       answered({ tenant_id: TENANT, fund_id: FUND, answer });
       const response = await setFund({ answer });
@@ -221,7 +224,48 @@ describe("AL-575: the routes that keep and show deductibility answers", () => {
     });
   });
 
+  it("counts a covered fee with the gift it belongs to", async () => {
+    answered({
+      currency: "usd",
+      legal_entity_default: "non_deductible",
+      tenant_default: null,
+      lines: [
+        {
+          line_id: LINE_ONE,
+          line_number: 1,
+          amount: 10_000,
+          is_fee_cover: false,
+          designation_name: "General Fund",
+          override: null,
+          fund: {
+            id: FUND,
+            answer: { deductibility_policy: "fully_deductible" },
+          },
+        },
+        {
+          line_id: LINE_TWO,
+          line_number: 2,
+          amount: 300,
+          is_fee_cover: true,
+          designation_name: null,
+          override: null,
+          fund: null,
+        },
+      ],
+    });
+
+    await expect((await readGift()).json()).resolves.toMatchObject({
+      deductible_total: 10_300,
+      is_confirmed: true,
+      lines: [
+        { facts: { source: "fund" } },
+        { facts: { source: "fee_cover", deductible_amount: 300 } },
+      ],
+    });
+  });
+
   it("answers for one gift line", async () => {
+    staff.select(caller("finance"));
     answered({
       tenant_id: TENANT,
       line_id: LINE_ONE,
@@ -293,17 +337,31 @@ describe("AL-575: the routes that keep and show deductibility answers", () => {
     expect((await readGift()).status).toBe(500);
   });
 
-  it("refuses staff who do not hold contributions.apply_corrections", async () => {
-    staff.select(caller("development"));
+  it("keeps a fund's answer and the defaults for contributions.manage_settings, which Finance does not hold", async () => {
+    staff.select(caller("finance"));
 
     for (const response of await Promise.all([
       setFund(),
       setDefault(),
-      setLine(),
-      readGift(),
       defaultsGET(request("GET")),
     ])) {
       expect(response.status).toBe(403);
+      expect(errorAnswer.parse(await response.json()).error).toBe(
+        "Forbidden: requires contributions.manage_settings",
+      );
+    }
+
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("refuses a gift's answers to staff who do not hold contributions.apply_corrections", async () => {
+    staff.select(caller("development"));
+
+    for (const response of await Promise.all([setLine(), readGift()])) {
+      expect(response.status).toBe(403);
+      expect(errorAnswer.parse(await response.json()).error).toBe(
+        "Forbidden: requires contributions.apply_corrections",
+      );
     }
 
     expect(rpc).not.toHaveBeenCalled();
