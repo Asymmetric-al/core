@@ -30,7 +30,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270265010000_al3339_ism28_invoice_line_pages.sql restores
+-- Down: rollback_20270311040000_al3339_ism28_invoice_line_pages.sql restores
 -- the earlier body. Gifts recorded meanwhile stay recorded; later invoices
 -- with more lines than the event lists go to reconciliation again.
 
