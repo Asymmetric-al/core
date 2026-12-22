@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { ADMIN_URL, asRole } from "../issue-2674/harness";
 import {
@@ -18,12 +19,27 @@ const ONE_ROW = {
   donors: `(filter: { id: { eq: "${fixtureIds.donorRecord}" } })`,
   media_assets: `(filter: { id: { eq: "${fixtureIds.image}" } })`,
   media_uses: `(filter: { asset_id: { eq: "${fixtureIds.avatar}" } })`,
+  missionaries: `(filter: { id: { eq: "${fixtureIds.workerRecord}" } })`,
+  posts: `(filter: { id: { eq: "${fixtureIds.update}" } })`,
+  profiles: `(filter: { user_id: { eq: "${fixtureIds.donor}" } })`,
 };
 
 const CARE_IMAGE = {
   media_assets: `(filter: { id: { eq: "${fixtureIds.careImage}" } })`,
   media_uses: `(filter: { asset_id: { eq: "${fixtureIds.careImage}" } })`,
 };
+
+const ANSWER = z.object({
+  data: z
+    .record(
+      z.string(),
+      z.object({
+        edges: z.array(z.object({ node: z.object({ nodeId: z.string() }) })),
+      }),
+    )
+    .nullish(),
+  errors: z.array(z.object({ message: z.string() })).default([]),
+});
 
 test.runIf(required && !ADMIN_URL)(
   "local-supabase supplies the stack's database (fails, never skips)",
@@ -49,7 +65,21 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     function rowsQuery(table: string, filter = "") {
-      return `select graphql_public.graphql(null, '{ ${table}Collection${filter} { edges { node { nodeId } } } }')::text as answer`;
+      return `select graphql_public.graphql(null, '{ ${table}Collection${filter} { edges { node { nodeId } } } }') as answer`;
+    }
+
+    function rowsIn(
+      table: string,
+      row: unknown,
+      expectedErrors: string[] = [],
+    ) {
+      const { answer } = z.object({ answer: ANSWER }).parse(row);
+
+      expect(answer.errors.map(({ message }) => message)).toEqual(
+        expectedErrors,
+      );
+
+      return answer.data?.[`${table}Collection`]?.edges.length ?? 0;
     }
 
     async function readersOf(table: string, filter?: string) {
@@ -57,16 +87,23 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const name of callerNames) {
         const caller = callers[name];
+        const visitor = caller.sub === null;
 
         const answer = await as(
-          caller.sub === null ? "anon" : "authenticated",
+          visitor ? "anon" : "authenticated",
           caller,
           rowsQuery(table, filter),
         );
 
         expect(answer.code, `${name}: ${answer.message}`).toBeNull();
 
-        if (JSON.stringify(answer.rows).includes("nodeId")) {
+        const found = rowsIn(
+          table,
+          answer.rows[0],
+          visitor ? [`Unknown field "${table}Collection" on type Query`] : [],
+        );
+
+        if (found > 0) {
           readers.push(name);
         }
       }
@@ -74,10 +111,19 @@ describe.skipIf(!ADMIN_URL)(
       return readers;
     }
 
+    async function storedRows(table: string, filter?: string) {
+      const stored = await db.query(rowsQuery(table, filter));
+
+      return rowsIn(table, stored.rows[0]);
+    }
+
     it.each(Object.entries(TABLE_READERS))(
       "%s gives its row to %j and to nobody else",
       async (table, readers) => {
         const filter = Object.entries(ONE_ROW).find(([name]) => name === table);
+        await expect(storedRows(table, filter?.[1])).resolves.toBeGreaterThan(
+          0,
+        );
         await expect(readersOf(table, filter?.[1])).resolves.toEqual(readers);
       },
     );
@@ -85,8 +131,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(Object.entries(CARE_IMAGE))(
       "%s gives a Member Care image's row to nobody",
       async (table, filter) => {
-        const everyRow = await db.query(rowsQuery(table, filter));
-        expect(JSON.stringify(everyRow.rows)).toContain("nodeId");
+        await expect(storedRows(table, filter)).resolves.toBeGreaterThan(0);
         await expect(readersOf(table, filter)).resolves.toEqual([]);
       },
     );

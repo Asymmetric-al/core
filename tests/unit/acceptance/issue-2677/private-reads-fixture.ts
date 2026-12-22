@@ -10,7 +10,9 @@ const ids = {
   finance: randomUUID(),
   fundraiser: randomUUID(),
   care: randomUUID(),
+  careUploader: randomUUID(),
   administrator: randomUUID(),
+  operator: randomUUID(),
   donor: randomUUID(),
   otherDonor: randomUUID(),
   worker: randomUUID(),
@@ -20,7 +22,9 @@ const ids = {
   financeRow: randomUUID(),
   fundraiserRow: randomUUID(),
   careRow: randomUUID(),
+  careUploaderRow: randomUUID(),
   administratorRow: randomUUID(),
+  operatorRow: randomUUID(),
   donorRow: randomUUID(),
   otherDonorRow: randomUUID(),
   workerRow: randomUUID(),
@@ -43,9 +47,15 @@ const ids = {
   pledge: randomUUID(),
   binding: randomUUID(),
   image: randomUUID(),
-  updateImage: randomUUID(),
+  unattachedUpload: randomUUID(),
   careImage: randomUUID(),
+  careNoteImage: randomUUID(),
   avatar: randomUUID(),
+  recurring: randomUUID(),
+  recurringLine: randomUUID(),
+  recurringCohort: randomUUID(),
+  update: randomUUID(),
+  replay: randomUUID(),
 };
 
 export type FixtureId = keyof typeof ids;
@@ -78,6 +88,14 @@ const MEMBERSHIPS: [
   ],
   ["careRow", "care", "organization", "staff", "member_care", false],
   [
+    "careUploaderRow",
+    "careUploader",
+    "organization",
+    "staff",
+    "member_care",
+    false,
+  ],
+  [
     "administratorRow",
     "administrator",
     "organization",
@@ -85,6 +103,7 @@ const MEMBERSHIPS: [
     "development",
     true,
   ],
+  ["operatorRow", "operator", "organization", "staff", "development", true],
   ["donorRow", "donor", "organization", "donor", null, false],
   ["otherDonorRow", "otherDonor", "organization", "donor", null, false],
   ["workerRow", "worker", "organization", "missionary", null, false],
@@ -114,6 +133,11 @@ export const callers = {
   administrator: {
     sub: "administrator",
     headers: headers("organization", "administratorRow"),
+  },
+  operatorWithSecondFactor: {
+    sub: "operator",
+    aal: "aal2",
+    headers: headers("organization", "operatorRow"),
   },
   donor: { sub: "donor", headers: headers("organization", "donorRow") },
   otherDonor: {
@@ -154,7 +178,9 @@ const PEOPLE = [
   "finance",
   "fundraiser",
   "care",
+  "careUploader",
   "administrator",
+  "operator",
   "donor",
   "otherDonor",
   "worker",
@@ -182,6 +208,10 @@ async function seedPeople(db: pg.Client) {
       ([row, person, organization, role, staffRole, administrator]) =>
         `(${quoted(row)}, ${quoted(person)}, ${quoted(organization)}, '${role}', ${staffRole ? `'${staffRole}'` : "null"}, ${administrator}, true)`,
     ).join(", ")}`,
+  );
+  await db.query(
+    `insert into authz.platform_operators (user_id, added_by, reason)
+     values (${quoted("operator")}, 'al3552', 'Reads their own replay')`,
   );
 }
 
@@ -212,6 +242,7 @@ async function seedParties(db: pg.Client) {
       id: quoted(worker),
       tenant_id: quoted("organization"),
       party_id: quoted(worker),
+      funding_goal: `${GIFT_CENTS}`,
     });
   }
 
@@ -496,13 +527,100 @@ async function seedGiftHistory(db: pg.Client) {
   });
 }
 
+async function seedRecurringGift(db: pg.Client) {
+  const tenant = { tenant_id: quoted("organization") };
+  const account = { provider_account_id: "'acct_al3552'", livemode: "false" };
+  const group = { group_id: quoted("recurring") };
+  const line = { line_id: quoted("recurringLine") };
+
+  await insertRow(db, "recurring_groups", {
+    ...tenant,
+    ...account,
+    id: quoted("recurring"),
+    donor_id: quoted("donorRecord"),
+    party_id: quoted("donorRecord"),
+    legal_entity_id: quoted("entity"),
+    binding_id: quoted("binding"),
+    currency: "'usd'",
+    cadence: "'monthly'",
+    pm_class: "'card'",
+    surface: "'website'",
+    is_anonymous: "false",
+    commitment_status: "'active'",
+  });
+  await insertRow(db, "recurring_lines", {
+    ...tenant,
+    ...group,
+    id: quoted("recurringLine"),
+    legal_entity_id: quoted("entity"),
+    missionary_id: quoted("workerRecord"),
+    status: "'active'",
+  });
+  await insertRow(db, "recurring_line_terms", {
+    ...tenant,
+    ...group,
+    ...line,
+    missionary_id: quoted("workerRecord"),
+    amount_cents: `${GIFT_CENTS}`,
+    by_kind: "'intake'",
+  });
+  await insertRow(db, "recurring_cohorts", {
+    ...tenant,
+    ...account,
+    ...group,
+    id: quoted("recurringCohort"),
+    binding_id: quoted("binding"),
+    ctrl_state: "'managed'",
+  });
+  await insertRow(db, "recurring_schedule_epochs", {
+    ...tenant,
+    cohort_id: quoted("recurringCohort"),
+    cadence: "'monthly'",
+    giving_tz: "'UTC'",
+  });
+}
+
+async function seedMessages(db: pg.Client) {
+  const tenant = { tenant_id: quoted("organization") };
+
+  await insertRow(db, "audit_logs", {
+    ...tenant,
+    details: `'{"amount":${GIFT_CENTS}}'::jsonb`,
+  });
+  await insertRow(db, "notification_queue", {
+    ...tenant,
+    donor_id: quoted("donorRecord"),
+    payload: `'{"amount":${GIFT_CENTS}}'::jsonb`,
+  });
+  await insertRow(db, "support_message_attachments", {
+    ...tenant,
+    url: "'https://files.example.test/al3552.png'",
+  });
+  await insertRow(db, "posts", {
+    ...tenant,
+    id: quoted("update"),
+    ministry_assignment_id: quoted("workerRecord"),
+    author_user_id: quoted("worker"),
+    review_state: "'submitted'",
+    status: "'draft'",
+    title: "'An update nobody has approved'",
+    image_url: "'https://files.example.test/update.png'",
+    media: `'[{"url":"https://files.example.test/update.png"}]'::jsonb`,
+  });
+  await db.query(
+    "update public.profiles set avatar_url = 'https://files.example.test/me.png' where user_id = $1",
+    [ids.donor],
+  );
+}
+
 async function seedMedia(db: pg.Client) {
   const tenant = { tenant_id: quoted("organization") };
 
   for (const [asset, owner, purpose] of [
     ["image", "administrator", "null"],
-    ["updateImage", "worker", "null"],
-    ["careImage", "care", "'care-note'"],
+    ["unattachedUpload", "worker", "null"],
+    ["careImage", "careUploader", "'care-thread'"],
+    ["careNoteImage", "careUploader", "'care-note'"],
     ["avatar", "donor", "null"],
   ] as const) {
     await insertRow(db, "media_assets", {
@@ -529,6 +647,11 @@ async function seedMedia(db: pg.Client) {
   await insertRow(db, "media_uses", {
     ...tenant,
     asset_id: quoted("careImage"),
+    care_activity_id: "gen_random_uuid()",
+  });
+  await insertRow(db, "media_uses", {
+    ...tenant,
+    asset_id: quoted("careNoteImage"),
     care_private_note_id: "gen_random_uuid()",
   });
   await insertRow(db, "donor_avatar_uploads", {
@@ -541,7 +664,7 @@ async function seedMedia(db: pg.Client) {
   });
   await insertRow(db, "ministry_media_uploads", {
     ...tenant,
-    asset_id: quoted("updateImage"),
+    asset_id: quoted("unattachedUpload"),
     ministry_assignment_id: quoted("workerRecord"),
     created_by: quoted("worker"),
   });
@@ -559,7 +682,8 @@ async function seedMedia(db: pg.Client) {
   });
   await insertRow(db, "eve_replay_artifacts", {
     ...tenant,
-    owner_profile_id: quoted("administrator"),
+    id: quoted("replay"),
+    owner_profile_id: `(select id from public.profiles where user_id = ${quoted("operator")})`,
     artifact_kind: "'replay'",
     storage_path: `'${ids.organization}/${ids.fund}/${ids.entity}.json'`,
   });
@@ -573,6 +697,8 @@ export async function seedPrivateRecords(db: pg.Client) {
   await seedCorrectedGift(db);
   await seedReceipts(db);
   await seedGiftHistory(db);
+  await seedRecurringGift(db);
+  await seedMessages(db);
   await seedMedia(db);
   await db.query("set local session_replication_role = origin");
 }

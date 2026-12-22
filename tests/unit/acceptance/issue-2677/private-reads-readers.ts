@@ -2,9 +2,19 @@ import { fixtureIds, GIFT_CENTS, GIVER } from "./private-reads-fixture";
 
 import type { CallerName, FixtureId } from "./private-reads-fixture";
 
-const STAFF = ["finance", "fundraiser", "care", "administrator"] as const;
+const STAFF = [
+  "finance",
+  "fundraiser",
+  "care",
+  "administrator",
+  "operatorWithSecondFactor",
+] as const;
 
-const MONEY_STAFF = ["finance", "administrator"] as const;
+const MONEY_STAFF = [
+  "finance",
+  "administrator",
+  "operatorWithSecondFactor",
+] as const;
 
 const DONOR_AND_STAFF = [...STAFF, "donor"] as const;
 
@@ -22,6 +32,7 @@ export const PUBLIC_REFERENCE_TABLES = ["currency_metadata"];
 
 export const TABLE_READERS = {
   assets: STAFF,
+  audit_logs: STAFF,
   campaigns: STAFF,
   contribution_adjustments: STAFF,
   contribution_approval_policies: STAFF,
@@ -35,7 +46,7 @@ export const TABLE_READERS = {
   donor_pledges: DONOR_WORKER_AND_STAFF,
   donors: DONOR_AND_STAFF,
   email_send_logs: STAFF,
-  eve_replay_artifacts: [],
+  eve_replay_artifacts: ["operatorWithSecondFactor"],
   funds: STAFF,
   gift_disputes: MONEY_STAFF,
   gift_receipt_facts: STAFF,
@@ -44,6 +55,8 @@ export const TABLE_READERS = {
   media_uses: STAFF,
   ministry_media_uploads: STAFF,
   ministry_profile_revisions: [...STAFF, "worker"],
+  missionaries: [...STAFF, "worker"],
+  notification_queue: STAFF,
   payment_account_bindings: STAFF,
   payment_onboarding_intents: STAFF,
   payment_provider_accounts: STAFF,
@@ -52,15 +65,74 @@ export const TABLE_READERS = {
   posted_gift_lines: STAFF,
   posted_gift_successors: MONEY_STAFF,
   posted_gifts: STAFF,
+  posts: ["worker"],
+  profiles: ["donor"],
   staged_gift_allocations: STAFF,
   staged_gifts: STAFF,
+  support_message_attachments: STAFF,
 } satisfies Record<string, Readers>;
 
 export const TABLE_ROWS = {
   donors: `id = ${id("donorRecord")}`,
   media_assets: `id = ${id("image")}`,
   media_uses: `asset_id = ${id("avatar")}`,
+  missionaries: `id = ${id("workerRecord")}`,
+  posts: `id = ${id("update")}`,
+  profiles: `user_id = ${id("donor")}`,
 } satisfies Partial<Record<keyof typeof TABLE_READERS, string>>;
+
+const ASSISTANT = "the assistant's own records, for its verified operator";
+
+const DESIGN = "the design of a mail or a PDF, and the runs that print it";
+
+const DESK = "how the support desk is set up, and its conversations";
+
+const LAYOUT = "how a staff member arranged a list";
+
+export const NOT_A_GIFT_OR_A_PRIVATE_IMAGE = {
+  crm_command_logs: "which CRM command ran, without what it carried",
+  crm_record_links: "which record of a retired CRM a record came from",
+  crm_table_named_views: LAYOUT,
+  crm_table_tenant_defaults: LAYOUT,
+  crm_table_user_preferences: LAYOUT,
+  donor_merge_candidates: "two donor records that may be one person",
+  email_inbound_messages: "how many files an incoming mail had, never a file",
+  email_template_versions: DESIGN,
+  email_templates: DESIGN,
+  eve_audit_events: ASSISTANT,
+  eve_engineering_findings: ASSISTANT,
+  eve_engineering_monitor_configs: ASSISTANT,
+  eve_launch_manifests: ASSISTANT,
+  eve_launch_records: ASSISTANT,
+  eve_model_policies: ASSISTANT,
+  eve_notification_records: ASSISTANT,
+  eve_retention_lifecycle_events: ASSISTANT,
+  eve_run_summaries: ASSISTANT,
+  eve_shared_context_claims: ASSISTANT,
+  eve_shared_context_resolutions: ASSISTANT,
+  locations: "the picture an organization shows for a place",
+  mission_control_attention_items: "which record a staff member should look at",
+  mission_control_automation_activity_logs: "what an automation rule did",
+  mission_control_automation_rules: "what an automation rule should do",
+  pdf_template_audit_events: DESIGN,
+  pdf_template_batch_jobs: DESIGN,
+  pdf_template_batches: DESIGN,
+  pdf_template_renders: DESIGN,
+  pdf_template_versions: DESIGN,
+  pdf_templates: DESIGN,
+  site_releases: "what an organization has published, without its content",
+  support_agents: "the photo a support colleague shows to people who write in",
+  support_audit_log: DESK,
+  support_automation_rules: DESK,
+  support_bulk_move_operations: DESK,
+  support_business_hours: DESK,
+  support_conversations: DESK,
+  support_macros: DESK,
+  support_messages: DESK,
+  support_saved_views: DESK,
+  tenant_email_settings: "where the mail provider reports to",
+  workflow_notification_policies: "who hears about a workflow",
+};
 
 export const CARE_IMAGE_ROWS = {
   media_assets: `id = ${id("careImage")}`,
@@ -118,6 +190,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("donor_annual_activity", "extract(year from current_date)::int", [
     "donor",
   ]),
+  read("donor_live_recurring_commitments", organization, ["donor"]),
   read("donor_own_avatar_state", "", ["donor"], new RegExp(fixtureIds.avatar)),
   read("donor_own_donations", "", ["donor"]),
   read("donor_own_gift_page", "", ["donor"]),
@@ -128,29 +201,44 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("donor_own_receipt_file_projections", list("posted"), ["donor"]),
   read("donor_own_receipt_file_states", list("posted"), ["donor"]),
   read("donor_own_refund_entry_count", list("corrected"), ["donor"], NOT_ZERO),
+  read("donor_recurring_commitments", organization, ["donor"]),
+  read(
+    "list_payment_legal_entities",
+    organization,
+    ["administrator", "operatorWithSecondFactor"],
+    new RegExp(fixtureIds.entity),
+  ),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
   read("missionary_own_follower_requests", "", ["worker"]),
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),
   read("missionary_own_legacy_gifts", "", ["worker"]),
   read("missionary_own_partners", list("donorRecord"), ["worker"]),
+  read(
+    "missionary_own_workspace_record",
+    "",
+    ["worker"],
+    new RegExp(fixtureIds.workerRecord),
+  ),
   read("missionary_posted_effective_lines", "", ["worker"]),
   read("missionary_posted_lines_page", "", ["worker"]),
+  read("missionary_recurring_support", organization, ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
+  read("read_contribution_change_approvals", `${id("posted")}, false`, STAFF),
   read("resolve_signed_in_media_access", id("image"), [], YES, "a staff image"),
   read(
     "resolve_signed_in_media_access",
-    id("updateImage"),
+    id("unattachedUpload"),
     ["worker"],
     YES,
-    "an unpublished update image",
+    "a worker's unattached upload",
   ),
   read(
     "resolve_signed_in_media_access",
     id("careImage"),
     ["care"],
     YES,
-    "a care image",
+    "an image a colleague put in a care thread",
   ),
   read(
     "resolve_signed_in_media_access",
@@ -160,11 +248,25 @@ export const FUNCTION_READS: FunctionRead[] = [
     "a donor's photo",
   ),
   read(
+    "resolve_signed_in_media_access",
+    id("careNoteImage"),
+    [],
+    YES,
+    "an image in a colleague's private care note",
+  ),
+  read(
+    "resolve_signed_in_media_tenant",
+    id("careNoteImage"),
+    [],
+    ANY_ROW,
+    "an image in a colleague's private care note",
+  ),
+  read(
     "resolve_signed_in_media_tenant",
     id("careImage"),
     ["care"],
     ANY_ROW,
-    "a care image",
+    "an image a colleague put in a care thread",
   ),
   read(
     "resolve_staff_media_access",
@@ -175,17 +277,17 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read(
     "resolve_staff_media_access",
-    id("updateImage"),
+    id("unattachedUpload"),
     [],
     ANY_ROW,
-    "an unpublished update image",
+    "a worker's unattached upload",
   ),
   read(
     "resolve_staff_media_access",
     id("careImage"),
     [],
     ANY_ROW,
-    "a care image",
+    "an image a colleague put in a care thread",
   ),
   read(
     "resolve_staff_media_access",
@@ -194,6 +296,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     ANY_ROW,
     "a donor's photo",
   ),
+  read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
   read("staff_contributions_summary", "", STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
@@ -223,6 +326,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     "with its attempts",
   ),
   read("staff_receipt_file_projection", id("donation"), MONEY_STAFF),
+  read("staff_recurring_commitments", organization, STAFF),
   read("staff_staged_gift_holds", id("staged"), STAFF, /large_gift/),
   read(
     "web_studio_fund_subject",
@@ -236,7 +340,101 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   admin_comment_authors: "names of people who comment on updates",
   admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
+  caller_has_donor_history: "whether the caller's own login is a donor's",
+  current_user_suspended_donor_assignments: "the caller's own memberships",
+  donor_own_feed_context: "the caller's own donor record id",
   feed_post_authors: "public names of the authors of updates",
+  member_care_directory_rows: "workers and their care, for Member Care staff",
   missionary_own_tasks: "a worker's own to-do list",
+  organization_website_host: "the organization's public web address",
+  platform_eve_retention_list_expired_artifacts: ASSISTANT,
+  post_comment_authors: "names of people who comment on an update",
+  post_comments_for_reader: "comments on an update the caller may read",
   staff_post_authors: "public names of the authors of updates",
+  web_studio_publish_hosts: "the organization's public web addresses",
+};
+
+export const PUBLIC_ANSWERS = {
+  admit_public_media: "admits an image a published page shows",
+  admit_public_request: "finds the published site behind a web address",
+  admit_public_request_v2: "finds the published site behind a web address",
+  checkout_giving_config: "the public settings of a giving form",
+  list_public_organization_funds: "funds an organization offers to the public",
+  read_public_project_frame: "a published project page",
+  read_public_site: "a published site's name and menu",
+  read_public_worker_frame: "a published worker page",
+  resolve_home_host: "the home address of a web address",
+  resolve_verified_host: "the organization behind a web address",
+};
+
+const RECURRING = "changes a recurring gift";
+
+const FUND = "changes a fund";
+
+const UPLOAD = "starts, finishes or removes an upload";
+
+const REPLAY = "writes or clears an assistant replay";
+
+export const CHANGES_SOMETHING = {
+  abandon_eve_replay_artifact: REPLAY,
+  admit_donor_avatar_finalize: UPLOAD,
+  admit_own_media_finalize: UPLOAD,
+  adopt_recurring_invoice_case: RECURRING,
+  apply_posted_gift_item: "corrects a gift",
+  approve_and_post_staged_gift: "posts a gift",
+  attach_recurring_setup: RECURRING,
+  authorize_receipt_resend: "allows a receipt to be sent again",
+  begin_payment_account_onboarding: "opens a payment account",
+  cancel_recurring: RECURRING,
+  cancel_recurring_staff: RECURRING,
+  change_recurring_amount: RECURRING,
+  close_organization_fund: FUND,
+  close_returned_staged_gift: "closes a returned gift",
+  complete_eve_replay_artifact: REPLAY,
+  contain_media_asset: "blocks an image",
+  correct_posted_gift: "corrects a gift",
+  create_giving_source_code: "adds a source code",
+  create_organization_fund: FUND,
+  create_worker: "adds a worker",
+  decide_contribution_change_request: "decides a requested correction",
+  decide_follower_request: "decides who may follow a worker",
+  delete_media_asset: UPLOAD,
+  invite_worker: "invites a worker",
+  issue_import_upload: UPLOAD,
+  pin_organization_fund: FUND,
+  platform_eve_retention_claim_artifact: REPLAY,
+  platform_eve_retention_finalize_artifact: REPLAY,
+  platform_eve_retention_release_artifact: REPLAY,
+  prepare_eve_replay_artifact: REPLAY,
+  prepare_recurring_pm_setup: RECURRING,
+  record_domain_attachment: "records that a web address is connected",
+  record_missionary_partner_activity: "writes down a talk with a partner",
+  relink_staged_gift_donor: "names another donor for a waiting gift",
+  request_contribution_change: "asks for a correction",
+  request_gift_refund: "asks for a refund",
+  request_receipt_resend: "asks for a receipt to be sent again",
+  request_receipt_resends: "asks for receipts to be sent again",
+  request_site_publish: "publishes a site",
+  resolve_gift_hold: "settles a hold on a gift",
+  review_staged_gift_allocations: "changes where a waiting gift goes",
+  save_ministry_update: "saves an update",
+  set_contribution_approval_policy: "sets who approves corrections",
+  set_donor_avatar: UPLOAD,
+  set_large_gift_threshold: "sets what counts as a large gift",
+  set_legal_entity_tax_id: "sets a legal entity's tax number",
+  set_organization_fund_shortcuts: FUND,
+  set_organization_fund_visibility: FUND,
+  set_recurring_pm: RECURRING,
+  start_care_media_upload: UPLOAD,
+  start_donor_avatar_upload: UPLOAD,
+  start_media_upload: UPLOAD,
+  start_own_media_upload: UPLOAD,
+  submit_ministry_update: "hands in an update",
+  submit_profile_revision: "hands in a profile",
+  support_send_reply: "answers a support conversation",
+  update_donor_portal_profile: "changes the caller's own profile",
+  update_giving_source_code: "changes a source code",
+  update_missionary_partner: "changes a worker's partner",
+  update_organization_fund: FUND,
+  update_own_profile: "changes the caller's own profile",
 };
