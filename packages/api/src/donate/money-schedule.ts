@@ -40,6 +40,7 @@ type ScheduleRpcName =
   | ProviderOperationRpcName
   | "purge_intake_attempts"
   | "money_due_work"
+  | "auto_post_due_work"
   | "recurring_due_work"
   | "claim_recurring_op"
   | "record_recurring_op_result"
@@ -137,6 +138,7 @@ export type MoneyScheduleDeps = {
   runOperation?: typeof runProviderOperation;
   limit?: number;
   budgetMs?: number;
+  postingBudgetMs?: number;
   readerDeadlineMs?: number;
   databaseDeadlineMs?: number;
   clock?: () => number;
@@ -150,11 +152,14 @@ export type PartResult = {
   deferred: number;
   unfinished: number;
   error?: string;
+  due?: number | null;
+  oldestDueSeconds?: number | null;
 };
 
 type Due = {
   kind: string;
   id: string;
+  tenantId?: string | undefined;
   detail: string | null;
   invoice?: { account: string; invoiceId: string } | null;
 };
@@ -169,6 +174,10 @@ class CallUnfinishedError extends Error {
 const CLOSED_ACCOUNT_EVENT = "v2.core.account.closed";
 const DEFAULT_LIMIT = 25;
 const DEFAULT_BUDGET_MS = 45_000;
+export const AUTO_POSTING_BUDGET_MS = 180_000;
+const POSTING_PAGE = 500;
+export const POSTING_FAILURE_STOP = 25;
+export const POSTING_LOST_STOP = 3;
 export const ACCOUNT_READ_DEADLINE_MS = 10_000;
 export const DATABASE_CALL_DEADLINE_MS = 5000;
 const EVENT_CALLS = 3;
@@ -374,16 +383,36 @@ const dueWork = z.array(
     .object({
       kind: z.string(),
       id: z.string(),
+      tenant_id: z.string().optional(),
       detail: z.unknown().optional(),
     })
-    .transform(({ kind, id, detail }): Due => ({
+    .transform(({ kind, id, tenant_id, detail }): Due => ({
       kind,
       id,
+      tenantId: tenant_id,
       detail: isText(detail) ? detail : null,
       invoice:
         kind === "invoice_event"
           ? invoiceRead(invoiceDetail.safeParse(detail).data)
           : undefined,
+    })),
+);
+
+const postingQueue = z.array(
+  z
+    .object({
+      id: z.string(),
+      tenant_id: z.string(),
+      due: z.number(),
+      oldest_due_seconds: z.number(),
+    })
+    .transform(({ id, tenant_id, due, oldest_due_seconds }) => ({
+      kind: "auto_post",
+      id,
+      tenantId: tenant_id,
+      detail: null,
+      due,
+      oldestDueSeconds: oldest_due_seconds,
     })),
 );
 
@@ -455,6 +484,8 @@ const POSTING_SETTLED = new Set([
 ]);
 
 const POSTING_LATER = new Set(["waiting", "auto_posting_off"]);
+const POSTING_DEQUEUED = new Set(["posted", "already_posted", "held"]);
+const failedPost = z.object({ failed_sqlstate: z.string() });
 
 type StepResult = boolean | "deferred" | "stopped";
 
@@ -554,9 +585,10 @@ async function runDueRows(
 ): Promise<PartResult[]> {
   const budget = deps.budgetMs ?? DEFAULT_BUDGET_MS;
   let tickEnded = false;
+  let postingMs = 0;
 
   const withinBudget = (reserveMs = 0) =>
-    !tickEnded && clock() - started + reserveMs < budget;
+    !tickEnded && clock() - started - postingMs + reserveMs < budget;
 
   const readerReserve = deps.readerDeadlineMs ?? ACCOUNT_READ_DEADLINE_MS;
   const databaseReserve = deps.databaseDeadlineMs ?? DATABASE_CALL_DEADLINE_MS;
@@ -1231,6 +1263,144 @@ async function runDueRows(
     return result;
   }
 
+  async function postDueGifts(): Promise<PartResult> {
+    const result = emptyPart("posting");
+    const limit = deps.limit ?? DEFAULT_LIMIT;
+    let page = rows.filter((row) => row.kind === "auto_post");
+    let more = page.length >= limit;
+
+    if (page.length === 0) {
+      return result;
+    }
+
+    result.status = "done";
+    result.due = null;
+    result.oldestDueSeconds = null;
+
+    const postingStarted = clock();
+    const seen = new Set<string>();
+    const left: string[] = [];
+    const lostTenants = new Set<string | undefined>();
+    let failuresInARow = 0;
+
+    const call = boundedScheduleRpc(deps.rpc, () => databaseReserve);
+
+    const canPost = () =>
+      failuresInARow < POSTING_FAILURE_STOP &&
+      lostTenants.size < POSTING_LOST_STOP &&
+      (deps.postingBudgetMs === undefined
+        ? withinBudget(databaseReserve)
+        : !tickEnded &&
+          clock() - postingStarted + databaseReserve < deps.postingBudgetMs);
+
+    const readQueue = async (count: number) => {
+      const reply = await call("auto_post_due_work", {
+        p_limit: count,
+        p_tried: left,
+      });
+
+      const queue = postingQueue.safeParse(reply.data);
+
+      if (reply.error || !queue.success) {
+        throw new Error(
+          `auto_post_due_work_failed ${reply.error?.message ?? "malformed"}`,
+        );
+      }
+
+      return queue.data;
+    };
+
+    const post = async (row: Due) => {
+      const posted = await call("auto_post_staged_gift", {
+        p_staged_gift_id: row.id,
+      });
+
+      const outcome =
+        !posted.error && isObjectValue(posted.data) && "outcome" in posted.data
+          ? String(posted.data.outcome)
+          : "failed";
+
+      if (!POSTING_DEQUEUED.has(outcome)) {
+        left.push(row.id);
+      }
+
+      let failed = failedPost.safeParse(posted.data).success;
+
+      if (POSTING_SETTLED.has(outcome)) {
+        result.handled += 1;
+      } else if (POSTING_LATER.has(outcome)) {
+        result.deferred += 1;
+      } else {
+        result.failures += 1;
+        failed = true;
+      }
+
+      failuresInARow = failed ? failuresInARow + 1 : 0;
+    };
+
+    try {
+      for (;;) {
+        let tried = 0;
+
+        for (const row of page) {
+          if (seen.has(row.id)) {
+            continue;
+          }
+
+          seen.add(row.id);
+
+          if (!canPost() || lostTenants.has(row.tenantId)) {
+            left.push(row.id);
+            result.deferred += 1;
+            continue;
+          }
+
+          tried += 1;
+
+          try {
+            await post(row);
+          } catch (error) {
+            const lost = error instanceof CallUnfinishedError;
+
+            left.push(row.id);
+            failuresInARow += 1;
+
+            if (lost) {
+              lostTenants.add(row.tenantId);
+            }
+
+            recordPartError(result, lost, () => failureMessage.parse(error));
+          }
+        }
+
+        if (!more || tried === 0 || !canPost()) {
+          break;
+        }
+
+        page = await readQueue(POSTING_PAGE);
+        more = page.length >= POSTING_PAGE;
+      }
+
+      if (!more && left.length === 0) {
+        result.due = 0;
+      } else if (!tickEnded) {
+        const [oldest] = await readQueue(1);
+        result.due = oldest?.due ?? 0;
+        result.oldestDueSeconds = oldest?.oldestDueSeconds ?? null;
+      }
+    } catch (error) {
+      result.error ??= failureMessage.parse(error);
+    }
+
+    tickEnded ||= lostTenants.size > 0;
+
+    if (deps.postingBudgetMs !== undefined) {
+      postingMs = clock() - postingStarted;
+    }
+
+    return result;
+  }
+
   const eventReserve = (row: Due) =>
     EVENT_CALLS * databaseReserve +
     (row.kind === "account_event" ||
@@ -1575,32 +1745,7 @@ async function runDueRows(
       },
       eventReserve,
     ),
-    await part(
-      "posting",
-      ["auto_post"],
-      () => async (row) => {
-        const posted = await bounded("auto_post_staged_gift", {
-          p_staged_gift_id: row.id,
-        });
-
-        if (
-          posted.error ||
-          !isObjectValue(posted.data) ||
-          !("outcome" in posted.data)
-        ) {
-          return false;
-        }
-
-        const outcome = String(posted.data.outcome);
-
-        if (POSTING_SETTLED.has(outcome)) {
-          return true;
-        }
-
-        return POSTING_LATER.has(outcome) ? "deferred" : false;
-      },
-      () => databaseReserve,
-    ),
+    await postDueGifts(),
     await part(
       "reconciliation",
       ["account", "ended_account"],
