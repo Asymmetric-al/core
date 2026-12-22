@@ -40,7 +40,7 @@ function Preview({ onChange }: { onChange: (mode: string) => void }) {
 }
 
 function previewButtons() {
-  const group = screen.getByRole("group", { name: "Live preview" });
+  const group = screen.getByRole("group", { name: "Draft preview" });
 
   return {
     group,

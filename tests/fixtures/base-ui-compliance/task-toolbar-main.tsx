@@ -28,6 +28,10 @@ const initialCounts = {
   move: 0,
 };
 
+function isTaskAction(value: unknown): value is keyof typeof initialCounts {
+  return isString(value) && Object.hasOwn(initialCounts, value);
+}
+
 function TaskToolbarContracts() {
   const [counts, setCounts] = useState(initialCounts);
   const deletion = useTaskDeleteFixtureState();
@@ -40,12 +44,11 @@ function TaskToolbarContracts() {
 
       const action: unknown = event.detail;
 
-      if (!isString(action) || !(action in initialCounts)) {
+      if (!isTaskAction(action)) {
         return;
       }
 
-      const key = action as keyof typeof initialCounts;
-      setCounts((current) => ({ ...current, [key]: current[key] + 1 }));
+      setCounts((current) => ({ ...current, [action]: current[action] + 1 }));
     };
 
     document.addEventListener("fixture-task-toolbar-action", record);

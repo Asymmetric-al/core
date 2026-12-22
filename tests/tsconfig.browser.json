@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "./tsconfig.json",
+  "include": ["e2e/**/*.ts", "e2e/**/*.tsx", "e2e/**/*.mts"],
+  "exclude": ["node_modules"]
+}

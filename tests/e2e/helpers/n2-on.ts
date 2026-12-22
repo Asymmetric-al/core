@@ -207,17 +207,7 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
   return calls;
 }
 
-export async function documentScope(
-  page: Page,
-): Promise<{ prefix: string | null; assignment: string | null }> {
-  const marker = page.locator("[data-tenant-scope]").first();
-  await expect(marker).toBeAttached();
-
-  return {
-    prefix: await marker.getAttribute("data-tenant-scope"),
-    assignment: await marker.getAttribute("data-tenant-assignment"),
-  };
-}
+export { documentScope } from "./tenant-address";
 
 export interface Answer {
   status: number;

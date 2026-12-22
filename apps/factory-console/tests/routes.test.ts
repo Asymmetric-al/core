@@ -218,6 +218,37 @@ describe("dispatch over the factory seams", () => {
     expect(missing.status).toBe(400);
   });
 
+  it("requires confirmation before moving an issue to the installed release", async () => {
+    const { factory, control } = harness();
+    const action = { kind: "issue", issue: 104, action: "adopt-policy" };
+
+    const minted = await json(
+      await dispatch(post("request-ids", {}), factory),
+      requestIdBody,
+    );
+
+    const unconfirmed = await dispatch(
+      post("controls", { requestId: minted.requestId, action }),
+      factory,
+    );
+
+    expect(unconfirmed.status).toBe(400);
+    expect(control.calls).toEqual([]);
+
+    await dispatch(
+      post("controls", {
+        requestId: minted.requestId,
+        action,
+        confirmed: true,
+      }),
+      factory,
+    );
+
+    expect(control.calls.map((call) => call.slice(0, 3))).toEqual([
+      ["issue", "104", "adopt-policy"],
+    ]);
+  });
+
   it("requires confirmation for a cancel and serves run detail and chat", async () => {
     const { factory } = harness();
 

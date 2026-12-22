@@ -8,7 +8,6 @@
  */
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
-import type { ReactElement } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
@@ -119,7 +118,7 @@ function installDom(body = '<div id="root"></div>') {
 }
 
 async function renderSsr() {
-  const html = renderToString(createElement(Probe) as ReactElement);
+  const html = renderToString(createElement(Probe));
   const document = installDom(`<div id="root">${html}</div>`);
   const root = document.querySelector<HTMLElement>("#root");
 
@@ -147,7 +146,7 @@ async function hydrateFromSsr(html: string) {
   const recoverableErrors: string[] = [];
 
   await act(async () => {
-    hydrateRoot(root, createElement(Probe) as ReactElement, {
+    hydrateRoot(root, createElement(Probe), {
       onRecoverableError(error) {
         recoverableErrors.push(
           error instanceof Error ? error.message : String(error),
