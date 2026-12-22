@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
 
 import {
   ADMIN_URL,
@@ -42,6 +51,13 @@ const LAPTOP = {
   deductibility_policy: "in_kind",
   in_kind_description: "A used laptop",
 };
+
+const ANSWER_COLUMNS = [
+  "deductibility_policy",
+  "goods_services_fmv",
+  "quid_pro_quo",
+  "in_kind_description",
+];
 
 const json = (value: unknown) =>
   value === null ? null : JSON.stringify(value);
@@ -183,10 +199,41 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
 
         await role(db, null);
 
+        const { rows } = await db.query(
+          `select column_name as name, udt_name as type
+             from information_schema.columns
+            where table_schema='public' and table_name='donation_intake_lines'
+              and column_name <> all($1)
+            order by ordinal_position`,
+          [ANSWER_COLUMNS],
+        );
+
+        const facts = z
+          .array(z.object({ name: z.string(), type: z.string() }))
+          .parse(rows);
+
+        const changed = new Map([
+          ["uuid", () => "gen_random_uuid()"],
+          ["bool", (name: string) => `not ${name}`],
+          ["int2", (name: string) => `${name} + 1`],
+          ["int4", (name: string) => `${name} + 1`],
+          ["int8", (name: string) => `${name} + 1`],
+          ["text", (name: string) => `coalesce(${name}, '') || 'x'`],
+          ["timestamptz", (name: string) => `${name} + interval '1 day'`],
+        ]);
+
+        expect(facts.map(({ name }) => name)).toEqual(
+          expect.arrayContaining(["amount", "fund_id", "legal_entity_id"]),
+        );
+
         for (const assignment of [
-          "amount = amount + 1",
+          ...facts.map(({ name, type }) => {
+            const change = changed.get(type);
+            assert.isDefined(change, `no change known for ${name} ${type}`);
+
+            return `${name} = ${change(name)}`;
+          }),
           "deductibility_policy='non_deductible', amount = amount + 1",
-          "created_at = now() + interval '1 day'",
         ]) {
           await expect(
             attempt(
