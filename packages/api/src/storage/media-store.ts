@@ -39,6 +39,13 @@ import type {
 } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 
+import type {
+  FileSession,
+  PrivateFileCleanup,
+  PrivateFileRequest,
+} from "./private-file-store";
+import type { OpenedFile } from "../files/download";
+import type { FileKind } from "../files/kinds";
 import type { CommandClient } from "../posts/command-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -2378,4 +2385,50 @@ export async function uploadEmailAsset(
   }
 
   return { url: bucket.getPublicUrl(path).data.publicUrl, path };
+}
+
+export async function startPrivateFile(
+  session: FileSession,
+  kind: FileKind,
+  request: PrivateFileRequest,
+): Promise<{ fileId: string; uploadUrl: string }> {
+  const { runStartPrivateFile } = await import("./private-file-store");
+
+  return await runStartPrivateFile(
+    requireMediaAdminClient(),
+    session,
+    kind,
+    request,
+  );
+}
+
+export async function checkPrivateFile(
+  session: FileSession,
+  kind: FileKind,
+  fileId: string,
+): Promise<void> {
+  const { runCheckPrivateFile } = await import("./private-file-store");
+
+  await runCheckPrivateFile(requireMediaAdminClient(), session, kind, fileId);
+}
+
+export async function openPrivateFile(
+  session: FileSession,
+  kind: FileKind,
+  fileId: string,
+): Promise<OpenedFile> {
+  const { runOpenPrivateFile } = await import("./private-file-store");
+
+  return await runOpenPrivateFile(
+    requireMediaAdminClient(),
+    session,
+    kind,
+    fileId,
+  );
+}
+
+export async function cleanUpPrivateFiles(): Promise<PrivateFileCleanup> {
+  const { runCleanUpPrivateFiles } = await import("./private-file-store");
+
+  return await runCleanUpPrivateFiles(requireMediaAdminClient());
 }

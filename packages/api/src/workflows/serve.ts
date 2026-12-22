@@ -3,6 +3,7 @@ import type { RequestHandler } from "inngest/next";
 import { NextRequest } from "next/server";
 
 import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
+import { fileCleanup } from "./functions/file-cleanup";
 import { importSchedule } from "./functions/import-schedule";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { mailSchedule, receiptResendDispatch } from "./functions/mail-schedule";
@@ -37,6 +38,7 @@ const functions = [
   memberInvitationDispatch,
   receiptFileSchedule,
   mediaPurge,
+  fileCleanup,
 ];
 
 const servePath = jobServePath();
