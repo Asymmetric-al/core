@@ -2125,7 +2125,7 @@
   "tests/unit/scripts/openspec-skill-refresh.test.ts": 1,
   "tests/unit/scripts/oss-scanner-start-services.test.ts": 1,
   "tests/unit/scripts/own-api-lint-rule.test.ts": 34,
-  "tests/unit/scripts/own-api-lint-tree.test.ts": 12,
+  "tests/unit/scripts/own-api-lint-tree.test.ts": 5,
   "tests/unit/scripts/phase24-authority-manifest.test.ts": 2,
   "tests/unit/scripts/phase24-authority-review.test.ts": 1,
   "tests/unit/scripts/phase24-authority.test.ts": 8,
