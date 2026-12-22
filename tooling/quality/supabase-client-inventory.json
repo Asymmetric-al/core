@@ -5276,7 +5276,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 271,
+    "line": 275,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
@@ -5286,7 +5286,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 321,
+    "line": 325,
     "column": 34,
     "kind": "call",
     "name": "createClient",
@@ -7439,7 +7439,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1345,
+    "line": 1347,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
