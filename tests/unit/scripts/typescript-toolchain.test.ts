@@ -616,7 +616,7 @@ describe("product compiler and JavaScript API boundary", () => {
 
   it("resolves every product compiler, root command, parser API and editor SDK to its owned context", () => {
     const snapshot = toolchain.parse(verified);
-    expect(snapshot.workspaces).toHaveLength(14);
+    expect(snapshot.workspaces).toHaveLength(15);
 
     for (const app of ["admin", "factory-console"]) {
       expect(
