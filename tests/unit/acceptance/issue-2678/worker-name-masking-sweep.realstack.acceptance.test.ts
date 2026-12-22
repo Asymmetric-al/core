@@ -678,6 +678,8 @@ const SERVES_NO_WORKER_NAME = {
   "private.walk_screened_json(text,integer,text,jsonb)": "import column labels",
   "private.withheld_folded_names_for_parties(uuid,uuid[])":
     "returns withheld names on purpose, to refuse publication text that contains them; no request role runs it",
+  "private.worker_known_names(uuid,uuid[])":
+    "returns the names Core holds on purpose, to refuse an alias or publication text that repeats one; only its owner runs it",
   "private.posted_gift_line_targets":
     "the stored designation, readable by postgres alone; the readers that serve it project it first (posted_gift_current_lines and the posted-line pages, swept here)",
 } satisfies Record<string, string>;

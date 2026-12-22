@@ -210,6 +210,12 @@ below record the set as #2256 froze it, not current authorization:
     `profiles.tenant_id` (checked lexically for qualified `profiles.tenant_id`
     references by `profilesTenantIdReads(...)` in `issue-2256`, which is not an
     exhaustive proof against unqualified references).
+  - `worker_known_names` (`private`; AL-2671, `20270326010000`): the names
+    Core holds for the workers it is asked about, read by the publish check
+    and by the alias rule. It reaches a profile through the Party's account
+    link in the tenant it is given, by the link's login, reads the profile's
+    names only and never reads `profiles.tenant_id`; only its owner may
+    execute it.
   - `donor_own_donations`, `update_donor_portal_profile`, and
     `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the

@@ -35,6 +35,7 @@ const NOT_A_TENANT_READER = new Set([
   "posts_review_on_write true",
   "require_mail_source true",
   "withheld_folded_names_for_parties true",
+  "worker_known_names true",
   "withdraw_site_releases_for_parties true",
   "set_donor_avatar true",
   "attach_backfilled_donor_avatar true",
@@ -485,6 +486,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       );
 
       expect(profilesTenantIdReads(String(withheldNamesSrc))).toEqual([]);
+
+      const knownNamesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.worker_known_names(uuid,uuid[])'::regprocedure",
+      );
+
+      expect(String(knownNamesSrc)).toMatch(/\bJOIN public\.profiles\b/);
+      expect(profilesTenantIdReads(String(knownNamesSrc))).toEqual([]);
 
       const newUserSrc = String(
         await one(

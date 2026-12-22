@@ -2095,7 +2095,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
            values ($1, $2, $3, $4, 'standard', 'manual', false)`,
-          [partyId, id.TA, label, `Alias ${label}`],
+          [partyId, id.TA, label, `Field team ${workerId.slice(0, 8)}`],
         );
         await db.query(
           `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)

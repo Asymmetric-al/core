@@ -657,7 +657,9 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, adminA } = await world();
         await setting(adminA, true);
-        const w = await worker(db, fx.A, "standard");
+
+        const w = await worker(db, fx.A, "standard", "Partners in the north");
+
         const fund = await workerFund(fx.A, w);
 
         const throughFund = await paidGift(fx.A, {
