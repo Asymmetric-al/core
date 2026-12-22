@@ -787,7 +787,6 @@
       "references/message-queue-idempotency.md",
       "references/stripe-style-idempotency.md",
       "references/upstream.md",
-      "scripts/validate-api.sh",
       "templates/api-scaffold.yaml"
     ],
     "impeccable": [

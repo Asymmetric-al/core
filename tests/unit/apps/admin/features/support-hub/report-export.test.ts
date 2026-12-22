@@ -14,7 +14,7 @@ const ASSIGNMENT = {
   tenantId: "00000000-0000-4000-8000-0000000000a1",
   userId: "00000000-0000-4000-8000-0000000000b1",
   membershipRole: "staff" as const,
-  staffRole: "operations" as const,
+  staffRole: "member_care" as const,
   isTenantAdmin: false,
   revision: "1",
 };

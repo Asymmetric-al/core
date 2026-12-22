@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { processSignals } from "./support/process-signals";
 import {
@@ -57,6 +57,7 @@ function fakeDatabase(
 
     if (batch) {
       const [, tenant, currency, month, shard, size] = batch;
+      assert.isDefined(size);
       const after = currency ? `${currency}:${month}:${shard}` : null;
       const call: Call = { kind: "batch", sql, tenant, after, size: +size };
       calls.push(call);

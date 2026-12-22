@@ -603,3 +603,441 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
     }
   });
 });
+
+describe("a session read that fails (AL-3338 UI-010)", () => {
+  const currentUser = { id: "current", email: null };
+
+  const currentProfile = {
+    id: "current-profile",
+    user_id: currentUser.id,
+    email: null,
+    first_name: null,
+    last_name: null,
+    display_name: null,
+    avatar_url: null,
+  };
+
+  const signedIn = () =>
+    Response.json({ user: currentUser, profile: currentProfile });
+
+  const outage = () => new Response(null, { status: 503 });
+
+  it.each([
+    ["sign-out", () => new Response(null, { status: 401 })],
+    [
+      "scope refusal",
+      () =>
+        new Response(null, {
+          status: 403,
+          headers: { "x-asym-scope-refused": "1" },
+        }),
+    ],
+  ] as const)(
+    "prevents an older pending read from restoring identity after %s with the same login signal",
+    async (_, deny) => {
+      const { retryClientAuthState, subscribeToClientAuthState } =
+        await import("../../../packages/auth/client-session");
+
+      await setSignal(currentUser.id);
+      const initial = deferred<Response>();
+
+      const read = vi
+        .fn(async () => deny())
+        .mockReturnValueOnce(initial.promise)
+        .mockResolvedValueOnce(outage());
+
+      vi.stubGlobal("fetch", read);
+      const owner = vi.fn<() => void>();
+      const failed = vi.fn<() => void>();
+      const stop = subscribeToClientAuthState(owner);
+      const close = subscribeToClientAuthState(failed);
+
+      try {
+        await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+        await retryClientAuthState();
+        initial.resolve(signedIn());
+        await flushPromises();
+        expect(owner).toHaveBeenCalledExactlyOnceWith({
+          user: null,
+          profile: null,
+          loading: false,
+        });
+        expect(read).toHaveBeenCalledTimes(3);
+      } finally {
+        stop();
+        close();
+      }
+    },
+  );
+
+  it("keeps a retry shared when the session signal changes before it answers", async () => {
+    const { retryClientAuthState, subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+
+    const pending = deferred<Response>();
+
+    const read = vi
+      .fn(async () => signedIn())
+      .mockResolvedValueOnce(outage())
+      .mockResolvedValueOnce(outage())
+      .mockReturnValueOnce(pending.promise);
+
+    vi.stubGlobal("fetch", read);
+    const page = vi.fn<() => void>();
+
+    const stop = subscribeToClientAuthState(vi.fn<() => void>(), {
+      includeProfile: false,
+    });
+
+    const close = subscribeToClientAuthState(page);
+
+    try {
+      await vi.waitFor(() => expect(page).toHaveBeenCalledOnce());
+      const retry = retryClientAuthState();
+
+      await setSignal(currentUser.id);
+      pending.resolve(new Response(null, { status: 401 }));
+      await retry;
+      expect(read).toHaveBeenCalledTimes(4);
+      expect(page).toHaveBeenLastCalledWith({
+        user: currentUser,
+        profile: currentProfile,
+        loading: false,
+      });
+      expect(cache.clear).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      close();
+    }
+  });
+
+  it("uses one answer for a retry without exposing profile fields to a user-only subscriber", async () => {
+    const { retryClientAuthState, subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+
+    const read = vi
+      .fn(async () => signedIn())
+      .mockResolvedValueOnce(outage())
+      .mockResolvedValueOnce(outage());
+
+    vi.stubGlobal("fetch", read);
+    const page = vi.fn<() => void>();
+    const account = vi.fn<() => void>();
+    const stop = subscribeToClientAuthState(account, { includeProfile: false });
+    const close = subscribeToClientAuthState(page);
+
+    try {
+      await vi.waitFor(() => expect(page).toHaveBeenCalledOnce());
+      await retryClientAuthState();
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(page).toHaveBeenLastCalledWith({
+        user: currentUser,
+        profile: currentProfile,
+        loading: false,
+      });
+      expect(account).toHaveBeenLastCalledWith({
+        user: currentUser,
+        profile: null,
+        loading: false,
+      });
+
+      read
+        .mockResolvedValueOnce(outage())
+        .mockResolvedValueOnce(
+          Response.json({ user: currentUser, profile: null }),
+        );
+      const sibling = vi.fn<() => void>();
+      const unsubscribe = subscribeToClientAuthState(sibling);
+
+      try {
+        await vi.waitFor(() => expect(sibling).toHaveBeenCalledOnce());
+        await retryClientAuthState();
+        expect(page).toHaveBeenLastCalledWith({
+          user: null,
+          profile: null,
+          loading: false,
+        });
+        expect(account).toHaveBeenCalledTimes(2);
+      } finally {
+        unsubscribe();
+      }
+    } finally {
+      stop();
+      close();
+    }
+  });
+
+  it.each([
+    [
+      "a missing profile",
+      () => Response.json({ user: currentUser, profile: null }),
+    ],
+    ["a sign-out", () => new Response(null, { status: 401 })],
+    [
+      "a different user",
+      () => Response.json({ user: { id: "previous", email: null } }),
+    ],
+  ] as const)(
+    "keeps a newer recovery when an earlier retry returns %s",
+    async (_, reply) => {
+      const { retryClientAuthState, subscribeToClientAuthState } =
+        await import("../../../packages/auth/client-session");
+
+      const old = deferred<Response>();
+
+      const read = vi
+        .fn(async () => signedIn())
+        .mockResolvedValueOnce(outage())
+        .mockReturnValueOnce(old.promise)
+        .mockResolvedValueOnce(outage());
+
+      vi.stubGlobal("fetch", read);
+      const layout = vi.fn<() => void>();
+      const page = vi.fn<() => void>();
+      const stop = subscribeToClientAuthState(layout);
+      await vi.waitFor(() => expect(layout).toHaveBeenCalledOnce());
+      const earlier = retryClientAuthState();
+      const close = subscribeToClientAuthState(page);
+
+      try {
+        await vi.waitFor(() => expect(page).toHaveBeenCalledOnce());
+        await retryClientAuthState();
+        old.resolve(reply());
+        await earlier;
+        expect(page).toHaveBeenLastCalledWith({
+          user: currentUser,
+          profile: currentProfile,
+          loading: false,
+        });
+        expect(cache.clear).not.toHaveBeenCalled();
+      } finally {
+        stop();
+        close();
+      }
+    },
+  );
+
+  it.each([
+    ["sign-out", () => new Response(null, { status: 401 })],
+    [
+      "scope refusal",
+      () =>
+        new Response(null, {
+          status: 403,
+          headers: { "x-asym-scope-refused": "1" },
+        }),
+    ],
+    [
+      "another person",
+      () => Response.json({ user: { id: "other", email: null } }),
+    ],
+    [
+      "loss of profile",
+      () => Response.json({ user: { id: "a", email: null }, profile: null }),
+    ],
+  ] as const)(
+    "retires an earlier profile if the retry confirms %s",
+    async (_, answer) => {
+      const { retryClientAuthState, subscribeToClientAuthState } =
+        await import("../../../packages/auth/client-session");
+
+      const user = { id: "a", email: null };
+
+      const profile = {
+        id: "a-profile",
+        user_id: user.id,
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      };
+
+      const read = vi
+        .fn(async () => answer())
+        .mockResolvedValueOnce(Response.json({ user, profile }))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+      vi.stubGlobal("fetch", read);
+      const owner = vi.fn<() => void>();
+      const stop = subscribeToClientAuthState(owner);
+      const failed = vi.fn<() => void>();
+
+      const close = subscribeToClientAuthState(vi.fn<() => void>(), {
+        onReadFailed: failed,
+      });
+
+      try {
+        await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(true));
+        expect(owner).toHaveBeenLastCalledWith({
+          user,
+          profile,
+          loading: false,
+        });
+        await retryClientAuthState();
+        expect(owner).toHaveBeenLastCalledWith(
+          expect.objectContaining({ profile: null }),
+        );
+        expect(read).toHaveBeenCalledTimes(3);
+      } finally {
+        stop();
+        close();
+      }
+    },
+  );
+
+  it("discards a stale retry when the login signal changes before its answer", async () => {
+    const { retryClientAuthState, subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+
+    const first = { id: "first", email: null };
+    const next = { id: "next", email: null };
+    const late = deferred<Response>();
+
+    const read = vi
+      .fn(async () => Response.json({ user: next }))
+      .mockResolvedValueOnce(Response.json({ user: first }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockReturnValueOnce(late.promise);
+
+    vi.stubGlobal("fetch", read);
+    await setSignal(first.id);
+    const owner = vi.fn<() => void>();
+    const page = vi.fn<() => void>();
+    const stop = subscribeToClientAuthState(owner);
+    const close = subscribeToClientAuthState(page);
+
+    try {
+      await vi.waitFor(() => expect(page).toHaveBeenCalledOnce());
+      const retry = retryClientAuthState();
+      await setSignal(next.id);
+      late.resolve(Response.json({ user: first }));
+      await retry;
+      expect(page).toHaveBeenLastCalledWith({
+        user: next,
+        profile: null,
+        loading: false,
+      });
+      expect(owner).toHaveBeenLastCalledWith({
+        user: null,
+        profile: null,
+        loading: false,
+      });
+    } finally {
+      stop();
+      close();
+    }
+  });
+
+  it("skips pending, recovered and unsubscribed reads, including retries still in flight", async () => {
+    const { retryClientAuthState, subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+
+    const initial = deferred<Response>();
+    const recovery = deferred<Response>();
+
+    const read = vi
+      .fn(async () => new Response(null, { status: 503 }))
+      .mockReturnValueOnce(initial.promise)
+      .mockReturnValueOnce(recovery.promise);
+
+    vi.stubGlobal("fetch", read);
+    const listener = vi.fn<() => void>();
+    const stop = subscribeToClientAuthState(listener);
+
+    try {
+      const pending = retryClientAuthState();
+      expect(read).toHaveBeenCalledOnce();
+      await pending;
+      initial.resolve(new Response(null, { status: 503 }));
+      await vi.waitFor(() => expect(listener).toHaveBeenCalledOnce());
+      const first = retryClientAuthState();
+      const duplicate = retryClientAuthState();
+      expect(read).toHaveBeenCalledTimes(2);
+      await duplicate;
+      recovery.resolve(Response.json({ user: { id: "a", email: null } }));
+      await first;
+      await retryClientAuthState();
+      expect(read).toHaveBeenCalledTimes(2);
+      const failed = vi.fn<() => void>();
+      const close = subscribeToClientAuthState(failed);
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+      close();
+      await retryClientAuthState();
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+    }
+  });
+
+  it("marks a 503 or a network failure as failed, not a scope refusal or a signed-in answer, and reads again in place on retry", async () => {
+    const user = { id: "user-1", email: null };
+
+    const answers: (() => Promise<Response>)[] = [
+      async () => Response.json({ user: null }, { status: 503 }),
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+      async () =>
+        new Response(null, {
+          status: 401,
+          headers: { "x-asym-scope-refused": "1" },
+        }),
+      async () => Response.json({ user, profile: null }),
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
+    );
+
+    const { retryClientAuthState, subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+
+    const failed: boolean[] = [];
+    const users: (string | null)[] = [];
+    const clearsBefore = cache.clear.mock.calls.length;
+
+    const stop = subscribeToClientAuthState(
+      (state) => {
+        users.push(state.user?.id ?? null);
+      },
+      {
+        onReadFailed: (value) => {
+          failed.push(value);
+        },
+      },
+    );
+
+    try {
+      await vi.waitFor(() => expect(failed).toEqual([true]));
+      expect(cache.read()).toBe("retained");
+
+      await retryClientAuthState();
+      expect(failed).toEqual([true, true]);
+
+      await retryClientAuthState();
+      expect(failed).toEqual([true, true, false]);
+
+      await retryClientAuthState();
+      expect(failed).toEqual([true, true, false]);
+      await setSignal(user.id);
+      returnToTab();
+      await vi.waitFor(() =>
+        expect(failed).toEqual([true, true, false, false]),
+      );
+      expect(users).toEqual([null, null, null, "user-1"]);
+      expect(cache.clear).toHaveBeenCalledTimes(clearsBefore);
+    } finally {
+      stop();
+    }
+
+    await retryClientAuthState();
+    expect(answers).toEqual([]);
+  });
+});

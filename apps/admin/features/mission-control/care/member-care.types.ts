@@ -9,17 +9,6 @@ export type CareRequirement = {
   label?: string;
 };
 
-export type CareTaskStatus = "pending" | "overdue" | "completed";
-
-export type CarePlanTask = {
-  id: string;
-  personnelId: string;
-  title: string;
-  dueDate: string;
-  status: CareTaskStatus;
-  priority?: "low" | "medium" | "high" | "critical";
-};
-
 export type AttentionReasonKind =
   | "manual_attention"
   | "status"
@@ -39,19 +28,10 @@ export type AttentionGap = {
   severity: "moderate" | "high" | "critical";
 };
 
-export type DashboardNotification = {
-  id: string;
-  type: "attention" | "critical" | "task" | "birthday";
-  title: string;
-  detail: string;
-  personnelId?: string;
-};
-
 export type MemberCareDerivationInput = {
   personnel: CarePersonnel[];
   activities: ActivityLogEntry[];
   requirements?: CareRequirement[];
   lastContacts?: Record<string, Partial<Record<ActivityType, string>>>;
-  tasks?: CarePlanTask[];
   now?: Date;
 };

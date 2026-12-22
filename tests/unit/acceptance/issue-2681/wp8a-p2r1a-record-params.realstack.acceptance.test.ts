@@ -303,15 +303,13 @@ describe.skipIf(!ADMIN_URL)(
         const admitted: string[] = [];
 
         for (const method of ["card", "ach", "wallet", undefined] as const) {
-          const p = requestParams(
+          const p: { metadata: Record<string, string> } = requestParams(
             op,
             intake.donationId,
             intake.amount,
             "usd",
             method,
-          ) as {
-            metadata: Record<string, string>;
-          };
+          );
 
           p.metadata.gift_amount_cents = "10000";
           p.metadata.cover_fees = "true";
