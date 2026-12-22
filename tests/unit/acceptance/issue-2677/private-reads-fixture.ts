@@ -41,6 +41,7 @@ const ids = {
   staged: randomUUID(),
   posted: randomUUID(),
   corrected: randomUUID(),
+  correctedLine: randomUUID(),
   facts: randomUUID(),
   file: randomUUID(),
   activity: randomUUID(),
@@ -404,11 +405,20 @@ async function seedCorrectedGift(db: pg.Client) {
     receipt_eligibility: "'eligible'",
     posted_by_mode: "'human'",
   });
+  await insertRow(db, "posted_gift_lines", {
+    ...gift,
+    id: quoted("correctedLine"),
+    posted_gift_id: quoted("corrected"),
+    amount: `${GIFT_CENTS}`,
+    line_number: "1",
+    missionary_id: quoted("workerRecord"),
+  });
   await insertRow(db, "posted_gift_entries", {
     ...gift,
     posted_gift_id: quoted("corrected"),
+    posted_gift_line_id: quoted("correctedLine"),
     entry_kind: "'refund_reversal'",
-    amount_delta_cents: "-100",
+    amount_delta_cents: `-${GIFT_CENTS}`,
   });
   await insertRow(db, "posted_gift_successors", {
     tenant_id: quoted("organization"),
