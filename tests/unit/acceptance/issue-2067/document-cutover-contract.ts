@@ -112,32 +112,13 @@ export const DOCUMENT_CUTOVER_FUNCTIONS = [
   },
 ] as const satisfies readonly DocumentCutoverFunction[];
 
-export type DocumentCutoverFunctionName =
-  (typeof DOCUMENT_CUTOVER_FUNCTIONS)[number]["name"];
-
 export const DOCUMENT_CUTOVER_FUNCTION_NAMES: readonly string[] =
   DOCUMENT_CUTOVER_FUNCTIONS.map((fn) => fn.name);
 
 export function contractFunction(
   name: string,
 ): DocumentCutoverFunction | undefined {
-  return (
-    DOCUMENT_CUTOVER_FUNCTIONS as readonly DocumentCutoverFunction[]
-  ).find((fn) => fn.name === name);
-}
-
-export function functionForRoute(
-  route: DocumentCutoverRoute,
-): DocumentCutoverFunction {
-  const fn = (
-    DOCUMENT_CUTOVER_FUNCTIONS as readonly DocumentCutoverFunction[]
-  ).find((candidate) => candidate.route === route);
-
-  if (!fn) {
-    throw new Error(`contract has no function for route ${route}`);
-  }
-
-  return fn;
+  return DOCUMENT_CUTOVER_FUNCTIONS.find((fn) => fn.name === name);
 }
 
 /** Postgres types allowed in a function result (ruling 11: counts only). */

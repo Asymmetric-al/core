@@ -42,6 +42,7 @@ import type {
   SetConversationPriorityInput,
   SetConversationStatusInput,
   SnoozeConversationInput,
+  SupportConversationCounts,
   SupportConversationFilter,
   SupportHubAdapter,
   ToggleAutomationRuleInput,
@@ -721,6 +722,55 @@ function toCommandMessage(payload: Json): SupportMessage {
   );
 }
 
+type ConversationCountQuery = ReturnType<typeof conversationCountQuery>;
+
+function conversationCountQuery() {
+  const { scope, supabase } = tenantScope();
+
+  return supabase
+    .from("support_conversations")
+    .select("id", { count: "exact", head: true })
+    .eq("tenant_id", scope);
+}
+
+async function readCount(
+  query: PromiseLike<{ count: number | null; error: DbErrorLike }>,
+  operation: string,
+): Promise<number> {
+  const { count, error } = await query;
+  assertDb(error, operation);
+
+  if (count === null || !Number.isSafeInteger(count) || count < 0) {
+    throw new SupportHubDbError(`${operation}: missing count`);
+  }
+
+  return count;
+}
+
+async function countConversations(): Promise<SupportConversationCounts> {
+  const count = (
+    narrow: (query: ConversationCountQuery) => ConversationCountQuery,
+    bucket: string,
+  ) =>
+    readCount(
+      narrow(conversationCountQuery()),
+      `support_conversations.count.${bucket}`,
+    );
+
+  const [total, open, pending, snoozed, resolved, escalated, unassigned] =
+    await Promise.all([
+      count((query) => query, "total"),
+      count((query) => query.eq("status", "open"), "open"),
+      count((query) => query.eq("status", "pending"), "pending"),
+      count((query) => query.eq("status", "snoozed"), "snoozed"),
+      count((query) => query.eq("status", "resolved"), "resolved"),
+      count((query) => query.not("escalated_at", "is", null), "escalated"),
+      count((query) => query.is("assignee_agent_id", null), "unassigned"),
+    ]);
+
+  return { total, open, pending, snoozed, resolved, escalated, unassigned };
+}
+
 async function updateConversationById(
   id: string,
   patch: TablesUpdate<"support_conversations">,
@@ -741,6 +791,7 @@ async function updateConversationById(
 
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
+    count: countConversations,
     async list(filter: SupportConversationFilter) {
       const { scope, supabase } = tenantScope();
 

@@ -294,7 +294,7 @@ describe("admin/contribution-shared/designation-set", () => {
   });
 
   it("labels reserved fee-cover fund lines as Fee cover even when fund name is blank", () => {
-    const fundsWithFeeCover = new Map([
+    const fundsWithFeeCover = new Map<string, DesignationFundInput>([
       ...funds,
       [
         "fund-fee-cover",

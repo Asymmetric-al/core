@@ -33,7 +33,6 @@ export const MIG = "supabase/migrations";
 export const NAME = "20261025125700_crm_table_preference_session_identity.sql";
 export const FORWARD = `${MIG}/${NAME}`;
 export const ROLLBACK = `${MIG}/rollback_${NAME}`;
-export const BASE = "a1375d4651d06f98affe9f5a4cc278edfd29ac30";
 
 export const FNS = [
   "create_crm_table_named_view",

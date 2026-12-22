@@ -4,6 +4,8 @@ import {
   getContributionReceiptSendBlock,
   isClosedReturnedLineBasedGift,
   isCompletedContributionPaymentStatus,
+  NO_STAGED_GIFT_NEXT_STEP,
+  NO_STAGED_GIFT_REASON,
 } from "./catalog";
 import { getContributionActionRiskLevel } from "./policy";
 import { isObjectValue } from "../../shared/json-coerce";
@@ -39,6 +41,7 @@ export type LineBasedRefundApprovalBlock =
 
 export interface BuildContributionActionAvailabilityInput {
   stagedGift: ActionAvailabilityStagedGiftInput | null;
+  donorId?: string | null;
   paymentStatus: string | null;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
@@ -51,15 +54,11 @@ export interface BuildContributionActionAvailabilityInput {
   };
 }
 
-/**
- * A gift without a staged gift is valid read-only financial truth — never
- * describe the donation itself as missing or invalid (issue #258).
- */
-const NO_STAGED_GIFT_REASON =
-  "This gift has no staged gift workflow record, so finance workflow actions are unavailable.";
+export const DONOR_REQUIRED_APPROVAL_REASON =
+  "This gift needs a linked donor before it can be posted.";
 
-const NO_STAGED_GIFT_NEXT_STEP =
-  "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
+export const DONOR_REQUIRED_APPROVAL_NEXT_STEP =
+  "A staff member who can apply contribution corrections must relink this gift to its donor before it can be approved and posted.";
 
 export const RETIRED_CRM_POSTING_REASON =
   "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow. Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.";
@@ -135,6 +134,10 @@ function blockedAsClosedReturnedGift(
   });
 }
 
+/**
+ * A gift without a staged gift is valid read-only financial truth — never
+ * describe the donation itself as missing or invalid (issue #258).
+ */
 function blockedWithoutStagedGift(
   actionType: ContributionActionType,
 ): ContributionActionAvailability {
@@ -148,6 +151,7 @@ function blockedWithoutStagedGift(
 function approveAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput | null,
   lineBasedRefundApprovalBlock: LineBasedRefundApprovalBlock = null,
+  donorId?: string | null,
 ): ContributionActionAvailability {
   if (!stagedGift) {
     return blockedWithoutStagedGift("approve_staged_gift");
@@ -175,6 +179,14 @@ function approveAvailability(
         available: false,
         blockedReason: LINE_BASED_REFUND_APPROVAL_BLOCKED_DONE_REASON,
         nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
+      });
+    }
+
+    if (donorId === null) {
+      return entry("approve_staged_gift", {
+        available: false,
+        blockedReason: DONOR_REQUIRED_APPROVAL_REASON,
+        nextStep: DONOR_REQUIRED_APPROVAL_NEXT_STEP,
       });
     }
 
@@ -342,7 +354,11 @@ export function buildContributionActionAvailability(
   }
 
   return [
-    approveAvailability(stagedGift, lineBasedRefundApprovalBlock),
+    approveAvailability(
+      stagedGift,
+      lineBasedRefundApprovalBlock,
+      input.donorId,
+    ),
     receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
     refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
     ...legacyCorrectionEntries,

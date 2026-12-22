@@ -18,7 +18,7 @@ import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/u
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({ rows: [] as Donor[] }));
+const fixture = vi.hoisted<{ rows: Donor[] }>(() => ({ rows: [] }));
 
 if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
