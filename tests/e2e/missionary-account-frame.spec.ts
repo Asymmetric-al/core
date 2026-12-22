@@ -419,9 +419,14 @@ test("account links preserve invitation-only registration and reach password res
   await expect(
     page.getByRole("heading", { name: "Registration unavailable" }),
   ).toBeVisible();
+  const registration = page.getByRole("main");
+  await expect(registration.getByRole("status")).toHaveText(
+    "Ask your administrator for an invitation to the missionary workspace.",
+  );
+  await expect(registration.getByText(/invitation/i)).toHaveCount(1);
   await expect(
-    page.getByText("Missionary access is provisioned by invitation only."),
-  ).toBeVisible();
+    registration.getByText(/self-service registration/i),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Create Account" }),
   ).toHaveCount(0);
