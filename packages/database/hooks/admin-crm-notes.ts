@@ -9,6 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { useCrmNoteSubmission } from "./crm-note-submission";
 
@@ -159,6 +160,8 @@ async function fetchCrmNotes({
   return pageSchema.parse(await response.json());
 }
 
+const NO_NOTES: CrmNoteRow[] = [];
+
 export function useAdminCrmNotesGrid() {
   const queryClient = useQueryClient();
   const [search, setSearch] = React.useState("");
@@ -172,6 +175,7 @@ export function useAdminCrmNotesGrid() {
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 notes ("Load more").
   const notesQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_NOTES_QUERY_KEY),
     queryKey: [...CRM_NOTES_QUERY_KEY, { search: debouncedSearch, sorting }],
     queryFn: ({
       signal,
@@ -214,6 +218,14 @@ export function useAdminCrmNotesGrid() {
       : { notes, hasIncompleteRows: true as const };
   }, [notesQuery.data]);
 
+  const failure = readLoadFailure(notesQuery.error, {
+    hasRows: grid.notes.length > 0,
+  });
+
+  const shownGrid = failure.blocking
+    ? { notes: NO_NOTES, hasIncompleteRows: false as const }
+    : grid;
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
 
   const loadMore = React.useCallback(() => {
@@ -234,14 +246,20 @@ export function useAdminCrmNotesGrid() {
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",
-    ...grid,
+    ...shownGrid,
     onRefresh: notesQuery.refetch,
     onSearchChange: setSearch,
+    onRetry: notesQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(notesQuery.refetch()),
     onSortingChange: setSorting,
     rollback: firstPage?.rollback,
     search,
     sorting,
-    tableError: notesQuery.error instanceof Error ? notesQuery.error : null,
-    totalCount: notesQuery.data?.pages.at(-1)?.totalCount ?? null,
+    refreshError: failure.retained,
+    tableError: failure.blocking,
+    totalCount: failure.blocking
+      ? null
+      : (notesQuery.data?.pages.at(-1)?.totalCount ?? null),
   };
 }

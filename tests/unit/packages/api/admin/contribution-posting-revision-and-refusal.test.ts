@@ -22,6 +22,7 @@ import {
 } from "vitest";
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import {
+  describePostingCommandRefusal,
   isStaleContributionErrorMessage,
   RETURNED_GIFT_MESSAGE,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
@@ -265,6 +266,18 @@ const ALL_REFUSAL_CASES: {
   {
     pgCode: "23514",
     rawMessage: "legacy_staged_gift_refused",
+    expectedStatus: 409,
+    isStale: false,
+  },
+  {
+    pgCode: "23514",
+    rawMessage: "staged_gift_issuer_tax_time_zone_missing",
+    expectedStatus: 409,
+    isStale: false,
+  },
+  {
+    pgCode: "23514",
+    rawMessage: "staged_gift_payment_time_unknown",
     expectedStatus: 409,
     isStale: false,
   },
@@ -661,5 +674,38 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     expect(body.error).toBe(expectedNeutralMessage);
     expect(isStaleContributionErrorMessage(expectedNeutralMessage)).toBe(true);
     expect(isStaleContributionErrorMessage(RETURNED_GIFT_MESSAGE)).toBe(true);
+  });
+});
+
+describe("AL-2671 FR-01: a gift whose date is not resolved yet is refused in plain words", () => {
+  it("tells staff to set the legal entity's tax time zone when the issuer has none", () => {
+    expect(
+      describePostingCommandRefusal(
+        {
+          code: "23514",
+          message: "staged_gift_issuer_tax_time_zone_missing",
+        },
+        "Request failed.",
+      ),
+    ).toEqual({
+      status: 409,
+      message:
+        "This gift's date cannot be set yet because its legal entity has no tax time zone. Set the tax time zone in Payments settings, then approve and post.",
+      stale: false,
+    });
+  });
+
+  it("says the payment time is unknown when no provider record dates the payment", () => {
+    expect(
+      describePostingCommandRefusal(
+        { code: "23514", message: "staged_gift_payment_time_unknown" },
+        "Request failed.",
+      ),
+    ).toEqual({
+      status: 409,
+      message:
+        "This gift's date cannot be set because no payment record says when it was paid. Check the payment with the payment provider before posting.",
+      stale: false,
+    });
   });
 });
