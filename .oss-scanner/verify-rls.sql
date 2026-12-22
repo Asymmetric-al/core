@@ -128,13 +128,26 @@ BEGIN
   RETURN true;
 EXCEPTION WHEN insufficient_privilege THEN RETURN false;
 END $$;
+-- A direct insert, signed by the caller when signed in. An insert policy may ask
+-- for the caller's own author profile, as the one removed by 20270134010000 did:
+-- it would refuse an unsigned row from everyone, which proves nothing. The
+-- lookup stays outside the block that counts a missing privilege as a refusal.
 CREATE FUNCTION pg_temp.insert_note(tenant uuid, note_title text, note_visibility text)
 RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE author uuid;
 BEGIN
-  INSERT INTO public.crm_notes (tenant_id, title, body, visibility)
-  VALUES (tenant, note_title, 'Synthetic write', note_visibility);
-  RETURN true;
-EXCEPTION WHEN insufficient_privilege THEN RETURN false;
+  IF current_user = 'authenticated' THEN
+    author := (SELECT id FROM authz.caller_profile_ids() AS id LIMIT 1);
+    IF author IS NULL THEN
+      RAISE EXCEPTION 'Fixture error: the signed-in caller has no author profile';
+    END IF;
+  END IF;
+  BEGIN
+    INSERT INTO public.crm_notes (tenant_id, title, body, visibility, author_profile_id)
+    VALUES (tenant, note_title, 'Synthetic write', note_visibility, author);
+    RETURN true;
+  EXCEPTION WHEN insufficient_privilege THEN RETURN false;
+  END;
 END $$;
 
 -- The checks return nothing to print; their PASS lines are notices.
@@ -148,9 +161,10 @@ SELECT pg_temp.expect(pg_temp.create_note(:'tenant_a', 'A created', 'standard'),
 SELECT pg_temp.expect_notes(ARRAY['A created', 'A standard'], 'Tenant A staff read the note they created');
 SELECT pg_temp.expect(NOT pg_temp.create_note(:'tenant_b', 'Forbidden', 'standard'), 'Tenant A staff cannot create a tenant B note');
 SELECT pg_temp.expect(NOT pg_temp.create_note(:'tenant_a', 'Forbidden', 'restricted'), 'Tenant A staff cannot create a restricted note');
-SELECT pg_temp.expect(NOT pg_temp.insert_note(:'tenant_a', 'Forbidden', 'standard'), 'Tenant A staff cannot insert past the command in their own tenant');
 SELECT pg_temp.expect(NOT pg_temp.insert_note(:'tenant_b', 'Forbidden', 'standard'), 'Tenant A staff cannot insert a tenant B note');
 SELECT pg_temp.expect(NOT pg_temp.insert_note(:'tenant_a', 'Forbidden', 'restricted'), 'Tenant A staff cannot insert a restricted note');
+SELECT pg_temp.expect(NOT pg_temp.insert_note(:'tenant_a', 'Forbidden', 'standard'), 'Tenant A staff cannot insert past the command in their own tenant');
+SELECT pg_temp.expect(NOT has_any_column_privilege('authenticated', 'public.crm_notes', 'INSERT'), 'Signed-in users hold no INSERT on crm_notes');
 
 -- Neither a changed tenant claim nor a changed header is a membership.
 SELECT pg_temp.request(:'staff_a', :'staff_a_session', :'tenant_b', :'tenant_a', :'staff_a_membership');
@@ -217,6 +231,7 @@ EXCEPTION WHEN insufficient_privilege THEN
 END $$;
 SELECT pg_temp.expect(NOT pg_temp.create_note(:'tenant_a', 'Forbidden', 'standard'), 'An anonymous caller cannot create a note');
 SELECT pg_temp.expect(NOT pg_temp.insert_note(:'tenant_a', 'Forbidden', 'standard'), 'An anonymous caller cannot insert a note');
+SELECT pg_temp.expect(NOT has_any_column_privilege('anon', 'public.crm_notes', 'INSERT'), 'Anonymous callers hold no INSERT on crm_notes');
 RESET ROLE;
 
 -- What the table holds in the end, read by its owner: every admitted write in
