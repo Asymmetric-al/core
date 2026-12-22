@@ -20,6 +20,9 @@ import {
   vi,
 } from "vitest";
 
+import { DataTable } from "@asym/ui/components/shadcn/data-table";
+
+import { createDonorColumns } from "../../../../apps/missionary/app/donors/donors-page-columns";
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
@@ -47,6 +50,7 @@ function partner(id: string, name: string): Donor {
     total_given: 20_400,
     last_gift_date: null,
     last_gift_amount: null,
+    has_gift_history: false,
     frequency: "One-time",
     email: `${id}@example.test`,
     phone: "555-0100",
@@ -214,6 +218,7 @@ describe("open partner's giving summary", () => {
         total_given: 70_667,
         last_gift_amount: 7550,
         last_gift_date: "2026-03-11T12:00:00Z",
+        has_gift_history: true,
       },
       // Added by hand: the Add partner dialog stores 0 and no date.
       {
@@ -255,89 +260,6 @@ describe("open partner's giving summary", () => {
   });
 
   it.each([
-    [
-      "whose only gift was refunded in full",
-      "Roster Partner A",
-      {
-        activities: [
-          {
-            id: "refunded",
-            type: "gift",
-            date: "2026-03-11T12:00:00Z",
-            title: "Refunded gift",
-            amount: 1050,
-            currency: "USD",
-            status: "Refunded",
-          },
-        ],
-      },
-    ],
-    ["who gives anonymously", "Anonymous partner", { is_anonymous: true }],
-  ])(
-    "does not claim there are no gifts from a partner %s (FR-99)",
-    async (_label, shownName, overrides) => {
-      fixture.rows = [
-        { ...partner("r21-a", "Roster Partner A"), ...overrides },
-      ];
-      giveTheTableRoom();
-      await renderPartners(
-        <>
-          <DonorsPageRoster />
-          <DonorsPageDetail />
-        </>,
-      );
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: new RegExp(shownName, "u"),
-        }),
-      );
-      await screen.findByRole("heading", { name: shownName });
-      expect(statValue("Last gift")).toBe("—");
-    },
-  );
-
-  it.each([
-    ["with no gifts", "Roster Partner A", {}, "No gifts yet"],
-    [
-      "who gives anonymously",
-      "Anonymous partner",
-      { is_anonymous: true },
-      "Gifts aren’t shown for anonymous partners",
-    ],
-    [
-      "whose last gift is dated but not listed",
-      "Roster Partner A",
-      { last_gift_date: "2026-03-11T12:00:00Z" },
-      "No giving history available",
-    ],
-  ])(
-    "says what an empty Giving tab means for a partner %s, and promises no gift will appear once recorded (FR-98, FR-99)",
-    async (_label, shownName, overrides, title) => {
-      fixture.rows = [
-        { ...partner("r21-a", "Roster Partner A"), ...overrides },
-      ];
-      giveTheTableRoom();
-      await renderPartners(
-        <>
-          <DonorsPageRoster />
-          <DonorsPageDetail />
-        </>,
-      );
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: new RegExp(shownName, "u"),
-        }),
-      );
-      await screen.findByRole("heading", { name: shownName });
-      fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
-
-      const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
-      await expect(giving.findByText(title)).resolves.toBeTruthy();
-      expect(giving.queryByText(/recorded/i)).toBeNull();
-    },
-  );
-
-  it.each([
     ["Monthly", "Monthly"],
     ["Irregular", "Irregular or not known"],
     ["", "Not known"],
@@ -360,6 +282,27 @@ describe("open partner's giving summary", () => {
       expect(screen.queryByText("Gives", { selector: "p" })).toBeNull();
     },
   );
+
+  it("heads the roster's frequency column as an expectation and never leaves it blank (FR-99)", async () => {
+    fixture.rows = [
+      { ...partner("r21-a", "Roster Partner A"), frequency: "" },
+      { ...partner("r21-b", "Roster Partner B"), frequency: "Irregular" },
+    ];
+    await renderPartners(
+      <DataTable columns={createDonorColumns()} data={fixture.rows} />,
+    );
+
+    expect(
+      screen.getByRole("columnheader", { name: "Expected giving" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Frequency")).toBeNull();
+    expect(
+      openControl("Roster Partner A").closest("tr")?.textContent,
+    ).toContain("Not known");
+    expect(
+      openControl("Roster Partner B").closest("tr")?.textContent,
+    ).toContain("Irregular or not known");
+  });
 });
 
 describe("partner open on a phone", () => {

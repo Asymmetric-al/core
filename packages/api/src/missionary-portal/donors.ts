@@ -67,6 +67,7 @@ export interface MissionaryDonorRow {
   total_given: number | null;
   last_gift_date: string | null;
   last_gift_amount: number | null;
+  has_gift_history: boolean | null;
   frequency: string;
   email: string;
   phone: string;
@@ -114,6 +115,7 @@ export type MissionaryDonorSourceRow = {
   total_given?: number | null;
   last_gift_date?: string | null;
   last_gift_amount?: number | null;
+  has_gift_history?: boolean | null;
   frequency?: string | null;
   joined_date?: string | null;
   first_gift_date?: string | null;
@@ -560,6 +562,7 @@ export function buildMissionaryDonorRows(input: {
           tags: [],
           activities: [],
           recurring_donations: [],
+          has_gift_history: null,
           is_anonymous: true,
         };
       }
@@ -589,6 +592,7 @@ export function buildMissionaryDonorRows(input: {
         notes: donor.notes ?? undefined,
         tags: donor.tags ?? [],
         activities: activitiesByDonor.get(donor.id) ?? [],
+        has_gift_history: donor.has_gift_history ?? null,
         is_anonymous: false,
       };
     })
@@ -600,6 +604,8 @@ export interface MissionaryDonorRowsPage {
   hasMore: boolean;
   nextOffset: number | null;
 }
+
+const OLDER_FORMAT_GIFT_STATUSES = ["completed", "refunded"];
 
 const DEFAULT_DONOR_PAGE_SIZE = 50;
 const MAX_DONOR_PAGE_SIZE = 100;
@@ -715,40 +721,53 @@ export async function getMissionaryDonorRows(input: {
     };
   }
 
-  const [activities, pledges, postedLines, donorPolicies] = await Promise.all([
-    readRelatedRows<DonorActivitySourceRow>(
-      (from, to) =>
-        input.sessionClient
-          .rpc("missionary_own_donor_activities", {
-            p_donor_ids: donorIds,
-          })
-          .select(
-            "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
-          )
-          .order("date", { ascending: false, nullsFirst: false })
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to),
-      "Unable to load donor activities",
-    ),
-    readRelatedRows<DonorPledgeSourceRow>(
-      (from, to) =>
-        input.sessionClient
-          .from("donor_pledges")
-          .select(
-            "id, donor_id, missionary_id, amount, currency, frequency, status, start_date, created_at, end_date, next_payment_date, total_paid, total_expected, payments_completed, payments_remaining, payment_method",
-          )
-          .eq("tenant_id", input.tenantId)
-          .eq("missionary_id", workerId)
-          .in("donor_id", donorIds)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to),
-      "Unable to load recurring donations",
-    ),
-    loadPostedEffectiveLinesForMissionary(input.sessionClient),
-    loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
-  ]);
+  const [activities, pledges, postedLines, olderFormatGifts, donorPolicies] =
+    await Promise.all([
+      readRelatedRows<DonorActivitySourceRow>(
+        (from, to) =>
+          input.sessionClient
+            .rpc("missionary_own_donor_activities", {
+              p_donor_ids: donorIds,
+            })
+            .select(
+              "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
+            )
+            .order("date", { ascending: false, nullsFirst: false })
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to),
+        "Unable to load donor activities",
+      ),
+      readRelatedRows<DonorPledgeSourceRow>(
+        (from, to) =>
+          input.sessionClient
+            .from("donor_pledges")
+            .select(
+              "id, donor_id, missionary_id, amount, currency, frequency, status, start_date, created_at, end_date, next_payment_date, total_paid, total_expected, payments_completed, payments_remaining, payment_method",
+            )
+            .eq("tenant_id", input.tenantId)
+            .eq("missionary_id", workerId)
+            .in("donor_id", donorIds)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to),
+        "Unable to load recurring donations",
+      ),
+      loadPostedEffectiveLinesForMissionary(input.sessionClient),
+      readRelatedRows<{ donor_id: string | null }>(
+        (from, to) =>
+          input.sessionClient
+            .rpc("missionary_own_legacy_gifts")
+            .select("donor_id")
+            .eq("tenant_id", input.tenantId)
+            .in("donor_id", donorIds)
+            .in("status", OLDER_FORMAT_GIFT_STATUSES)
+            .order("id", { ascending: true })
+            .range(from, to),
+        "Unable to load gift history",
+      ),
+      loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
+    ]);
 
   const postedGifts = new Map<
     string,
@@ -777,8 +796,21 @@ export async function getMissionaryDonorRows(input: {
   const postedGiftDatesByDonor = new Map<string, string[]>();
   const latestPostedDateByDonor = new Map<string, string>();
 
+  const donorsWithGifts = new Set(
+    [
+      ...olderFormatGifts,
+      ...activities.filter((activity) => activity.type === "gift"),
+    ].map((gift) => gift.donor_id),
+  );
+
   for (const gift of postedGifts.values()) {
-    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) {
+    if (!gift.donorId) {
+      continue;
+    }
+
+    donorsWithGifts.add(gift.donorId);
+
+    if (gift.amountCents <= 0 || !gift.giftDate) {
       continue;
     }
 
@@ -850,6 +882,9 @@ export async function getMissionaryDonorRows(input: {
       total_given: projected.total_given ?? null,
       last_gift_date: projected.last_gift_date ?? null,
       last_gift_amount: projected.last_gift_amount ?? null,
+      has_gift_history: Object.hasOwn(projected, "last_gift_date")
+        ? donorsWithGifts.has(merged.id)
+        : null,
       frequency: projected.frequency ?? null,
       has_active_pledge: projected.has_active_pledge ?? null,
     };

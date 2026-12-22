@@ -245,5 +245,6 @@ describe("Home giving totals and chart states", () => {
     expect(screen.queryByText(NO_GIFTS_CHART)).toBeNull();
     expect(screen.queryByText("No gifts")).toBeNull();
     expect(screen.queryByText(MONEY_UNAVAILABLE)).toBeNull();
+    expect(within(support).queryByText(OFFLINE_NOTICE)).toBeNull();
   });
 });

@@ -485,6 +485,7 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
       ],
       donor_activities: [],
       donor_pledges: [...busyPartnerPledges, quietPartnerActivePledge],
+      donations: [],
     });
 
     const page = await getMissionaryDonorRows({

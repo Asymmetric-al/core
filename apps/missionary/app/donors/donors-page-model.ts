@@ -306,9 +306,7 @@ export function getGivingHistoryRows(donor: Donor | null) {
 }
 
 export function noGiftDateLabel(donor: Donor) {
-  return donor.is_anonymous || getGivingHistoryRows(donor).length > 0
-    ? "—"
-    : "No gifts yet";
+  return donor.has_gift_history === false ? "No gifts yet" : "—";
 }
 
 export function emptyGivingTitle(donor: Donor) {
@@ -316,5 +314,7 @@ export function emptyGivingTitle(donor: Donor) {
     return "Gifts aren’t shown for anonymous partners";
   }
 
-  return donor.last_gift_date ? "No giving history available" : "No gifts yet";
+  return donor.has_gift_history === false
+    ? "No gifts yet"
+    : "No giving history available";
 }
