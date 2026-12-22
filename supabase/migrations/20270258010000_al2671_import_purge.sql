@@ -28,8 +28,11 @@
 --    nothing will act on again (rejected, committed, reversed, stopped), or
 --    an unfinished upload or unimported check (uploading, ready), which the
 --    claim discards first as rejected with problem 'expired', so no command
---    can commit it, dry-run it or reissue its upload. Paused and running
---    batches are never claimed. The organization tried least recently comes
+--    can commit it, dry-run it or reissue its upload. A check paused during
+--    validation is a draft too (ADR-IM-019 14): it has written no record,
+--    and the claim discards it the same way, clearing its phase. Running
+--    batches, and batches paused while importing or reversing, are never
+--    claimed. The organization tried least recently comes
 --    first, then the batch tried least recently, then the oldest date, so
 --    one organization's failing, locked or large batches never hold back
 --    another organization's. A batch whose file could not be removed waits
@@ -55,13 +58,17 @@
 --    body is otherwise unchanged from 20270240010000. Its owner holds
 --    EXECUTE on it for the replace only (the plpgsql validator asks for it).
 -- 7. tenant_guard.import_batch_status adds purge_problem, discard_at (the
---    purge date of an upload or checked file that is not held, from 7 days
---    before it, ADR-IM-019 14) and discarded (true once the purge discarded
---    it, ADR-IM-019 7). problem stays the import's own.
+--    purge date of an upload, a checked file or a paused check that is not
+--    held, from 7 days before it, ADR-IM-019 14) and discarded (true once
+--    the purge discarded it, ADR-IM-019 7). problem stays the import's own.
 -- 8. tenant_guard.import_batch_anchors gains held, purge_at and purged_at.
 --    It still shows no key, file or row.
 -- 9. private.enforce_import_rows_lifecycle also admits the expired delete
 --    for a stopped batch, which nothing resumes, commits or reverses.
+-- 10. The trigger renew_import_check_purge_row restarts a check's 14 days
+--    whenever it pauses or resumes during validation, so a paused check is
+--    discarded 14 days after its last change (ADR-IM-019 14). It moves
+--    purge_at later only, and touches no other column or transition.
 --
 -- The batch row, its counts, digest and outcomes, its bindings, and every
 -- Party, donor, worker, fund, gift and external identifier the import wrote
@@ -70,14 +77,16 @@
 -- Expand only: two nullable columns on a private table, one with a check; a
 -- new private table with one row; two new views and one view replaced in
 -- place with three columns appended; three function bodies replaced with
--- unchanged signatures, return types, owners and grants; and six new
--- functions. Nothing is dropped, renamed or revoked from a caller, and no
+-- unchanged signatures, return types, owners and grants; seven new
+-- functions; and one new row trigger on a private table that only moves a
+-- date later. Nothing is dropped, renamed or revoked from a caller, and no
 -- privilege changes once this transaction commits.
 -- EXPAND-EXCEPTION: The two REVOKEs on existing objects remove only this transaction's temporary grants to tenant_guard, CREATE on its schema and EXECUTE on tenant_guard.issue_import_upload, which its owner needs to replace the body. Every role ends with exactly the privileges it had. issue=AL-2671
 --
 -- Locks: ALTER TABLE private.import_batches ADD COLUMN takes a brief ACCESS
 -- EXCLUSIVE lock on that small private table and scans it once for the new
--- check, whose column is empty. CREATE TABLE and its one INSERT touch only
+-- check, whose column is empty. CREATE TRIGGER takes a brief SHARE ROW
+-- EXCLUSIVE lock on the same table. CREATE TABLE and its one INSERT touch only
 -- the new table. CREATE OR REPLACE VIEW and FUNCTION, CREATE FUNCTION, GRANT
 -- and REVOKE take catalog locks only. lock_timeout is 5s.
 --
@@ -92,6 +101,11 @@
 --    AND NOT has_function_privilege('authenticated', 'public.claim_import_purge()', 'EXECUTE')
 --    AND NOT has_function_privilege('service_role', 'private.set_import_purge_deletes(boolean,text)', 'EXECUTE')
 --    AND (SELECT count(*) FROM private.import_purge_settings) = 1
+--    AND EXISTS (
+--          SELECT 1 FROM pg_catalog.pg_trigger
+--           WHERE tgrelid = 'private.import_batches'::regclass
+--             AND tgname = 'renew_import_check_purge_row'
+--        )
 --    AND (
 --          SELECT count(*) FROM information_schema.columns
 --           WHERE table_schema = 'private'
@@ -118,9 +132,12 @@
 -- added columns, the upload retry's later date and the trigger's admission
 -- of stopped batches stay too: without these functions nothing reads the
 -- switch, writes purge_problem or purge_tried_at, or deletes a staged row.
+-- The trigger that restarts a paused check's date goes with them.
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
+-- DROP TRIGGER IF EXISTS renew_import_check_purge_row ON private.import_batches;
+-- DROP FUNCTION IF EXISTS private.renew_import_check_purge();
 -- DROP FUNCTION IF EXISTS public.report_import_purge();
 -- DROP FUNCTION IF EXISTS public.purge_import_chunk(uuid, bigint, text);
 -- DROP FUNCTION IF EXISTS public.claim_import_purge();
@@ -194,7 +211,10 @@ CREATE VIEW tenant_guard.import_purge_due AS
     FROM private.import_batches AS b
    WHERE b.purged_at IS NULL
      AND NOT b.held
-     AND b.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+     AND (
+       b.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+       OR (b.state = 'paused' AND b.phase = 'validate')
+     )
      AND b.purge_at <= pg_catalog.clock_timestamp()
      AND (b.lease_until IS NULL OR b.lease_until <= pg_catalog.clock_timestamp())
      AND (
@@ -262,6 +282,36 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION private.renew_import_check_purge()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+VOLATILE
+PARALLEL UNSAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  NEW.purge_at := GREATEST(NEW.purge_at, pg_catalog.clock_timestamp() + INTERVAL '14 days');
+
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION private.renew_import_check_purge() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.renew_import_check_purge()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER renew_import_check_purge_row
+  BEFORE UPDATE OF state ON private.import_batches
+  FOR EACH ROW
+  WHEN (
+    OLD.phase = 'validate'
+    AND NEW.phase = 'validate'
+    AND OLD.state IS DISTINCT FROM NEW.state
+    AND (OLD.state = 'paused' OR NEW.state = 'paused')
+  )
+  EXECUTE FUNCTION private.renew_import_check_purge();
+
 CREATE OR REPLACE FUNCTION tenant_guard.import_batch_status(
   p_tenant_id UUID,
   p_batch_id UUID,
@@ -323,7 +373,10 @@ BEGIN
     'purge_problem', v_batch.purge_problem,
     'reverse_until', v_batch.reverse_until,
     'discard_at', CASE
-      WHEN v_batch.state IN ('uploading', 'ready')
+      WHEN (
+             v_batch.state IN ('uploading', 'ready')
+             OR (v_batch.state = 'paused' AND v_batch.phase = 'validate')
+           )
        AND NOT v_batch.held
        AND v_batch.purged_at IS NULL
        AND v_batch.purge_at <= pg_catalog.clock_timestamp() + INTERVAL '7 days'
@@ -617,7 +670,10 @@ BEGIN
 
   IF v_batch.purged_at IS NOT NULL
      OR v_batch.held
-     OR v_batch.state NOT IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+     OR NOT (
+       v_batch.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+       OR (v_batch.state = 'paused' AND v_batch.phase = 'validate')
+     )
      OR v_batch.purge_at IS NULL
      OR v_batch.purge_at > v_now
      OR (v_batch.lease_until IS NOT NULL AND v_batch.lease_until > v_now)
@@ -633,8 +689,9 @@ BEGIN
   v_lease_until := v_now + INTERVAL '60 seconds';
 
   UPDATE private.import_batches AS b
-     SET state = CASE WHEN b.state IN ('uploading', 'ready') THEN 'rejected' ELSE b.state END,
-         problem = CASE WHEN b.state IN ('uploading', 'ready') THEN 'expired' ELSE b.problem END,
+     SET state = CASE WHEN b.state IN ('uploading', 'ready', 'paused') THEN 'rejected' ELSE b.state END,
+         phase = NULL,
+         problem = CASE WHEN b.state IN ('uploading', 'ready', 'paused') THEN 'expired' ELSE b.problem END,
          attempt = v_attempt,
          lease_until = v_lease_until,
          next_at = v_lease_until,
