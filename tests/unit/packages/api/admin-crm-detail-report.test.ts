@@ -1005,6 +1005,114 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.support.lifetimeGivingCents).toBe(5000);
   });
 
+  it("retries missing posted_gifts headers when a gift posts between the header and effective-line reads", async () => {
+    const postedGiftHeader = {
+      id: "posted-mid-request",
+      tenant_id: "tenant-1",
+      donor_id: "donor-1",
+      donation_id: null,
+      amount: 6500,
+      fee_cover_amount_cents: 0,
+      posted_at: "2026-02-18T12:00:01.000Z",
+    };
+
+    const postedGiftLine = {
+      tenant_id: "tenant-1",
+      posted_gift_id: "posted-mid-request",
+      legal_entity_id: "le-1",
+      gift_date: "2026-02-18",
+      currency: "usd",
+      effective_amount_cents: 6500,
+      fund_id: "fund-1",
+      missionary_id: null,
+      donor_id: "donor-1",
+      recorded_outside_asym: true,
+    };
+
+    const postedGifts: Row[] = [];
+
+    const tables = {
+      ...baseTables,
+      donation_crm_links: [],
+      donations: [],
+      staged_gifts: [],
+      posted_gifts: postedGifts,
+      posted_gift_effective_lines: [postedGiftLine],
+    };
+
+    const fixture = createSupabaseFixture(tables);
+    let postedGiftCalls = 0;
+
+    fixture.from.mockImplementation((route: unknown) => {
+      if (route === "posted_gifts") {
+        postedGiftCalls += 1;
+
+        if (postedGiftCalls === 2) {
+          postedGifts.push(postedGiftHeader);
+        }
+      }
+    });
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: fixture.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(postedGiftCalls).toBe(2);
+    expect(detail.giftHistory).toHaveLength(1);
+    expect(detail.support.lifetimeGivingCents).toBe(6500);
+  });
+
+  it("omits the USD unlisted-giving hint when an unlisted settled legacy gift is non-USD", async () => {
+    const [donationTemplate] = baseTables.donations;
+
+    assert.isDefined(donationTemplate);
+
+    const usdRecentGifts = Array.from({ length: 100 }, (_, index) => ({
+      ...donationTemplate,
+      id: `donation-usd-${String(index + 1).padStart(3, "0")}`,
+      intake_format: "legacy_header",
+      currency: "usd",
+      status: "completed",
+      gift_date: "2026-02-10",
+      created_at: new Date(Date.UTC(2026, 1, 10, 0, index)).toISOString(),
+      amount: 1000,
+    }));
+
+    const cadOlderGift = {
+      ...donationTemplate,
+      id: "donation-cad-unlisted",
+      intake_format: "legacy_header",
+      currency: "cad",
+      status: "completed",
+      gift_date: "2025-01-01",
+      created_at: "2025-01-01T00:00:00.000Z",
+      amount: 7500,
+    };
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donation_crm_links: [],
+        donations: [...usdRecentGifts, cadOlderGift],
+        staged_gifts: [],
+        posted_gifts: [],
+        posted_gift_effective_lines: [],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toHaveLength(100);
+    expect(detail.giftHistoryTruncated).toBe(true);
+    expect(detail.support.unlistedGivingCents).toBe(0);
+  });
+
   it("says the timeline holds only the newest activities when the donor has more than 50 (FR-05, SD-07)", async () => {
     const [activityTemplate] = baseTables.donor_activities.slice(1);
 

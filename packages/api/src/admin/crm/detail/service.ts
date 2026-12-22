@@ -268,12 +268,17 @@ function buildSupportSummary(input: {
 
   let lifetimeGivingCents = 0;
   let unlistedGivingCents = 0;
+  let unlistedHasNonUsd = false;
 
   for (const gift of input.giving.legacyGifts) {
     lifetimeGivingCents += gift.netCents;
 
     if (!input.listedDonationIds.has(gift.id)) {
-      unlistedGivingCents += gift.netCents;
+      if (gift.currency === "usd") {
+        unlistedGivingCents += gift.netCents;
+      } else {
+        unlistedHasNonUsd = true;
+      }
     }
 
     for (const line of gift.lines) {
@@ -309,7 +314,11 @@ function buildSupportSummary(input: {
     lifetimeGivingCents += gift.currentCents;
 
     if (!input.listedPostedGiftIds.has(gift.id)) {
-      unlistedGivingCents += gift.currentCents;
+      if ((gift.currency || "usd").toLowerCase() === "usd") {
+        unlistedGivingCents += gift.currentCents;
+      } else {
+        unlistedHasNonUsd = true;
+      }
     }
   }
 
@@ -418,7 +427,7 @@ function buildSupportSummary(input: {
     lapsedCommitments,
     lastGiftAt,
     lifetimeGivingCents,
-    unlistedGivingCents,
+    unlistedGivingCents: unlistedHasNonUsd ? 0 : unlistedGivingCents,
   };
 }
 

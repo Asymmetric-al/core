@@ -24,6 +24,7 @@ export interface PersonPostedGift {
 
 export interface PersonLegacyGift {
   id: string;
+  currency: string;
   netCents: number;
   lines: EffectiveLegacyGiftLine[];
 }
@@ -140,7 +141,14 @@ async function loadSettledLegacyGifts(
     const gift = effectiveLegacyGift(row, adjustments.get(row.id) ?? []);
 
     return gift.settled && gift.netAmountCents > 0
-      ? [{ id: row.id, netCents: gift.netAmountCents, lines: gift.lines }]
+      ? [
+          {
+            id: row.id,
+            currency: (row.currency ?? "usd").toLowerCase(),
+            netCents: gift.netAmountCents,
+            lines: gift.lines,
+          },
+        ]
       : [];
   });
 }
@@ -157,6 +165,35 @@ export async function loadPersonGivingRecord(
   ]);
 
   const headersById = new Map(headers.map((header) => [header.id, header]));
+
+  const missingHeaderIds = [
+    ...new Set(
+      lines
+        .map((line) => line.posted_gift_id)
+        .filter((id) => !headersById.has(id)),
+    ),
+  ];
+
+  if (missingHeaderIds.length > 0) {
+    const { data: retryHeaders, error: retryError } = await client
+      .from("posted_gifts")
+      .select("id, donation_id, amount, fee_cover_amount_cents, posted_at")
+      .eq("tenant_id", tenantId)
+      .eq("donor_id", donorId)
+      .in("id", missingHeaderIds);
+
+    if (retryError) {
+      throw toApiHttpError(
+        retryError,
+        "Failed to load the person's posted gifts.",
+      );
+    }
+
+    for (const header of retryHeaders ?? []) {
+      headersById.set(header.id, header);
+    }
+  }
+
   const giftsById = new Map<string, PersonPostedGift>();
 
   for (const line of lines) {
