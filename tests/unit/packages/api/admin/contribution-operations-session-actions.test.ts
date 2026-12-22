@@ -1029,6 +1029,16 @@ describe("the route refuses before any command", () => {
     }
   });
 
+  it("a relink that names no donor is 400 and runs nothing", async () => {
+    const { calls } = sessionWith({});
+    const response = await post({ ...relinkBody, payload: {} });
+    const answer = errorAnswer.parse(await response.json());
+
+    expect(response.status).toBe(400);
+    expect(answer.error).toBe("donorId is required.");
+    expect(calls).toEqual([]);
+  });
+
   it("a relink without a reason, or without a confirmation token, is 400 and runs nothing", async () => {
     for (const blank of [undefined, null, "  "]) {
       for (const [field, message] of [
