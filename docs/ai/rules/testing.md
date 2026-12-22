@@ -382,7 +382,7 @@ already reachable from `develop`.
 
 1. Decide the test scope (unit, e2e, a11y, perf, or specific user flow).
 2. Add coverage to the appropriate Playwright specs if needed.
-3. Run the local checks sized by your change before the handback (`docs/ai/rules/general.md`, CI gate); required CI runs the whole suites.
+3. Run the local checks sized by your change before the handback (`docs/ai/rules/general.md`, CI gate); the merge queue runs the whole suites.
 4. Run the relevant Playwright command(s) before marking a PR ready.
 5. Fix failures before proceeding.
 6. For user-facing/runtime PRs targeting `develop`, apply `qa:smoke` when the

@@ -3929,7 +3929,7 @@ the order check, preflight refusals, heads, marker, SCRAM passwords, the
 fingerprint and gates, the health route's answers, the all-or-nothing deploy
 against a fake Vercel API, the first rebuild's direct reset path and the
 marker check after it, and the workflows' structure. CI's `migrate` job runs,
-on every pull request, the real-stack suites of every package of the AL-2671
+in the merge queue, the real-stack suites of every package of the AL-2671
 program (`tests/unit/acceptance/issue-2670` to `issue-2689`), the release
 job's, Payload's database-role suite and the Payload qualification
 (`bun run cms:qualify`).

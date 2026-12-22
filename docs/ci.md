@@ -423,8 +423,8 @@ inside the lint stage before full lint. A push that changes no JavaScript or Typ
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
 
-It leaves out the stages that are slow. Required CI covers each of them on
-every pull request:
+It leaves out the stages that are slow. Required CI covers each of them before
+the merge, the unit, acceptance and oracle tests in the merge queue:
 
 | Left out of the fast profile       | Why                                             | Covered by                                          |
 | ---------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
