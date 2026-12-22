@@ -736,8 +736,8 @@ test("phone navigation separates page links, section toggles, and search control
     page.getByRole("button", { name, exact: true });
 
   const toggle = button("Toggle Sidebar");
-  const search = button("Open Mission Control search");
-  const account = button("Open profile menu");
+  const search = button("Search pages in Mission Control");
+  const account = page.getByRole("button", { name: /Open profile menu$/ });
 
   for (const control of [toggle, search, account]) {
     await expectTouchTarget(control);

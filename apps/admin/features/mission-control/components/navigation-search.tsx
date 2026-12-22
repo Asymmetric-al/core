@@ -155,7 +155,7 @@ export function MissionControlNavigationSearch({
           variant="outline"
           size="sm"
           className="w-full"
-          aria-label="Open Mission Control search"
+          aria-label="Search pages in Mission Control"
           aria-keyshortcuts={shortcut.ariaKeyshortcuts}
           onClick={(event) => openSearch(event.currentTarget)}
         >
@@ -170,7 +170,7 @@ export function MissionControlNavigationSearch({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Open Mission Control search"
+          aria-label="Search pages in Mission Control"
           aria-keyshortcuts={shortcut.ariaKeyshortcuts}
           onClick={(event) => openSearch(event.currentTarget)}
         >
