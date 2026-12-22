@@ -410,15 +410,15 @@ describe("admin/crm/detail/gift-history", () => {
         viewerCapabilities: FULL_CAPABILITIES,
       });
 
-      expect(row.receiptStatus).toBe("not_sent");
-      expect(
+      const approval = defined(
         defined(row.inlineActions).entries.find(
           (entry) => entry.actionType === "approve_staged_gift",
         ),
-      ).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(reason),
-      });
+      );
+
+      expect(row.receiptStatus).toBe("not_sent");
+      expect(approval.available).toBe(false);
+      expect(approval.blockedReason).toMatch(reason);
     },
   );
 
