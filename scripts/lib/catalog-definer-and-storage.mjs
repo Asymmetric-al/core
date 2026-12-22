@@ -11,6 +11,7 @@ export const APPROVED_CALLER_RESOLUTION_HELPERS = Object.freeze([
     callPrefix.replace(/\($/, ""),
   ),
   "tenant_guard.begin_eve_operator_command",
+  "tenant_guard.begin_donor_stop_command",
   "tenant_guard.caller_id",
   "auth.uid",
   "authz.request_assignment",

@@ -255,6 +255,94 @@ export function eveOperatorOpeningExceptions(
   return { failures };
 }
 
+const cancelRecurring =
+  "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)";
+
+const donorLiveRecurringCommitments =
+  "tenant_guard.donor_live_recurring_commitments(p_tenant uuid, p_limit integer)";
+
+const donorStopOpening =
+  "tenant_guard.begin_donor_stop_command(p_tenant_id uuid)";
+
+export const reviewedDonorStopOpening = Object.freeze({
+  [donorStopOpening]: Object.freeze({
+    reason:
+      "AL-2671 FR-02 under plan 5.5 (Tenant status by operation): a donor can still cancel their own monthly gift while the tenant is suspended, and the one remaining portal page reads that donor's live monthly gifts under the same rule. The opening is tenant_guard.begin_human_command's no-capability path for a donor assignment: a signed-in caller, the named or sole live membership in the tenant, the staff-session check, then 42501 unless the row is a donor row. Its one difference is the tenant-status condition: private.share_lock_tenant reads the status FOR SHARE and admits active or suspended, so a closed tenant is still refused ('tenant_guard: tenant is not active'). It then requires the request tenant to match and enters the tenant. Only the two reviewed callers may open with it",
+    digest: "71cf4f318ade900acbb801505a09059bb11ec9008507dee89808d76039563531",
+    callers: Object.freeze([cancelRecurring, donorLiveRecurringCommitments]),
+  }),
+});
+
+const CALLS_DONOR_STOP_OPENING =
+  /tenant_guard\s*\.\s*"?begin_donor_stop_command"?\s*\(/i;
+
+export function donorStopOpeningExceptions(
+  commands,
+  reviewed = reviewedDonorStopOpening,
+  stripComments = (body) => body,
+) {
+  const failures = [];
+
+  for (const [signature, pinned] of Object.entries(reviewed)) {
+    const name = signature.slice(0, signature.indexOf("("));
+
+    const target = commands.find(
+      (command) =>
+        command.function === signature && command.schema === "tenant_guard",
+    );
+
+    const callers = commands.filter(
+      (command) =>
+        command.function !== signature &&
+        CALLS_DONOR_STOP_OPENING.test(
+          stripComments(String(command.body ?? "")),
+        ),
+    );
+
+    const sameName = commands.filter(
+      (command) =>
+        command.function.slice(0, command.function.indexOf("(")) === name,
+    );
+
+    if (!target && !callers.length && !sameName.length) {
+      continue;
+    }
+
+    if (
+      !target ||
+      sameName.length !== 1 ||
+      target.owner !== "postgres" ||
+      target.definer ||
+      target.language !== "plpgsql" ||
+      target.authenticated ||
+      target.service_role ||
+      target.anon ||
+      target.public_execute ||
+      !pinned?.reason?.trim() ||
+      pinned.digest !== digest(target.body)
+    ) {
+      failures.push({
+        code: "COMMAND_EXCEPTION_UNREVIEWED",
+        function: signature,
+        detail:
+          "Missing or changed donor stop opening: the one postgres-owned SECURITY INVOKER plpgsql function of its name, which no API role may execute, with its reviewed body",
+      });
+    }
+
+    for (const caller of callers) {
+      if (!pinned?.callers?.includes(caller.function)) {
+        failures.push({
+          code: "COMMAND_EXCEPTION_UNREVIEWED",
+          function: caller.function,
+          detail: `Calls ${name}, which only the reviewed donor stop and its read may call`,
+        });
+      }
+    }
+  }
+
+  return { failures };
+}
+
 const OWN_MINISTRY_OPENING =
   /^\s*(?:PERFORM\s+|[a-z_][\w$]*\s*:=\s*)tenant_guard\.begin_human_command\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*,\s*NULL\s*\)\s*;/i;
 
@@ -396,12 +484,14 @@ END;`;
 const reviewedRecurringDonorDigests = Object.freeze({
   "tenant_guard.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)":
     "a5f9b177d934ea53cb194e04700811ef5382fc93181b30d1dccab2d811dbae14",
-  "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)":
-    "8192034b6dfaecd1ad2d5c8c73372e64a66a0c0d68bb095b3611aacf3cea454f",
+  [cancelRecurring]:
+    "04c915ad24bf5a20e3a1f9968e3e498852bd0b1e2f05066d3611c091069d5a62",
   "tenant_guard.change_recurring_amount(p_tenant uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)":
     "289dd17d597a1defbfc6a262e0b429ade898dbe945c22d819370918eec2a99b9",
   "tenant_guard.donor_recurring_commitments(p_tenant uuid, p_limit integer)":
     "d62f0ea040cc14788fe6a0e00b3660240fae901b669449ee2f5c42430281fbcb",
+  [donorLiveRecurringCommitments]:
+    "8d4a81e68327c09228557613cdf14657b5a00ba41be9b5b1a6af2d1f2152031b",
   "tenant_guard.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)":
     "3b1e2b3ed9b2e19336203f85079b2757423913135d127c70153561b70dd08631",
   "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)":
