@@ -256,12 +256,17 @@ test.each([
 );
 
 test("names every destination of a monthly gift once", async () => {
-  const [line] = monthly().lines;
+  const water = {
+    line_id: "0b7c5d1e-2f3a-4b6c-8d9e-0f1a2b3c4d60",
+    label: "Water",
+    amount_cents: 500,
+    is_fee_cover: false,
+  };
 
   recurring = () =>
     page([
       monthly({
-        lines: [line, { ...line, label: "Water" }, { ...line, label: "Water" }],
+        lines: [...monthly().lines, water, water],
       }),
     ]);
 
@@ -340,7 +345,7 @@ test.each([
   },
 );
 
-test.each([
+test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
   { reason: "a later month", change: { pm_exp_month: 2, pm_exp_year: 2027 } },
   {
     reason: "a card change on its way",
@@ -402,7 +407,12 @@ test.each([
   },
 );
 
-test.each([
+test.each<{
+  state: string;
+  change: Partial<DonorCommitmentRow>;
+  value: string;
+  detail: string;
+}>([
   {
     state: "a stop on its way",
     change: { status: "stop_pending" },
