@@ -27,6 +27,7 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { cn } from "@asym/ui/lib/utils";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -43,6 +44,7 @@ import {
   WHOLE,
 } from "../use-reread-after-unknown";
 import type { AccountsFor, ReadSource } from "../use-reread-after-unknown";
+import styles from "./worker-dialogs.module.css";
 import {
   DO_NOT_PUBLISH_NOTE,
   REASON_GUIDANCE,
@@ -994,6 +996,7 @@ function EntityChoice({
       <p id={`${id}-legend`} className="text-sm font-medium">
         Legal entity
       </p>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
       <RadioGroup
         aria-labelledby={`${id}-legend`}
         aria-invalid={error ? true : undefined}
@@ -1020,7 +1023,6 @@ function EntityChoice({
           </Field>
         ))}
       </RadioGroup>
-      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
     </div>
   );
 }
@@ -1256,8 +1258,8 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
                 },
               ]
             : []),
-          ...entityProblems,
           ...reasonProblem(reason, `${id}-reason`),
+          ...entityProblems,
         ];
 
         if (!fields.check(problems)) {
@@ -1326,80 +1328,85 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           .catch(globalThis.reportError);
       }}
     >
-      <TextField
-        id={`${id}-display`}
-        label="Display name"
-        value={form.displayName}
-        onChange={edit("displayName", "displayName")}
-        disabled={latch.pending}
-        maxLength={NAME_MAX}
-        description="The name staff see in Mission Control."
-        error={fields.errors.displayName}
-        required
-      />
-      <div data-sentry-block className="flex flex-col gap-4">
+      <div
+        className={cn(
+          styles.createFields,
+          "-mx-1 flex scroll-py-20 flex-col gap-4 overflow-y-auto p-1",
+        )}
+      >
         <TextField
-          id={`${id}-legal`}
-          label="Legal name"
-          value={form.legalName}
-          onChange={edit("legalName", "legalName")}
+          id={`${id}-display`}
+          label="Display name"
+          value={form.displayName}
+          onChange={edit("displayName", "displayName")}
           disabled={latch.pending}
           maxLength={NAME_MAX}
-          description="Shown again only through Show legal name, which is recorded."
-          error={fields.errors.legalName}
+          description="The name staff see in Mission Control."
+          error={fields.errors.displayName}
           required
         />
+        <div data-sentry-block className="flex flex-col gap-4">
+          <TextField
+            id={`${id}-legal`}
+            label="Legal name"
+            value={form.legalName}
+            onChange={edit("legalName", "legalName")}
+            disabled={latch.pending}
+            maxLength={NAME_MAX}
+            description="Shown again only through Show legal name, which is recorded."
+            error={fields.errors.legalName}
+            required
+          />
+          <TextField
+            id={`${id}-country`}
+            label="Country (optional)"
+            value={form.realCountry}
+            onChange={edit("realCountry")}
+            disabled={latch.pending}
+            maxLength={NAME_MAX}
+          />
+          <TextField
+            id={`${id}-location`}
+            label="Precise location (optional)"
+            value={form.preciseLocation}
+            onChange={edit("preciseLocation")}
+            disabled={latch.pending}
+            maxLength={REASON_MAX}
+          />
+        </div>
+        <LevelChoice
+          id={`${id}-level`}
+          legend="Security level (optional)"
+          levels={SECURITY_LEVELS}
+          value={level}
+          onChange={(next) => {
+            setLevel(next);
+            fields.clear("alias");
+          }}
+          disabled={latch.pending}
+        />
         <TextField
-          id={`${id}-country`}
-          label="Country (optional)"
-          value={form.realCountry}
-          onChange={edit("realCountry")}
+          id={`${id}-alias`}
+          label="Public alias"
+          value={form.alias}
+          onChange={edit("alias", "alias")}
           disabled={latch.pending}
           maxLength={NAME_MAX}
+          description="Required for a restricted or high-risk worker."
+          error={fields.errors.alias}
         />
-        <TextField
-          id={`${id}-location`}
-          label="Precise location (optional)"
-          value={form.preciseLocation}
-          onChange={edit("preciseLocation")}
+        <ReasonField
+          id={`${id}-reason`}
+          value={reason}
+          onChange={(next) => {
+            setReason(next);
+            fields.clear("reason");
+          }}
           disabled={latch.pending}
-          maxLength={REASON_MAX}
+          error={fields.errors.reason}
         />
+        <div className="min-h-24 shrink-0 wrap-anywhere">{entityArea}</div>
       </div>
-      <div className="-mx-1 h-24 shrink-0 overflow-y-auto px-1 wrap-anywhere">
-        {entityArea}
-      </div>
-      <LevelChoice
-        id={`${id}-level`}
-        legend="Security level (optional)"
-        levels={SECURITY_LEVELS}
-        value={level}
-        onChange={(next) => {
-          setLevel(next);
-          fields.clear("alias");
-        }}
-        disabled={latch.pending}
-      />
-      <TextField
-        id={`${id}-alias`}
-        label="Public alias"
-        value={form.alias}
-        onChange={edit("alias", "alias")}
-        disabled={latch.pending}
-        maxLength={NAME_MAX}
-        description="Required for a restricted or high-risk worker."
-        error={fields.errors.alias}
-      />
-      <ReasonField
-        id={`${id}-reason`}
-        value={reason}
-        onChange={(next) => {
-          setReason(next);
-          fields.clear("reason");
-        }}
-        disabled={latch.pending}
-        error={fields.errors.reason}
-      />
     </ActionDialog>
   );
 }
