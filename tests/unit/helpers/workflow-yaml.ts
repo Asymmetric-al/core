@@ -338,6 +338,8 @@ const runtime = z
   })
   .parse(globalThis);
 
+const parsedSources = new Map<string, string>();
+
 /** Parse workflow YAML text with Bun's YAML parser (in-process under Bun, else via `bun`). */
 export function parseWorkflowSource(
   source: string,
@@ -348,22 +350,29 @@ export function parseWorkflowSource(
   if (runtime.Bun?.YAML) {
     document = runtime.Bun.YAML.parse(source);
   } else {
-    const result = spawnSync(
-      "bun",
-      [
-        "-e",
-        "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
-      ],
-      { encoding: "utf-8", input: source },
-    );
+    let parsed = parsedSources.get(source);
 
-    if (result.status !== 0) {
-      throw new Error(
-        `${label}: Bun YAML parse failed: ${result.stderr || result.stdout}`,
+    if (parsed === undefined) {
+      const result = spawnSync(
+        "bun",
+        [
+          "-e",
+          "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
+        ],
+        { encoding: "utf-8", input: source },
       );
+
+      if (result.status !== 0) {
+        throw new Error(
+          `${label}: Bun YAML parse failed: ${result.stderr || result.stdout}`,
+        );
+      }
+
+      parsed = result.stdout;
+      parsedSources.set(source, parsed);
     }
 
-    document = JSON.parse(result.stdout);
+    document = JSON.parse(parsed);
   }
 
   if (!isWorkflowDocument(document, label)) {

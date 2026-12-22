@@ -20,25 +20,21 @@ import { supportConversation } from "../support-conversation";
 function renderInbox(inbox: React.ReactElement) {
   const { client, fetchSupport, staffWrapper } = supportQueries();
 
-  for (const id of IDS) {
-    client.setQueryData(keys.conversation(id), {
-      ...supportConversation,
-      id,
-      subject: `Conversation ${id}`,
-    });
-    client.setQueryData(keys.messages(id), []);
+  const conversations = IDS.map((id) => ({
+    ...supportConversation,
+    id,
+    subject: `Conversation ${id}`,
+    messageCount: 0,
+  }));
+
+  for (const conversation of conversations) {
+    client.setQueryData(keys.conversation(conversation.id), conversation);
+    client.setQueryData(keys.messages(conversation.id), []);
   }
 
   client.setQueryData(keys.agents, []);
   client.setQueryData(keys.inboxSettings, []);
-  client.setQueryData(
-    keys.conversations,
-    IDS.map((id) => ({
-      ...supportConversation,
-      id,
-      subject: `Conversation ${id}`,
-    })),
-  );
+  client.setQueryData(keys.conversations, conversations);
   client.setQueryData(keys.labels, []);
   client.setQueryData(keys.teams, []);
   client.setQueryData(keys.notificationPreferences, {
