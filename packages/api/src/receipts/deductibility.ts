@@ -40,6 +40,7 @@ interface AnswerHolder {
 export interface DeductibilityLine {
   line_id: string;
   amount: number;
+  is_fee_cover: boolean;
   override: DeductibilityAnswer | null;
   designation: AnswerHolder | null;
   fund: AnswerHolder | null;
@@ -71,6 +72,7 @@ export const deductibilityFactsSchema = z.object({
     "legal_entity",
     "tenant",
     "built_in",
+    "fee_cover",
   ]),
   is_confirmed: z.boolean(),
 });
@@ -84,7 +86,7 @@ export interface GiftDeductibility {
 }
 
 interface Decision {
-  source: DeductibilityFacts["source"];
+  source: Exclude<DeductibilityFacts["source"], "fee_cover">;
   holder: string;
   answer: DeductibilityAnswer;
 }
@@ -220,18 +222,50 @@ function factsOf(
   }
 }
 
+function feeCoverFacts(
+  line: DeductibilityLine,
+  donorLines: readonly DeductibilityFacts[],
+): DeductibilityFacts {
+  const isDeductible = donorLines.some((item) => item.is_deductible);
+
+  return {
+    line_id: line.line_id,
+    deductibility_policy: isDeductible ? "fully_deductible" : "non_deductible",
+    deductible_amount: isDeductible ? line.amount : 0,
+    goods_services_fmv: null,
+    quid_pro_quo: null,
+    in_kind_description: null,
+    is_deductible: isDeductible,
+    source: "fee_cover",
+    is_confirmed:
+      donorLines.length > 0 && donorLines.every((item) => item.is_confirmed),
+  };
+}
+
 export function resolveDeductibility(
   input: DeductibilityInput,
 ): GiftDeductibility {
-  const decided = input.lines.map((line) => ({
-    line,
-    decision: decide(line, input),
-  }));
+  const decided = input.lines
+    .filter((line) => !line.is_fee_cover || line.override)
+    .map((line) => ({ line, decision: decide(line, input) }));
 
   const values = valuesByLine(decided);
 
-  const lines = decided.map(({ line, decision }) =>
-    factsOf(line, decision, values.get(line.line_id) ?? 0),
+  const answered = new Map(
+    decided.map(({ line, decision }) => [
+      line.line_id,
+      factsOf(line, decision, values.get(line.line_id) ?? 0),
+    ]),
+  );
+
+  const donorLines = input.lines.flatMap((line) => {
+    const facts = line.is_fee_cover ? undefined : answered.get(line.line_id);
+
+    return facts ? [facts] : [];
+  });
+
+  const lines = input.lines.map(
+    (line) => answered.get(line.line_id) ?? feeCoverFacts(line, donorLines),
   );
 
   let total = 0;

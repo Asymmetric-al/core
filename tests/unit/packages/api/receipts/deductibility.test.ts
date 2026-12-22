@@ -30,6 +30,7 @@ const line = (
 ): DeductibilityLine => ({
   line_id,
   amount,
+  is_fee_cover: false,
   override: null,
   designation: null,
   fund: null,
@@ -221,5 +222,125 @@ describe("what each answer does to the amount", () => {
       4000, 5000,
     ]);
     expect(result.deductible_total).toBe(0);
+  });
+});
+
+describe("the processing fee that the donor covered", () => {
+  const to = (id: string, amount: number, answer: DeductibilityAnswer | null) =>
+    line(id, amount, { fund: { id: `fund-${id}`, answer } });
+
+  const fee = (amount: number, override: DeductibilityAnswer | null = null) =>
+    line("fee", amount, {
+      is_fee_cover: true,
+      override,
+      fund: { id: "fee-fund", answer: null },
+    });
+
+  it.each([
+    ["a fund that gives nothing in return", [to("a", 10_000, FULL)], 300],
+    ["a fund that is not deductible", [to("a", 10_000, NOT)], 0],
+    [
+      "a gift worth less than its dinner",
+      [to("a", 4000, goods("Dinner", 5000))],
+      0,
+    ],
+    [
+      "a gift worth more than its dinner",
+      [to("a", 9000, goods("Dinner", 5000))],
+      300,
+    ],
+    [
+      "a split gift with one deductible line",
+      [to("a", 5000, NOT), to("b", 5000, FULL)],
+      300,
+    ],
+    [
+      "a split gift with no deductible line",
+      [to("a", 5000, NOT), to("b", 5000, LAPTOP)],
+      0,
+    ],
+    ["a gift in kind only", [to("a", 5000, LAPTOP)], 0],
+  ])("follows %s, and is confirmed with it", (_name, lines, deductible) => {
+    const result = gift([...lines, fee(300)]);
+    const without = gift(lines);
+
+    expect(result.lines.at(-1)).toEqual({
+      line_id: "fee",
+      deductibility_policy:
+        deductible === 0 ? "non_deductible" : "fully_deductible",
+      deductible_amount: deductible,
+      goods_services_fmv: null,
+      quid_pro_quo: null,
+      in_kind_description: null,
+      is_deductible: deductible > 0,
+      source: "fee_cover",
+      is_confirmed: true,
+    });
+    expect(result.lines.slice(0, -1)).toEqual(without.lines);
+    expect(result.deductible_total).toBe(without.deductible_total + deductible);
+    expect(result.is_confirmed).toBe(true);
+  });
+
+  it("follows the gift and never a default of its own", () => {
+    expect(
+      gift(
+        [to("a", 10_000, FULL), fee(300)],
+        "non_deductible",
+        "non_deductible",
+      ),
+    ).toMatchObject({ deductible_total: 10_300, is_confirmed: true });
+    expect(
+      gift(
+        [to("a", 10_000, NOT), fee(300)],
+        "fully_deductible",
+        "fully_deductible",
+      ),
+    ).toMatchObject({ deductible_total: 0, is_confirmed: true });
+  });
+
+  it("is deductible but not confirmed while a line of the gift has no answer", () => {
+    for (const lines of [
+      [to("a", 10_000, null)],
+      [to("a", 9000, FULL), to("b", 1000, null)],
+    ]) {
+      const result = gift([...lines, fee(300)]);
+      expect(result).toMatchObject({
+        deductible_total: 10_300,
+        is_confirmed: false,
+      });
+      expect(result.lines.at(-1)).toMatchObject({
+        source: "fee_cover",
+        deductible_amount: 300,
+        is_confirmed: false,
+      });
+    }
+  });
+
+  it("takes the fee line's own answer before the gift's", () => {
+    expect(gift([to("a", 10_000, FULL), fee(300, NOT)])).toMatchObject({
+      deductible_total: 10_000,
+      is_confirmed: true,
+    });
+    const result = gift([to("a", 10_000, NOT), fee(300, FULL)]);
+    expect(result.deductible_total).toBe(300);
+    expect(result.lines.at(-1)).toMatchObject({
+      source: "line",
+      is_confirmed: true,
+    });
+  });
+
+  it("does not make another line deductible, wherever the fee line stands", () => {
+    const result = gift([fee(300, FULL), to("a", 10_000, NOT)]);
+    expect(result.deductible_total).toBe(300);
+    expect(gift([fee(300), to("a", 10_000, FULL)]).deductible_total).toBe(
+      10_300,
+    );
+  });
+
+  it("counts nothing and confirms nothing when it stands alone", () => {
+    expect(gift([fee(300)])).toMatchObject({
+      deductible_total: 0,
+      is_confirmed: false,
+    });
   });
 });
