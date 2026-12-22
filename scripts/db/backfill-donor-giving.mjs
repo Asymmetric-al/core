@@ -311,7 +311,7 @@ DO $check$
 DECLARE
   r record;
 BEGIN
-  SELECT * INTO STRICT r FROM private.check_donor_giving_coverage('${tenantId}'::uuid);
+  SELECT * INTO STRICT r FROM private.record_crm_donor_giving('${tenantId}'::uuid);
   PERFORM pg_catalog.set_config('asym.backfill_check', pg_catalog.concat_ws(' ', 'ok', r.complete,
     r.expected_keys, r.stored_keys, r.missing_keys, r.extra_keys, r.unready_keys, r.mismatched_keys), true);
 EXCEPTION

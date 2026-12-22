@@ -83,8 +83,11 @@ function fakeDatabase(
       return `${answer ?? "ok "}\n`;
     }
 
-    if (sql.includes("private.check_donor_giving_coverage(")) {
-      const tenant = /coverage\('([0-9a-f-]{36})'::uuid\)/.exec(sql)?.[1];
+    if (sql.includes("private.record_crm_donor_giving(")) {
+      const tenant = /record_crm_donor_giving\('([0-9a-f-]{36})'::uuid\)/.exec(
+        sql,
+      )?.[1];
+
       const call: Call = { kind: "check", sql, tenant };
       calls.push(call);
       script.onCheck?.(call);
@@ -592,7 +595,10 @@ describe("backfill statements", () => {
         "BEGIN ISOLATION LEVEL READ COMMITTED;\nSET LOCAL statement_timeout = '1234ms';\n",
       ),
     ).toBe(true);
-    expect(sql).toContain(`private.check_donor_giving_coverage('${T2}'::uuid)`);
+    expect(sql).toContain(`private.record_crm_donor_giving('${T2}'::uuid)`);
+    expect(sql.match(/\bprivate\.\w+\(/g)).toEqual([
+      "private.record_crm_donor_giving(",
+    ]);
     expect(sql).toMatch(/WHEN query_canceled THEN/);
   });
 
@@ -1279,6 +1285,13 @@ describe("the runbook section", () => {
     expect(section).toContain("Ctrl+C");
     expect(section).toContain("--after-donor");
     expect(section).toContain("private.check_donor_giving_coverage");
+    expect(section).toContain("private.record_crm_donor_giving");
+    expect(
+      section,
+      "AL-2671: until the job records an organization, its CRM list keeps the slower path, and the runbook says so",
+    ).toMatch(
+      /`20270271010000_al2671_crm_kept_giving_list\.sql`[\s\S]*run\s+the\s+job\s+once\s+more[\s\S]*keeps\s+the\s+slower\s+path/,
+    );
     expect(section).toContain("coverage: complete");
     expect(section).toMatch(/exit(s)? (status )?`?0`?/);
     expect(section).not.toMatch(/missing\s+key[\s\S]*next\s+run/);
