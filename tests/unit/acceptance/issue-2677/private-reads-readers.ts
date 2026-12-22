@@ -422,6 +422,8 @@ export const CHANGES_SOMETHING = {
   set_donor_avatar: UPLOAD,
   set_large_gift_threshold: "sets what counts as a large gift",
   set_legal_entity_tax_id: "sets a legal entity's tax number",
+  set_legal_entity_tax_time_zone:
+    "sets the time zone of a legal entity's tax year",
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
   set_recurring_pm: RECURRING,
