@@ -700,6 +700,61 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("an operator's expiry removes a due audit event and a due run summary, and keeps those under a hold of their own or of their category", async () => {
+      const org = await retentionOrg(db, "Operator expiry");
+      orgs.push(org);
+      const admin = await laneAdmin(db, org, "OperatorExpiry");
+      const who = await laneOperatorCaller(db, org.tenant, admin.profile);
+      const ctx = await humanContext(db, who);
+
+      try {
+        for (const { scope, category, table, create } of [
+          {
+            scope: "audit_event",
+            category: "audit_record",
+            table: "eve_audit_events",
+            create: () => auditEvent(db, org.tenant),
+          },
+          {
+            scope: "run_summary",
+            category: "run_summary",
+            table: "eve_run_summaries",
+            create: () => runSummary(db, org.profile),
+          },
+        ] as const) {
+          const expired = async (id: string) =>
+            readCommand(
+              (
+                await asHumanCommitted(
+                  db,
+                  ctx,
+                  `SELECT public.platform_eve_retention_expire_${scope}($1) AS r`,
+                  [id],
+                )
+              ).rows[0],
+            ).expired;
+
+          const free = await create();
+          const held = await create();
+          const heldByCategory = await create();
+          await hold(db, org, scope, held);
+
+          await expect(expired(free), scope).resolves.toBe(true);
+          await expect(rowOf(db, table, free)).resolves.toBeUndefined();
+          await expect(expired(held), scope).resolves.toBe(false);
+
+          await hold(db, org, "category", category);
+          await expect(expired(heldByCategory), category).resolves.toBe(false);
+
+          for (const id of [held, heldByCategory]) {
+            await expect(rowOf(db, table, id), scope).resolves.toBeDefined();
+          }
+        }
+      } finally {
+        await endSessions(db, who);
+      }
+    });
+
     it("records with no organization expire through the unowned step only, which writes no lifecycle row and leaves every record of an organization alone", async () => {
       const lonelyEvent = await auditEvent(db, null);
       const lonelySummary = await runSummary(db, null);
