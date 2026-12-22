@@ -286,7 +286,7 @@ Suspending, reactivating and closing are one command. From the verified `/operat
 }
 ```
 
-Sending the status the organization already has answers `"changed": false` and writes nothing. If an answer is lost, send the same request again.
+Sending the status the organization already has answers `"changed": false` and writes nothing. If a `suspended` or `active` answer is lost, you can read the status or retry the same request; for `closed`, read the status first before retrying so an earlier failed request is not turned into an unintended close.
 
 Route refusals carry `error`, `code` and `requestId` (proxy-level `401` omits `requestId`, and proxy-level `503` has an empty body):
 
@@ -331,7 +331,7 @@ Suspension is reversible and takes effect at the next request. It removes no mem
 
 A donor who also gives to an active organization has to open `/auth/monthly-gifts` directly. A donor with accounts in two suspended organizations cannot use that page until one of the two is active again.
 
-After suspending, check that the public website answers `404`. If the suspension will last, decide with the organization what happens to its monthly gifts: only donors can stop them while it is suspended.
+After suspending, check that the public website answers `404`. If the suspension will last, decide with the organization what happens to its monthly gifts: while it is suspended, only donors can stop active, past-due or retryable monthly gifts (a gift still in setup has no stop action until setup finishes).
 
 ### Reactivate
 
@@ -348,7 +348,7 @@ Closing is final. No command reopens the organization, and donors lose `/auth/mo
 
 **Suspend before you close an organization that has traffic.** The command also accepts a close from `active`, but new gifts can keep arriving while you settle the old ones. Work in this order, because staff can settle nothing once the organization is suspended:
 
-1. While it is still **active**, staff stop every live monthly gift (Mission Control, Contributions) and wait until none says **Stop pending**. They post or resolve waiting gifts, finish corrections, refunds and disputes, and clear **Review parked payments**.
+1. While it is still **active**, staff stop every live monthly gift (Mission Control, Contributions) and wait until none says **Stop pending**. A gift still in setup (**Starting**) has no stop action for staff or donors; wait until the provider finishes setup, then stop it. They post or resolve waiting gifts, finish corrections, refunds and disputes, and clear **Review parked payments**.
 2. **Suspend** it. The website and checkout stop, and payments already started finish.
 3. **Close** it.
 4. On `409 TENANT_HAS_ACTIVE_OBLIGATIONS`, something below is unsettled. If the provider still has to report it, wait and close again. If a gift has to post or staff must act, that needs an active organization: reactivate, settle it, suspend and close again.
@@ -461,7 +461,7 @@ ROLLBACK;
 
 ### Check the result
 
-Sending the current status again is the check that needs no database: `"changed": false` with the status you expect. With read access, connect as [the release job does](release-job.md#connecting-as-the-job-does) and read only. The first query finds an organization, the second its first-administrator invitations, the third the audit rows these steps write:
+Use a read-only database query to verify status or resolve an ambiguous response — never resend `closed` (or another status mutation) as a status check, because if the earlier request never reached the database a repeated `closed` call irreversibly closes the organization. Connect as [the release job does](release-job.md#connecting-as-the-job-does) and read only. The first query finds an organization, the second its first-administrator invitations, the third the audit rows these steps write:
 
 ```sql
 BEGIN READ ONLY;
