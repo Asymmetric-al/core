@@ -138,6 +138,7 @@ function donorDetail(
         ? [giftRow(amountCents, currencyCode)]
         : [],
     giftHistoryTruncated: false,
+    timelineActivityTruncated: false,
     timeline: [
       {
         id: `gift:${DONATION_ID}`,
@@ -385,6 +386,32 @@ describe("CRM Activity timeline money display (#1990)", () => {
     expect(
       activity.getByText("No activity recorded yet.", { exact: true }),
     ).toBeTruthy();
+  });
+
+  it("says when the timeline holds only the newest activities (FR-05, SD-07)", async () => {
+    const note =
+      "Shows the 50 most recent activities; older ones aren't listed.";
+
+    const cut = donorDetail(1234);
+
+    cut.timelineActivityTruncated = true;
+
+    const timeline = (await renderActivity(cut)).getByRole("region", {
+      name: "Timeline",
+    });
+
+    await within(timeline).findByText("Matching native gift timeline entry");
+    expect(within(timeline).getByText(note)).toBeTruthy();
+
+    cleanup();
+
+    const whole = (await renderActivity(donorDetail(1234))).getByRole(
+      "region",
+      { name: "Timeline" },
+    );
+
+    await within(whole).findByText("Matching native gift timeline entry");
+    expect(within(whole).queryByText(note)).toBeNull();
   });
 
   it("continues treating formatCurrency inputs as dollars", () => {

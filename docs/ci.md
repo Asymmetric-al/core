@@ -1,5 +1,10 @@
 # CI Reference
 
+During the development pilot, use the [delivery runbook](delivery-pilot.md)
+to coordinate submissions, investigate cancelled checks and compare the
+database, browser and local compiler trials. Pilot results do not replace a
+required check or the independent review.
+
 ## Overview
 
 Two workflow files run on every PR base, including internal stacked branches,
@@ -234,7 +239,7 @@ production-targeting push always select full mode:
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 13. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
 14. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
-15. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
+15. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
 16. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
 17. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
 18. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
@@ -286,10 +291,12 @@ without the network:
 8. `verify:ui-suppressions`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
-9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`),
-   then `bun run typecheck:programs` when the push changes a TypeScript or
-   tsconfig file outside `apps/` and `packages/`, which the affected filter
-   does not select
+9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`).
+   When the push changes TypeScript or tsconfig files outside `apps/` and
+   `packages/`, the same command also requests `//#typecheck:programs`. Turbo
+   runs this task once even when a workspace also depends on it.
+   The [opt-in local trial](delivery-pilot.md#local-type-checking) adds a
+   direct comparison only when this root task is explicitly requested.
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
@@ -300,6 +307,7 @@ profile's order.
 
 The lint stage runs the parts of `bun run lint` on what the push changed:
 
+- the residual ESLint pass also checks all Next.js configurations when a Turbo configuration changes, to catch undeclared build variables,
 - typed Oxlint (`node tooling/quality/lint.mts --typed <files>`) and the
   residual ESLint pass on the changed JavaScript and TypeScript files that
   still exist (the residual pass adds `--no-warn-ignored`, so a changed file
@@ -318,7 +326,7 @@ It runs the whole `bun run lint` instead when the push changes
 `oxlint-suppressions.json`), a `.gitignore` or any `tsconfig*.json`, and when
 the branch diff is unknown or empty. Changes to `.gitignore`, `.eslintignore`
 or either suppression filename at any depth also trigger `bun run verify:eslint`
-inside the lint stage before full lint. A push that changes no JavaScript or TypeScript file and no UI
+inside the lint stage before full lint. A push that changes no JavaScript or TypeScript file, Turbo configuration or UI
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
 
@@ -587,13 +595,13 @@ bun run openspec:validate
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the six UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the six UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
 - _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
 ### `typecheck`
 
-- _What it checks:_ Pull requests run Turbo's affected typechecks against the PR base. Other events run `bun run typecheck`. Workspace checks depend on `typecheck:programs` for root configuration, scripts, tooling and the Base UI browser fixture. See [compiler ownership](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
+- _What it checks:_ Pull requests run Turbo's affected workspace checks against the PR base and explicitly select `//#typecheck:programs` in the same invocation. This checks the root configuration, scripts, tooling and central tests even when no workspace changed. Other events run `bun run typecheck`. Each workspace depends on the same root task. See [compiler ownership](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
 - _Why it exists:_ Catches type errors that TypeScript strict mode would surface at compile time but not at runtime.
 - _Debug locally:_ Run `bun run typecheck`. Per-app: `bun run typecheck:donor`, `bun run typecheck:admin`, `bun run typecheck:missionary`.
 
@@ -1150,10 +1158,21 @@ native branch protection control repository writes and merges.
 
 ## Turborepo cache
 
-- **Remote cache (preferred):** Five `ci.yml` jobs set `TURBO_TOKEN` (secret) and `TURBO_TEAM` (variable): `format`, `lint`, `typecheck`, `build` and `test-unit`. `compilation-plan`, `integrity`, `acceptance-tests`, `ci-gate` and `ci-gate-comment` set neither. When both are present, Turborepo uses Vercel's remote cache — unchanged tasks are skipped entirely. To verify: look for `"Remote cache hit"` in the CI job logs.
-- **Local fallback:** The same five jobs restore and save `.turbo/` with `actions/cache` (pinned to the v6.1.0 commit), keyed on `turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}` with a restore prefix of `turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-`. Remote cache hits still skip work when `TURBO_TOKEN` and `TURBO_TEAM` are configured.
-- **Where a cache is used:** only `typecheck` (`turbo run typecheck`) and `build` (`scripts/verify/ci-build.mjs`, which runs `turbo run build`) run a Turbo task that Turbo caches. `format` runs Oxfmt and `test-unit` runs Vitest, neither through Turbo; `lint` runs Turbo only for `lint:query`, which the root `turbo.json` marks `cache: false` as it does `lint`. So in `format`, `lint` and `test-unit` the `.turbo/` cache step and the two remote-cache variables serve no Turbo task today: the step still restores and saves the directory, and nothing reads it. They are left in place: removing them changes the workflow and saves only a cache restore and save per job. For the same reason the `inputs` list of the `lint` task in `tooling/eslint-config/turbo.json` decides no cache hit; it stays as the record of what that task reads.
-- **See also:** `file:.github/SECRETS.md` for how to configure `TURBO_TOKEN` and `TURBO_TEAM`.
+Only `typecheck` and `build` run cacheable Turbo tasks. They use Vercel's
+remote cache when [the token and team](../.github/SECRETS.md) are configured.
+Each job restores and saves its own local `.turbo/` archive with `actions/cache`.
+The key `turbo-${{ github.job }}-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}`
+keeps the jobs from competing to save different outputs under the same key.
+The restore prefix omits only the SHA. Formatting, lint and unit jobs get
+neither the archive nor the remote cache credentials. Both workspace lint
+tasks remain uncached.
+
+The root typecheck task keeps Turbo's default inputs except for Markdown in
+the documentation, specification and skill trees and the bundled Next.js
+manual. Product builds hash the release SHA variables, the preview testing
+flag and their Next.js configuration helpers. Donor also hashes
+`CMS_BASE_URL` because it controls image origins. Package builds that run
+TSRS hash its launcher and invocation helper.
 
 ### Workspace package resolution in unit tests
 

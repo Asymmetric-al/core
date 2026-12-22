@@ -245,7 +245,7 @@ describe("useWorkerFeedPageView initial loads", () => {
       }),
     );
     expect(result.current.posts).toEqual([]);
-    expect(result.current.feedError).toMatch(/failed to load published posts/i);
+    expect(result.current.feedError).toBe("Couldn’t load published updates");
   });
 
   it("treats a successful empty feed as empty without feedError", async () => {
@@ -302,7 +302,7 @@ describe("useWorkerFeedPageView initial loads", () => {
     });
 
     expect(result.current.posts).toEqual([publishedPost]);
-    expect(result.current.feedError).toMatch(/failed to load published posts/i);
+    expect(result.current.feedError).toBe("Couldn’t load published updates");
     expect(toast.error).toHaveBeenCalledWith("Could not load feed", {
       id: "worker-feed-load-error",
     });
@@ -440,7 +440,7 @@ describe("useWorkerFeedPageView initial loads", () => {
     const { result } = renderHook(() => useWorkerFeedPageView());
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.feedError).toMatch(/failed to load published posts/i);
+    expect(result.current.feedError).toBe("Couldn’t load published updates");
 
     let reloadPromise: Promise<void> | undefined;
     await act(async () => {

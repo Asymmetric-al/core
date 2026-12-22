@@ -61,9 +61,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
 
     expect(manifest.scripts.lint.split(" && ")).toEqual([
       "node tooling/quality/lint.mts --typed",
-      "bun run lint:residual",
-      "bun run lint:query",
-      "bun run lint:ui",
+      "node tooling/quality/eslint-bridge.mjs all",
     ]);
     expect(
       loadWorkflowJobs(".github/workflows/ci.yml").lint?.steps?.map(
