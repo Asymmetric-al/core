@@ -7,7 +7,10 @@ import * as React from "react";
 import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "./button";
-import { mergeBaseUIClassName } from "../../lib/base-ui";
+import {
+  holdTabOnPendingFocusGuard,
+  mergeBaseUIClassName,
+} from "../../lib/base-ui";
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -17,8 +20,17 @@ function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
-function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+function DialogPortal({ onKeyDown, ...props }: DialogPrimitive.Portal.Props) {
+  return (
+    <DialogPrimitive.Portal
+      data-slot="dialog-portal"
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        holdTabOnPendingFocusGuard(event);
+      }}
+      {...props}
+    />
+  );
 }
 
 function DialogClose({ ...props }: DialogPrimitive.Close.Props) {

@@ -34,6 +34,8 @@ import {
   psql,
   uniqueName,
 } from "./support/test-database";
+import { spawnFixture } from "../support/spawn-fixture";
+import type { CommandFixture } from "../support/spawn-fixture";
 import { INVALID_INDEX_PROBE } from "../../../../scripts/lib/invalid-indexes.mjs";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
@@ -511,12 +513,13 @@ test.runIf(IN_MIGRATE_JOB && !harnessAdminUrl)(
 
 /** The keys of `changed` whose definitions differ in anything but the ACL. */
 function beyondAcl(
-  a: { entries: [string, string][] },
-  b: { entries: [string, string][] },
+  a: ReturnType<typeof captureFingerprint>,
+  b: ReturnType<typeof captureFingerprint>,
   changed: string[],
 ) {
-  const ma = new Map(a.entries);
-  const mb = new Map(b.entries);
+  const entries = z.array(z.tuple([z.string(), z.string()]));
+  const ma = new Map(entries.parse(a.entries));
+  const mb = new Map(entries.parse(b.entries));
 
   const strip = (def: string | undefined) => {
     try {
@@ -951,11 +954,7 @@ describe.skipIf(!adminDatabaseUrl)(
       let ranPayload = false;
       const swept: string[] = [];
 
-      const runCommand = (
-        command: string,
-        args: string[],
-        options: Parameters<typeof spawnSync>[2] & { input?: string },
-      ) => {
+      const runCommand: CommandFixture = (command, args, options) => {
         if (command === "supabase" && args[0] === "--version") {
           return { status: 0, stdout: pinnedSupabaseCliVersion() };
         }
@@ -964,7 +963,10 @@ describe.skipIf(!adminDatabaseUrl)(
           command === "bun" &&
           args[0] === "scripts/cms/sweep-site-presentations.mjs"
         ) {
-          const sites: unknown = JSON.parse(options?.input ?? "[]");
+          const sites: unknown = JSON.parse(
+            z.string().parse(options.input ?? "[]"),
+          );
+
           assert(
             Array.isArray(sites) && sites.every(isSweptSite),
             "the sweep's input",
@@ -998,8 +1000,9 @@ describe.skipIf(!adminDatabaseUrl)(
 
         return spawnSync(command, args, {
           ...options,
+          encoding: "utf-8",
           env: {
-            ...options?.env,
+            ...options.env,
             PAYLOAD_MIGRATION_DATABASE_URI: "",
             PAYLOAD_DATABASE_URI: url,
             PAYLOAD_SECRET: "local-recovery-test",
@@ -1016,7 +1019,9 @@ describe.skipIf(!adminDatabaseUrl)(
           signoff: "https://github.com/Asymmetric-al/core/issues/2671",
           confirmation: `rebuild ${settings.projectRef}`,
           query: queryWithLocalRole,
-          runCommand,
+          runCommand: spawnFixture(runCommand),
+          now: undefined,
+          sleep: undefined,
           log: silent,
         });
 

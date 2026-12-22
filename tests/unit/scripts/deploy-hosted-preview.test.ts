@@ -41,11 +41,13 @@ const createRequest = z.tuple([
 ]);
 
 function fixture(responses = [deployment(), deployment("READY")]) {
-  const request = vi.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => responses.shift(),
-  }));
+  const request = vi.fn(async () => {
+    const response = responses.shift();
+
+    return response === undefined
+      ? new Response(null, { status: 204 })
+      : Response.json(response);
+  });
 
   const sleep = vi.fn(async () => {});
 
@@ -251,11 +253,9 @@ describe("hosted Git-source preview delivery", () => {
   });
 
   it("withholds provider response text and arbitrary error messages", async () => {
-    const request = vi.fn(async () => ({
-      ok: false,
-      status: 403,
-      json: async () => ({ error: "private-provider-text" }),
-    }));
+    const request = vi.fn(async () =>
+      Response.json({ error: "private-provider-text" }, { status: 403 }),
+    );
 
     await expect(
       deployHostedPreview({ app: "admin", env, request }),

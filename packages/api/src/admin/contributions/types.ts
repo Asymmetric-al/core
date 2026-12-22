@@ -27,6 +27,7 @@ export interface AdminContributionsListResponse {
   rows: ContributionGridRow[];
   nextCursor: string | null;
   hasMore: boolean;
+  searchTruncated: boolean;
   limit: number;
   sort: {
     field: ContributionSortField;

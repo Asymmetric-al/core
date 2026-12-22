@@ -90,7 +90,7 @@ describe("Shadscan Windows glob discovery", () => {
       ["win32", "file:///scanner/other.js", "tinyglobby"],
       ["win32", scannerURL, "node:path"],
       ["win32", scannerURL, globURL],
-    ]) {
+    ] as const) {
       const hooks = createScannerGlobHooks({ scannerURL, platform });
       expect(hooks.resolve(specifier, { parentURL }, nextResolve)).toEqual(
         nextResolve(specifier),

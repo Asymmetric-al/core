@@ -91,7 +91,6 @@ import type {
   SetDefaultSignatureInput,
   SetDefaultSlaPolicyInput,
   SnoozeConversationInput,
-  ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "../stores/support-store";
@@ -999,24 +998,6 @@ export function useSaveSupportAutomationRule() {
 
 export function useDeleteSupportAutomationRule() {
   return useDeleteRow<DeleteAutomationRuleInput>("automation-rules");
-}
-
-export function useToggleSupportAutomationRule() {
-  return useSupportWrite(
-    (input: ToggleAutomationRuleInput) =>
-      collectionTarget("automation-rules", input.id),
-    async (input: ToggleAutomationRuleInput) =>
-      (
-        await supportApiWrite(
-          `/api/admin/support/automation-rules/${input.id}?toggle=true`,
-          "PATCH",
-          input,
-          supportAutomationRuleWriteAnswer.refine(
-            ({ automationRule }) => automationRule.id === input.id,
-          ),
-        )
-      ).automationRule,
-  );
 }
 
 export function useSaveSupportNotificationPreferences() {
