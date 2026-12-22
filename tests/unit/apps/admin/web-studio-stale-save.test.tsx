@@ -37,6 +37,7 @@ const HEAD = "55555555-5555-4555-8555-555555555555";
 const RELEASE = "66666666-6666-4666-8666-666666666666";
 const VERSION = "77777777-7777-4777-8777-777777777777";
 const NEXT_VERSION = "88888888-8888-4888-8888-888888888888";
+const THIRD_VERSION = "99999999-9999-4999-8999-999999999999";
 
 const OPENED = "2026-12-01T08:00:00.000Z";
 const SAVED = "2026-12-01T08:01:00.000Z";
@@ -318,10 +319,10 @@ async function send(url: string, method = "PATCH"): Promise<Response> {
 
 const loadedTimes = () => calls.map(({ headers }) => headers.get(LOADED_AT));
 
-const stateLabels = () =>
+const stateLabels = ({ hidden = false } = {}) =>
   screen
-    .getAllByRole("region", { name: "Document state" })
-    .flatMap((region) => within(region).getAllByRole("definition"))
+    .getAllByRole("region", { name: "Document state", hidden })
+    .flatMap((region) => within(region).getAllByRole("definition", { hidden }))
     .map((definition) => definition.textContent);
 
 describe("AL-2671: each save names the save it started from", () => {
@@ -539,5 +540,107 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
       dialog.getByRole<HTMLButtonElement>("button", { name: "Publish now" })
         .disabled,
     ).toBe(true);
+  });
+});
+
+describe("AL-2671: a release that recorded no save is compared by version", () => {
+  const released = { sourceUpdatedAt: null, sourceVersionId: VERSION };
+
+  const labelsOnceNewerSaveIsRead = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("A newer version was saved");
+
+    return stateLabels({ hidden: true });
+  };
+
+  it.each([
+    ["in the same version row", NEXT_VERSION],
+    ["as another version", THIRD_VERSION],
+  ])(
+    "never calls my unpublished draft public after someone saves a newer one %s",
+    async (_case, latestVersionId) => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      fixture.info = openedPage(SAVED);
+      heads = {
+        head: released,
+        latestVersionId: NEXT_VERSION,
+        latestVersionUpdatedAt: SAVED,
+      };
+      await openEditor();
+      expect(stateLabels()).toContain("Older version public");
+
+      heads = {
+        head: released,
+        latestVersionId,
+        latestVersionUpdatedAt: COLLEAGUE,
+      };
+      const labels = await labelsOnceNewerSaveIsRead();
+
+      expect(labels).toContain("Older version public");
+      expect(labels).not.toContain("Public");
+    },
+  );
+
+  it("does not call a draft public when a newer one was saved before the publication state was first read", async () => {
+    fixture.info = openedPage(SAVED);
+    heads = {
+      head: released,
+      latestVersionId: NEXT_VERSION,
+      latestVersionUpdatedAt: COLLEAGUE,
+    };
+    await openEditor();
+
+    expect(stateLabels()).toContain("Older version public");
+    expect(stateLabels()).not.toContain("Public");
+  });
+
+  it("does not call my own newer autosave public before the publication state is read again", async () => {
+    heads = { head: released, latestVersionUpdatedAt: OPENED };
+    await openEditor();
+    expect(stateLabels()).toContain("Public");
+
+    answers.push(saved(SAVED));
+    await send(AUTOSAVE);
+
+    expect(stateLabels()).toContain("Older version public");
+    expect(stateLabels()).not.toContain("Public");
+  });
+
+  it("does not take the version of another page saved at the same moment", async () => {
+    heads = { head: released, latestVersionUpdatedAt: OPENED };
+    const { rerender } = await openEditor();
+    expect(stateLabels()).toContain("Public");
+
+    fixture.info = openedPage(OPENED, OTHER_DOC);
+    heads = {
+      head: released,
+      latestVersionId: NEXT_VERSION,
+      latestVersionUpdatedAt: COLLEAGUE,
+    };
+    rerender(editor());
+
+    await waitFor(() =>
+      expect(stateLabels()).toContain("Older version public"),
+    );
+    expect(stateLabels()).not.toContain("Public");
+  });
+
+  it("still says public while the released version is open, also after someone saves a newer draft", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    heads = { head: released, latestVersionUpdatedAt: OPENED };
+    await openEditor();
+    expect(stateLabels()).toContain("Public");
+
+    heads = {
+      head: released,
+      latestVersionId: NEXT_VERSION,
+      latestVersionUpdatedAt: COLLEAGUE,
+    };
+
+    await expect(labelsOnceNewerSaveIsRead()).resolves.toContain("Public");
   });
 });

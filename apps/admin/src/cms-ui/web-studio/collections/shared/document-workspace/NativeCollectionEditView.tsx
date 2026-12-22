@@ -65,12 +65,12 @@ import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
 import { usePopupTriggerRoles } from "./popup-trigger-roles";
 import { DocumentPublishControls } from "./publish-controls";
-import { useDocumentReleaseHead } from "./use-document-release-head";
-import { usePublishedPageURL } from "./use-published-page-url";
 import {
-  isSaveCheckedCollection,
-  sameInstant,
-} from "../../../../../cms/stale-document";
+  useDocumentReleaseHead,
+  useOpenVersionId,
+} from "./use-document-release-head";
+import { usePublishedPageURL } from "./use-published-page-url";
+import { isSaveCheckedCollection } from "../../../../../cms/stale-document";
 import { buildWebStudioAuthenticatedPreviewPath } from "../../../adapters/preview-url";
 import { mediaAddress } from "../../../media/media-upload";
 import { Link } from "../../../routing";
@@ -951,21 +951,14 @@ function NativeDocumentFormBridge({
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
-  const latestVersionUpdatedAt =
-    releaseHead.data?.latestVersionUpdatedAt ?? null;
-
-  const isLatestVersionOpen =
-    latestVersionUpdatedAt === null ||
-    sameInstant(latestVersionUpdatedAt, updatedAt);
+  const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
   const stateItems = buildNativeDocumentStateItems({
     backgroundProcessing,
     coreHead,
     coreHeadStatus,
     currentUpdatedAt: updatedAt,
-    currentVersionId: isLatestVersionOpen
-      ? (releaseHead.data?.latestVersionId ?? null)
-      : null,
+    currentVersionId: openVersionId,
     documentId: documentIdFromData(documentData),
     documentIsLocked: isLockedByAnotherEditor({
       currentEditor,

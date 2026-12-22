@@ -106,9 +106,9 @@ type PublicVersion = "newer" | "older" | "same";
 function comparePublicSave(
   current: string | null | undefined,
   published: string | null | undefined,
-): PublicVersion {
+): PublicVersion | null {
   if (!current || !published) {
-    return "same";
+    return null;
   }
 
   const currentMs = Date.parse(current);
@@ -142,13 +142,22 @@ function comparePublicVersion(
     coreHead.sourceUpdatedAt,
   );
 
-  const isAnotherVersion =
-    input.hasDrafts &&
-    Boolean(input.currentVersionId) &&
-    Boolean(coreHead.sourceVersionId) &&
-    input.currentVersionId !== coreHead.sourceVersionId;
+  if (save === "newer" || save === "older") {
+    return save;
+  }
 
-  return save === "same" && isAnotherVersion ? "older" : save;
+  if (!input.hasDrafts) {
+    return "same";
+  }
+
+  const { currentVersionId } = input;
+  const { sourceVersionId } = coreHead;
+
+  if (currentVersionId && sourceVersionId) {
+    return currentVersionId === sourceVersionId ? "same" : "older";
+  }
+
+  return save ?? "older";
 }
 
 function resolveConfirmedPublicationState(

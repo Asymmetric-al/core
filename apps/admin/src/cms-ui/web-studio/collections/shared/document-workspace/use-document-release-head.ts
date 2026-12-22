@@ -6,6 +6,8 @@ import { formatAdminURL } from "payload/shared";
 import { useState } from "react";
 import { z } from "zod";
 
+import { sameInstant } from "../../../../../cms/stale-document";
+
 import type { WebStudioCollectionConfig } from "../../config";
 
 export type DocumentReleaseHeadStatus =
@@ -330,4 +332,47 @@ export function useDocumentReleaseHead(
       setConfirmed((current) => (current?.key === targetKey ? null : current)),
     refetch: query.refetch,
   };
+}
+
+export function useOpenVersionId(
+  {
+    data,
+    documentId,
+  }: Pick<ReturnType<typeof useDocumentReleaseHead>, "data" | "documentId">,
+  openSavedAt: string | null,
+): string | null {
+  const latestVersionId = data?.latestVersionId ?? null;
+  const latestSavedAt = data?.latestVersionUpdatedAt ?? null;
+
+  const [known, setKnown] = useState<{
+    documentId: string | null;
+    savedAt: string;
+    versionId: string;
+  } | null>(null);
+
+  if (latestSavedAt === null) {
+    return latestVersionId;
+  }
+
+  if (sameInstant(latestSavedAt, openSavedAt)) {
+    if (
+      latestVersionId !== null &&
+      (known?.documentId !== documentId ||
+        known.savedAt !== latestSavedAt ||
+        known.versionId !== latestVersionId)
+    ) {
+      setKnown({
+        documentId,
+        savedAt: latestSavedAt,
+        versionId: latestVersionId,
+      });
+    }
+
+    return latestVersionId;
+  }
+
+  return known?.documentId === documentId &&
+    sameInstant(known.savedAt, openSavedAt)
+    ? known.versionId
+    : null;
 }

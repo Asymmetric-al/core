@@ -316,6 +316,18 @@ describe("Web Studio editor state adapter", () => {
         live("v1", null),
         "Older version public",
       ],
+      [
+        "a version not known here, from a release that recorded no save",
+        null,
+        live("v1", null),
+        "Older version public",
+      ],
+      [
+        "the open save, whose version is not known here",
+        null,
+        live("v1", LOADED),
+        "Public",
+      ],
     ])(
       "compares both the version and its save: %s",
       (_name, currentVersionId, coreHead, label) => {
