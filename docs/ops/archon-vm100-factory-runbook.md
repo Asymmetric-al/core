@@ -656,22 +656,28 @@ counts that review as given only when GitHub reports the pull request
 ("Required human review pending (0/0, code owners)") even under the queue. A
 person checks the code owner's approval and adds it with **Merge when ready**.
 
-Turn it off (restore the tests and the rule first, so `develop` is never
-unprotected):
+Turn it off (restore the triggers, the tests and the rule first, so `develop`
+is never unprotected):
 
-1. Put the long tests back on pull requests. They run only in the queue, so
+1. Put the push triggers for `develop` back first. Without the queue nothing
+   else tests the commit that lands. Revert the change that removed them
+   (AL-3537) through the queue: it returns `develop` to the push triggers of
+   `ci.yml`, `local-supabase.yml` and `api-contract.yml` and removes
+   `develop-landed.yml`. Do not continue until the push of that commit to
+   `develop` has started all three workflows.
+2. Put the long tests back on pull requests. They run only in the queue, so
    without it a pull request would merge on skipped checks. Revert the change
    that moved them (AL-3450, pull request #3529) through the queue, then open
    or update one pull request into `develop` and confirm that all eight
    required checks ran and none was skipped. Do not continue until they did.
-2. Settings → Branches → edit the `develop` rule → tick **Require branches to
+3. Settings → Branches → edit the `develop` rule → tick **Require branches to
    be up to date before merging**. Save. Every pull request that ran before
    the revert must now update, which runs its long tests.
-3. Empty the queue (remove each entry on the queue page, or let it drain);
+4. Empty the queue (remove each entry on the queue page, or let it drain);
    GitHub's documentation does not say what happens to entries when the rule
    goes away.
-4. Settings → Rules → Rulesets → `develop merge queue` → Enforcement status
-   **Disabled** (or delete it). Read back as in step 4 above: no
+5. Settings → Rules → Rulesets → `develop merge queue` → Enforcement status
+   **Disabled** (or delete it). Read back as in step 4 of turning it on: no
    `merge_queue`, `strict` is `true`.
 
 The factory resumes direct merges when the queue rule is disabled. A queued

@@ -8,6 +8,7 @@ import type { AutomationActivationReadiness } from "./preview";
 import { automationRuleSchema } from "./schemas";
 import { commandHttpError } from "../../shared/command-rpc";
 import { ApiHttpError } from "../../shared/http-errors";
+import { readAllPages } from "../../shared/read-all-pages";
 
 import type {
   AutomationActivationStatus,
@@ -238,53 +239,21 @@ function assertActiveStatusReady(input: {
 const AUTOMATION_RULE_COLUMNS =
   "id, name, mode, trigger, conditions, actions, run_mode, enabled, activation_status, updated_at";
 
-const AUTOMATION_RULE_PAGE_LIMIT = 100;
-
 export async function listMissionControlAutomationRules(input: {
   client: AutomationClient;
   tenantId: string;
 }) {
-  const { data, error } = await input.client
-    .from("mission_control_automation_rules")
-    .select(AUTOMATION_RULE_COLUMNS)
-    .eq("tenant_id", input.tenantId)
-    .order("updated_at", { ascending: false })
-    .limit(AUTOMATION_RULE_PAGE_LIMIT);
+  const rows = await readAllPages((from, to) =>
+    input.client
+      .from("mission_control_automation_rules")
+      .select(AUTOMATION_RULE_COLUMNS)
+      .eq("tenant_id", input.tenantId)
+      .order("updated_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
 
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return (data ?? []).map(toAutomationRule);
-}
-
-/**
- * The tenant's rules with these ids. The dashboard reads rules that ran in
- * the window but fell outside the newest page, so their runs land on a
- * listed rule instead of reading as a deleted rule's.
- */
-async function listMissionControlAutomationRulesById(input: {
-  client: AutomationClient;
-  tenantId: string;
-  ruleIds: string[];
-}): Promise<AutomationRule[]> {
-  if (input.ruleIds.length === 0) {
-    return [];
-  }
-
-  const { data, error } = await input.client
-    .from("mission_control_automation_rules")
-    .select(AUTOMATION_RULE_COLUMNS)
-    .eq("tenant_id", input.tenantId)
-    .in("id", input.ruleIds)
-    .order("updated_at", { ascending: false })
-    .limit(input.ruleIds.length);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return (data ?? []).map(toAutomationRule);
+  return rows.map(toAutomationRule);
 }
 
 const NO_RECENT_ACTIVITY: AutomationRuleRecentActivity = {
@@ -334,6 +303,7 @@ function summarizeActivityByRule(
 
 async function loadMissionControlAutomationActivitySummary(input: {
   client: AutomationClient;
+  ruleIds: ReadonlySet<string>;
   tenantId: string;
 }): Promise<{
   summary: Pick<
@@ -341,7 +311,6 @@ async function loadMissionControlAutomationActivitySummary(input: {
     "activityLogBacked" | "executions24h" | "failedRuns24h"
   >;
   byRule: Map<string, AutomationRuleRecentActivity>;
-  /** Failed runs whose log row names no rule (its rule was deleted). */
   failedRunsWithoutRule: number;
 }> {
   const cutoff = new Date(Date.now() - ACTIVITY_LOG_LOOKBACK_MS).toISOString();
@@ -381,7 +350,9 @@ async function loadMissionControlAutomationActivitySummary(input: {
     },
     byRule: summarizeActivityByRule(rows),
     failedRunsWithoutRule: rows.filter(
-      (row) => !row.rule_id && activityLogHasFailures(row),
+      (row) =>
+        (!row.rule_id || !input.ruleIds.has(row.rule_id)) &&
+        activityLogHasFailures(row),
     ).length,
   };
 }
@@ -390,40 +361,14 @@ export async function loadMissionControlAutomationDashboard(input: {
   client: AutomationClient;
   tenantId: string;
 }): Promise<MissionControlAutomationDashboard> {
-  const pageRules = await listMissionControlAutomationRules(input);
-  const activity = await loadMissionControlAutomationActivitySummary(input);
+  const automationRules = await listMissionControlAutomationRules(input);
 
-  // The page holds the newest rules only. A rule that ran in the window but
-  // sits past it is read by id, so its runs and failures stay on a rule.
-  const listedIds = new Set(
-    pageRules.flatMap((rule) => (rule.id ? [rule.id] : [])),
-  );
-
-  const ranOutsidePage = [...activity.byRule.keys()].filter(
-    (ruleId) => !listedIds.has(ruleId),
-  );
-
-  const extraRules = await listMissionControlAutomationRulesById({
+  const activity = await loadMissionControlAutomationActivitySummary({
     ...input,
-    ruleIds: ranOutsidePage,
+    ruleIds: new Set(
+      automationRules.flatMap((rule) => (rule.id ? [rule.id] : [])),
+    ),
   });
-
-  const automationRules = [...pageRules, ...extraRules];
-  const ruleSummary = countRuleSummary(automationRules);
-
-  // A rule id that could not be read back has no rule to show, so its
-  // failures count with the runs that name no rule.
-  const readIds = new Set(
-    extraRules.flatMap((rule) => (rule.id ? [rule.id] : [])),
-  );
-
-  const failedRunsOfUnreadRules = ranOutsidePage
-    .filter((ruleId) => !readIds.has(ruleId))
-    .reduce(
-      (total, ruleId) =>
-        total + (activity.byRule.get(ruleId)?.failedRuns24h ?? 0),
-      0,
-    );
 
   return {
     automationRules: automationRules.map((rule) => ({
@@ -432,10 +377,9 @@ export async function loadMissionControlAutomationDashboard(input: {
         NO_RECENT_ACTIVITY),
     })),
     summary: {
-      ...ruleSummary,
+      ...countRuleSummary(automationRules),
       ...activity.summary,
-      failedRunsWithoutRule24h:
-        activity.failedRunsWithoutRule + failedRunsOfUnreadRules,
+      failedRunsWithoutRule24h: activity.failedRunsWithoutRule,
       integrationHealthBacked: false,
     },
   };

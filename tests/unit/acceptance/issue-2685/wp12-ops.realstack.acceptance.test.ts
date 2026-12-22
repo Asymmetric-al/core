@@ -29,6 +29,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   enterAs,
   inTx,
   person,
@@ -55,9 +56,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     await db.connect();
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   async function fixture(anchorDate = new Date().toISOString().slice(0, 10)) {
     const { A, B } = await seedTwoTenants(db);

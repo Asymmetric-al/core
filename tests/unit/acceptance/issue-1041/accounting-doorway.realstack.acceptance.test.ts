@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
@@ -26,7 +27,12 @@ import {
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  leftovers,
+  removeTenantsAndLogins,
+} from "../issue-2681/money-proofs-lane-harness";
 import { readRow, readRows } from "../issue-2681/postgres-result";
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   DOORWAY_CALLS,
   addEntity,
@@ -56,6 +62,10 @@ const startArguments = (org: { tenant: string; entity: string }) => ({
   p_correlation_id: randomUUID(),
 });
 
+type CommittedFixtures = { tenants: string[]; users: string[] };
+
+const committed: CommittedFixtures = { tenants: [], users: [] };
+
 async function withTwoSessions(
   db: Client,
   run: (sessions: {
@@ -69,6 +79,8 @@ async function withTwoSessions(
   const s2 = new Client({ connectionString: ADMIN_URL });
   await Promise.all([s1.connect(), s2.connect()]);
   const org = await oneEntityTenant(db);
+  committed.tenants.push(org.tenant);
+  committed.users.push(org.finance.user);
 
   try {
     await s1.query("BEGIN");
@@ -76,21 +88,6 @@ async function withTwoSessions(
     await run({ org, s1, s2, pid: await pidOf(s2) });
   } finally {
     await Promise.all([s1.end(), s2.end()]);
-    await db.query("BEGIN");
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "public.accounting_roots",
-      "public.audit_logs",
-      "authz.memberships",
-      "public.legal_entities",
-    ]) {
-      await db.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [org.tenant]);
-    }
-
-    await db.query("DELETE FROM public.tenants WHERE id = $1", [org.tenant]);
-    await db.query("DELETE FROM auth.users WHERE id = $1", [org.finance.user]);
-    await db.query("COMMIT");
   }
 }
 
@@ -151,7 +148,15 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => db.connect());
 
-    afterAll(() => db.end());
+    afterAll(async () => {
+      try {
+        await removeTenantsAndLogins(db, committed);
+        assert.deepEqual(await leftovers(db, committed), {});
+        assert.deepEqual((await foreignKeyOrphans(db)).orphans, []);
+      } finally {
+        await db.end();
+      }
+    });
 
     it("answers a one-entity organization without asking which entity, and names that exact entity", async () => {
       await inTx(db, async () => {

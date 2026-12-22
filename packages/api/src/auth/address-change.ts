@@ -238,7 +238,7 @@ export function addressChangeProducer(
     const recorded = await recordAddressChange(key, kind, person.id);
 
     if (recorded.status === "refused") {
-      return doorwayRefused(context);
+      return doorwayRefused(context, "confirm");
     }
 
     if (recorded.status === "waiting") {

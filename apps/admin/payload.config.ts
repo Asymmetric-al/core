@@ -26,6 +26,7 @@ import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
 import {
   webStudioHeadsEndpoint,
+  webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
 } from "./src/cms/publish-endpoints";
@@ -126,6 +127,7 @@ export default buildConfig({
     webStudioPublishEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
+    webStudioPagePublicationEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered
