@@ -1,6 +1,7 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import * as React from "react";
 import { z } from "zod";
 
@@ -8,6 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import type {
   CrmRelationshipRow,
@@ -275,16 +277,21 @@ async function fetchCrmRelationships({
   );
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to load CRM relationships (${response.status})`,
+    throw Object.assign(
+      new Error(
+        await readErrorText(
+          response,
+          `Failed to load CRM relationships (${response.status})`,
+        ),
       ),
+      { status: response.status },
     );
   }
 
   return pageSchema.parse(await response.json());
 }
+
+const NO_RELATIONSHIPS: CrmRelationshipRow[] = [];
 
 export function useAdminCrmRelationshipsGrid() {
   const [search, setSearch] = React.useState("");
@@ -305,11 +312,15 @@ export function useAdminCrmRelationshipsGrid() {
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_RELATIONSHIPS_QUERY_KEY),
     queryKey: [
       ...CRM_RELATIONSHIPS_QUERY_KEY,
       { domains: selectedDomains, search: debouncedSearch, sorting },
     ],
-    queryFn: ({ signal, pageParam }) =>
+    queryFn: ({
+      signal,
+      pageParam,
+    }: QueryFunctionContext<QueryKey, string | null>) =>
       fetchCrmRelationships({
         domains: selectedDomains,
         after: pageParam,
@@ -317,7 +328,7 @@ export function useAdminCrmRelationshipsGrid() {
         signal,
         sorting,
       }),
-    initialPageParam: null as string | null,
+    initialPageParam: null,
     getNextPageParam: (lastPage) =>
       lastPage.hasMore ? (lastPage.nextCursor ?? undefined) : undefined,
     gcTime: 5 * 60 * 1000,
@@ -350,6 +361,14 @@ export function useAdminCrmRelationshipsGrid() {
       : { relationships, hasIncompleteRows: true as const };
   }, [relationshipsQuery.data]);
 
+  const failure = readLoadFailure(relationshipsQuery.error, {
+    hasRows: grid.relationships.length > 0,
+  });
+
+  const shownGrid = failure.blocking
+    ? { relationships: NO_RELATIONSHIPS, hasIncompleteRows: false as const }
+    : grid;
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
 
   const loadMore = React.useCallback(() => {
@@ -371,16 +390,19 @@ export function useAdminCrmRelationshipsGrid() {
     onDomainToggle: toggleDomain,
     onRefresh: relationshipsQuery.refetch,
     onSearchChange: setSearch,
+    onRetry: relationshipsQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(relationshipsQuery.refetch()),
     onSortingChange: setSorting,
-    ...grid,
-    report: firstPage?.report ?? null,
+    ...shownGrid,
+    refreshError: failure.retained,
+    report: failure.blocking ? null : (firstPage?.report ?? null),
     rollback: firstPage?.rollback,
     search,
     sorting,
-    tableError:
-      relationshipsQuery.error instanceof Error
-        ? relationshipsQuery.error
-        : null,
-    totalCount: relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null,
+    tableError: failure.blocking,
+    totalCount: failure.blocking
+      ? null
+      : (relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null),
   };
 }

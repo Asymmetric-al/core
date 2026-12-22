@@ -11,7 +11,7 @@ export function diagnosticLocations(
     .map((line) => {
       const match = /^(.+)\((\d+),\d+\): error (TS\d+):/.exec(line);
 
-      if (!match) {
+      if (!match?.[1]) {
         return line;
       }
 

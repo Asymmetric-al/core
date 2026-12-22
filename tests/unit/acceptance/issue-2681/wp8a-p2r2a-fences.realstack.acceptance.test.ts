@@ -385,7 +385,13 @@ describe.skipIf(!ADMIN_URL)(
             "tenant_guard",
           ),
         ]);
-        const gate = runTenantRlsCatalogGate({ databaseUrl: ADMIN_URL });
+
+        const gate = runTenantRlsCatalogGate({
+          appliedThrough: undefined,
+          authenticatedDefiners: undefined,
+          databaseUrl: ADMIN_URL,
+        });
+
         expect(gate.failures).toEqual([]);
         expect(gate.ok).toBe(true);
 

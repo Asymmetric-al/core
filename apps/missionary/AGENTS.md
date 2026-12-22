@@ -15,7 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Purpose:** The missionary workspace is the support-raising and communication home for missionaries, who are users inside a sending organization's tenant. It shows role-appropriate views of shared donor, gift and communication records and is not a parallel CRM, ledger or communication authority; staff-style operational depth stays in Mission Control. Intent: `openspec/specs/platform-surfaces/spec.md`.
 
 - Default port **4000**. Start: `bun run dev:missionary`.
-- Instant Navigation is on (`cacheComponents` + `partialPrefetching`). Follow `docs/ai/rules/frontend.md` § Instant Navigation. Stream request-time data; do not set `instant = false` without a comment.
+- Instant Navigation is on (`cacheComponents` + `partialPrefetching`). Follow `docs/ai/rules/frontend.md` § Instant Navigation. Stream request-time data. If `instant = false` is necessary, record the reason in this app's `docs/adr/`.
 - **Tenant address:** signed-in pages live under `/<tenant>` (with `CORE_SERVE_UNDER_PATHS=1`, under `/missionary` at the bare path, never an ID); sign-in, the chooser and the API routes stay outside. Build links and redirects through the tenant helpers, never `next/link` or the router, pathname or redirect of `next/navigation`, and bind servers to `localhost`. Follow `docs/ai/rules/frontend.md` § The tenant in the page address.
 - Read nearest `node_modules/next/dist/docs/` before Next.js API work. Use Next.js MCP against a running dev server for live errors and routes.
 - **UI/UX:** consume `@asym/ui`. Follow `packages/ui/AGENTS.md`. Do not define a local visual system, app-local shadcn primitives, or another style/preset/base.

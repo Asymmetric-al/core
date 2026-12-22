@@ -14,7 +14,10 @@ import type {
 
 const ignoredResponse = z.unknown();
 
-const issueResponse = z.object({ pull_request: z.unknown().optional() });
+const issueResponse = z.object({
+  created_at: z.unknown().optional(),
+  pull_request: z.unknown().optional(),
+});
 
 const pullRequestLinkResponse = z.object({
   body: z.unknown().optional(),
@@ -34,7 +37,15 @@ const createdResourceResponse = z.object({
   number: z.number(),
 });
 
-const listedPullRequestsResponse = z.array(createdResourceResponse);
+const listedPullRequestsResponse = z.array(
+  createdResourceResponse.extend({
+    base: z.object({ ref: z.string() }),
+    merged_at: z.string().nullish(),
+    state: z.enum(["open", "closed"]),
+  }),
+);
+
+type ListedPullRequest = z.infer<typeof listedPullRequestsResponse>[number];
 
 const refResponse = z.object({ object: z.object({ sha: z.string() }) });
 
@@ -42,11 +53,14 @@ const comparedFilesResponse = z.object({
   files: z.array(z.object({ filename: z.string().optional() })).optional(),
 });
 
+const COMMITS_PER_PAGE = 100;
+const MAX_COMMIT_PAGES = 30;
+
 const listedCommitsResponse = z.array(
   z.object({
-    commit: z.object({ message: z.string().optional() }).optional(),
+    commit: z.object({ message: z.string() }),
     html_url: z.string().optional(),
-    sha: z.string().optional(),
+    sha: z.string().min(1),
   }),
 );
 
@@ -76,6 +90,8 @@ async function verifyIssue(input: EveGithubOperatorInput, issueNumber: number) {
       "Issue-first provenance requires a GitHub issue, not a pull request.",
     );
   }
+
+  return issue.body;
 }
 
 async function verifyPullRequestIssue(
@@ -204,6 +220,37 @@ async function createBranch(
   return { resourceId: request.branch };
 }
 
+async function* pullRequestsOnHead(
+  input: EveGithubOperatorInput,
+  pullsPath: string,
+  branch: string,
+) {
+  const head = pathPart(`${input.owner}:${branch}`);
+  const perPage = 100;
+  const maxPages = 30;
+
+  for (let page = 1; page <= maxPages; page += 1) {
+    const { body } = await githubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${pullsPath}?state=all&head=${head}&per_page=${perPage}&page=${page}`,
+      },
+      listedPullRequestsResponse,
+    );
+
+    yield* body;
+
+    if (body.length < perPage) {
+      return;
+    }
+  }
+
+  throw new Error(
+    `Eve could not check the full pull request history for ${branch}.`,
+  );
+}
+
 async function openPullRequest(
   input: EveGithubOperatorInput,
   request: Extract<
@@ -235,22 +282,42 @@ async function openPullRequest(
     }
   }
 
-  const existing = await githubRequest(
-    {
-      installationId: input.installationId,
-      method: "GET",
-      path: `${pullsPath}?state=all&head=${pathPart(`${input.owner}:${request.branch}`)}&per_page=100`,
-    },
-    listedPullRequestsResponse,
-  );
+  let closedToBase: ListedPullRequest | undefined;
+  let openToOtherBase: ListedPullRequest | undefined;
 
-  const existingPullRequest = existing.body.at(0);
+  for await (const pullRequest of pullRequestsOnHead(
+    input,
+    pullsPath,
+    request.branch,
+  )) {
+    const toRequestedBase = pullRequest.base.ref === request.baseBranch;
 
-  if (existingPullRequest !== undefined) {
-    return {
-      resourceId: String(existingPullRequest.number),
-      resourceUrl: existingPullRequest.html_url,
-    };
+    if (toRequestedBase && pullRequest.state === "open") {
+      return {
+        resourceId: String(pullRequest.number),
+        resourceUrl: pullRequest.html_url,
+      };
+    }
+
+    if (toRequestedBase) {
+      closedToBase ??= pullRequest;
+    } else if (pullRequest.state === "open") {
+      openToOtherBase ??= pullRequest;
+    }
+  }
+
+  if (closedToBase !== undefined) {
+    const outcome = closedToBase.merged_at ? "merged" : "closed";
+
+    throw new Error(
+      `Pull request #${closedToBase.number} on ${request.branch} is ${outcome}. Eve does not reopen or replace a closed pull request.`,
+    );
+  }
+
+  if (openToOtherBase !== undefined) {
+    throw new Error(
+      `Pull request #${openToOtherBase.number} on ${request.branch} targets ${openToOtherBase.base.ref}, not ${request.baseBranch}. Eve does not reuse or retarget it.`,
+    );
   }
 
   const created = await githubRequest(
@@ -275,11 +342,46 @@ async function openPullRequest(
   };
 }
 
+async function findSafeFixCommit(
+  installationId: number,
+  commitsPath: string,
+  marker: string,
+) {
+  for (let page = 1; page <= MAX_COMMIT_PAGES; page += 1) {
+    const commits = await githubRequest(
+      {
+        installationId,
+        method: "GET",
+        path: `${commitsPath}&per_page=${COMMITS_PER_PAGE}&page=${page}`,
+      },
+      listedCommitsResponse,
+    );
+
+    const match = commits.body.find(({ commit }) =>
+      commit.message.includes(marker),
+    );
+
+    if (match || commits.body.length < COMMITS_PER_PAGE) {
+      return match;
+    }
+  }
+
+  throw new Error(
+    "Cannot verify safe-fix history within the commit page limit.",
+  );
+}
+
 async function pushSafeFix(
   input: EveGithubOperatorInput,
   request: Extract<EveGithubOperatorRequest, { operation: "push_safe_fix" }>,
 ) {
-  await verifyIssue(input, request.issueNumber);
+  const issue = await verifyIssue(input, request.issueNumber);
+  const createdAt = z.iso.datetime().parse(issue.created_at);
+
+  const since = new Date(Date.parse(createdAt) - 1000)
+    .toISOString()
+    .replace(".000Z", "Z");
+
   const root = `/repos/${pathPart(input.owner)}/${pathPart(input.repo)}`;
   const refPath = `${root}/git/ref/heads/${pathPart(request.branch)}`;
 
@@ -294,20 +396,13 @@ async function pushSafeFix(
 
   const marker = `eve-operation:push_safe_fix:${input.runId}`;
 
-  const priorCommits = await githubRequest(
-    {
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root}/commits?sha=${pathPart(request.branch)}&per_page=100`,
-    },
-    listedCommitsResponse,
+  const prior = await findSafeFixCommit(
+    input.installationId,
+    `${root}/commits?sha=${pathPart(ref.body.object.sha)}&since=${pathPart(since)}`,
+    marker,
   );
 
-  const prior = priorCommits.body.find((candidate) =>
-    candidate.commit?.message?.includes(marker),
-  );
-
-  if (prior?.sha) {
+  if (prior) {
     return { resourceId: prior.sha, resourceUrl: prior.html_url };
   }
 

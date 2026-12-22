@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { processSignals } from "./support/process-signals";
 import {
@@ -281,14 +281,8 @@ type BackfillQuery = {
 
 describe("backfill database runner", () => {
   it("never lets psql ask for a password, gives each call the client deadline (900 seconds unless set), and reads the environment it is given, not the process's", async () => {
-    const calls: BackfillQuery[] = [];
     const env = { PSQL_BIN: " /opt/pg/bin/psql ", PGPASSWORD: "given" };
-
-    const query = (args: BackfillQuery) => {
-      calls.push(args);
-
-      return "ok \n";
-    };
+    const query = vi.fn(() => "ok \n");
 
     await expect(databaseRunner(local, env, query)("SELECT 1;")).resolves.toBe(
       "ok \n",
@@ -296,24 +290,23 @@ describe("backfill database runner", () => {
     await expect(
       databaseRunner(local, env, query, 45_000)("SELECT 2;"),
     ).resolves.toBe("ok \n");
-    expect(calls).toEqual([
-      {
-        databaseUrl: local,
-        sql: "SELECT 1;",
-        psqlBin: "/opt/pg/bin/psql",
-        baseEnv: env,
-        noPassword: true,
-        timeoutMs: 900_000,
-      },
-      {
-        databaseUrl: local,
-        sql: "SELECT 2;",
-        psqlBin: "/opt/pg/bin/psql",
-        baseEnv: env,
-        noPassword: true,
-        timeoutMs: 45_000,
-      },
-    ]);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenNthCalledWith(1, {
+      databaseUrl: local,
+      sql: "SELECT 1;",
+      psqlBin: "/opt/pg/bin/psql",
+      baseEnv: env,
+      noPassword: true,
+      timeoutMs: 900_000,
+    } satisfies BackfillQuery);
+    expect(query).toHaveBeenNthCalledWith(2, {
+      databaseUrl: local,
+      sql: "SELECT 2;",
+      psqlBin: "/opt/pg/bin/psql",
+      baseEnv: env,
+      noPassword: true,
+      timeoutMs: 45_000,
+    } satisfies BackfillQuery);
   });
 
   it("starts every psql call of a whole run, the list, each batch and each check, with --no-password and the deadline from --client-timeout", async () => {

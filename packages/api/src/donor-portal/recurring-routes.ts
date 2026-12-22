@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { clientEnv, serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
@@ -37,11 +38,21 @@ function stripe() {
   );
 }
 
-function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
+type Action = "list" | "live" | "amount" | "cancel" | "setup" | "confirm";
+
+const SUSPENDED_DONOR = {
+  readAuth: async (request?: Request) =>
+    await getAuthContext(request, {
+      roleClass: "donor",
+      tenantStatus: "suspended",
+    }),
+};
+
+function route(action: Action, ports?: typeof SUSPENDED_DONOR) {
   return withOperation(
     async ({ request, auth, sessionClient }, context) => {
       const after =
-        action === "list"
+        action === "list" || action === "live"
           ? readCursor(request.nextUrl.searchParams.get("after"))
           : null;
 
@@ -66,9 +77,14 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
         },
       });
 
-      if (action === "list") {
+      if (action === "list" || action === "live") {
         const pageSize = 50;
-        const rows = await portal.list(pageSize + 1);
+
+        const rows =
+          action === "live"
+            ? await portal.listLive(pageSize + 1)
+            : await portal.list(pageSize + 1);
+
         const commitments = rows.slice(0, pageSize);
         const last = commitments.at(-1);
         let nextCursor = null;
@@ -125,6 +141,7 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
       );
     },
     { roleClasses: ["donor"] },
+    ports,
   );
 }
 
@@ -133,3 +150,5 @@ export const changeRecurringAmount = route("amount");
 export const cancelRecurring = route("cancel");
 export const setupRecurringCard = route("setup");
 export const confirmRecurringCard = route("confirm");
+export const getSuspendedDonorRecurring = route("live", SUSPENDED_DONOR);
+export const cancelSuspendedDonorRecurring = route("cancel", SUSPENDED_DONOR);
