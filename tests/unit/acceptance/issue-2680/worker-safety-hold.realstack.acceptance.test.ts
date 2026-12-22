@@ -158,8 +158,10 @@ describe.skipIf(!ADMIN_URL)(
         `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(id.pMA)}, ${lit(level)}, ${clearDoNotPublish ? "true" : "false"}, 'Returned home')`,
       );
 
-    const approve = async (post: string) =>
-      act(reviewer, approveSql(id.TA, post, (await versionOf(db, post)) ?? 1));
+    const approve = async (post: string) => {
+      const version = (await versionOf(db, post)) ?? 1;
+      await act(reviewer, approveSql(id.TA, post, version));
+    };
 
     const submit = async (title: string, post: string | null = null) =>
       readRowId((await act(author, submitSql(id.TA, post, title)))[0]);
