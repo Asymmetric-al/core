@@ -12,66 +12,55 @@ and maintenance.
 
 ## Vetted version and compatibility
 
-`@asym/eslint-config` owns the exact `@shadcn/lint@0.2.3` pin and its
-Core-maintained Bun patch. The [published tarball](https://registry.npmjs.org/@shadcn/lint/-/lint-0.2.3.tgz)
-was checked against registry SHA-512 integrity on 2026-10-21. Versioned
-[source, documentation and tests](https://github.com/shadcn-ui/lint/tree/bceee0febd2b84340d1650e338c3458e12bd356d)
-were reviewed separately. npm's provenance payload identifies that commit and
-[release run](https://github.com/shadcn-ui/lint/actions/runs/39208030916/attempts/1).
+`@asym/eslint-config` owns the exact `@shadcn/lint@0.2.5` pin and its
+Core-maintained Bun patch. The [published tarball](https://registry.npmjs.org/@shadcn/lint/-/lint-0.2.5.tgz)
+was checked against registry SHA-512 integrity on 2026-12-22. npm's
+provenance payload identifies
+[the source commit](https://github.com/shadcn-ui/lint/tree/529de36e185297a46ed5ef7049eb2965272d102e)
+and the [release run](https://github.com/shadcn-ui/lint/actions/runs/41508524104/attempts/1).
 Its signature chain was not independently verified; this is not independent
 source-to-build attestation.
 
+The five defects Core reported on 2026-10-30
+([#129](https://github.com/shadcn-ui/lint/issues/129),
+[#134](https://github.com/shadcn-ui/lint/issues/134),
+[#135](https://github.com/shadcn-ui/lint/issues/135),
+[#136](https://github.com/shadcn-ui/lint/issues/136) and
+[#137](https://github.com/shadcn-ui/lint/issues/137)) are fixed in this
+release, so Core's repairs for them are gone. The resolution, variant, theme
+and suppression suites that covered those repairs stay and pass on
+upstream's own code. Raw findings in the six UI workspaces are identical on
+0.2.3 with Core's repairs and on 0.2.5.
+
 The root `patchedDependencies` entry applies
-`tooling/eslint-config/patches/@shadcn%2Flint@0.2.3.patch` during frozen installation.
-The tooling owner maintains five narrowly scoped repairs that remain necessary
-in the published release. Each was reported upstream with a minimal
-reproduction on 2026-10-30:
+`tooling/eslint-config/patches/@shadcn%2Flint@0.2.5.patch` during frozen installation.
+It narrows one line. Upstream's fix for #137 treats a namespace member that
+shared UI re-exports from any package as headless, so a caller may restyle
+it. Core allows that for raw Base UI only, because another package's
+component can carry its own style. The case "does not treat arbitrary
+external namespace re-exports as raw Base UI" in
+`tests/unit/scripts/design-system-resolution.test.ts` is the removal
+criterion: drop the patch when that case passes on an unpatched upstream
+release. Requalify the patch on every release. A closed issue alone is not
+removal evidence. Core configuration calls the public ESLint plugin and
+supported options, with no private runtime API.
 
-1. Resolve a consumer barrel through the defining component index, retaining
-   upstream `node_modules` guards and import identity
-   ([#134](https://github.com/shadcn-ui/lint/issues/134)).
-2. Validate exact plugin-generated contract classes with the actual Tailwind
-   compiler. Unknown classes and broken themes still fail
-   ([#135](https://github.com/shadcn-ui/lint/issues/135)).
-3. Find a component's exact named, relative CVA factory in its defining file,
-   with refreshed cache data. Keep upstream local-prop and barrel fallbacks
-   ([#136](https://github.com/shadcn-ui/lint/issues/136)).
-4. Attribute native `render` target presentation to the caller only when the
-   current source proves a classless Base UI Trigger wrapper. Parenthesized
-   JSX is equivalent. Styled owners, custom or opaque targets, higher-order
-   components, shadowed imports and unknown implementations remain protected
-   ([#129](https://github.com/shadcn-ui/lint/issues/129), with Core's
-   reproduction in
-   [a comment](https://github.com/shadcn-ui/lint/issues/129#issuecomment-6517163391)).
-5. Preserve raw Base UI namespace-member provenance through shared re-exports.
-   Local styled members and other external components keep their contracts
-   ([#137](https://github.com/shadcn-ui/lint/issues/137)).
+The plugin rereads a file at most once a second, so a test that edits a
+shared component and lints again in the same process must wait that long.
 
-These are upstream-defect repairs, not an official fixed release. The
-resolution, variant, theme and suppression suites are removal criteria:
-remove each repair only when a current unpatched upstream package passes its
-behavioral regressions. Requalify the patch on every release; an old hold is
-not sufficient justification. Check the linked issues and release notes
-first, but a closed issue alone is not removal evidence. Core configuration
-calls the public ESLint plugin and supported options, with no private runtime
-API.
-
-The release supports Node >=20.19, ESLint >=9.30, the TypeScript ESLint parser
-
-> =8.40, and Tailwind 4. The qualified cohort uses Node 24.22.1, Bun 1.4.3,
-> ESLint 10.13.0, TypeScript ESLint 8.72.0, Next lint configuration 16.4.2,
-> Tailwind 4.3.3, and Turbo 2.11.10. ESLint 10 compatibility is verified with the
-> installed React, Hooks, JSX accessibility, import and unused-import plugins;
-> retain their checks. Product compilation uses TypeScript 7 while AST tooling
-> uses the maintained JavaScript compiler API described in the
-> [compiler boundary](../../../rules/typescript-future-proofing.md).
+The release supports Node >=20.19, ESLint >=9.30, the TypeScript ESLint
+parser >=8.40, and Tailwind 4. The qualified cohort uses Node 24.22.3, Bun 1.5.0,
+ESLint 10.17.0, TypeScript ESLint 8.77.0, Tailwind 4.3.3, and Turbo 2.11.17.
+Product compilation uses TypeScript 7 while AST tooling uses the maintained
+JavaScript compiler API described in the
+[compiler boundary](../../../rules/typescript-future-proofing.md).
 
 Use the published plugin export. This release has no CLI or recommended
 preset. Keep the six-rule policy and Core's explicit ownership contracts.
 Relevant versioned upstream references are the
-[rules](https://github.com/shadcn-ui/lint/blob/bceee0febd2b84340d1650e338c3458e12bd356d/docs/rules.md),
-[analysis model](https://github.com/shadcn-ui/lint/blob/bceee0febd2b84340d1650e338c3458e12bd356d/docs/how-it-works.md),
-and [troubleshooting](https://github.com/shadcn-ui/lint/blob/bceee0febd2b84340d1650e338c3458e12bd356d/docs/troubleshooting.md).
+[rules](https://github.com/shadcn-ui/lint/blob/529de36e185297a46ed5ef7049eb2965272d102e/docs/rules.md),
+[analysis model](https://github.com/shadcn-ui/lint/blob/529de36e185297a46ed5ef7049eb2965272d102e/docs/how-it-works.md),
+and [troubleshooting](https://github.com/shadcn-ui/lint/blob/529de36e185297a46ed5ef7049eb2965272d102e/docs/troubleshooting.md).
 New upstream coverage must be reviewed against source and existing behavior.
 Fix real findings through owned variants or composition. Prune reduced legacy
 suppression counts; never regenerate or increase them to absorb new findings.

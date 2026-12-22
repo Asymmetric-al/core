@@ -39,8 +39,8 @@ const base = graph("turbo.json");
 
 const buildEnv = (app: string) => [
   ...base.globalEnv,
-  ...(base.tasks["build"]?.env ?? []),
-  ...(graph(`apps/${app}/turbo.json`).tasks["build"]?.env ?? []),
+  ...(base.tasks.build?.env ?? []),
+  ...(graph(`apps/${app}/turbo.json`).tasks.build?.env ?? []),
 ];
 
 const covers = (declared: string, name: string) =>
@@ -165,7 +165,7 @@ describe("the record of run-time variables", () => {
   });
 
   it("never also declares a name in the shared build task", () => {
-    const shared = [...base.globalEnv, ...(base.tasks["build"]?.env ?? [])];
+    const shared = [...base.globalEnv, ...(base.tasks.build?.env ?? [])];
 
     expect(
       allowed.filter((name) =>

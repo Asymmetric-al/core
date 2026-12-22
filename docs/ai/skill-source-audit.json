@@ -5906,7 +5906,7 @@
       "rawSkillHash": null,
       "lockHash": null,
       "entrypointHash": "4e19e9bc50128a7143cd9ce25d5c63ef1b4f929d9e8f620dbc3abfcdae02b9b8",
-      "treeHash": "ec6eae424e788408dd920da7bc8cefdbbfa8ae4685b1efec3c87905e7fc4f254",
+      "treeHash": "2b7cbf43d1277cee97037768c75a9e5eb188c02357f93a0ac201a63b1da20251",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -12074,12 +12074,12 @@
       "authorship": "Core adapter",
       "source": "haydenbleasel/ultracite",
       "importedRef": null,
-      "examinedRef": "5403bb9514e0acd001c8c760f7c96bc3a2d87ad4",
+      "examinedRef": "7e5575349d6c910a630df7cfcf413a049548ae36",
       "sourcePath": "skills/ultracite/SKILL.md",
-      "rawSkillHash": "78e816ea89c45d284481b54e52929fe58f5a5045dc48da3f4674b8eb74169d38",
+      "rawSkillHash": "199c51486618eb7609d8ae6caae613777eb79cdb6b3c0c3dbda22719edc21b44",
       "lockHash": null,
       "entrypointHash": "bd48af83c3b8503c646098b6f0f8e60732047d72de4285512591c42cb0478ccc",
-      "treeHash": "2cf5b495d1800659c7c9aed028071ca2a357c6a74efa060779ba480151cae3fd",
+      "treeHash": "fb239552a7d3092f7d20df984b1ae4c479f65657b053216746b5cdf1ce94c069",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -12097,8 +12097,8 @@
       "reviewEvidence": [
         {
           "kind": "immutable-upstream-entrypoint",
-          "url": "https://github.com/haydenbleasel/ultracite/blob/5403bb9514e0acd001c8c760f7c96bc3a2d87ad4/skills/ultracite/SKILL.md",
-          "rawSha256": "78e816ea89c45d284481b54e52929fe58f5a5045dc48da3f4674b8eb74169d38",
+          "url": "https://github.com/haydenbleasel/ultracite/blob/7e5575349d6c910a630df7cfcf413a049548ae36/skills/ultracite/SKILL.md",
+          "rawSha256": "199c51486618eb7609d8ae6caae613777eb79cdb6b3c0c3dbda22719edc21b44",
           "matchesAfterRepositoryMarkdownFormatting": false,
           "acceptedDifferences": [
             "Use the pinned Ultracite presets with the Core launcher, formatter and bridges. Omit generic installation, upgrades and baseline advice."
@@ -12114,12 +12114,12 @@
             "oxfmt.config.mts",
             "tooling/quality/lint.mts"
           ],
-          "claim": "The adapter follows Core commands and records the reviewed Ultracite 8.4.0 release."
+          "claim": "The adapter follows Core commands and records the reviewed Ultracite 8.4.1 release."
         },
         {
           "kind": "exact-upstream-notice-import",
           "source": "haydenbleasel/ultracite",
-          "ref": "5403bb9514e0acd001c8c760f7c96bc3a2d87ad4",
+          "ref": "7e5575349d6c910a630df7cfcf413a049548ae36",
           "sourcePath": "license.md",
           "installedPath": "references/UPSTREAM-LICENSE",
           "sha256": "1489f7f3f3a315714a5499c0edd932102db31228dfc17eebf4c89a620988a813"
