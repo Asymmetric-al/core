@@ -437,9 +437,13 @@ export function ImportBatchPanel({ status }: { status: Status }) {
       <CardHeader>
         <div className="flex flex-wrap items-center gap-3">
           <CardTitle>Import batch</CardTitle>
-          <Badge variant={IMPORT_STATE_BADGES[status.state]}>
-            {IMPORT_STATE_LABELS[status.state]}
-          </Badge>
+          {status.discarded ? (
+            <Badge variant="secondary">Discarded</Badge>
+          ) : (
+            <Badge variant={IMPORT_STATE_BADGES[status.state]}>
+              {IMPORT_STATE_LABELS[status.state]}
+            </Badge>
+          )}
         </div>
         <CardDescription>
           <span className="font-mono text-xs">{status.batch_id}</span>
@@ -449,6 +453,11 @@ export function ImportBatchPanel({ status }: { status: Status }) {
         {progress ? (
           <p role="status" aria-live="polite" className="text-sm">
             {progress}
+          </p>
+        ) : null}
+        {status.discard_at ? (
+          <p className="text-sm text-muted-foreground">
+            {`If nothing changes, this draft and its file can be discarded from ${new Date(status.discard_at).toLocaleDateString("en-US", { dateStyle: "long" })}.`}
           </p>
         ) : null}
         {status.problem ? (

@@ -61,6 +61,8 @@ import type { GridBulkOptions } from "./grid-bulk-actions";
 import { GridGroupByMenu } from "./grid-group-by-menu";
 import { GridSortMenu } from "./grid-sort-menu";
 import { GridViewMenu } from "./grid-view-menu";
+import { pageListQueryCorrection } from "./page-list-query";
+import { PagePublicationBadge } from "./page-publication";
 import {
   activeAccessors,
   columnFieldType,
@@ -191,24 +193,6 @@ function documentTitle(doc: JsonBodyObject, useAsTitle: string) {
   }
 
   return `Untitled (${String(rawIdFromDoc(doc))})`;
-}
-
-const STATUS_BADGES = {
-  changed: { label: "Changed", variant: "warning" },
-  draft: { label: "Draft", variant: "info" },
-  published: { label: "Published", variant: "success" },
-} as const;
-
-function DocumentStatusBadge({ doc }: { doc: JsonBodyObject }) {
-  const status = doc._displayStatus ?? doc._status;
-
-  if (status !== "changed" && status !== "draft" && status !== "published") {
-    return null;
-  }
-
-  const badge = STATUS_BADGES[status];
-
-  return <Badge variant={badge.variant}>{badge.label}</Badge>;
 }
 
 function DocumentThumbnail({ doc }: { doc: JsonBodyObject }) {
@@ -428,27 +412,22 @@ function useGridColumns({
     ? [
         {
           id: "_status",
-          accessorFn: (row) => row.doc._status,
+          accessorFn: (row) => row.id,
           header: ({ column }) => (
             <DataGridColumnHeader column={column} title="Status" />
           ),
-          cell: ({ row }) => <DocumentStatusBadge doc={row.original.doc} />,
+          cell: ({ row }) => <PagePublicationBadge id={row.original.id} />,
           enableHiding: false,
+          enableSorting: false,
           size: STATUS_COLUMN_SIZE,
           meta: { headerTitle: "Status" },
         },
       ]
     : [];
 
-  // Drafts collections get one status badge column; Payload's own
-  // `_status` column would repeat it as plain text.
   const rest: DataGridColumnDef<GridRow>[] = columns.flatMap(
     (payloadColumn) => {
-      if (
-        !isDataColumn(payloadColumn) ||
-        payloadColumn.accessor === primaryAccessor ||
-        (hasDrafts && payloadColumn.accessor === "_status")
-      ) {
+      if (payloadColumn.accessor === primaryAccessor) {
         return [];
       }
 
@@ -611,7 +590,7 @@ function MobileRow({
             </CardLine>
           );
         })}
-        <DocumentStatusBadge doc={doc} />
+        <PagePublicationBadge id={row.original.id} />
       </ItemContent>
     </Item>
   );
@@ -838,7 +817,7 @@ function GroupGrid({
  * query and column state, and every sort, page, size, search, filter and
  * column change goes back through Payload's own handlers (URL + preferences).
  */
-export function NativeCollectionGrid({
+function CollectionGrid({
   title,
   useAsTitle,
   hasDrafts,
@@ -883,7 +862,11 @@ export function NativeCollectionGrid({
   const [refiningFrom, setRefiningFrom] = useState<unknown>(null);
 
   const columns: Column[] = payloadColumns ?? [];
-  const dataColumns = columns.filter(isDataColumn);
+
+  const dataColumns = columns.filter(
+    (column) =>
+      isDataColumn(column) && !(hasDrafts && column.accessor === "_status"),
+  );
 
   const primaryAccessor = dataColumns.some(
     (column) => column.accessor === useAsTitle,
@@ -974,14 +957,11 @@ export function NativeCollectionGrid({
   );
 
   const filterFields = useMemo(
-    () => payloadFilterFields(fields, { hasDrafts, relationshipOptions }),
-    [fields, hasDrafts, relationshipOptions],
+    () => payloadFilterFields(fields, { relationshipOptions }),
+    [fields, relationshipOptions],
   );
 
-  const groupByFields = useMemo(
-    () => payloadGroupByFields(fields, { hasDrafts }),
-    [fields, hasDrafts],
-  );
+  const groupByFields = useMemo(() => payloadGroupByFields(fields), [fields]);
 
   const groupBy = isString(query?.groupBy) ? query.groupBy : "";
 
@@ -1193,8 +1173,7 @@ export function NativeCollectionGrid({
     : visibleOthers.find(
         (column) =>
           column.accessor === sorting[0]?.id &&
-          column.accessor !== secondaryColumn?.accessor &&
-          !(hasDrafts && column.accessor === "_status"),
+          column.accessor !== secondaryColumn?.accessor,
       );
 
   // Records with the same title differ by tenant, so a shown Tenant column
@@ -1497,5 +1476,26 @@ export function NativeCollectionGrid({
       }
       toolbar={toolbar}
     />
+  );
+}
+
+export function NativeCollectionGrid(props: NativeCollectionGridProps) {
+  const { query, refineListData } = useListQuery();
+
+  const correction = useMemo(
+    () => (props.hasDrafts ? pageListQueryCorrection(query) : null),
+    [props.hasDrafts, query],
+  );
+
+  useEffect(() => {
+    if (correction) {
+      runDetached(refineListData(correction));
+    }
+  }, [correction, refineListData]);
+
+  return correction ? (
+    <div role="status">Loading pages…</div>
+  ) : (
+    <CollectionGrid {...props} />
   );
 }

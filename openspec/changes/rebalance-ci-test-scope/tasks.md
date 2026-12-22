@@ -165,3 +165,33 @@
 - [x] 12.2 Record the second exception in the `development-build-policy`
       delta, `proposal.md`, `design.md` §7 with the minutes of each choice,
       `docs/ci.md` and `CONTRIBUTING.md`.
+
+## 13. One full test per landed commit (AL-3537)
+
+- [x] 13.1 Red first: `tests/unit/workflows/develop-landed.test.ts` runs the
+      proof step against a stand-in GitHub: all eight green; one missing,
+      failed, skipped, cancelled or unfinished; no queue run; another commit;
+      more than a hundred jobs; a re-run; a failed read; a refused start. (26
+      failed with no workflow; two still failed on the first version.) Then
+      add `develop-landed.yml`.
+- [x] 13.2 Remove the `develop` push trigger from `ci.yml`,
+      `local-supabase.yml` and `api-contract.yml`, and update the six pinned
+      cases that required it.
+- [x] 13.3 Say in the runbook that the triggers go back before the queue is
+      turned off, and describe the push in `docs/ci.md`.
+- [x] 13.4 Give every push its own proof: move the concurrency group from the
+      workflow to the Shadscan report, with a test that fails when a group on
+      the workflow or on `queue-proof` comes back. Point the README badge at
+      `develop-landed.yml`.
+- [x] 13.5 Remove `continue-on-error` from `test-e2e`, and invert the two pins
+      that required it.
+- [x] 13.6 Add `develop-alert.yml`. `tests/unit/workflows/develop-alert.test.ts`
+      runs it against a stand-in GitHub: a first failure, an open and a closed
+      issue, nothing new, runs and comments it must ignore, and a failed read.
+      Break each rule once; all 32 breaks fail a test.
+- [ ] 13.7 After the merge, start `develop-alert.yml` by hand while a run of the
+      last day has failed. Confirm that the issue opens, that its owner gets an
+      email, and that a second start adds nothing.
+- [ ] 13.8 After the merge, confirm on GitHub that the first push to `develop`
+      passes `queue-proof`, updates the Shadscan tracking issue and starts
+      none of the three workflows.

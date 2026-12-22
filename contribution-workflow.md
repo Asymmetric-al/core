@@ -76,9 +76,10 @@ rules.
    bun run ci:preflight -- --fast
    ```
 
-   Required CI runs the whole suites on every push to a same-repository pull
-   request; the pull request is ready when the required checks are green on
-   its exact head (`docs/ai/rules/general.md`, CI gate).
+   Most pull requests run only the fast checks, and the merge queue runs the
+   whole suites once before the change lands. The pull request is ready when
+   the required checks are green on its exact head
+   (`docs/ai/rules/general.md`, CI gate).
 
 6. **Request review.** Include `Fixes #123` on its own line in the pull-request
    body, using the GitHub issue number. Keep `AL-123` in the branch and PR title;
@@ -92,7 +93,7 @@ rules.
 A human or approved agent may continue another authorized actor's branch. The
 pre-push hook guards direct production pushes and runs the fast preflight
 profile (`bun run ci:preflight -- --fast`); it does not inspect commit
-identity. Required CI, not a local full profile, proves the whole suites before the pull request is ready. Eve checks the authenticated GitHub command
+identity. Required CI, not a local full profile, proves the whole suites before the merge. Eve checks the authenticated GitHub command
 sender before privileged work. See `docs/ops/github-access.md`.
 
 ## Troubleshooting
