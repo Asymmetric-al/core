@@ -17,8 +17,10 @@ $$;
 
 DROP FUNCTION public.start_accounting_setup(UUID, UUID, BIGINT, UUID, UUID);
 DROP FUNCTION public.read_accounting_doorway(UUID, UUID);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.start_accounting_setup(UUID, UUID, BIGINT, UUID, UUID);
 DROP FUNCTION tenant_guard.read_accounting_doorway(UUID, UUID);
+RESET ROLE;
 DROP FUNCTION private.accounting_legal_entity(UUID, UUID);
 DELETE FROM public.field_policies WHERE record_type = 'accounting_roots';
 DROP TABLE public.accounting_roots;
