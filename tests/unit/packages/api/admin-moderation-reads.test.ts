@@ -496,6 +496,287 @@ test("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: author
   );
 });
 
+const commentsPageSchema = z.object({
+  comments: z.array(z.object({ id: z.string() })),
+  total: z.number().nullable(),
+  nextCursor: z.string().nullable(),
+});
+
+test.each([
+  ["100", 100],
+  ["1000", 100],
+  ["2000", 100],
+  ["0", 50],
+  ["-1", 50],
+  ["invalid", 50],
+] as const)(
+  "comment limit %s leaves room for lookahead and fetches one batch of authors",
+  async (limit, size) => {
+    let requested = 0;
+    let authorRequests = 0;
+
+    respond = async (url, request) => {
+      if (
+        request.method === "POST" &&
+        url.pathname === "/rest/v1/rpc/admin_comment_authors"
+      ) {
+        authorRequests += 1;
+
+        return Response.json([]);
+      }
+
+      if (
+        request.method !== "GET" ||
+        url.pathname !== "/rest/v1/post_comments"
+      ) {
+        throw new Error(`Unexpected moderation request ${url.pathname}`);
+      }
+
+      requested = Number(url.searchParams.get("limit"));
+
+      return Response.json(
+        Array.from({ length: Math.min(requested, 1000) }, (_, index) => ({
+          id: `00000000-0000-4000-8000-${String(9999 - index).padStart(12, "0")}`,
+          created_at: "2026-12-20T10:00:00Z",
+          user_id: `author-${index}`,
+        })),
+      );
+    };
+
+    const response = await comments(
+      readRequest(`https://core.test/api/admin/comments?limit=${limit}`),
+    );
+
+    const page = commentsPageSchema.parse(await response.json());
+
+    expect(page.nextCursor).toEqual(expect.any(String));
+    expect(authorRequests).toBe(1);
+    expect(page.comments).toHaveLength(size);
+    expect(requested).toBe(size + 1);
+  },
+);
+
+test("FR-57 (AL-2671, plan 9.2 'keyset-paged, no unbounded read'): the comment list pages by keyset, newest first with the id breaking ties; a page asks for one row more than it shows and answers its last row as the cursor, and the next page starts at that row instead of skipping an offset", async () => {
+  const comment = (id: string, createdAt: string) => ({
+    id,
+    post_id: "post",
+    user_id: null,
+    parent_id: null,
+    content: "Hello",
+    created_at: createdAt,
+    updated_at: createdAt,
+    tenant_id: staff.tenantId,
+    post: { id: "post", content: "News", tenant_id: staff.tenantId },
+  });
+
+  const newest = comment(
+    "00000000-0000-4000-8000-0000000000c3",
+    "2026-12-20T10:00:00.000003+00:00",
+  );
+
+  const middle = comment(
+    "00000000-0000-4000-8000-0000000000c2",
+    "2026-12-20T10:00:00.000002+00:00",
+  );
+
+  const oldest = comment(
+    "00000000-0000-4000-8000-0000000000c1",
+    "2026-12-20T10:00:00.000001+00:00",
+  );
+
+  const pages = [[newest, middle, oldest], [oldest]];
+  const asked: { params: URLSearchParams; prefer: string }[] = [];
+
+  respond = async (url, request) => {
+    if (request.method !== "GET" || url.pathname !== "/rest/v1/post_comments") {
+      throw new Error(`Unexpected moderation request ${url.pathname}`);
+    }
+
+    const prefer = request.headers.get("prefer") ?? "";
+    asked.push({ params: url.searchParams, prefer });
+
+    return Response.json(pages.shift() ?? [], {
+      headers: prefer.includes("count=exact")
+        ? { "content-range": "0-2/7" }
+        : {},
+    });
+  };
+
+  const firstResponse = await comments(
+    readRequest("https://core.test/api/admin/comments?limit=2&offset=40"),
+  );
+
+  const [firstAsked] = asked;
+
+  expect({
+    order: firstAsked?.params.get("order"),
+    limit: firstAsked?.params.get("limit"),
+    offset: firstAsked?.params.get("offset"),
+    tenant: firstAsked?.params.get("post.tenant_id"),
+    from: firstAsked?.params.get("created_at"),
+    after: firstAsked?.params.get("or"),
+    counted: firstAsked?.prefer.includes("count=exact"),
+  }).toEqual({
+    order: "created_at.desc,id.desc",
+    limit: "3",
+    offset: null,
+    tenant: `eq.${staff.tenantId}`,
+    from: null,
+    after: null,
+    counted: false,
+  });
+
+  const first = commentsPageSchema.parse(await firstResponse.json());
+
+  expect(first.comments.map(({ id }) => id)).toEqual([newest.id, middle.id]);
+  expect(first.total).toBeNull();
+  expect(first.nextCursor).toEqual(expect.any(String));
+
+  const second = commentsPageSchema.parse(
+    await (
+      await comments(
+        readRequest(
+          `https://core.test/api/admin/comments?limit=2&after=${encodeURIComponent(first.nextCursor ?? "")}`,
+        ),
+      )
+    ).json(),
+  );
+
+  expect(second).toEqual({
+    comments: [expect.objectContaining({ id: oldest.id })],
+    total: null,
+    nextCursor: null,
+  });
+
+  const [, secondAsked] = asked;
+
+  expect(asked).toHaveLength(2);
+  expect({
+    order: secondAsked?.params.get("order"),
+    limit: secondAsked?.params.get("limit"),
+    offset: secondAsked?.params.get("offset"),
+    tenant: secondAsked?.params.get("post.tenant_id"),
+    from: secondAsked?.params.get("created_at"),
+    after: secondAsked?.params.get("or"),
+    counted: secondAsked?.prefer.includes("count=exact"),
+  }).toEqual({
+    order: "created_at.desc,id.desc",
+    limit: "3",
+    offset: null,
+    tenant: `eq.${staff.tenantId}`,
+    from: `lte.${middle.created_at}`,
+    after: `(created_at.lt."${middle.created_at}",id.lt.${middle.id})`,
+    counted: false,
+  });
+});
+
+test("FR-57 (AL-2671): a page that ends on a comment with no created_at (the column allows null, and descending order puts those first) still answers a cursor, and the next page reads the rest of those comments by id and then every dated one", async () => {
+  const comment = (id: string, createdAt: string | null) => ({
+    id,
+    post_id: "post",
+    user_id: null,
+    parent_id: null,
+    content: "Hello",
+    created_at: createdAt,
+    updated_at: createdAt,
+    tenant_id: staff.tenantId,
+    post: { id: "post", content: "News", tenant_id: staff.tenantId },
+  });
+
+  const undatedNewer = comment("00000000-0000-4000-8000-0000000000d9", null);
+  const undatedOlder = comment("00000000-0000-4000-8000-0000000000d8", null);
+
+  const dated = comment(
+    "00000000-0000-4000-8000-0000000000d1",
+    "2026-12-20T10:00:00+00:00",
+  );
+
+  const pages = [[undatedNewer, undatedOlder, dated], [dated]];
+  const asked: URLSearchParams[] = [];
+
+  respond = async (url, request) => {
+    if (request.method !== "GET" || url.pathname !== "/rest/v1/post_comments") {
+      throw new Error(`Unexpected moderation request ${url.pathname}`);
+    }
+
+    asked.push(url.searchParams);
+
+    return Response.json(pages.shift() ?? []);
+  };
+
+  const first = commentsPageSchema.parse(
+    await (
+      await comments(
+        readRequest("https://core.test/api/admin/comments?limit=2"),
+      )
+    ).json(),
+  );
+
+  expect(first.comments.map(({ id }) => id)).toEqual([
+    undatedNewer.id,
+    undatedOlder.id,
+  ]);
+  expect(first.nextCursor).toEqual(expect.any(String));
+
+  const secondResponse = await comments(
+    readRequest(
+      `https://core.test/api/admin/comments?limit=2&after=${encodeURIComponent(first.nextCursor ?? "")}`,
+    ),
+  );
+
+  expect(secondResponse.status).toBe(200);
+  expect(asked).toHaveLength(2);
+  expect({
+    from: asked[1]?.get("created_at"),
+    after: asked[1]?.get("or"),
+  }).toEqual({
+    from: null,
+    after: `(and(created_at.is.null,id.lt.${undatedOlder.id}),created_at.not.is.null)`,
+  });
+
+  const second = commentsPageSchema.parse(await secondResponse.json());
+
+  expect(second.comments.map(({ id }) => id)).toEqual([dated.id]);
+  expect(second.nextCursor).toBeNull();
+});
+
+test.each([
+  ["not a cursor", "not a cursor"],
+  [
+    "a cursor whose id is not a comment id",
+    Buffer.from(
+      JSON.stringify({
+        createdAt: "2026-12-20T10:00:00.000002+00:00",
+        id: "c2),id.gt.0",
+      }),
+    ).toString("base64url"),
+  ],
+  [
+    "a cursor whose instant is not a timestamp",
+    Buffer.from(
+      JSON.stringify({
+        createdAt: "yesterday",
+        id: "00000000-0000-4000-8000-0000000000c2",
+      }),
+    ).toString("base64url"),
+  ],
+])(
+  "FR-57 (AL-2671): the comment list refuses %s with 400 INVALID_CURSOR and never reads the comments",
+  async (_name, after) => {
+    const response = await comments(
+      readRequest(
+        `https://core.test/api/admin/comments?after=${encodeURIComponent(after)}`,
+      ),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "INVALID_CURSOR",
+    });
+    expect(sent).not.toContain("/rest/v1/post_comments");
+  },
+);
+
 test("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
   const q = query({
     data: [

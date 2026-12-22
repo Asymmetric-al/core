@@ -49,6 +49,9 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
     ...overrides,
   };
 }
@@ -347,6 +350,66 @@ describe("AL-2686 the import screen", () => {
       screen.queryByRole("button", { name: "Import these records" }),
     ).toBeNull();
     expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
+  });
+
+  it("tells staff the date from which a draft and its file can be discarded, without promising when", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({ discard_at: "2027-01-05T10:00:00.000Z" })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      screen.getByText(
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/will be discarded/)).toBeNull();
+  });
+
+  it("shows a check paused while it waits as a draft with its discard date", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "paused",
+            phase: "validate",
+            problem: "authority_revoked",
+            discard_at: "2027-01-05T10:00:00.000Z",
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("The import stopped and is waiting")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says Discarded once a draft is discarded, and offers nothing to do with it", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            problem: "expired",
+            discarded: true,
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("Discarded")).toBeTruthy();
+    expect(screen.queryByText("File rejected")).toBeNull();
+    expect(screen.queryByText(/can be discarded/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Import these records" }),
+    ).toBeNull();
   });
 
   it("counts an unchanged gift as processed without claiming it was written again", () => {

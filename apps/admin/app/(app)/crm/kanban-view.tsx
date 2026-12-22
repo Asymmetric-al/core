@@ -4,7 +4,10 @@ import {
   crmRecordAvatarTransitionName,
   crmRecordTitleTransitionName,
 } from "@asym/lib/view-transitions";
-import { DataGridSearch } from "@asym/ui/components/data-grid-panel";
+import {
+  DataGridRefreshNotice,
+  DataGridSearch,
+} from "@asym/ui/components/data-grid-panel";
 import {
   Avatar,
   AvatarFallback,
@@ -37,7 +40,7 @@ import {
   CRM_LIFECYCLE_ORDER,
   CRM_RECORD_OPEN_ATTRIBUTE,
   crmInitials,
-  crmLoadErrorMessage,
+  crmPanelError,
   crmRecordOwner,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
@@ -46,6 +49,7 @@ import {
 import { crmRecordsCountLabel } from "./records-grid";
 
 import type { CrmGridRow } from "./types";
+import type { DataGridPanelError } from "@asym/ui/components/data-grid-panel";
 import type { ReactNode } from "react";
 
 const UNKNOWN_STATUS = "unknown";
@@ -210,7 +214,7 @@ function KanbanLanes({
       ) : null}
       <div
         ref={scrollerRef}
-        className="relative flex gap-4 overflow-x-auto px-4 pb-1"
+        className="relative flex gap-2 overflow-x-auto px-4 pb-1 max-md:snap-x max-md:snap-mandatory md:gap-4"
       >
         {children}
       </div>
@@ -322,7 +326,7 @@ function KanbanColumn({
     <section
       aria-labelledby={headingId}
       // relative: the visually hidden count stays inside the scrolling board.
-      className="relative flex w-72 shrink-0 grow basis-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
+      className="relative flex w-72 shrink-0 grow basis-full flex-col gap-2 rounded-lg bg-muted/50 p-2 max-md:snap-center md:basis-0"
     >
       <div className="flex items-center justify-between gap-2 px-1 py-0.5">
         <h3 id={headingId} className="text-sm font-medium">
@@ -362,6 +366,7 @@ export function KanbanView({
   onLoadMore,
   isLoading = false,
   error = null,
+  refreshError = null,
   onRetry,
   actions,
 }: {
@@ -378,6 +383,7 @@ export function KanbanView({
   onLoadMore?: () => void;
   isLoading?: boolean;
   error?: Error | null;
+  refreshError?: DataGridPanelError | null;
   onRetry?: () => void;
   /** Refresh and export, as the table's toolbar has them. */
   actions?: ReactNode;
@@ -400,7 +406,9 @@ export function KanbanView({
 
   let body;
 
-  if (error) {
+  const panelError = crmPanelError(error, { resource: "CRM records", onRetry });
+
+  if (panelError) {
     body = (
       <div role="alert" className="mx-4 rounded-lg border border-dashed">
         <Empty>
@@ -408,12 +416,12 @@ export function KanbanView({
             <EmptyMedia variant="icon">
               <AlertCircle aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>Couldn&apos;t load CRM records</EmptyTitle>
-            <EmptyDescription>{crmLoadErrorMessage(error)}</EmptyDescription>
+            <EmptyTitle>{panelError.title}</EmptyTitle>
+            <EmptyDescription>{panelError.message}</EmptyDescription>
           </EmptyHeader>
-          {onRetry ? (
+          {panelError.onRetry ? (
             <EmptyContent>
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" size="sm" onClick={panelError.onRetry}>
                 <RotateCw aria-hidden="true" />
                 Retry
               </Button>
@@ -424,11 +432,14 @@ export function KanbanView({
     );
   } else if (isLoading && rows.length === 0) {
     body = (
-      <div aria-busy="true" className="flex gap-4 overflow-hidden px-4">
+      <div
+        aria-busy="true"
+        className="flex gap-2 overflow-hidden px-4 md:gap-4"
+      >
         {Array.from({ length: 3 }, (_, index) => (
           <div
             key={index}
-            className="flex w-72 shrink-0 grow basis-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
+            className="flex w-72 shrink-0 grow basis-full flex-col gap-2 rounded-lg bg-muted/50 p-2 md:basis-0"
           >
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-20 w-full" />
@@ -525,6 +536,9 @@ export function KanbanView({
             {actions}
           </div>
         </div>
+        {refreshError && !error ? (
+          <DataGridRefreshNotice error={refreshError} />
+        ) : null}
         {body}
       </section>
     </Card>

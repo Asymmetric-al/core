@@ -26,7 +26,6 @@ export default async function RegisterPage() {
       appId="missionary"
       enabled={false}
       title="Registration unavailable"
-      subtitle="Missionary access is provisioned by invitation only."
       loginHref="/login"
     />
   );

@@ -1806,6 +1806,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "delete from public.parties where id=any($1::uuid[]) or id=any($2::uuid[])",
           [ids, bulkParties],
         );
+        await db.query(
+          "delete from authz.memberships where user_id=any($1::uuid[])",
+          [ids],
+        );
         await db.query("delete from auth.users where id=any($1::uuid[])", [
           ids,
         ]);

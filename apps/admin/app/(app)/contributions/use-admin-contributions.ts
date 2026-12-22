@@ -2,6 +2,10 @@
 
 import { adminContributionsListAnswerSchema } from "@asym/api/admin/contributions/answers";
 import type { AdminContributionsListAnswer } from "@asym/api/admin/contributions/answers";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
@@ -152,6 +156,7 @@ const PAGE_RETRY_DELAY_MS = 750;
  */
 export function useAdminContributions(): AdminContributionsList {
   const query = useInfiniteQuery({
+    ...useListLoadOptions(ADMIN_CONTRIBUTIONS_QUERY_KEY, PAGE_RETRY_COUNT),
     queryKey: ADMIN_CONTRIBUTIONS_QUERY_KEY,
     queryFn: ({
       pageParam,
@@ -163,7 +168,6 @@ export function useAdminContributions(): AdminContributionsList {
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    retry: PAGE_RETRY_COUNT,
     retryDelay: PAGE_RETRY_DELAY_MS,
   });
 
@@ -180,7 +184,6 @@ export function useAdminContributions(): AdminContributionsList {
   // Keyed on the page count too: a fast page can start and finish between
   // two renders, leaving every other dependency unchanged.
   const loadedPageCount = pages?.length ?? 0;
-  const hasRows = loadedPageCount > 0;
 
   useEffect(() => {
     // One page at a time; a refetch in flight finishes before paging on, and
@@ -195,6 +198,10 @@ export function useAdminContributions(): AdminContributionsList {
     [pages],
   );
 
+  const failure = readLoadFailure(query.error, {
+    hasRows: Boolean(rows?.length),
+  });
+
   const retryOlder = useCallback(() => {
     runDetached(fetchNextPage({ cancelRefetch: false }));
   }, [fetchNextPage]);
@@ -206,30 +213,28 @@ export function useAdminContributions(): AdminContributionsList {
   // While a retry is in flight the issue clears, so the hub shows progress
   // rather than a stale failure.
   const loadIssue = useMemo<ContributionsLoadIssue | null>(() => {
-    if (!queryFailed || !hasRows || isFetching) {
+    if (failure.retained === null || isFetching) {
       return null;
     }
 
     const message =
-      query.error?.message?.trim() || "Could not load contributions.";
+      failure.retained.message.trim() || "Could not load contributions.";
 
     return isFetchNextPageError
       ? { kind: "older", message, onRetry: retryOlder }
       : { kind: "refresh", message, onRetry: retryRefresh };
   }, [
-    hasRows,
+    failure.retained,
     isFetchNextPageError,
     isFetching,
-    query.error,
-    queryFailed,
     retryOlder,
     retryRefresh,
   ]);
 
   return {
-    data: rows,
+    data: failure.blocking ? undefined : rows,
     isPending: query.isPending,
-    isError: queryFailed && !hasRows,
+    isError: failure.blocking !== null,
     error: query.error,
     refetch,
     // A retried older page counts as loading even before the failure clears.
