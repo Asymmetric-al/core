@@ -40,6 +40,9 @@ describe("workspace-aware design-system lint command", () => {
     "--suppress-all",
     "--suppress-rule=shadcn/no-restyle",
     "--cache",
+    "--no-warn-ignored",
+    "--no-error-on-unmatched-pattern",
+    "--quiet",
     "--rule=shadcn/no-restyle:off",
   ])(
     "rejects %s so normal lint cannot enlarge debt or skip cross-file checks",
@@ -50,15 +53,57 @@ describe("workspace-aware design-system lint command", () => {
     },
   );
 
-  it("does not load the UI health suite for a backend-only staged check", () => {
+  it("fails on an ignored path warning from the UI bridge", async () => {
+    await expect(
+      runLint({
+        rootDir,
+        cwd: rootDir,
+        args: ["apps/admin/app/(payload)/web-studio/importMap.js"],
+      }),
+    ).resolves.toBe(1);
+  }, 30_000);
+
+  it("rejects a backend-only fix before loading any UI health suite", () => {
+    expect(() =>
+      lintInvocation({
+        rootDir,
+        cwd: rootDir,
+        args: ["packages/api/src/example.ts", "--fix"],
+      }),
+    ).toThrow(/outside the UI workspaces/u);
+
     const invocation = lintInvocation({
       rootDir,
       cwd: rootDir,
-      args: ["packages/api/src/example.ts", "--fix"],
+      args: ["apps/admin/src/example.tsx", "--fix"],
     });
 
-    expect(invocation.workspaces).toEqual([]);
+    expect(invocation.workspaces).toEqual(["apps/admin"]);
     expect(invocation.args).toContain("--fix");
+  });
+
+  it("refuses to report success for a path outside the UI rules, even in a mixed list", () => {
+    for (const args of [
+      ["packages/api/src/admin/contributions/query.ts"],
+      [
+        "packages/ui/lib/utils.ts",
+        "packages/api/src/admin/contributions/query.ts",
+      ],
+    ]) {
+      expect(() => lintInvocation({ rootDir, cwd: rootDir, args })).toThrow(
+        /outside the UI workspaces/u,
+      );
+    }
+  });
+
+  it("accepts only built-in ESLint report formats", () => {
+    expect(() =>
+      lintInvocation({
+        rootDir,
+        cwd: rootDir,
+        args: ["--format", "./custom.mjs"],
+      }),
+    ).toThrow(/Unsupported ESLint formatter/u);
   });
 
   it("keeps workspace globs on the workspace's own health config", () => {

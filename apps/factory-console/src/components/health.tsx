@@ -46,6 +46,7 @@ import {
 import { useScrollFocus } from "./scroll-focus";
 
 import type { EngineState, Health as EngineHealth } from "../lib/contracts";
+import { countsAgainstCapacity } from "../lib/factory";
 import type {
   AnalysisIndexEntry,
   AnalysisReport,
@@ -270,17 +271,6 @@ function DeliveryRuns({
 // Admission capacity
 // ---------------------------------------------------------------------------
 
-/** The selector's rule: admitted, pending/active/waiting, under run control. */
-function countsAgainstCapacity(issue: IssueSummary) {
-  return (
-    issue.admitted &&
-    (issue.status === "pending" ||
-      issue.status === "active" ||
-      issue.status === "waiting") &&
-    issue.control === "run"
-  );
-}
-
 function CountedIssues({ counted }: { counted: IssueSummary[] }) {
   const links = useScrollFocus();
 
@@ -396,7 +386,7 @@ function CapacityPanel({
   return (
     <Panel
       title="Admission capacity"
-      description="Capacity is the selector's admission limit for this owner lane: Samson admits a new issue only while fewer admitted issues than the limit are pending, active or waiting under run control. Held and stopped issues do not count."
+      description="The selector's admission limit. Samson admits a new issue only while fewer admitted issues than the limit are unsettled. Held issues still count, and so does a settled issue until its run releases the lease and its cleanup is confirmed."
     >
       {capacity === null ? (
         <MissingCapacity capacityReason={capacityReason} loading={loading} />

@@ -23,16 +23,6 @@ import type { ElementType } from "react";
 
 export { formatCents as formatCurrency } from "@asym/missionary/components/money-units";
 
-export type {
-  Activity,
-  ActivityType,
-  Address,
-  Donor,
-  GiftType,
-  RecurringDonation,
-  RecurringStatus,
-} from "./donor-types";
-
 export const AVAILABLE_TAGS = [
   {
     id: "major-donor",
