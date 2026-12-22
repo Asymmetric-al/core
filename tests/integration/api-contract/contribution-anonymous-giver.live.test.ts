@@ -213,7 +213,9 @@ describeLive(
 
       expect(response.status, `${reader.kind} detail`).toBe(200);
 
-      return await response.json();
+      const body: unknown = await response.json();
+
+      return body;
     }
 
     const readers = (): Record<StaffKind, StaffReader> => f.readers;

@@ -105,7 +105,11 @@ describeLive(
 
       expect(row, `row for ${gift.giver.first}`).toBeDefined();
 
-      return row as T;
+      if (row === undefined) {
+        throw new Error(`no row for ${gift.giver.first}`);
+      }
+
+      return row;
     };
 
     test("staff without finance get every anonymous gift and its amount from staff_contribution_list, and nothing that names its giver", async () => {
