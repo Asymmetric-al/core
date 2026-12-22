@@ -353,6 +353,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
   post_comments_for_reader: "comments on an update the caller may read",
+  read_accounting_doorway:
+    "a legal entity's name and whether its accounting setup has begun",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
@@ -431,6 +433,7 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
   set_recurring_pm: RECURRING,
+  start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
   start_media_upload: UPLOAD,
