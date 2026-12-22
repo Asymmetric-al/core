@@ -25,7 +25,6 @@ const domainSchema = z.enum([
   "organizations",
   "households",
   "pledges",
-  "activity",
 ]);
 
 const relationshipSchema = z.looseObject({
@@ -37,7 +36,6 @@ const relationshipSchema = z.looseObject({
     "organization",
     "household",
     "commitment",
-    "activity",
   ]),
   recordId: z.string(),
   donorId: z.string().nullable(),
@@ -47,17 +45,8 @@ const relationshipSchema = z.looseObject({
   relationshipKind: z.string(),
   status: z.string().nullable(),
   location: z.string().nullable(),
-  sourceSystem: z.enum([
-    "Asym CRM",
-    "Asym finance summary",
-    "Asym member care",
-  ]),
-  authorityScope: z.enum([
-    "crm_relationship",
-    "finance_summary",
-    "member_care",
-    "care_excluded",
-  ]),
+  sourceSystem: z.enum(["Asym CRM", "Asym finance summary"]),
+  authorityScope: z.enum(["crm_relationship", "finance_summary"]),
   authorityLabel: z.string(),
   memberCount: z.number().nullable(),
   commitmentAmountCents: z.number().nullable(),
@@ -86,7 +75,6 @@ const summarySchema = z.looseObject({
     organizations: z.number(),
     households: z.number(),
     pledges: z.number(),
-    activity: z.number(),
   }),
   activeCommitments: z.looseObject({
     pledgeCount: z.number(),
@@ -100,10 +88,8 @@ const summarySchema = z.looseObject({
     unknownFrequencyCount: z.number(),
   }),
   householdCount: z.number(),
-  recentActivityCount: z.number(),
   duplicateCompanyCandidates: z.number(),
   duplicatePersonCandidates: z.number(),
-  excludedCareActivityCount: z.number(),
 }) satisfies z.ZodType<CrmRelationshipReport>;
 
 const relationshipsSchema = z.array(relationshipSchema);
@@ -149,7 +135,6 @@ export const CRM_RELATIONSHIP_DOMAIN_OPTIONS = [
   { label: "Churches", value: "churches" },
   { label: "Households", value: "households" },
   { label: "Pledges", value: "pledges" },
-  { label: "Activity", value: "activity" },
 ] as const satisfies readonly {
   label: string;
   value: CrmRelationshipDomain;
