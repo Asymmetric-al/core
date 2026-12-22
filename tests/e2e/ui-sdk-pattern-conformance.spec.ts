@@ -443,14 +443,30 @@ const commandSearchBorder = (page: Page) =>
       throw new Error("Expected the command search wrapper.");
     }
 
+    const runningTransitions = wrapper.getAnimations().length;
     const style = getComputedStyle(wrapper);
 
     return {
       color: style.borderBottomColor,
       ring,
+      runningTransitions,
       width: style.borderBottomWidth,
     };
   });
+
+async function commandSearchBorderAfterTransitions(page: Page) {
+  let border = await commandSearchBorder(page);
+
+  await expect
+    .poll(async () => {
+      border = await commandSearchBorder(page);
+
+      return border.runningTransitions;
+    })
+    .toBe(0);
+
+  return border;
+}
 
 for (const [theme, dark] of [
   ["light", false],
@@ -474,18 +490,19 @@ for (const [theme, dark] of [
 
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
-    const away = await commandSearchBorder(page);
+    const away = await commandSearchBorderAfterTransitions(page);
 
     await page.keyboard.press("Shift+Tab");
     await expect(search).toBeFocused();
     expect(
       await search.evaluate((input) => input.matches(":focus-visible")),
     ).toBe(true);
-    const back = await commandSearchBorder(page);
+    const back = await commandSearchBorderAfterTransitions(page);
 
     expect(back.color).toBe(back.ring);
     expect(back.width).toBe("1px");
     expect(away.color).not.toBe(away.ring);
+    expect(away.width).toBe("1px");
 
     await page.keyboard.press("ArrowDown");
     await expect(search).toHaveAttribute(

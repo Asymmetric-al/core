@@ -10,6 +10,7 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import { Card, CardContent } from "../card";
 import { Checkbox } from "../checkbox";
+import { EMPTY_TABLE_MESSAGE } from "./data-table-empty-message";
 import { DataTableRowActions } from "./data-table-row-actions";
 import { readRowField, rowFieldText } from "./row-field";
 
@@ -293,6 +294,14 @@ function DataTableCardItem<TData extends RowData>({
   );
 }
 
+export function DataTableCardEmptyState({ message }: { message: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-12 text-center">
+      <p className="text-sm text-muted-foreground">{message}</p>
+    </div>
+  );
+}
+
 export function DataTableCardView<TData extends RowData>({
   rows,
   primaryField,
@@ -310,11 +319,7 @@ export function DataTableCardView<TData extends RowData>({
 }: DataTableCardViewProps<TData>) {
   if (rows.length === 0) {
     return (
-      emptyState ?? (
-        <div className="flex flex-col items-center justify-center py-12 text-center">
-          <p className="text-sm text-muted-foreground">No results found</p>
-        </div>
-      )
+      emptyState ?? <DataTableCardEmptyState message={EMPTY_TABLE_MESSAGE} />
     );
   }
 
