@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, assert, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { DATABASE_LOCALE_PROBE } from "../../../scripts/lib/database-locale.mjs";
 import { INVALID_INDEX_PROBE } from "../../../scripts/lib/invalid-indexes.mjs";
 import { psqlConnection } from "../../../scripts/lib/psql.mjs";
 import {
@@ -43,8 +44,11 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const isEmptinessProbe = (args: string[]) =>
   args.includes("-c") && args[args.indexOf("-c") + 1] === EMPTY_TARGET_PROBE;
 
+const isLocaleProbe = (args: string[]) =>
+  args.includes("-c") && args[args.indexOf("-c") + 1] === DATABASE_LOCALE_PROBE;
+
 const isGateQuery = (args: string[]) =>
-  args.includes("-c") && !isEmptinessProbe(args);
+  args.includes("-c") && !isEmptinessProbe(args) && !isLocaleProbe(args);
 
 // AL-2674 council round 1 (F1): the totals the gate prints come from the
 // manifest, so a package that adds or drops a classified column touches no test.
@@ -580,6 +584,10 @@ if (sql.startsWith("-- migration-target-empty-probe:v1")) {
   console.log(mode === "not-empty" ? "t" : mode === "probe-garbled" ? "maybe" : "f");
   process.exit(0);
 }
+if (sql.startsWith("-- migration-target-locale-probe:v1")) {
+  console.log(mode === "code-point" ? "c||en_US.utf8|en_US.utf8" : "i|en-US|en_US.UTF-8|en_US.UTF-8");
+  process.exit(0);
+}
 if (mode === "query-failure") {
   console.error("Injected census query failure"); process.exit(9);
 }
@@ -726,9 +734,11 @@ describe(suite, () => {
       );
       expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
       expect(result.calls.filter(isEmptinessProbe)).toHaveLength(1);
+      expect(isLocaleProbe(result.calls[1] ?? [])).toBe(true);
+      expect(result.calls.filter(isLocaleProbe)).toHaveLength(1);
       expect(
         result.calls
-          .slice(1, probeIndex)
+          .slice(2, probeIndex)
           .every((args: string[]) => args.includes("-f")),
       ).toBe(true);
       expect(
@@ -850,6 +860,26 @@ describe(suite, () => {
       expect(result.calls).toHaveLength(1);
       expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
       expect(result.stdout).not.toContain("bootstrap Supabase");
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "FR-26: refuses an empty target that orders text by code point, as CI's did, before any migration runs, saying how to create it like hosted",
+    () => {
+      const result = runVerifier("code-point");
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "Refusing to run migration verification: the target database sorts and compares text as libc, LC_COLLATE en_US.utf8, LC_CTYPE en_US.utf8",
+      );
+      expect(result.stderr).toContain(
+        "CREATE DATABASE <name> TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'en-US' LC_COLLATE 'en_US.UTF-8' LC_CTYPE 'en_US.UTF-8'",
+      );
+      expect(result.calls).toHaveLength(2);
+      expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
+      expect(isLocaleProbe(result.calls[1] ?? [])).toBe(true);
+      expect(result.stdout).not.toContain("bootstrap Supabase");
+      expect(result.stdout).not.toContain("forward Supabase migrations");
     },
   );
 

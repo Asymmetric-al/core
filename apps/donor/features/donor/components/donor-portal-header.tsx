@@ -98,10 +98,13 @@ export function DonorPortalHeader() {
   const [signingOut, startSigningOut] = useTransition();
   const signOutInFlight = useRef(false);
 
-  const email = donor?.email ?? profile?.email ?? user?.email ?? "";
+  const email = user?.email ?? donor?.email ?? profile?.email;
+
+  const donorName =
+    donor?.displayName === donor?.email ? null : donor?.displayName;
 
   const name =
-    donor?.displayName ||
+    donorName ||
     [profile?.first_name, profile?.last_name].filter(Boolean).join(" ") ||
     email ||
     "Your account";

@@ -9,6 +9,8 @@ import type {
   ClaimImportChunkArgs,
   CommitImportArgs,
   IssueImportUploadArgs,
+  PurgeImportChunkArgs,
+  PurgeReport,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,
@@ -27,6 +29,7 @@ import {
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import {
   importClaimSchema,
+  importPurgeReportSchema,
   importStatusSchema,
   importTickSchema,
   importUploadSchema,
@@ -639,6 +642,59 @@ export async function reverseImportChunkRpc(
     db,
     "SELECT public.reverse_import_chunk(p_batch_id => $1, p_attempt => $2) AS r",
     [built.p_batch_id, built.p_attempt],
+  );
+
+  return mapRpcRow(res, (value) => importTickSchema.parse(value));
+}
+
+export async function claimImportPurgeRpc(
+  db: pg.Client,
+): Promise<RpcCallResult<Claim | null>> {
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.claim_import_purge() AS r",
+    [],
+  );
+
+  return mapRpcRow(res, (value) =>
+    value === null ? null : importClaimSchema.parse(value),
+  );
+}
+
+export async function reportImportPurgeRpc(
+  db: pg.Client,
+): Promise<RpcCallResult<PurgeReport>> {
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.report_import_purge() AS r",
+    [],
+  );
+
+  return mapRpcRow(res, (value) => importPurgeReportSchema.parse(value));
+}
+
+export async function setImportPurgeDeletes(
+  db: pg.Client,
+  deletes: boolean,
+  reason: string,
+): Promise<void> {
+  await resetRole(db);
+  await db.query("SELECT private.set_import_purge_deletes($1, $2)", [
+    deletes,
+    reason,
+  ]);
+}
+
+export async function purgeImportChunkRpc(
+  db: pg.Client,
+  args: PurgeImportChunkArgs,
+): Promise<RpcCallResult<Tick>> {
+  const built = importArgs.purge_import_chunk(args);
+
+  const res = await callAsService<{ r: unknown }>(
+    db,
+    "SELECT public.purge_import_chunk(p_batch_id => $1, p_attempt => $2, p_problem => $3) AS r",
+    [built.p_batch_id, built.p_attempt, built.p_problem],
   );
 
   return mapRpcRow(res, (value) => importTickSchema.parse(value));

@@ -557,6 +557,15 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       "withdraw_site_release",
       expect.objectContaining({ p_expected_release_id: PAGE_REL }),
     );
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "P0002", message: "No live release to withdraw" },
+    });
+    const gone = await send({ ...base, expectedReleaseId: PAGE_REL });
+    expect(gone.status).toBe(404);
+    await expect(gone.json()).resolves.toEqual({
+      error: "No live release to withdraw",
+    });
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
