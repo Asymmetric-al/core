@@ -2,6 +2,7 @@
 
 import { useMediaQuery } from "@asym/lib/hooks";
 import { motion, AnimatePresence } from "@asym/lib/motion";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { AddPartnerDialog } from "@asym/missionary/components/add-partner-dialog";
 import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
 import {
@@ -781,9 +782,7 @@ export function DonorsPageDetail() {
 
                     <TabsContent value="giving" className="mt-0">
                       <p className="mb-3 text-sm text-muted-foreground">
-                        Checks and bank transfers received after the latest
-                        import appear here once your organization records or
-                        imports them.
+                        {OFFLINE_GIFTS_NOT_SHOWN}
                       </p>
                       <DataTableResponsive
                         label="Giving history"

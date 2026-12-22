@@ -3,7 +3,13 @@ import { getQueryClient } from "../../../../packages/database/providers/query-cl
 import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import { MotionProvider } from "@asym/lib/motion-provider";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +18,10 @@ import { MONEY_UNAVAILABLE } from "../../../../packages/missionary/components/mo
 
 const METRICS = "GET /api/missionaries/explicit-fixture/metrics?months=25";
 const NO_GIFTS_CHART = "No gifts in the last 13 months yet.";
+
+const OFFLINE_NOTICE =
+  /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u;
+
 const unexpected: string[] = [];
 
 beforeAll(() => {
@@ -135,6 +145,33 @@ describe("Home giving totals and chart states", () => {
     expect(screen.queryByText(MONEY_UNAVAILABLE)).toBeNull();
     expect(support.textContent).not.toMatch(/\$0|Unavailable/u);
   });
+
+  it.each([
+    ["no gifts", { donations: [], currency: null }, "No gifts"],
+    [
+      "gifts",
+      { donations: [gift("usd", 1050, "USD")], currency: "USD" },
+      "$10.50",
+    ],
+  ])(
+    "says under the figures that check and bank-transfer gifts are not shown yet, with %s (8B-R13, FR-98)",
+    async (_label, metrics, thisMonthTotal) => {
+      const { support } = await home(() => Response.json(metrics));
+
+      await waitFor(() =>
+        expect(stat(support, "This month so far")).toBe(thisMonthTotal),
+      );
+      const notice = within(support).getByText(OFFLINE_NOTICE);
+      const lastFigure = within(support).getByText("Monthly partners");
+
+      expect(
+        lastFigure.compareDocumentPosition(notice) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(screen.getAllByText(OFFLINE_NOTICE)).toHaveLength(1);
+      expect(support.textContent).not.toMatch(/\brecords?\b/iu);
+    },
+  );
 
   it("treats gifts not yet received as no received gifts, without a currency failure", async () => {
     const { support, trend } = await home(() =>

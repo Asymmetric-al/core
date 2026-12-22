@@ -2,6 +2,7 @@
 
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth, useDonationMetrics } from "@asym/lib/hooks";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { MONEY_UNAVAILABLE } from "@asym/missionary/components/money-units";
 import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
@@ -43,6 +44,7 @@ import {
   formatMoney,
   givingMix,
   givingYear,
+  hasGiftsToReport,
   monthlyYearOverYear,
   partnerRetention,
   YEAR_OVER_YEAR_SERIES,
@@ -242,13 +244,12 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
     (a, b) => b.thisYearCents - a.thisYearCents,
   )[0];
 
-  if (!gifts.some((gift) => gift.status === "completed")) {
+  if (!hasGiftsToReport(gifts, now)) {
     return (
       <Card>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            No completed gifts in the last 12 months.
-          </p>
+        <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
+          <p>No completed gifts in the last 12 months.</p>
+          <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
         </CardContent>
       </Card>
     );
@@ -376,6 +377,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
           comparison={typicalGiftDescription(year)}
         />
       </div>
+      <p className="text-sm text-muted-foreground">{OFFLINE_GIFTS_NOT_SHOWN}</p>
 
       <Region
         title={YEAR_OVER_YEAR_TITLE}

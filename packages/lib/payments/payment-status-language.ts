@@ -42,6 +42,9 @@ export interface PaymentStatusDescription {
   isFinal: boolean;
 }
 
+export const OFFLINE_GIFTS_NOT_SHOWN =
+  "Checks and bank transfers made outside online giving after the latest import aren’t shown yet.";
+
 export function isFinalPaymentSuccess(state: DonationPaymentState): boolean {
   return state === "completed";
 }
