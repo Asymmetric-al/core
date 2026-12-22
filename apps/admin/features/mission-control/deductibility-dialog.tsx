@@ -378,7 +378,9 @@ export function DeductibilityDialog({
     >
       <DialogContent scrollable>
         <DialogHeader>
-          <DialogTitle className="pr-6 wrap-anywhere">{title}</DialogTitle>
+          <DialogTitle className="mr-6">
+            <span className="wrap-anywhere">{title}</span>
+          </DialogTitle>
           <DialogDescription>
             {description} {NOT_ON_RECEIPTS_YET}
           </DialogDescription>
