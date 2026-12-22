@@ -199,6 +199,12 @@ function month(offset: number, day: "first" | "last" | number = "first") {
 
 const WINDOW = { from: month(-12), to: month(0) };
 
+const epochSeconds = (at: string) => Date.parse(at) / 1000;
+
+let eventClock = epochSeconds(`${month(0, 2)}T12:00:00Z`);
+
+const thisMonth = () => (eventClock += 10);
+
 type Books = { entity: string; currency: string; fund: string; fee: string };
 
 const bufferNode = z.looseObject({
@@ -322,7 +328,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    const kit = postingKit(db);
+    const kit = postingKit(db, thisMonth);
 
     async function usd(side: Side): Promise<Books> {
       return {
@@ -637,6 +643,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const e = await storeEvent(db, side, {
         type: "refund.updated",
+        created: thisMonth(),
         payload: (base) => ({
           ...base,
           data: {
@@ -1214,6 +1221,42 @@ describe.skipIf(!ADMIN_URL)(
             .then((r) => readRows(r.rows)),
           "the donor's gross giving counts the fee-only gift",
         ).resolves.toEqual([{ gifts: "1", designated: "0", fee: "300" }]);
+      }));
+
+    it("keeps an online gift in the month it was paid in its issuer's tax time zone, not the UTC month of the payment or the month it was posted, on both readers", () =>
+      inTx(db, async () => {
+        const w = await kit.world();
+        const finance = await member(w.A, "staff", "finance");
+
+        const lateEvening = postingKit(db, () =>
+          epochSeconds(`${month(-2)}T02:00:00Z`),
+        );
+
+        const gift = await lateEvening.approve(
+          await lateEvening.stage(w.A, w.admin, { lines: [{ amount: 5000 }] }),
+        );
+
+        await role(db, null);
+        await expect(
+          db
+            .query(
+              "SELECT gift_date::text AS date, gift_date_time_zone AS zone FROM public.posted_gifts WHERE id = $1",
+              [gift.posted_gift_id],
+            )
+            .then((r) => readRows(r.rows)),
+        ).resolves.toEqual([
+          { date: month(-3, "last"), zone: "America/New_York" },
+        ]);
+        await expect(record(w.A.tenant)).resolves.toMatchObject({
+          complete: true,
+        });
+
+        const trend = [
+          { month: month(-3), currency: "USD", designated: "5000", gifts: "1" },
+        ];
+
+        await expect(oldTrend(finance)).resolves.toEqual(trend);
+        await expect(newTrend(finance)).resolves.toEqual(trend);
       }));
 
     async function monthCatalog() {
