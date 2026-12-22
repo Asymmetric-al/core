@@ -19,11 +19,13 @@ import {
   inTx,
   outcomeOf,
   pay,
+  reapplyGiftDateAtPayment,
   role,
   seedTwoTenants,
   staff,
   storeEvent,
   uniqueEmail,
+  unwindGiftDateAtPayment,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import {
@@ -1253,6 +1255,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        await unwindGiftDateAtPayment(db);
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 
@@ -1278,6 +1281,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(migrationSql(MIGRATION));
         await db.query(migrationSql(FOLLOW_UP));
+        await reapplyGiftDateAtPayment(db);
         await expect(catalog()).resolves.toEqual(forward);
       }));
 
@@ -1294,6 +1298,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await unwindGiftDateAtPayment(db);
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
         await db.query(migrationSql(ROLLBACK));
 

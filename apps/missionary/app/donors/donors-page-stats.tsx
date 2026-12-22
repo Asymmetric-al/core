@@ -112,13 +112,8 @@ export function PartnerStats({
   const monthlyActive = pledgeFilter === "Active";
   const attentionActive = statusFilter === "Needs Attention";
 
-  const {
-    activeCount,
-    activePledgeCount,
-    atRiskCount,
-    lapsedCount,
-    totalGiven,
-  } = view.summary;
+  const { activeCount, activePledgeCount, atRiskCount, lapsedCount } =
+    view.summary;
 
   // With more pages to load, the roster numbers describe the loaded
   // partners only.
@@ -145,7 +140,7 @@ export function PartnerStats({
     // list does, so the partner starts at the top. "Back" brings both back.
     <div
       className={cn(
-        "grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4",
+        "grid grid-cols-2 gap-3 *:last:max-lg:col-span-2 sm:gap-4 lg:grid-cols-3",
         selectedDonor && "max-lg:hidden",
       )}
     >
@@ -153,12 +148,6 @@ export function PartnerStats({
         label="Partners"
         value={hasMoreDonors ? `${donorRows.length}+` : donorRows.length}
         detail={`${activeCount} active${loaded}`}
-        loading={rosterLoading}
-      />
-      <StatCard
-        label="Given, all time"
-        value={formatCurrency(totalGiven, null)}
-        detail="Lifetime giving is unavailable because its currency is unknown."
         loading={rosterLoading}
       />
       <StatCard

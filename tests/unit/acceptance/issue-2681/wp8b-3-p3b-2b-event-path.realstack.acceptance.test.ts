@@ -916,7 +916,12 @@ test.runIf(ADMIN_URL)(
       ["uppercase text", "ΟΣ", "ΟΣ", true],
       ["upper dotted letter", "İ", "İ", true],
       ["starred uppercase letter", "İ*", "İ*", true],
-      ["same stored letter, lowercase lookup", "İ", "i", true],
+      [
+        "same stored letter, lowercase lookup: en-US lowers İ to i and a combining dot, so i is another mailbox (FR-26)",
+        "İ",
+        "i",
+        false,
+      ],
       ["combining mark", "J\u030C", "J\u030C", true],
       ["surrounding space", " gift", "gift", false],
       ["display name", "Accounts <gift@example.invalid>", "gift", false],
