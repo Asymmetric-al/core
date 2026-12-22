@@ -2700,7 +2700,7 @@
   {
     "file": "packages/api/src/posts/reaction-route-handlers.ts",
     "scope": "production",
-    "line": 48,
+    "line": 42,
     "column": 37,
     "kind": "call",
     "name": "commandClient",
