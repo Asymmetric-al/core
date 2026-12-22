@@ -1,5 +1,4 @@
 import type { getAdminClient } from "@asym/database/supabase/admin";
-import type { TablesUpdate } from "@asym/database/types";
 import { z } from "zod";
 
 import { appendSupportAudit } from "../../admin/support-hub/audit";
@@ -581,40 +580,6 @@ export async function listInboundRoutes(
   }
 
   return z.array(supportInboundRouteSchema).parse(data ?? []);
-}
-
-export async function updateInboundRoute(
-  client: RoutingClient,
-  input: ManageInboundRouteInput & {
-    patch: Partial<Pick<SupportInboundRoute, "inbox_id" | "is_active">>;
-  },
-): Promise<void> {
-  const patch: TablesUpdate<"support_inbound_routes"> = { ...input.patch };
-
-  if (input.patch.is_active === false) {
-    patch.disabled_at = new Date().toISOString();
-  }
-
-  const { error } = await client
-    .from("support_inbound_routes")
-    .update(patch)
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.routeId);
-
-  if (error) {
-    throw new Error(`inbound_route_update_failed: ${error.message}`);
-  }
-
-  await appendSupportAudit(client, {
-    tenantId: input.tenantId,
-    actorProfileId: input.actorProfileId,
-    verb:
-      input.patch.is_active === false
-        ? "inbound_route_disabled"
-        : "inbound_route_updated",
-    body: `Inbound route ${input.routeId} updated.`,
-    metadata: { routeId: input.routeId, patch: input.patch },
-  });
 }
 
 /**

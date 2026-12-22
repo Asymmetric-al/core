@@ -22,7 +22,7 @@ type RpcCall = {
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  writes: [] as { name: string; value: string }[],
+  writes: new Array<{ name: string; value: string }>(),
   take: vi.fn<
     typeof import("../../../packages/api/src/identity/sign-in-limits").takeSignInAttempt
   >(),
@@ -53,8 +53,8 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
           switch (name) {
             case "reserve_sign_in_attempt": {
               const reservation = await fixture.take({
-                account: args.p_account,
-                address: args.p_address,
+                account: z.string().parse(args.p_account),
+                address: z.string().parse(args.p_address),
               });
 
               return { data: reservation?.window ?? null, error: null };

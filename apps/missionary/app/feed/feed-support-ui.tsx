@@ -1,7 +1,5 @@
 "use client";
 
-import { useLastSynced } from "@asym/lib/hooks";
-import { motion } from "@asym/lib/motion";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
@@ -14,25 +12,9 @@ import {
 } from "@asym/ui/components/shadcn/empty";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
-import { Clock, Globe, TriangleAlert } from "lucide-react";
+import { Globe, TriangleAlert } from "lucide-react";
 import { useRef } from "react";
 import type { ElementType, ReactNode, Ref } from "react";
-
-export function LastSyncedDisplay() {
-  const lastSynced = useLastSynced();
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ delay: 0.4 }}
-      className="flex items-center gap-2 text-xs text-muted-foreground"
-    >
-      <Clock className="size-3.5" />
-      {lastSynced ? `Last synced: ${lastSynced}` : "Syncing…"}
-    </motion.div>
-  );
-}
 
 export function UpdatesLoadingState() {
   return (
@@ -71,7 +53,7 @@ export function EmptyState({
 }: {
   icon: ElementType;
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
 }) {
   return (
@@ -83,7 +65,9 @@ export function EmptyState({
         <EmptyTitle role="heading" aria-level={3}>
           {title}
         </EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
+        {description ? (
+          <EmptyDescription>{description}</EmptyDescription>
+        ) : null}
       </EmptyHeader>
       {action !== undefined &&
       action !== null &&
@@ -112,8 +96,7 @@ function FeedLoadErrorState({
     <div ref={ref} role="alert">
       <EmptyState
         icon={TriangleAlert}
-        title="Couldn't load your feed"
-        description={message}
+        title={message}
         action={
           onRetry ? (
             <Button
@@ -180,8 +163,8 @@ export function PublishedFeedPane({
   return (
     <EmptyState
       icon={Globe}
-      title="Your feed is empty"
-      description="Start sharing your journey with your partners."
+      title="No published updates"
+      description="Check Drafts for updates you’ve saved for later."
     />
   );
 }

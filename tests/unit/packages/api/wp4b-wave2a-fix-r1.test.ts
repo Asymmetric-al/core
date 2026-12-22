@@ -101,6 +101,19 @@ function portalFetch(answers: {
       return Response.json(result.error, { status: 400 });
     }
 
+    const idFilter = searchParams.get("id");
+
+    if (name.startsWith("rpc/") && idFilter?.startsWith("gt.")) {
+      const after = idFilter.slice(3);
+
+      return Response.json(
+        z
+          .array(z.looseObject({ id: z.string() }))
+          .parse(result.data)
+          .filter((row) => row.id > after),
+      );
+    }
+
     if (name === "account_links" || name === "donor_feed_preferences") {
       return Response.json(result.data === null ? [] : [result.data]);
     }

@@ -138,6 +138,7 @@ export const crmRecordDetailSchema: z.ZodType<CrmDonorDetailResponse> =
     giftHistory: z.array(gift),
     giftHistoryTruncated: z.boolean(),
     timeline: z.array(timelineEntry),
+    timelineActivityTruncated: z.boolean(),
     duplicateWarnings: z.array(
       z.looseObject({
         id: z.string(),

@@ -47,6 +47,8 @@ describe("CMS migration target", () => {
   it("allows a loopback database without hosted approval", () => {
     expect(() =>
       assertCmsMigrationTarget({
+        approvedProjectRef: undefined,
+        supabaseUrl: undefined,
         databaseUrl:
           "postgresql://postgres:fake-password@127.0.0.1:54322/postgres",
         environment: {},
@@ -253,7 +255,10 @@ describe("CMS migration target", () => {
       { PGSERVICE: "other" },
     ]) {
       expect(() =>
-        assertCmsMigrationTarget({ ...hosted, environment }),
+        assertCmsMigrationTarget({
+          ...hosted,
+          environment,
+        }),
       ).toThrow("routing overrides");
     }
   });
@@ -319,7 +324,10 @@ describe("CMS migration target", () => {
     "stops a hosted migration without %s, and says what to set",
     (_case, environment) => {
       expect(() =>
-        assertCmsMigrationTarget({ ...hosted, environment }),
+        assertCmsMigrationTarget({
+          ...hosted,
+          environment,
+        }),
       ).toThrow(
         /needs the project's CA: set PAYLOAD_DATABASE_SSL_CA .* and PGSSLROOTCERT .* RELEASE_DATABASE_SSL_CA/,
       );
@@ -359,6 +367,8 @@ describe("CMS migration target", () => {
   it("leaves a loopback address's sslrootcert as it was", () => {
     expect(() =>
       assertCmsMigrationTarget({
+        approvedProjectRef: undefined,
+        supabaseUrl: undefined,
         databaseUrl:
           "postgresql://postgres@127.0.0.1:54322/postgres?sslmode=verify-full&sslrootcert=system",
         environment: { PGSSLROOTCERT: "system" },
@@ -366,6 +376,8 @@ describe("CMS migration target", () => {
     ).not.toThrow();
     expect(() =>
       assertCmsMigrationTarget({
+        approvedProjectRef: undefined,
+        supabaseUrl: undefined,
         databaseUrl:
           "postgresql://postgres@127.0.0.1:54322/postgres?sslmode=verify-full&sslrootcert=system",
         environment: {},
@@ -376,6 +388,8 @@ describe("CMS migration target", () => {
   it("leaves a loopback address's query password as it was", () => {
     expect(() =>
       assertCmsMigrationTarget({
+        approvedProjectRef: undefined,
+        supabaseUrl: undefined,
         databaseUrl:
           "postgresql://postgres@127.0.0.1:54322/postgres?password=postgres",
         environment: {},
@@ -392,6 +406,8 @@ describe("CMS migration target", () => {
     ]) {
       expect(() =>
         assertCmsMigrationTarget({
+          approvedProjectRef: undefined,
+          supabaseUrl: undefined,
           databaseUrl: `postgresql://postgres:fake-password@127.0.0.1:54322/postgres${query}`,
           environment: {},
         }),

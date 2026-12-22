@@ -167,8 +167,9 @@ const LOCAL_REFERENCE_PREFIXES = [
 function extractDirectLocalReferences(source: string): string[] {
   const exactRootPaths = new Set(["AGENTS.md", "package.json", "turbo.json"]);
 
-  const references = Array.from(source.matchAll(/`([^`\n]+)`/g), ([, value]) =>
-    value.replace(/\/\*\*.*$/, "").replace(/\/$/, ""),
+  const references = Array.from(
+    source.matchAll(/`([^`\n]+)`/g),
+    ([, value = ""]) => value.replace(/\/\*\*.*$/, "").replace(/\/$/, ""),
   ).filter(
     (value) =>
       exactRootPaths.has(value) ||
@@ -264,6 +265,63 @@ describe("agent instruction routing fixtures", () => {
     expect(agents).not.toContain("Inngest MCP");
     expect(agents).not.toContain("TanStack Charts");
     expect(agents).not.toContain("REUI_LICENSE_KEY");
+  });
+
+  it("routes shell and Copilot edits to executable quality checks", () => {
+    const guide = readRepoFile("docs/ai/rules/code-quality.md");
+    const ultracite = readRepoFile("docs/ai/skills/ultracite/SKILL.md");
+
+    for (const router of [
+      agents,
+      readRepoFile(".github/copilot-instructions.md"),
+    ]) {
+      expect(router).toContain("docs/ai/rules/code-quality.md");
+      expect(router).toContain("Core Ultracite skill");
+      expect(router).toContain("shell");
+    }
+
+    for (const instructions of [guide, ultracite]) {
+      expect(instructions).toContain("bun run format:check <paths>");
+      expect(instructions).toContain("bun run lint:fast -- <paths>");
+      expect(instructions).toContain("`bun run lint`");
+      expect(instructions).toContain("bun run typecheck");
+    }
+
+    for (const doc of [
+      guide,
+      readRepoFile("README.md"),
+      readRepoFile("CONTRIBUTING.md"),
+    ]) {
+      expect(doc).toContain("bun run verify:runtime");
+      expect(doc).toContain("node scripts/agent-hooks/verify-checkout.mjs");
+    }
+
+    expect(guide).toContain(
+      "anti-slop/require-safety-comment-for-type-assertion",
+    );
+    expect(guide).not.toContain("Fast preflight and CI both run root");
+    expect(agents).toContain("bun install --frozen-lockfile");
+  });
+
+  it("keeps app navigation decisions out of source comments and tests off module namespaces", () => {
+    for (const file of [
+      "apps/admin/AGENTS.md",
+      "apps/donor/AGENTS.md",
+      "apps/missionary/AGENTS.md",
+      "docs/ai/skills/cache-components/SKILL.md",
+      "docs/ai/skills/nextjs-app-router/SKILL.md",
+    ]) {
+      const text = readRepoFile(file);
+
+      expect(text, file).toMatch(/instant = false[^\n]*docs\/adr\//);
+      expect(text, file).not.toMatch(/instant = false[^\n]*comment/i);
+    }
+
+    const vitest = readRepoFile("docs/ai/skills/vitest/SKILL.md");
+
+    expect(vitest).toContain("bun run verify:module-mocks");
+    expect(vitest).not.toContain('import("./subject")');
+    expect(vitest).not.toContain("`vi.spyOn` the real export");
   });
 
   it("keeps nested AGENTS.md scoped and locally structured", () => {

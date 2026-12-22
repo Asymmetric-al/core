@@ -424,12 +424,3 @@ export const asserted = (steps: Step[], re: RegExp, m = /./) =>
   steps.filter(
     (s) => s.kind === "expect" && re.test(s.path) && m.test(s.m + s.path),
   );
-
-/** Source text of one test block, from its title to the closing "  });". */
-export function block(src: string, title: string) {
-  const start = src.indexOf(`test("${title}"`);
-
-  return start === -1
-    ? ""
-    : src.slice(start, src.indexOf("\n  });\n", start) + 6);
-}

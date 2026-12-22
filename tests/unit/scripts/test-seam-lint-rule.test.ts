@@ -301,7 +301,7 @@ test("turns the rule on in one block for apps, packages, scripts and tooling out
       rules: { [rule]: "error" },
     },
   ]);
-  expect(config.rules).toBeUndefined();
+  expect(config).not.toHaveProperty("rules");
 });
 
 test.each(inProduct)(

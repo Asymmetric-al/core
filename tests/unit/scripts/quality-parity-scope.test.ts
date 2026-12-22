@@ -254,13 +254,36 @@ const reaches = (globs: readonly string[] | undefined, file: string) =>
     globs?.map((glob) => glob.replace(/^\.\//, "")),
   );
 
+test("runs Playwright lint on every tracked browser spec", () => {
+  const tracked = spawnSync("git", ["ls-files", "-z", "--", "*.spec.*"], {
+    cwd: root,
+    encoding: "utf-8",
+    shell: false,
+  });
+
+  expect(tracked.status, tracked.stderr).toBe(0);
+
+  const specs = tracked.stdout
+    .split("\0")
+    .filter((file) => /\.spec\.(?:[mc]?[jt]s|[jt]sx)$/u.test(file));
+
+  expect(specs).toContain("tests/perf/local.spec.ts");
+
+  const missing = specs.filter(
+    (file) =>
+      level(resolve(file).get("playwright/no-wait-for-timeout")) !== "error",
+  );
+
+  expect(missing).toEqual([]);
+});
+
 test("retains active product rules that a test preset disables", () => {
   expect(policyRules.has("eslint/no-empty-function")).toBe(true);
   expect(policyRules.has("eslint/no-await-in-loop")).toBe(false);
 });
 
 test(
-  "turns off exactly the pinned engine's typed rules where no program applies, and in root configuration files only the one named assertion rule",
+  "keeps typed rules on for Base UI fixtures and limits root assertion exceptions",
   { timeout },
   () => {
     const listed = spawnSync(
@@ -328,7 +351,7 @@ test(
       ]),
     );
 
-    expect(fixture?.rules).toEqual(typed);
+    expect(fixture).toBeUndefined();
     expect(typed).toHaveProperty(["typescript/no-unsafe-type-assertion"]);
     expect(rootSourceFiles).toHaveLength(17);
     expect(typedOff).toEqual(
@@ -405,7 +428,7 @@ test(
 );
 
 test(
-  "checks a typed rule only on the included fixture and syntax in both files",
+  "checks typed and syntax rules in both Admin and Missionary browser fixtures",
   { timeout },
   () => {
     const directory = policyFixture();
@@ -435,8 +458,9 @@ test(
       expect(
         findings
           .filter(({ rule }) => rule === "typescript/no-floating-promises")
-          .map(({ file }) => file),
-      ).toEqual([`${fixtures}/admin-shell-main.tsx`]);
+          .map(({ file }) => file)
+          .sort(),
+      ).toEqual(files);
       expect(
         findings
           .filter(({ rule }) => rule === "eslint/no-debugger")

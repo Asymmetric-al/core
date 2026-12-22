@@ -18,9 +18,13 @@ const ROW_FINANCE = "00000000-0000-4000-8000-000000000201";
 const ROW_B_FINANCE = "00000000-0000-4000-8000-000000000204";
 const ROW_MISS = "00000000-0000-4000-8000-000000000203";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<{
+  userId: string | null;
+  rows: unknown[];
+  forwarded: Map<string, string>;
+}>(() => ({
+  userId: null,
+  rows: [],
   forwarded: new Map<string, string>(),
 }));
 
