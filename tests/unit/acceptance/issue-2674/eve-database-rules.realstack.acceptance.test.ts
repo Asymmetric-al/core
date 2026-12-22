@@ -375,7 +375,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("a replay file is JSON or plain text of at most 5 MB", () =>
+    it("a replay file is JSON or plain text, not empty and at most 5 MB", () =>
       inTx(db, async () => {
         const { tenant, user } = await caller(
           db,
@@ -399,19 +399,23 @@ describe.skipIf(!ADMIN_URL)(
           await expect(store(type, 5_000_000)).resolves.toBe("accepted 1");
         }
 
-        await expect(store("application/json", 5_000_001)).resolves.toBe(
-          "23514 eve_replay_artifacts_byte_size_check",
-        );
+        for (const size of [5_000_001, 0, -1]) {
+          await expect(
+            store("application/json", size),
+            `${size} bytes`,
+          ).resolves.toBe("23514 eve_replay_artifacts_byte_size_check");
+        }
+
         await expect(store("text/html", 1)).resolves.toBe(
           "23514 eve_replay_artifacts_content_type_check",
         );
       }));
 
-    it("two notifications of one organization never share the key the provider uses to drop repeats", () =>
+    it("two notifications of one organization never share the key the provider uses to drop repeats, delivered or not, and an envelope that names a secret is refused", () =>
       inTx(db, async () => {
         const now = Date.now();
 
-        const notify = (tenant: string) =>
+        const notify = (tenant: string, status = "pending", details = {}) =>
           insert("eve_notification_records", {
             id: randomUUID(),
             tenant_id: tenant,
@@ -421,24 +425,32 @@ describe.skipIf(!ADMIN_URL)(
               version: "eve-notification-v1",
               sourceKind: "engineering_monitor",
               redactionVersion: "eve-notification-redaction-v1",
+              ...details,
             }),
             dedupe_key: randomUUID().replaceAll("-", "").repeat(2),
             idempotency_key: "eve-one-delivery",
-            status: "pending",
+            status,
             next_attempt_at: new Date(now).toISOString(),
             delivery_expires_at: new Date(now + 3_600_000).toISOString(),
             retention_category: "notification_record",
             retention_expires_at: new Date(now + 86_400_000).toISOString(),
           });
 
-        const tenant = await eveOrg(db, "one delivery");
-        await expect(notify(tenant)).resolves.toBe("accepted 1");
-        await expect(notify(tenant)).resolves.toBe(
-          "23505 eve_notification_records_tenant_id_idempotency_key_key",
-        );
-        await expect(notify(await eveOrg(db, "other delivery"))).resolves.toBe(
-          "accepted 1",
-        );
+        for (const first of ["pending", "delivered"]) {
+          const tenant = await eveOrg(db, `one ${first}`);
+          await expect(notify(tenant, first), first).resolves.toBe(
+            "accepted 1",
+          );
+          await expect(notify(tenant), first).resolves.toBe(
+            "23505 eve_notification_records_tenant_id_idempotency_key_key",
+          );
+        }
+
+        await expect(
+          notify(await eveOrg(db, "unsafe envelope"), "pending", {
+            decisionSummary: "The provider password was printed.",
+          }),
+        ).resolves.toBe("23514 eve_notification_records_safe_envelope_check");
       }));
 
     it("eve_session_ownership ties an admin session to the admin who started it and a service session to no person", () =>

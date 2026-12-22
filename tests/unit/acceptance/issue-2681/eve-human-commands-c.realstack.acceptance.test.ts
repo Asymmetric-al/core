@@ -1346,11 +1346,19 @@ describe.skipIf(!ADMIN_URL)(
             "stale_eve_governance_state",
             { stateVersion: governed.version - 1 },
           );
-          await refusedAfter(
-            `UPDATE public.eve_model_policies SET policy_hash = '${"f".repeat(64)}' WHERE scope_type = 'platform' AND status = 'active'`,
-            "55000",
-            "eve_launch_target_mismatch",
-          );
+
+          for (const moved of [
+            `policy_hash = '${"f".repeat(64)}'`,
+            "status = 'retired'",
+            "eval_status = 'failed'",
+            "version = version + 1",
+          ]) {
+            await refusedAfter(
+              `UPDATE public.eve_model_policies SET ${moved} WHERE scope_type = 'platform' AND status = 'active'`,
+              "55000",
+              "eve_launch_target_mismatch",
+            );
+          }
 
           expect((await launchState(w.A)).records).toEqual([]);
           answer(await activate(w.opA, manifest, target));
