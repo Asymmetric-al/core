@@ -24,6 +24,8 @@ type AccountingDatabase = Pick<RequestSessionClient, "rpc">;
 
 type NotFound = { readonly outcome: "not_permitted_or_not_found" };
 
+type SemanticConflict = { readonly outcome: "semantic_conflict" };
+
 type Blocked = {
   readonly outcome: "blocked";
   readonly reason: AccountingBlock;
@@ -42,6 +44,7 @@ export type ReadyForAccountingResult =
 export type StartSetupResult =
   | AccountingSetupStarted
   | { readonly outcome: "stale"; readonly currentRevision: number }
+  | SemanticConflict
   | { readonly outcome: "invalid" }
   | Blocked
   | NotFound
@@ -84,6 +87,10 @@ const startedRow = z
 const staleRow = z.object({
   outcome: z.literal("stale"),
   revision: z.number(),
+});
+
+const semanticConflictRow = z.object({
+  outcome: z.literal("semantic_conflict"),
 });
 
 const blockedRow = z.object({ outcome: accountingBlockSchema });
@@ -207,6 +214,10 @@ export function createAccountingOperationsService(
 
       if (stale.success) {
         return { outcome: "stale", currentRevision: stale.data.revision };
+      }
+
+      if (semanticConflictRow.safeParse(data).success) {
+        return { outcome: "semantic_conflict" };
       }
 
       const started = startedRow.safeParse(data);

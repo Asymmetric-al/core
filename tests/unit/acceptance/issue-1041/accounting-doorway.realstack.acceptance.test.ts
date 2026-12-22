@@ -29,6 +29,7 @@ import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { readRow, readRows } from "../issue-2681/postgres-result";
 import {
   DOORWAY_CALLS,
+  addEntity,
   callDoorway,
   callerOf,
   effectsOf,
@@ -39,11 +40,59 @@ import {
 
 const NOT_FOUND = { outcome: "not_permitted_or_not_found" };
 
+const MORE_THAN_ONE = { outcome: "blocked", reason: "multi_entity_not_ready" };
+
 const start = (extra: JsonObject = {}) => ({
   expectedRevision: 0,
   commandId: randomUUID(),
   ...extra,
 });
+
+const startArguments = (org: { tenant: string; entity: string }) => ({
+  p_tenant_id: org.tenant,
+  p_legal_entity_id: org.entity,
+  p_expected_revision: 0,
+  p_command_id: randomUUID(),
+  p_correlation_id: randomUUID(),
+});
+
+async function withTwoSessions(
+  db: Client,
+  run: (sessions: {
+    org: Awaited<ReturnType<typeof oneEntityTenant>>;
+    s1: Client;
+    s2: Client;
+    pid: number;
+  }) => Promise<void>,
+) {
+  const s1 = new Client({ connectionString: ADMIN_URL });
+  const s2 = new Client({ connectionString: ADMIN_URL });
+  await Promise.all([s1.connect(), s2.connect()]);
+  const org = await oneEntityTenant(db);
+
+  try {
+    await s1.query("BEGIN");
+    await s2.query("BEGIN");
+    await run({ org, s1, s2, pid: await pidOf(s2) });
+  } finally {
+    await Promise.all([s1.end(), s2.end()]);
+    await db.query("BEGIN");
+    await db.query("SET LOCAL session_replication_role = replica");
+
+    for (const table of [
+      "public.accounting_roots",
+      "public.audit_logs",
+      "authz.memberships",
+      "public.legal_entities",
+    ]) {
+      await db.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [org.tenant]);
+    }
+
+    await db.query("DELETE FROM public.tenants WHERE id = $1", [org.tenant]);
+    await db.query("DELETE FROM auth.users WHERE id = $1", [org.finance.user]);
+    await db.query("COMMIT");
+  }
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -136,7 +185,6 @@ describe.skipIf(!ADMIN_URL)(
           {
             tenant_id: org.tenant,
             legal_entity_id: org.entity,
-            environment: "sandbox",
             revision: 1,
             start_command_id: commandId,
             started_by: org.finance.user,
@@ -245,57 +293,115 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("keeps a second Legal Entity blocked, and never picks one of two for the caller", async () => {
+    it("starts neither of two Legal Entities, named or not, and never picks one for the caller", async () => {
       await inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
-        const a = serviceFor(db, await staff(db, A, "finance")).service;
-        const b = serviceFor(db, await staff(db, B, "finance")).service;
+        const none = await effectsOf(db, [A, B]);
 
-        const blocked = {
-          outcome: "blocked",
-          reason: "multi_entity_not_ready",
-        };
+        for (const side of [A, B]) {
+          const { service } = serviceFor(db, await staff(db, side, "finance"));
 
-        await expect(a.getReadyForAccounting({})).resolves.toEqual(blocked);
-        await expect(a.startSetup(start())).resolves.toEqual(blocked);
+          for (const scope of [
+            {},
+            { legalEntityId: side.entity },
+            { legalEntityId: side.otherEntity },
+          ]) {
+            await expect(service.getReadyForAccounting(scope)).resolves.toEqual(
+              MORE_THAN_ONE,
+            );
+            await expect(service.startSetup(start(scope))).resolves.toEqual(
+              MORE_THAN_ONE,
+            );
+          }
+        }
 
-        for (const entity of [A.entity, A.otherEntity]) {
+        await expect(effectsOf(db, [A, B])).resolves.toEqual(none);
+      });
+    });
+
+    it("keeps an entity started while it was the only one, and still repeats its command, after a second is added", async () => {
+      await inTx(db, async () => {
+        const org = await oneEntityTenant(db);
+        const { service } = serviceFor(db, org.finance);
+        const first = start();
+        await service.startSetup(first);
+        const second = await addEntity(db, org.tenant);
+        const after = await effectsOf(db, [org]);
+
+        for (const scope of [{}, { legalEntityId: org.entity }]) {
           await expect(
-            a.getReadyForAccounting({ legalEntityId: entity }),
+            service.getReadyForAccounting(scope),
           ).resolves.toMatchObject({
-            doorway: { legalEntity: { id: entity } },
+            doorway: {
+              legalEntity: { id: org.entity },
+              setup: { status: "started" },
+            },
+          });
+          await expect(
+            service.startSetup({ ...first, ...scope }),
+          ).resolves.toMatchObject({
+            outcome: "exact_replay",
+            legalEntityId: org.entity,
           });
         }
 
         await expect(
-          a.startSetup(start({ legalEntityId: A.entity })),
-        ).resolves.toMatchObject({
-          outcome: "applied",
-          legalEntityId: A.entity,
-        });
+          service.getReadyForAccounting({ legalEntityId: second }),
+        ).resolves.toEqual(MORE_THAN_ONE);
         await expect(
-          a.startSetup(start({ legalEntityId: A.otherEntity })),
-        ).resolves.toEqual(blocked);
-        await expect(a.getReadyForAccounting({})).resolves.toMatchObject({
-          doorway: { legalEntity: { id: A.entity } },
-        });
+          service.startSetup(start({ legalEntityId: second })),
+        ).resolves.toEqual(MORE_THAN_ONE);
         await expect(
-          b.startSetup(start({ legalEntityId: B.otherEntity })),
-        ).resolves.toMatchObject({
-          outcome: "applied",
-          legalEntityId: B.otherEntity,
-        });
+          service.startSetup(start({ legalEntityId: randomUUID() })),
+        ).resolves.toEqual(NOT_FOUND);
+        await expect(effectsOf(db, [org])).resolves.toEqual(after);
+      });
+    });
 
-        const roots = await rootsOf(db, [A.tenant, B.tenant]);
-        expect(
-          new Map(roots.map((root) => [root.tenant_id, root.legal_entity_id])),
-        ).toEqual(
-          new Map([
-            [A.tenant, A.entity],
-            [B.tenant, B.otherEntity],
-          ]),
+    it("refuses a command id used again by another person or with another revision, with no effect", async () => {
+      await inTx(db, async () => {
+        const org = await oneEntityTenant(db);
+        const first = start();
+        await serviceFor(db, org.finance).service.startSetup(first);
+        const after = await effectsOf(db, [org]);
+        const other = await staff(db, org, "finance");
+
+        await expect(
+          serviceFor(db, other).service.startSetup(first),
+        ).resolves.toEqual({ outcome: "semantic_conflict" });
+        await expect(
+          serviceFor(db, org.finance).service.startSetup({
+            ...first,
+            expectedRevision: 1,
+          }),
+        ).resolves.toEqual({ outcome: "semantic_conflict" });
+
+        signIn(other);
+        const response = await send(first);
+        expect(response.status).toBe(409);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "semantic_conflict",
+        });
+        await expect(effectsOf(db, [org])).resolves.toEqual(after);
+      });
+    });
+
+    it("refuses the read and the start in a suspended organization, with no effect", async () => {
+      await inTx(db, async () => {
+        const org = await oneEntityTenant(db);
+        const { service } = serviceFor(db, org.finance);
+        await db.query(
+          "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+          [org.tenant],
         );
-        expect(roots).toHaveLength(2);
+        await expect(service.getReadyForAccounting({})).resolves.toEqual(
+          NOT_FOUND,
+        );
+        await expect(service.startSetup(start())).resolves.toEqual(NOT_FOUND);
+        await expect(effectsOf(db, [org])).resolves.toEqual({
+          roots: 0,
+          audits: 0,
+        });
       });
     });
 
@@ -366,8 +472,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const writes = [
           "SELECT * FROM public.accounting_roots",
-          `INSERT INTO public.accounting_roots (tenant_id, legal_entity_id, environment, start_command_id, started_by, started_by_assignment_id)
-           VALUES ('${org.tenant}', '${org.entity}', 'production', gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
+          `INSERT INTO public.accounting_roots (tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id)
+           VALUES ('${org.tenant}', '${org.entity}', gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
           "UPDATE public.accounting_roots SET revision = 9",
           "DELETE FROM public.accounting_roots",
         ];
@@ -418,8 +524,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const crossed = await attempt(
           db,
-          `INSERT INTO public.accounting_roots (tenant_id, legal_entity_id, environment, start_command_id, started_by, started_by_assignment_id)
-           VALUES ($1, $2, 'sandbox', gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
+          `INSERT INTO public.accounting_roots (tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id)
+           VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
           [A.tenant, B.entity],
         );
 
@@ -457,7 +563,6 @@ describe.skipIf(!ADMIN_URL)(
             resource_id: org.entity,
             details: {
               assignment_id: org.finance.assignment,
-              environment: "sandbox",
               revision: 1,
               command_id: commandId,
               correlation_id: correlationId,
@@ -571,77 +676,71 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("lets one of two simultaneous starts for different entities through", async () => {
-      const s1 = new Client({ connectionString: ADMIN_URL });
-      const s2 = new Client({ connectionString: ADMIN_URL });
-      await Promise.all([s1.connect(), s2.connect()]);
-      const org = await oneEntityTenant(db);
-      const second = randomUUID();
-      await db.query(
-        `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
-         VALUES ($1, $2, 'Second', 'US', 'usd', 'Second Inc.')`,
-        [second, org.tenant],
-      );
-
-      try {
-        await s1.query("BEGIN");
-        await s2.query("BEGIN");
-        const pid = await pidOf(s2);
-
+    it("lets one of two simultaneous starts through", async () => {
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
         const first = await callDoorway(
           s1,
           org.finance,
           "start_accounting_setup",
-          {
-            p_tenant_id: org.tenant,
-            p_legal_entity_id: org.entity,
-            p_expected_revision: 0,
-            p_command_id: randomUUID(),
-            p_correlation_id: randomUUID(),
-          },
+          startArguments(org),
         );
 
         expect(first.data).toMatchObject({ outcome: "applied" });
 
-        const waiting = callDoorway(s2, org.finance, "start_accounting_setup", {
-          p_tenant_id: org.tenant,
-          p_legal_entity_id: second,
-          p_expected_revision: 0,
-          p_command_id: randomUUID(),
-          p_correlation_id: randomUUID(),
-        });
+        const waiting = callDoorway(
+          s2,
+          org.finance,
+          "start_accounting_setup",
+          startArguments(org),
+        );
 
         await expect(blockedBy(db, pid)).resolves.toBe(true);
         await launch(s1, "COMMIT");
-        expect((await waiting).data).toEqual({
-          outcome: "multi_entity_not_ready",
+        expect((await waiting).data).toMatchObject({
+          outcome: "stale",
+          revision: 1,
         });
         await s2.query("COMMIT");
-        await expect(rootsOf(db, [org.tenant])).resolves.toHaveLength(1);
-      } finally {
-        await Promise.all([s1.end(), s2.end()]);
-        await db.query("BEGIN");
-        await db.query("SET LOCAL session_replication_role = replica");
-
-        for (const table of [
-          "public.accounting_roots",
-          "public.audit_logs",
-          "authz.memberships",
-          "public.legal_entities",
-        ]) {
-          await db.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [
-            org.tenant,
-          ]);
-        }
-
-        await db.query("DELETE FROM public.tenants WHERE id = $1", [
-          org.tenant,
-        ]);
-        await db.query("DELETE FROM auth.users WHERE id = $1", [
-          org.finance.user,
-        ]);
-        await db.query("COMMIT");
-      }
+        await expect(effectsOf(db, [org])).resolves.toEqual({
+          roots: 1,
+          audits: 1,
+        });
+      });
     });
+
+    it.each([
+      [
+        "the assignment is revoked",
+        "UPDATE authz.memberships SET is_active = false WHERE tenant_id = $1",
+      ],
+      [
+        "the organization is suspended",
+        "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+      ],
+    ])(
+      "refuses a start that was waiting while %s, with no effect",
+      async (_change, sql) => {
+        await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+          await s1.query(sql, [org.tenant]);
+
+          const waiting = callDoorway(
+            s2,
+            org.finance,
+            "start_accounting_setup",
+            startArguments(org),
+          );
+
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          const refused = await waiting;
+          await s2.query("COMMIT");
+          expect(refused.error?.code).toBe("42501");
+          await expect(effectsOf(db, [org])).resolves.toEqual({
+            roots: 0,
+            audits: 0,
+          });
+        });
+      },
+    );
   },
 );

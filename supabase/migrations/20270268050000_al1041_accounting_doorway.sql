@@ -1,31 +1,28 @@
 -- EXPAND-EXCEPTION: The function REVOKEs clear default PUBLIC grants on new functions or restate existing exclusions on authz.assignment_capabilities(uuid), whose only caller, tenant_guard, is granted again in the same transaction. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-1041
 -- AL-1041 (Phase 20, P20-01): the Accounting doorway.
 --
--- 1. public.accounting_roots: one row per tenant, Legal Entity and
---    environment, written once when staff start accounting setup. It says only
---    that setup was started, by whom and when. It holds no gift, deposit,
---    bank, release or provider fact. The composite foreign key to
+-- 1. public.accounting_roots: one row per tenant and Legal Entity, written
+--    once when staff start accounting setup. It says only that setup was
+--    started, by whom and when. It holds no gift, deposit, bank, release or
+--    provider fact, and no provider environment: that belongs to the
+--    destination (D3). The composite foreign key to
 --    public.legal_entities(tenant_id, id) refuses another tenant's entity.
 --    Row security is enabled and forced, with one policy, for tenant_guard;
 --    no request role holds a grant. tenant_guard holds SELECT and INSERT, so
 --    no role that serves a request can change or remove a root.
--- 2. private.accounting_environment(): 'production' on the database marked
---    production (platform.environment, read by
---    private.is_production_environment(), as is_disposable_environment()
---    reads it), otherwise 'sandbox'. The caller never names the environment.
--- 3. private.accounting_legal_entity(tenant, entity): resolves the one Legal
---    Entity a request is about. A named entity must be the tenant's own. With
---    no name it is the tenant's sole entity, or the sole entity whose
---    accounting is already started. It never guesses between two.
--- 4. tenant_guard.read_accounting_doorway (accounting.view) and
+-- 2. private.accounting_legal_entity(tenant, entity): resolves the one Legal
+--    Entity a request is about, in this order. An entity of another tenant,
+--    or one that does not exist, is not found. An entity whose accounting is
+--    started stays usable. With more than one entity no other is offered,
+--    named or not (ADR-0044). Otherwise it is the tenant's sole entity.
+-- 3. tenant_guard.read_accounting_doorway (accounting.view) and
 --    tenant_guard.start_accounting_setup (accounting.manage_setup), with their
---    public wrappers. An entity of another tenant and one that does not exist
---    answer alike. A second Legal Entity stays blocked until multi-entity
---    accounting is proved (ADR-0044).
--- 5. authz.assignment_capabilities(uuid), replaced whole with the two
+--    public wrappers. A command id repeats only for the same person and the
+--    same expected revision; any other use is a semantic conflict.
+-- 4. authz.assignment_capabilities(uuid), replaced whole with the two
 --    capabilities added to staff_finance and tenant_administration, as
 --    packages/auth/capabilities/bundles.ts reads.
--- 6. Field policies: five baseline rows for each column of accounting_roots
+-- 5. Field policies: five baseline rows for each column of accounting_roots
 --    (docs/security/field-policies/manifest.json).
 --
 -- Expand only: nothing is backfilled and no existing row changes.
@@ -38,7 +35,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.accounting_roots') IS NOT NULL;
--- Down: rollback_20270401040000_al1041_accounting_doorway.sql, which refuses
+-- Down: rollback_20270268050000_al1041_accounting_doorway.sql, which refuses
 -- while any root exists.
 
 BEGIN;
@@ -47,16 +44,13 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE public.accounting_roots (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   legal_entity_id UUID NOT NULL,
-  environment TEXT NOT NULL
-    CONSTRAINT accounting_roots_environment_check
-      CHECK (environment IN ('sandbox', 'production')),
   revision BIGINT NOT NULL DEFAULT 1
     CONSTRAINT accounting_roots_revision_check CHECK (revision >= 1),
   start_command_id UUID NOT NULL,
   started_by UUID NOT NULL,
   started_by_assignment_id UUID NOT NULL,
   started_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
-  PRIMARY KEY (tenant_id, legal_entity_id, environment),
+  PRIMARY KEY (tenant_id, legal_entity_id),
   CONSTRAINT accounting_roots_legal_entity_same_tenant_fk
     FOREIGN KEY (tenant_id, legal_entity_id)
     REFERENCES public.legal_entities (tenant_id, id) ON DELETE RESTRICT
@@ -75,41 +69,7 @@ CREATE POLICY tenant_guard_isolation ON public.accounting_roots
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
 COMMENT ON TABLE public.accounting_roots IS
-  'Accounting setup started for one tenant, Legal Entity and environment. It carries no financial fact (AL-1041).';
-
-CREATE FUNCTION private.is_production_environment()
-RETURNS BOOLEAN
-LANGUAGE sql
-STABLE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT EXISTS (
-    SELECT 1
-      FROM platform.environment AS e
-     WHERE e.kind = 'production'
-  );
-$$;
-
-ALTER FUNCTION private.is_production_environment() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.is_production_environment()
-  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-
-CREATE FUNCTION private.accounting_environment()
-RETURNS TEXT
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT CASE WHEN private.is_production_environment()
-              THEN 'production' ELSE 'sandbox' END;
-$$;
-
-ALTER FUNCTION private.accounting_environment() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.accounting_environment()
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.accounting_environment() TO tenant_guard;
+  'Accounting setup started for one tenant and Legal Entity. It carries no financial fact (AL-1041).';
 
 CREATE FUNCTION private.accounting_legal_entity(
   p_tenant_id UUID,
@@ -131,12 +91,9 @@ BEGIN
     FROM public.legal_entities AS le
    WHERE le.tenant_id = p_tenant_id;
 
-  IF p_legal_entity_id IS NOT NULL THEN
-    IF p_legal_entity_id = ANY (v_entities) THEN
-      legal_entity_id := p_legal_entity_id;
-    ELSE
-      problem := 'not_found';
-    END IF;
+  IF p_legal_entity_id IS NOT NULL
+     AND (p_legal_entity_id = ANY (v_entities)) IS NOT TRUE THEN
+    problem := 'not_found';
     RETURN;
   END IF;
 
@@ -145,21 +102,18 @@ BEGIN
     RETURN;
   END IF;
 
-  IF pg_catalog.cardinality(v_entities) = 1 THEN
-    legal_entity_id := v_entities[1];
-    RETURN;
-  END IF;
-
   SELECT COALESCE(pg_catalog.array_agg(r.legal_entity_id), ARRAY[]::UUID[])
     INTO v_started
     FROM public.accounting_roots AS r
    WHERE r.tenant_id = p_tenant_id
-     AND r.environment = private.accounting_environment();
+     AND (p_legal_entity_id IS NULL OR r.legal_entity_id = p_legal_entity_id);
 
   IF pg_catalog.cardinality(v_started) = 1 THEN
     legal_entity_id := v_started[1];
-  ELSE
+  ELSIF pg_catalog.cardinality(v_entities) > 1 THEN
     problem := 'multi_entity_not_ready';
+  ELSE
+    legal_entity_id := v_entities[1];
   END IF;
 END;
 $$;
@@ -203,7 +157,6 @@ BEGIN
            'tenant_id', le.tenant_id,
            'legal_entity_id', le.id,
            'legal_entity_name', COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name),
-           'environment', private.accounting_environment(),
            'revision', COALESCE(r.revision, 0),
            'started_at', r.started_at,
            'observed_at', pg_catalog.statement_timestamp()
@@ -213,7 +166,6 @@ BEGIN
     LEFT JOIN public.accounting_roots AS r
       ON r.tenant_id = le.tenant_id
      AND r.legal_entity_id = le.id
-     AND r.environment = private.accounting_environment()
    WHERE le.tenant_id = v_ctx.tenant_id
      AND le.id = v_entity;
 
@@ -245,7 +197,6 @@ DECLARE
   v_assignment_found BOOLEAN;
   v_entity UUID;
   v_problem TEXT;
-  v_environment TEXT;
   v_root RECORD;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
@@ -298,22 +249,22 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
   END IF;
 
-  v_environment := private.accounting_environment();
-
-  SELECT r.revision, r.start_command_id, r.started_at
+  SELECT r.revision, r.start_command_id, r.started_by, r.started_at
     INTO v_root
     FROM public.accounting_roots AS r
    WHERE r.tenant_id = v_ctx.tenant_id
-     AND r.legal_entity_id = v_entity
-     AND r.environment = v_environment;
+     AND r.legal_entity_id = v_entity;
 
-  IF FOUND THEN
+  IF FOUND
+     AND v_root.start_command_id = p_command_id
+     AND (v_root.started_by = v_ctx.actor_id AND p_expected_revision = 0) IS NOT TRUE THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'semantic_conflict');
+  ELSIF FOUND THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', CASE WHEN v_root.start_command_id = p_command_id
                       THEN 'exact_replay' ELSE 'stale' END,
       'tenant_id', v_ctx.tenant_id,
       'legal_entity_id', v_entity,
-      'environment', v_environment,
       'revision', v_root.revision,
       'started_at', v_root.started_at
     );
@@ -324,26 +275,16 @@ BEGIN
       'outcome', 'stale',
       'tenant_id', v_ctx.tenant_id,
       'legal_entity_id', v_entity,
-      'environment', v_environment,
       'revision', 0,
       'started_at', NULL
     );
   END IF;
 
-  IF EXISTS (
-    SELECT 1
-      FROM public.accounting_roots AS r
-     WHERE r.tenant_id = v_ctx.tenant_id
-       AND r.environment = v_environment
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'multi_entity_not_ready');
-  END IF;
-
   INSERT INTO public.accounting_roots (
-    tenant_id, legal_entity_id, environment, start_command_id, started_by, started_by_assignment_id
+    tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id
   )
   VALUES (
-    v_ctx.tenant_id, v_entity, v_environment, p_command_id, v_ctx.actor_id, v_ctx.assignment_id
+    v_ctx.tenant_id, v_entity, p_command_id, v_ctx.actor_id, v_ctx.assignment_id
   )
   RETURNING revision, start_command_id, started_at INTO v_root;
 
@@ -358,7 +299,6 @@ BEGIN
     v_entity::TEXT,
     pg_catalog.jsonb_build_object(
       'assignment_id', v_ctx.assignment_id,
-      'environment', v_environment,
       'revision', v_root.revision,
       'command_id', p_command_id,
       'correlation_id', p_correlation_id
@@ -369,7 +309,6 @@ BEGIN
     'outcome', 'applied',
     'tenant_id', v_ctx.tenant_id,
     'legal_entity_id', v_entity,
-    'environment', v_environment,
     'revision', v_root.revision,
     'started_at', v_root.started_at
   );
@@ -435,7 +374,6 @@ SELECT 'accounting_roots', f.field_key, s.surface,
   FROM (VALUES
     ('tenant_id', TRUE, 'internal'),
     ('legal_entity_id', TRUE, 'financial'),
-    ('environment', TRUE, 'internal'),
     ('revision', TRUE, 'internal'),
     ('start_command_id', FALSE, 'internal'),
     ('started_by', FALSE, 'internal'),

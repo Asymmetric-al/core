@@ -185,6 +185,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(
       main.getByRole("listitem", { name: "Books: Not set up yet" }),
     ).toBeVisible();
+    await expect(
+      main.getByRole("link", { name: "Contributions" }),
+    ).toHaveAttribute("href", new RegExp(`${DEMO}/contributions$`));
     expect(await storedRoots()).toEqual([]);
     await capture(page, "not-started");
 
@@ -195,7 +198,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(startSetup).toBeFocused();
     await page.keyboard.press("Enter");
 
-    await expect(main.getByText(/connecting your books/)).toBeVisible();
+    await expect(main.getByText(/setting up your books/)).toBeVisible();
     await expect(startSetup).toHaveCount(0);
     await expect(
       main.getByRole("heading", { level: 2, name: "Ready for Accounting" }),

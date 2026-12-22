@@ -54,8 +54,8 @@ const answers = {
 
 const requests = vi.fn<(url: string, init?: RequestInit) => void>();
 
-const refused = (status: number, error: string) => () =>
-  Promise.resolve(Response.json({ error }, { status }));
+const refused = (status: number, error: string, code?: string) => () =>
+  Promise.resolve(Response.json({ error, code }, { status }));
 
 let client: QueryClient;
 const usual = { ...answers };
@@ -186,7 +186,7 @@ describe("AL-1041: the Accounting page", () => {
     const button = await view.findByRole("button", { name: "Start setup" });
     answers.read = () => Promise.resolve(Response.json(found(true)));
     fireEvent.click(button);
-    await view.findByText(/connecting your books/);
+    await view.findByText(/The next step is setting up your books/);
     expect(sent()).toMatchObject([
       { expectedRevision: 0, legalEntityId: ENTITY },
     ]);
@@ -211,12 +211,52 @@ describe("AL-1041: the Accounting page", () => {
     expect(second?.commandId).toBe(first?.commandId);
   });
 
+  it("says setup was already started when somebody else was first, and keeps keyboard focus", async () => {
+    answers.write = refused(409, "Accounting setup changed.", "stale");
+    const view = show();
+    const button = await view.findByRole("button", { name: "Start setup" });
+    answers.read = () => Promise.resolve(Response.json(found(true)));
+    button.focus();
+    fireEvent.click(button);
+    await expect(
+      view.findByText("This page now shows the latest."),
+    ).resolves.toBeTruthy();
+    expect(view.getByText("Setup was already started")).toBeTruthy();
+    expect(view.queryByText("Setup didn’t start")).toBeNull();
+    expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
+    expect(document.activeElement).toBe(
+      view.getByRole("heading", { level: 2, name: "Ready for Accounting" }),
+    );
+  });
+
+  it("keeps keyboard focus when an unconfirmed start turns out to be saved", async () => {
+    answers.write = refused(503, "Accounting setup couldn’t be confirmed.");
+    const view = show();
+    const button = await view.findByRole("button", { name: "Start setup" });
+    answers.read = () => Promise.resolve(Response.json(found(true)));
+    button.focus();
+    fireEvent.click(button);
+    await view.findByText(/^Setup started/);
+    expect(view.queryByText("Setup isn’t confirmed")).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByRole("heading", { level: 2, name: "Ready for Accounting" }),
+      ),
+    );
+  });
+
+  it("links the gifts row to Contributions", async () => {
+    const view = show();
+    const link = await view.findByRole("link", { name: "Contributions" });
+    expect(link.getAttribute("href")).toMatch(/\/contributions$/);
+  });
+
   it("shows why setup was refused and reads the page again", async () => {
-    answers.write = refused(409, "Accounting setup changed.");
+    answers.write = refused(409, "Accounting works with one legal entity.");
     const view = show();
     fireEvent.click(await view.findByRole("button", { name: "Start setup" }));
     await expect(
-      view.findByText("Accounting setup changed."),
+      view.findByText("Accounting works with one legal entity."),
     ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(

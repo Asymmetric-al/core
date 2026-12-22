@@ -111,7 +111,7 @@ finance staff and tenant administrators hold.
 
 AL-1041 added `accounting.view` (open Accounting and read where setup stands)
 and `accounting.manage_setup` (start setup for one Legal Entity), with
-`20270401040000_al1041_accounting_doorway.sql`. Finance staff and tenant
+`20270268050000_al1041_accounting_doorway.sql`. Finance staff and tenant
 administrators hold both. Neither gives a right over a gift, a payout, a bank
 fact, a release or an external provider.
 

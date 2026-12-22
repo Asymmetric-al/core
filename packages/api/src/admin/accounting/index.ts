@@ -113,6 +113,14 @@ export const POST = withOperation(
       );
     }
 
+    if (result.outcome === "semantic_conflict") {
+      return refuse(
+        409,
+        "semantic_conflict",
+        "This request was already used for something else. Reload the page and try again.",
+      );
+    }
+
     if (result.outcome === "blocked") {
       return refuse(409, result.reason, BLOCKED[result.reason]);
     }

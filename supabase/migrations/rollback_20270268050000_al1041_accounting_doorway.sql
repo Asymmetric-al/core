@@ -1,4 +1,4 @@
--- Rollback of 20270401040000_al1041_accounting_doorway.sql. Operator use only;
+-- Rollback of 20270268050000_al1041_accounting_doorway.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is
 -- the newest applied and after the application that calls these functions is
 -- rolled back. It refuses while any accounting root exists.
@@ -20,8 +20,6 @@ DROP FUNCTION public.read_accounting_doorway(UUID, UUID);
 DROP FUNCTION tenant_guard.start_accounting_setup(UUID, UUID, BIGINT, UUID, UUID);
 DROP FUNCTION tenant_guard.read_accounting_doorway(UUID, UUID);
 DROP FUNCTION private.accounting_legal_entity(UUID, UUID);
-DROP FUNCTION private.accounting_environment();
-DROP FUNCTION private.is_production_environment();
 DELETE FROM public.field_policies WHERE record_type = 'accounting_roots';
 DROP TABLE public.accounting_roots;
 

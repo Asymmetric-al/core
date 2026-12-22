@@ -139,7 +139,6 @@ export type Database = {
       };
       accounting_roots: {
         Row: {
-          environment: string;
           legal_entity_id: string;
           revision: number;
           start_command_id: string;
@@ -150,7 +149,6 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          environment: string;
           legal_entity_id: string;
           revision?: number;
           start_command_id: string;
@@ -160,7 +158,6 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
-          environment?: string;
           legal_entity_id?: string;
           revision?: number;
           start_command_id?: string;
@@ -173,7 +170,7 @@ export type Database = {
           {
             foreignKeyName: "accounting_roots_legal_entity_same_tenant_fk";
             columns: ["tenant_id", "legal_entity_id"];
-            isOneToOne: false;
+            isOneToOne: true;
             referencedRelation: "legal_entities";
             referencedColumns: ["tenant_id", "id"];
           },

@@ -10639,16 +10639,6 @@
         "public": "---",
         "export": "---"
       },
-      "environment": {
-        "type": "text",
-        "nullable": false,
-        "category": "internal",
-        "mission_control": "v--",
-        "donor": "---",
-        "missionary": "---",
-        "public": "---",
-        "export": "---"
-      },
       "revision": {
         "type": "bigint",
         "nullable": false,

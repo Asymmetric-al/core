@@ -48,6 +48,7 @@ import type { ReactNode } from "react";
 import { runDetached } from "../_lib/route-guards";
 import {
   ACCOUNTING_QUERY_KEY,
+  isAlreadyStarted,
   isNoAccess,
   loadAccounting,
   startAccountingSetup,
@@ -58,6 +59,7 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import type {
   AccountingAuthority,
   AccountingBlock,
+  AccountingDoorwayAnswer,
   ReadyForAccounting,
 } from "@asym/api/admin/accounting/answer";
 
@@ -67,11 +69,16 @@ const DESCRIPTION = "See what’s ready for your accounting books.";
 
 const RECORDS: Record<
   AccountingAuthority["authority"],
-  { title: string; description: string; status: string; icon: LucideIcon }
+  { title: string; description: ReactNode; status: string; icon: LucideIcon }
 > = {
   source_records: {
     title: "Gifts in Asym",
-    description: "Gifts and refunds are in Contributions.",
+    description: (
+      <>
+        Gifts and refunds are in{" "}
+        <Link href="/contributions">Contributions</Link>.
+      </>
+    ),
     status: "Not checked here yet",
     icon: HandCoins,
   },
@@ -251,6 +258,20 @@ function SetupProblem({ error }: { error: Error }) {
   );
 }
 
+function AlreadyStarted({ shown }: { shown: boolean }) {
+  return (
+    <Alert role="status">
+      <AlertCircle aria-hidden="true" />
+      <AlertTitle>Setup was already started</AlertTitle>
+      <AlertDescription>
+        {shown
+          ? "This page now shows the latest."
+          : "Refresh this page to see the latest."}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function Doorway({
   doorway,
   canManage,
@@ -282,8 +303,20 @@ function Doorway({
       }
 
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
+
+      const latest =
+        queryClient.getQueryData<AccountingDoorwayAnswer>(ACCOUNTING_QUERY_KEY);
+
+      if (
+        latest?.state === "found" &&
+        latest.doorway.setup.status === "started"
+      ) {
+        heading.current?.focus();
+      }
     },
   });
+
+  const alreadyStarted = isAlreadyStarted(start.error);
 
   return (
     <div className="flex flex-col gap-8">
@@ -301,7 +334,10 @@ function Doorway({
             {legalEntity.name}
           </p>
         </div>
-        {start.error && !started ? <SetupProblem error={start.error} /> : null}
+        {alreadyStarted ? <AlreadyStarted shown={started} /> : null}
+        {start.error && !alreadyStarted && !started ? (
+          <SetupProblem error={start.error} />
+        ) : null}
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -312,7 +348,7 @@ function Doorway({
               {setup.startedAt ? (
                 <>
                   Setup started <Moment at={setup.startedAt} />. The next step
-                  is connecting your books, which isn’t available yet.
+                  is setting up your books, which isn’t available yet.
                 </>
               ) : (
                 "Start setup to prepare for your books. This doesn’t send anything or change any gift."

@@ -141,13 +141,25 @@ export async function oneEntityTenant(db: Client) {
   return { tenant, entity, finance: await staff(db, { tenant }, "finance") };
 }
 
+export async function addEntity(db: Client, tenant: string) {
+  await role(db, null);
+  const entity = randomUUID();
+  await db.query(
+    `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+     VALUES ($1, $2, 'Second', 'US', 'usd', 'Second Inc.')`,
+    [entity, tenant],
+  );
+
+  return entity;
+}
+
 export async function rootsOf(db: Client, tenants: string[]) {
   await role(db, null);
 
   return readRows(
     (
       await db.query(
-        `SELECT tenant_id, legal_entity_id, environment, revision::int, start_command_id, started_by, started_by_assignment_id
+        `SELECT tenant_id, legal_entity_id, revision::int, start_command_id, started_by, started_by_assignment_id
            FROM public.accounting_roots WHERE tenant_id = ANY($1::uuid[])`,
         [tenants],
       )

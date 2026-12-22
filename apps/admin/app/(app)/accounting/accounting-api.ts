@@ -3,10 +3,17 @@ import {
   accountingSetupStartedSchema,
 } from "@asym/api/admin/accounting/answer";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
-import { readRoute, writeRoute } from "@/features/mission-control/route-answer";
+import {
+  RefusedWriteError,
+  readRoute,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
 
 export const ACCOUNTING_QUERY_KEY = ["admin", "accounting"] as const;
+
+const staleSchema = z.object({ code: z.literal("stale") });
 
 const ROUTE = "/api/admin/accounting";
 
@@ -41,6 +48,13 @@ export function startAccountingSetup(command: StartSetup) {
       unknown:
         "We couldn’t tell whether setup started. You can try again: it won’t start twice.",
     },
+  );
+}
+
+export function isAlreadyStarted(error: Error | null) {
+  return (
+    error instanceof RefusedWriteError &&
+    staleSchema.safeParse(error.payload).success
   );
 }
 

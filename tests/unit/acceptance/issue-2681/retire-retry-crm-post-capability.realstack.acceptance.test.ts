@@ -13,7 +13,7 @@ const MIGRATION =
   "supabase/migrations/20270185010000_al2681_retire_retry_crm_post_capability.sql";
 
 const ACCOUNTING_ROLLBACK =
-  "supabase/migrations/rollback_20270401040000_al1041_accounting_doorway.sql";
+  "supabase/migrations/rollback_20270268050000_al1041_accounting_doorway.sql";
 
 const FUNCTION = "authz.assignment_capabilities(uuid)";
 const RETIRED = "contributions.retry_crm_post";
