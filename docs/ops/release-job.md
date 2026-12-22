@@ -3132,6 +3132,30 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Eve notices: operators only, and no email yet (AL-2910: `20270401050000`)
+
+`20270401050000_al2910_eve_notice_recipients.sql` lets only a platform operator
+who administers the organization be a recipient of Eve's email notices. The
+`apps/admin` build that ships with it sends no Eve email: Core has no mail
+sender of its own yet, and that build never uses an organization's connection.
+The migration replaces three functions and changes no row.
+
+For a release that carries it:
+
+- The migration comes first, as always. Until `apps/admin` is promoted, the
+  older build still mails notices through an organization's connection, so keep
+  Eve's emergency off engaged for that window.
+- After promotion no email channel delivers, whatever `sender_ready`,
+  `recipients` and `db_eligible` say in the query of the section on the
+  verified operator above. Leave email out of the expected set. An email notice
+  that comes due ends `terminal_failed` with `platform_sender_unavailable`, or
+  `cancelled` with the class `recipient_ineligible`, and is not sent later.
+- A stored setting that names an administrator who is not on the operator list
+  stops working when the migration commits. Nobody has to change it.
+- To go back, promote the previous `apps/admin` build first, with email channels
+  paused, then run `rollback_20270401050000_al2910_eve_notice_recipients.sql`.
+  This build's worker cannot read a notice from a database without the new key.
+
 ### Member comments (AL-2671)
 
 **Expansion only in the first release.** Ship

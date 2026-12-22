@@ -122,6 +122,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
           serviceId: "eve-notification-delivery",
           tenantId,
         }),
+        recipientEligible: null,
         record: deliveryWindow ? { ...record, deliveryWindow } : record,
         supabaseAdmin: createFakeSupabaseClient(async (input, init) => {
           const { pathname, searchParams } = postgrestRequestUrl(input);
