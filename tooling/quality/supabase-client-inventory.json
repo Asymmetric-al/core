@@ -9518,7 +9518,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 412,
+    "line": 433,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9527,7 +9527,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 489,
+    "line": 507,
     "column": 24,
     "kind": "call",
     "name": "ledgerServer",
@@ -9536,7 +9536,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 556,
+    "line": 527,
     "column": 24,
     "kind": "call",
     "name": "ledgerServer",
@@ -9545,7 +9545,16 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 622,
+    "line": 594,
+    "column": 24,
+    "kind": "call",
+    "name": "ledgerServer",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
+    "scope": "test",
+    "line": 660,
     "column": 26,
     "kind": "call",
     "name": "ledgerServer",
@@ -9554,7 +9563,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 672,
+    "line": 710,
     "column": 24,
     "kind": "call",
     "name": "ledgerServer",
@@ -9563,7 +9572,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 695,
+    "line": 734,
     "column": 26,
     "kind": "call",
     "name": "ledgerServer",
@@ -9572,7 +9581,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 736,
+    "line": 775,
     "column": 34,
     "kind": "call",
     "name": "ledgerServer",
@@ -9581,7 +9590,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 805,
+    "line": 844,
     "column": 34,
     "kind": "call",
     "name": "ledgerServer",
@@ -9590,7 +9599,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-posted-paging.test.ts",
     "scope": "test",
-    "line": 843,
+    "line": 882,
     "column": 26,
     "kind": "call",
     "name": "ledgerServer",
@@ -11450,7 +11459,7 @@
   {
     "file": "tests/unit/packages/api/admin/organization-funds-fixture.ts",
     "scope": "fixture",
-    "line": 398,
+    "line": 399,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",

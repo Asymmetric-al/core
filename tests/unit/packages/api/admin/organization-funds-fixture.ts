@@ -9,7 +9,8 @@ import {
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
-import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import type { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   staffPostedLinesPage,
   staffPostedPageBody,
@@ -449,7 +450,7 @@ export function strictReadFetch(
 
     const columns = z.string().parse(searchParams.get("select"));
     onSelect?.(table, columns);
-    const query = new StrictTableQuery(table, tables[table]).select(columns);
+    const query = strictTableClient(tables).from(table).select(columns);
     applyReadFilters(query, searchParams);
 
     const single =

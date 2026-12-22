@@ -1,3 +1,4 @@
+import { strictReadFetch } from "./admin/organization-funds-fixture";
 import {
   createFakeSupabaseClient,
   parsePostgrestJsonBody,
@@ -31,6 +32,7 @@ const ENTITY = "000000e0-0000-4000-8000-000000000000";
 const WORKER_A = "000000c0-0000-4000-8000-000000000000";
 
 const SERVER_MAX_ROWS = 1000;
+const LEGACY_GIFT = "0000001e-0000-4000-8000-000000000001";
 
 type LedgerLine = {
   tenant: string;
@@ -193,8 +195,6 @@ const keysetBody = z
 
 const anyBody = z.looseObject({});
 
-const fundLookup = z.string().regex(/^in\.\((.*)\)$/);
-
 function afterGiftCursor(term: string) {
   const match =
     /^\(gift_date\.lt\.(\d{4}-\d{2}-\d{2}),and\(gift_date\.eq\.(\d{4}-\d{2}-\d{2}),posted_gift_id\.gt\.([0-9a-f-]{36})\)\)$/.exec(
@@ -296,6 +296,73 @@ function ledgerServer(
     return [...tenantLines()].filter(after).sort(storedOrder).slice(0, limit);
   }
 
+  const flatRead = strictReadFetch({
+    get donations() {
+      return [
+        ...(options.legacy ?? []).map((gift) => ({
+          ...gift,
+          tenant_id: TENANT_A,
+          intake_format: "legacy_header",
+        })),
+        {
+          id: giftId("b", 1),
+          tenant_id: TENANT_B,
+          donor_id: "other-1",
+          fund_id: FUND_B,
+          amount: 750_000,
+          refund_amount: 0,
+          currency: "usd",
+          status: "completed",
+          intake_format: "legacy_header",
+          created_at: "2025-06-01T00:00:00.000Z",
+        },
+      ];
+    },
+    contribution_adjustments: [
+      {
+        tenant_id: TENANT_A,
+        donation_id: LEGACY_GIFT,
+        status: "reversed",
+        id: "reversed",
+        effective_values: { amountCents: 1 },
+        created_at: "2026-05-02T00:00:00.000Z",
+      },
+      {
+        tenant_id: TENANT_B,
+        donation_id: LEGACY_GIFT,
+        status: "applied",
+        id: "other",
+        effective_values: { amountCents: 2 },
+        created_at: "2026-05-02T00:00:00.000Z",
+      },
+    ],
+    get donors() {
+      const ids = new Set([
+        ...tenantLines().map((line) => line.donor),
+        ...(options.legacy ?? []).map((gift) => gift.donor_id),
+      ]);
+
+      return [
+        ...Array.from(ids, (id) => ({
+          tenant_id: TENANT_A,
+          id,
+          name: options.donorNames?.get(id) ?? `Giver ${id}`,
+          status: "active",
+        })),
+        { tenant_id: TENANT_B, id: "donor-7", name: "Other donor" },
+      ];
+    },
+    funds: [
+      {
+        tenant_id: TENANT_A,
+        id: FUND_A,
+        name: "Field Fund",
+        fund_kind: "missionary",
+      },
+      { tenant_id: TENANT_B, id: FUND_A, name: "Other fund" },
+    ],
+  });
+
   const handler: typeof fetch = async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
@@ -357,56 +424,10 @@ function ledgerServer(
     }
 
     if (route === "donations") {
-      const offset = Number(searchParams.get("offset") ?? "0");
-      const limit = Number(searchParams.get("limit") ?? SERVER_MAX_ROWS);
-      await options.holdLegacyRead?.(offset);
-
-      return Response.json(
-        (options.legacy ?? [])
-          .slice(offset, offset + limit)
-          .map((row) => ({ ...row })),
-      );
+      await options.holdLegacyRead?.(Number(searchParams.get("offset") ?? "0"));
     }
 
-    if (route === "contribution_adjustments") {
-      return Response.json([]);
-    }
-
-    if (route === "donors") {
-      const ids = fundLookup.parse(searchParams.get("id")).slice(4, -1);
-
-      return Response.json(
-        ids.split(",").map((id) => ({
-          id,
-          name: options.donorNames?.get(id) ?? `Giver ${id}`,
-          organization: null,
-          status: "active",
-          giving_preferences: null,
-        })),
-      );
-    }
-
-    if (route === "funds") {
-      const ids = fundLookup.parse(searchParams.get("id")).slice(4, -1);
-
-      return Response.json(
-        ids.split(",").flatMap((id) =>
-          id === FUND_A
-            ? [
-                {
-                  id,
-                  name: "Field Fund",
-                  fund_kind: "missionary",
-                  restriction_class: null,
-                  system_purpose: null,
-                },
-              ]
-            : [],
-        ),
-      );
-    }
-
-    throw new Error(`Unexpected request ${route}?${searchParams.toString()}`);
+    return await flatRead(input, init);
   };
 
   return { client: createFakeSupabaseClient(handler), served };
@@ -482,6 +503,23 @@ function searchedTotal(
 }
 
 describe("FR-03 staff money report over posted lines changing while it is read", () => {
+  it("uses only this organization's donor label for the searched report", async () => {
+    const { client } = ledgerServer(ledgerOf(10));
+
+    const report = await buildAdminCrmReport({
+      params: {
+        filters: { dateFrom: null, dateTo: null, search: "Giver donor-7" },
+        slice: "donors",
+      },
+      sessionClient: client,
+      tenantId: TENANT_A,
+      viewerAudience: "finance",
+    });
+
+    expect(report.rows.map((row) => row.label)).toEqual(["Giver donor-7"]);
+    expect(report.totals.giftCount).toBe(1);
+  });
+
   it("answers 409 with words that tell staff to try again when giving changes on every read", async () => {
     const ledger = ledgerOf(2500);
     let late = 0;
@@ -527,7 +565,7 @@ describe("FR-03 staff money report over posted lines changing while it is read",
 
     const legacy: LegacyRow[] = [
       {
-        id: "0000001e-0000-4000-8000-000000000001",
+        id: LEGACY_GIFT,
         donor_id: "legacy-giver",
         missionary_id: null,
         fund_id: FUND_A,
@@ -679,6 +717,7 @@ describe("FR-03 staff money report over posted lines changing while it is read",
 
     expect(report.totals.amountCents).toBe(ledgerTotal(ledger));
     expect(report.totals.giftCount).toBe(2500);
+    expect(report.rows.map((row) => row.label)).toEqual(["Field Fund"]);
     expect(report.completeness.complete).toBe(true);
   });
 
