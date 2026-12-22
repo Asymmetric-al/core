@@ -1,4 +1,4 @@
--- Down for 20270268053000_al3547_staff_monthly_givers.sql. The application
+-- Down for 20270268051000_al3547_staff_monthly_givers.sql. The application
 -- reads the list this restores, so it can stay.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -22,7 +22,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: run rollback_20270268053000_al3547_staff_monthly_givers.sql as the
+-- Down: run rollback_20270268051000_al3547_staff_monthly_givers.sql as the
 -- migrating postgres role. It restores the list of 20270234010000. The
 -- application reads both, so it can stay.
 
