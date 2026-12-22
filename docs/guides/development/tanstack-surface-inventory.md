@@ -8,15 +8,15 @@ This document freezes the in-scope surfaces for TanStack Table + Query + DB + Vi
 
 ## Admin (`apps/admin`)
 
-| Surface          | Path                                                              | Pattern today                      |
-| ---------------- | ----------------------------------------------------------------- | ---------------------------------- |
-| Contributions    | `app/contributions/contributions-client.tsx`                      | `DataTable` + client `useQuery`    |
-| CRM              | `app/crm/page.tsx`                                                | `DataTableResponsive`              |
-| Tasks            | `app/tasks/follow-ups-grid.tsx`                                   | `DataGridPanel` + `useTable`       |
-| Locations        | `features/mission-control/locations/components/LocationTable.tsx` | `DataTableWrapper`                 |
-| Personnel / care | `features/mission-control/care/components/PersonnelList.tsx`      | `DataTableWrapper`                 |
-| Events attendees | `app/events/page.tsx`                                             | Raw shadcn `Table` / `TableHeader` |
-| Teams            | `app/admin/teams/teams-sections.tsx`                              | Raw shadcn `Table`                 |
+| Surface          | Path                                                               | Pattern today                      |
+| ---------------- | ------------------------------------------------------------------ | ---------------------------------- |
+| Contributions    | `app/contributions/contributions-client.tsx`                       | `DataTable` + client `useQuery`    |
+| CRM              | `app/crm/page.tsx`                                                 | `DataTableResponsive`              |
+| Tasks            | `app/tasks/follow-ups-grid.tsx`                                    | `DataGridPanel` + `useTable`       |
+| Locations        | `features/mission-control/locations/components/LocationTable.tsx`  | `DataGridPanel` + `useTable`       |
+| Personnel / care | `features/mission-control/care/components/care-personnel-grid.tsx` | `DataGridPanel` + `useTable`       |
+| Events attendees | `app/events/page.tsx`                                              | Raw shadcn `Table` / `TableHeader` |
+| Teams            | `app/admin/teams/teams-sections.tsx`                               | Raw shadcn `Table`                 |
 
 **Column defs only (no table shell):** `app/contributions/columns.tsx`, `app/crm/columns.tsx`.
 
@@ -39,7 +39,7 @@ The Mobilize pipeline no longer renders a table: it shows a "Pipeline not connec
 
 | Primitive        | Path                             | Notes                                                               |
 | ---------------- | -------------------------------- | ------------------------------------------------------------------- |
-| Data table stack | `components/shadcn/data-table/*` | Canonical table + responsive + wrapper + virtualization hook        |
+| Data table stack | `components/shadcn/data-table/*` | Table, responsive views and virtualization hook                     |
 | Data grid        | `components/shadcn/data-grid/*`  | TanStack Table + virtual; export policy decided in foundation phase |
 
 ## Shared data (`packages/database`)

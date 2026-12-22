@@ -816,6 +816,7 @@ export function buildContributionDetail(
             receiptStatus: stagedGift.receiptStatus,
           }
         : null,
+      donorId: donation.donorId,
       paymentStatus: effective.paymentStatus,
       isLineBasedGift,
       isPostedLineBasedGift,

@@ -32,6 +32,8 @@ vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://clear.example.test");
 });
 
+let sessionUser: { id: string; email: string } | null = null;
+
 const h = vi.hoisted(() => ({
   open: vi.fn(),
   confirm: vi.fn(),
@@ -68,8 +70,7 @@ const h = vi.hoisted(() => ({
     >
   >(),
   clear: vi.fn(),
-  user: { current: null as { id: string; email: string } | null },
-  order: [] as string[],
+  order: new Array<string>(),
   verified: {
     setSession: vi.fn(),
     getUser: vi.fn(),
@@ -381,14 +382,14 @@ beforeEach(() => {
     },
   );
   h.verified.signOut.mockResolvedValue({ error: null });
-  h.user.current = null;
+  sessionUser = null;
   h.auth.getUser.mockImplementation(async () => ({
-    data: { user: h.user.current },
+    data: { user: sessionUser },
     error: null,
   }));
   h.auth.getSession.mockResolvedValue({ data: { session: null } });
   h.auth.setSession.mockImplementation(async () => {
-    h.user.current = USER;
+    sessionUser = USER;
 
     return { error: null };
   });
@@ -447,7 +448,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
   it("asks an existing login signed in in this browser only to accept, and anyone else to sign in with it first, never for a password", async () => {
     h.open.mockResolvedValue(opening(false));
-    h.user.current = USER;
+    sessionUser = USER;
     const accepting = await producer().landing(context());
     expect(accepting.form).toMatchObject({
       step: "accept",
@@ -462,7 +463,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
         email: "else@example.test",
       },
     ]) {
-      h.user.current = someone;
+      sessionUser = someone;
       const signIn = await producer().landing(context());
       expect(signIn.title).toBe("Sign in to accept your invitation");
       expect(signIn.form).toBeUndefined();
@@ -641,7 +642,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
   it("for an existing login signed in here, accepts with no provider token and no password, confirms and uses the landing, and goes home", async () => {
     h.open.mockResolvedValue(opening(false));
-    h.user.current = USER;
+    sessionUser = USER;
     const response = await producer().act(context(), form({ step: "accept" }));
     expect(h.token).not.toHaveBeenCalled();
     expect(h.redeem).not.toHaveBeenCalled();
@@ -671,7 +672,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
   it("answers a membership this login already holds as a refusal: nothing confirmed or used, no epoch advanced, no way home (fix round F6)", async () => {
     h.open.mockResolvedValue(opening(false));
-    h.user.current = USER;
+    sessionUser = USER;
     h.accept.mockResolvedValue({
       ok: false,
       status: 409,
@@ -699,7 +700,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
         email: "else@example.test",
       },
     ]) {
-      h.user.current = someone;
+      sessionUser = someone;
 
       const response = await producer().act(
         context(),

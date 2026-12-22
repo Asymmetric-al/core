@@ -155,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RELEASE SAVEPOINT mp2b_run");
 
         return {
-          code: null as string | null,
+          code: null,
           message: "",
           detail: "",
           hint: "",
