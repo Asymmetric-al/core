@@ -92,19 +92,16 @@ async function loadStudioDocument(tenant: TenantId) {
     await import("../../../../packages/database/document-scope");
 
   render(
-    createElement(
-      DocumentScopeProvider,
-      {
-        scope: {
-          userId: USER,
-          tenantId: tenant,
-          assignmentId: ORGANIZATIONS[tenant].assignmentId,
-          addressPrefix: "",
-        },
-        segment: WEB_STUDIO_SEGMENT,
+    createElement(DocumentScopeProvider, {
+      children: null,
+      scope: {
+        userId: USER,
+        tenantId: tenant,
+        assignmentId: ORGANIZATIONS[tenant].assignmentId,
+        addressPrefix: "",
       },
-      null,
-    ),
+      segment: WEB_STUDIO_SEGMENT,
+    }),
   );
 
   const [missionaries, funds, labels] = await Promise.all([

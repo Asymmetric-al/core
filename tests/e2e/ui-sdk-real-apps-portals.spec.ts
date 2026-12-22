@@ -1722,6 +1722,57 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     return patches;
   }
 
+  test("Tasks restores keyboard focus to the heading after the session recovers", async ({
+    page,
+  }) => {
+    await signIn(page, MISSIONARY_APP, VIEWPORTS[0]);
+    await stubTasks(page);
+    const identity = deferred();
+    let unavailable = true;
+
+    await page.route(
+      (url) =>
+        url.pathname === "/api/auth/session" &&
+        url.searchParams.get("profile") === "1",
+      async (route) => {
+        await identity.released;
+
+        await (unavailable
+          ? json(route, { user: null, profile: null }, 503)
+          : route.fallback());
+      },
+    );
+
+    const addTask = page.getByRole("button", { name: "Add task", exact: true });
+
+    try {
+      await open(page, MISSIONARY_APP, "/tasks");
+      await hydrated(page, addTask);
+      await expect(addTask).toBeDisabled();
+      await expect(
+        page.getByRole("button", { name: "Refresh tasks" }),
+      ).toBeDisabled();
+    } finally {
+      identity.release();
+    }
+
+    const retry = page.getByRole("button", { name: "Try again", exact: true });
+    await hydrated(page, retry);
+    await expect(page.getByText("We couldn’t load your tasks.")).toBeVisible();
+    await expect(addTask).toBeHidden();
+    await retry.focus();
+    unavailable = false;
+    await retry.press("Enter");
+    await expect(addTask).toBeVisible();
+    await expect(addTask).toBeEnabled();
+    await expect(
+      page.getByRole("heading", { name: "Call Avery Brooks", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Tasks" }),
+    ).toBeFocused();
+  });
+
   test.describe("touch layouts", () => {
     test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
 
@@ -2066,15 +2117,18 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           )
           .toBe(true);
 
-        const unavailable = page
-          .getByText("Lifetime", { exact: true })
+        const lastGift = page
+          .getByText("Last gift", { exact: true })
           .locator("..")
-          .getByText("Unavailable", { exact: true });
+          .getByText(`Mar 1, ${YEAR}`, { exact: true });
 
-        await expect(unavailable).toBeVisible();
+        await expect(lastGift).toBeVisible();
+        await expect(
+          page.getByText("Unavailable", { exact: true }),
+        ).toHaveCount(0);
         expect
           .soft(
-            await unavailable.evaluate(
+            await lastGift.evaluate(
               (node) => node.scrollWidth <= node.clientWidth + 1,
             ),
           )
@@ -2293,9 +2347,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
           donors.release();
           await expect(
-            page
-              .getByText(/Lifetime giving is unavailable/)
-              .filter({ visible: true }),
+            page.getByText(/^\d+ active$/).filter({ visible: true }),
           ).toBeVisible({ timeout: 30_000 });
           expect.soft((await geometry()).top).toBe(pending.top);
 
@@ -2389,7 +2441,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const byName = menu.getByRole("menuitemradio", { name: "Name" });
       await expect(lastGift).toHaveAttribute("aria-checked", "true");
       await expect(lastGift).toBeFocused();
-      await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       await expect(byName).toBeFocused();
       await page.keyboard.press("Enter");
@@ -2495,6 +2546,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(tab("Giving")).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(tab("Giving")).toHaveAttribute("aria-selected", "true");
+      const partnerTag = page.getByText("Monthly Partner", { exact: true });
+      await expect.poll(() => effectiveOpacity(partnerTag)).toBe(1);
       await snap(page, testInfo, `missionary-partner-tabs-${viewport.label}`);
       expect(
         await axeViolations(page, testInfo, "missionary-partners"),
@@ -2664,6 +2717,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await page.keyboard.type("All twelve wells are pumping.");
       await expect(publish).toBeEnabled();
       await publish.click();
+      // The refused save says it was not saved because updates are
+      // read-only, and offers no Try again: a retry cannot help.
+      const toasts = page.locator("[data-sonner-toast]");
+      await expect(
+        toasts.filter({
+          hasText:
+            "Your updates are read-only, so this wasn’t saved. Your draft is kept.",
+        }),
+      ).toHaveCount(1);
+      await expect(toasts.filter({ hasText: "Try again" })).toHaveCount(0);
+      await expect(
+        page.getByText("Couldn’t save your update. Try again."),
+      ).toHaveCount(0);
       const content = composer.locator('[data-slot="card-content"]');
 
       const notice = content.getByRole("status").filter({
@@ -2694,19 +2760,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       ).toBe(reason);
       await expect(
         composer.locator('[data-slot="card-header"]').getByRole("status"),
-      ).toHaveCount(0);
-      // The refused save says it was not saved because updates are
-      // read-only, and offers no Try again: a retry cannot help.
-      const toasts = page.locator("[data-sonner-toast]");
-      await expect(
-        toasts.filter({
-          hasText:
-            "Your updates are read-only, so this wasn’t saved. Your draft is kept.",
-        }),
-      ).toHaveCount(1);
-      await expect(toasts.filter({ hasText: "Try again" })).toHaveCount(0);
-      await expect(
-        page.getByText("Couldn’t save your update. Try again."),
       ).toHaveCount(0);
       await snap(page, testInfo, `missionary-feed-refused-${viewport.label}`);
       // Publish stays in the editor's bottom row and keeps focus.

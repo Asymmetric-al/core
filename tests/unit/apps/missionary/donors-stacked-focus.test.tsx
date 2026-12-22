@@ -18,7 +18,7 @@ import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/u
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({ rows: [] as Donor[] }));
+const fixture = vi.hoisted<{ rows: Donor[] }>(() => ({ rows: [] }));
 
 if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
@@ -151,7 +151,7 @@ test("shows each partner's photo, giving and monthly status on phone rows", asyn
   });
   const monthly = rowFor("Focus Partner A");
   expect(monthly.textContent).toContain("Monthly");
-  expect(monthly.textContent).toContain("Lifetime giving unavailable");
+  expect(monthly.textContent).not.toMatch(/lifetime|unavailable/i);
   expect(monthly.textContent).not.toContain("$204.00");
   expect(monthly.textContent).toContain("FO");
   expect(rowFor("Focus Partner B").textContent).not.toContain("Monthly");

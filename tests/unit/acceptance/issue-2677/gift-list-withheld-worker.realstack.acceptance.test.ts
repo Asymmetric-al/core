@@ -563,7 +563,7 @@ describe.skipIf(!ADMIN_URL)(
       const gifts: [string, DonorKey, WorkerKey, number][] = [
         ...[...PUBLISHABLE_A, ...WITHHELD].map(
           (key, index) =>
-            [gift.self[key], "self", key, 1050 + index * 1001] as [
+            [gift.self[key], "self", key, 1050 + index * 1001] satisfies [
               string,
               DonorKey,
               WorkerKey,

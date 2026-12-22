@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
 import { getAuthContext, requireAuth } from "@asym/auth/context";
 import type { SessionRpc } from "../admin/staff-clients";
 import type { Database } from "@asym/database/types";
@@ -519,6 +520,9 @@ async function serveSession({ pathname, searchParams }: URL, req: Request) {
   const single =
     req.headers.get("accept") === "application/vnd.pgrst.object+json";
 
+  const idFilter = searchParams.get("id");
+  const after = rpc && idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
+
   const body =
     single ||
     name === "update_own_profile" ||
@@ -527,7 +531,15 @@ async function serveSession({ pathname, searchParams }: URL, req: Request) {
       ? data
       : [data];
 
-  return Response.json(error ?? body, { status: error === null ? 200 : 400 });
+  const page =
+    after !== null && Array.isArray(body)
+      ? z
+          .array(z.looseObject({ id: z.string() }))
+          .parse(body)
+          .filter((row) => row.id > after)
+      : body;
+
+  return Response.json(error ?? page, { status: error === null ? 200 : 400 });
 }
 
 beforeEach(() => {
