@@ -301,6 +301,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_contributions_summary", "", STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),
+  read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
     "staff_giving_report",
     "'missionaries', current_date - 30, current_date + 1",
@@ -350,6 +351,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
   post_comments_for_reader: "comments on an update the caller may read",
+  staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
 };

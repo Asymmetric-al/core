@@ -39,7 +39,7 @@ const OPEN_TO_VISITORS = {
   "admin/app/api/health": { status: 200, reads: [] },
   "admin/app/api/health/db": { status: 503, reads: ["/rest/v1/tenants"] },
   "admin/app/api/health/migrations": { status: 503, reads: [HEALTH_CHECK] },
-  "admin/app/api/inngest": { status: 500, reads: [] },
+  "admin/app/api/inngest": { status: 401, reads: [] },
   "admin/app/api/monitoring": { status: 405, reads: [] },
   "admin/app/api/playwright-ready": { status: 200, reads: [] },
   "admin/app/auth/callback": { status: 307, reads: [] },
@@ -223,6 +223,8 @@ describe("AL-3552: every GET and HEAD route handler of a product app refuses a s
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "test-anon-key");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
+    vi.stubEnv("INNGEST_SIGNING_KEY", "signkey-test-00");
+    vi.stubEnv("INNGEST_DEV", undefined);
     vi.stubGlobal("fetch", onlyIdentity);
     vi.spyOn(console, "error").mockReturnValue(undefined);
 
