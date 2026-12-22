@@ -368,7 +368,7 @@ describe("AL-2686 the import screen", () => {
     ).toBeTruthy();
   });
 
-  it("says Discarded once a draft's file and checked rows are gone, and offers nothing to do with it", () => {
+  it("says Discarded once a draft is discarded, and offers nothing to do with it", () => {
     render(
       <QueryProvider>
         <ImportBatchPanel
