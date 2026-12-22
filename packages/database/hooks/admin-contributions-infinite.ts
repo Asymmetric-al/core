@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import * as React from "react";
 import { z } from "zod";
 
@@ -449,8 +450,11 @@ export function useAdminContributionsInfiniteGrid() {
       ...CONTRIBUTIONS_QUERY_KEY,
       { filters: debouncedFilters, sorting },
     ],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
+    initialPageParam: null,
+    queryFn: ({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<QueryKey, string | null>) =>
       fetchContributionPage({
         after: pageParam,
         columnFilters: debouncedFilters,

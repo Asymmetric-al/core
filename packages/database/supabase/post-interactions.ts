@@ -80,13 +80,3 @@ export async function fetchUserPostInteractions(
 
   return data ?? [];
 }
-
-export async function fetchUserPostInteractionSets(
-  supabaseAdmin: SupabaseClient<Database>,
-  userId: string,
-  postIds: string[],
-) {
-  const rows = await fetchUserPostInteractions(supabaseAdmin, userId, postIds);
-
-  return toUserPostInteractionSets(rows);
-}

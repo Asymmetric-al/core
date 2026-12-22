@@ -171,20 +171,16 @@ export function useDataTableWithLiveQuery<TContext extends Context = Context>({
       onAdvancedFilterChange,
     );
 
-  // `readonly string[]` from `queryKey` is not inferred as `unknown[]`; without a mutable
-  // dependency array TypeScript falls through to later `useLiveQuery` overloads and errors.
-  const deps: unknown[] =
-    queryKey !== undefined && queryKey.length > 0 ? [...queryKey] : [];
-
-  const liveQueryResult = useLiveQuery(queryBuilder, deps);
+  const liveQueryResult = useLiveQuery({
+    query: queryBuilder,
+    queryKey:
+      queryKey !== undefined && queryKey.length > 0 ? queryKey : undefined,
+  });
 
   const rawData = React.useMemo(
     () => liveQueryRows<TContext>(liveQueryResult.data),
     [liveQueryResult.data],
   );
-
-  const isLoading =
-    (liveQueryResult as { status?: string })?.status === "pending";
 
   const error = React.useMemo(
     () => (liveQueryResult.isError ? new Error("Query error") : null),
@@ -259,7 +255,7 @@ export function useDataTableWithLiveQuery<TContext extends Context = Context>({
   return {
     table,
     data: filteredData,
-    isLoading,
+    isLoading: liveQueryResult.isLoading,
     error,
     rowSelection,
     setRowSelection,
