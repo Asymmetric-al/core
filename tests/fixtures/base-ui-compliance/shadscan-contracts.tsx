@@ -93,7 +93,11 @@ export function ShadscanContracts() {
               Save without dismissing the active modal.
             </DialogDescription>
           </DialogHeader>
-          <Button onClick={() => toast.success("Saved in modal")}>
+          <Button
+            onClick={() => {
+              toast.success("Saved in modal");
+            }}
+          >
             Save in modal
           </Button>
         </DialogContent>

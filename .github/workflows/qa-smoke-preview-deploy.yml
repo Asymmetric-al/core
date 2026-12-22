@@ -200,6 +200,9 @@ jobs:
         if: steps.scope.outputs.any == 'true'
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        if: steps.scope.outputs.any == 'true'
+        run: node scripts/verify/bun-version.mjs --runtime
 
       - name: Mask deployment secrets
         if: steps.scope.outputs.any == 'true'

@@ -1,9 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, assert, expect, it } from "vitest";
+
+import { createScriptFixture } from "../helpers/script-fixture";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
@@ -13,9 +15,7 @@ const isolatedGitEnv = Object.fromEntries(
 );
 
 async function createTempRepo(prefix: string) {
-  const testRoot = path.join(repoRoot, ".tmp");
-  await mkdir(testRoot, { recursive: true });
-  const tempRoot = await mkdtemp(path.join(testRoot, `${prefix}-`));
+  const tempRoot = await createScriptFixture(prefix);
   tempRoots.push(tempRoot);
 
   return tempRoot;
@@ -142,7 +142,9 @@ describe("sync-agent-skills EXDEV fallback", () => {
       script = script
         .replace("  rename,\n", "  rename as realRename,\n")
         .replace("  rm,\n", "  rm as realRm,\n");
-      script += `
+      script = script.replace(
+        "await runCli();",
+        `
 let faultReached = false;
 const faultTarget = path.join(process.cwd(), ".agents", "skills", "vitest");
 async function rename(from, to) {
@@ -161,7 +163,9 @@ async function rm(target, options) {
   }
   return realRm(target, options);
 }
-`;
+await runCli();
+`,
+      );
       await writeFile(scriptPath, script);
 
       const env: NodeJS.ProcessEnv = { ...isolatedGitEnv, SYNC_FAULT: fault };

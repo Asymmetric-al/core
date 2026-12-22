@@ -3,8 +3,17 @@
   "extends": ["//", "@asym/eslint-config"],
   "tasks": {
     "build": {
+      "env": [
+        "$TURBO_EXTENDS$",
+        "EXPOSE_TESTING_API",
+        "VERCEL_GIT_COMMIT_SHA",
+        "GIT_SHA",
+        "GITHUB_SHA"
+      ],
       "inputs": [
         "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/scripts/resolve-monorepo-root.mjs",
+        "$TURBO_ROOT$/scripts/sentry/next-config.mjs",
         "$TURBO_ROOT$/supabase/migrations/*.sql",
         "$TURBO_ROOT$/apps/admin/src/migrations/*.ts",
         "$TURBO_ROOT$/scripts/release/migration-heads.mjs"

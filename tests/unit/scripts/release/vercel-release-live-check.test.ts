@@ -20,6 +20,7 @@ import {
   isCreatedDeployment,
   noSleep,
   silent,
+  urlOf,
 } from "./support/vercel-release-fixtures";
 
 forbidNetwork();
@@ -327,6 +328,7 @@ describe("release job: live deployment verification and forced release", () => {
 
   it("models forced apps already serving the commit: stages with forceNew and CORE_RELEASE_FORCE_BUILD_SHA, switches production hosts on promote, waits out stale old IDs, and logs matched IDs", async () => {
     const plan = selectReleaseApps({
+      isAncestor: undefined,
       liveCommits: { admin: sha, donor: sha, missionary: sha },
       listChangedFiles: () => [],
       buildAll: true,
@@ -392,44 +394,46 @@ describe("release job: live deployment verification and forced release", () => {
       },
     );
 
-    const request = vi.fn(async (input: URL | string, _init?: RequestInit) => {
-      const host = new URL(String(input)).host;
+    const request = vi.fn(
+      async (input: URL | RequestInfo, _init?: RequestInit) => {
+        const host = new URL(urlOf(input)).host;
 
-      if (stagedIdByHost.has(host)) {
+        if (stagedIdByHost.has(host)) {
+          return Response.json(
+            healthy({
+              release: { commit: sha, deploymentId: stagedIdByHost.get(host) },
+            }).body,
+            { status: 200 },
+          );
+        }
+
+        const staleLeft = staleLeftByHost.get(host) ?? 0;
+
+        if (staleLeft > 0) {
+          staleLeftByHost.set(host, staleLeft - 1);
+
+          return Response.json(
+            healthy({
+              release: { commit: sha, deploymentId: liveIdByHost.get(host) },
+              database: {
+                supabaseProjectRef: "btewedpsxwsjczvmegby",
+                environment: "disposable",
+              },
+            }).body,
+            { status: 200 },
+          );
+        }
+
+        const activeId = promotedIdByHost.get(host) ?? liveIdByHost.get(host);
+
         return Response.json(
           healthy({
-            release: { commit: sha, deploymentId: stagedIdByHost.get(host) },
+            release: { commit: sha, deploymentId: activeId },
           }).body,
           { status: 200 },
         );
-      }
-
-      const staleLeft = staleLeftByHost.get(host) ?? 0;
-
-      if (staleLeft > 0) {
-        staleLeftByHost.set(host, staleLeft - 1);
-
-        return Response.json(
-          healthy({
-            release: { commit: sha, deploymentId: liveIdByHost.get(host) },
-            database: {
-              supabaseProjectRef: "btewedpsxwsjczvmegby",
-              environment: "disposable",
-            },
-          }).body,
-          { status: 200 },
-        );
-      }
-
-      const activeId = promotedIdByHost.get(host) ?? liveIdByHost.get(host);
-
-      return Response.json(
-        healthy({
-          release: { commit: sha, deploymentId: activeId },
-        }).body,
-        { status: 200 },
-      );
-    });
+      },
+    );
 
     const logs: string[] = [];
 
@@ -478,7 +482,7 @@ describe("release job: live deployment verification and forced release", () => {
 
     for (const [host, secret] of expectedBypassByHost) {
       const checkCall = request.mock.calls.find(
-        ([input]) => new URL(String(input)).host === host,
+        ([input]) => new URL(urlOf(input)).host === host,
       );
 
       assert.isDefined(checkCall, host);

@@ -1,25 +1,3 @@
-export const RESEND_API_BASE = "https://api.resend.com";
-
-export const RESEND_ENDPOINTS = {
-  EMAILS_SEND: "/emails",
-  EMAILS_BATCH_SEND: "/emails/batch",
-  API_KEYS: "/api-keys",
-  DOMAINS: "/domains",
-  WEBHOOKS: "/webhooks",
-  RECEIVING_EMAIL: "/emails/receiving/:id",
-  RECEIVING_ATTACHMENTS: "/emails/receiving/:id/attachments",
-} as const;
-
-/**
- * Required API key permissions for sending email.
- */
-export const RESEND_REQUIRED_PERMISSIONS = ["sending_access"] as const;
-
-/**
- * Optional permissions that unlock additional account metadata.
- */
-export const RESEND_OPTIONAL_PERMISSIONS = ["full_access"] as const;
-
 export const RESEND_ERROR_CODES = {
   INVALID_API_KEY: "invalid_api_key",
   UNAUTHORIZED: "unauthorized",
@@ -76,6 +54,8 @@ export const RESEND_LIMITS = {
   defaultRequestsPerSecond: 5,
   requestTimeoutMs: 30_000,
   maxDomainListPages: 50,
+  maxReceivedEmailListPages: 20,
+  maxReceivedAttachmentListPages: 10,
 } as const;
 
 export const RATE_LIMIT_CONFIG = {

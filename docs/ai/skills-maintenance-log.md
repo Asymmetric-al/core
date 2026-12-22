@@ -1,6 +1,13 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-17
+Last updated: 2026-12-22
+
+## Ultracite 8.4.0 — 2026-12-22
+
+Verified all seven [skill files](skills/ultracite/references/upstream.md)
+in the npm package against the release tag (AL-3506). The bundled MIT
+notice matches Core's existing copy. The upstream additions cover Bun,
+Vite+ and generic setup. Core keeps its own launcher and bridge commands.
 
 ## Ultracite guidance — 2026-12-15
 
