@@ -284,9 +284,9 @@ instructions SHALL carry the managed Next.js block as generated.
 - **THEN** the workflow names `next-dev-loop`, the existing dev server's lock
   file, and the MCP compile and error tools
 
-#### Scenario: `next dev` starts in the operator Console
+#### Scenario: `next dev` starts in a Next.js app
 
-- **WHEN** `next dev` checks the Console's instructions for the managed block
+- **WHEN** `next dev` checks that app's instructions for the managed block
 - **THEN** the block is already present and current, so nothing is appended
 
 ## MODIFIED Requirements

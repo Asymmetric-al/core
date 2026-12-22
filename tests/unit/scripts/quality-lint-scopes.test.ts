@@ -82,13 +82,6 @@ const cases: Case[] = [
     clean: "packages/ui/components/boundary.ts",
   },
   {
-    scope: "tier 2 (app src components)",
-    rule: imports,
-    fail: "apps/admin/src/components/boundary.ts",
-    count: 4,
-    clean: "apps/admin/src/components/boundary.ts",
-  },
-  {
     scope: "tier 2 table boundary",
     rule: imports,
     fail: "packages/ui/components/shadcn/data-table/tanstack.ts",

@@ -406,13 +406,7 @@ const publicContract = {
 
 const firstParty = ["apps", "packages", "tooling"];
 
-const uiLayer = [
-  "apps/*/components",
-  "apps/*/features",
-  "apps/*/src/components",
-  "apps/*/src/features",
-  "packages/ui",
-];
+const uiLayer = ["apps/*/components", "apps/*/features", "packages/ui"];
 
 const routeHandlers = ["apps/*/app/api"];
 

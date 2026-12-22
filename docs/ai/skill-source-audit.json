@@ -4106,8 +4106,8 @@
       "sourcePath": "docs/ai/skills/harness-audit/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "b16b9c87038c3740ebdc1685ffcc0b66683ddadcb615d58798b6cbadd03bd5e6",
-      "treeHash": "c185e03c270380f89e375f5b986bbe1240624878e695180322271e84b1c647b4",
+      "entrypointHash": "a7a03a4a2805a8600623b49067d5247a35194b97b2ae96f33586a5832ebc67e0",
+      "treeHash": "3436c873c29944d13d4d81ab7774ed7610e534f7b8fa65b14c0fd371976288f8",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -4178,8 +4178,8 @@
       "sourcePath": "docs/ai/skills/hillclimb/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "a35ec290583cbe48d11ff356fb879d2ff31e1c6531355dde881f949e2ceb2456",
-      "treeHash": "02b5b2a39cdfda60bc44610f37ef20b084d7bf1abe3a15b2d9178530fa264d94",
+      "entrypointHash": "783aab1db578558a40e5bfbe2b987ec79fbe60547514bb696f2532cdeb68b38f",
+      "treeHash": "e17765fad114a4e9ef26d70105ca3eb91e8b070f6727770debbcf712bfecd051",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -10738,8 +10738,8 @@
       "sourcePath": "skill/SKILL.md",
       "rawSkillHash": "51626cf4f3b6b1890581634792ad5ada4315dc70fe9d5746314a0ccf3ff4f038",
       "lockHash": null,
-      "entrypointHash": "e89cea92ccbeda4b35b9c70693d5270d58de806a0b686e2013133109e838a997",
-      "treeHash": "71d610f9b1709155918d47fefd941de6e52c32215142143419029cdd6415d4ae",
+      "entrypointHash": "8f2e17df4298f2d11594766fbb0df55de72058b8048a73b9638d9a5f8f8bd59d",
+      "treeHash": "9bb3b01648ba01af519f60b75d37fc3a785002f30d7f97c7a5ecf10a66ca0f59",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",

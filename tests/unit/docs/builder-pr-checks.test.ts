@@ -126,7 +126,7 @@ function violations(contents: string) {
       beforePr.test(line) || beforePr.test(heading) || beforePr.test(preceding);
 
     const exempt =
-      /\b(?:no whole suite|none a whole suite|not a local full profile|a test runs it|never|do not|not a step|not required|only (?:on|for)|CI runs|runs in CI|production push|factory publish)\b/i.test(
+      /\b(?:no whole suite|none a whole suite|not a local full profile|a test runs it|never|do not|not a step|not required|only (?:on|for)|CI runs|runs in CI|production push)\b/i.test(
         line,
       );
 

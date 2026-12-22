@@ -195,7 +195,7 @@ What it validates:
 - App Router `route`/`layout`/`page` files do not export route segment config
   (`runtime`, `dynamic`, `dynamicParams`, `revalidate`, `fetchCache`,
   `preferredRegion`, `maxDuration`); Cache Components is enabled.
-- Every `apps/*/app/api/**/route.ts` (and `apps/*/src/app/api/**`) has a row in
+- Every `apps/*/app/api/**/route.ts` has a row in
   `docs/guides/architecture/runtime-map.md`. Add the row when you add an API route.
 - No page lives under a `__boneyard__` private folder.
 

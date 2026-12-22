@@ -34,7 +34,7 @@ projections. Do not import `@asym/api/crm/client*` or recreate
 `bun run verify:data-boundary` (run in the CI `lint` job and by
 `bun run ci:preflight`) fails when:
 
-- a file under `apps/*/app/api/**` or `apps/*/src/app/api/**` imports
+- a file under `apps/*/app/api/**` imports
   `@asym/database/supabase/{admin,server,client}`, `@supabase/ssr` or
   `@supabase/supabase-js` (every `api/health/route.ts` is skipped);
 - any file under `apps/**` imports `@supabase/supabase-js`;

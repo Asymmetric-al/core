@@ -266,7 +266,7 @@ On conflict, the current user request, root `AGENTS.md`, the nearest nested `AGE
 
 - [ ] The audit stopped for the person's verdicts before anything changed
 - [ ] Every paid run had a size, an estimate and the person's yes
-- [ ] Eve changes had their OpenSpec change and governance gate; factory gates were untouched
+- [ ] Eve changes had their OpenSpec change and governance gate
 - [ ] No eval results, traces or Python dependencies were committed into a Core package
 
 Edit this canonical copy in `docs/ai/skills/single-agent-loop/` before running `bun run skills:sync`, then run `bun run skills:verify`.

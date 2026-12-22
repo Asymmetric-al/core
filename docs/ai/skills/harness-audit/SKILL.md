@@ -23,7 +23,7 @@ The request is everything the user wrote with the invocation. Claude Code passes
 
 - [ ] Both deliverables exist: the report with `file:line` findings and the proposed diff
 - [ ] Scope, target model and provider are stated at the top of the report
-- [ ] No proposal weakens a factory gate or Eve's disabled-by-default and operator-only boundaries
+- [ ] No proposal weakens Eve's disabled-by-default and operator-only boundaries
 - [ ] Nothing was edited unless the request asked for it
 
 Provenance and refresh: `../claude-api/references/upstream.md`. Edit this canonical copy in `docs/ai/skills/harness-audit/` before running `bun run skills:sync`.
