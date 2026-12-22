@@ -102,7 +102,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 142,
+    "line": 147,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -111,7 +111,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 143,
+    "line": 148,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -120,7 +120,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 352,
+    "line": 357,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -129,7 +129,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 602,
+    "line": 607,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -138,7 +138,16 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 662,
+    "line": 667,
+    "column": 27,
+    "kind": "call",
+    "name": "openCoreSession",
+    "database": "generated"
+  },
+  {
+    "file": "apps/admin/src/cms/publish-endpoints.ts",
+    "scope": "production",
+    "line": 836,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
@@ -8997,7 +9006,7 @@
   {
     "file": "tests/unit/cms/publish-endpoints.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 183,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11288,7 +11297,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-automations.test.ts",
     "scope": "test",
-    "line": 56,
+    "line": 57,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11297,7 +11306,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-automations.test.ts",
     "scope": "test",
-    "line": 383,
+    "line": 414,
     "column": 17,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11306,7 +11315,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-automations.test.ts",
     "scope": "test",
-    "line": 408,
+    "line": 439,
     "column": 17,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11566,6 +11575,15 @@
     "name": "createServerClient",
     "database": "generated",
     "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 88,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/crm-relationships.test.ts",
@@ -19798,7 +19816,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 55,
+    "line": 54,
     "column": 1,
     "kind": "wrapper",
     "name": "createSupabaseStub",
@@ -19807,7 +19825,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 58,
+    "line": 57,
     "column": 18,
     "kind": "factory",
     "name": "createClient",
@@ -19817,7 +19835,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 302,
+    "line": 249,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19826,7 +19844,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 322,
+    "line": 269,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19835,7 +19853,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 340,
+    "line": 287,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19844,7 +19862,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 367,
+    "line": 314,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19853,7 +19871,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 397,
+    "line": 344,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19862,7 +19880,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 430,
+    "line": 377,
     "column": 33,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19871,7 +19889,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 463,
+    "line": 410,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19880,7 +19898,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 492,
+    "line": 439,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19889,7 +19907,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 521,
+    "line": 468,
     "column": 33,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19898,7 +19916,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 551,
+    "line": 498,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19907,7 +19925,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 580,
+    "line": 527,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19916,7 +19934,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 620,
+    "line": 567,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19925,7 +19943,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 656,
+    "line": 603,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19934,7 +19952,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 679,
+    "line": 626,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19943,7 +19961,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 694,
+    "line": 641,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19952,7 +19970,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 742,
+    "line": 689,
     "column": 33,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19961,7 +19979,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 821,
+    "line": 768,
     "column": 33,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19970,7 +19988,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 849,
+    "line": 796,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19979,7 +19997,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 876,
+    "line": 823,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19988,7 +20006,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 939,
+    "line": 886,
     "column": 33,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -19997,7 +20015,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 1010,
+    "line": 957,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -20006,7 +20024,7 @@
   {
     "file": "tests/unit/packages/database/query-once-helper.test.ts",
     "scope": "test",
-    "line": 1095,
+    "line": 1042,
     "column": 33,
     "kind": "call",
     "name": "createSupabaseStub",

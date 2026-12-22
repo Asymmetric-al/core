@@ -82,6 +82,7 @@ function ImportsNoAccess() {
 function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
   const sourceId = useId();
   const fileId = useId();
+  const fileHelpId = useId();
   const queryClient = useQueryClient();
   const pending = useRef<PendingImportStart | null>(null);
   const [source, setSource] = useState("");
@@ -186,12 +187,14 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
               disabled={busy}
               type="file"
               accept=".ndjson,.jsonl,application/x-ndjson"
+              aria-describedby={fileHelpId}
               aria-invalid={fileError ? true : undefined}
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             />
-            <FieldDescription>
-              One record per line (NDJSON). Each row can contain up to 16 KiB of
-              UTF-8 text, excluding the line ending.
+            <FieldDescription id={fileHelpId}>
+              Choose a UTF-8 file (.ndjson or .jsonl) with one JSON record per
+              line. Each record can be up to 16,384 bytes, excluding the line
+              break. The last record must also end with a line break.
             </FieldDescription>
             {fileError ? <FieldError>{fileError}</FieldError> : null}
           </Field>
