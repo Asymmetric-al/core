@@ -396,6 +396,9 @@ function KillSwitchControl({
   );
 }
 
+const AUDIT_DESCRIPTION =
+  "Your 50 most recent audit events in this organization, including why actions were allowed or blocked. Sensitive details are removed before saving, and prompts and Eve’s private reasoning are never stored.";
+
 const GOVERNANCE_SECTIONS = [
   {
     id: "eve-emergency-controls",
@@ -418,8 +421,7 @@ const GOVERNANCE_SECTIONS = [
   {
     id: "eve-audit",
     title: "Audit history",
-    description:
-      "Every action Eve or an admin took, and why it was allowed or blocked. Sensitive details are removed before saving, and prompts and Eve’s private reasoning are never stored.",
+    description: AUDIT_DESCRIPTION,
   },
 ] as const;
 
@@ -652,16 +654,12 @@ function EveAuditHistoryCard({
             Audit history
           </span>
         </CardTitle>
-        <CardDescription>
-          Every action Eve or an admin took, and why it was allowed or blocked.
-          Sensitive details are removed before saving, and prompts and
-          Eve&apos;s private reasoning are never stored.
-        </CardDescription>
+        <CardDescription>{AUDIT_DESCRIPTION}</CardDescription>
       </CardHeader>
       <CardContent>
         {auditHistory.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No Eve audit events have been recorded.
+            You have no audit events in this organization.
           </p>
         ) : (
           <ul className="divide-y divide-border">
