@@ -9086,7 +9086,7 @@
   {
     "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
     "scope": "test",
-    "line": 374,
+    "line": 390,
     "column": 3,
     "kind": "wrapper",
     "name": "monitorWriteOutage",
@@ -9095,7 +9095,7 @@
   {
     "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
     "scope": "test",
-    "line": 377,
+    "line": 393,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -9105,7 +9105,7 @@
   {
     "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
     "scope": "test",
-    "line": 411,
+    "line": 427,
     "column": 34,
     "kind": "call",
     "name": "monitorWriteOutage",
@@ -9114,7 +9114,7 @@
   {
     "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
     "scope": "test",
-    "line": 444,
+    "line": 460,
     "column": 34,
     "kind": "call",
     "name": "monitorWriteOutage",
