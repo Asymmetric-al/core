@@ -1,4 +1,4 @@
-# AL-3339 ISM-12e missionary posted gift history
+## AL-3339 ISM-12e missionary posted gift history
 
 | Function                                      | Security | EXECUTE grantees (exact)            |
 | --------------------------------------------- | -------- | ----------------------------------- |
