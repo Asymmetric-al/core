@@ -86,6 +86,7 @@ import {
   CrmSkipLink,
   CrmStatusBadge,
   crmPanelError,
+  crmRefreshNotice,
   formatCrmDate,
   formatCrmMoneyCents,
 } from "../crm-display";
@@ -155,6 +156,24 @@ export function describeActivePledges(
     : active;
 }
 
+function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
+  const parts: string[] = [];
+
+  for (const { value, label } of CRM_RELATIONSHIP_DOMAIN_OPTIONS) {
+    const count = counts[value];
+
+    if (count > 0) {
+      const plural = value === "activity" ? "Activities" : label;
+      const noun = count === 1 ? crmRelationshipDomainLabel(value) : plural;
+      parts.push(`${count}\u00A0${noun.toLowerCase()}`);
+    }
+  }
+
+  return parts.length > 0 ? (
+    <span className="wrap-anywhere">{parts.join(", ")}</span>
+  ) : null;
+}
+
 /**
  * The report's four figures in the shared metric cards, one row of four from
  * 1024 up (compact on phones), so the first relationship starts soon after
@@ -212,9 +231,7 @@ function CrmRelationshipsMetrics({
   const excludedCare = report?.excludedCareActivityCount;
   const counts = report?.domainCounts;
 
-  const relationshipsDetail = counts
-    ? `${counts.people} people, ${counts.churches + counts.organizations} churches and organizations`
-    : null;
+  const relationshipsDetail = counts ? describeRelationships(counts) : null;
 
   let activityDetail: string | null = null;
 
@@ -628,6 +645,7 @@ export default function CrmRelationshipsPageClient() {
     mode,
     onDomainToggle,
     onRefresh,
+    onRetry,
     onSearchChange,
     onSortingChange,
     relationships: loadedRows,
@@ -635,6 +653,7 @@ export default function CrmRelationshipsPageClient() {
     report,
     search,
     sorting,
+    refreshError,
     tableError: queryError,
     totalCount,
   } = useAdminCrmRelationshipsGrid();
@@ -839,6 +858,10 @@ export default function CrmRelationshipsPageClient() {
               onRetry: () => {
                 runDetached(onRefresh());
               },
+            })}
+            refreshError={crmRefreshNotice(refreshError, {
+              resource: "CRM relationships",
+              onRetry,
             })}
             empty={<CrmRelationshipsEmptyState filtered={filtered} />}
             renderMobileRow={(row: DataGridRow<CrmRelationshipRow>) => (

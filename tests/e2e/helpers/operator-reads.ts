@@ -5,7 +5,11 @@ import type {
   Response,
 } from "@playwright/test";
 
-export type OperatorNavigation = "enrolment" | "challenge" | "delisting";
+export type OperatorNavigation =
+  | "enrolment"
+  | "sign-out"
+  | "challenge"
+  | "delisting";
 
 export type Read = {
   navigation?: OperatorNavigation;
@@ -16,14 +20,33 @@ export type Read = {
   reason: string;
   readAgain?: boolean;
   noBrowserResponse?: true;
+  redirected?: "sign-in" | "elsewhere";
 };
 
 export function operatorDocumentProblems(reads: Read[]) {
   const problems: string[] = [];
   const canceled = reads.filter((read) => read.noBrowserResponse);
 
-  if (canceled.length > 1) {
-    problems.push("multiple operator documents canceled before any response");
+  const redirected = reads.filter(
+    (read) => read.named && read.redirected !== undefined,
+  );
+
+  if (canceled.length + redirected.length > 1) {
+    problems.push("multiple operator documents canceled or redirected");
+  }
+
+  for (const read of redirected) {
+    if (read.navigation !== "sign-out") {
+      problems.push(
+        `${read.where} (redirected ${read.documentStatus} outside sign-out)`,
+      );
+    }
+
+    if (read.redirected !== "sign-in") {
+      problems.push(
+        `${read.where} (redirected ${read.documentStatus} away from sign-in)`,
+      );
+    }
   }
 
   for (const navigation of ["enrolment", "challenge", "delisting"] as const) {
@@ -43,6 +66,49 @@ export function operatorDocumentProblems(reads: Read[]) {
   }
 
   return problems;
+}
+
+function redirectDestination(from: string, location: string) {
+  const { origin } = new URL(from);
+
+  return [`${origin}/login`, `${origin}/login?next=%2Foperator`].includes(
+    new URL(location, from).href,
+  )
+    ? "sign-in"
+    : "elsewhere";
+}
+
+export async function readFinishedResponse(
+  response: Pick<Response, "status" | "url" | "allHeaders" | "body">,
+  where: string,
+  named: boolean,
+): Promise<Read> {
+  try {
+    const documentStatus = response.status();
+    const headers = await response.allHeaders();
+    const answer = { where, named, documentStatus, reason: "" };
+
+    if (
+      documentStatus >= 300 &&
+      documentStatus <= 399 &&
+      headers.location !== undefined
+    ) {
+      return {
+        ...answer,
+        text: JSON.stringify(headers),
+        redirected: redirectDestination(response.url(), headers.location),
+      };
+    }
+
+    const body = (await response.body()).toString("utf-8");
+
+    return { ...answer, text: `${JSON.stringify(headers)}\n${body}` };
+  } catch (error) {
+    const reason =
+      error instanceof Error ? (error.message.split("\n")[0] ?? "") : "";
+
+    return { where, named, text: null, reason };
+  }
 }
 
 const NOT_REPLAYED = new Set([

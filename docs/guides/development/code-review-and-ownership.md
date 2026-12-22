@@ -29,11 +29,13 @@ has no `main` branch; do not create or target one.
 ## What Each Gate Covers
 
 - `ci-gate` covers:
+  - `compilation-plan` and the requested `build`
   - `format`
+  - `integrity`
   - `lint`
   - `typecheck`
-  - `build`
-  - `test-unit`
+  - `test-unit` (all three shards)
+  - `acceptance-tests` (including the fixed-seed oracle laws)
 - `integration-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `smoke` (app boot + health check)
@@ -41,9 +43,9 @@ has no `main` branch; do not create or target one.
 - `e2e-smoke-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `migrate-release` (release database suites and Payload qualification)
-  - `migrate-program-2670-2674` (program database suites for issues 2670–2674)
-  - `migrate-program-2675-2679` (program database suites for issues 2675–2679)
-  - `migrate-program-2680-2689` (program database suites for issues 2680–2689)
+  - `migrate-program-1` (issues 2670 through 2674 and [part of 2681](../../ci.md#parallel-database-jobs))
+  - `migrate-program-2` (issues 2675 through 2679 and 2682 through 2689)
+  - `migrate-program-3` (issue 2680 and the rest of 2681)
   - `smoke` (app boot + health check)
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:
@@ -62,7 +64,7 @@ has no `main` branch; do not create or target one.
   feature branch; external contributors push a fork branch.
 - Run the local checks sized by the change before opening or updating a PR
   (`docs/ai/rules/general.md`, CI gate): `git push` runs the fast profile, and
-  required CI runs the whole suites on every push to a same-repository PR.
+  the merge queue runs the whole suites once, before the change lands.
 - If your change affects a screen or a route a person sees, also run the
   browser spec that drives it, by the script its CI step runs (`docs/ci.md`,
   "Local checks before a handback"), for example
