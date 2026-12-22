@@ -21474,6 +21474,17 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      staff_giving_months: {
+        Args: { p_from_month?: string | null; p_to_month?: string | null };
+        Returns: {
+          currency: string;
+          designated_cents: number;
+          fee_cover_cents: number;
+          gift_count: number;
+          month_start: string;
+          ready: boolean;
+        }[];
+      };
       staff_giving_report: {
         Args: {
           p_after_key?: string | null;
@@ -21504,6 +21515,14 @@ export type Database = {
           donation_id: string;
           gift_id: string;
           source: string;
+        }[];
+      };
+      staff_home_counts: {
+        Args: { p_tenant_id: string };
+        Returns: {
+          active_fund_count: number;
+          crm_record_count: number;
+          missionary_count: number;
         }[];
       };
       staff_post_authors: {

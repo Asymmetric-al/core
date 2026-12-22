@@ -71,9 +71,8 @@ function fakeDatabase(
       return `${answer ?? "ok "}\n`;
     }
 
-    const check = /check_giving_month_coverage\('([0-9a-f-]{36})'::uuid\)/.exec(
-      sql,
-    );
+    const check =
+      /record_giving_month_coverage\('([0-9a-f-]{36})'::uuid\)/.exec(sql);
 
     if (check) {
       const [, tenant] = check;
@@ -634,6 +633,7 @@ describe("the runbook's months backfill step", () => {
     expect(section).toContain("--after-bucket <currency>:<YYYY-MM-01>:<shard>");
     expect(section).toContain("private.rebuild_giving_month");
     expect(section).toContain("private.check_giving_month_coverage");
+    expect(section).toContain("private.record_giving_month_coverage");
     expect(section).toMatch(
       /`--batch-size`[^.]*1\s+to\s+16[^.]*16\s+by\s+default/,
     );
@@ -650,7 +650,7 @@ describe("the runbook's months backfill step", () => {
       /never\s+while\s+one\s+of\s+them\s+is\s+being\s+rolled\s+back\s+or\s+applied/,
     );
     expect(section).toMatch(
-      /No\s+reader\s+may\s+use\s+`private\.giving_month`\s+until\s+the\s+months\s+backfill\s+has\s+printed\s+`coverage: complete`\s+for\s+every\s+organization/,
+      /No\s+reader\s+uses\s+an\s+organization's\s+months\s+in\s+`private\.giving_month`\s+until\s+the\s+months\s+backfill\s+has\s+printed\s+its\s+counts\s+line\s+with\s+`complete=true`/,
     );
     expect(section).toMatch(/committed\s+through\s+bucket/);
     expect(section).toMatch(

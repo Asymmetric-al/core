@@ -95,7 +95,56 @@ function recordFilters(page: Page, params: URLSearchParams) {
   }
 }
 
-function dashboardClient(queries: Page[], adjustments: Page[]) {
+const NOT_READY = [
+  {
+    ready: false,
+    month_start: null,
+    currency: null,
+    designated_cents: null,
+    fee_cover_cents: null,
+    gift_count: null,
+  },
+];
+
+type KeptMonth = {
+  month_start: string;
+  currency: string;
+  designated_cents: number;
+  gift_count: number;
+};
+
+function keptMonths(rows: KeptMonth[]) {
+  return rows.map((row) => ({ ready: true, fee_cover_cents: 0, ...row }));
+}
+
+function postedLines(lineCount: number, giftDate = "2026-11-03") {
+  return Array.from({ length: lineCount }, (_, index) => ({
+    tenant_id: "tenant-1",
+    posted_gift_id: `posted-${Math.floor(index / 2)}`,
+    fund_id: "fund-1",
+    missionary_id: null,
+    legal_entity_id: "entity-1",
+    donor_id: null,
+    gift_date: giftDate,
+    currency: "usd",
+    effective_amount_cents: 50,
+    recorded_outside_asym: false,
+  }));
+}
+
+function dashboardClient(
+  queries: Page[],
+  adjustments: Page[],
+  {
+    months = NOT_READY,
+    monthsError,
+    lines = [],
+  }: {
+    months?: unknown;
+    monthsError?: { message: string };
+    lines?: ReturnType<typeof postedLines>;
+  } = {},
+) {
   const [donors, missionaries, donations, funds, ...later] = queries;
 
   const pages = new Map([
@@ -111,12 +160,52 @@ function dashboardClient(queries: Page[], adjustments: Page[]) {
       const { pathname, searchParams } = postgrestRequestUrl(input);
 
       if (
-        pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
+        pathname === "/rest/v1/rpc/staff_home_counts" &&
+        init?.method === "POST"
+      ) {
+        const body = await parsePostgrestJsonBody(init, jsonObjectSchema);
+
+        if (body.p_tenant_id !== "tenant-1") {
+          throw new Error("Unexpected home counts organization");
+        }
+
+        const failed = [donors, missionaries, funds].find(
+          (page) => page?.result.error,
+        );
+
+        if (failed?.result.error) {
+          return Response.json(failed.result.error, { status: 400 });
+        }
+
+        return Response.json([
+          {
+            crm_record_count: donors?.result.count ?? 0,
+            missionary_count: missionaries?.result.count ?? 0,
+            active_fund_count: funds?.result.count ?? 0,
+          },
+        ]);
+      }
+
+      if (
+        pathname === "/rest/v1/rpc/staff_giving_months" &&
         init?.method === "POST"
       ) {
         await parsePostgrestJsonBody(init, jsonObjectSchema);
 
-        return Response.json([]);
+        return monthsError
+          ? Response.json(monthsError, { status: 400 })
+          : Response.json(months);
+      }
+
+      if (
+        pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
+        init?.method === "POST"
+      ) {
+        await parsePostgrestJsonBody(init, jsonObjectSchema);
+        const offset = Number(searchParams.get("offset") ?? 0);
+        const limit = Number(searchParams.get("limit") ?? lines.length);
+
+        return Response.json(lines.slice(offset, offset + limit));
       }
 
       const table = pathname.slice(9);
@@ -312,9 +401,11 @@ describe("api/reads/dashboard-stats", () => {
       revenueThisMonthCents: 200,
       activeFundsCount: 4,
     });
-    expect(activeFundsQuery.is).toHaveBeenCalledWith("system_purpose", null);
+    expect(rpc).toHaveBeenCalledWith("staff_home_counts", {
+      p_tenant_id: "tenant-1",
+    });
     expect(revenueQuery.in).not.toHaveBeenCalledWith("status", SETTLED);
-    expect(from).toHaveBeenCalledTimes(5);
+    expect(from).toHaveBeenCalledTimes(2);
     expect(adjQuery.select).toHaveBeenCalledWith(
       "id,donation_id,status,effective_values,created_at",
     );
@@ -334,11 +425,11 @@ describe("api/reads/dashboard-stats", () => {
     expect(cacheAccess).toHaveBeenCalledOnce();
     expect(() => cacheLife("default")).toThrow("cacheLife()");
     expect(cacheAccess).toHaveBeenCalledTimes(2);
-    expect(from).toHaveBeenNthCalledWith(1, "donors");
-    expect(donorCountQuery.eq).toHaveBeenCalledExactlyOnceWith(
-      "tenant_id",
-      "tenant-1",
-    );
+    expect(from).toHaveBeenNthCalledWith(1, "donations");
+    expect(rpc).toHaveBeenCalledWith("staff_giving_months", {
+      p_from_month: "2025-11-01",
+      p_to_month: "2026-11-01",
+    });
   });
 
   it("never uses next/cache or getAdminClient in dashboard-stats.ts", () => {
@@ -852,7 +943,7 @@ describe("api/reads/dashboard-stats", () => {
 
     expect(firstPage.range).toHaveBeenCalledWith(0, 999);
     expect(secondPage.range).toHaveBeenCalledWith(1000, 1999);
-    expect(from).toHaveBeenCalledTimes(6);
+    expect(from).toHaveBeenCalledTimes(3);
   });
 
   it("applies corrections to gifts loaded after the first donation page", async () => {
@@ -1147,6 +1238,216 @@ describe("api/reads/dashboard-stats", () => {
       mockClient([giftPage([gift(100, { at: "not a date" })])]);
       await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
         "unreadable gift date",
+      );
+    });
+  });
+
+  describe("kept monthly totals", () => {
+    function homeClient(options: {
+      months?: unknown;
+      monthsError?: { message: string };
+      lines?: ReturnType<typeof postedLines>;
+      legacy?: GiftRow[];
+    }) {
+      return dashboardClient(
+        [count(3), count(2), giftPage(options.legacy ?? []), count(4)],
+        [adjustmentPage()],
+        options,
+      );
+    }
+
+    const calls = ({
+      from,
+      rpc,
+    }: {
+      from: { mock: { calls: unknown[] } };
+      rpc: { mock: { calls: unknown[] } };
+    }) => from.mock.calls.length + rpc.mock.calls.length;
+
+    it("answers the home in at most four Data API calls however many posted lines exist, once the organization's months are recorded", async () => {
+      const spies = homeClient({
+        months: keptMonths([
+          {
+            month_start: "2026-11-01",
+            currency: "usd",
+            designated_cents: 137_500,
+            gift_count: 2750,
+          },
+        ]),
+        lines: postedLines(5500),
+        legacy: [gift(1000, { id: "legacy-1" })],
+      });
+
+      const stats = await getDashboardStats(activeClient, "tenant-1");
+
+      expect(calls(spies)).toBeLessThanOrEqual(4);
+      expect(spies.rpc).not.toHaveBeenCalledWith(
+        "posted_gift_effective_lines_for_staff",
+        expect.anything(),
+      );
+      expect(stats).toMatchObject({
+        crmRecordCount: 3,
+        totalMissionaries: 2,
+        activeFundsCount: 4,
+        totalDonationsThisMonth: 2751,
+        revenueThisMonthCents: 138_500,
+      });
+    });
+
+    it("shows the same figures from the kept months as from the posted lines they total", async () => {
+      const lines = [
+        ...postedLines(4, "2026-11-03"),
+        ...postedLines(2, "2026-02-28").map((line) => ({
+          ...line,
+          posted_gift_id: "february",
+          effective_amount_cents: 700,
+        })),
+        ...postedLines(2, "2025-10-31").map((line) => ({
+          ...line,
+          posted_gift_id: "before-window",
+        })),
+        ...postedLines(2, "2026-05-10").map((line) => ({
+          ...line,
+          posted_gift_id: "refunded",
+          effective_amount_cents: 0,
+        })),
+      ];
+
+      homeClient({ lines, legacy: [gift(250, { id: "legacy-1" })] });
+      const fromLines = await getDashboardStats(activeClient, "tenant-1");
+
+      homeClient({
+        months: keptMonths([
+          {
+            month_start: "2026-02-01",
+            currency: "usd",
+            designated_cents: 1400,
+            gift_count: 1,
+          },
+          {
+            month_start: "2026-05-01",
+            currency: "usd",
+            designated_cents: 0,
+            gift_count: 0,
+          },
+          {
+            month_start: "2026-11-01",
+            currency: "usd",
+            designated_cents: 200,
+            gift_count: 2,
+          },
+        ]),
+        legacy: [gift(250, { id: "legacy-1" })],
+      });
+      const fromMonths = await getDashboardStats(activeClient, "tenant-1");
+
+      expect(fromMonths).toEqual(fromLines);
+      expect(fromMonths.givingTrend.currency).toBe("USD");
+      expect(
+        fromMonths.givingTrend.months.find((m) => m.month === "2026-02"),
+      ).toMatchObject({
+        giftCount: 1,
+        netCents: 1400,
+      });
+    });
+
+    it("keeps reading the posted lines while the organization's months are not recorded complete", async () => {
+      const { rpc } = homeClient({ months: NOT_READY, lines: postedLines(4) });
+
+      const stats = await getDashboardStats(activeClient, "tenant-1");
+
+      expect(rpc).toHaveBeenCalledWith(
+        "posted_gift_effective_lines_for_staff",
+        {
+          p_date_from: "2025-11-01",
+        },
+      );
+      expect(stats).toMatchObject({
+        totalDonationsThisMonth: 2,
+        revenueThisMonthCents: 200,
+      });
+    });
+
+    it("withholds trend totals when the kept months hold two currencies", async () => {
+      homeClient({
+        months: keptMonths([
+          {
+            month_start: "2026-10-01",
+            currency: "cad",
+            designated_cents: 500,
+            gift_count: 1,
+          },
+          {
+            month_start: "2026-11-01",
+            currency: "usd",
+            designated_cents: 900,
+            gift_count: 1,
+          },
+        ]),
+      });
+
+      const { givingTrend } = await getDashboardStats(activeClient, "tenant-1");
+
+      expect(givingTrend.currency).toBeNull();
+      expect(givingTrend.currencies).toEqual(["CAD", "USD"]);
+      expect(givingTrend.months.every((month) => month.netCents === null)).toBe(
+        true,
+      );
+    });
+
+    it("counts a gift whose designated lines were all refunded while its covered fee was kept, without giving its month a currency", async () => {
+      homeClient({
+        months: keptMonths([
+          {
+            month_start: "2026-11-01",
+            currency: "usd",
+            designated_cents: 0,
+            gift_count: 1,
+          },
+        ]),
+      });
+
+      const stats = await getDashboardStats(activeClient, "tenant-1");
+
+      expect(stats.totalDonationsThisMonth).toBe(1);
+      expect(stats.revenueThisMonthCents).toBe(0);
+      expect(stats.givingTrend.currencies).toEqual([]);
+    });
+
+    it("fails the home rather than showing partial giving when the kept months cannot be read", async () => {
+      homeClient({ monthsError: { message: "kept months unavailable" } });
+
+      await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
+        "kept months unavailable",
+      );
+    });
+
+    it.each([
+      [
+        {
+          ready: true,
+          month_start: "2026-11-01",
+          currency: "usd",
+          designated_cents: "12",
+          gift_count: 1,
+          fee_cover_cents: 0,
+        },
+      ],
+      [
+        {
+          ready: true,
+          month_start: null,
+          currency: "usd",
+          designated_cents: 12,
+          gift_count: 1,
+          fee_cover_cents: 0,
+        },
+      ],
+    ])("refuses a malformed kept month %j", async (row) => {
+      homeClient({ months: [row] });
+
+      await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
+        "Failed to load settled giving.",
       );
     });
   });

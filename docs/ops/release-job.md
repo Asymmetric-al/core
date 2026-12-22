@@ -3316,8 +3316,15 @@ Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 shard, kept from the release on by the same ledger triggers, with the
 owner-only rebuild `private.rebuild_giving_month` and the bucket law
 `private.check_giving_month_coverage`. The migration creates the table empty.
-No reader may use `private.giving_month` until the months backfill has
-printed `coverage: complete` for every organization after the release. A
+No reader uses an organization's months in `private.giving_month` until the
+months backfill has printed its counts line with `complete=true` after the
+release: that check runs through `private.record_giving_month_coverage`
+(`20270268010000`), which writes the organization's row in
+`private.giving_month_coverage` when the bucket law answers complete and
+removes it when it does not. Until an organization has that row, the Mission
+Control home trend and the Contributions summary read its posted lines as
+before (`public.staff_giving_months` answers `ready = false`), so a partial
+total is never shown as the total; from then on they read its kept months. A
 ledger write after the release touches only its own bucket (one currency, one
 month, one of the 16 shards). A bucket that is missing or not ready is filled
 from the whole ledger at that write. A bucket that is ready moves by the
@@ -3357,7 +3364,11 @@ no-password rules as the donor run. On a database that keeps meeting
 - `organization <uuid>: rebuilt in 12 batches.`: no bucket of that
   organization is left to rebuild.
 - `organization <uuid>: complete=true expected=12 stored=12 missing=0 extra=0 unready=0 mismatched=0`:
-  the counts of `private.check_giving_month_coverage`, in buckets.
+  the counts of `private.check_giving_month_coverage`, in buckets, as
+  `private.record_giving_month_coverage` returns them after recording the
+  answer: with `complete=true` the screens read that organization's kept
+  months from then on; with `complete=false` they keep reading its posted
+  lines.
 - `coverage: complete` and exit `0`: every organization of the run is
   complete. `coverage: NOT complete` and exit `1`: at least one is not, and
   its counts line names it.

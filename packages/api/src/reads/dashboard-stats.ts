@@ -86,6 +86,32 @@ type SettledGiftRow = z.infer<typeof settledGiftSchema>;
 
 const giftPageSchema = z.array(settledGiftSchema);
 
+const homeCountsSchema = z.tuple([
+  z.object({
+    crm_record_count: z.int().nonnegative(),
+    missionary_count: z.int().nonnegative(),
+    active_fund_count: z.int().nonnegative(),
+  }),
+]);
+
+const keptMonthsSchema = z.array(
+  z.object({
+    ready: z.boolean(),
+    month_start: z.iso.date().nullable(),
+    currency: z.string().nullable(),
+    designated_cents: z.int().nonnegative().nullable(),
+    fee_cover_cents: z.int().nonnegative().nullable(),
+    gift_count: z.int().nonnegative().nullable(),
+  }),
+);
+
+type PostedMonth = {
+  month: string;
+  currency: string;
+  netCents: number;
+  giftCount: number;
+};
+
 const adjustmentPageSchema = z.array(
   z.object({
     id: z.string().min(1),
@@ -228,36 +254,107 @@ async function listSettledGifts(
   }
 }
 
-async function listPostedGiftsForTrend(
+async function listPostedMonthsFromLines(
   client: DashboardStatsClient,
   periodStartIso: string,
-): Promise<SettledGiftRow[]> {
+): Promise<PostedMonth[]> {
   const lines = await loadPostedEffectiveLinesForStaff(client, {
     dateFrom: periodStartIso.slice(0, 10),
   });
 
-  const byGift = new Map<string, SettledGiftRow>();
+  const byGift = new Map<
+    string,
+    { amount: number; currency: string; month: string }
+  >();
 
   for (const line of lines) {
+    const amount = Math.max(0, line.effective_amount_cents);
     const existing = byGift.get(line.posted_gift_id);
 
     if (existing) {
-      existing.amount =
-        (existing.amount ?? 0) + Math.max(0, line.effective_amount_cents);
+      existing.amount += amount;
     } else {
       byGift.set(line.posted_gift_id, {
-        id: line.posted_gift_id,
-        amount: Math.max(0, line.effective_amount_cents),
-        refund_amount: 0,
+        amount,
         currency: line.currency,
-        status: "completed",
-        gift_date: line.gift_date,
-        created_at: `${line.gift_date}T00:00:00.000Z`,
+        month: line.gift_date.slice(0, 7),
       });
     }
   }
 
-  return [...byGift.values()].filter((gift) => (gift.amount ?? 0) > 0);
+  return [...byGift.values()].flatMap((gift) =>
+    gift.amount > 0
+      ? [
+          {
+            month: gift.month,
+            currency: gift.currency,
+            netCents: gift.amount,
+            giftCount: 1,
+          },
+        ]
+      : [],
+  );
+}
+
+async function listKeptPostedMonths(
+  client: DashboardStatsClient,
+  periodStartIso: string,
+  currentMonthIso: string,
+): Promise<PostedMonth[] | null> {
+  const { data, error } = await client.rpc("staff_giving_months", {
+    p_from_month: periodStartIso.slice(0, 10),
+    p_to_month: currentMonthIso.slice(0, 10),
+  });
+
+  if (error) {
+    throw new Error(toErrorMessage(error, "Failed to load settled giving."));
+  }
+
+  const parsed = keptMonthsSchema.safeParse(data);
+
+  if (!parsed.success) {
+    throw new Error("Failed to load settled giving.");
+  }
+
+  if (parsed.data.some((row) => !row.ready)) {
+    return null;
+  }
+
+  return parsed.data.map((row) => {
+    if (
+      row.month_start === null ||
+      row.currency === null ||
+      row.designated_cents === null ||
+      row.gift_count === null
+    ) {
+      throw new Error("Failed to load settled giving.");
+    }
+
+    return {
+      month: row.month_start.slice(0, 7),
+      currency: row.currency,
+      netCents: row.designated_cents,
+      giftCount: row.gift_count,
+    };
+  });
+}
+
+async function loadHomeCounts(client: DashboardStatsClient, tenantId: string) {
+  const { data, error } = await client.rpc("staff_home_counts", {
+    p_tenant_id: tenantId,
+  });
+
+  if (error) {
+    throw new Error(toErrorMessage(error, "Failed to count records."));
+  }
+
+  const parsed = homeCountsSchema.safeParse(data);
+
+  if (!parsed.success) {
+    throw new Error("Failed to count records.");
+  }
+
+  return parsed.data[0];
 }
 
 /** An unavailable correction page must never look like no corrections. */
@@ -318,6 +415,7 @@ async function listAppliedAdjustments(
 function buildGivingTrend(
   rows: SettledGiftRow[],
   adjustmentsByDonationId: Map<string, ContributionAdjustmentRecord[]>,
+  postedMonths: PostedMonth[],
   now: Date,
 ): GivingTrendBuildResult {
   const keys = Array.from(
@@ -378,6 +476,28 @@ function buildGivingTrend(
     );
   }
 
+  for (const posted of postedMonths) {
+    const bucket = buckets.get(posted.month);
+
+    if (!bucket) {
+      continue;
+    }
+
+    bucket.giftCount += posted.giftCount;
+    bucket.netCents += posted.netCents;
+
+    if (
+      !Number.isSafeInteger(bucket.netCents) ||
+      !Number.isSafeInteger(bucket.giftCount)
+    ) {
+      throw new TypeError("Settled giving requires safe integer cents.");
+    }
+
+    if (posted.netCents > 0) {
+      currencies.add(posted.currency.trim().toUpperCase() || UNKNOWN_CURRENCY);
+    }
+  }
+
   const sortedCurrencies = [...currencies].sort();
   const firstCurrency = sortedCurrencies[0];
 
@@ -431,54 +551,18 @@ export async function getDashboardStats(
     -GIVING_TREND_FULL_MONTHS,
   ).toISOString();
 
-  const [
-    donorCountResult,
-    missionaryCountResult,
-    settledGifts,
-    activeFundsCountResult,
-    postedGifts,
-  ] = await Promise.all([
-    client
-      .from("donors")
-      .select("id", { count: "exact", head: true })
-      .eq("tenant_id", tenantId),
-    client
-      .from("missionaries")
-      .select("id", { count: "exact", head: true })
-      .eq("tenant_id", tenantId),
+  const [counts, settledGifts, keptMonths] = await Promise.all([
+    loadHomeCounts(client, tenantId),
     listSettledGifts(client, tenantId, trendStartIso),
-    client
-      .from("funds")
-      .select("id", { count: "exact", head: true })
-      .is("system_purpose", null)
-      .eq("tenant_id", tenantId)
-      .eq("is_active", true),
-    listPostedGiftsForTrend(client, trendStartIso),
+    listKeptPostedMonths(
+      client,
+      trendStartIso,
+      utcMonthStart(now, 0).toISOString(),
+    ),
   ]);
 
-  if (donorCountResult.error) {
-    throw new Error(
-      toErrorMessage(donorCountResult.error, "Failed to count donors."),
-    );
-  }
-
-  if (missionaryCountResult.error) {
-    throw new Error(
-      toErrorMessage(
-        missionaryCountResult.error,
-        "Failed to count missionaries.",
-      ),
-    );
-  }
-
-  if (activeFundsCountResult.error) {
-    throw new Error(
-      toErrorMessage(
-        activeFundsCountResult.error,
-        "Failed to count active funds.",
-      ),
-    );
-  }
+  const postedMonths =
+    keptMonths ?? (await listPostedMonthsFromLines(client, trendStartIso));
 
   const adjustments = await listAppliedAdjustments(
     client,
@@ -487,14 +571,14 @@ export async function getDashboardStats(
   );
 
   const { trend, revenueThisMonthCents, totalDonationsThisMonth } =
-    buildGivingTrend([...settledGifts, ...postedGifts], adjustments, now);
+    buildGivingTrend(settledGifts, adjustments, postedMonths, now);
 
   return {
-    crmRecordCount: donorCountResult.count ?? 0,
-    totalMissionaries: missionaryCountResult.count ?? 0,
+    crmRecordCount: counts.crm_record_count,
+    totalMissionaries: counts.missionary_count,
     totalDonationsThisMonth,
     revenueThisMonthCents,
-    activeFundsCount: activeFundsCountResult.count ?? 0,
+    activeFundsCount: counts.active_fund_count,
     givingTrend: trend,
   };
 }
