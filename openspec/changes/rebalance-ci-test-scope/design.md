@@ -411,6 +411,13 @@ about 88 runner-minutes for each push that finished.
 - **In doubt it tests.** A missing result or a failed read starts the three
   workflows. If GitHub refuses one start, the others are still tried and the
   error names the one to start by hand.
+- **Every push gets its own proof at once.** Only the Shadscan report has a
+  concurrency group. A group on the whole workflow would hold the proof, which
+  takes seconds, behind a scan that takes minutes, and a newer push would then
+  cancel it while it waited. In `ci.yml`, which has such a group, 7 of the last
+  30 `develop` push runs ended cancelled. GitHub allows `concurrency` on a job
+  that calls a reusable workflow, and `shadscan.yml` has no group of its own to
+  clash with.
 - **CI Integration and the oracles keep their push trigger.** `test-e2e` runs
   on `develop` only there, and `oracles.yml` no longer runs in the queue.
 - **The conditions for a `develop` push inside `ci.yml` stay.** They are inert

@@ -179,6 +179,10 @@
       cases that required it.
 - [x] 13.3 Say in the runbook that the triggers go back before the queue is
       turned off, and describe the push in `docs/ci.md`.
-- [ ] 13.4 After the merge, confirm on GitHub that the first push to `develop`
+- [x] 13.4 Give every push its own proof: move the concurrency group from the
+      workflow to the Shadscan report, with a test that fails when a group on
+      the workflow or on `queue-proof` comes back. Point the README badge at
+      `develop-landed.yml`.
+- [ ] 13.5 After the merge, confirm on GitHub that the first push to `develop`
       passes `queue-proof`, updates the Shadscan tracking issue and starts
       none of the three workflows.

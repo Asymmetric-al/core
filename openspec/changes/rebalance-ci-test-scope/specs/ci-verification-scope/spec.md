@@ -108,7 +108,8 @@ approved this on 2026-12-22 (AL-3537).
 
 A check on each push to `develop` SHALL pass only when every check `develop`
 requires succeeded in the merge queue on the pushed commit. Otherwise it SHALL
-fail and start the three workflows that the push leaves out on `develop`.
+fail and start the three workflows that the push leaves out on `develop`. The
+check SHALL NOT wait for, or be cancelled by, another push.
 
 #### Scenario: The merge queue lands a commit
 
@@ -122,6 +123,12 @@ fail and start the three workflows that the push leaves out on `develop`.
   queue's runs on the pushed commit, or there is no such run
 - **THEN** the check fails, names the checks that are not proved and starts
   the three workflows on `develop`
+
+#### Scenario: Pushes follow each other closely
+
+- **WHEN** a commit lands while the Shadscan report of an earlier push is
+  still running
+- **THEN** the check runs on it at once, and neither push loses its result
 
 #### Scenario: GitHub does not answer
 

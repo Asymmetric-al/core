@@ -74,12 +74,14 @@ that runs `test-e2e` there, `oracles.yml`, and
 required check.
 
 - `shadscan-report` updates the Shadscan tracking issue, which only a push to
-  `develop` does.
+  `develop` does. When pushes follow each other closely, a newer push replaces
+  a report that is still waiting, never one that is running.
 - `queue-proof` reads the jobs of the merge queue's runs on the pushed commit.
   It passes when all eight required checks succeeded there. If one is missing,
   failed or skipped, or GitHub does not answer, it starts `ci.yml`,
   `local-supabase.yml` and `api-contract.yml` on `develop` and fails.
-  `ci-integration.yml` has already started on the push.
+  `ci-integration.yml` has already started on the push. It waits for no other
+  push, so every landed commit gets its own result.
 
 A red `queue-proof` means that a commit reached `develop` without the queue's
 proof. Read the three runs it started and find out how the commit got there.
@@ -91,16 +93,18 @@ Two limits:
   `bun run verify:migration-expand-only -- --base <sha>`, and the same option
   on `verify:comments`, `verify:ui-suppressions` and
   `verify:service-role-clients`.
-- When pushes follow each other closely, a waiting run gives way to the
-  newest one. The newest commit contains the earlier ones, so its result
-  covers their code, but the earlier push gets no result of its own.
+- If two pushes in a row lack the proof, the newer one's `ci.yml` and
+  `api-contract.yml` runs replace the earlier one's when those are still
+  waiting. The newer commit contains the earlier one, so its tests cover both,
+  and each push keeps its own red `queue-proof`.
 
 The three workflows have no `develop` push trigger, rather than jobs that skip
 there, because GitHub counts a skipped job as a pass: on a release pull
 request, which shares its commit with `develop`, it could hide a failed check.
 `tests/unit/workflows/develop-landed.test.ts` runs the proof against a
 stand-in GitHub and fails when its list differs from the eight required
-checks, or when a workflow that no longer runs on the push is not started.
+checks, when a workflow that no longer runs on the push is not started, or
+when the proof has to wait for another push.
 
 Current workflow semantics:
 
