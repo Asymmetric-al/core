@@ -240,7 +240,7 @@ describe("open partner's giving summary", () => {
     await screen.findByRole("heading", { name: "Roster Partner A" });
     expect(screen.queryByText("Lifetime", { selector: "p" })).toBeNull();
     // No gift on record: say so rather than show a $0.00 gift.
-    expect(statValue("Last gift")).toBe("—");
+    expect(statValue("Last gift")).toBe("No gifts yet");
 
     fireEvent.click(openControl("Roster Partner B"));
     await screen.findByRole("heading", { name: "Roster Partner B" });
@@ -251,8 +251,74 @@ describe("open partner's giving summary", () => {
 
     fireEvent.click(openControl("Roster Partner C"));
     await screen.findByRole("heading", { name: "Roster Partner C" });
-    await waitFor(() => expect(statValue("Last gift")).toBe("—"));
+    await waitFor(() => expect(statValue("Last gift")).toBe("No gifts yet"));
   });
+
+  it.each([
+    [
+      "whose only gift was refunded in full",
+      "Roster Partner A",
+      {
+        activities: [
+          {
+            id: "refunded",
+            type: "gift",
+            date: "2026-03-11T12:00:00Z",
+            title: "Refunded gift",
+            amount: 1050,
+            currency: "USD",
+            status: "Refunded",
+          },
+        ],
+      },
+    ],
+    ["who gives anonymously", "Anonymous partner", { is_anonymous: true }],
+  ])(
+    "does not claim there are no gifts from a partner %s (FR-99)",
+    async (_label, shownName, overrides) => {
+      fixture.rows = [
+        { ...partner("r21-a", "Roster Partner A"), ...overrides },
+      ];
+      giveTheTableRoom();
+      await renderPartners(
+        <>
+          <DonorsPageRoster />
+          <DonorsPageDetail />
+        </>,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: new RegExp(shownName, "u"),
+        }),
+      );
+      await screen.findByRole("heading", { name: shownName });
+      expect(statValue("Last gift")).toBe("—");
+    },
+  );
+
+  it.each([
+    ["Monthly", "Monthly"],
+    ["Irregular", "Irregular or not known"],
+    ["", "Not known"],
+  ])(
+    "shows a stored frequency of %j as the missionary's expectation, never as giving (FR-99)",
+    async (frequency, shown) => {
+      fixture.rows = [{ ...partner("r21-a", "Roster Partner A"), frequency }];
+      giveTheTableRoom();
+      await renderPartners(
+        <>
+          <DonorsPageRoster />
+          <DonorsPageDetail />
+        </>,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: /^Roster Partner A/ }),
+      );
+      await screen.findByRole("heading", { name: "Roster Partner A" });
+      expect(statValue("Expected giving")).toBe(shown);
+      expect(screen.queryByText("Gives", { selector: "p" })).toBeNull();
+    },
+  );
 });
 
 describe("partner open on a phone", () => {

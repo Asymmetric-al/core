@@ -101,11 +101,29 @@ async function openDialog(trigger = "Open partner") {
   return await screen.findByRole("dialog", { name: "Add partner" });
 }
 
-function fillValidFields(name = "Fixture partner") {
+function expectedGiving() {
+  return screen.getByRole("combobox", { name: "Expected giving frequency" });
+}
+
+function expectedGivingShown() {
+  return expectedGiving().querySelector('[data-slot="select-value"]')
+    ?.textContent;
+}
+
+async function chooseExpectedGiving(label: string) {
+  fireEvent.click(expectedGiving());
+  const option = await screen.findByRole("option", { name: label });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+  await waitFor(() => expect(expectedGivingShown()).toBe(label));
+}
+
+async function fillValidFields(name = "Fixture partner") {
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
   fireEvent.change(screen.getByLabelText("Location"), {
     target: { value: "Fixture location" },
   });
+  await chooseExpectedGiving("Monthly");
 }
 
 async function submit() {
@@ -213,10 +231,50 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(dialog.textContent ?? "").not.toMatch(/e-?mail|staff|admin/i);
   });
 
+  it("starts with no expected frequency, says it is the missionary's expectation and not a gift, and adds nobody until one is chosen (FR-99; red: Monthly already filled in)", async () => {
+    render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
+    const dialog = await openDialog();
+    expect(expectedGivingShown()).toBe("Choose one");
+    expect(dialog.textContent).not.toMatch(/monthly/iu);
+
+    const help = expectedGiving().getAttribute("aria-describedby");
+    assert.isNotNull(help);
+    expect(document.querySelector(`[id="${help}"]`)?.textContent).toBe(
+      "What you expect from this partner. It doesn't set up a recurring gift.",
+    );
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Unasked partner" },
+    });
+    fireEvent.change(screen.getByLabelText("Location"), {
+      target: { value: "Fixture location" },
+    });
+    const form = dialog.querySelector("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
+    await screen.findByText("Choose how often you expect this partner to give");
+    expect(expectedGiving().getAttribute("aria-invalid")).toBe("true");
+    expect(boundary.fetch).not.toHaveBeenCalled();
+  });
+
+  it("lets a missionary who doesn't know say so, in the one value the command keeps for it (FR-99)", async () => {
+    render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
+    await openDialog();
+    await fillValidFields("Unknown habits partner");
+    await chooseExpectedGiving("Irregular or not known");
+    boundary.fetch.mockResolvedValueOnce(answer(201, ADDED));
+    await submit();
+    await waitFor(() => expect(boundary.fetch).toHaveBeenCalledOnce());
+    expect(sent(0).body).toMatchObject({ frequency: "Irregular" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openDialog();
+    expect(expectedGivingShown()).toBe("Choose one");
+  });
+
   it("sends the partner to the workspace's Add Partner command through the own-API wrapper, with a submission key and no e-mail, owner, tenant, status or score; never the browser's table client (AL-2678 WP5 rest; fix round F1)", async () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     await openDialog();
-    fillValidFields("Command partner");
+    await fillValidFields("Command partner");
     boundary.fetch.mockResolvedValueOnce(answer(201, ADDED));
     await submit();
     await waitFor(() => expect(boundary.fetch).toHaveBeenCalledOnce());
@@ -259,7 +317,7 @@ describe("AddPartnerDialog public form behavior", () => {
       />,
     );
     await openDialog();
-    fillValidFields("Refused partner");
+    await fillValidFields("Refused partner");
     await submit();
     await waitFor(() =>
       expect(boundary.error).toHaveBeenCalledWith(...NOT_ADDED),
@@ -287,7 +345,7 @@ describe("AddPartnerDialog public form behavior", () => {
       .mockResolvedValueOnce(answer(201, ADDED));
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     await openDialog();
-    fillValidFields("Conflict partner");
+    await fillValidFields("Conflict partner");
     await submit();
     await waitFor(() =>
       expect(boundary.error).toHaveBeenCalledWith(
@@ -335,7 +393,7 @@ describe("AddPartnerDialog public form behavior", () => {
 
     render(<Page />);
     await openDialog();
-    fillValidFields("Unconnected partner");
+    await fillValidFields("Unconnected partner");
     await submit();
     await waitFor(() => expect(onNotSetUp).toHaveBeenCalledOnce());
     expect(boundary.error).not.toHaveBeenCalled();
@@ -369,7 +427,7 @@ describe("AddPartnerDialog public form behavior", () => {
       </>,
     );
     await openDialog("Header add");
-    fillValidFields("Lost answer partner");
+    await fillValidFields("Lost answer partner");
     await submit();
     await waitFor(() =>
       expect(boundary.error).toHaveBeenCalledWith(...UNCONFIRMED),
@@ -378,14 +436,14 @@ describe("AddPartnerDialog public form behavior", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     const dialog = await openDialog("Empty state add");
-    fillValidFields("Lost answer  partner ");
+    await fillValidFields("Lost answer  partner ");
     await submit();
     await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
     expect(sent(1).key).toBe(sent(0).key);
     expect(within(dialog).queryByRole("alert")).toBeNull();
 
     await openDialog("Header add");
-    fillValidFields("Lost answer partner");
+    await fillValidFields("Lost answer partner");
     await submit();
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(2));
     expect(failures.splice(0)).toEqual([lostAnswer]);
@@ -409,7 +467,7 @@ describe("AddPartnerDialog public form behavior", () => {
       />,
     );
     await openDialog();
-    fillValidFields("Pending partner");
+    await fillValidFields("Pending partner");
     await submit();
 
     const pending = await screen.findByRole("button", {
@@ -441,7 +499,7 @@ describe("AddPartnerDialog public form behavior", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     const dialog = await openDialog();
-    fillValidFields("Focus partner");
+    await fillValidFields("Focus partner");
 
     const save = screen.getByRole("button", {
       name: "Add Partner",

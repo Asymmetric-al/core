@@ -304,3 +304,9 @@ export function getGivingHistoryRows(donor: Donor | null) {
     (activity) => activity.type === "gift",
   );
 }
+
+export function noGiftDateLabel(donor: Donor) {
+  return donor.is_anonymous || getGivingHistoryRows(donor).length > 0
+    ? "—"
+    : "No gifts yet";
+}

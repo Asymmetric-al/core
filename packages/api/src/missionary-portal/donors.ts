@@ -345,7 +345,7 @@ function normalizeGiftType(
 
 function normalizeFrequency(value: string | null | undefined): string {
   if (value === null || value === undefined) {
-    return "One-Time";
+    return "";
   }
 
   switch (value.toLowerCase()) {

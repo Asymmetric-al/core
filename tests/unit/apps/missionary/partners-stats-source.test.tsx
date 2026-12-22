@@ -32,6 +32,7 @@ const currencyState = vi.hoisted(() => {
 beforeEach(() => {
   currencyState.support.recurringMonthlyCents = 70_667;
   currencyState.support.recurringCurrency = "USD";
+  currencyState.support.monthlyPartnerCount = 7;
 });
 
 function Stats() {
@@ -94,6 +95,16 @@ describe("Partners summary", () => {
       screen.getByRole("button", { name: /Monthly partners/ }).textContent,
     ).toContain("unavailable");
     expect(screen.queryByText(/\$/)).toBeNull();
+  });
+
+  it("says there are no monthly gifts when nobody gives monthly, instead of blaming the currency (FR-99)", async () => {
+    currencyState.support.recurringMonthlyCents = null;
+    currencyState.support.recurringCurrency = null;
+    currencyState.support.monthlyPartnerCount = 0;
+    await renderStats();
+    const monthly = screen.getByRole("button", { name: /Monthly partners/ });
+    expect(monthly.textContent).toContain("0No monthly gifts right now");
+    expect(document.body.textContent).not.toMatch(/unavailable|currenc/iu);
   });
 
   it("has no lifetime giving tile, even when a roster row carries a scalar total", async () => {

@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { addPartner, AddPartnerRefused } from "./add-partner-api";
 import {
   createInitialPartnerFormValues,
+  PARTNER_FREQUENCY_OPTIONS,
   partnerSchema,
 } from "./add-partner-form-model";
 import { useParkedSubmit } from "../hooks/use-parked-submit";
@@ -35,13 +36,6 @@ const PARTNER_TYPE_OPTIONS = [
   { label: "Individual", value: "Individual" },
   { label: "Organization", value: "Organization" },
   { label: "Church", value: "Church" },
-] as const;
-
-const PARTNER_FREQUENCY_OPTIONS = [
-  { label: "Monthly", value: "Monthly" },
-  { label: "One-Time", value: "One-Time" },
-  { label: "Annually", value: "Annually" },
-  { label: "Irregular", value: "Irregular" },
 ] as const;
 
 function AddPartnerButton({
@@ -103,7 +97,7 @@ export function AddPartnerDialog({
     },
     onSubmit: async ({ value }) => {
       try {
-        await addPartner(value);
+        await addPartner(partnerSchema.parse(value));
 
         toast.success("Partner added successfully");
         form.reset(createInitialPartnerFormValues());
@@ -204,9 +198,10 @@ export function AddPartnerDialog({
             <form.AppField name="frequency">
               {(field) => (
                 <field.SelectField
-                  label="Giving frequency"
+                  label="Expected giving frequency"
+                  description="What you expect from this partner. It doesn't set up a recurring gift."
                   options={PARTNER_FREQUENCY_OPTIONS}
-                  placeholder="Select frequency"
+                  placeholder="Choose one"
                 />
               )}
             </form.AppField>

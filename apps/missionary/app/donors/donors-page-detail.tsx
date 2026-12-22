@@ -4,6 +4,7 @@ import { useMediaQuery } from "@asym/lib/hooks";
 import { motion, AnimatePresence } from "@asym/lib/motion";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { AddPartnerDialog } from "@asym/missionary/components/add-partner-dialog";
+import { expectedGivingLabel } from "@asym/missionary/components/add-partner-form-model";
 import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
 import {
   Avatar,
@@ -71,6 +72,7 @@ import {
   getDonorEmailHref,
   getDonorEmailUnavailableReason,
   getGivingHistoryRows,
+  noGiftDateLabel,
 } from "./donors-page-model";
 import {
   fadeInUp,
@@ -490,7 +492,7 @@ function DonorDetailStats({
                 parseDisplayDate(selectedDonor.last_gift_date),
                 "MMM d, yyyy",
               )
-            : "—",
+            : noGiftDateLabel(selectedDonor),
           extra: selectedDonor.last_gift_date
             ? formatDistanceToNow(
                 parseDisplayDate(selectedDonor.last_gift_date),
@@ -499,8 +501,8 @@ function DonorDetailStats({
             : null,
         },
         {
-          label: "Gives",
-          value: selectedDonor.frequency || "—",
+          label: "Expected giving",
+          value: expectedGivingLabel(selectedDonor.frequency),
         },
         {
           label: "Partner since",
