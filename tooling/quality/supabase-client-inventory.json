@@ -11216,7 +11216,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 201,
+    "line": 231,
     "column": 12,
     "kind": "call",
     "name": "createFakeSession",
@@ -11225,7 +11225,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 303,
+    "line": 333,
     "column": 21,
     "kind": "call",
     "name": "createFakeSession",
@@ -11234,7 +11234,16 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 409,
+    "line": 390,
+    "column": 21,
+    "kind": "call",
+    "name": "createFakeSession",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
+    "scope": "test",
+    "line": 505,
     "column": 20,
     "kind": "call",
     "name": "createFakeSession",

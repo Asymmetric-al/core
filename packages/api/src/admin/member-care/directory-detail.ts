@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 
 import { toApiErrorResponse } from "./route-helpers";
-import { readMemberCarePersonDetail } from "../../reads/member-care";
+import {
+  historyPageSchema,
+  readMemberCareProfile,
+} from "../../reads/member-care";
 import { withOperation } from "../../shared/with-operation";
 
 export const GET = withOperation<{ params: Promise<{ id: string }> }>(
-  async ({ auth, sessionClient }, context) => {
+  async ({ auth, request, sessionClient }, context) => {
     const resolved = context ? await context.params : undefined;
     const id = resolved?.id;
 
@@ -14,14 +17,32 @@ export const GET = withOperation<{ params: Promise<{ id: string }> }>(
     }
 
     try {
-      const detail = await readMemberCarePersonDetail(
+      const params = request.nextUrl.searchParams;
+
+      const page = historyPageSchema
+        .optional()
+        .safeParse(
+          params.has("section") || params.has("before") || params.has("id")
+            ? Object.fromEntries(params)
+            : undefined,
+        );
+
+      if (!page.success) {
+        return NextResponse.json(
+          { error: "Invalid history cursor" },
+          { status: 400 },
+        );
+      }
+
+      const detail = await readMemberCareProfile(
         sessionClient,
         auth.tenantId,
         id,
         auth.userId,
+        page.data,
       );
 
-      if (!detail.personnel) {
+      if (!detail) {
         return NextResponse.json({ error: "Not found" }, { status: 404 });
       }
 
