@@ -75,6 +75,10 @@ DROP FUNCTION private.accounting_source_admission(UUID, UUID, TEXT, INTEGER, TEX
 DROP FUNCTION private.accounting_source_readiness(UUID, UUID);
 DROP TABLE private.accounting_source_readiness_changes;
 DROP FUNCTION private.accounting_environment();
+DROP POLICY environment_kind_guard_read ON platform.environment;
+REVOKE SELECT (kind) ON TABLE platform.environment FROM tenant_guard;
+REVOKE EXECUTE ON FUNCTION platform.environment_kind() FROM tenant_guard;
+REVOKE USAGE ON SCHEMA platform FROM tenant_guard;
 DROP FUNCTION private.accounting_source_contracts();
 
 COMMIT;

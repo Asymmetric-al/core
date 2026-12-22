@@ -337,6 +337,31 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("lets the guard read which environment this is, and nothing else of the platform's", async () => {
+      const { rows } = await db.query(
+        `SELECT has_column_privilege('tenant_guard', 'platform.environment', 'kind', 'SELECT') AS kind,
+                (SELECT count(*)::int
+                   FROM pg_attribute AS a
+                  WHERE a.attrelid = 'platform.environment'::regclass
+                    AND a.attnum > 0 AND NOT a.attisdropped AND a.attname <> 'kind'
+                    AND has_column_privilege('tenant_guard', a.attrelid, a.attnum, 'SELECT')) AS other_columns,
+                has_any_column_privilege('tenant_guard', 'platform.environment', 'INSERT, UPDATE') AS writes,
+                (SELECT array_agg(p.proname::text)
+                   FROM pg_proc AS p
+                  WHERE p.pronamespace = 'platform'::regnamespace
+                    AND has_function_privilege('tenant_guard', p.oid, 'EXECUTE')) AS functions`,
+      );
+
+      expect(rows).toEqual([
+        {
+          kind: true,
+          other_columns: 0,
+          writes: false,
+          functions: ["environment_kind"],
+        },
+      ]);
+    });
+
     it("does not count a record made in another environment", async () => {
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);

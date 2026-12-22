@@ -26,12 +26,17 @@
 --    holds EXECUTE but its owner. A producer's own migration grants it.
 -- 6. tenant_guard.read_accounting_doorway, replaced whole with
 --    'source_families' added to a found answer.
+-- 7. A record counts only in the environment it was made in, so tenant_guard
+--    may read the environment marker's kind: USAGE on platform, EXECUTE on
+--    platform.environment_kind() and SELECT on that one column. It gets no
+--    platform command.
 --
 -- No family is ready after this file: it writes no row. No reconciliation
 -- run, contribution batch, gift, posted entry or receipt is read.
 --
--- Locks: the foreign key takes SHARE ROW EXCLUSIVE on public.legal_entities
--- while the empty table is created. lock_timeout = '5s' stops rather than
+-- Locks: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants and
+-- public.legal_entities while the empty table is created, and the policy takes
+-- ACCESS EXCLUSIVE on the one-row platform.environment. lock_timeout = '5s' stops rather than
 -- queue behind traffic.
 --
 -- Recovery. A second run stops at the first CREATE FUNCTION (42723) and
@@ -81,11 +86,18 @@ REVOKE ALL ON FUNCTION private.accounting_source_contracts()
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.accounting_source_contracts() TO tenant_guard;
 
+GRANT USAGE ON SCHEMA platform TO tenant_guard;
+GRANT EXECUTE ON FUNCTION platform.environment_kind() TO tenant_guard;
+GRANT SELECT (kind) ON TABLE platform.environment TO tenant_guard;
+CREATE POLICY environment_kind_guard_read ON platform.environment
+  FOR SELECT TO tenant_guard
+  USING (true);
+
 CREATE FUNCTION private.accounting_environment()
 RETURNS TEXT
 LANGUAGE sql
 STABLE
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT platform.environment_kind();
@@ -97,7 +109,7 @@ REVOKE ALL ON FUNCTION private.accounting_environment()
 GRANT EXECUTE ON FUNCTION private.accounting_environment() TO tenant_guard;
 
 CREATE TABLE private.accounting_source_readiness_changes (
-  tenant_id UUID NOT NULL,
+  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   legal_entity_id UUID NOT NULL,
   source_family TEXT NOT NULL
     CONSTRAINT accounting_source_readiness_family_check CHECK (source_family IN (
