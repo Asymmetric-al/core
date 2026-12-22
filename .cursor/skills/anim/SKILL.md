@@ -138,7 +138,7 @@ Because `motion` is the lazy `m` component, it needs the `MotionProvider` from `
 
 - The repo-wide `prefers-reduced-motion: reduce` baseline lives only in `packages/ui/styles/globals.css`, which also zeroes view transitions. Apps must not redeclare it.
 - `MotionProvider` sets `MotionConfig reducedMotion="user"`, which disables transform and layout animations for every `motion` component.
-- New or refactored `motion/react` code that needs more than that uses `useReducedMotion()` and returns `transition: { duration: 0 }`, `initial: false`, or skips motion. Examples: `packages/ui/components/primitives/motion-preset.tsx`, `packages/ui/components/primitives/ripple-button.tsx`, `packages/missionary/components/tasks/task-row.tsx`, `packages/missionary/components/tasks/task-stats.tsx`.
+- New or refactored `motion/react` code that needs more than that uses `useReducedMotion()` and returns `transition: { duration: 0 }`, `initial: false`, or skips motion. Examples: `packages/ui/components/primitives/motion-preset.tsx`, `packages/missionary/components/tasks/task-row.tsx`, `packages/missionary/components/tasks/task-stats.tsx`.
 
 ## Repo examples
 

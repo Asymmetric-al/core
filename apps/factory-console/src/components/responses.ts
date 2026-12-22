@@ -272,6 +272,7 @@ const issueSummarySchema = z.object({
     .nullable(),
   finalDecision: z.string().nullable(),
   updatedAt: z.string().nullable(),
+  cleanupUnconfirmed: z.literal(true).optional(),
 });
 
 const selectionDecisionSchema = z.object({

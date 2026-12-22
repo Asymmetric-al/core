@@ -29,7 +29,7 @@ const readConfig = (app: string) =>
 const today = (app: string) => ({
   $schema: "https://openapi.vercel.sh/vercel.json",
   installCommand: `bunx bun@${BUN} install --cwd ../.. --frozen-lockfile`,
-  buildCommand: `cd ../.. && bun run build:${app}`,
+  buildCommand: `cd ../.. && bunx bun@${BUN} run build:${app}`,
   ignoreCommand: `node ../../scripts/vercel/should-ignore-build.mjs ${app}`,
   git: {
     deploymentEnabled: {

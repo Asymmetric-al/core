@@ -50,9 +50,7 @@ describe("ReportScopeSelect", () => {
       <ReportScopeSelect kinds={["all", "team"]} />,
     );
 
-    expect(
-      screen.getByRole("combobox", { name: "Team", exact: true }),
-    ).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Team" })).toBeTruthy();
     expect(updated).not.toHaveBeenCalled();
   });
 
@@ -70,16 +68,12 @@ describe("ReportScopeSelect", () => {
     expect(
       screen.getByRole("combobox", { name: "Scope" }).textContent,
     ).toContain("All");
-    expect(
-      screen.queryByRole("combobox", { name: "Team", exact: true }),
-    ).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Team" })).toBeNull();
   });
 
   it("offers actual teams rather than silently using all conversations", () => {
     showScopes("team", "", <ReportScopeSelect />);
-    expect(
-      screen.getByRole("combobox", { name: "Team", exact: true }),
-    ).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Team" })).toBeTruthy();
     expect(screen.getByText("Care team")).toBeTruthy();
   });
 

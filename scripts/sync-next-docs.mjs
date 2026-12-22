@@ -94,7 +94,12 @@ export async function runNextDocsSync({
   fallbackRoot,
   version,
   write,
-  fileSystem = { mkdir, rm, rmdir, writeFile },
+  fileSystem = /** @type {{
+   *   mkdir: (dir: string, options: {recursive: true}) => Promise<string | undefined>,
+   *   rm: (file: string) => Promise<void>,
+   *   rmdir: (dir: string) => Promise<void>,
+   *   writeFile: (file: string, data: string, encoding: "utf-8") => Promise<void>
+   * }} */ ({ mkdir, rm, rmdir, writeFile }),
 }) {
   const installed = existsSync(installedRoot)
     ? (await filesUnder(installedRoot)).filter((file) => file.endsWith(".md"))
@@ -271,5 +276,5 @@ async function runCli(argv) {
 }
 
 if (invokedDirectly(import.meta.url)) {
-  runCli(process.argv.slice(2));
+  await runCli(process.argv.slice(2));
 }

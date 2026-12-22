@@ -12,37 +12,36 @@ import {
 } from "../../../../packages/api/src/eve/audit/identity";
 import { setEveKillSwitch } from "../../../../packages/api/src/eve/governance/control";
 import { createClearedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
+import { eveRpcClient } from "./eve-rpc-client";
 
-function createAdminIdentity() {
-  return createAdminEveAuditIdentity({
-    userId: "user_1",
-    email: "admin@example.com",
-    tenantId: "00000000-0000-4000-8000-000000000003",
-    role: "admin",
-    memberships: [],
-    profileId: "00000000-0000-4000-8000-000000000002",
-    isAuthenticated: true,
-  });
-}
+const admin = {
+  userId: "user_1",
+  email: "admin@example.com",
+  tenantId: "00000000-0000-4000-8000-000000000003",
+  role: "admin",
+  memberships: [],
+  profileId: "00000000-0000-4000-8000-000000000002",
+  isAuthenticated: true,
+} satisfies Parameters<typeof createAdminEveAuditIdentity>[0];
 
 describe("Eve kill-switch control", () => {
-  it("passes only verified admin authority and redacted evidence to the atomic RPC", async () => {
-    const resultFromDatabase = {
-      data: {
-        auditId: "00000000-0000-4000-8000-000000000004",
-        changed: true,
-        enabled: true,
-        killSwitchState: {
-          ...createClearedEveKillSwitchState(),
-          production_writes: true,
-        },
-        stateVersion: 2,
-        switchKey: "production_writes",
-        updatedAt: "2026-07-17T00:01:00.000Z",
+  const resultFromDatabase = {
+    data: {
+      auditId: "00000000-0000-4000-8000-000000000004",
+      changed: true,
+      enabled: true,
+      killSwitchState: {
+        ...createClearedEveKillSwitchState(),
+        production_writes: true,
       },
-      error: null,
-    };
+      stateVersion: 2,
+      switchKey: "production_writes",
+      updatedAt: "2026-07-17T00:01:00.000Z",
+    },
+    error: null,
+  };
 
+  it("passes only verified admin authority and redacted evidence to the atomic RPC", async () => {
     const rpc = vi.fn<(name: string, args: unknown) => void>();
 
     const client = createFakeSupabaseClient(async (input, init) => {
@@ -60,7 +59,7 @@ describe("Eve kill-switch control", () => {
 
     const result = await setEveKillSwitch({
       supabaseAdmin: client,
-      identity: createAdminIdentity(),
+      identity: createAdminEveAuditIdentity(admin),
       switchKey: "production_writes",
       enabled: true,
       expectedStateVersion: 1,
@@ -87,6 +86,83 @@ describe("Eve kill-switch control", () => {
         switchKey: "production_writes",
         stateVersion: 2,
       }),
+    );
+  });
+
+  it("refuses an operator session without a tenant before any database call", async () => {
+    const transport = vi.fn<typeof fetch>(async () =>
+      Response.json(resultFromDatabase.data),
+    );
+
+    const client = createFakeSupabaseClient(transport);
+    const rpc = vi.spyOn(client, "rpc");
+
+    await expect(
+      setEveKillSwitch({
+        sessionClient: client,
+        supabaseAdmin: client,
+        identity: createAdminEveAuditIdentity(admin, {
+          platformOperator: true,
+        }),
+        switchKey: "production_writes",
+        enabled: true,
+        expectedStateVersion: 1,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("allows a platform action without a tenant on the admin client", async () => {
+    const { client, rpc } = eveRpcClient(resultFromDatabase);
+
+    await expect(
+      setEveKillSwitch({
+        supabaseAdmin: client,
+        identity: createAdminEveAuditIdentity(admin, {
+          platformOperator: true,
+        }),
+        switchKey: "production_writes",
+        enabled: true,
+        expectedStateVersion: 1,
+      }),
+    ).resolves.toEqual(resultFromDatabase.data);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "set_eve_kill_switch",
+      expect.objectContaining({
+        p_tenant_id: null,
+        p_actor_role: "super_admin",
+      }),
+    );
+  });
+
+  it("propagates a refusal for an operator outside the requested tenant", async () => {
+    const otherTenant = "00000000-0000-4000-8000-000000000005";
+
+    const { client, rpc } = eveRpcClient({
+      data: null,
+      error: {
+        code: "42501",
+        message:
+          "platform: operator holds no active membership in this organization",
+      },
+    });
+
+    await expect(
+      setEveKillSwitch({
+        sessionClient: client,
+        identity: createAdminEveAuditIdentity(admin, {
+          platformOperator: true,
+          tenantId: otherTenant,
+        }),
+        switchKey: "production_writes",
+        enabled: true,
+        expectedStateVersion: 1,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "set_eve_kill_switch_for_operator",
+      expect.objectContaining({ p_tenant_id: otherTenant }),
     );
   });
 
@@ -187,7 +263,7 @@ describe("Eve kill-switch control", () => {
     await expect(
       setEveKillSwitch({
         supabaseAdmin: client,
-        identity: createAdminIdentity(),
+        identity: createAdminEveAuditIdentity(admin),
         switchKey: "active_runs",
         enabled: true,
         expectedStateVersion: 1,
