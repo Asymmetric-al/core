@@ -7,13 +7,21 @@
 -- and private.gift_receipt_facts_insert_guard no longer compare dates or time
 -- zones. Each returns to the definition in force before 20270257020000, with
 -- its owner, marks and grants unchanged. The staged-gift resolution trigger,
--- the waiting-gift trigger on legal_entities and their functions are
--- dropped. The paid_at, gift_date and gift_date_time_zone columns and every
--- value already resolved stay where they are; nothing fills them after this.
--- A gift posted while 20270257020000 was in force keeps its date.
+-- the waiting-gift trigger on legal_entities, the trigger that writes a
+-- resolved date into its intake row, the seal on that date and their
+-- functions are dropped. The paid_at, gift_date and gift_date_time_zone
+-- columns and every value already resolved stay where they are, including
+-- each paid_at the forward file filled and each intake row's date it wrote;
+-- nothing fills them after this, and an intake row's date is again as
+-- editable as before. A gift posted while 20270257020000 was in force keeps
+-- its date.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DROP TRIGGER donations_seal_gift_date ON public.donations;
+DROP FUNCTION private.donations_seal_gift_date();
+DROP TRIGGER staged_gifts_date_intake ON public.staged_gifts;
+DROP FUNCTION private.staged_gifts_date_intake();
 DROP TRIGGER legal_entities_resolve_waiting_gifts ON public.legal_entities;
 DROP FUNCTION private.legal_entities_resolve_waiting_gifts();
 DROP TRIGGER staged_gifts_resolve_gift_date ON public.staged_gifts;

@@ -3239,9 +3239,11 @@ On a fresh database, replay every forward migration in order instead.
 `20270257010000_al2671_issuer_tax_time_zone.sql` adds
 `legal_entities.tax_time_zone`, with no default. `20270257020000_al2671_gift_date_at_payment.sql`
 dates each new online gift once, when its payment is recorded: it takes the
-provider's payment time and converts it to that zone. Posting copies the date
-and the zone onto the posted gift and its receipt facts. Posting no longer reads
-the database session's date.
+provider's payment time and converts it to that zone. The same statement writes
+that date into the gift's intake row (`donations.gift_date`), which then never
+changes. Posting copies the date and the zone onto the posted gift and its
+receipt facts. Posting no longer reads the database session's date, and every
+screen and statement that shows the gift's date shows that one date.
 
 After a release that carries them, set the tax time zone of every legal entity.
 Use Mission Control, **Settings → Payments**, field **Tax time zone**, with an
@@ -3252,8 +3254,12 @@ payments are recorded, but none of them posts. Automatic posting answers
 `waiting` and skips them, and staff approval is refused with
 `staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
 entity has no tax time zone. Once the zone is set, each waiting gift is dated
-from its own payment time and posts at the next run or approval. A later change
-of zone leaves dated gifts as they are.
+from its own payment time, its intake row takes the same date, and it posts at
+the next run or approval. A later change of zone leaves dated gifts as they are.
+
+The migration also records the payment time (`paid_at`) of each line-based gift
+staged before the release and not yet posted, read from the gift's own stored
+provider event. Those gifts then wait for their zone like any other.
 
 A tenant provisioned with the 7-argument `public.provision_tenant` gets its
 first legal entity's zone from the last argument. The 6-argument form leaves it
@@ -3275,18 +3281,22 @@ SELECT g.tenant_id, g.id, g.paid_at
 ```
 
 A row of the second query whose `paid_at` is empty has no stored provider record
-of its payment time. It answers `staged_gift_payment_time_unknown` and does not
-post.
+of its payment time, whether it was staged before the release or after. It
+answers `staged_gift_payment_time_unknown` and does not post.
 
 Both files set `lock_timeout` to `5s`. They add nullable columns with no default
-and create triggers on `public.legal_entities` and `public.staged_gifts`. A long
-reader can make them stop with `55P03` before anything is applied: dispatch the
-release again. Their committed-checks are in their headers.
+and create triggers on `public.legal_entities`, `public.staged_gifts` and
+`public.donations`. `20270257020000` also writes `paid_at` on the unposted
+line-based staged gifts described above, holding only those rows until it
+commits. A long reader or a writer of one of those rows can make them stop with
+`55P03` before anything is applied: dispatch the release again. Their
+committed-checks are in their headers.
 
 To roll back, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
 first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
-role `postgres`. The added columns and every value already resolved stay, so the
-forward files cannot be applied again as they stand.
+role `postgres`. The added columns and every value already resolved stay,
+including each `paid_at` the migration recorded and each intake row's date it
+wrote, so the forward files cannot be applied again as they stand.
 
 ### Donor giving backfill
 

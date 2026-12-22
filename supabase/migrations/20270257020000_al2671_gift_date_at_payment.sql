@@ -1,4 +1,5 @@
 -- EXPAND-EXCEPTION: Replaces tenant_guard.approve_and_post_staged_gift, tenant_guard.auto_post_staged_gift, public.money_due_work, private.posted_gifts_insert_guard and private.gift_receipt_facts_insert_guard in place, each from its definition in force (pg_get_functiondef), keeping signature, return shape, marks, owner, grants and search_path; adds functions and triggers. The final REVOKE removes only this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-2671
+-- LOCK-REVIEWED: issue=AL-2671 The one UPDATE of public.staged_gifts (item 7) writes paid_at, from each gift's own stored provider event, only on line-based gifts staged before this release, not posted and with no paid_at: the gifts waiting to post, never the ledger. It holds ROW EXCLUSIVE, which no reader or other writer waits for, and the locks of those rows only until COMMIT; lock_timeout 5s stops it rather than queue behind a writer of one of them.
 -- AL-2671 / FR-01, part 2 of 2: an online gift is dated once, at payment, in
 -- its issuer's tax time zone, and posting no longer reads the session's date.
 --
@@ -30,7 +31,10 @@
 --    tax_time_zone, when the zone becomes set or changes): dates the entity's
 --    waiting, unposted line-based gifts from their own paid_at, in the zone
 --    just set. A gift already dated keeps its date and zone. updated_at is
---    not touched, so a reviewer's revision stays valid.
+--    not touched, so a reviewer's revision stays valid. It first locks the
+--    waiting gifts' intake rows (public.donations, FOR NO KEY UPDATE, in id
+--    order) and only then the gifts: every command that locks both takes the
+--    intake row first, so the two cannot deadlock.
 -- 4. tenant_guard.approve_and_post_staged_gift and
 --    tenant_guard.auto_post_staged_gift copy the staged gift's gift_date and
 --    gift_date_time_zone onto posted_gifts and gift_receipt_facts. An
@@ -50,25 +54,52 @@
 --    copies the posted gift's zone onto every receipt fact version, including
 --    the successor and reissue writers that copy the prior fact, and refuses
 --    a different one.
+-- 7. A line-based gift staged before this release has no paid_at only
+--    because it predates item 2. Before the triggers exist, each such gift
+--    not yet posted takes its paid_at from item 1, read from its own stored
+--    provider event, so its empty paid_at means what it means for a gift
+--    staged after: no stored provider record gives the time of its payment.
+--    Its date still waits for its issuer's zone (item 3). Nothing else of the
+--    row changes, updated_at included.
+-- 8. Trigger staged_gifts_date_intake (AFTER INSERT, and AFTER UPDATE OF
+--    gift_date), on line-based staged gifts: the statement that dates the
+--    staged gift, at payment (item 2) or when its zone is set (item 3), also
+--    writes that date into public.donations.gift_date of its intake row. One
+--    write, at resolution: an intake row's date is otherwise never written.
+-- 9. Trigger donations_seal_gift_date (BEFORE UPDATE of a line-based intake
+--    row whose gift_date would change): once the intake's staged gift is
+--    dated, the row's gift_date is that date and no statement changes it,
+--    whoever runs it (23514 donation_gift_date_sealed); a later zone change
+--    dates nothing already dated (items 2 and 3). Before its gift is dated,
+--    an intake row is as editable as before. The column keeps NOT NULL and
+--    its default, and no reader changes: each one that reads an intake's
+--    date now reads the date its posted gift carries.
 --
 -- Imported gifts (tenant_guard.post_import_gift) keep the date their file
--- supplies, and the legacy header intake is still refused by both posting
--- functions; neither is changed here. Posted gifts are immutable and none
--- exists on the hosted databases, so nothing is corrected.
+-- supplies and have no intake or staged row, and the legacy header intake is
+-- still refused by both posting functions; neither is changed here, and items
+-- 8 and 9 never touch either. Posted gifts are immutable and none exists on
+-- the hosted databases, so nothing is corrected, and no intake row's existing
+-- date is rewritten.
 --
--- Locks: CREATE TRIGGER on public.staged_gifts (a listed large table) and on
--- public.legal_entities takes SHARE ROW EXCLUSIVE for the catalog change only,
--- with no scan. CREATE OR REPLACE FUNCTION takes catalog locks only. No row of
--- any business table is read or written. lock_timeout = '5s' stops rather
--- than queue behind traffic.
+-- Locks: CREATE TRIGGER on public.staged_gifts and public.donations (listed
+-- large tables) and on public.legal_entities takes SHARE ROW EXCLUSIVE for the
+-- catalog change only, with no scan. CREATE OR REPLACE FUNCTION takes catalog
+-- locks only. The one row write is item 7's UPDATE of public.staged_gifts
+-- (LOCK-REVIEWED above), which reads public.stripe_connect_events,
+-- public.payment_event_cases and public.donations without locking them; no
+-- other row of a business table is read or written. lock_timeout = '5s' stops
+-- rather than queue behind traffic.
 --
 -- Recovery. Nothing here is written to run twice: a run lost between its
 -- COMMIT and its ledger row stops on the next run at its first CREATE
--- FUNCTION (42723). This file has committed when this read-only check is
--- true: SELECT to_regprocedure('private.staged_gift_paid_at(uuid,uuid,text,text)')
--- IS NOT NULL. Then follow the steps of docs/ops/release-job.md, "If the
--- migration committed but its ledger row is missing", with this check and
--- this file's version, 20270257020000, in place of the section's own.
+-- FUNCTION (42723), before item 7's UPDATE. Item 7 runs in this file's one
+-- transaction, so a run that stops before its COMMIT leaves every paid_at as
+-- it was. This file has committed when this read-only check is true: SELECT
+-- to_regprocedure('private.staged_gift_paid_at(uuid,uuid,text,text)') IS NOT
+-- NULL. Then follow the steps of docs/ops/release-job.md, "If the migration
+-- committed but its ledger row is missing", with this check and this file's
+-- version, 20270257020000, in place of the section's own.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -123,6 +154,27 @@ $$;
 ALTER FUNCTION private.staged_gift_paid_at(UUID, UUID, TEXT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.staged_gift_paid_at(UUID, UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
+
+UPDATE public.staged_gifts AS g
+   SET paid_at = w.paid_at
+  FROM (
+    SELECT s.id,
+           private.staged_gift_paid_at(s.tenant_id, s.donation_id, s.stripe_event_id, s.stripe_payment_intent_id) AS paid_at
+      FROM public.staged_gifts AS s
+     WHERE s.intake_format = 'line_based'
+       AND s.paid_at IS NULL
+       AND s.gift_date IS NULL
+       AND s.status <> 'posted'
+       AND NOT EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS p
+          WHERE p.tenant_id = s.tenant_id
+            AND p.staged_gift_id = s.id
+       )
+  ) AS w
+ WHERE g.id = w.id
+   AND g.paid_at IS NULL
+   AND w.paid_at IS NOT NULL;
 
 CREATE FUNCTION private.staged_gifts_resolve_gift_date()
 RETURNS TRIGGER
@@ -223,6 +275,21 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+  PERFORM 1
+     FROM public.donations AS d
+    WHERE d.tenant_id = NEW.tenant_id
+      AND d.id IN (
+        SELECT s.donation_id
+          FROM public.staged_gifts AS s
+         WHERE s.tenant_id = NEW.tenant_id
+           AND s.legal_entity_id = NEW.id
+           AND s.intake_format = 'line_based'
+           AND s.gift_date IS NULL
+           AND s.status <> 'posted'
+      )
+    ORDER BY d.id
+      FOR NO KEY UPDATE OF d;
+
   UPDATE public.staged_gifts AS g
      SET paid_at = w.paid_at,
          gift_date = (w.paid_at AT TIME ZONE NEW.tax_time_zone)::DATE,
@@ -264,6 +331,78 @@ CREATE TRIGGER legal_entities_resolve_waiting_gifts
   FOR EACH ROW
   WHEN (NEW.tax_time_zone IS NOT NULL AND NEW.tax_time_zone IS DISTINCT FROM OLD.tax_time_zone)
   EXECUTE FUNCTION private.legal_entities_resolve_waiting_gifts();
+
+CREATE FUNCTION private.staged_gifts_date_intake()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.gift_date IS NOT NULL THEN
+    RETURN NULL;
+  END IF;
+
+  UPDATE public.donations AS d
+     SET gift_date = NEW.gift_date
+   WHERE d.tenant_id = NEW.tenant_id
+     AND d.id = NEW.donation_id
+     AND d.intake_format = 'line_based'
+     AND d.gift_date IS DISTINCT FROM NEW.gift_date;
+
+  RETURN NULL;
+END;
+$$;
+
+ALTER FUNCTION private.staged_gifts_date_intake() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.staged_gifts_date_intake()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER staged_gifts_date_intake
+  AFTER INSERT OR UPDATE OF gift_date ON public.staged_gifts
+  FOR EACH ROW
+  WHEN (NEW.intake_format = 'line_based' AND NEW.gift_date IS NOT NULL)
+  EXECUTE FUNCTION private.staged_gifts_date_intake();
+
+CREATE FUNCTION private.donations_seal_gift_date()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_resolved DATE;
+BEGIN
+  SELECT s.gift_date
+    INTO v_resolved
+    FROM public.staged_gifts AS s
+   WHERE s.tenant_id = OLD.tenant_id
+     AND s.donation_id = OLD.id
+     AND s.gift_date IS NOT NULL;
+
+  IF v_resolved IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.gift_date = v_resolved AND OLD.gift_date IS DISTINCT FROM v_resolved THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'donation_gift_date_sealed'
+    USING ERRCODE = '23514',
+          DETAIL = 'A line-based gift''s date is the date resolved for it at payment and never changes.';
+END;
+$$;
+
+ALTER FUNCTION private.donations_seal_gift_date() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.donations_seal_gift_date()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER donations_seal_gift_date
+  BEFORE UPDATE ON public.donations
+  FOR EACH ROW
+  WHEN (OLD.intake_format = 'line_based' AND NEW.gift_date IS DISTINCT FROM OLD.gift_date)
+  EXECUTE FUNCTION private.donations_seal_gift_date();
 
 CREATE OR REPLACE FUNCTION private.posted_gifts_insert_guard()
  RETURNS trigger
