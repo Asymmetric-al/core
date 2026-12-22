@@ -10,7 +10,9 @@ import {
 } from "./cms-skip-if-no-payload";
 import {
   createDraftPage,
+  deleteDocument,
   fixturePerson,
+  NO_IDLE_CONNECTION,
   signInAs,
   signsInThroughStub,
   siteOf,
@@ -106,9 +108,11 @@ async function deleteNativeDraftIfCreated(
     return;
   }
 
-  const deleted = await page.request.delete(
-    `${adminBaseURL}/web-studio/api/pages/${documentId}`,
-    { headers: await writeHeaders(page, adminBaseURL) },
+  const deleted = await deleteDocument(
+    page,
+    adminBaseURL,
+    "pages",
+    String(documentId),
   );
 
   if (signsInThroughStub) {
@@ -161,14 +165,18 @@ async function cleanupPickerDraftIfNeeded(
     return;
   }
 
-  await (signsInThroughStub
-    ? page.request.delete(
-        `${adminBaseURL}/web-studio/api/pages/${documentId}`,
-        {
-          headers: await writeHeaders(page, adminBaseURL),
-        },
-      )
-    : deletePageDirectly(documentId));
+  if (signsInThroughStub) {
+    const deleted = await deleteDocument(
+      page,
+      adminBaseURL,
+      "pages",
+      String(documentId),
+    );
+
+    expect(deleted.status()).toBe(200);
+  } else {
+    await deletePageDirectly(documentId);
+  }
 }
 
 function recordDraftCleanupAnnotation(cleanupErrors: unknown[]) {
@@ -269,7 +277,10 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/pages?draft=true`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: {
             title: "Native draft check",
             slug,
@@ -308,6 +319,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
 
       const opened = await page.request.get(
         `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+        { headers: NO_IDLE_CONNECTION },
       );
 
       expect(opened.ok()).toBe(true);
@@ -343,6 +355,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           async () => {
             const response = await page.request.get(
               `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+              { headers: NO_IDLE_CONNECTION },
             );
 
             const doc = response.ok()
@@ -406,7 +419,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/pages?draft=true`,
         {
-          headers,
+          headers: { ...headers, ...NO_IDLE_CONNECTION },
           data: {
             title: "Picker and delete check",
             slug: `picker-delete-check-${Date.now()}`,
