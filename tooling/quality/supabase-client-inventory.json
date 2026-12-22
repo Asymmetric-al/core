@@ -14656,15 +14656,6 @@
     "database": "generated"
   },
   {
-    "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-manifest-edit.test.ts",
-    "scope": "test",
-    "line": 145,
-    "column": 21,
-    "kind": "call",
-    "name": "stubClient",
-    "database": "generated"
-  },
-  {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
     "line": 87,
@@ -14712,7 +14703,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/donor-anonymous-mutations.test.ts",
     "scope": "test",
-    "line": 38,
+    "line": 28,
     "column": 1,
     "kind": "wrapper",
     "name": "entry",
@@ -14721,7 +14712,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/donor-anonymous-mutations.test.ts",
     "scope": "test",
-    "line": 39,
+    "line": 29,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -14730,7 +14721,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/donor-anonymous-mutations.test.ts",
     "scope": "test",
-    "line": 67,
+    "line": 57,
     "column": 20,
     "kind": "call",
     "name": "entry",
@@ -14767,15 +14758,6 @@
     "file": "tests/unit/packages/api/missionary-portal/donor-mutations.test.ts",
     "scope": "test",
     "line": 87,
-    "column": 22,
-    "kind": "call",
-    "name": "entryClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/donor-mutations.test.ts",
-    "scope": "test",
-    "line": 107,
     "column": 22,
     "kind": "call",
     "name": "entryClient",
