@@ -210,6 +210,95 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
     expect(only(recovery(file(proseCteWrite, BODY))).detail).toContain(
       "writes or locks",
     );
+
+    const proseWordSelectOnly = [
+      "-- Recovery. A second run stops at its first CREATE POLICY (42710), the",
+      `-- staff SELECT policy. This file's version is ${VERSION}.`,
+    ];
+
+    expect(only(recovery(file(proseWordSelectOnly, BODY))).detail).toContain(
+      "read-only check",
+    );
+
+    const proseRevokeSelectFrom = [
+      "-- Recovery. A second run stops at REVOKE SELECT ON public.gifts FROM",
+      `-- authenticated. Follow docs/ops/release-job.md with version ${VERSION}.`,
+    ];
+
+    expect(only(recovery(file(proseRevokeSelectFrom, BODY))).detail).toContain(
+      "read-only check",
+    );
+
+    const proseSelectBeforeWriteCte = [
+      "-- Recovery. A second run stops at the staff SELECT policy (42710).",
+      "-- Committed when: WITH cleared AS (DELETE FROM public.gifts RETURNING id)",
+      "-- SELECT count(*) = 0 FROM cleared; follow docs/ops/release-job.md with",
+      `-- this file's version, ${VERSION}.`,
+    ];
+
+    expect(
+      only(recovery(file(proseSelectBeforeWriteCte, BODY))).detail,
+    ).toContain("writes or locks");
+
+    const unclosedBlock = BLOCK_RECOVERY.filter(
+      (line) => !line.includes("Check ends"),
+    );
+
+    expect(only(recovery(file(unclosedBlock, BODY))).detail).toContain(
+      "Check ends",
+    );
+
+    const unclosedBlockWithWriteAfterSemicolon = [
+      "-- Recovery. Every statement runs again unchanged.",
+      "-- Check begins",
+      "--   SELECT 1 FROM pg_catalog.pg_class LIMIT 1;",
+      "--   DELETE FROM public.gifts;",
+      `-- Version ${VERSION}.`,
+    ];
+
+    expect(
+      only(recovery(file(unclosedBlockWithWriteAfterSemicolon, BODY))).detail,
+    ).toContain("Check ends");
+
+    const blockLockingSelect = BLOCK_RECOVERY.map((line) =>
+      line.startsWith("--   SELECT")
+        ? "--   SELECT id FROM public.gifts FOR SHARE;"
+        : line,
+    );
+
+    expect(only(recovery(file(blockLockingSelect, BODY))).detail).toContain(
+      "writes or locks",
+    );
+
+    const blockSelectInto = BLOCK_RECOVERY.map((line) =>
+      line.startsWith("--   SELECT")
+        ? "--   SELECT id INTO TEMP TABLE copied_gifts FROM public.gifts;"
+        : line,
+    );
+
+    expect(only(recovery(file(blockSelectInto, BODY))).detail).toContain(
+      "writes or locks",
+    );
+
+    const blockAdvisoryXactLock = BLOCK_RECOVERY.map((line) =>
+      line.startsWith("--   SELECT")
+        ? "--   SELECT pg_advisory_xact_lock(42);"
+        : line,
+    );
+
+    expect(only(recovery(file(blockAdvisoryXactLock, BODY))).detail).toContain(
+      "writes or locks",
+    );
+
+    const blockRefresh = BLOCK_RECOVERY.map((line) =>
+      line.startsWith("--   SELECT")
+        ? "--   SELECT 1; REFRESH MATERIALIZED VIEW public.mv;"
+        : line,
+    );
+
+    expect(only(recovery(file(blockRefresh, BODY))).detail).toContain(
+      "writes or locks",
+    );
   });
 
   it("reads the paragraph only in the header, before the first statement", () => {
@@ -265,6 +354,10 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
     [
       "one millisecond and a quoted lock_timeout identifier",
       "BEGIN;\nSET LOCAL \"lock_timeout\" = '1ms';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+    ],
+    [
+      "set_config for a different setting such as statement_timeout",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT pg_catalog.set_config('statement_timeout', '30s', true);\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
     ],
   ])("accepts %s", (_case, sql) => {
     expect(lockTimeout(sql)).toEqual([]);
@@ -365,6 +458,31 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
       "a quoted RESET lock_timeout after a bounded lock_timeout",
       "BEGIN;\nSET LOCAL lock_timeout = '5s';\nRESET \"lock_timeout\";\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
       4,
+    ],
+    [
+      "set_config('lock_timeout', '0', true) after a bounded SET LOCAL",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT set_config('lock_timeout', '0', true);\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+    [
+      "a DO block that lifts lock_timeout before later DDL",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nDO $$ BEGIN SET LOCAL lock_timeout = 0; END $$;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+    [
+      "a DO block that lifts lock_timeout before DDL inside the same DO block",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nDO $$ BEGIN SET LOCAL lock_timeout = 0; ALTER TABLE public.gifts ADD COLUMN note text; END $$;\nCOMMIT;\n",
+      3,
+    ],
+    [
+      "DISCARD ALL after a session SET lock_timeout",
+      "SET lock_timeout = '5s';\nDISCARD ALL;\nALTER TABLE public.gifts ADD COLUMN note text;\n",
+      3,
+    ],
+    [
+      "a pg_notify paired with another function call in the same SELECT",
+      "SELECT pg_notify('pgrst', 'reload schema'), public.some_function();\n",
+      1,
     ],
   ])("refuses %s", (_case, sql, line) => {
     const problem = only(lockTimeout(sql));

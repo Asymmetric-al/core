@@ -1648,6 +1648,47 @@ describe("AL-2671 FR-27: an expand header waives findings it names, never unseen
       ],
       [],
     ],
+    [
+      "the role is postgres, which owns schemas it created and holds built-in schema privileges",
+      [
+        "BEGIN;",
+        "GRANT CREATE ON SCHEMA private TO postgres;",
+        "REVOKE CREATE ON SCHEMA private FROM postgres;",
+        "COMMIT;",
+      ],
+      ["CREATE SCHEMA private;"],
+    ],
+    [
+      "the schema is platform-managed and may already carry platform grants",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA auth TO authenticated;",
+        "REVOKE USAGE ON SCHEMA auth FROM authenticated;",
+        "COMMIT;",
+      ],
+      [],
+    ],
+    [
+      "an earlier migration made the role the schema owner",
+      [
+        "BEGIN;",
+        "GRANT CREATE ON SCHEMA custom_app TO tenant_guard;",
+        "REVOKE CREATE ON SCHEMA custom_app FROM tenant_guard;",
+        "COMMIT;",
+      ],
+      ["CREATE SCHEMA custom_app AUTHORIZATION tenant_guard;"],
+    ],
+    [
+      "the same file transferred schema ownership to the role before the revoke",
+      [
+        "ALTER SCHEMA custom_app OWNER TO tenant_guard;",
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA custom_app TO tenant_guard;",
+        "REVOKE USAGE ON SCHEMA custom_app FROM tenant_guard;",
+        "COMMIT;",
+      ],
+      ["CREATE SCHEMA custom_app;"],
+    ],
   ])("still reports the revoke when %s", (_case, lines, earlierSql) => {
     expect(
       findDestructiveStatements(lines.join("\n"), { earlierSql }),

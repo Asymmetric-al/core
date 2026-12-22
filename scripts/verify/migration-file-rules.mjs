@@ -36,9 +36,6 @@ const SAVEPOINT_RELEASE_RE = new RegExp(
   "i",
 );
 
-const NOTIFY_RE =
-  /^(?:NOTIFY\b|SELECT\s+(?:pg_catalog\s*\.\s*)?pg_notify\s*\([^;]*\)$)/i;
-
 const CONCURRENT_INDEX_RE =
   /^(?:CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY|DROP\s+INDEX\s+CONCURRENTLY|REINDEX\b[\s\S]*\bCONCURRENTLY)\b/i;
 
@@ -46,10 +43,22 @@ const SECOND_RUN_RE =
   /\b(?:second|next)\s+run\b|\bre-?run(?:s|ning)?\b|\bruns?\s+(?:it\s+)?again\b|\b(?:succeeds|applies)\s+again\b|\btwice\b/i;
 
 const WRITE_RE =
-  /\b(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE|ALTER|CREATE|DROP|GRANT|REVOKE|CALL|COPY|LOCK|VACUUM|REINDEX|CLUSTER|NEXTVAL|SETVAL|SET_CONFIG|PG_ADVISORY_LOCK)\b/i;
+  /\b(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE|ALTER|CREATE|DROP|GRANT|REVOKE|CALL|COPY|LOCK|VACUUM|REINDEX|CLUSTER|REFRESH|NEXTVAL|SETVAL|SET_CONFIG|PG_ADVISORY_(?:XACT_)?LOCK(?:_SHARED)?)\b|\bFOR\s+(?:(?:NO\s+KEY\s+)?UPDATE|(?:KEY\s+)?SHARE)\b|\bSELECT\b[\s\S]*?\bINTO\s+(?:(?:TEMP(?:ORARY)?|UNLOGGED)\s+)?(?:TABLE\s+)?[A-Za-z_"]/i;
+
+const WRITE_START_RE =
+  /^(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE|ALTER|CREATE|DROP|GRANT|REVOKE|CALL|COPY|LOCK|VACUUM|REINDEX|CLUSTER|REFRESH)\b/i;
 
 const PROSE_CTE_RE =
-  /\bWITH\s+(?:RECURSIVE\s+)?(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+")\s*(?:\([^)]*\)\s*)?AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\(/i;
+  /\bWITH\s+(?:RECURSIVE\s+)?(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+")\s*(?:\([^)]*\)\s*)?AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\(/gi;
+
+const PROSE_SELECT_QUERY_RE =
+  /^SELECT\s+(?:(?:NOT\s+)?EXISTS\s*\(|\(|(?:DISTINCT\s+)?(?:[A-Za-z_][\w$]*\s*\.\s*)*[A-Za-z_][\w$]*\s*\()/i;
+
+const PROSE_SELECT_FROM_RE =
+  /^SELECT\s+(?:(?:ALL|DISTINCT(?:\s+ON\s*\([^)]*\))?)\s+)?(?!(?:ON|INTO|FROM|WHERE|POLICY|PRIVILEGE|PRIVILEGES|GRANTS?|RIGHTS?|ACCESS|STATEMENT|STATEMENTS|THE|A|AN)\b)(?:\*|\d+|''|true\b|false\b|(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+")(?:\s*\.\s*(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+"|\*))?(?:\s*::\s*[A-Za-z_][\w$]*(?:\s*\.\s*[A-Za-z_][\w$]*)?)?(?:\s+(?:AS\s+)?(?!(?:ON|POLICY|PRIVILEGE|PRIVILEGES|GRANTS?|RIGHTS?|ACCESS|STATEMENT|STATEMENTS|TO|FOR|IN|THE|A|AN)\b)(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+"))?(?:\s*,\s*[^;]+?)?)\s+FROM\b/i;
+
+const DO_LOCK_TIMEOUT_RE =
+  /\block_timeout\b|\bRESET\s+ALL\b|\bDISCARD\s+ALL\b/i;
 
 const DOLLAR_TAG_RE =
   /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/y;
@@ -63,6 +72,7 @@ function normalizeIdentifier(raw) {
 function stripCommentsAndCaptureLiterals(sql) {
   let out = "";
   const literals = [];
+  const bodies = [];
   let i = 0;
   const n = sql.length;
 
@@ -191,7 +201,9 @@ function stripCommentsAndCaptureLiterals(sql) {
             }
           }
 
-          out += `${"\n".repeat(newlines)} `;
+          const index = bodies.length;
+          bodies.push(sql.slice(i + tag.length, end));
+          out += `$${index}$${"\n".repeat(newlines)} `;
           i = end + tag.length;
           continue;
         }
@@ -202,7 +214,76 @@ function stripCommentsAndCaptureLiterals(sql) {
     i += 1;
   }
 
-  return { text: out, literals };
+  return { text: out, literals, bodies };
+}
+
+function stripSqlCommentsOnly(sql) {
+  let out = "";
+  let i = 0;
+  const n = sql.length;
+
+  while (i < n) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (ch === "-" && next === "-") {
+      while (i < n && sql[i] !== "\n") {
+        i += 1;
+      }
+
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+
+      while (i < n && depth > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") {
+          depth += 1;
+          i += 2;
+        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+          depth -= 1;
+          i += 2;
+        } else {
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
+          i += 1;
+        }
+      }
+
+      out += " ";
+      continue;
+    }
+
+    if (ch === "'") {
+      out += ch;
+      i += 1;
+
+      while (i < n) {
+        if (sql[i] === "'" && sql[i + 1] === "'") {
+          out += "''";
+          i += 2;
+        } else if (sql[i] === "'") {
+          out += "'";
+          i += 1;
+          break;
+        } else {
+          out += sql[i];
+          i += 1;
+        }
+      }
+
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
 }
 
 function statements(sql) {
@@ -212,7 +293,7 @@ function statements(sql) {
 }
 
 function statementsWithLiterals(sql) {
-  const { text, literals } = stripCommentsAndCaptureLiterals(sql);
+  const { text, literals, bodies } = stripCommentsAndCaptureLiterals(sql);
 
   return {
     items: splitStatementsWithLines(text).map(({ text: body, line }) => ({
@@ -220,6 +301,7 @@ function statementsWithLiterals(sql) {
       line,
     })),
     literals,
+    bodies,
   };
 }
 
@@ -313,45 +395,86 @@ function extractProseSql(text, start) {
       depth += 1;
     } else if (ch === ")") {
       depth = Math.max(0, depth - 1);
+    } else if (depth === 0 && ch === ";") {
+      const rest = text.slice(i + 1).trimStart();
+
+      if (WRITE_START_RE.test(rest)) {
+        out += "; ";
+        continue;
+      }
+
+      return { sql: out, end: i + 1 };
     } else if (
       depth === 0 &&
-      (ch === ";" || (ch === "." && /^(?:\s|$)/.test(text.slice(i + 1, i + 2))))
+      ch === "." &&
+      /^(?:\s|$)/.test(text.slice(i + 1, i + 2))
     ) {
-      return out;
+      return { sql: out, end: i + 1 };
     }
 
     out += ch;
   }
 
-  return out;
+  return { sql: out, end: text.length };
+}
+
+function isProseSelectQuery(sql) {
+  return PROSE_SELECT_QUERY_RE.test(sql) || PROSE_SELECT_FROM_RE.test(sql);
 }
 
 function committedCheck(text) {
-  const block = /^\s*Check begins\b[^\n]*\n([\s\S]*?)^\s*Check ends\b/m.exec(
-    text,
-  );
+  if (/^\s*Check begins\b/m.test(text)) {
+    const block = /^\s*Check begins\b[^\n]*\n([\s\S]*?)^\s*Check ends\b/m.exec(
+      text,
+    );
 
-  if (block) {
-    return /\bSELECT\b/i.test(block[1])
-      ? block[1].replaceAll(/'(?:[^']|'')*'/g, "''")
-      : null;
+    if (!block) {
+      return { unclosed: true };
+    }
+
+    const sql = block[1].replaceAll(/'(?:[^']|'')*'/g, "''");
+
+    return /\bSELECT\b/i.test(sql) ? { checks: [sql] } : null;
   }
 
-  const cteMatch = PROSE_CTE_RE.exec(text);
-  const selectMatch = /\bSELECT\b/i.exec(text);
+  const starts = [];
 
-  const start =
-    cteMatch && (!selectMatch || cteMatch.index < selectMatch.index)
-      ? cteMatch.index
-      : (selectMatch?.index ?? -1);
-
-  if (start === -1) {
-    return null;
+  for (const match of text.matchAll(PROSE_CTE_RE)) {
+    starts.push({ index: match.index, kind: "cte" });
   }
 
-  const sql = extractProseSql(text, start);
+  for (const match of text.matchAll(/\bSELECT\b/gi)) {
+    starts.push({ index: match.index, kind: "select" });
+  }
 
-  return /\bSELECT\b/i.test(sql) ? sql : null;
+  starts.sort((a, b) => a.index - b.index || (a.kind === "cte" ? -1 : 1));
+
+  const checks = [];
+  let lastEnd = -1;
+
+  for (const { index, kind } of starts) {
+    if (index < lastEnd) {
+      continue;
+    }
+
+    const { sql, end } = extractProseSql(text, index);
+
+    if (kind === "cte") {
+      if (/\bSELECT\b/i.test(sql) || WRITE_RE.test(sql)) {
+        checks.push(sql);
+        lastEnd = end;
+      }
+
+      continue;
+    }
+
+    if (isProseSelectQuery(sql)) {
+      checks.push(sql);
+      lastEnd = end;
+    }
+  }
+
+  return checks.length > 0 ? { checks } : null;
 }
 
 export function recoveryProblems(sql, version) {
@@ -385,10 +508,26 @@ export function recoveryProblems(sql, version) {
     at(
       'the "Recovery." paragraph gives no read-only check: a SELECT that is true only once this file has committed.',
     );
-  } else if (WRITE_RE.test(check)) {
+  } else if (check.unclosed) {
     at(
-      `the "Recovery." paragraph's read-only check writes or locks (${WRITE_RE.exec(check)[0]}): give a SELECT that only reads.`,
+      'the "Recovery." paragraph opens "Check begins" without a matching "Check ends" around its read-only check.',
     );
+  } else {
+    const writing = check.checks
+      .map((candidate) => WRITE_RE.exec(candidate))
+      .find(Boolean);
+
+    if (writing) {
+      at(
+        `the "Recovery." paragraph's read-only check writes or locks (${writing[0]}): give a SELECT that only reads.`,
+      );
+    } else if (
+      !check.checks.some((candidate) => /\bSELECT\b/i.test(candidate))
+    ) {
+      at(
+        'the "Recovery." paragraph gives no read-only check: a SELECT that is true only once this file has committed.',
+      );
+    }
   }
 
   if (!new RegExp(`\\b${version}\\b`).test(paragraph.text)) {
@@ -447,8 +586,147 @@ function findSavepoint(savepoints, name) {
   return -1;
 }
 
+function findMatchingParen(text, openIndex) {
+  let depth = 0;
+
+  for (let i = openIndex; i < text.length; i += 1) {
+    if (text[i] === "(") {
+      depth += 1;
+    } else if (text[i] === ")") {
+      depth -= 1;
+
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+
+  return -1;
+}
+
+function splitTopLevelArgs(inner) {
+  const args = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] === "(") {
+      depth += 1;
+    } else if (inner[i] === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (inner[i] === "," && depth === 0) {
+      args.push(inner.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+
+  args.push(inner.slice(start).trim());
+
+  return args;
+}
+
+function isNotifyOnly(statementText) {
+  if (/^NOTIFY\b/i.test(statementText)) {
+    return true;
+  }
+
+  const match = /^SELECT\s+(?:pg_catalog\s*\.\s*)?pg_notify\s*\(/i.exec(
+    statementText,
+  );
+
+  if (!match) {
+    return false;
+  }
+
+  const openIndex = match[0].length - 1;
+  const closeIndex = findMatchingParen(statementText, openIndex);
+
+  if (closeIndex !== statementText.length - 1) {
+    return false;
+  }
+
+  const inner = statementText.slice(openIndex + 1, closeIndex);
+
+  return !/[A-Za-z_]\s*\(/.test(inner);
+}
+
+function setConfigLockTimeoutEffect(statementText, literals) {
+  let effect = null;
+
+  for (const match of statementText.matchAll(/\bset_config\s*\(/gi)) {
+    const openIndex = match.index + match[0].length - 1;
+    const closeIndex = findMatchingParen(statementText, openIndex);
+
+    const inner =
+      closeIndex === -1
+        ? statementText.slice(openIndex + 1)
+        : statementText.slice(openIndex + 1, closeIndex);
+
+    const args = splitTopLevelArgs(inner);
+    const nameMatch = /^'(\d+)'$/.exec(args[0] ?? "");
+
+    if (
+      nameMatch &&
+      literals[Number(nameMatch[1])]?.trim().toLowerCase() !== "lock_timeout"
+    ) {
+      continue;
+    }
+
+    const isLocal = (args[2] ?? "").toLowerCase() === "true";
+
+    if (!isLocal) {
+      return "session";
+    }
+
+    effect = "local";
+  }
+
+  return effect;
+}
+
+function doBlockLockTimeoutEffect(statementText, bodies) {
+  if (!/^DO\b/i.test(statementText)) {
+    return null;
+  }
+
+  let effect = null;
+
+  for (const match of statementText.matchAll(/\$(\d+)\$/g)) {
+    const rawBody = bodies[Number(match[1])];
+
+    if (rawBody === undefined) {
+      continue;
+    }
+
+    const stripped = stripSqlCommentsOnly(rawBody);
+    const hit = DO_LOCK_TIMEOUT_RE.exec(stripped);
+
+    if (!hit) {
+      continue;
+    }
+
+    const semi = stripped.indexOf(";", hit.index);
+    const tail = semi === -1 ? "" : stripped.slice(semi + 1).trim();
+
+    if (tail && !/^(?:END(?:\s+(?:IF|LOOP|CASE))?\s*;?\s*)*$/i.test(tail)) {
+      return "inside";
+    }
+
+    effect = "after";
+  }
+
+  return effect;
+}
+
+function lockTimeoutProblem(line) {
+  return {
+    line,
+    detail: `runs with no lock_timeout of at most ${MAX_LOCK_TIMEOUT_MS / 1000}s in force, and the release job sets none: a lock this statement waits for holds up every reader and writer queued behind it for as long as it waits. Start each transaction with SET LOCAL lock_timeout = '5s', or set lock_timeout for the session before a statement outside one.`,
+  };
+}
+
 export function lockTimeoutProblems(sql) {
-  const { items, literals } = statementsWithLiterals(sql);
+  const { items, literals, bodies } = statementsWithLiterals(sql);
   let inTransaction = false;
   let session = false;
   let txStartSession = false;
@@ -555,7 +833,8 @@ export function lockTimeoutProblems(sql) {
     }
 
     if (
-      /^RESET\s+(?:lock_timeout\b|"lock_timeout"(?=\s|$)|ALL\b)/i.test(text)
+      /^RESET\s+(?:lock_timeout\b|"lock_timeout"(?=\s|$)|ALL\b)/i.test(text) ||
+      /^DISCARD\s+ALL\b/i.test(text)
     ) {
       session = false;
       local = inTransaction ? false : null;
@@ -565,18 +844,33 @@ export function lockTimeoutProblems(sql) {
     if (
       /^(?:SET|RESET)\b/i.test(text) ||
       CONCURRENT_INDEX_RE.test(text) ||
-      NOTIFY_RE.test(text)
+      isNotifyOnly(text)
     ) {
       continue;
     }
 
     if (!(local ?? session)) {
-      return [
-        {
-          line,
-          detail: `runs with no lock_timeout of at most ${MAX_LOCK_TIMEOUT_MS / 1000}s in force, and the release job sets none: a lock this statement waits for holds up every reader and writer queued behind it for as long as it waits. Start each transaction with SET LOCAL lock_timeout = '5s', or set lock_timeout for the session before a statement outside one.`,
-        },
-      ];
+      return [lockTimeoutProblem(line)];
+    }
+
+    const setConfigEffect = setConfigLockTimeoutEffect(text, literals);
+
+    if (setConfigEffect === "session") {
+      session = false;
+      local = inTransaction ? false : null;
+    } else if (setConfigEffect === "local" && inTransaction) {
+      local = false;
+    }
+
+    const doEffect = doBlockLockTimeoutEffect(text, bodies);
+
+    if (doEffect === "inside") {
+      return [lockTimeoutProblem(line)];
+    }
+
+    if (doEffect === "after") {
+      session = false;
+      local = inTransaction ? false : null;
     }
   }
 

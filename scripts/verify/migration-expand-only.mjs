@@ -583,12 +583,70 @@ function isFresh(state, kind, target) {
 
 const SCHEMA_PRIVILEGES = ["usage", "create"];
 
+const PLATFORM_SCHEMAS = new Set([
+  "public",
+  "auth",
+  "storage",
+  "extensions",
+  "graphql",
+  "graphql_public",
+  "realtime",
+  "vault",
+  "supabase_migrations",
+]);
+
+function schemaOwnerChange(text) {
+  if (/^CREATE\s+SCHEMA\b/i.test(text)) {
+    const tokens = objectTokens(text);
+    take(tokens, "create", "schema");
+    take(tokens, "if", "not", "exists");
+
+    if (take(tokens, "authorization")) {
+      const owner = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return OBJECT_ROLES.has(owner) ? { target: owner, owner } : null;
+    }
+
+    const target = normalizeQualifiedName(tokens.shift() ?? "");
+
+    if (target && take(tokens, "authorization")) {
+      const owner = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return OBJECT_ROLES.has(owner) ? { target, owner } : null;
+    }
+
+    return null;
+  }
+
+  if (/^ALTER\s+SCHEMA\b/i.test(text)) {
+    const tokens = objectTokens(text);
+    take(tokens, "alter", "schema");
+    const target = normalizeQualifiedName(tokens.shift() ?? "");
+
+    if (target && take(tokens, "owner", "to")) {
+      const owner = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return OBJECT_ROLES.has(owner) ? { target, owner } : null;
+    }
+  }
+
+  return null;
+}
+
 const SCHEMA_TX_CONTROL =
   /^(?:BEGIN|START\s+TRANSACTION|SAVEPOINT|RELEASE(?:\s+SAVEPOINT)?|ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?|(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?)\b/i;
 
 function pushSchemaAccessCommand(commands, text, state, possible) {
   if (PATH_CHANGE.test(text)) {
     state.changedPath = true;
+  }
+
+  const ownership = schemaOwnerChange(text);
+
+  if (ownership) {
+    commands.push({ ...ownership, possible });
+
+    return;
   }
 
   if (
@@ -666,6 +724,10 @@ function schemaAccessCommands(sql) {
 const schemaAccessCache = new Map();
 
 function heldInEarlierSql(target, role, privilege, earlierSql) {
+  if (role === "postgres" || PLATFORM_SCHEMAS.has(target)) {
+    return true;
+  }
+
   const txState = { held: false };
 
   for (const sql of earlierSql ?? []) {
@@ -703,6 +765,14 @@ function heldInEarlierSql(target, role, privilege, earlierSql) {
           }
 
           doStartHeld = txState.held;
+        }
+
+        continue;
+      }
+
+      if (command.owner) {
+        if (command.owner === role && command.target === target) {
+          txState.held = true;
         }
 
         continue;
@@ -1120,6 +1190,20 @@ function findObjectChanges(statements, bodies, earlierSql) {
       state.changedPath = true;
 
       return;
+    }
+
+    const ownership = schemaOwnerChange(text);
+
+    if (ownership) {
+      for (const name of SCHEMA_PRIVILEGES) {
+        const key = JSON.stringify([ownership.target, ownership.owner, name]);
+        state.held.set(key, true);
+        state.temporary.delete(key);
+
+        if (transaction.active && !state.txStart.has(key)) {
+          state.txStart.set(key, true);
+        }
+      }
     }
 
     if (!/^(?:DROP|CREATE|REVOKE|GRANT)\b/i.test(text)) {

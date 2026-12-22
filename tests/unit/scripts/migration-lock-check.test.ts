@@ -156,7 +156,7 @@ describe("the large-table list", () => {
 
   const SMALL_DONOR_AND_GIFT_CHILDREN = {
     "public.account_claim_requests":
-      "schema-only until the account claim flow writes to it; move to LARGE_TABLES when a writer lands",
+      "one row per donor account-claim attempt, and #2255 criterion 15 forbids naming it under scripts/ while forbidding later migrations from altering it",
     "public.campaigns":
       "one row per campaign a tenant runs; creator_donor_id only names who started it",
     "public.contribution_correction_requests":
@@ -340,19 +340,23 @@ describe("the large-table list", () => {
     ]);
   });
 
-  it("tracks renamed and dropped-then-recreated foreign-key holders in migration order", () => {
+  it("tracks renamed, schema-moved and dropped-then-recreated foreign-key holders in migration order", () => {
     const { dir } = migrationsRepo({
       "20270301010000_create.sql":
-        "CREATE TABLE private.donor_notes (id uuid, donor_id uuid REFERENCES public.donors (id));\nCREATE TABLE public.gift_tags (id uuid, posted_gift_id uuid REFERENCES public.posted_gifts (id));\nCREATE TABLE public.dropped_only (id uuid, donor_id uuid REFERENCES public.donors (id));",
+        "CREATE TABLE private.donor_notes (id uuid, donor_id uuid REFERENCES public.donors (id));\nCREATE TABLE public.gift_tags (id uuid, posted_gift_id uuid REFERENCES public.posted_gifts (id));\nCREATE TABLE public.moved_notes (id uuid, donor_id uuid REFERENCES public.donors (id));\nCREATE TABLE public.dropped_only (id uuid, donor_id uuid REFERENCES public.donors (id));",
       "20270301020000_rename_and_drop.sql":
-        "ALTER TABLE private.donor_notes RENAME TO donor_notes_archive;\nDROP TABLE public.gift_tags, public.dropped_only;",
+        "ALTER TABLE private.donor_notes RENAME TO donor_notes_archive;\nALTER TABLE public.moved_notes SET SCHEMA private;\nDROP TABLE public.gift_tags, public.dropped_only;",
       "20270301030000_recreate.sql":
         "CREATE TABLE public.gift_tags (id uuid, posted_gift_id uuid REFERENCES public.posted_gifts (id));",
     });
 
     expect(
       foreignKeyHolders(dir, ["public.donors", "public.posted_gifts"]),
-    ).toEqual(["private.donor_notes_archive", "public.gift_tags"]);
+    ).toEqual([
+      "private.donor_notes_archive",
+      "private.moved_notes",
+      "public.gift_tags",
+    ]);
   });
 
   it.each([" ", "\n"])("recognizes a table rename across %j", (space) => {
