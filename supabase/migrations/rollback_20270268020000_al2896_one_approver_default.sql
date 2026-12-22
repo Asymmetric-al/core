@@ -1,4 +1,4 @@
--- Rollback of 20270401020000_al2896_one_approver_default.sql (AL-2896).
+-- Rollback of 20270268020000_al2896_one_approver_default.sql (AL-2896).
 -- Restores the previous rule in private.posted_action_needs_approval (an
 -- organization with no saved policy asks for approval of every change, and
 -- one_approver asks for none), its copy in

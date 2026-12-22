@@ -41,7 +41,7 @@
 -- 'private.posted_action_needs_approval(uuid,text)'::regprocedure is true once
 -- this has run. The file is one transaction and can be run again only after its
 -- rollback.
--- Down: rollback_20270401020000_al2896_one_approver_default.sql.
+-- Down: rollback_20270268020000_al2896_one_approver_default.sql.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
