@@ -11,6 +11,7 @@ import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { isText } from "../../../shared/json-coerce";
 import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/operations";
+import { resolveSharedDesignationLabel } from "../../contribution-shared/fund-display";
 import { loadStaffReceiptDeliveryStates } from "../../contribution-shared/receipt-delivery-state";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
@@ -218,9 +219,15 @@ function selectDonations(client: RequestSessionClient, tenantId: string) {
   return client
     .from("donations")
     .select(
-      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at",
+      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at, posted_gifts!left(id)",
     )
     .eq("tenant_id", tenantId);
+}
+
+function withoutPostedLink<Row extends { posted_gifts: unknown }>(
+  rows: Row[] | null,
+): Omit<Row, "posted_gifts">[] {
+  return (rows ?? []).map(({ posted_gifts: _posted, ...donation }) => donation);
 }
 
 function dayOf(value: string | null | undefined): string {
@@ -460,13 +467,17 @@ export async function getAdminCrmDonorDetail(input: {
   const [donationsResult, giving] = await Promise.all([
     selectDonations(input.sessionClient, input.tenantId)
       .eq("donor_id", donor.id)
-      .order("created_at", { ascending: false })
+      .is("posted_gifts", null)
+      .order("gift_date", { ascending: false })
+      .order("created_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false })
       .limit(GIFT_HISTORY_LIMIT + 1),
     loadPersonGivingRecord(input.sessionClient, input.tenantId, donor.id),
   ]);
 
   assertNoError(donationsResult.error, "Failed to load donor gifts.");
-  const donationRows: DonationRow[] = donationsResult.data ?? [];
+
+  const donationRows: DonationRow[] = withoutPostedLink(donationsResult.data);
 
   const candidates: HistoryCandidate[] = [
     ...giving.postedGifts.map((gift) => ({
@@ -476,26 +487,17 @@ export async function getAdminCrmDonorDetail(input: {
       sequence: gift.postedAt ?? "",
       gift,
     })),
-    ...donationRows.flatMap((donation) =>
-      giving.postedGiftIdByDonationId.has(donation.id)
-        ? []
-        : [
-            {
-              kind: "intake" as const,
-              id: donation.id,
-              date: dayOf(donation.gift_date ?? donation.created_at),
-              sequence: donation.created_at ?? "",
-              donation,
-            },
-          ],
-    ),
+    ...donationRows.map((donation) => ({
+      kind: "intake" as const,
+      id: donation.id,
+      date: dayOf(donation.gift_date ?? donation.created_at),
+      sequence: donation.created_at ?? "",
+      donation,
+    })),
   ].sort(compareCandidates);
 
   const listedCandidates = candidates.slice(0, GIFT_HISTORY_LIMIT);
-
-  const giftHistoryTruncated =
-    candidates.length > GIFT_HISTORY_LIMIT ||
-    donationRows.length > GIFT_HISTORY_LIMIT;
+  const giftHistoryTruncated = candidates.length > GIFT_HISTORY_LIMIT;
 
   const intakeById = new Map(
     donationRows.map((donation) => [donation.id, donation]),
@@ -517,7 +519,7 @@ export async function getAdminCrmDonorDetail(input: {
 
     assertNoError(missingResult.error, "Failed to load donor gifts.");
 
-    for (const donation of missingResult.data ?? []) {
+    for (const donation of withoutPostedLink(missingResult.data)) {
       intakeById.set(donation.id, donation);
     }
   }
@@ -786,7 +788,9 @@ export async function getAdminCrmDonorDetail(input: {
       return {
         amountCents: gift.amountCents,
         currencyCode: gift.currencyCode,
-        description: gift.fundName,
+        description: resolveSharedDesignationLabel(
+          gift.shared.designationSummary,
+        ),
         id: `gift:${gift.id}`,
         kind: "gift" as const,
         occurredAt: gift.giftDate || new Date(0).toISOString(),

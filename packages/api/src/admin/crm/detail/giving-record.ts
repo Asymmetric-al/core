@@ -30,7 +30,6 @@ export interface PersonLegacyGift {
 
 export interface PersonGivingRecord {
   postedGifts: PersonPostedGift[];
-  postedGiftIdByDonationId: Map<string, string>;
   legacyGifts: PersonLegacyGift[];
 }
 
@@ -158,14 +157,6 @@ export async function loadPersonGivingRecord(
   ]);
 
   const headersById = new Map(headers.map((header) => [header.id, header]));
-  const postedGiftIdByDonationId = new Map<string, string>();
-
-  for (const header of headers) {
-    if (header.donation_id) {
-      postedGiftIdByDonationId.set(header.donation_id, header.id);
-    }
-  }
-
   const giftsById = new Map<string, PersonPostedGift>();
 
   for (const line of lines) {
@@ -202,7 +193,6 @@ export async function loadPersonGivingRecord(
 
   return {
     postedGifts: [...giftsById.values()],
-    postedGiftIdByDonationId,
     legacyGifts,
   };
 }

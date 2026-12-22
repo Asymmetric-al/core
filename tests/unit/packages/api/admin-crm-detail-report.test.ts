@@ -34,8 +34,7 @@ const parameters = z.looseObject({
 class QueryBuilder {
   private readonly filters: ((row: Row) => boolean)[] = [];
   private limitCount: number | null = null;
-  private orderColumn: string | null = null;
-  private orderAscending = true;
+  private readonly orders: { column: string; ascending: boolean }[] = [];
   private rangeWindow: { from: number; to: number } | null = null;
 
   private readonly rows: Row[];
@@ -95,9 +94,16 @@ class QueryBuilder {
     return this;
   }
 
+  withoutEmbedded(embedded: Row[]) {
+    this.filters.push(
+      (row) => !embedded.some((link) => link.donation_id === row.id),
+    );
+
+    return this;
+  }
+
   order(column: string, options?: { ascending?: boolean }) {
-    this.orderColumn = column;
-    this.orderAscending = options?.ascending ?? true;
+    this.orders.push({ column, ascending: options?.ascending ?? true });
 
     return this;
   }
@@ -119,15 +125,20 @@ class QueryBuilder {
       this.filters.every((filter) => filter(row)),
     );
 
-    if (this.orderColumn) {
-      const column = this.orderColumn;
-      const direction = this.orderAscending ? 1 : -1;
-      rows = [...rows].sort(
-        (left, right) =>
-          text
+    if (this.orders.length > 0) {
+      rows = rows.toSorted((left, right) => {
+        for (const { column, ascending } of this.orders) {
+          const compared = text
             .parse(left[column] ?? "")
-            .localeCompare(text.parse(right[column] ?? "")) * direction,
-      );
+            .localeCompare(text.parse(right[column] ?? ""));
+
+          if (compared !== 0) {
+            return ascending ? compared : -compared;
+          }
+        }
+
+        return 0;
+      });
     }
 
     if (this.rangeWindow) {
@@ -138,7 +149,11 @@ class QueryBuilder {
   }
 }
 
-function readRows(query: QueryBuilder, params: URLSearchParams) {
+function readRows(
+  query: QueryBuilder,
+  params: URLSearchParams,
+  tables: Record<string, Row[]> = {},
+) {
   for (const [column, term] of params) {
     if (column === "select" || column === "offset" || column === "limit") {
       continue;
@@ -168,6 +183,8 @@ function readRows(query: QueryBuilder, params: URLSearchParams) {
       query.lte(column, term.slice(4));
     } else if (term === "not.is.null") {
       query.not(column, "is", null);
+    } else if (term === "is.null" && column === "posted_gifts") {
+      query.withoutEmbedded(tables[column] ?? []);
     } else {
       throw new Error(`Unexpected report filter ${column}: ${term}`);
     }
@@ -256,7 +273,11 @@ function createSupabaseFixture(
       selects.set(route, columns);
     }
 
-    const rows = readRows(new QueryBuilder(tables[route] ?? []), searchParams);
+    const rows = readRows(
+      new QueryBuilder(tables[route] ?? []),
+      searchParams,
+      tables,
+    );
 
     if (
       new Headers(init?.headers).get("accept") ===

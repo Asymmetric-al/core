@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 import { adminDatabase, describeLive, userClient } from "./live-stack";
+import { resolveSharedDesignationLabel } from "../../../packages/api/src/admin/contribution-shared";
 import { getAdminCrmDonorDetail } from "../../../packages/api/src/admin/crm/detail/service";
 import { postingKit } from "../../unit/acceptance/issue-2681/donor-giving-posting-harness";
+import { readRowId } from "../../unit/acceptance/issue-2681/postgres-result";
 import {
   asCaller,
   outcomeOf,
@@ -22,6 +24,41 @@ import type pg from "pg";
 
 const BALANCE =
   "public.posted_gifts_lines_balance, public.posted_gift_lines_balance";
+
+type ImportLine = { fund?: string; missionary?: string; amount: number };
+
+type DonationRead = { url: string; rows: number };
+
+async function withDonationReads<T>(
+  run: () => Promise<T>,
+): Promise<{ result: T; reads: DonationRead[] }> {
+  const original = globalThis.fetch;
+  const reads: DonationRead[] = [];
+
+  const spy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input, init) => {
+      const response = await original(input, init);
+      const url = decodeURIComponent(new Request(input).url);
+
+      if (new URL(url).pathname.endsWith("/donations")) {
+        const body: unknown = await response.clone().json();
+        reads.push({ url, rows: Array.isArray(body) ? body.length : -1 });
+      }
+
+      return response;
+    });
+
+  try {
+    return { result: await run(), reads };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+function giftDays(detail: CrmDonorDetailResponse): string[] {
+  return detail.giftHistory.map((row) => (row.giftDate ?? "").slice(0, 10));
+}
 
 type ListedGift = {
   id: string;
@@ -89,7 +126,17 @@ describeLive(
       anonymousAsymP5: "",
       importedP5: "",
       otherTenant: "",
+      legacyP6: "",
+      lateRecordedP7: "",
+      oldestP7: "",
+      workerNamedP8: "",
+      workerUnnamedP8: "",
+      generalP8: "",
+      splitP8: "",
     };
+
+    const worker = { named: "", unnamed: "" };
+    const tiedP9: string[] = [];
 
     const person = {
       p1: "",
@@ -97,8 +144,72 @@ describeLive(
       p3: "",
       p4: "",
       p5: "",
+      p6: "",
+      p7: "",
+      p8: "",
+      p9: "",
       otherTenant: "",
     };
+
+    async function legacyGift(
+      side: Side,
+      donorId: string,
+      amount: number,
+      giftDate: string,
+      createdAt: string,
+    ): Promise<string> {
+      const id = randomUUID();
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.donations
+           (id, tenant_id, donor_id, fund_id, amount, currency, status, intake_format, gift_date, created_at)
+         VALUES ($1, $2, $3, $4, $5, 'usd', 'completed', 'legacy_header', $6::date, $7::timestamptz)`,
+        [id, side.tenant, donorId, side.fund, amount, giftDate, createdAt],
+      );
+
+      return id;
+    }
+
+    async function addWorker(
+      side: Side,
+      displayName: string | null,
+    ): Promise<string> {
+      await role(db, null);
+      const partyId = randomUUID();
+      await db.query(
+        "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, $3)",
+        [partyId, side.tenant, displayName ?? "Worker without a login"],
+      );
+
+      if (displayName !== null) {
+        const user = randomUUID();
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [user, `${user}@example.test`],
+        );
+        await db.query(
+          "UPDATE public.profiles SET display_name = $2 WHERE user_id = $1",
+          [user, displayName],
+        );
+        await db.query(
+          "INSERT INTO authz.memberships (tenant_id, user_id, role, is_active) VALUES ($1, $2, 'missionary', true)",
+          [side.tenant, user],
+        );
+        await db.query(
+          "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
+          [side.tenant, user, partyId],
+        );
+      }
+
+      return readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $3) RETURNING id",
+            [side.tenant, partyId, side.entity],
+          )
+        ).rows[0],
+      );
+    }
 
     async function importGift(
       side: Side,
@@ -106,6 +217,7 @@ describeLive(
       amount: number,
       giftDate: string,
       anonymous = false,
+      lines: ImportLine[] = [{ fund: side.fund, amount }],
     ): Promise<string> {
       const id = randomUUID();
       await role(db, null);
@@ -129,13 +241,25 @@ describeLive(
           randomUUID(),
         ],
       );
-      await db.query(
-        `INSERT INTO public.posted_gift_lines
-           (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id,
-            missionary_id, is_fee_cover, amount)
-         VALUES ($1, $2, $3, 'usd', 1, $4, NULL, false, $5)`,
-        [side.tenant, id, side.entity, side.fund, amount],
-      );
+
+      for (const [index, line] of lines.entries()) {
+        await db.query(
+          `INSERT INTO public.posted_gift_lines
+             (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id,
+              missionary_id, is_fee_cover, amount)
+           VALUES ($1, $2, $3, 'usd', $4, $5, $6, false, $7)`,
+          [
+            side.tenant,
+            id,
+            side.entity,
+            index + 1,
+            line.fund ?? null,
+            line.missionary ?? null,
+            line.amount,
+          ],
+        );
+      }
+
       await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
       await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
 
@@ -274,6 +398,120 @@ describeLive(
         await kit.approve(anonymousOnline);
         gift.anonymousAsymP5 = anonymousOnline.donation;
         gift.importedP5 = await importGift(world.A, p5.id, 3000, "2024-04-01");
+
+        const p6 = await kit.giver(world.A);
+        person.p6 = p6.id;
+        gift.legacyP6 = await legacyGift(
+          world.A,
+          p6.id,
+          4200,
+          "2021-06-01",
+          "2021-06-01T12:00:00Z",
+        );
+
+        for (let count = 0; count < 101; count += 1) {
+          await kit.approve(
+            await kit.stage(world.A, world.admin, {
+              giver: p6,
+              lines: [{ amount: 100 }],
+              anonymous: true,
+            }),
+          );
+        }
+
+        const p7 = await kit.giver(world.A);
+        person.p7 = p7.id;
+
+        gift.lateRecordedP7 = await legacyGift(
+          world.A,
+          p7.id,
+          5555,
+          "2024-12-31",
+          "2024-01-01T09:00:00Z",
+        );
+
+        for (let day = 0; day < 101; day += 1) {
+          const id = await legacyGift(
+            world.A,
+            p7.id,
+            100,
+            new Date(Date.UTC(2020, 0, 1 + day)).toISOString().slice(0, 10),
+            new Date(Date.UTC(2025, 0, 1, 0, 0, day)).toISOString(),
+          );
+
+          if (day === 0) {
+            gift.oldestP7 = id;
+          }
+        }
+
+        const p8 = await kit.giver(world.A);
+        person.p8 = p8.id;
+        worker.named = await addWorker(world.A, "Grace Ndlovu");
+        worker.unnamed = await addWorker(world.A, null);
+
+        const generalFund = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+               VALUES ($1, $2, 'General Fund', 'direct_link_only') RETURNING id`,
+              [world.A.tenant, world.A.entity],
+            )
+          ).rows[0],
+        );
+
+        gift.workerNamedP8 = await importGift(
+          world.A,
+          p8.id,
+          6000,
+          "2024-08-01",
+          false,
+          [{ missionary: worker.named, amount: 6000 }],
+        );
+
+        gift.workerUnnamedP8 = await importGift(
+          world.A,
+          p8.id,
+          4000,
+          "2024-08-02",
+          false,
+          [{ missionary: worker.unnamed, amount: 4000 }],
+        );
+
+        gift.generalP8 = await importGift(
+          world.A,
+          p8.id,
+          2500,
+          "2024-08-03",
+          false,
+          [{ fund: generalFund, amount: 2500 }],
+        );
+
+        gift.splitP8 = await importGift(
+          world.A,
+          p8.id,
+          3000,
+          "2024-08-04",
+          false,
+          [
+            { fund: world.A.fund, amount: 1000 },
+            { missionary: worker.named, amount: 2000 },
+          ],
+        );
+
+        const p9 = await kit.giver(world.A);
+        person.p9 = p9.id;
+
+        for (let count = 0; count < 102; count += 1) {
+          tiedP9.push(
+            await legacyGift(
+              world.A,
+              p9.id,
+              100,
+              "2019-05-05",
+              "2019-05-05T10:00:00Z",
+            ),
+          );
+        }
 
         const other = await kit.giver(world.B);
         person.otherTenant = other.id;
@@ -437,6 +675,117 @@ describeLive(
           record.support.lifetimeGivingCents,
         );
       }
+    });
+
+    test("staff without finance still see an older gift behind 101 newer gifts hidden from them, and the bound counts only what they may see", async () => {
+      const forDevelopment = await detail(development, person.p6);
+
+      expect(forDevelopment.giftHistory.map((row) => row.id)).toEqual([
+        gift.legacyP6,
+      ]);
+      expect(forDevelopment.giftHistoryTruncated).toBe(false);
+      expect(forDevelopment.support.lifetimeGivingCents).toBe(4200);
+      expect(forDevelopment.support.unlistedGivingCents).toBe(0);
+
+      const { result: forFinance, reads } = await withDonationReads(
+        async () => await detail(finance, person.p6),
+      );
+
+      const listedIntake = reads.filter((read) => read.url.includes("id=in."));
+
+      expect(reads.filter((read) => read.url.includes("limit=101"))).toEqual([
+        expect.objectContaining({ rows: 1 }),
+      ]);
+      expect(listedIntake).toEqual([expect.objectContaining({ rows: 100 })]);
+      expect(forFinance.giftHistory).toHaveLength(100);
+      expect(forFinance.giftHistoryTruncated).toBe(true);
+      expect(forFinance.giftHistory.map((row) => row.id)).not.toContain(
+        gift.legacyP6,
+      );
+      expect(forFinance.support.lifetimeGivingCents).toBe(101 * 100 + 4200);
+      expect(forFinance.support.unlistedGivingCents).toBe(100 + 4200);
+    });
+
+    test("the list follows gift dates, not entry order, and reads at most one bounded page of unposted gifts", async () => {
+      for (const who of [finance, development]) {
+        const { result: record, reads } = await withDonationReads(
+          async () => await detail(who, person.p7),
+        );
+
+        expect(record.giftHistory[0]?.id).toBe(gift.lateRecordedP7);
+        expect(record.giftHistory).toHaveLength(100);
+        expect(record.giftHistoryTruncated).toBe(true);
+        expect(record.giftHistory.map((row) => row.id)).not.toContain(
+          gift.oldestP7,
+        );
+        expect(giftDays(record)).toEqual(
+          giftDays(record).toSorted().toReversed(),
+        );
+        expect(record.support.lifetimeGivingCents).toBe(101 * 100 + 5555);
+        expect(record.support.unlistedGivingCents).toBe(2 * 100);
+
+        const bounded = reads.filter((read) => read.url.includes("limit=101"));
+
+        const lifetime = reads.filter((read) =>
+          read.url.includes("intake_format=neq.line_based"),
+        );
+
+        expect(bounded).toHaveLength(1);
+        expect(bounded[0]?.rows).toBe(101);
+        expect(reads.length - bounded.length - lifetime.length).toBe(0);
+      }
+    });
+
+    test("gifts tied on gift date and entry time keep one order by id, past the bound as within it", async () => {
+      const record = await detail(development, person.p9);
+
+      expect(record.giftHistory.map((row) => row.id)).toEqual(
+        tiedP9.toSorted().toReversed().slice(0, 100),
+      );
+      expect(record.giftHistoryTruncated).toBe(true);
+      expect(record.support.unlistedGivingCents).toBe(200);
+    });
+
+    test("an imported gift to a worker reads as that worker, named or not, beside a genuine General Fund gift and a split gift", async () => {
+      const record = await detail(finance, person.p8);
+
+      const summaries = new Map(
+        record.giftHistory.map((row) => [
+          row.id,
+          row.shared.designationSummary,
+        ]),
+      );
+
+      expect(summaries.get(gift.workerNamedP8)).toMatchObject({
+        fundId: null,
+        missionaryId: worker.named,
+        missionaryName: "Grace Ndlovu",
+        lineCount: 1,
+      });
+      expect(summaries.get(gift.workerUnnamedP8)).toMatchObject({
+        fundId: null,
+        missionaryId: worker.unnamed,
+        missionaryName: null,
+        lineCount: 1,
+      });
+      expect(summaries.get(gift.splitP8)?.lineCount).toBe(2);
+
+      const labels = new Map(
+        [...summaries].map(([id, summary]) => [
+          id,
+          resolveSharedDesignationLabel(summary),
+        ]),
+      );
+
+      expect(Object.fromEntries(labels)).toEqual({
+        [gift.workerNamedP8]: "Grace Ndlovu",
+        [gift.workerUnnamedP8]: "Unnamed missionary",
+        [gift.generalP8]: "General Fund",
+        [gift.splitP8]: "2 designations",
+      });
+      expect(record.support.lifetimeGivingCents).toBe(
+        6000 + 4000 + 2500 + 3000,
+      );
     });
 
     test("the other organization's staff cannot read P1, and A's staff cannot read B's person", async () => {

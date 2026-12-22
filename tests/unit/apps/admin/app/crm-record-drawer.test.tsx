@@ -12,6 +12,10 @@ import {
   GiftHistoryView,
 } from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
 import type { GiftHistorySectionProps } from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+import {
+  buildCrmGiftHistoryRow,
+  buildCrmPostedGiftHistoryRow,
+} from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
@@ -1988,6 +1992,131 @@ describe("CRM gift history rows", () => {
     ).toHaveLength(1);
     expect(within(importedRow).queryByRole("button")).toBeNull();
     expect(within(voidedRow).queryByRole("button")).toBeNull();
+  });
+
+  function importedToTargets(
+    id: string,
+    targets: { fund?: string; missionary?: string; amount: number }[],
+  ): CrmGiftHistoryRow {
+    const total = targets.reduce((sum, target) => sum + target.amount, 0);
+
+    const funds = [
+      { id: "fund-general", name: "General Fund" },
+      { id: "fund-water", name: "Clean Water Initiative" },
+    ];
+
+    return buildCrmPostedGiftHistoryRow({
+      gift: {
+        id,
+        donationId: null,
+        giftDate: "2024-08-01",
+        currency: "usd",
+        currentCents: total,
+        postedCents: total,
+        postedAt: "2026-12-01T10:00:00.000Z",
+        recordedOutsideAsym: true,
+        lines: targets.map((target) => ({
+          tenant_id: "tenant-a",
+          posted_gift_id: id,
+          fund_id: target.fund ?? null,
+          missionary_id: target.missionary ?? null,
+          legal_entity_id: "entity-a",
+          donor_id: contact.id,
+          gift_date: "2024-08-01",
+          currency: "usd",
+          effective_amount_cents: target.amount,
+          recorded_outside_asym: true,
+        })),
+      },
+      donor: { id: contact.id, name: "Theodore Lindqvist", email: null },
+      funds: new Map(
+        funds.map((fund) => [
+          fund.id,
+          {
+            ...fund,
+            missionary_id: null,
+            goal_amount: null,
+            start_date: null,
+            end_date: null,
+          },
+        ]),
+      ),
+      fundNames: new Map(funds.map((fund) => [fund.id, fund.name])),
+      missionaries: new Map([
+        ["worker-grace", "Grace Ndlovu"],
+        ["worker-unlinked", null],
+      ]),
+    });
+  }
+
+  it("names the worker an imported gift went to, and keeps General Fund and split gifts as they are", () => {
+    const view = renderRows([
+      importedToTargets("import-worker", [
+        { missionary: "worker-grace", amount: 6000 },
+      ]),
+      importedToTargets("import-unlinked-worker", [
+        { missionary: "worker-unlinked", amount: 4000 },
+      ]),
+      importedToTargets("import-general", [
+        { fund: "fund-general", amount: 2500 },
+      ]),
+      importedToTargets("import-split", [
+        { fund: "fund-water", amount: 1000 },
+        { missionary: "worker-grace", amount: 2000 },
+      ]),
+    ]);
+
+    const rowFor = (amount: string) => {
+      const row = view
+        .getAllByRole("listitem")
+        .find((item) => item.textContent?.includes(amount));
+
+      assert.isDefined(row);
+
+      return row;
+    };
+
+    expect(rowFor("$60.00").textContent).toContain("Grace Ndlovu");
+    expect(rowFor("$60.00").textContent).not.toContain("General Fund");
+    expect(rowFor("$40.00").textContent).toContain("Unnamed missionary");
+    expect(rowFor("$40.00").textContent).not.toContain("General Fund");
+    expect(rowFor("$25.00").textContent).toContain("General Fund");
+    expect(rowFor("$30.00").textContent).toContain("2 designations");
+    expect(rowFor("$30.00").textContent).not.toContain("Grace Ndlovu");
+  });
+
+  it("names the worker of a gift given through Asym to a worker in its detail button", () => {
+    const view = renderRows([
+      buildCrmGiftHistoryRow({
+        donation: {
+          id: "asym-worker",
+          donor_id: contact.id,
+          missionary_id: "worker-grace",
+          fund_id: null,
+          amount: 5000,
+          currency: "usd",
+          status: "completed",
+          gift_date: "2026-10-25",
+          refund_amount: 0,
+          refunded_at: null,
+          created_at: "2026-10-25T10:31:00.000Z",
+          updated_at: "2026-10-25T10:31:00.000Z",
+        },
+        donor: { id: contact.id, name: "Theodore Lindqvist", email: null },
+        fund: null,
+        missionary: { id: "worker-grace", display_name: "Grace Ndlovu" },
+        stagedGift: null,
+      }),
+    ]);
+
+    expect(
+      view.getByRole("button", {
+        name: "Open gift detail for $50.00 to Grace Ndlovu",
+      }),
+    ).toBeDefined();
+    expect(view.getByRole("listitem").textContent).not.toContain(
+      "General Fund",
+    );
   });
 
   it("flags a partly refunded gift", () => {

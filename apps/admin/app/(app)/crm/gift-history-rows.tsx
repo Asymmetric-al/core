@@ -3,6 +3,7 @@
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
 import {
   formatSharedContributionAmount,
+  resolveSharedDesignationLabel,
   SHARED_RECEIPT_STATUS_LABELS,
   SHARED_REFUND_STATE_LABELS,
 } from "@asym/api/admin/contribution-shared";
@@ -181,7 +182,11 @@ function GiftHistoryRow({
     gift.recordedOutsideAsym === true;
 
   // Names the row's actions menu, so each gift's menu is told apart.
-  const giftLabel = `${formattedAmount} gift${giftDate ? ` on ${giftDate}` : ""} to ${shared.designationSummary.fundName}`;
+  const designationLabel = resolveSharedDesignationLabel(
+    shared.designationSummary,
+  );
+
+  const giftLabel = `${formattedAmount} gift${giftDate ? ` on ${giftDate}` : ""} to ${designationLabel}`;
 
   const details = (
     <>
@@ -200,9 +205,7 @@ function GiftHistoryRow({
           ) : null}
           {giftDate && designation ? <span aria-hidden="true">·</span> : null}
           {designation ? (
-            <span className="truncate">
-              {shared.designationSummary.fundName}
-            </span>
+            <span className="truncate">{designationLabel}</span>
           ) : null}
         </span>
       ) : null}
@@ -223,7 +226,7 @@ function GiftHistoryRow({
           type="button"
           onClick={() => onOpenGift(gift.donationId)}
           className="group flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label={`Open gift detail for ${formattedAmount} to ${shared.designationSummary.fundName}`}
+          aria-label={`Open gift detail for ${formattedAmount} to ${designationLabel}`}
           // The date tells same-amount gifts to the same fund apart.
           aria-describedby={
             [
