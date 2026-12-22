@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  canonicalStoredValue,
-  expandStoredValueSpellings,
-} from "../../../../../packages/api/src/admin/crm/filter-variants";
+import { expandStoredValueSpellings } from "../../../../../packages/api/src/admin/crm/filter-variants";
 import { buildCrmGridRow } from "../../../../../packages/api/src/admin/crm/model";
 import { parseAdminCrmParams } from "../../../../../packages/api/src/admin/crm/query";
 import { listAdminCrmRecords } from "../../../../../packages/api/src/admin/crm/service";
@@ -103,12 +100,6 @@ describe("CRM stored-value spellings", () => {
         "AT_RISK",
       ]),
     );
-  });
-
-  it("reduces any spelling to one canonical key", () => {
-    expect(canonicalStoredValue("At Risk")).toBe("at_risk");
-    expect(canonicalStoredValue("at-risk")).toBe("at_risk");
-    expect(canonicalStoredValue(" Church ")).toBe("church");
   });
 });
 

@@ -12,7 +12,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 function compareRuleIds(a: string | null, b: string | null) {
@@ -105,6 +105,7 @@ async function lint(
     filePath: path.join(root, workspace, relativeFile),
   });
 
+  assert.isDefined(result);
   expect(result.fatalErrorCount).toBe(0);
 
   return result.messages.filter((message) =>
