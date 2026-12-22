@@ -19,7 +19,7 @@ import {
 } from "../issue-2681/eve-human-commands-harness";
 import type { Caller } from "../issue-2681/eve-human-commands-harness";
 import { role } from "../issue-2681/wp8a-p2r1a-harness";
-import { tableWrites } from "./database-rules-harness";
+import { emptyRefusal, tableWrites } from "./database-rules-harness";
 import type { Values } from "./database-rules-harness";
 
 const KILL_SWITCHES = [
@@ -156,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
           rows
             .map(({ name }) => name)
             .filter((name) => !checked.includes(name)),
-          `${table} must never store a prompt, model reasoning, a payload, a continuation token or a message (ADR 0020, ADR 0027). If the new column holds none of these, add its name to this list`,
+          `${table} must never store a prompt, model reasoning, a payload, a continuation token or a message (docs/adr/0020-eve-audit-tracer.md, docs/adr/0027-eve-admin-auth-session-ownership.md). If the new column holds none of these, add its name to this list`,
         ).toEqual([]);
       },
     );
@@ -193,11 +193,11 @@ describe.skipIf(!ADMIN_URL)(
         await expect(set(turnOn, "another_switch")).resolves.toBe(refusal);
       }));
 
-    it("a kill switch change raises the version by one and is audited to its operator and organization, and a second operator still on the old version changes and records nothing", () =>
+    it("a kill switch change raises the version by one and is audited to its operator and organization, and a second operator who expects an older or a newer version changes and records nothing", () =>
       inTx(db, async () => {
         const first = await verifiedOperator(db, await eveOrg(db, "first"));
         const second = await verifiedOperator(db, await eveOrg(db, "second"));
-        const audits = [randomUUID(), randomUUID()] as const;
+        const audits = [randomUUID(), randomUUID(), randomUUID()] as const;
 
         const governance = async () =>
           (
@@ -214,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
             (
               await db.query(
                 `SELECT id, tenant_id, actor_id, actor_profile_id, initiator_id, action, target,
-                      result, governance_state_version::int AS version
+                      result, redaction_version, governance_state_version::int AS version
                  FROM public.eve_audit_events
                 WHERE id = ANY($1::uuid[]) OR tenant_id = ANY($1::uuid[])`,
                 [[...audits, first.tenant, second.tenant]],
@@ -226,15 +226,20 @@ describe.skipIf(!ADMIN_URL)(
         const version = Number(readColumn(before, "version"));
         const on = !readBoolean(readColumn(before, "on"));
 
-        const set = (operator: Caller, enabled: boolean, audit: string) =>
+        const set = (
+          operator: Caller,
+          enabled: boolean,
+          expected: number,
+          audit: string,
+        ) =>
           asCaller(
             db,
             operator,
             "SELECT public.set_eve_kill_switch_for_operator($1::uuid, 'force_approval', $2::boolean, $3::bigint, $4::uuid, 'Drill') AS r",
-            [operator.tenant, enabled, version, audit],
+            [operator.tenant, enabled, expected, audit],
           );
 
-        const accepted = await set(first, on, audits[0]);
+        const accepted = await set(first, on, version, audits[0]);
         const after = { version: version + 1, on, by: first.user };
 
         const event = {
@@ -246,6 +251,7 @@ describe.skipIf(!ADMIN_URL)(
           action: "kill_switch.set",
           target: "kill_switch:force_approval",
           result: "succeeded",
+          redaction_version: "eve-audit-v1",
           version: version + 1,
         };
 
@@ -253,12 +259,33 @@ describe.skipIf(!ADMIN_URL)(
         await expect(governance()).resolves.toEqual(after);
         await expect(recorded()).resolves.toEqual([event]);
 
-        await expect(set(second, !on, audits[1])).resolves.toMatchObject({
-          ok: false,
-          message: "stale_eve_governance_state",
-        });
-        await expect(governance()).resolves.toEqual(after);
-        await expect(recorded()).resolves.toEqual([event]);
+        for (const [expected, audit] of [
+          [version, audits[1]],
+          [version + 2, audits[2]],
+        ] as const) {
+          await expect(
+            set(second, !on, expected, audit),
+          ).resolves.toMatchObject({
+            ok: false,
+            message: "stale_eve_governance_state",
+          });
+          await expect(governance()).resolves.toEqual(after);
+          await expect(recorded()).resolves.toEqual([event]);
+        }
+      }));
+
+    it("set_eve_kill_switch answers the service role, which the server uses when there is no signed-in session", () =>
+      inTx(db, async () => {
+        await role(db, "service_role");
+
+        await expect(
+          outcome(
+            `SELECT public.set_eve_kill_switch('force_approval', true, state_version, $1::uuid,
+                      'operator', NULL, 'admin', NULL, 'authenticated_admin', 'operator', 'Drill')
+               FROM public.eve_governance_state WHERE id = 'global'`,
+            [randomUUID()],
+          ),
+        ).resolves.toBe("accepted 1");
       }));
 
     it("eve_session_ownership ties an admin session to the admin who started it and a service session to no person", () =>
@@ -318,6 +345,10 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         for (const column of ["session_id", "owner_actor_id", "initiator_id"]) {
+          await expect(own({ ...admin, [column]: null })).resolves.toBe(
+            emptyRefusal("eve_session_ownership", column),
+          );
+
           for (const value of ["  ", "x".repeat(201)]) {
             await expect(own({ ...service, [column]: value })).resolves.toBe(
               `23514 eve_session_ownership_${column}_check`,

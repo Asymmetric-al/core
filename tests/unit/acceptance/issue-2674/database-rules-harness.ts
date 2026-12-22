@@ -12,6 +12,9 @@ const insertSql = (table: string, values: Values) => {
           VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")}) RETURNING *`;
 };
 
+export const emptyRefusal = (table: string, column: string) =>
+  `23502 null value in column "${column}" of relation "${table}" violates not-null constraint`;
+
 export function tableWrites(db: Client) {
   const outcome = async (sql: string, params: unknown[] = []) => {
     const result = await attempt(db, sql, params);

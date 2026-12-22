@@ -12,7 +12,7 @@ import {
   role,
 } from "../issue-2681/wp8a-p2r1a-harness";
 import { staff } from "../issue-2681/wp8a-rest1-harness";
-import { tableWrites } from "./database-rules-harness";
+import { emptyRefusal, tableWrites } from "./database-rules-harness";
 import type { Values } from "./database-rules-harness";
 
 const REASON = { reason: "Database rule check", source_surface: "api" };
@@ -134,7 +134,26 @@ describe.skipIf(!ADMIN_URL)(
         tenant_id: side.tenant,
         name: "Finance",
       }),
+      gift_receipt_records: (side: Organization): Values => ({
+        tenant_id: side.tenant,
+        donation_id: side.donation,
+        receipt_number: "R-1",
+        status: "processing",
+      }),
     };
+
+    const finished = new Map<string, Values>([
+      [
+        "contribution_refund_attempts",
+        {
+          state: "finalized",
+          provider_outcome: '{"status":"succeeded"}',
+          finalized_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      ["contribution_adjustments", { status: "reversed" }],
+      ["contribution_correction_requests", { status: "approved" }],
+    ]);
 
     it.each([
       [
@@ -178,17 +197,19 @@ describe.skipIf(!ADMIN_URL)(
         "mission_control_queues_tenant_id_key_key",
       ],
     ] as const)(
-      "%s refuses a second row under a used %s, and accepts that value from another organization",
+      "%s refuses a second row under a used %s, even when the first is finished, and accepts that value from another organization",
       (table, key, constraint) =>
         inTx(db, async () => {
           const A = await organization("A");
           const B = await organization("B");
           await role(db, "service_role");
 
-          const write = (side: Organization, value: string) =>
-            insert(table, { ...validRow[table](side), [key]: value });
+          const write = (side: Organization, value: string, more?: Values) =>
+            insert(table, { ...validRow[table](side), ...more, [key]: value });
 
-          await expect(write(A, "key-1")).resolves.toBe("accepted 1");
+          await expect(write(A, "key-1", finished.get(table))).resolves.toBe(
+            "accepted 1",
+          );
           await expect(write(A, "key-1")).resolves.toBe(`23505 ${constraint}`);
           await expect(write(A, "key-2")).resolves.toBe("accepted 1");
           await expect(write(B, "key-1")).resolves.toBe("accepted 1");
@@ -215,6 +236,82 @@ describe.skipIf(!ADMIN_URL)(
         );
       }),
     );
+
+    it.each([
+      ["contribution_adjustments", "donation_id", emptyRefusal],
+      ["contribution_adjustments", "effective_values", emptyRefusal],
+      ["contribution_receipt_snapshots", "kind", emptyRefusal],
+      ["contribution_notification_events", "idempotency_key", emptyRefusal],
+      [
+        "contribution_correction_requests",
+        "donation_id",
+        () => "23514 contribution_change_generation",
+      ],
+      ["contribution_refund_attempts", "requested_amount", emptyRefusal],
+      ["contribution_refund_attempts", "state", emptyRefusal],
+      ["gift_receipt_records", "donation_id", emptyRefusal],
+      ["gift_receipt_records", "snapshot", emptyRefusal],
+    ] as const)("%s refuses a row with no %s", (table, column, refusal) =>
+      inTx(db, async () => {
+        const side = await organization("A");
+        await role(db, "service_role");
+
+        await expect(
+          insert(table, { ...validRow[table](side), [column]: null }),
+        ).resolves.toBe(refusal(table, column));
+      }),
+    );
+
+    it.each([
+      ["contribution_adjustments", "effective_values", {}],
+      ["contribution_refund_attempts", "state", "claimed"],
+      ["gift_receipt_records", "snapshot", {}],
+    ] as const)("a new row in %s has %s %j", (table, column, start) =>
+      inTx(db, async () => {
+        const id = await create(
+          table,
+          validRow[table](await organization("A")),
+        );
+
+        await expect(
+          db.query(
+            `SELECT ${column} AS start FROM public.${table} WHERE id = $1`,
+            [id],
+          ),
+        ).resolves.toHaveProperty("rows", [{ start }]);
+      }),
+    );
+
+    it("the service role can read, add and change rows in the tables the server writes as itself", async () => {
+      await expect(
+        db.query(
+          `SELECT name, privilege
+             FROM unnest($1::text[]) AS name, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE']) AS privilege
+            WHERE NOT has_table_privilege('service_role', 'public.' || name, privilege)`,
+          [
+            [
+              "contribution_adjustments",
+              "contribution_approval_policies",
+              "contribution_correction_requests",
+              "contribution_notification_events",
+              "contribution_notification_settings",
+              "contribution_receipt_delivery_policies",
+              "contribution_receipt_snapshots",
+              "contribution_refund_attempts",
+              "email_template_system_bindings",
+              "gift_receipt_records",
+              "mission_control_attention_items",
+              "mission_control_queues",
+              "mission_control_task_comments",
+              "mission_control_task_events",
+              "mission_control_task_links",
+              "mission_control_task_reminders",
+              "mission_control_tasks",
+            ],
+          ],
+        ),
+      ).resolves.toHaveProperty("rows", []);
+    });
 
     const pointsNowhere = (table: string, column: string, parent: string) =>
       `SELECT 1 FROM public.${table} AS child WHERE id = $1 AND ${column} IS NOT NULL
@@ -314,28 +411,29 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("gift_receipt_records refuses a second receipt for one donation, which the receipt writer reads as already issued", () =>
+    it("gift_receipt_records refuses a second receipt for one donation whatever its status, which the receipt writer reads as already issued", () =>
       inTx(db, async () => {
         const side = await organization("A");
         const another = await donate(side.tenant, side.donor, 2075);
         await role(db, "service_role");
 
-        const issue = (donation: string, number: string) =>
+        const issue = (receipt_number: string, more: Values) =>
           insert("gift_receipt_records", {
-            tenant_id: side.tenant,
-            donation_id: donation,
-            receipt_number: number,
-            status: "paid",
+            ...validRow.gift_receipt_records(side),
+            receipt_number,
+            ...more,
           });
 
-        await expect(issue(side.donation, "R-1")).resolves.toBe("accepted 1");
-        await expect(issue(side.donation, "R-2")).resolves.toBe(
+        await expect(issue("R-1", {})).resolves.toBe("accepted 1");
+        await expect(issue("R-2", { status: "paid" })).resolves.toBe(
           "23505 uq_gift_receipt_records_donation",
         );
-        await expect(issue(another, "R-2")).resolves.toBe("accepted 1");
+        await expect(
+          issue("R-2", { status: "paid", donation_id: another }),
+        ).resolves.toBe("accepted 1");
       }));
 
-    it("contribution_refund_attempts refuses a refund of zero or less", () =>
+    it("contribution_refund_attempts refuses a refund of zero, less, or more than the gift", () =>
       inTx(db, async () => {
         const side = await organization("A");
         await role(db, "service_role");
@@ -350,6 +448,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(claim(0)).resolves.toBe(refusal);
         await expect(claim(-1)).resolves.toBe(refusal);
+        await expect(claim(3_000_000_000)).resolves.toBe(
+          "23514 Refund exceeds the unreserved balance.",
+        );
         await expect(claim(1)).resolves.toBe("accepted 1");
       }));
 
