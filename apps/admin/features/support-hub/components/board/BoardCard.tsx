@@ -81,19 +81,12 @@ function joinWithAnd(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
-/**
- * The card's name says what the card shows, in reading order: the unread
- * dot, subject, donor, status, priority badge and labels, then the owner and
- * warnings. A label named like the priority badge is not repeated.
- */
 function boardCardAriaLabel({
   conversation,
-  isUnread,
   isFirstReplyPastDue,
   isEscalated,
 }: {
   conversation: SupportConversation;
-  isUnread: boolean;
   isFirstReplyPastDue: boolean;
   isEscalated: boolean;
 }) {
@@ -104,7 +97,6 @@ function boardCardAriaLabel({
   );
 
   return [
-    isUnread ? "Unread" : null,
     conversation.subject,
     `from ${
       conversation.externalContactName ?? conversation.externalContactEmail
@@ -126,24 +118,13 @@ function boardCardAriaLabel({
 
 function BoardCardHeader({
   conversation,
-  isUnread,
 }: {
   conversation: SupportConversation;
-  isUnread: boolean;
 }) {
   return (
     <header className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span className="flex items-center gap-1.5 truncate">
-        {isUnread ? (
-          <span
-            aria-hidden
-            className="size-1.5 shrink-0 rounded-full bg-foreground"
-          />
-        ) : null}
-        <span className="truncate font-medium text-foreground">
-          {conversation.externalContactName ??
-            conversation.externalContactEmail}
-        </span>
+      <span className="truncate font-medium text-foreground">
+        {conversation.externalContactName ?? conversation.externalContactEmail}
       </span>
       <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
         <RelativeTime value={conversation.lastMessageAt} compact />
@@ -285,7 +266,6 @@ export function BoardCard({
     conversation.firstRespondedAt === null &&
     isPastDue(conversation.firstResponseDueAt, nowIso);
 
-  const isUnread = conversation.unreadCount > 0;
   const isEscalated = conversation.escalatedAt !== null;
   const isUnassigned = conversation.assignee === null;
 
@@ -311,13 +291,12 @@ export function BoardCard({
         aria-current={isSelected}
         aria-label={boardCardAriaLabel({
           conversation,
-          isUnread,
           isFirstReplyPastDue,
           isEscalated,
         })}
         className="flex w-full flex-col gap-2 text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
       >
-        <BoardCardHeader conversation={conversation} isUnread={isUnread} />
+        <BoardCardHeader conversation={conversation} />
 
         <p className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
           {conversation.subject}

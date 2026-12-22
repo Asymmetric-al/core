@@ -4,6 +4,7 @@ import { beforeAll, afterAll, describe, expect, it, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  endClean,
   seedTwoTenants,
   staff,
   pay,
@@ -30,7 +31,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function fixture() {
     const { A } = await seedTwoTenants(db);

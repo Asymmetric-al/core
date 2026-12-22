@@ -8,6 +8,7 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   blockedBy,
+  endClean,
   pidOf,
   twoSessions,
   claimEvent,
@@ -50,7 +51,7 @@ const {
 describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   it("keeps incomplete charges terminal when settlement commits during the reducer's donation lock wait", () =>
     twoSessions(db, ADMIN_URL, async (worker, _other, { A }) => {
