@@ -8283,6 +8283,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "posted_name": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "gift_disputes": {
@@ -8754,6 +8764,16 @@
       "created_at": {
         "type": "timestamp with time zone",
         "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "entry_number": {
+        "type": "integer",
+        "nullable": true,
         "category": "internal",
         "mission_control": "v--",
         "donor": "---",

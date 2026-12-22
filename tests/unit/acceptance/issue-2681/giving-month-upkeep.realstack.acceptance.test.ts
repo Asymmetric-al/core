@@ -29,6 +29,7 @@ import {
   readRowId,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -482,6 +483,11 @@ describe.skipIf(!ADMIN_URL)(
       }[],
     ) {
       await role(db, null);
+
+      if (list.some((item) => item.line === null)) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
            currency,entry_kind,amount_delta_cents,source_key,created_at,effective_at)
