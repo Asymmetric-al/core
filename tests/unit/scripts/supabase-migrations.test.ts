@@ -61,6 +61,7 @@ const fieldManifest = z.object({
   surfaces: z.array(z.string()),
   record_types: recordTypes,
   derived_record_types: recordTypes,
+  internal_unprojected_tables: z.record(z.string(), z.string()),
 });
 
 function readFieldManifest() {
@@ -212,6 +213,10 @@ function runVerifier(
 
   const catalog = {
     relations: Object.keys(manifest.record_types).sort(compareNames),
+    base_tables: [
+      ...Object.keys(manifest.record_types),
+      ...Object.keys(manifest.internal_unprojected_tables),
+    ].sort(compareNames),
     columns: entries
       .filter((column) =>
         Object.hasOwn(manifest.record_types, column.recordType),
