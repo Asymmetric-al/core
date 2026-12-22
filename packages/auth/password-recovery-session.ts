@@ -83,10 +83,3 @@ export async function readRecoveryWindow(
     ? null
     : { secondsLeft, startedAt };
 }
-
-export async function recoverySecondsLeft(
-  supabase: ClaimsReader,
-  nowSeconds = Math.floor(Date.now() / 1000),
-): Promise<number | null> {
-  return (await readRecoveryWindow(supabase, nowSeconds))?.secondsLeft ?? null;
-}

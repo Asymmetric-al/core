@@ -11,6 +11,7 @@
  * A connection that reaches the listener means Payload tried to use the
  * refused configuration.
  */
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { isString } from "../../../apps/admin/lib/value-guards";
 import net from "node:net";
 
@@ -38,6 +39,7 @@ async function listen(): Promise<Listener> {
 
   assert.isNotNull(address);
   assert(!isString(address));
+  allowUnitLoopback(`http://127.0.0.1:${address.port}`);
 
   return {
     port: address.port,

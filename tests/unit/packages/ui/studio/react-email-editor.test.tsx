@@ -35,36 +35,46 @@ import { AllSelection } from "../../../../../packages/ui/node_modules/@tiptap/pm
 import { ReactEmailEditor } from "../../../../../packages/ui/components/studio/ReactEmailEditor";
 import { EmailStudioEditor } from "../../../../../packages/ui/components/studio/EmailStudioEditor";
 
-const { editorState } = vi.hoisted(() => ({
-  editorState: {
-    receiveContent: vi.fn<(content: Content, extensions: Extensions) => void>(),
-    getJSONMock: vi.fn<() => EmailJsonObject | undefined>(),
-    getEmailMock: vi.fn(),
-    setContentMock: vi.fn(),
-    undoMock: vi.fn(),
-    redoMock: vi.fn(),
-    focusMock: vi.fn(),
-    canUndoMock: vi.fn(),
-    canRedoMock: vi.fn(),
-    insertContentMock: vi.fn(),
-    runMock: vi.fn(),
-    deferReady: false,
-    blankSelection: false,
-    caret:
-      vi.fn<
-        (
-          start: number,
-          empty: boolean,
-          history: unknown,
-          trailing: unknown,
-        ) => void
-      >(),
-    fireReady: undefined as (() => void) | undefined,
-    onUploadImage: undefined as
-      | ((file: File) => Promise<{ url: string }>)
-      | undefined,
-  },
-}));
+interface EditorCallbacks {
+  fireReady: (() => void) | undefined;
+  onUploadImage: ((file: File) => Promise<{ url: string }>) | undefined;
+}
+
+const { editorState } = vi.hoisted(() => {
+  const callbacks: EditorCallbacks = {
+    fireReady: undefined,
+    onUploadImage: undefined,
+  };
+
+  return {
+    editorState: {
+      ...callbacks,
+      receiveContent:
+        vi.fn<(content: Content, extensions: Extensions) => void>(),
+      getJSONMock: vi.fn<() => EmailJsonObject | undefined>(),
+      getEmailMock: vi.fn(),
+      setContentMock: vi.fn(),
+      undoMock: vi.fn(),
+      redoMock: vi.fn(),
+      focusMock: vi.fn(),
+      canUndoMock: vi.fn(),
+      canRedoMock: vi.fn(),
+      insertContentMock: vi.fn(),
+      runMock: vi.fn(),
+      deferReady: false,
+      blankSelection: false,
+      caret:
+        vi.fn<
+          (
+            start: number,
+            empty: boolean,
+            history: unknown,
+            trailing: unknown,
+          ) => void
+        >(),
+    },
+  };
+});
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";

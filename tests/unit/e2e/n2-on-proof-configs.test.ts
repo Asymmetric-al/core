@@ -457,7 +457,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
       { name: "donor", process: new ChildProcess() },
     ]);
 
-    const interrupted = { signal: () => "SIGINT" as NodeJS.Signals };
+    const interrupted = { signal: (): NodeJS.Signals => "SIGINT" };
 
     const late = new Promise((resolve) => {
       setTimeout(resolve, 1000, "late");
@@ -494,8 +494,8 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     const run = fakeSpawn();
 
     const interrupt = {
-      wait: () => Promise.resolve("SIGINT" as NodeJS.Signals),
-      signal: () => "SIGINT" as NodeJS.Signals,
+      wait: () => Promise.resolve<NodeJS.Signals>("SIGINT"),
+      signal: (): NodeJS.Signals => "SIGINT",
     };
 
     await expect(
@@ -549,7 +549,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     ]);
 
     const interrupted = {
-      wait: () => Promise.resolve("SIGINT" as NodeJS.Signals),
+      wait: () => Promise.resolve<NodeJS.Signals>("SIGINT"),
     };
 
     await expect(serveUntilStopped(interrupted, quiet)).resolves.toBe(0);

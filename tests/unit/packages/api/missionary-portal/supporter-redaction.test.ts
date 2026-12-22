@@ -335,7 +335,9 @@ const namedByReader = (
   >,
 ) =>
   donor.donor_is_restricted_party === false &&
-  donor.giving_preferences?.defaultAnonymousToRecipient === false;
+  isObjectValue(donor.giving_preferences) &&
+  "defaultAnonymousToRecipient" in donor.giving_preferences &&
+  donor.giving_preferences.defaultAnonymousToRecipient === false;
 
 const embedOf = (donor: typeof rookDonor | typeof sageDonor) => ({
   id: donor.id,

@@ -532,4 +532,16 @@ describe("Web Studio private preview page", () => {
     expect(userReads).toBe(2);
     expect(fixture.findByID).not.toHaveBeenCalled();
   });
+
+  it("answers a missing or withheld record with the segment's not-found view, rendering nothing of it", async () => {
+    fixture.findByID.mockResolvedValue(null);
+
+    await expect(renderPreview()).rejects.toMatchObject({
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
+    expect(fixture.findByID).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "page-1", overrideAccess: false }),
+    );
+    expect(screen.queryByText("Private preview")).toBeNull();
+  });
 });

@@ -103,11 +103,13 @@ describe("the shared JSON reader", () => {
       },
     });
 
-    const request = new Request(url, {
+    const init: RequestInit & { duplex: "half" } = {
       method: "POST",
       body,
       duplex: "half",
-    } as RequestInit);
+    };
+
+    const request = new Request(url, init);
 
     await expect(ensureJsonBody(request)).rejects.toMatchObject({
       status: 415,

@@ -296,6 +296,51 @@ function keys() {
     .map((entry) => JSON.stringify(entry.queryKey));
 }
 
+describe.each([
+  { name: "records", useRead: useAdminCrmRecordsInfiniteGrid },
+  { name: "notes", useRead: useAdminCrmNotesGrid },
+  { name: "relationships", useRead: useAdminCrmRelationshipsGrid },
+  { name: "report", useRead: useAdminCrmReport },
+])("CRM $name read retry policy", ({ useRead }) => {
+  beforeEach(() => {
+    const client = getQueryClient();
+    const previous = client.getDefaultOptions();
+    client.setDefaultOptions({
+      ...previous,
+      queries: { ...previous.queries, retryDelay: 0 },
+    });
+
+    return () => client.setDefaultOptions(previous);
+  });
+
+  it.each([
+    { status: 401, attempts: 1 },
+    { status: 403, attempts: 1 },
+    { status: 503, attempts: 4 },
+  ])(
+    "HTTP $status results in $attempts total attempts",
+    async ({ status, attempts }) => {
+      const fetchMock = vi.fn(async () =>
+        Response.json({ error: "Read failed" }, { status }),
+      );
+
+      vi.stubGlobal("fetch", fetchMock);
+
+      const { result } = renderHook(() => useRead(), { wrapper: Wrapper });
+
+      await waitFor(() => {
+        const current = result.current;
+
+        const error =
+          "tableError" in current ? current.tableError : current.error;
+
+        expect(error?.message).toBe("Read failed");
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(attempts);
+    },
+  );
+});
+
 describe("CRM HTTP contracts", () => {
   beforeEach(() => {
     const client = getQueryClient();
@@ -458,10 +503,17 @@ describe("CRM HTTP contracts", () => {
 
     await waitFor(() =>
       expect(result.current).toEqual({
-        records: new Error("Failed to load CRM records (401)"),
-        notes: new Error("Forbidden"),
-        relationships: new Error("Failed to load CRM relationships (401)"),
-        report: new Error("Failed to load CRM report (401)"),
+        records: Object.assign(new Error("Failed to load CRM records (401)"), {
+          status: 401,
+        }),
+        notes: Object.assign(new Error("Forbidden"), { status: 403 }),
+        relationships: Object.assign(
+          new Error("Failed to load CRM relationships (401)"),
+          { status: 401 },
+        ),
+        report: Object.assign(new Error("Failed to load CRM report (401)"), {
+          status: 401,
+        }),
       }),
     );
   });

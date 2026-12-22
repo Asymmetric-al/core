@@ -96,6 +96,12 @@ function fakeChannel() {
   return channel;
 }
 
+interface TableTransport {
+  rows: Row[];
+  mutationResponse: unknown;
+  readError: boolean;
+}
+
 function table(
   initialRows: Row[],
   realtime = false,
@@ -111,9 +117,9 @@ function table(
   const requests: { url: URL; method: string }[] = [];
   const channels: ReturnType<typeof fakeChannel>[] = [];
 
-  const transport = {
+  const transport: TableTransport = {
     rows: [...initialRows],
-    mutationResponse: undefined as unknown,
+    mutationResponse: undefined,
     readError: false,
   };
 

@@ -9,6 +9,7 @@ import { Menu } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { SkipLink } from "../primitives/skip-link";
 import { Button } from "../shadcn/button";
 import { cn } from "../../lib/utils";
 import {
@@ -37,22 +38,11 @@ const MOST_LINKS_IN_THE_BAR = 5;
 const BAR_CLASS =
   "fixed top-0 z-50 w-full border-b border-border bg-background/95 py-2 backdrop-blur-md sm:py-3";
 
+const PUBLIC_SKIP_LINK_CLASS =
+  "focus:absolute focus:left-4 focus:outline-none focus:ring-2 focus:ring-ring";
+
 const BAR_ROW_CLASS =
   "container-responsive flex min-h-10 items-center justify-between gap-4";
-
-function SkipLink() {
-  return (
-    <>
-      {/* react-doctor-disable-next-line react-doctor/anchor-target-exists */}
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-100 focus:top-4 focus:left-4 focus:bg-background focus:text-foreground focus:px-4 focus:py-2 focus:rounded-lg focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-ring"
-      >
-        Skip to main content
-      </a>
-    </>
-  );
-}
 
 function Brand({
   siteName,
@@ -165,7 +155,7 @@ function MenuBar({
     <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
       <header>
-        <SkipLink />
+        <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
         <nav className={BAR_CLASS} aria-label="Main navigation">
           <div className={BAR_ROW_CLASS}>
             {brand}
@@ -258,7 +248,7 @@ export function NavbarClient({
 
   return (
     <header>
-      <SkipLink />
+      <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
       <Bar
         className={BAR_CLASS}
         aria-label={Bar === "nav" ? "Main navigation" : undefined}
