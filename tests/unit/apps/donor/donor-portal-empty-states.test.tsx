@@ -22,9 +22,12 @@ import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/co
 import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/public/site";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
-const state = vi.hoisted(() => ({
-  organizationWebsiteHost: null as string | null,
-  walletStatus: "not_linked" as "not_linked" | "linked",
+const state = vi.hoisted<{
+  organizationWebsiteHost: string | null;
+  walletStatus: "not_linked" | "linked";
+}>(() => ({
+  organizationWebsiteHost: null,
+  walletStatus: "not_linked",
 }));
 
 beforeEach(() => {

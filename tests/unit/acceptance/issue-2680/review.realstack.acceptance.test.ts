@@ -206,7 +206,7 @@ describe.skipIf(!ADMIN_URL)(
         const callers: [string, Who][] = [
           ...STAFF_ROLES.map(
             (r) =>
-              [`staff ${r}`, who(id, `U_${r}`, `m_${r}`, "TA")] as [
+              [`staff ${r}`, who(id, `U_${r}`, `m_${r}`, "TA")] satisfies [
                 string,
                 Who,
               ],

@@ -59,9 +59,14 @@ const network = vi.hoisted(() => {
   return { reached, fetchSpy };
 });
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+interface MiddlewareState {
+  userId: string | null;
+  rows: unknown[];
+}
+
+const state = vi.hoisted((): MiddlewareState => ({
+  userId: null,
+  rows: [],
 }));
 
 beforeEach(() => {

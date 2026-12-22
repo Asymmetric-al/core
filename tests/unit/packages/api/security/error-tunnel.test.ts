@@ -42,18 +42,26 @@ const METHODS = [
   "PUT",
 ] satisfies (keyof ReturnType<typeof createErrorTunnel>)[];
 
-const upstream = vi.hoisted(() => ({
-  calls: [] as { url: string; init: RequestInit }[],
-  answer: (() => new Response('{"id":"x"}', { status: 200 })) as () =>
-    | Response
-    | Promise<Response>,
+interface Upstream {
+  calls: { url: string; init: RequestInit }[];
+  answer: () => Response | Promise<Response>;
+}
+
+const upstream = vi.hoisted((): Upstream => ({
+  calls: [],
+  answer: () => new Response('{"id":"x"}', { status: 200 }),
 }));
 
 type NameState = "admitted" | "ready" | "gone" | "unavailable";
 
-const names = vi.hoisted(() => ({
-  state: {} as Record<string, NameState>,
-  asked: [] as { fn: string; host: string; path?: string | null }[],
+interface NameLookup {
+  state: Record<string, NameState>;
+  asked: { fn: string; host: string; path?: string | null }[];
+}
+
+const names = vi.hoisted((): NameLookup => ({
+  state: {},
+  asked: [],
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Tunnel tests must record name and public-path admission separately from the outbound envelope, whose exact destination and request count are asserted.
@@ -511,7 +519,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
     const good = await signFrontStamp(FRONT, "/admin", key);
     const otherPrefix = await signFrontStamp(FRONT, "/missionary", key);
 
-    for (const headers of [
+    const invalidHeaders: Record<string, string>[] = [
       { origin: FRONT },
       {
         origin: FRONT,
@@ -533,7 +541,9 @@ describe("the error tunnel of a dashboard with routing on", () => {
         [FRONT_ORIGIN_HEADER]: FRONT,
         [FRONT_STAMP_HEADER]: "v1.1.bad",
       },
-    ]) {
+    ];
+
+    for (const headers of invalidHeaders) {
       await expectEmpty(await admin().POST(fromFront(headers)), 403);
     }
 

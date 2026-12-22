@@ -104,6 +104,21 @@ describe("tooling/quality/fix.mts", () => {
     expect(result.stderr).toContain("Refusing broad target");
   });
 
+  it("refuses to format if the lint launcher cannot start", { timeout }, () => {
+    const directory = createFixFixture();
+    const file = path.join(directory, "sample.ts");
+    const original = "export   const   sample = 1;\n";
+    writeFileSync(file, original);
+    writeFileSync(
+      path.join(directory, "tooling/quality/lint.mts"),
+      'throw new Error("launcher startup failure");\n',
+    );
+    const result = runFix(directory, ["sample.ts"]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("launcher startup failure");
+    expect(readFileSync(file, "utf-8")).toBe(original);
+  });
+
   it(
     "applies Oxlint safe fixes and Oxfmt formatting to named files",
     { timeout },
@@ -195,6 +210,179 @@ describe("tooling/quality/fix.mts", () => {
     },
   );
 
+  it(
+    "keeps explicitly named Git-ignored files private while repairing a sibling",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const folder = path.join(directory, "scripts/probe");
+      mkdirSync(folder, { recursive: true });
+      const ignored = "scripts/probe/private.ts";
+      const sibling = "scripts/probe/sibling.ts";
+      const original = "export    let    sample = 2;\n";
+      writeFileSync(path.join(folder, ".gitignore"), "private.ts\n");
+      writeFileSync(path.join(directory, ignored), original);
+      writeFileSync(path.join(directory, sibling), original);
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+      const direct = invoke(["--fix", ignored], directory, launcher);
+      expect(direct.status, direct.output).toBe(2);
+      expect(direct.output).toContain(ignored);
+      expect(readFileSync(path.join(directory, ignored), "utf-8")).toBe(
+        original,
+      );
+      const result = runFix(directory, [ignored, sibling]);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      expect(result.stdout).toContain(ignored);
+      expect(readFileSync(path.join(directory, ignored), "utf-8")).toBe(
+        original,
+      );
+      expect(readFileSync(path.join(directory, sibling), "utf-8")).toBe(
+        "export const sample = 2;\n",
+      );
+    },
+  );
+
+  it(
+    "refuses a mixed directory with a partially staged file before changing anything",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const folder = path.join(directory, "scripts/probe");
+      mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, "partial.ts");
+      const staged = "export const value = 1;\n";
+      const edited = "export let    value = 2;\n";
+      writeFileSync(file, staged);
+      execFileSync("git", ["add", "scripts/probe/partial.ts"], {
+        cwd: directory,
+      });
+      writeFileSync(file, edited);
+      const sibling = path.join(folder, "sibling.ts");
+      writeFileSync(sibling, edited);
+      const result = runFix(directory, ["scripts/probe"]);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("partial.ts");
+      expect(readFileSync(file, "utf-8")).toBe(edited);
+      expect(readFileSync(sibling, "utf-8")).toBe(edited);
+      expect(
+        execFileSync("git", ["show", ":scripts/probe/partial.ts"], {
+          cwd: directory,
+          encoding: "utf-8",
+        }).replaceAll("\r\n", "\n"),
+      ).toBe(staged);
+      expect(runFix(directory, ["scripts/probe/sibling.ts"]).status).toBe(0);
+    },
+  );
+
+  it(
+    "leaves every documented manual repair intact and accepts its clean counterpart",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const folder = path.join(directory, "tests/unit");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(
+        path.join(directory, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            types: ["node"],
+            strict: true,
+            module: "NodeNext",
+            target: "ESNext",
+            noEmit: true,
+          },
+          include: ["tests/unit"],
+        }),
+      );
+
+      const cases = [
+        {
+          code: "vitest(consistent-test-it)",
+          fail: 'import { expect, it } from "vitest";\n\nit("uses it", () => {\n  expect(1).toBe(1);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("uses it", () => {\n  expect(1).toBe(1);\n});\n',
+        },
+        {
+          code: "typescript(no-unnecessary-boolean-literal-compare)",
+          fail: "export function enabled(value: boolean) {\n  return value === true;\n}\n",
+          clean:
+            "export function enabled(value: boolean) {\n  return value;\n}\n",
+        },
+        {
+          code: "eslint(prefer-arrow-callback)",
+          fail: 'import { vi } from "vitest";\n\nexport const build = vi.fn(function () {\n  return {};\n});\n',
+          clean: "export class Build { readonly id = 1; }\n",
+        },
+        {
+          code: "unicorn(prefer-dom-node-append)",
+          fail: "export function attach(node: Node, child: Node) {\n  return node.appendChild(child);\n}\n",
+          clean:
+            "export function attach(node: Element, child: Node) {\n  node.append(child);\n\n  return child;\n}\n",
+        },
+        {
+          code: "vitest(prefer-comparison-matcher)",
+          fail: 'import { expect, test } from "vitest";\n\ntest("compares", () => {\n  expect(Math.abs(-3) > 0).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("compares", () => {\n  expect(Math.abs(-3)).toBeGreaterThan(0);\n});\n',
+        },
+        {
+          code: "unicorn(prefer-import-meta-properties)",
+          fail: 'import { fileURLToPath } from "node:url";\n\nexport const file = fileURLToPath(import.meta.url);\n',
+          clean: "export const file = import.meta.filename;\n",
+        },
+        {
+          code: "unicorn(no-useless-fallback-in-spread)",
+          fail: "export const copy = (value: unknown) => ({ ...(value ?? {}) });\n",
+          clean:
+            "export const copy = (value: { id: string }) => ({ ...value });\n",
+        },
+        {
+          code: "vitest(prefer-expect-resolves)",
+          fail: 'import { expect, test } from "vitest";\n\ntest("reports", async () => {\n  expect(await Promise.resolve(1)).toBe(1);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reports", async () => {\n  await expect(Promise.resolve(1)).resolves.toBe(1);\n});\n',
+        },
+        {
+          code: "unicorn(text-encoding-identifier-case)",
+          fail: 'export const matches = (label: string) => label === "UTF8";\n',
+          clean: "export const matches = (a: string, b: string) => a === b;\n",
+        },
+        {
+          code: "vitest(prefer-expect-type-of)",
+          fail: 'import { expect, test } from "vitest";\n\ntest("checks", () => {\n  expect(typeof window).toBe("undefined");\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("checks", () => {\n  expect(globalThis.window).toBeUndefined();\n});\n',
+        },
+      ];
+
+      const check = () =>
+        invoke(
+          ["--typed", "--fix", "--format", "json", "tests/unit"],
+          directory,
+          path.join(directory, "tooling/quality/lint.mts"),
+        );
+
+      const filename = (index: number) =>
+        path.join(folder, `case-${index}.test.ts`);
+
+      for (const [index, item] of cases.entries()) {
+        writeFileSync(filename(index), item.fail);
+      }
+
+      const result = check();
+      expect(result.status, result.output).toBe(1);
+
+      for (const [index, item] of cases.entries()) {
+        expect(result.stdout).toContain(item.code);
+        expect(readFileSync(filename(index), "utf-8")).toBe(item.fail);
+        writeFileSync(filename(index), item.clean);
+      }
+
+      const clean = check();
+      expect(clean.status, clean.output).toBe(0);
+    },
+  );
+
   it("reports unfixable lint findings once and exits 1", { timeout }, () => {
     const directory = createFixFixture();
     const relative = "packages/lib/src/fix-unfixable.ts";
@@ -209,6 +397,61 @@ describe("tooling/quality/fix.mts", () => {
   });
 
   it(
+    "preserves database encodings and DOM return values in a mixed directory",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const relative = "packages/lib/src";
+      const folder = path.join(directory, relative);
+      const encoding = path.join(folder, "encoding.mjs");
+      const append = path.join(folder, "append.mjs");
+      const safe = path.join(folder, "safe.mjs");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(
+        encoding,
+        'export const matches = (value) => value === "UTF8";\n',
+      );
+      writeFileSync(
+        append,
+        "export const attach = (parent, child) => parent.appendChild(child);\n",
+      );
+      writeFileSync(safe, "export let value = 2;\n");
+
+      const evaluate = () =>
+        execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            [
+              'import { matches } from "./encoding.mjs";',
+              'import { attach } from "./append.mjs";',
+              "const parent = {appendChild: child => child, append: () => undefined};",
+              "const child = {};",
+              'console.log(matches("UTF8"), attach(parent, child) === child);',
+            ].join("\n"),
+          ],
+          { cwd: folder, encoding: "utf-8" },
+        ).trim();
+
+      expect(evaluate()).toBe("true true");
+      const result = runFix(directory, [relative]);
+      expect(evaluate()).toBe("true true");
+      expect(result.status, result.stderr + result.stdout).toBe(1);
+      expect(result.stdout).toContain("unicorn(text-encoding-identifier-case)");
+      expect(result.stdout).toContain("unicorn(prefer-dom-node-append)");
+      expect(readFileSync(safe, "utf-8")).toBe("export const value = 2;\n");
+
+      const contents = () =>
+        [encoding, append, safe].map((file) => readFileSync(file, "utf-8"));
+
+      const first = contents();
+      expect(runFix(directory, [relative]).status).toBe(1);
+      expect(contents()).toEqual(first);
+    },
+  );
+
+  it(
     "keeps the root ignore files when run from a subdirectory",
     { timeout },
     () => {
@@ -218,6 +461,10 @@ describe("tooling/quality/fix.mts", () => {
       const sibling = path.join(workspace, "sibling-probe.ts");
       const generated = "export   type   PayloadProbe = { id:string }\n";
       mkdirSync(workspace, { recursive: true });
+      writeFileSync(
+        path.join(workspace, "oxfmt.config.mts"),
+        'throw new Error("nested config loaded");\n',
+      );
       writeFileSync(target, generated);
       writeFileSync(sibling, "export   const   sibling = 1;\n");
 

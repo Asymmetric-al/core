@@ -20,12 +20,7 @@ export const springTransition = {
   damping: 30,
 };
 
-export const smoothTransition = {
-  duration: 0.25,
-  ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number],
-};
-
 export const gentleTransition = {
   duration: 0.35,
-  ease: [0.22, 1, 0.36, 1] as [number, number, number, number],
+  ease: [0.22, 1, 0.36, 1] satisfies [number, number, number, number],
 };
