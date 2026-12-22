@@ -27,12 +27,40 @@ import {
   writeRoute,
 } from "@/features/mission-control/route-answer";
 
-function timeZoneOptions(current: string | null): SearchableSelectOption[] {
-  const zones = Intl.supportedValuesOf("timeZone");
-  const listed = current === null || zones.includes(current);
-  const all = listed ? zones : [current, ...zones];
+const CURRENT_ZONE_NAMES = new Map([
+  ["Africa/Asmera", "Africa/Asmara"],
+  ["America/Buenos_Aires", "America/Argentina/Buenos_Aires"],
+  ["America/Catamarca", "America/Argentina/Catamarca"],
+  ["America/Cordoba", "America/Argentina/Cordoba"],
+  ["America/Godthab", "America/Nuuk"],
+  ["America/Indianapolis", "America/Indiana/Indianapolis"],
+  ["America/Jujuy", "America/Argentina/Jujuy"],
+  ["America/Louisville", "America/Kentucky/Louisville"],
+  ["America/Mendoza", "America/Argentina/Mendoza"],
+  ["Asia/Calcutta", "Asia/Kolkata"],
+  ["Asia/Katmandu", "Asia/Kathmandu"],
+  ["Asia/Rangoon", "Asia/Yangon"],
+  ["Asia/Saigon", "Asia/Ho_Chi_Minh"],
+  ["Atlantic/Faeroe", "Atlantic/Faroe"],
+  ["Europe/Kiev", "Europe/Kyiv"],
+  ["Pacific/Enderbury", "Pacific/Kanton"],
+  ["Pacific/Ponape", "Pacific/Pohnpei"],
+  ["Pacific/Truk", "Pacific/Chuuk"],
+]);
 
-  return all.map((zone) => ({ value: zone, label: zone }));
+function timeZoneOptions(
+  stored: string | null,
+  draft: string | null,
+): SearchableSelectOption[] {
+  const kept = [stored, draft, "UTC"].filter((zone) => zone !== null);
+
+  const runtime = Intl.supportedValuesOf("timeZone").map(
+    (zone) => CURRENT_ZONE_NAMES.get(zone) ?? zone,
+  );
+
+  const all = new Set([...kept, ...runtime]);
+
+  return [...all].map((zone) => ({ value: zone, label: zone }));
 }
 
 export function TaxTimeZoneForm({
@@ -55,7 +83,11 @@ export function TaxTimeZoneForm({
   const [saving, setSaving] = useState(false);
 
   const zone = draft ?? entity.tax_time_zone;
-  const items = useMemo(() => timeZoneOptions(zone), [zone]);
+
+  const items = useMemo(
+    () => timeZoneOptions(entity.tax_time_zone, draft),
+    [entity.tax_time_zone, draft],
+  );
 
   const fieldId = `tax-time-zone-${entity.id}`;
   const descriptionId = `${fieldId}-description`;
