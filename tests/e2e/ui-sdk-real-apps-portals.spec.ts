@@ -1785,6 +1785,88 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       );
     });
 
+    test("Giving page keeps one set of actions in reach and leaves the focused fields tappable", async ({
+      page,
+    }) => {
+      await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.route("**/api/profile", (route) =>
+        json(route, {
+          profile: {
+            first_name: SAM.first,
+            last_name: SAM.last,
+            missionary: { tagline: "Community support" },
+          },
+        }),
+      );
+      await open(page, MISSIONARY_APP, "/profile");
+      const tagline = page.getByRole("textbox", { name: "Tagline" });
+      const about = page.getByRole("textbox", { name: "About you" });
+      const save = page.getByRole("button", { name: "Save changes" });
+      const discard = page.getByRole("button", { name: "Discard" });
+      await hydrated(page, tagline);
+      await expect(save).toBeDisabled();
+
+      const receivesTouch = (field: Locator) =>
+        field.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+
+          return (
+            document.elementFromPoint(
+              box.x + box.width / 2,
+              box.y + box.height / 2,
+            ) === node
+          );
+        });
+
+      for (const field of [tagline, about]) {
+        await field.evaluate((node) => {
+          window.scrollBy(
+            0,
+            node.getBoundingClientRect().bottom - innerHeight + 36,
+          );
+        });
+        await field.tap();
+        await page.keyboard.type("!");
+        await expect(field).toBeFocused();
+        await expect.poll(() => receivesTouch(field)).toBe(true);
+      }
+
+      const placeTaglineBelowHeader = () =>
+        tagline.evaluate((node) => {
+          const header = document.querySelector("header");
+          const top = (header?.getBoundingClientRect().bottom ?? 0) + 4;
+          window.scrollBy(0, node.getBoundingClientRect().top - top);
+          const box = node.getBoundingClientRect();
+
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        });
+
+      await page.setViewportSize({ width: 390, height: 480 });
+      await placeTaglineBelowHeader();
+      await page.keyboard.press("Shift+Tab");
+      await expect(tagline).toBeFocused();
+      await expect(tagline).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => receivesTouch(tagline)).toBe(true);
+      await expect(save).toHaveCount(1);
+      await expect(discard).toHaveCount(1);
+      await expectTouchTarget(save);
+      await expectTouchTarget(discard);
+      await expect(save).toBeInViewport({ ratio: 1 });
+      await expect(discard).toBeInViewport({ ratio: 1 });
+      await discard.tap();
+      await expect(tagline).toHaveValue("Community support");
+      await expect(about).toHaveValue("");
+      await expect(save).toBeDisabled();
+
+      const point = await placeTaglineBelowHeader();
+      await page.touchscreen.tap(point.x, point.y);
+      await expect(tagline).toBeFocused();
+      await page.keyboard.type("!");
+      await expect(save).toBeEnabled();
+      await expect.poll(() => receivesTouch(tagline)).toBe(true);
+    });
+
     test("Updates distinguishes a pending account from a refused read", async ({
       page,
     }) => {
@@ -2117,15 +2199,18 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           )
           .toBe(true);
 
-        const unavailable = page
-          .getByText("Lifetime", { exact: true })
+        const lastGift = page
+          .getByText("Last gift", { exact: true })
           .locator("..")
-          .getByText("Unavailable", { exact: true });
+          .getByText(`Mar 1, ${YEAR}`, { exact: true });
 
-        await expect(unavailable).toBeVisible();
+        await expect(lastGift).toBeVisible();
+        await expect(
+          page.getByText("Unavailable", { exact: true }),
+        ).toHaveCount(0);
         expect
           .soft(
-            await unavailable.evaluate(
+            await lastGift.evaluate(
               (node) => node.scrollWidth <= node.clientWidth + 1,
             ),
           )
@@ -2344,9 +2429,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
           donors.release();
           await expect(
-            page
-              .getByText(/Lifetime giving is unavailable/)
-              .filter({ visible: true }),
+            page.getByText(/^\d+ active$/).filter({ visible: true }),
           ).toBeVisible({ timeout: 30_000 });
           expect.soft((await geometry()).top).toBe(pending.top);
 
@@ -2440,7 +2523,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const byName = menu.getByRole("menuitemradio", { name: "Name" });
       await expect(lastGift).toHaveAttribute("aria-checked", "true");
       await expect(lastGift).toBeFocused();
-      await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       await expect(byName).toBeFocused();
       await page.keyboard.press("Enter");

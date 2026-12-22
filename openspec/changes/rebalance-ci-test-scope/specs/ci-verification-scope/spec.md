@@ -1,7 +1,7 @@
 ## Purpose
 
 Decide where and how often CI runs each kind of test and verifier, so every
-test that guards `develop` still runs on every event that reaches it while
+test that guards `develop` still runs before a change reaches it while
 pull requests stop paying for duplicate work and wait less for the unit
 tests.
 
@@ -46,10 +46,48 @@ files included, and options SHALL NOT bring the acceptance directory back.
 - **WHEN** the acceptance job collects no files or executes no test
 - **THEN** the job fails
 
-### Requirement: Every unit test runs on every event, in shards
+### Requirement: Each change runs the long tests once before it merges
+
+A same-repository pull request that does not target `production` SHALL run
+only the fast checks, the build its change calls for and the non-required
+reports. The merge queue SHALL run every long test that a required check
+stands for on the commit that lands, and a failure there SHALL stop the merge. The owner decided this on 2026-12-22 (AL-3450).
+
+#### Scenario: A same-repository pull request into develop
+
+- **WHEN** CI runs for the pull request
+- **THEN** the long test jobs are skipped and `ci-gate` passes only when every
+  fast check passed
+- **AND** `ci-gate` fails when only one of the unit and acceptance jobs was
+  skipped, or either failed
+
+#### Scenario: The pull request joins the merge queue
+
+- **WHEN** GitHub tests the queued commit
+- **THEN** every required check runs its work, and a skipped test job fails
+  `ci-gate`
+
+### Requirement: Only same-repository pull requests outside production defer the long tests
+
+The deferral SHALL be a job condition, never a trigger filter, so every
+required check still reports. Pushes, manual runs, pull requests into
+`production` and fork pull requests SHALL NOT defer the long tests.
+
+#### Scenario: A pull request into production
+
+- **WHEN** CI runs for the pull request
+- **THEN** every long test job runs, because `production` has no merge queue
+
+#### Scenario: A pull request is moved onto production from another base
+
+- **WHEN** its base changes to `production` with no new commit
+- **THEN** `release-source-gate` does not report, so the pull request stays
+  blocked until it is reopened or updated and its long tests run
+
+### Requirement: Every unit test runs before every merge, in shards
 
 The unit-test job SHALL run every unit test file outside the acceptance
-directory on every event, whatever a pull request changes. It SHALL split them
+directory on every event that runs the long tests, whatever the change is. It SHALL split them
 across parallel shards by the test runner's own shard assignment, so that
 together the shards run each of those files exactly once. A failing shard
 SHALL NOT cancel the others, and the CI gate SHALL pass only when every shard
@@ -57,10 +95,10 @@ succeeded. No required status check SHALL be renamed.
 
 #### Scenario: A pull request changes only documents
 
-- **WHEN** a same-repository pull request into `develop` changes only
+- **WHEN** the merge queue tests a pull request that changes only
   documentation
 - **THEN** the unit-test job runs every unit test file outside the acceptance
-  directory, as it does for a push to `develop` or a `merge_group` run
+  directory, as it does for a push to `develop`
 
 #### Scenario: The shards of one run
 
@@ -86,7 +124,7 @@ first non-success in dependency order.
 
 #### Scenario: A pull request runs CI Integration
 
-- **WHEN** CI Integration runs for a same-repository pull request
+- **WHEN** CI Integration runs in the merge queue
 - **THEN** the browser smoke job starts alongside `migrate`
 - **AND** `smoke` still waits for `migrate`
 - **AND** `e2e-smoke-gate` still needs and reads `migrate`, `smoke` and the

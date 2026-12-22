@@ -349,7 +349,7 @@ export default function WalletPage() {
           <EmptyDescription>
             {showLinked
               ? "Stripe may have other or older payment details. Open Stripe to view and manage your saved methods."
-              : "When you give, you can save a card for next time."}
+              : "Monthly gifts show card details when available."}
           </EmptyDescription>
         </EmptyHeader>
         {emptyAction}
@@ -418,9 +418,9 @@ export default function WalletPage() {
       <PageHeader
         title="Payment methods"
         description={
-          showUnavailable
-            ? undefined
-            : "View cards and US bank accounts, or manage all saved methods in Stripe."
+          showLinked
+            ? "View cards and US bank accounts, or manage all saved methods in Stripe."
+            : undefined
         }
       >
         {showLinked ? (
