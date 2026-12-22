@@ -19,10 +19,13 @@ type FixtureTask = {
   completed_at?: string | null;
 };
 
-const store = vi.hoisted(() => ({
-  initial: [] as FixtureTask[],
+const store = vi.hoisted<{
+  initial: FixtureTask[];
+  settle: ((ok: boolean) => void)[];
+}>(() => ({
+  initial: [],
   // Each status change waits for the test to settle it, like a request.
-  settle: [] as ((ok: boolean) => void)[],
+  settle: [],
 }));
 
 const unexpected: string[] = [];

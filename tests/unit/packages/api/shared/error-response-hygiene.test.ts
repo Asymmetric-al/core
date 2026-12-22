@@ -46,7 +46,7 @@ function gitGrepFiles(pattern: string): string[] {
     {
       cwd: REPO_ROOT,
       encoding: "utf-8",
-      env: repositoryGitEnvironment(),
+      env: { NODE_ENV: process.env.NODE_ENV, ...repositoryGitEnvironment() },
     },
   );
 

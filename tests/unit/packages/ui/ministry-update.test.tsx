@@ -572,14 +572,14 @@ describe("useEngagement", () => {
     const inner = createMemoryEngagementTransport();
     const gate = gateSetReaction(inner);
 
-    const { result, rerender } = renderHook(
-      ({ update }) => useEngagement(update, { transport: gate.transport }),
-      {
-        initialProps: {
-          update: { id, like_count: 1, prayer_count: 2 },
-        },
+    const { result, rerender } = renderHook<
+      ReturnType<typeof useEngagement>,
+      { update: Parameters<typeof useEngagement>[0] }
+    >(({ update }) => useEngagement(update, { transport: gate.transport }), {
+      initialProps: {
+        update: { id, like_count: 1, prayer_count: 2 },
       },
-    );
+    });
 
     // Idle: fresh baseline is adopted wholesale.
     rerender({ update: { id, like_count: 5, prayer_count: 2 } });
@@ -616,10 +616,12 @@ describe("useEngagement", () => {
     const second = nextUpdateId();
     const transport = createMemoryEngagementTransport();
 
-    const { result, rerender } = renderHook(
-      ({ update }) => useEngagement(update, { transport }),
-      { initialProps: { update: { id: first, like_count: 1 } } },
-    );
+    const { result, rerender } = renderHook<
+      ReturnType<typeof useEngagement>,
+      { update: Parameters<typeof useEngagement>[0] }
+    >(({ update }) => useEngagement(update, { transport }), {
+      initialProps: { update: { id: first, like_count: 1 } },
+    });
 
     expect(result.current.snapshot.updateId).toBe(first);
     expect(result.current.snapshot.love).toEqual({ count: 1, mine: false });

@@ -126,17 +126,14 @@ async function loadDocument(
 
   if (scope) {
     render(
-      createElement(
-        DocumentScopeProvider,
-        {
-          scope: {
-            userId: USER,
-            ...scope,
-            addressPrefix: `/${scope.tenantId}`,
-          },
+      createElement(DocumentScopeProvider, {
+        children: null,
+        scope: {
+          userId: USER,
+          ...scope,
+          addressPrefix: `/${scope.tenantId}`,
         },
-        null,
-      ),
+      }),
     );
   }
 

@@ -124,7 +124,7 @@ const page = (children: React.ReactNode) => (
 
 function addPartner() {
   const actions = screen.getByRole("button", {
-    name: "Export CSV",
+    name: "Export avatar URLs",
   }).parentElement;
 
   assert.isNotNull(actions);
@@ -256,7 +256,6 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
 
     const add = screen.getByRole("button", {
       name: "Add Partner",
-      exact: true,
     });
 
     await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false));

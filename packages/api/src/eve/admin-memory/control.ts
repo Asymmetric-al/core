@@ -20,9 +20,13 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
 
 function createMemoryAuditIdentity(auth: AuthenticatedContext) {
-  return createAdminEveAuditIdentity(auth, {
-    tenantId: auth.tenantId,
-  });
+  const identity = createAdminEveAuditIdentity(auth);
+
+  if (!identity.tenantId?.trim()) {
+    throw new ApiHttpError(403, "Private memory requires a tenant.");
+  }
+
+  return { ...identity, tenantId: identity.tenantId };
 }
 
 function identityParams(auth: AuthenticatedContext) {
@@ -32,7 +36,7 @@ function identityParams(auth: AuthenticatedContext) {
     p_actor_id: identity.actorId,
     p_actor_profile_id: identity.actorProfileId ?? null,
     p_actor_role: identity.actorRole ?? null,
-    p_tenant_id: identity.tenantId ?? null,
+    p_tenant_id: identity.tenantId,
     p_initiator_type: identity.initiatorType,
     p_initiator_id: identity.initiatorId,
   };

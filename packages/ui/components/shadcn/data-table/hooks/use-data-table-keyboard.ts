@@ -13,11 +13,6 @@ export interface KeyboardNavigationOptions<TData extends RowData = RowData> {
   wrapNavigation?: boolean;
 }
 
-export interface KeyboardNavigationState {
-  focusedRowIndex: number | null;
-  focusedCellIndex: number | null;
-}
-
 export interface UseDataTableKeyboardReturn {
   /** Whether rows take keyboard focus and the arrow keys move between them. */
   enabled: boolean;

@@ -198,7 +198,7 @@ describe("InvitationDoorway", () => {
     render(
       <InvitationDoorway
         selector={SELECTOR}
-        surfaceName="Missionary workspace"
+        surfaceName="Missionary Workspace"
         onNavigate={navigateSpy}
       />,
     );
