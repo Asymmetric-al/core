@@ -1105,6 +1105,15 @@ describe.skipIf(!ADMIN_URL)(
             `support_retry_bulk_move('${allIds.TA}', '${batchId}', ${confirmed})`,
           );
 
+        const loggedMoves = async () => {
+          const log = await db.query(
+            `select verb from public.support_audit_log where tenant_id = $1 and conversation_id = $2 and verb in ('conversation_moved', 'conversation_moved_out')`,
+            [allIds.TA, CONV_A2],
+          );
+
+          return log.rows.length;
+        };
+
         const refusal = {
           status: "failed",
           code: "resolved_confirmation_required",
@@ -1126,46 +1135,49 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(retry(batchId, true)).resolves.toMatchObject({ moved: 1 });
         await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A2);
+        await expect(loggedMoves()).resolves.toBe(2);
 
         await expect(single(INBOX_A1, true)).resolves.toMatchObject({
           status: "moved",
         });
         await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A1);
+        await expect(loggedMoves()).resolves.toBe(4);
 
         await expect(bulk(INBOX_A2, true)).resolves.toMatchObject({ moved: 1 });
         await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A2);
+        await expect(loggedMoves()).resolves.toBe(6);
       }));
 
     it("a bulk move retry leaves an already moved conversation where staff have put it since", () =>
       inTx(async () => {
         const batch = await runMove(
-          `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A1}', 'conv-missing'], '${INBOX_A2}', 'Valid move reason', false)`,
+          `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A1}', '${CONV_A2}', 'conv-missing'], '${INBOX_A2}', 'Valid move reason', false)`,
         );
 
-        const outcome = {
-          moved: 1,
-          failed: 1,
-          items: [
-            { conversationId: CONV_A1, status: "moved" },
-            { conversationId: "conv-missing", status: "failed" },
-          ],
-        };
-
-        expect(batch).toMatchObject(outcome);
+        expect(batch).toMatchObject({ moved: 1, failed: 2 });
         await expect(inboxOf(CONV_A1)).resolves.toBe(INBOX_A2);
 
-        await expect(
-          runMove(
-            `support_move_conversation('${allIds.TA}', '${CONV_A1}', '${INBOX_A1}', 'Moved on by staff', false)`,
-          ),
-        ).resolves.toMatchObject({ status: "moved" });
+        for (const moved of [CONV_A1, CONV_A2]) {
+          await expect(
+            runMove(
+              `support_move_conversation('${allIds.TA}', '${moved}', '${INBOX_A1}', 'Moved on by staff', true)`,
+            ),
+          ).resolves.toMatchObject({ status: "moved" });
 
-        await expect(
-          runMove(
-            `support_retry_bulk_move('${allIds.TA}', '${readText(batch.batchOperationId)}', false)`,
-          ),
-        ).resolves.toMatchObject({ status: "retried", ...outcome });
-        await expect(inboxOf(CONV_A1)).resolves.toBe(INBOX_A1);
+          await expect(
+            runMove(
+              `support_retry_bulk_move('${allIds.TA}', '${readText(batch.batchOperationId)}', true)`,
+            ),
+          ).resolves.toMatchObject({
+            status: "retried",
+            items: [
+              { conversationId: CONV_A1, status: "moved" },
+              { conversationId: CONV_A2, status: "moved" },
+              { conversationId: "conv-missing", status: "failed" },
+            ],
+          });
+          await expect(inboxOf(moved)).resolves.toBe(INBOX_A1);
+        }
       }));
 
     describe("two concurrent committed sessions", () => {
