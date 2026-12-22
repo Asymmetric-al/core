@@ -4,7 +4,7 @@ One connected platform for Christian missions sending organizations: giving,
 donor care, missionary support raising and staff operations in a single system
 instead of a stack of disconnected tools and spreadsheets.
 
-[![CI](https://github.com/Asymmetric-al/core/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Asymmetric-al/core/actions/workflows/ci.yml)
+[![Develop landed](https://github.com/Asymmetric-al/core/actions/workflows/develop-landed.yml/badge.svg?branch=develop)](https://github.com/Asymmetric-al/core/actions/workflows/develop-landed.yml?branch=develop)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
 ![Web Studio in Mission Control, showing page creation tools, recent documents and website content collections](docs/assets/readme/web-studio.png)
@@ -204,10 +204,10 @@ directories only for tools that require app-local env files.
 | `bun run test:e2e`               | Playwright suite with CI env defaults                                                           |
 | `bun run build:<app>`            | Production build of one app (`admin`, `donor`, `missionary`)                                    |
 
-A pull request is ready when the required checks are green on its exact head:
-required CI runs the whole suites on every push to a same-repository pull
-request, so local checks are sized by the change
-(`docs/ai/rules/general.md`, CI gate).
+A pull request is ready when the required checks are green on its exact head.
+Most pull requests run only the fast checks, and the merge queue runs the whole
+suites once before the change lands ([where the long tests run](docs/ci.md#where-the-long-tests-run)),
+so local checks are sized by the change (`docs/ai/rules/general.md`, CI gate).
 
 Use `bun run lint:fast -- <paths>` for untyped feedback on selected JS/TS
 files. Root `bun run lint` runs typed Oxlint with TSRS and the residual,
