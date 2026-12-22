@@ -4,7 +4,7 @@
 | ------------------------------------------------------------------------------------------------- | -------- | ----------------------------------- |
 | `public.crm_relationships_page(uuid, text, text[], text, boolean, integer, integer, timestamptz)` | INVOKER  | `postgres` (owner), `authenticated` |
 
-`20270268070000_al2899_care_leaves_shared_surfaces.sql` replaces
+`20270268040000_al2899_care_leaves_shared_surfaces.sql` replaces
 `public.crm_relationships_page` in place, keeping its signature, owner,
 security, empty search path and grants. The function no longer reads
 `public.member_care_activities`, so no caller sees a Member Care row, count or
