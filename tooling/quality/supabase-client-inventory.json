@@ -1850,18 +1850,9 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/eve/notifications/delivery.ts",
-    "scope": "production",
-    "line": 568,
-    "column": 7,
-    "kind": "call",
-    "name": "mailClient",
-    "database": "generated"
-  },
-  {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 174,
+    "line": 176,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1870,7 +1861,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 406,
+    "line": 422,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1879,7 +1870,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 430,
+    "line": 446,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1888,7 +1879,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 832,
+    "line": 848,
     "column": 21,
     "kind": "call",
     "name": "commandClient",
@@ -7421,7 +7412,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 879,
+    "line": 846,
     "column": 1,
     "kind": "wrapper",
     "name": "receiptClient",
@@ -7430,7 +7421,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 880,
+    "line": 847,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -7439,7 +7430,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1345,
+    "line": 1312,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7754,7 +7745,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 204,
+    "line": 186,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7763,7 +7754,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 250,
+    "line": 232,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7772,7 +7763,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 290,
+    "line": 272,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7781,7 +7772,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 333,
+    "line": 315,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7790,7 +7781,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 351,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7799,7 +7790,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 394,
+    "line": 376,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7808,7 +7799,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 421,
+    "line": 403,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7817,17 +7808,8 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 487,
+    "line": 469,
     "column": 26,
-    "kind": "call",
-    "name": "receiptClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 646,
-    "column": 22,
     "kind": "call",
     "name": "receiptClient",
     "database": "generated"
@@ -13592,7 +13574,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-delivery-deadline.test.ts",
     "scope": "test",
-    "line": 126,
+    "line": 127,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13673,7 +13655,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 409,
+    "line": 423,
     "column": 44,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13682,7 +13664,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 429,
+    "line": 443,
     "column": 60,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13691,7 +13673,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 463,
+    "line": 477,
     "column": 41,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13700,7 +13682,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 489,
+    "line": 503,
     "column": 39,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13709,16 +13691,16 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 36,
+    "line": 30,
     "column": 1,
     "kind": "wrapper",
-    "name": "discordClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 45,
+    "line": 39,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13727,37 +13709,28 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 292,
+    "line": 286,
     "column": 27,
     "kind": "call",
-    "name": "discordClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 388,
+    "line": 383,
     "column": 27,
     "kind": "call",
-    "name": "discordClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 499,
-    "column": 27,
+    "line": 526,
+    "column": 22,
     "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/eve-notifications.test.ts",
-    "scope": "test",
-    "line": 797,
-    "column": 27,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
