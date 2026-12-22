@@ -793,7 +793,7 @@ const KEPT_MONTHS_NOT_READY = {
   currency: null,
   designated_cents: null,
   fee_cover_cents: null,
-  gift_count: null,
+  designated_gift_count: null,
 } satisfies Row;
 
 const KEPT_NOVEMBER_FROM_POSTED_LINES = {
@@ -802,7 +802,7 @@ const KEPT_NOVEMBER_FROM_POSTED_LINES = {
   currency: "usd",
   designated_cents: 20_500,
   fee_cover_cents: 0,
-  gift_count: 3,
+  designated_gift_count: 3,
 } satisfies Row;
 
 function hasFilter(value: string | null | undefined) {

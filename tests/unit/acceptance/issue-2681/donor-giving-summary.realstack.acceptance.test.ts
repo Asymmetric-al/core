@@ -24,6 +24,7 @@ import {
   readRow,
   readRowId,
 } from "./postgres-result";
+import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -1462,6 +1463,8 @@ describe.skipIf(!ADMIN_URL)(
           ).objects;
 
         const maintainer = "proc private.maintain_donor_giving(";
+        const layered = must(await catalog());
+        await unwindMonthLayers(db);
         const withMonths = must(await catalog());
         const monthsDown = downBody(MONTHS);
         expect(monthsDown).toBeTruthy();
@@ -1513,6 +1516,8 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalog()).resolves.toEqual(live);
         await db.query(upBody(MONTHS));
         await expect(catalog()).resolves.toEqual(withMonths);
+        await restoreMonthLayers(db);
+        await expect(catalog()).resolves.toEqual(layered);
       }));
   },
 );

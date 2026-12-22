@@ -33,7 +33,11 @@
 -- 3. public.staff_giving_months(date, date): the reader. For a staff caller
 --    of the request's organization it answers one row per month and
 --    currency, summed over the shards, between the two first days given
---    (either side open when null). Until the organization has a coverage row
+--    (either side open when null): designated and fee cover cents and the
+--    gifts whose designated part is above zero
+--    (private.giving_month.designated_gift_count, 20270268008000), the count
+--    both screens show. Until the organization has a coverage row, and while
+--    a bucket in the range is not ready or has no designated gift count yet,
 --    it answers one row with ready = false and nothing else, and the callers
 --    keep the old path. A caller who is not staff gets no row, as from
 --    public.posted_gift_effective_lines_for_staff.
@@ -52,12 +56,13 @@
 --    and recurring line-based gifts through
 --    donations_tenant_recurring_status_idx (20270268006000), index only.
 --
--- One figure changes, and the owner decides it before merge: a gift whose
--- designated lines are all refunded while its covered fee is kept (a staff
--- refund that names only the designated lines) counted as no gift on both
--- screens; private.giving_month counts it, under G1 decision A (a gift counts
--- when designated plus fee is positive). Its money is the same: zero
--- designated cents.
+-- No figure changes. Both screens count the gifts whose designated part is
+-- above zero, the gifts they total, and keep doing so: a gift whose designated
+-- lines a staff refund returned while its covered fee was kept counts on
+-- neither, recorded or not. The readers do not read
+-- private.giving_month.gift_count, which counts that gift under G1 decision A
+-- (designated plus fee above zero) and stays as it is. Apply 20270268008000
+-- first: these readers read its column.
 --
 -- Locks: creating the coverage table with its key to public.tenants takes
 -- SHARE ROW EXCLUSIVE on public.tenants until this file commits, behind
@@ -130,7 +135,8 @@ REVOKE ALL ON FUNCTION private.record_giving_month_coverage(uuid)
 -- The kept monthly giving of the request's organization, summed over the
 -- shards: one row per month and currency, months between the two first days
 -- given, either side open when null. One row with ready = false and nothing
--- else while the organization's months are not recorded complete.
+-- else while the organization's months are not recorded complete, or a bucket
+-- in the range is not ready or has no designated gift count yet.
 CREATE FUNCTION public.staff_giving_months(
   p_from_month date DEFAULT NULL,
   p_to_month date DEFAULT NULL
@@ -141,7 +147,7 @@ RETURNS TABLE(
   currency text,
   designated_cents bigint,
   fee_cover_cents bigint,
-  gift_count bigint
+  designated_gift_count bigint
 )
 LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -179,7 +185,7 @@ BEGIN
         WHERE gm.tenant_id = v_tenant_id
           AND (p_from_month IS NULL OR gm.month_start >= p_from_month)
           AND (p_to_month IS NULL OR gm.month_start <= p_to_month)
-          AND NOT gm.ready
+          AND (NOT gm.ready OR gm.designated_gift_count IS NULL)
      ) THEN
     ready := false;
     RETURN NEXT;
@@ -192,7 +198,7 @@ BEGIN
          gm.currency,
          pg_catalog.sum(gm.designated_cents)::bigint,
          pg_catalog.sum(gm.fee_cover_cents)::bigint,
-         pg_catalog.sum(gm.gift_count)::bigint
+         pg_catalog.sum(gm.designated_gift_count)::bigint
     FROM private.giving_month AS gm
    WHERE gm.tenant_id = v_tenant_id
      AND (p_from_month IS NULL OR gm.month_start >= p_from_month)
@@ -243,7 +249,7 @@ BEGIN
 
   SELECT COALESCE(pg_catalog.bool_and(k.ready), TRUE),
          COALESCE(pg_catalog.sum(k.designated_cents), 0)::BIGINT,
-         COALESCE(pg_catalog.sum(k.gift_count), 0)::BIGINT
+         COALESCE(pg_catalog.sum(k.designated_gift_count), 0)::BIGINT
     INTO v_kept_ready, v_posted_received, v_posted_count
     FROM public.staff_giving_months(NULL, NULL) AS k;
 

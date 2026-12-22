@@ -21495,8 +21495,8 @@ export type Database = {
         Returns: {
           currency: string;
           designated_cents: number;
+          designated_gift_count: number;
           fee_cover_cents: number;
-          gift_count: number;
           month_start: string;
           ready: boolean;
         }[];

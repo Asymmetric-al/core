@@ -17,23 +17,22 @@ import {
   explainPlan,
   feeFund,
   giftIntake,
-  giftOf,
   inTx,
-  pay,
   role,
   storeEvent,
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
 import { findLockHazards } from "../../../../scripts/lib/migration-locks.mjs";
+import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
 import {
   readCommand,
   readDeferredOutcome,
+  readInteger,
   readPostedLines,
   readRow,
   readRowId,
   readRows,
-  readStagedGift,
   readText,
 } from "./postgres-result";
 
@@ -42,6 +41,12 @@ const MIGRATION =
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270268010000_al2671_kept_giving_readers.sql";
+
+const COUNT_MIGRATION =
+  "supabase/migrations/20270268008000_al2671_giving_month_designated_count.sql";
+
+const COUNT_ROLLBACK =
+  "supabase/migrations/rollback_20270268008000_al2671_giving_month_designated_count.sql";
 
 const INDEX_FILES = [
   [
@@ -104,7 +109,7 @@ const OLD_TREND = `
 
 const NEW_TREND = `
   SELECT ready, to_char(month_start, 'YYYY-MM-DD') AS month, upper(currency) AS currency,
-         designated_cents::text AS designated, gift_count::text AS gifts
+         designated_cents::text AS designated, designated_gift_count::text AS gifts
     FROM public.staff_giving_months($1::date, $2::date)`;
 
 const NOT_READY = {
@@ -256,6 +261,49 @@ describe("AL-2671 FR-41 kept giving reader migration files", () => {
     expect(readFileSync(ROLLBACK, "utf-8")).toContain(
       "public.posted_gift_effective_lines_for_staff(NULL, NULL, NULL, NULL, NULL)",
     );
+  });
+
+  it("adds the designated gift count in one transaction under the ledger locks and timeouts, with its recovery check and version, adds no default and reads no row, and its rollback restores the four functions before dropping the reducer, the check and the column", () => {
+    const sql = readFileSync(COUNT_MIGRATION, "utf-8");
+
+    expect(sql).toContain(
+      "-- Check begins\n--   SELECT pg_catalog.to_regprocedure('private.compute_giving_month_figures(uuid,text,date,smallint)') IS NOT NULL AS committed;\n-- Check ends\n-- Version: 20270268008000.",
+    );
+    expect(statements(sql).slice(0, 9)).toEqual([
+      "BEGIN",
+      "SET LOCAL lock_timeout = '2s'",
+      "SET LOCAL statement_timeout = '30s'",
+      "LOCK TABLE public.posted_gifts IN SHARE ROW EXCLUSIVE MODE",
+      "LOCK TABLE public.posted_gift_lines IN SHARE ROW EXCLUSIVE MODE",
+      "LOCK TABLE public.posted_gift_successors IN SHARE ROW EXCLUSIVE MODE",
+      "LOCK TABLE public.posted_gift_entries IN SHARE ROW EXCLUSIVE MODE",
+      "ALTER TABLE private.giving_month ADD COLUMN designated_gift_count bigint",
+      "ALTER TABLE private.giving_month ADD CONSTRAINT giving_month_designated_gift_count_check CHECK (designated_gift_count IS NULL OR designated_gift_count BETWEEN 0 AND gift_count) NOT VALID",
+    ]);
+    expect(statements(sql).at(-1)).toBe("COMMIT");
+
+    const rollback = statements(readFileSync(COUNT_ROLLBACK, "utf-8"));
+
+    const restored = [
+      "private.compute_giving_month_bucket(",
+      "private.maintain_giving_month(",
+      "private.rebuild_giving_month_bucket(",
+      "private.check_giving_month_coverage(",
+    ].map((name) =>
+      rollback.findIndex((s) =>
+        s.startsWith(`CREATE OR REPLACE FUNCTION ${name}`),
+      ),
+    );
+
+    const dropped = [
+      "DROP FUNCTION private.compute_giving_month_figures(uuid,text,date,smallint)",
+      "ALTER TABLE private.giving_month DROP CONSTRAINT giving_month_designated_gift_count_check",
+      "ALTER TABLE private.giving_month DROP COLUMN designated_gift_count",
+    ].map((s) => rollback.indexOf(s));
+
+    expect(restored.every((at) => at > 0)).toBe(true);
+    expect(dropped.every((at) => at > Math.max(...restored))).toBe(true);
+    expect(rollback.at(-1)).toBe("COMMIT");
   });
 });
 
@@ -619,6 +667,72 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    type Admin = Awaited<ReturnType<typeof kit.world>>["admin"];
+
+    async function keptFeeRefund(side: Side, admin: Admin) {
+      const s = await kit.stage(side, admin, {
+        lines: [
+          { amount: 10_000 },
+          { amount: 300, fund: await feeFund(db, side), fee: true },
+        ],
+      });
+
+      const gift = (await kit.approve(s)).posted_gift_id;
+
+      const designated = readRowId(
+        (
+          await db.query(
+            "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
+            [gift],
+          )
+        ).rows[0],
+      );
+
+      await role(db, null);
+      await db.query(
+        "insert into private.staff_refund_activation(tenant_id) values($1)",
+        [side.tenant],
+      );
+
+      const requested = await asCaller(
+        db,
+        admin,
+        "select public.request_gift_refund($1,$2,$3,$4,$5,true) r",
+        [
+          gift,
+          10_000,
+          JSON.stringify({ [designated]: 10_000 }),
+          randomUUID(),
+          "Return the gift, keep the fee",
+        ],
+      );
+
+      expect(requested.ok, requested.message).toBe(true);
+      const operation = readText(readCommand(must(requested.rows[0])).id);
+      expect((await claim(db, operation, 900)).outcome).toBe("claimed");
+      expect(
+        (await signedRefund(side, s.pi, s.donation, operation, 10_000)).outcome,
+      ).toBe("applied");
+
+      await role(db, null);
+      expect(
+        (
+          await db.query(
+            `select l.is_fee_cover, (l.amount + COALESCE((select sum(e.amount_delta_cents) from public.posted_gift_entries e
+                      where e.tenant_id = l.tenant_id and e.posted_gift_line_id = l.id), 0))::int as cents
+               from public.posted_gift_lines l where l.posted_gift_id = $1 order by 1`,
+            [gift],
+          )
+        ).rows,
+        "the designated line is returned and the covered fee is kept",
+      ).toEqual([
+        { is_fee_cover: false, cents: 0 },
+        { is_fee_cover: true, cents: 300 },
+      ]);
+
+      return gift;
+    }
+
     async function build() {
       const w = await kit.world();
       const A = w.A;
@@ -769,6 +883,8 @@ describe.skipIf(!ADMIN_URL)(
       const refunded = await kit.stage(A, w.admin);
       await kit.approve(refunded);
       await kit.event(refunded, "refund", "succeeded", 2500);
+
+      await keptFeeRefund(A, w.admin);
 
       await giftIntake(db, A, { lines: [{ amount: 900 }] });
       await giftIntake(db, A, {
@@ -977,113 +1093,343 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("counts a gift whose designated lines a staff refund returned while its covered fee was kept as one gift with zero designated cents, where the posted-line readers counted no gift, and leaves every amount as it was", () =>
+    it("keeps one gift, 5,000 designated cents and a 5,000 cent average on both readers, recorded or not, when a staff refund returned a gift's 10,000 designated cents and kept its 300 cent covered fee beside a separate 5,000 cent gift, and counts no gift where only the kept fee remains, while the month and donor gross counts still count the fee-only gift (G1 decision A)", () =>
       inTx(db, async () => {
-        const f = await build();
+        const w = await kit.world();
         await installOldSummary();
-        const finance = must(f.roles.at(-1));
+        const financeA = await member(w.A, "staff", "finance");
+        const financeB = await member(w.B, "staff", "finance");
+        await kit.directCorrections(w.admin);
+        await kit.directCorrections(w.adminB);
 
-        const intake = await giftIntake(db, f.A, {
-          lines: [
-            { amount: 10_000 },
-            { amount: 300, fund: await feeFund(db, f.A), fee: true },
-          ],
-        });
-
-        const { pi } = await pay(db, intake);
-        const stage = readStagedGift(await giftOf(db, intake.donationId));
-
-        const gift = (
-          await kit.approve({
-            side: f.A,
-            who: f.w.admin,
-            giver: { id: "", email: "", last: "" },
-            pi,
-            donation: intake.donationId,
-            stageId: stage.id,
-          })
-        ).posted_gift_id;
-
-        const designated = readRowId(
-          (
-            await db.query(
-              "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
-              [gift],
-            )
-          ).rows[0],
+        await keptFeeRefund(w.A, w.admin);
+        await kit.approve(
+          await kit.stage(w.A, w.admin, { lines: [{ amount: 5000 }] }),
         );
+        const onlyFee = await keptFeeRefund(w.B, w.adminB);
+
+        const cases = [
+          {
+            who: financeA,
+            summary: { total_received: "5000", successful_count: "1" },
+            average: 5000,
+            trend: [
+              {
+                month: month(0),
+                currency: "USD",
+                designated: "5000",
+                gifts: "1",
+              },
+            ],
+          },
+          {
+            who: financeB,
+            summary: { total_received: "0", successful_count: "0" },
+            average: 0,
+            trend: [],
+          },
+        ];
+
+        const recordBoth = async () => {
+          await expect(record(w.A.tenant)).resolves.toMatchObject({
+            complete: true,
+          });
+          await expect(record(w.B.tenant)).resolves.toMatchObject({
+            complete: true,
+          });
+        };
+
+        for (const recorded of [false, true]) {
+          if (recorded) {
+            await recordBoth();
+          }
+
+          for (const c of cases) {
+            const label = `${recorded ? "recorded" : "not recorded"}, ${c.who === financeA ? "kept fee beside a gift" : "only the kept fee"}`;
+            const old = await oldSummary(c.who);
+            const oldRow = must(rowsOf(old)[0]);
+
+            expect(oldRow, `${label}: the posted-line summary`).toMatchObject(
+              c.summary,
+            );
+            expect(Number(oldRow.average_gift), `${label}: average`).toBe(
+              c.average,
+            );
+            await expect
+              .soft(newSummary(c.who), `${label}: the summary`)
+              .resolves.toEqual(old);
+            await expect(
+              oldTrend(c.who),
+              `${label}: the posted-line trend`,
+            ).resolves.toEqual(c.trend);
+            await expect
+              .soft(newTrend(c.who), `${label}: the trend`)
+              .resolves.toEqual(recorded ? c.trend : NOT_READY);
+          }
+        }
 
         await role(db, null);
-        await db.query(
-          "insert into private.staff_refund_activation(tenant_id) values($1)",
-          [f.A.tenant],
-        );
 
-        const requested = await asCaller(
-          db,
-          f.w.admin,
-          "select public.request_gift_refund($1,$2,$3,$4,$5,true) r",
-          [
-            gift,
-            10_000,
-            JSON.stringify({ [designated]: 10_000 }),
-            randomUUID(),
-            "Return the gift, keep the fee",
-          ],
-        );
+        const gross = async (tenant: string) =>
+          readRow(
+            (
+              await db.query(
+                `SELECT sum(gift_count)::text AS gifts, sum(designated_cents)::text AS designated,
+                        sum(fee_cover_cents)::text AS fee
+                   FROM private.giving_month WHERE tenant_id = $1`,
+                [tenant],
+              )
+            ).rows[0],
+          );
 
-        expect(requested.ok, requested.message).toBe(true);
-        const operation = readText(readCommand(must(requested.rows[0])).id);
-        expect((await claim(db, operation, 900)).outcome).toBe("claimed");
-        expect(
-          (await signedRefund(f.A, pi, intake.donationId, operation, 10_000))
-            .outcome,
-        ).toBe("applied");
-
-        await role(db, null);
-        expect(
-          (
-            await db.query(
-              `select l.is_fee_cover, (l.amount + COALESCE((select sum(e.amount_delta_cents) from public.posted_gift_entries e
-                        where e.tenant_id = l.tenant_id and e.posted_gift_line_id = l.id), 0))::int as cents
-                 from public.posted_gift_lines l where l.posted_gift_id = $1 order by 1`,
-              [gift],
+        await expect(
+          gross(w.A.tenant),
+          "the month's gross count counts the fee-only gift and the separate gift",
+        ).resolves.toEqual({ gifts: "2", designated: "5000", fee: "300" });
+        await expect(
+          gross(w.B.tenant),
+          "the month's gross count counts the fee-only gift",
+        ).resolves.toEqual({ gifts: "1", designated: "0", fee: "300" });
+        await expect(
+          db
+            .query(
+              `SELECT dg.gift_count::text AS gifts, dg.designated_cents::text AS designated,
+                      dg.fee_cover_cents::text AS fee
+                 FROM private.donor_giving AS dg
+                 JOIN public.posted_gifts AS g ON g.tenant_id = dg.tenant_id AND g.donor_id = dg.donor_id
+                WHERE g.id = $1 AND dg.currency = g.currency`,
+              [onlyFee],
             )
-          ).rows,
-          "the designated line is returned and the covered fee is kept",
-        ).toEqual([
-          { is_fee_cover: false, cents: 0 },
-          { is_fee_cover: true, cents: 300 },
+            .then((r) => readRows(r.rows)),
+          "the donor's gross giving counts the fee-only gift",
+        ).resolves.toEqual([{ gifts: "1", designated: "0", fee: "300" }]);
+      }));
+
+    async function monthCatalog() {
+      await role(db, null);
+
+      const functions = await db.query(
+        `SELECT p.oid::regprocedure::text AS signature, pg_get_userbyid(p.proowner) AS owner,
+                p.proacl::text AS acl, pg_get_functiondef(p.oid) AS def
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE (n.nspname = 'private' AND p.proname IN ('compute_giving_month_bucket', 'compute_giving_month_figures',
+                   'maintain_giving_month', 'rebuild_giving_month_bucket', 'rebuild_giving_month',
+                   'check_giving_month_coverage', 'record_giving_month_coverage'))
+             OR (n.nspname = 'public' AND p.proname IN ('staff_giving_months', 'staff_contributions_summary'))
+          ORDER BY p.oid::regprocedure::text COLLATE "C"`,
+      );
+
+      const columns = await db.query(
+        `SELECT a.attname AS name FROM pg_attribute a
+          WHERE a.attrelid = 'private.giving_month'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+          ORDER BY a.attnum`,
+      );
+
+      const checks = await db.query(
+        `SELECT c.conname AS name, pg_get_constraintdef(c.oid) AS def, c.convalidated AS valid
+           FROM pg_constraint c WHERE c.conrelid = 'private.giving_month'::regclass
+          ORDER BY c.conname::text COLLATE "C"`,
+      );
+
+      return {
+        functions: readRows(functions.rows),
+        columns: readRows(columns.rows).map((row) => readText(row.name)),
+        checks: readRows(checks.rows),
+      };
+    }
+
+    async function monthCounts(tenant: string) {
+      await role(db, null);
+
+      return readRows(
+        (
+          await db.query(
+            `SELECT month_start::text AS month, gift_count::text AS gifts,
+                  designated_gift_count::text AS designated_gifts, ready
+             FROM private.giving_month WHERE tenant_id = $1 ORDER BY month_start, shard`,
+            [tenant],
+          )
+        ).rows,
+      );
+    }
+
+    async function rebuildMonths(tenant: string) {
+      await role(db, null);
+      let after: (string | number | null)[] = [null, null, null];
+
+      for (;;) {
+        const { rows } = await db.query(
+          `SELECT currency, month_start::text AS month, shard::int AS shard
+             FROM private.rebuild_giving_month($1, $2, $3::date, $4::smallint, 16)`,
+          [tenant, ...after],
+        );
+
+        const last = readRows(rows).at(-1);
+
+        if (last === undefined) {
+          return;
+        }
+
+        after = [
+          readText(last.currency),
+          readText(last.month),
+          readInteger(last.shard),
+        ];
+      }
+    }
+
+    it("upgrades from the previous release and rolls back: buckets kept before the designated gift count existed have none, both readers keep the posted lines until the months rebuild fills every count and records the organization, a write in the break leaves an unknown count unknown and fills a new bucket, and the rollback of both files restores the previous release's catalog and grants", () =>
+      inTx(db, async () => {
+        const w = await kit.world();
+        await installOldSummary();
+        const finance = await member(w.A, "staff", "finance");
+        const books = await usd(w.A);
+        const d = await donor(w.A);
+
+        const layered = await monthCatalog();
+        await role(db, null);
+        await unwindMonthLayers(db);
+        const previous = await monthCatalog();
+
+        expect(previous.columns).not.toContain("designated_gift_count");
+        expect(
+          previous.functions.map((f) => readText(f.signature)),
+        ).not.toContain(
+          "private.compute_giving_month_figures(uuid,text,date,smallint)",
+        );
+        expect(previous.checks.map((c) => readText(c.name))).not.toContain(
+          "giving_month_designated_gift_count_check",
+        );
+
+        await post(w.A, books, d, month(0, 2), [{ amount: 5000 }]);
+
+        const kept = await post(w.A, books, d, month(0, 3), [
+          { amount: 10_000 },
+          { amount: 300, fee: true },
         ]);
 
-        await record(f.A.tenant);
+        await entry(
+          w.A,
+          books,
+          kept.id,
+          kept.lines[0],
+          -10_000,
+          "refund_reversal",
+          month(0, 4),
+        );
 
-        const before = must(rowsOf(await oldSummary(finance))[0]);
-
-        const after = must(rowsOf(await newSummary(finance))[0]);
-
-        expect(after).toEqual({
-          ...before,
-          successful_count: String(Number(before.successful_count) + 1),
-          average_gift: after.average_gift,
+        await restoreMonthLayers(db);
+        await expect(monthCatalog()).resolves.toEqual(layered);
+        await expect(monthCounts(w.A.tenant)).resolves.toEqual([
+          {
+            month: month(0),
+            gifts: "2",
+            designated_gifts: null,
+            ready: true,
+          },
+        ]);
+        await expect(record(w.A.tenant)).resolves.toMatchObject({
+          complete: false,
+          unready_buckets: "1",
+          mismatched_buckets: "0",
         });
-        expect(Number(after.average_gift)).toBeCloseTo(
-          Number(before.total_received) / (Number(before.successful_count) + 1),
-          10,
-        );
+        await expect(newTrend(finance)).resolves.toEqual(NOT_READY);
 
-        const oldMonth = rowsOf(await oldTrend(finance)).find(
-          (r) => r.month === month(0),
-        );
+        const before = await oldSummary(finance);
+        expect(before).toEqual([
+          expect.objectContaining({
+            total_received: "5000",
+            successful_count: "1",
+          }),
+        ]);
+        await expect(newSummary(finance)).resolves.toEqual(before);
 
-        const newMonth = rowsOf(await newTrend(finance)).find(
-          (r) => r.month === month(0),
-        );
+        await post(w.A, books, d, month(0, 5), [{ amount: 2000 }]);
+        await post(w.A, books, d, month(-2, 5), [{ amount: 700 }]);
 
-        expect(newMonth).toEqual({
-          ...must(oldMonth),
-          gifts: String(Number(must(oldMonth).gifts) + 1),
+        await expect(
+          monthCounts(w.A.tenant),
+          "a write in the break keeps the unknown count unknown and fills a new bucket",
+        ).resolves.toEqual([
+          {
+            month: month(-2),
+            gifts: "1",
+            designated_gifts: "1",
+            ready: true,
+          },
+          {
+            month: month(0),
+            gifts: "3",
+            designated_gifts: null,
+            ready: true,
+          },
+        ]);
+        await expect(record(w.A.tenant)).resolves.toMatchObject({
+          complete: false,
+          unready_buckets: "1",
         });
+        await expect(newTrend(finance)).resolves.toEqual(NOT_READY);
+
+        await rebuildMonths(w.A.tenant);
+        await expect(monthCounts(w.A.tenant)).resolves.toEqual([
+          {
+            month: month(-2),
+            gifts: "1",
+            designated_gifts: "1",
+            ready: true,
+          },
+          {
+            month: month(0),
+            gifts: "3",
+            designated_gifts: "2",
+            ready: true,
+          },
+        ]);
+        await expect(record(w.A.tenant)).resolves.toMatchObject({
+          complete: true,
+        });
+
+        const trend = [
+          { month: month(-2), currency: "USD", designated: "700", gifts: "1" },
+          { month: month(0), currency: "USD", designated: "7000", gifts: "2" },
+        ];
+
+        await expect(oldTrend(finance)).resolves.toEqual(trend);
+        await expect(newTrend(finance)).resolves.toEqual(trend);
+
+        const after = await oldSummary(finance);
+        expect(after).toEqual([
+          expect.objectContaining({
+            total_received: "7700",
+            successful_count: "3",
+          }),
+        ]);
+        await expect(newSummary(finance)).resolves.toEqual(after);
+
+        await role(db, null);
+        await unwindMonthLayers(db);
+        await expect(
+          monthCatalog(),
+          "the rollback restores the previous release",
+        ).resolves.toEqual(previous);
+
+        await restoreMonthLayers(db);
+        await expect(monthCounts(w.A.tenant)).resolves.toEqual([
+          {
+            month: month(-2),
+            gifts: "1",
+            designated_gifts: null,
+            ready: true,
+          },
+          {
+            month: month(0),
+            gifts: "3",
+            designated_gifts: null,
+            ready: true,
+          },
+        ]);
+        await expect(newTrend(finance)).resolves.toEqual(NOT_READY);
+        await expect(newSummary(finance)).resolves.toEqual(after);
       }));
 
     it("reads the trend and the summary as a signed-in staff member without one posted line, within a buffer bound that does not move when both organizations' histories grow tenfold", () =>

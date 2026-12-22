@@ -101,7 +101,7 @@ const keptMonthsSchema = z.array(
     currency: z.string().nullable(),
     designated_cents: z.int().nonnegative().nullable(),
     fee_cover_cents: z.int().nonnegative().nullable(),
-    gift_count: z.int().nonnegative().nullable(),
+    designated_gift_count: z.int().nonnegative().nullable(),
   }),
 );
 
@@ -325,7 +325,7 @@ async function listKeptPostedMonths(
       row.month_start === null ||
       row.currency === null ||
       row.designated_cents === null ||
-      row.gift_count === null
+      row.designated_gift_count === null
     ) {
       throw new Error("Failed to load settled giving.");
     }
@@ -334,7 +334,7 @@ async function listKeptPostedMonths(
       month: row.month_start.slice(0, 7),
       currency: row.currency,
       netCents: row.designated_cents,
-      giftCount: row.gift_count,
+      giftCount: row.designated_gift_count,
     };
   });
 }

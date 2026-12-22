@@ -3325,12 +3325,20 @@ removes it when it does not. Until an organization has that row, the Mission
 Control home trend and the Contributions summary read its posted lines as
 before (`public.staff_giving_months` answers `ready = false`), so a partial
 total is never shown as the total; from then on they read its kept months.
-After the release that applies `20270268010000`, run
-`node scripts/db/backfill-donor-giving.mjs --months --all-tenants --verify-only`
-once, even where an earlier run printed `coverage: complete`: that earlier
-check recorded nothing, so until this run every organization keeps the
-posted-line reads. Run it again after a Down and second apply of
-`20270268010000`, which drops the recorded rows. While `private.giving_month`
+Both screens count the gifts whose designated part is above zero, which
+`20270268008000` keeps in each bucket as `designated_gift_count` beside the
+gross `gift_count`. It adds that count as null in every bucket it finds, a
+null count is filled only by a rebuild of its bucket from the ledger, and the
+bucket law counts a bucket whose count is null as not ready. After the release
+that applies `20270268008000` and `20270268010000`, run
+`node scripts/db/backfill-donor-giving.mjs --months --all-tenants` once, even
+where an earlier run printed `coverage: complete`: that earlier run neither
+filled the count nor recorded anything, and `--verify-only` alone answers
+`complete=false` until every bucket of the organization was rebuilt. Until
+this run every organization keeps the posted-line reads. Run the same full
+command again after a Down and second apply of `20270268008000`, which adds
+the count as null again; after a Down and second apply of `20270268010000`
+alone, which drops only the recorded rows, `--verify-only` is enough. While `private.giving_month`
 is missing, after a Down of `20270211010000`, no row counts and both screens
 read the posted lines. A ledger write after the release touches only its own
 bucket (one currency, one month, one of the 16 shards). A bucket that is missing or not ready is filled

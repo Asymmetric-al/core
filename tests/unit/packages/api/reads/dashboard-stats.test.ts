@@ -102,7 +102,7 @@ const NOT_READY = [
     currency: null,
     designated_cents: null,
     fee_cover_cents: null,
-    gift_count: null,
+    designated_gift_count: null,
   },
 ];
 
@@ -110,7 +110,7 @@ type KeptMonth = {
   month_start: string;
   currency: string;
   designated_cents: number;
-  gift_count: number;
+  designated_gift_count: number;
 };
 
 function keptMonths(rows: KeptMonth[]) {
@@ -1273,7 +1273,7 @@ describe("api/reads/dashboard-stats", () => {
             month_start: "2026-11-01",
             currency: "usd",
             designated_cents: 137_500,
-            gift_count: 2750,
+            designated_gift_count: 2750,
           },
         ]),
         lines: postedLines(5500),
@@ -1324,19 +1324,19 @@ describe("api/reads/dashboard-stats", () => {
             month_start: "2026-02-01",
             currency: "usd",
             designated_cents: 1400,
-            gift_count: 1,
+            designated_gift_count: 1,
           },
           {
             month_start: "2026-05-01",
             currency: "usd",
             designated_cents: 0,
-            gift_count: 0,
+            designated_gift_count: 0,
           },
           {
             month_start: "2026-11-01",
             currency: "usd",
             designated_cents: 200,
-            gift_count: 2,
+            designated_gift_count: 2,
           },
         ]),
         legacy: [gift(250, { id: "legacy-1" })],
@@ -1377,13 +1377,13 @@ describe("api/reads/dashboard-stats", () => {
             month_start: "2026-10-01",
             currency: "cad",
             designated_cents: 500,
-            gift_count: 1,
+            designated_gift_count: 1,
           },
           {
             month_start: "2026-11-01",
             currency: "usd",
             designated_cents: 900,
-            gift_count: 1,
+            designated_gift_count: 1,
           },
         ]),
       });
@@ -1397,21 +1397,33 @@ describe("api/reads/dashboard-stats", () => {
       );
     });
 
-    it("counts a gift whose designated lines were all refunded while its covered fee was kept, without giving its month a currency", async () => {
+    it("counts the kept month's gifts with designated cents above zero, so a month whose only gift kept nothing but its covered fee shows no gift and no currency, as the posted lines show it", async () => {
+      const keptFeeOnly = postedLines(1, "2026-11-03").map((line) => ({
+        ...line,
+        posted_gift_id: "kept-fee-only",
+        effective_amount_cents: 0,
+      }));
+
+      homeClient({ lines: keptFeeOnly });
+      const fromLines = await getDashboardStats(activeClient, "tenant-1");
+
       homeClient({
-        months: keptMonths([
+        months: [
           {
+            ready: true,
             month_start: "2026-11-01",
             currency: "usd",
             designated_cents: 0,
-            gift_count: 1,
+            fee_cover_cents: 300,
+            designated_gift_count: 0,
           },
-        ]),
+        ],
       });
 
       const stats = await getDashboardStats(activeClient, "tenant-1");
 
-      expect(stats.totalDonationsThisMonth).toBe(1);
+      expect(stats).toEqual(fromLines);
+      expect(stats.totalDonationsThisMonth).toBe(0);
       expect(stats.revenueThisMonthCents).toBe(0);
       expect(stats.givingTrend.currencies).toEqual([]);
     });
@@ -1431,7 +1443,7 @@ describe("api/reads/dashboard-stats", () => {
           month_start: "2026-11-01",
           currency: "usd",
           designated_cents: "12",
-          gift_count: 1,
+          designated_gift_count: 1,
           fee_cover_cents: 0,
         },
       ],
@@ -1441,7 +1453,7 @@ describe("api/reads/dashboard-stats", () => {
           month_start: null,
           currency: "usd",
           designated_cents: 12,
-          gift_count: 1,
+          designated_gift_count: 1,
           fee_cover_cents: 0,
         },
       ],

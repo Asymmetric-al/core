@@ -7,8 +7,8 @@
 -- organization's coverage row in private.giving_month_coverage, which is
 -- dropped too: after a second Up the readers keep the old path until the
 -- months backfill records each organization again. private.giving_month and
--- its upkeep are not touched. Roll this file back before any Down of
--- 20270211010000. The application of this release reads
+-- its upkeep are not touched. Roll this file back before the rollback of
+-- 20270268008000 and any Down of 20270211010000. The application of this release reads
 -- public.staff_giving_months and public.staff_home_counts: roll the
 -- application back to the previous release first.
 
