@@ -4,7 +4,6 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
-import { DonorCommitment } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
 import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
@@ -27,6 +26,8 @@ import { loadStripe } from "@stripe/stripe-js/pure";
 import { CircleStop } from "lucide-react";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
+
+import { monthlyGiftAnchor, parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const statusText = {
   active: "Active",
@@ -534,6 +535,12 @@ function focusHeading(heading: HTMLHeadingElement | null) {
   heading?.focus();
 }
 
+function focusLinkedHeading(heading: HTMLHeadingElement | null) {
+  if (heading && window.location.hash === `#${heading.id}`) {
+    heading.focus();
+  }
+}
+
 function MonthlyGift({
   gift,
   donorId,
@@ -570,7 +577,8 @@ function MonthlyGift({
         <div className="grid gap-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <h2
-              ref={focus ? focusHeading : undefined}
+              id={monthlyGiftAnchor(gift.group_id)}
+              ref={focus ? focusHeading : focusLinkedHeading}
               tabIndex={-1}
               className="text-lg font-semibold tabular-nums"
             >
@@ -660,11 +668,7 @@ export function MonthlyGifts({
   hasLegacy: boolean;
   children: ReactNode;
 }) {
-  const query = useDonorRecurring(
-    donorId,
-    (rows) => DonorCommitment.array().parse(rows),
-    source,
-  );
+  const query = useDonorRecurring(donorId, parseMonthlyGifts, source);
 
   const [focusGift, setFocusGift] = useState<string>();
 
