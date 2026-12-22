@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { LegacyUnlayerDocumentEditorProps } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
 import {
   act,
   cleanup,
@@ -91,6 +92,7 @@ function renderHeader(
         engine,
         nativeBuilderEnabled: false,
         pdfExportBlocked,
+        exportsWithBranding: false,
       }}
       actions={actions}
     />,
@@ -100,6 +102,58 @@ function renderHeader(
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
   }
 }
+
+describe("PDF Studio toolbar", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([
+    ["Free mode", undefined, false, false],
+    ["Configured", "123456", false, true],
+    ["White Label", "123456", true, false],
+  ] as const)(
+    "shows %s as read-only status and keeps export disclosures",
+    async (label, projectId, whiteLabel, branded) => {
+      vi.resetModules();
+      vi.stubEnv("SKIP_ENV_VALIDATION", "");
+      vi.stubEnv("NEXT_PUBLIC_UNLAYER_PROJECT_ID", projectId);
+      vi.stubEnv("NEXT_PUBLIC_UNLAYER_WHITE_LABEL", String(whiteLabel));
+
+      const [{ PDFWorkspace }, { getPDFStudioConfig }] = await Promise.all([
+        import("../../../../../../apps/admin/app/(app)/pdf/page-client"),
+        import("@asym/config/pdf-studio"),
+      ]);
+
+      function DocumentEditor({ onReady }: LegacyUnlayerDocumentEditorProps) {
+        React.useEffect(() => onReady?.(getPDFStudioConfig()), [onReady]);
+
+        return null;
+      }
+
+      render(<PDFWorkspace DocumentEditor={DocumentEditor} />);
+
+      const status = screen.getByText(new RegExp(`^${label}$`, "i"));
+      expect(status.closest("button, a, [role=button]")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /PDF Studio setup/i }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+
+      const menu = await screen.findByRole("menu");
+
+      const disclosure = screen.queryByText(
+        "Exports include Unlayer branding.",
+      );
+
+      expect(menu.contains(disclosure)).toBe(branded);
+      expect(menu.getAttribute("aria-describedby")).toBe(
+        disclosure?.id ?? null,
+      );
+    },
+  );
+});
 
 describe("PDF Studio export menu", () => {
   it("forwards history action names through the tooltip triggers", () => {
@@ -195,7 +249,11 @@ describe("PDF Studio export menu", () => {
   });
 
   it("names native actions as a sample test render and JSON export, not a download", async () => {
-    renderHeader(false, "asym_pdf_document_builder");
+    renderHeader(false, "asym_pdf_document_builder", false);
+    expect(
+      screen.queryByText(/^(Free mode|Configured|White label)$/i),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await expect(
       screen.findByRole("menuitem", {
         name: /Test render with sample data/,
@@ -205,6 +263,7 @@ describe("PDF Studio export menu", () => {
       screen.getByRole("menuitem", { name: /Export as JSON/ }),
     ).toBeTruthy();
     expect(screen.queryByText("⌘P")).toBeNull();
+    expect(screen.queryByText(/Unlayer branding/)).toBeNull();
     expect(
       screen.queryByText(/Scroll left or right within the editor below/),
     ).toBeNull();

@@ -53,12 +53,7 @@ export function TasksPageContent() {
           cover this list; older items may not be shown. Retired issues are
           excluded.
         </p>
-        <MetricGrid label="Listed follow-ups">
-          <MetricCard
-            label="Listed follow-ups"
-            value={items.length}
-            detail="Open items in this list"
-          />
+        <MetricGrid label="Urgency of listed follow-ups">
           <MetricCard
             label="Critical"
             value={items.filter((item) => item.urgency === "critical").length}
@@ -78,7 +73,7 @@ export function TasksPageContent() {
   return (
     <PageShell
       title="Tasks"
-      description="Follow-ups raised by Mission Control. Open the linked record to resolve the underlying issue. Team to-dos are no longer available here."
+      description="Mission Control flags these tasks for follow-up. When a record is linked, open it to resolve the issue. Team to-dos are no longer available here."
       density="compact"
     >
       <section

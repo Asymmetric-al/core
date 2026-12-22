@@ -207,6 +207,9 @@ describe("Members screen", () => {
 
     const dualCells = await view.findAllByText("Alex Dual");
     expect(dualCells).toHaveLength(2);
+    expect(
+      view.getByText(/once per active staff or missionary membership/i),
+    ).toBeTruthy();
     expect(view.getByText("Finance")).toBeTruthy();
     expect(view.getByText("Missionary")).toBeTruthy();
     expect(view.getByText("Administrator")).toBeTruthy();
@@ -299,6 +302,9 @@ describe("Members screen", () => {
 
     const view = show();
     await expect(view.findByText("Zoe Staff")).resolves.toBeTruthy();
+    expect(
+      view.getByText(/once per active staff or missionary membership/i),
+    ).toBeTruthy();
     expect(view.queryByRole("button", { name: /invite member/i })).toBeNull();
     expect(view.queryByRole("button", { name: /change role/i })).toBeNull();
     expect(view.queryByRole("button", { name: /revoke/i })).toBeNull();
@@ -978,7 +984,7 @@ describe("Members screen", () => {
     });
   });
 
-  it("offers no Change role or Revoke on any row of the signed-in person, and Give up admin only on the current administrator row", async () => {
+  function showOwnMemberships() {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
@@ -1030,7 +1036,7 @@ describe("Members screen", () => {
               membership_id: "m-other",
               tenant_id: "t-1",
               display_name: "Sam Staff",
-              email: "sam@example.org",
+              email: "ada@example.org",
               role: "staff",
               staff_role: "finance",
               is_tenant_admin: false,
@@ -1041,7 +1047,11 @@ describe("Members screen", () => {
       };
     });
 
-    const view = show();
+    return show();
+  }
+
+  it("offers no Change role or Revoke on any row of the signed-in person, and Give up admin only on the current administrator row", async () => {
+    const view = showOwnMemberships();
     await expect(view.findAllByText("Ada Admin")).resolves.toHaveLength(3);
     expect(
       view.getByRole("button", { name: "Change role for Sam Staff" }),
@@ -1057,6 +1067,44 @@ describe("Members screen", () => {
       view.getAllByRole("button", { name: /give up admin/i }),
     ).toHaveLength(1);
   });
+
+  it.each([
+    { width: 1280, role: "row" },
+    { width: 390, role: "listitem" },
+  ])(
+    "identifies your memberships and explains unavailable actions at $width px",
+    async ({ width, role }) => {
+      vi.stubGlobal("innerWidth", width);
+      const view = showOwnMemberships();
+      await view.findByText("Missionary");
+      const rows = view.getAllByRole(role);
+
+      const membership = (label: string) => {
+        const row = rows.find((item) => within(item).queryByText(label));
+        assert.isDefined(row);
+
+        return within(row);
+      };
+
+      for (const label of ["Missionary", "Member care"]) {
+        const own = membership(label);
+        expect(own.queryByRole("button")).toBeNull();
+        expect(
+          own.getByText("You can’t revoke your own membership."),
+        ).toBeTruthy();
+        expect(own.getByText("You")).toBeTruthy();
+      }
+
+      const current = membership("Give up admin");
+      expect(current.getByText("You")).toBeTruthy();
+      expect(current.getByText(/Fundraising/)).toBeTruthy();
+      expect(current.queryByText(/revoke your own membership/)).toBeNull();
+
+      const other = membership("Sam Staff");
+      expect(other.queryByText("You")).toBeNull();
+      expect(other.getByRole("button", { name: /Revoke/ })).toBeTruthy();
+    },
+  );
 
   it("distinguishes a failed load from no members and retries", async () => {
     fetchMock.mockResolvedValue({ ok: false });
