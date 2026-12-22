@@ -215,19 +215,16 @@ const omissions = Object.entries(reasons.landmines).flatMap(
     })),
 );
 
-test("reviews every optional Landmines rule when its name or preset severity changes", () => {
-  const upstream = Object.entries(landmines.rules).map(([name, setting]) => [
-    name,
-    Array.isArray(setting) ? setting[0] : setting,
-  ]);
-
+test("reviews every optional Landmines rule when its name, severity or options change", () => {
   const reviewed = omissions.map(({ name, presetLevel }) => [
     name,
-    presetLevel,
+    name === "landmines/no-comments"
+      ? [presetLevel, { allow: ["WARNING", "SAFETY"] }]
+      : presetLevel,
   ]);
 
-  expect(reviewed).toHaveLength(upstream.length);
-  expect(Object.fromEntries(reviewed)).toEqual(Object.fromEntries(upstream));
+  expect(reviewed).toHaveLength(Object.keys(landmines.rules).length);
+  expect(Object.fromEntries(reviewed)).toEqual(landmines.rules);
 });
 
 test("keeps each omitted Landmines rule out of the policy for a distinct reason", () => {
