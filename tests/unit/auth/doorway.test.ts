@@ -883,6 +883,49 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(probe.tokens.get(token)).toBe(true);
   });
 
+  it("offers the claim page on a repeated donor claim submission even after the landing has been spent", async () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "");
+    serving.role = "donor";
+    serving.surface = "donor_account";
+    const { selector } = newLinkSecrets();
+    const { csrf } = await opened(selector);
+    store.read.mockResolvedValue({ status: "refused" });
+
+    for (const landing of [newLandingId(), null]) {
+      const response = await press(
+        selector,
+        { csrf, step: "claim" },
+        { asym_doorway_csrf: csrf, ...(landing && { asym_landing: landing }) },
+      );
+
+      expect(response.status).toBe(410);
+      expectProtectedHeaders(response);
+      expect(cookieValue(response, "asym_landing")).toBe("");
+      expect(response.headers.get("location")).toBeNull();
+      const html = await response.text();
+      expect(html).toContain('href="/auth/claim">Check your request</a>');
+      expect(html).not.toMatch(/forgot-password|donor-dashboard|<form/);
+    }
+
+    expect(store.open).not.toHaveBeenCalled();
+  });
+
+  it("does not offer donor claim recovery for a claim step on the staff surface", async () => {
+    const { selector } = newLinkSecrets();
+    const { csrf } = await opened(selector);
+
+    const response = await press(
+      selector,
+      { csrf, step: "claim" },
+      { asym_doorway_csrf: csrf },
+    );
+
+    expect(response.status).toBe(410);
+    await expect(response.text()).resolves.toContain(
+      'href="/admin/forgot-password"',
+    );
+  });
+
   it("refuses a producer step without a live landing session", async () => {
     const { selector } = newLinkSecrets();
     const { csrf } = await opened(selector);

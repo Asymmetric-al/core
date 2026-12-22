@@ -11,6 +11,7 @@ import {
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
 
+import { refusedClaim } from "./doorway-account-claim";
 import {
   clearLanding,
   CSRF_COOKIE,
@@ -189,7 +190,10 @@ export async function postToDoorway(
   const kept = readCookie(request, LANDING_COOKIE);
   const step = form.get("step");
 
-  const refused = () => doorwayRefused({ path, recoveryPath }, step);
+  const refused = () =>
+    surface === "donor_account" && step === "claim"
+      ? refusedClaim(path)
+      : doorwayRefused({ path, recoveryPath }, step);
 
   try {
     const origin = await readProtectedLinkOrigin(selector);

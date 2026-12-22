@@ -116,12 +116,14 @@ describe.skipIf(!ADMIN_URL)(
         `INSERT INTO public.posted_gifts
            (id, tenant_id, donation_id, staged_gift_id, source_occurrence_key, posting_kind,
             donor_id, legal_entity_id, payment_account_binding_id, is_anonymous,
-            amount, fee_cover_amount_cents, currency, gift_date,
+            amount, fee_cover_amount_cents, currency, gift_date, gift_date_time_zone,
             recorded_outside_asym, receipt_eligibility, posted_by_mode)
-         VALUES ($1, $2, $3, $4, $5, 'online_intake',
-                 $6, $7, $8, false,
-                 5000, 0, 'usd', CURRENT_DATE,
-                 false, 'eligible', 'human')`,
+         SELECT $1, $2, $3, $4, $5, 'online_intake',
+                $6, $7, $8, false,
+                5000, 0, 'usd', sg.gift_date, sg.gift_date_time_zone,
+                false, 'eligible', 'human'
+           FROM public.staged_gifts AS sg
+          WHERE sg.id = $4`,
         [
           postedGiftId,
           fx.A.tenant,
@@ -159,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
                  1, 1, 'initial',
                  'Grace Hopper', '{"city":"Arlington"}'::jsonb,
                  'R1a Legal Inc.', 'US', '00-1234567',
-                 'usd', CURRENT_DATE, 5000, 5000,
+                 'usd', (SELECT pg.gift_date FROM public.posted_gifts AS pg WHERE pg.id = $3), 5000, 5000,
                  '[{"line_number":1,"amount_cents":5000,"is_fee_cover":false}]'::jsonb)`,
         [receiptFactId, fx.A.tenant, postedGiftId, fx.A.entity, donorId],
       );
