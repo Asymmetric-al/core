@@ -85,6 +85,8 @@ Each is the owner's, by hand, once per hosted project, and none runs in CI:
 
 `/operator` in Mission Control answers only on an operations address: a request that carries neither `x-asym-front-stamp` nor `x-asym-front-origin`, whose `host` (and `x-forwarded-host`, when present) equals an entry of `OPERATIONS_NAMES` after stripping ASCII spaces and tabs at both ends and lower-casing ASCII `A-Z` only ([environments, 5.9](environments.md#59-the-operator-areas-operations-address-operations_names)). Everywhere else, and inside any organization's address, it answers an empty `404`; with `CORE_SERVE_UNDER_PATHS=1` an unlisted host without a front header gets `403`. The admin proxy then reads the session: anonymous visitors go to sign-in, people who are not on the list get the same empty `404`, and only listed people reach the page, which checks the list again before it renders anything. No answer says whether a refused person is an operator.
 
+An operator who belongs to no organization can sign in on Mission Control's ordinary sign-in page on an operations address: Mission Control has no page for them, so they are sent to `/operator` instead of "No access". They still set up or pass the second factor there. On any other address, or if the operator list cannot be read, they see "No access" as before ([ADR 0018](../../packages/auth/docs/adr/0018-operator-area-admission-and-mfa.md), decision 15).
+
 In the area an operator:
 
 - with no verified authenticator, sets one up: the page shows a QR code and the key (the key exists only in that screen, never on Core's servers, logs or tables) and asks for the current code. Verifying signs the person out on their other devices;
