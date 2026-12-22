@@ -1,6 +1,6 @@
 -- AL-3339: distinguish an outstanding invitation from an inactive one after a refused mint.
 -- EXPAND-EXCEPTION: revoke only the temporary CREATE grant used to replace the guard-owned reader. issue=AL-3339
--- Down: rollback_20270270010000_al3339_invitation_mint_refusal.sql.
+-- Down: rollback_20270311090000_al3339_invitation_mint_refusal.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
