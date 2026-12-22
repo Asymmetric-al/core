@@ -270,7 +270,7 @@ describe("Members screen", () => {
 
       const view = show();
       await expect(view.findByText("Zoe Staff")).resolves.toBeTruthy();
-      expect(view.getByRole("combobox", { name: "Sort people" })).toBeTruthy();
+      expect(view.getByRole("combobox", { name: "Sort members" })).toBeTruthy();
       expect(
         view
           .queryAllByRole("button", { name: /change role|revoke/i })
