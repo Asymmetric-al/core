@@ -246,6 +246,63 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       });
     }));
 
+  it("a signed refund on one organization's account that names another organization's payment changes neither gift and waits for evidence", () =>
+    inTx(db, async () => {
+      const a = await fixture([10_000], true);
+      const b = await fixture([6000, 4000], true);
+
+      const records = async (f: typeof a) =>
+        readRow(
+          (
+            await db.query(
+              `select
+                (select to_jsonb(d) from public.donations d where d.id=$2) donation,
+                (select to_jsonb(s) from public.staged_gifts s where s.id=$3) stage,
+                (select jsonb_agg(to_jsonb(p) order by p.id) from public.posted_gifts p where p.donation_id=$2) gift,
+                (select jsonb_agg(to_jsonb(l) order by l.id) from public.posted_gift_lines l where l.tenant_id=$1) lines,
+                (select jsonb_agg(to_jsonb(e) order by e.id) from public.posted_gift_entries e where e.tenant_id=$1) entries,
+                (select jsonb_agg(to_jsonb(r) order by r.refund_id) from private.gift_refunds r where r.tenant_id=$1 or r.donation_id=$2) refunds,
+                (select jsonb_agg(to_jsonb(o) order by o.id) from public.payment_observations o where o.tenant_id=$1 or o.donation_id=$2) observations`,
+              [f.A.tenant, f.donation, f.stage],
+            )
+          ).rows[0],
+        );
+
+      const before = { a: await records(a), b: await records(b) };
+      expect(before.a.gift).not.toBeNull();
+      expect(before.b.gift).not.toBeNull();
+      expect(before.b.refunds).toBeNull();
+
+      const foreign = await event(a.A, b.pi, 3000);
+      await expect(drain(foreign.event)).resolves.toMatchObject({
+        outcome: "waiting_for_evidence",
+      });
+      expect({ a: await records(a), b: await records(b) }).toEqual(before);
+
+      const stored = await db.query(
+        "select tenant_id,processing_status,processing_outcome->>'outcome' outcome from public.stripe_connect_events where id=$1",
+        [foreign.event],
+      );
+
+      expect(stored.rows).toEqual([
+        {
+          tenant_id: a.A.tenant,
+          processing_status: "deferred",
+          outcome: "waiting_for_evidence",
+        },
+      ]);
+
+      const own = await event(b.A, b.pi, 3000, foreign.refund);
+      await expect(drain(own.event)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+      await expect(totals(b.A.tenant, b.donor)).resolves.toEqual({
+        given_cents: 7000,
+        gift_count: 1,
+      });
+      await expect(records(a)).resolves.toEqual(before.a);
+    }));
+
   it.each([4000, 10_000])(
     "applies a pre-post refund of %i at the original posting boundary",
     (amount) =>
