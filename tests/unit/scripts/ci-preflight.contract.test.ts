@@ -337,16 +337,22 @@ describe("ci-preflight contract", () => {
     }
   });
 
-  it("compiles only the app whose build configuration changed", () => {
+  it("compiles every app whose build configuration changed, and no other", () => {
     const scripts = getPreflightStages({
       branch: "feature/example",
-      changedFiles: ["apps/donor/next.config.ts"],
-    }).map((entry: Stage) => entry.script);
+      changedFiles: ["apps/admin/next.config.ts", "apps/donor/next.config.ts"],
+    }).map((entry) => entry.script);
 
-    expect(scripts).not.toContain("build");
-    expect(scripts.indexOf("build:donor")).toBe(
-      scripts.indexOf("typecheck") + 1,
-    );
+    const afterTypecheck = scripts.indexOf("typecheck") + 1;
+
+    expect(scripts.filter((script) => script.startsWith("build"))).toEqual([
+      "build:admin",
+      "build:donor",
+    ]);
+    expect(scripts.slice(afterTypecheck, afterTypecheck + 2)).toEqual([
+      "build:admin",
+      "build:donor",
+    ]);
   });
 
   it("compiles the whole product in one build for shared inputs", () => {
