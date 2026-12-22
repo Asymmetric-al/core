@@ -248,13 +248,15 @@ describe.skipIf(!ADMIN_URL)(
         { suppression_type: "spam", group_id: null },
         { suppression_type: "unsubscribe", group_id: prayer },
       ]);
+      const bounceOrSpam: unknown = expect.stringMatching(/^(bounce|spam)$/);
+
       await expect(ask(s, building)).resolves.toMatchObject({
         allowed: false,
-        suppressionType: expect.stringMatching(/^(bounce|spam)$/),
+        suppressionType: bounceOrSpam,
       });
       await expect(ask(s, null, "transactional")).resolves.toMatchObject({
         allowed: false,
-        suppressionType: expect.stringMatching(/^(bounce|spam)$/),
+        suppressionType: bounceOrSpam,
       });
     });
 
@@ -396,11 +398,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const rows = async () =>
-          (
-            await client.query(
-              "SELECT to_jsonb(s) AS row FROM public.email_suppressions s ORDER BY id",
-            )
-          ).rows;
+          readRows(
+            (
+              await client.query(
+                "SELECT to_jsonb(s) AS row FROM public.email_suppressions s ORDER BY id",
+              )
+            ).rows,
+          );
 
         const functions = async () =>
           readRows(
@@ -417,15 +421,17 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         const rules = async () =>
-          (
-            await client.query(
-              `SELECT pg_get_indexdef(indexrelid) AS rule FROM pg_index
-                WHERE indrelid IN ('public.email_suppressions'::regclass,'public.email_suppression_groups'::regclass)
-               UNION ALL
-               SELECT conname||' '||convalidated||' '||pg_get_constraintdef(oid) FROM pg_constraint
-                WHERE conrelid='public.email_suppressions'::regclass ORDER BY 1`,
-            )
-          ).rows;
+          readRows(
+            (
+              await client.query(
+                `SELECT pg_get_indexdef(indexrelid) AS rule FROM pg_index
+                  WHERE indrelid IN ('public.email_suppressions'::regclass,'public.email_suppression_groups'::regclass)
+                 UNION ALL
+                 SELECT conname||' '||convalidated||' '||pg_get_constraintdef(oid) FROM pg_constraint
+                  WHERE conrelid='public.email_suppressions'::regclass ORDER BY 1`,
+              )
+            ).rows,
+          );
 
         const before = {
           rows: await rows(),
