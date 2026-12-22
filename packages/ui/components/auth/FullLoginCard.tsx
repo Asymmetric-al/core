@@ -67,6 +67,28 @@ export function FullLoginCard({
   const [showPassword, setShowPassword] = React.useState(false);
   const errorId = React.useId();
   const describedBy = error ? errorId : undefined;
+  const emailRef = React.useRef<HTMLInputElement>(null);
+  const submitRef = React.useRef<HTMLButtonElement>(null);
+  const wasLoading = React.useRef(isLoading);
+
+  React.useEffect(() => {
+    const settled = wasLoading.current && !isLoading;
+    wasLoading.current = isLoading;
+
+    if (!settled || !error) {
+      return;
+    }
+
+    const focused = document.activeElement;
+
+    if (
+      focused === null ||
+      focused === document.body ||
+      focused === submitRef.current
+    ) {
+      emailRef.current?.focus();
+    }
+  }, [isLoading, error]);
 
   return (
     <>
@@ -87,6 +109,7 @@ export function FullLoginCard({
             <div className="flex flex-col gap-2">
               <AuthLabel htmlFor="email">Email</AuthLabel>
               <AuthInput
+                ref={emailRef}
                 id="email"
                 type="email"
                 autoComplete="email"
@@ -145,7 +168,7 @@ export function FullLoginCard({
               </InputGroup>
             </div>
 
-            <AuthButton type="submit" loading={isLoading}>
+            <AuthButton ref={submitRef} type="submit" loading={isLoading}>
               Sign in
             </AuthButton>
           </form>

@@ -182,7 +182,7 @@ describe("real Resend SDK security boundaries", () => {
       `https://api.resend.com/emails/receiving/${emailId}`,
     );
     expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe(
-      `https://api.resend.com/emails/receiving/${emailId}/attachments`,
+      `https://api.resend.com/emails/receiving/${emailId}/attachments?limit=100`,
     );
   });
 });
