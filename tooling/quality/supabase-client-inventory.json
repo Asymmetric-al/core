@@ -3475,24 +3475,6 @@
     "database": "structural"
   },
   {
-    "file": "packages/api/tests/unit/stripe-connect-onboarding.test.ts",
-    "scope": "test",
-    "line": 208,
-    "column": 28,
-    "kind": "call",
-    "name": "defined",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/tests/unit/stripe-connect-onboarding.test.ts",
-    "scope": "test",
-    "line": 208,
-    "column": 28,
-    "kind": "call",
-    "name": "defined",
-    "database": "structural"
-  },
-  {
     "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
     "scope": "test",
     "line": 16,
