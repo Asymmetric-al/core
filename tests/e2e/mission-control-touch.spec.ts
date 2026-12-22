@@ -947,6 +947,29 @@ test("on a phone each fund shows its name, status, and actions together", async 
               public_note: "Published on the ministry site.",
               is_active: true,
               shortcut_rank: 1,
+              currency: "usd",
+              deductibility_policy: "has_goods_services",
+              goods_services_fmv: 5000,
+              quid_pro_quo: "A dinner for two",
+              in_kind_description: null,
+            },
+          ],
+        },
+      }),
+  );
+  await page.route(
+    (url) =>
+      url.pathname === "/api/admin/organization-funds/deductibility-defaults",
+    (route) =>
+      route.fulfill({
+        json: {
+          tenant_default: null,
+          legal_entities: [
+            {
+              id: "e1000000-0000-4000-8000-000000000001",
+              name: "Example Mission Inc.",
+              currency: "usd",
+              deductibility_policy: "fully_deductible",
             },
           ],
         },
@@ -982,6 +1005,20 @@ test("on a phone each fund shows its name, status, and actions together", async 
   expect
     .soft(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
+  await dialog.getByRole("button", { name: "Cancel" }).tap();
+  await expect(dialog).toBeHidden();
+
+  await list
+    .getByRole("button", { name: `What donors receive: ${fundName}` })
+    .tap();
+  await waitForOverlayOpen(dialog);
+  expect.soft(await top(dialog)).toBeGreaterThanOrEqual(8);
+  expect
+    .soft(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await expect(dialog.getByLabel("Fair market value (USD)")).toHaveValue(
+    "50.00",
+  );
   await dialog.getByRole("button", { name: "Cancel" }).tap();
   await expect(dialog).toBeHidden();
 

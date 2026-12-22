@@ -162,7 +162,11 @@ describe("AL-575: what the donor received, on a gift", () => {
     assert.isDefined(second);
     expect(first.textContent).toContain("Banquet");
     expect(first.textContent).toContain("Not confirmed");
-    expect(first.textContent).toContain("Nobody has answered yet");
+    expect(first.textContent).toContain(
+      "Nobody has said what the donor received.",
+    );
+    expect(first.textContent).toContain("Counted as fully deductible for now.");
+    expect(first.textContent).not.toContain("Nothing in return");
     expect(first.textContent).toContain("$150.50");
     expect(second.textContent).toContain("Processing fee");
     expect(second.textContent).toContain("From the organization’s default");

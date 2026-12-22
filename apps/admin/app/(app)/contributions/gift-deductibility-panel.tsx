@@ -33,7 +33,7 @@ const SOURCE_TEXT = {
   fund: "From the fund",
   legal_entity: "From the legal entity’s default",
   tenant: "From the organization’s default",
-  built_in: "Nobody has answered yet",
+  built_in: "Counted as fully deductible for now",
 } satisfies Record<GiftLine["facts"]["source"], string>;
 
 function lineName(line: GiftLine): string {
@@ -66,7 +66,9 @@ function LineItem({
           </span>
         </p>
         <p className="text-sm wrap-anywhere text-foreground">
-          {deductibilityText(facts, currency)}
+          {facts.is_confirmed
+            ? deductibilityText(facts, currency)
+            : "Nobody has said what the donor received."}
         </p>
         <p className="text-xs text-muted-foreground">
           {SOURCE_TEXT[facts.source]}.{" "}
