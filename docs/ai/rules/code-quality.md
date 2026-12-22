@@ -123,20 +123,21 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
     detection calls an API that ESLint 10 removed.
 - **Environment variables and the build cache:** `turbo/no-undeclared-env-vars`
   reports a `process.env` name in app or package source that no Turbo task
-  declares. Turbo reuses a cached build when only an undeclared variable
-  changed, so the old value would ship. Decide when the value is read:
+  lists. Turbo reuses a cached build when only an undeclared variable
+  changed, so the old value would ship. A clean lint does not prove that the
+  build declares the name. The rule accepts a name that any task lists, even
+  under `passThroughEnv`, so every `CMS_*` and `PAYLOAD_*` name passes because
+  of the `cms:migrate` task. It sees only direct reads, not a computed name
+  such as `serverEnv[name]` or an alias such as `env = process.env`.
+  `tests/unit/scripts/quality-build-env.test.ts` holds the scope, the record,
+  the About page's build details, and each name a Next config reads against
+  that app's own build task. A Next config gets no run-time list, because it
+  runs only in a build. For a new variable, decide when the value is read:
   - **During the build** (a Next config, a prerendered page, a `NEXT_PUBLIC_*`
-    name): add it to `env` of the task that builds it, in `turbo.json` or
-    the app's own.
+    name): add it to `env` of the build task, in `turbo.json` or the app's own.
   - **Only when the server runs** (a request handler, a proxy, a job): add
     it to the group in `runtimeEnv` in `oxlint.config.mts` whose reason
     fits, or add a group with its own reason. A trailing `*` names a family.
-    A Next config gets no run-time list, because it runs only in a build.
-    The rule accepts a name that any task of the workspace or the root
-    declares, so check that the task you mean is the one that lists it. It
-    does not see a computed name such as `serverEnv[name]`.
-    `tests/unit/scripts/quality-build-env.test.ts` holds the scope, the record
-    and the About page's build details.
 - **Enforcement scope** follows the root policy. Every applicable rule runs
   in its declared scope. The migration list and its count check have been
   retired. `bun run verify:ui-suppressions` rejects new entries or higher

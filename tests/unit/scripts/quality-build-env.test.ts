@@ -57,11 +57,14 @@ const read = (name: string) => `export const value = process.env.${name};\n`;
 
 const samples = {
   "apps/donor/lib/undeclared.ts": read("UNDECLARED_BUILD_PROBE"),
-  "apps/donor/lib/declared.ts": read("CMS_BASE_URL"),
+  "apps/donor/lib/declared.ts": read("GOOGLE_SITE_VERIFICATION"),
+  "apps/donor/app/undeclared.tsx": read("UNDECLARED_BUILD_PROBE"),
+  "packages/auth/undeclared.ts": read("UNDECLARED_BUILD_PROBE"),
   "apps/donor/lib/runtime.ts": read("FRONT_STAMP_KEY"),
   "packages/api/src/undeclared.ts": read("UNDECLARED_BUILD_PROBE"),
   "packages/api/src/family.ts": read("PDF_STUDIO_RENDER_BASE_URL"),
-  "packages/api/src/near-miss.ts": read("MY_PDF_STUDIO_RENDER_BASE_URL"),
+  "packages/api/src/longer-start.ts": read("MY_PDF_STUDIO_RENDER_BASE_URL"),
+  "packages/api/src/longer-end.ts": read("CRON_SECRET_OTHER"),
   "packages/api/tests/unit/undeclared.test.ts": read("UNDECLARED_BUILD_PROBE"),
   "scripts/undeclared.mjs": read("UNDECLARED_BUILD_PROBE"),
   ...Object.fromEntries(
@@ -86,6 +89,7 @@ beforeAll(() => {
       `apps/${app}/turbo.json`,
     ]),
     "packages/api/package.json",
+    "packages/auth/package.json",
     "tooling/eslint-config/package.json",
     "tooling/eslint-config/turbo.json",
   ]) {
@@ -125,6 +129,8 @@ describe("environment variables that Turborepo must know about", () => {
 
   it("reports an undeclared variable in app and package source", () => {
     expect(reported).toContain("apps/donor/lib/undeclared.ts");
+    expect(reported).toContain("apps/donor/app/undeclared.tsx");
+    expect(reported).toContain("packages/auth/undeclared.ts");
     expect(reported).toContain("packages/api/src/undeclared.ts");
   });
 
@@ -135,13 +141,30 @@ describe("environment variables that Turborepo must know about", () => {
   });
 
   it("matches a recorded name in full", () => {
-    expect(reported).toContain("packages/api/src/near-miss.ts");
+    expect(reported).toContain("packages/api/src/longer-start.ts");
+    expect(reported).toContain("packages/api/src/longer-end.ts");
   });
 
   it.each(everyApp)(
     "holds the %s Next config to declared inputs, because it only runs in a build",
     (app) => {
       expect(reported).toContain(`apps/${app}/next.config.ts`);
+    },
+  );
+
+  it.each(everyApp)(
+    "lists what the %s Next config reads in that app's own build task",
+    (app) => {
+      const source = readFileSync(
+        path.join(root, `apps/${app}/next.config.ts`),
+        "utf-8",
+      );
+
+      const names = [...source.matchAll(/process\.env\.(\w+)/gu)].map(
+        ([, name = ""]) => name,
+      );
+
+      expect(names.filter((name) => !isDeclared(app, name))).toEqual([]);
     },
   );
 

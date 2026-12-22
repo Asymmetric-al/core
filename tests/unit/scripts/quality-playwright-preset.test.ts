@@ -1,59 +1,69 @@
+import path from "node:path";
+
 import plugin from "eslint-plugin-playwright";
+import type { DummyRuleMap } from "oxlint";
 import { scopePlaywright } from "ultracite/oxlint/playwright/js-plugins";
 import { expect, test } from "vitest";
 
-import config, { policyRules, reasons } from "../../../oxlint.config.mts";
+import config, { reasons } from "../../../oxlint.config.mts";
 
-const preset = scopePlaywright({ files: ["probe.spec.ts"] });
+const browserSpecs = [
+  "tests/e2e/probe.spec.ts",
+  "tests/perf/probe.spec.ts",
+  "tests/fixtures/base-ui-compliance/specs/probe.spec.ts",
+  "apps/factory-console/tests/e2e/probe.spec.ts",
+];
 
-const enabled = Object.entries(preset.overrides[0]?.rules ?? {})
-  .filter(([, value]) => value !== "off")
-  .map(([name]) => name);
-
-const recordedOff = reasons.adaptations.flatMap((group) =>
-  Object.entries(group.rules)
-    .filter(
-      ([name, value]) => name.startsWith("playwright/") && value === "off",
-    )
-    .map(([name]) => name),
-);
-
-const scoped = (config.overrides ?? []).filter((override) =>
-  Object.keys(override.rules ?? {}).some(
-    (name) =>
-      name.startsWith("playwright/") && override.rules?.[name] !== "off",
-  ),
-);
-
-test("enforces every Playwright rule Ultracite enables unless a reason records it off", () => {
-  expect(enabled.length).toBeGreaterThan(50);
-  expect(
-    enabled.filter(
-      (name) => !policyRules.has(name) && !recordedOff.includes(name),
-    ),
-  ).toEqual([]);
-  expect(recordedOff.filter((name) => !enabled.includes(name))).toEqual([]);
-});
-
-test("keeps every rule of the plugin's recommended set on browser specs", () => {
-  const recommended = Object.entries(
-    plugin.configs["flat/recommended"].rules ?? {},
-  )
+const enabledIn = (rules: DummyRuleMap = {}) =>
+  Object.entries(rules)
     .filter(
       ([name, value]) => name.startsWith("playwright/") && value !== "off",
     )
     .map(([name]) => name);
 
+const enforcedOn = (file: string) => {
+  const matches = (globs: string[] = []) =>
+    globs.some((glob) => path.posix.matchesGlob(file, glob));
+
+  return enabledIn(
+    Object.fromEntries(
+      config.overrides
+        .filter(
+          ({ files, excludeFiles }) => matches(files) && !matches(excludeFiles),
+        )
+        .flatMap(({ rules }) => Object.entries(rules ?? {})),
+    ),
+  );
+};
+
+const preset = enabledIn(
+  scopePlaywright({ files: browserSpecs }).overrides[0]?.rules,
+);
+
+const recordedOff = reasons.adaptations
+  .flatMap((group) => Object.keys(group.rules))
+  .filter((name) => name.startsWith("playwright/"));
+
+test.each(browserSpecs)(
+  "enforces Ultracite's Playwright preset on %s, less the rules recorded off",
+  (file) => {
+    expect(preset.length).toBeGreaterThan(50);
+    expect([...enforcedOn(file), ...recordedOff].toSorted()).toEqual(
+      preset.toSorted(),
+    );
+  },
+);
+
+test("records off no rule of the plugin's own recommended set", () => {
+  const recommended = enabledIn(plugin.configs["flat/recommended"].rules);
+
   expect(recommended.length).toBeGreaterThan(20);
-  expect(recommended.filter((name) => !policyRules.has(name))).toEqual([]);
+  expect(recommended.filter((name) => recordedOff.includes(name))).toEqual([]);
 });
 
-test("applies the Playwright rules to browser specs only", () => {
-  expect(scoped).toHaveLength(1);
-  expect(scoped[0]?.files).toEqual([
-    expect.stringMatching(/^tests\/e2e\//u),
-    expect.stringMatching(/^tests\/perf\//u),
-    expect.stringMatching(/^tests\/fixtures\/base-ui-compliance\/specs\//u),
-    expect.stringMatching(/^apps\/factory-console\/tests\/e2e\//u),
-  ]);
-});
+test.each(["tests/unit/probe.test.ts", "apps/admin/lib/probe.ts"])(
+  "leaves %s to the rules of its own runner",
+  (file) => {
+    expect(enforcedOn(file)).toEqual([]);
+  },
+);

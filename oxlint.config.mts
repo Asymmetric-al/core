@@ -1,4 +1,3 @@
-import turbo from "eslint-plugin-turbo";
 import { defineConfig } from "oxlint";
 import type { DummyRuleMap, OxlintOverride, RuleCategories } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
@@ -605,10 +604,6 @@ const playwrightRules: DummyRuleMap = {
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
 };
 
-const turboRules: DummyRuleMap = Object.fromEntries(
-  Object.keys(turbo.rules).map((rule) => [`turbo/${rule}`, "error"]),
-);
-
 const runtimeEnv: { reason: string; names: string[] }[] = [
   {
     reason:
@@ -717,7 +712,7 @@ const profiles: DummyRuleMap[] = [
   mockEvasionRules,
   queryRules,
   playwrightRules,
-  turboRules,
+  { "turbo/no-undeclared-env-vars": "error" },
 ];
 
 const enabled = (rules: DummyRuleMap) =>
@@ -946,21 +941,19 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "AL-3582: app and package source reads an environment variable only if its Turbo task declares it or the run-time record names it, so a cached build cannot hide a changed setting.",
+      "AL-3582: app and package source reads an environment variable only if a Turbo task lists it or the run-time record names it, so nobody adds a setting without deciding whether the build cache must know about it.",
     override: {
       files: ["apps", "packages"].map((area) => `${area}/${source}`),
       excludeFiles: tests,
-      rules: Object.fromEntries(
-        Object.keys(turboRules).map((name) => [name, ["error", { allowList }]]),
-      ),
+      rules: { "turbo/no-undeclared-env-vars": ["error", { allowList }] },
     },
   },
   {
     reason:
-      "AL-3582: a Next config runs only during a build, so every variable it reads is a build input and the run-time record does not apply.",
+      "AL-3582: a Next config runs only during a build, so every variable it reads is a build input and the run-time record does not apply; quality-build-env.test.ts also holds each name to that app's own build task.",
     override: {
       files: ["apps/*/next.config.{js,mjs,ts,mts}"],
-      rules: turboRules,
+      rules: { "turbo/no-undeclared-env-vars": "error" },
     },
   },
   {

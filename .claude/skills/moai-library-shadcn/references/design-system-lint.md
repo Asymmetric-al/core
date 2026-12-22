@@ -21,7 +21,7 @@ and the [release run](https://github.com/shadcn-ui/lint/actions/runs/41508524104
 Its signature chain was not independently verified; this is not independent
 source-to-build attestation.
 
-The five defects Core reported on 2026-10-30
+The five upstream defects that Core patched in 0.2.3
 ([#129](https://github.com/shadcn-ui/lint/issues/129),
 [#134](https://github.com/shadcn-ui/lint/issues/134),
 [#135](https://github.com/shadcn-ui/lint/issues/135),
