@@ -264,7 +264,7 @@ describe("Eve engineering health monitors", () => {
     ).toThrow("data boundary");
   });
 
-  it("finds the organization's own finding when another organization has one under the same key", async () => {
+  it("finds a finding only by its own organization and key", async () => {
     const row = {
       tenant_id: TENANT_ID,
       id: "44444444-4444-4444-8444-444444444444",
@@ -291,6 +291,13 @@ describe("Eve engineering health monitors", () => {
       observation_count: 8,
     };
 
+    const otherKey = {
+      ...row,
+      id: "66666666-6666-4666-8666-666666666666",
+      dedupe_key: "b".repeat(64),
+      observation_count: 5,
+    };
+
     const find = (rows: (typeof row)[]) =>
       loadEveEngineeringFindingByDedupe({
         dedupeKey: row.dedupe_key,
@@ -301,7 +308,8 @@ describe("Eve engineering health monitors", () => {
       });
 
     await expect(find([other])).resolves.toBeUndefined();
-    await expect(find([other, row])).resolves.toMatchObject({
+    await expect(find([otherKey])).resolves.toBeUndefined();
+    await expect(find([other, otherKey, row])).resolves.toMatchObject({
       id: "44444444-4444-4444-8444-444444444444",
       tenantId: TENANT_ID,
       observationCount: 3,

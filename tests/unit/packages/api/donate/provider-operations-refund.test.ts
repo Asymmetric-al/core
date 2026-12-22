@@ -113,8 +113,10 @@ describe("connected refund dispatch", () => {
   it.each<Record<string, Json>>([
     { payment_intent: "pi_other" },
     { amount: 6999 },
+    { amount: 7001 },
+    { metadata: { ...metadata, asym_operation: intake } },
   ])(
-    "holds the ambiguous answer %o for the original operation",
+    "holds the ambiguous answer %j for the original operation",
     async (response) => {
       const { rpc } = await run({}, response);
 

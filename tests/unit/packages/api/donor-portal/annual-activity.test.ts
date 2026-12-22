@@ -231,7 +231,8 @@ describe("annual giving activity download", () => {
     "failed",
     "missing page",
     "short page",
-    "changed gift count",
+    "later page with a higher gift count",
+    "later page with a lower gift count",
     "duplicate gift",
     "missing count",
     "invalid amount",
@@ -248,10 +249,16 @@ describe("annual giving activity download", () => {
       row.gifts.pop();
     }
 
-    if (fault === "changed gift count") {
+    if (fault === "later page with a higher gift count") {
       const page = rows[1];
       assert.isDefined(page);
       page.gift_count = 1002;
+    }
+
+    if (fault === "later page with a lower gift count") {
+      const page = rows[1];
+      assert.isDefined(page);
+      page.gift_count = 1000;
     }
 
     if (fault === "duplicate gift") {
