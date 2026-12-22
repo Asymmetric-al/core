@@ -92,9 +92,9 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   push changed (it prints a skip line for the others). It runs no unit, acceptance or build stage and
   skips `skills:verify`, `verify:comments` and `verify:supabase-client-inventory`.
   For changes to `.gitignore`, `.eslintignore` or lint suppression files it runs
-  `verify:eslint` inside the lint stage before full lint. Required CI runs the suites, the
-  whole-repository lint and those verifiers on every pull request,
-  and the build when the change calls for one. The shadcn upstream review
+  `verify:eslint` inside the lint stage before full lint. Required CI runs the
+  whole-repository lint and those verifiers on every pull request, and the
+  build when the change calls for one. The merge queue runs the suites. The shadcn upstream review
   is a separate manual check. A release to `production` runs
   `-- --full`, and so does any other authorized push to it;
   `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for any push.
@@ -103,7 +103,7 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live
   GitHub required-context inventory.
 - Run focused commands while iterating. Fix formatting with `bun run format -- <paths>`,
-  then run the local checks above; required CI proves the whole suites.
+  then run the local checks above; the merge queue proves the whole suites.
 - Documentation-only changes iterate on structural checks:
   `bun run format:check <files>`, plus `bunx vitest run tests/unit/docs` when
   an instruction, rulebook or skill changes. The PR gate is unchanged.

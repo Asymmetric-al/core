@@ -49,7 +49,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. Required CI runs the whole unit and acceptance suites on every push to a same-repository pull request. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`, so the tests you run here are the only ones before the queue. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
@@ -510,10 +510,12 @@ npx playwright show-report
   swallows failure such as `|| true`, `|| echo`, `; true` or `set +e`, a step
   that never runs, or a call to a reusable workflow), when a required job
   other than a gate has a job `if` that can skip it on a `develop` pull
-  request, push or merge-queue run, when a step of a required job or of a job
+  request, push or merge-queue run (the long tests may skip a pull request,
+  and only by the exact merge-queue rule in `docs/ci.md`), when a step of a required job or of a job
   it needs is skipped on one of those events although every job it needs
   succeeded and no step before it failed, when a gate stops needing or reading a job
-  it gates or is not `if: always()`, when `e2e-smoke-gate`'s script, run once
+  it gates or is not `if: always()` (`e2e-smoke-gate`: `always()` and the
+  merge-queue rule), when `e2e-smoke-gate`'s script, run once
   per outcome, passes although a job it gates did not succeed, when a required
   job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
   list in `docs/ci.md` differ. A step reads, for each earlier step id, the

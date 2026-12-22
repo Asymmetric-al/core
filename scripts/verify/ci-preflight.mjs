@@ -481,6 +481,7 @@ function fastLintStage(stage, changedFiles, exists) {
                 "lint:query",
                 "--affected",
                 "--concurrency=1",
+                "--continue=always",
               ],
               env: { TURBO_SCM_BASE: "origin/develop" },
             },

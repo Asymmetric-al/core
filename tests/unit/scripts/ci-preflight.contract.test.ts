@@ -991,6 +991,7 @@ describe("fast profile lint scoped to the change", () => {
       "lint:query",
       "--affected",
       "--concurrency=1",
+      "--continue=always",
     ],
     env: { TURBO_SCM_BASE: "origin/develop" },
   };

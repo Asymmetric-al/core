@@ -1009,30 +1009,84 @@ const sources = {
     "Task PL-0 lists every rule the incumbent ESLint configs enforced at error, with its scope and its Oxlint equivalent, bridge or stated gap, and sees one seeded violation per rule fail through Oxlint before ESLint is retired (tooling/quality/eslint-parity.json).",
 } satisfies Record<string, string>;
 
+const omittedLandminesByPresetLevel = {
+  error: {
+    "landmines/colocated-tests":
+      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
+    "landmines/no-clipboard-read-text":
+      "Decision 6.13: Core runs browser checks in Playwright and has no browser-mode Vitest files sharing a clipboard.",
+    "landmines/no-cold-import-in-test":
+      "Decision 6.13: module initialization tests set up their environment before importing the code under test.",
+    "landmines/no-cold-start-in-test":
+      "Decision 6.13: CLI tests must start the actual command with each case's inputs and environment.",
+    "landmines/no-comments":
+      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
+    "landmines/no-conditional-expect":
+      "Decision 6.13: Vitest and Playwright already reject conditional assertions in their respective test files.",
+    "landmines/no-elapsed-time-bound":
+      "Decision 6.13: subprocess deadline tests must detect a command that fails to terminate within a real time limit.",
+    "landmines/no-explicit-return-types":
+      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
+    "landmines/no-fixed-sleep":
+      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
+    "landmines/no-flake-masking":
+      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
+    "landmines/no-imported-mutation":
+      "Decision 6.13: the rule also rejects scoped changes to imported fixtures that tests restore after each case.",
+    "landmines/no-parameter-branch":
+      "Decision 6.13: a table can drive common assertions and additional checks specific to a single case.",
+    "landmines/no-self-container-query":
+      "Decision 6.13: an element can legitimately query an ancestor while providing a container for its children.",
+    "landmines/no-shared-signal":
+      "Decision 6.13: the rule treats a controller that protects a suite fixture as if each test could abort it.",
+    "landmines/no-silent-catch":
+      "Decision 6.13: a cleanup chain can safely consume its own rejection while the caller handles the original promise.",
+    "landmines/no-stale-render-assertion":
+      "Decision 6.13: the rule only inspects Vitest browser-mode files and misses Core's jsdom hook tests.",
+    "landmines/no-styling-class-assertion":
+      "Decision 6.13: the rule only inspects browser-mode Vitest tests and cannot check Core's Playwright assertions.",
+    "landmines/no-test-doubles":
+      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
+    "landmines/no-unsignaled-poll":
+      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
+    "landmines/package-exports":
+      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
+    "landmines/strict-msw":
+      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
+    "landmines/test-file-names":
+      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
+  },
+  off: {
+    "landmines/declared-test-inputs":
+      "Decision 6.13: Turbo does not cache Core's root Vitest runs, so cross-workspace fixtures need no task inputs.",
+    "landmines/max-exports-per-module":
+      "Decision 6.13: a public package entry point must expose the related APIs its consumers import.",
+    "landmines/max-file-lines":
+      "Decision 6.13: splitting a cohesive module at a fixed line count can scatter its invariants.",
+    "landmines/max-files-per-directory":
+      "Decision 6.13: the number of sibling files says little about the boundaries of a component library.",
+    "landmines/no-github-scripts":
+      "Decision 6.13: a path-only ban flags even reviewed CI helpers without checking which workflow invokes them.",
+    "landmines/no-inline-hex-encoding":
+      "Decision 6.13: the rule also flags the implementation of a shared encoding helper on Core's pinned Node runtime.",
+    "landmines/no-prefix-cluster":
+      "Decision 6.13: the shared prefix of sibling files alone does not establish a new module boundary.",
+    "landmines/no-project-max-workers":
+      "Decision 6.13: the rule mistakes a named root Vitest configuration for a nested project with ignored worker settings.",
+    "landmines/no-scripts-directory":
+      "Decision 6.13: Core keeps its CLI entry points and their focused tests in dedicated scripts directories.",
+    "landmines/package-scripts":
+      "Decision 6.13: the required task names exclude Core's scoped checks and the rule rejects our Node launchers.",
+    "landmines/padding-between-statements":
+      "Decision 6.13: anti-slop already checks readable spacing and the stricter blank lines would reformat unrelated code.",
+    "landmines/test-dir-only-cross-functional":
+      "Decision 6.13: the rule treats unit tests in a local test directory as misplaced even beside their implementation.",
+  },
+};
+
 export const reasons = {
   sources,
-  landmines: {
-    "landmines-structure/colocated-tests":
-      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
-    "landmines-structure/package-exports":
-      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
-    "landmines-structure/test-file-names":
-      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
-    "landmines-style/no-comments":
-      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
-    "landmines-testing/no-fixed-sleep":
-      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
-    "landmines-testing/no-flake-masking":
-      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
-    "landmines-testing/no-test-doubles":
-      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
-    "landmines-testing/no-unsignaled-poll":
-      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
-    "landmines-testing/strict-msw":
-      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
-    "landmines-types/no-explicit-return-types":
-      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
-  },
+  landmines: omittedLandminesByPresetLevel,
   ignores,
   category,
   adaptations: adaptationGroups,
