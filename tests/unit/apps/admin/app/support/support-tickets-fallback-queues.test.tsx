@@ -162,6 +162,11 @@ describe("the tickets page's track list after a refused filter", () => {
       /invalid ticket filters/i,
     );
 
+    expect(
+      screen.getByText(
+        "Requests for donor care, mobilization and missionary support.",
+      ),
+    ).toBeTruthy();
     const track = screen.getByRole("combobox", { name: /support track/i });
     expect(within(track).getByText("Existing Missionary Support")).toBeTruthy();
     fireEvent.click(track);

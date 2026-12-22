@@ -82,7 +82,7 @@ export function InboxToolbar({
               ref={searchRef}
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="Donor, subject or email…"
+              placeholder="Name, email or subject…"
               aria-label="Search conversations"
             />
             {searchDraft.length > 0 ? (
