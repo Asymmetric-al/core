@@ -17408,6 +17408,7 @@ export type Database = {
         Returns: Json;
       };
       claim_import_chunk: { Args: { p_phase: string | null }; Returns: Json };
+      claim_import_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       claim_media_generation_purges: {
         Args: {
           p_disposable_tenant_id?: string | null;
@@ -20303,6 +20304,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      purge_import_chunk: {
+        Args: {
+          p_attempt: number | null;
+          p_batch_id: string | null;
+          p_problem: string | null;
+        };
+        Returns: Json;
+      };
       purge_intake_attempts: {
         Args: Record<PropertyKey, never>;
         Returns: number;
@@ -20810,6 +20819,7 @@ export type Database = {
         };
         Returns: undefined;
       };
+      report_import_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       request_contribution_change: {
         Args: {
           p_action: string | null;
