@@ -31,6 +31,8 @@ export interface ActionAvailabilityStagedGiftInput {
   id: string;
   status: string | null;
   receiptStatus: string | null;
+  giftDate?: string | null;
+  paidAt?: string | null;
 }
 
 export type LineBasedRefundApprovalBlock =
@@ -59,6 +61,18 @@ export const DONOR_REQUIRED_APPROVAL_REASON =
 
 export const DONOR_REQUIRED_APPROVAL_NEXT_STEP =
   "A staff member who can apply contribution corrections must relink this gift to its donor before it can be approved and posted.";
+
+export const GIFT_DATE_ZONE_MISSING_APPROVAL_REASON =
+  "This gift's date cannot be set yet because its legal entity has no tax time zone.";
+
+export const GIFT_DATE_ZONE_MISSING_APPROVAL_NEXT_STEP =
+  "A staff member who can manage payment accounts must set the legal entity's tax time zone in Payments settings. The gift is then dated from its own payment time and can be approved and posted.";
+
+export const GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_REASON =
+  "This gift's date cannot be set because no payment record says when it was paid.";
+
+export const GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_NEXT_STEP =
+  "Check the payment with the payment provider. The gift cannot be posted until the time of its payment is on record.";
 
 export const RETIRED_CRM_POSTING_REASON =
   "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow. Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.";
@@ -152,6 +166,7 @@ function approveAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput | null,
   lineBasedRefundApprovalBlock: LineBasedRefundApprovalBlock = null,
   donorId?: string | null,
+  isLineBasedGift = false,
 ): ContributionActionAvailability {
   if (!stagedGift) {
     return blockedWithoutStagedGift("approve_staged_gift");
@@ -188,6 +203,23 @@ function approveAvailability(
         blockedReason: DONOR_REQUIRED_APPROVAL_REASON,
         nextStep: DONOR_REQUIRED_APPROVAL_NEXT_STEP,
       });
+    }
+
+    if (isLineBasedGift && stagedGift.giftDate === null) {
+      return entry(
+        "approve_staged_gift",
+        stagedGift.paidAt
+          ? {
+              available: false,
+              blockedReason: GIFT_DATE_ZONE_MISSING_APPROVAL_REASON,
+              nextStep: GIFT_DATE_ZONE_MISSING_APPROVAL_NEXT_STEP,
+            }
+          : {
+              available: false,
+              blockedReason: GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_REASON,
+              nextStep: GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_NEXT_STEP,
+            },
+      );
     }
 
     return entry("approve_staged_gift", { available: true });
@@ -358,6 +390,7 @@ export function buildContributionActionAvailability(
       stagedGift,
       lineBasedRefundApprovalBlock,
       input.donorId,
+      isLineBasedGift,
     ),
     receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
     refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
