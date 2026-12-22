@@ -257,6 +257,12 @@ describe("Eve engineering monitor collectors", () => {
       expect.objectContaining({ id: runId, status: "started" }),
     );
     expect(auditEvent).toEqual(expect.objectContaining({ run_id: runId }));
+    expect(
+      z.object({ decision_summary: z.string() }).parse(auditEvent)
+        .decision_summary,
+    ).toContain(
+      "Follow-up: Engage the Active runs kill switch in the Eve operations workspace.",
+    );
   });
 
   it("reports only PRs that touch the protected-area registry", async () => {
