@@ -18006,6 +18006,18 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      current_user_suspended_donor_assignments: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string;
+          is_tenant_admin: boolean;
+          role: string;
+          staff_role: string;
+          tenant_id: string;
+          updated_at: string;
+          user_id: string;
+        }[];
+      };
       decide_contribution_change_request: {
         Args: {
           p_confirmed: boolean | null;
@@ -18208,6 +18220,10 @@ export type Database = {
           > | null;
         };
         Returns: boolean;
+      };
+      donor_live_recurring_commitments: {
+        Args: { p_limit?: number | null; p_tenant: string };
+        Returns: Json;
       };
       donor_own_avatar_state: {
         Args: Record<PropertyKey, never>;
