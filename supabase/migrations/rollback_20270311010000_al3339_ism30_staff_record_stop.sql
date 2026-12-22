@@ -1,4 +1,4 @@
--- Down for 20270256010000_al3339_ism30_staff_record_stop.sql. Roll back the
+-- Down for 20270311010000_al3339_ism30_staff_record_stop.sql. Roll back the
 -- application first. This restores the body of
 -- tenant_guard.cancel_recurring_staff that 20270234010000 wrote, which
 -- refuses a commitment Core no longer controls. Stops already recorded keep

@@ -25,7 +25,7 @@
 --
 -- Locks: none beyond replacing one function body. No row is rewritten.
 --
--- Down: rollback_20270256010000_al3339_ism30_staff_record_stop.sql restores
+-- Down: rollback_20270311010000_al3339_ism30_staff_record_stop.sql restores
 -- the refusing body of 20270234010000. Stops already recorded stay
 -- stop_pending with their parked request.
 
