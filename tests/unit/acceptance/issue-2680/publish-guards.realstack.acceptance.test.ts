@@ -276,13 +276,13 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it.each([
-      ["page_doc_id", () => randomUUID()],
-      ["page_version_id", () => randomUUID()],
-      ["navigation_doc_id", () => randomUUID()],
-      ["navigation_updated_at", () => MENU_RESAVED_AT],
+      ["page_doc_id", (): string => randomUUID()],
+      ["page_version_id", (): string => randomUUID()],
+      ["navigation_doc_id", (): string => randomUUID()],
+      ["navigation_updated_at", (): string => MENU_RESAVED_AT],
     ] as const)(
       "refuses to fulfil when %s is not the one the intent named, and leaves the public page and menu alone",
-      async (field, other: () => string) => {
+      async (field, other) => {
         const pair = newPair();
         const before = await publishFirst(pair);
         const next = { ...pair, page_version_id: randomUUID() };

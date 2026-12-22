@@ -123,6 +123,7 @@ const USER = randomUUID();
 const ASSIGNMENT = randomUUID();
 const PAGE_DOC = randomUUID();
 const PAGE_VER = randomUUID();
+const PAGE_SAVED_AT = "2026-12-01T07:30:00.000Z";
 const NAV_DOC = randomUUID();
 const INTENT = randomUUID();
 const PAGE_REL = randomUUID();
@@ -246,6 +247,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ok: true as const,
       pageVersion: {
         id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
         parent: PAGE_DOC,
         version: {
           id: PAGE_DOC,
@@ -295,6 +297,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         ok: true,
         pageVersion: {
           id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
           parent: PAGE_DOC,
           version: {
             id: PAGE_DOC,
@@ -366,6 +369,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ok: true as const,
       pageVersion: {
         id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
         parent: PAGE_DOC,
         version: {
           id: PAGE_DOC,
@@ -430,6 +434,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         p_site_id: SITE,
         p_page_doc_id: PAGE_DOC,
         p_page_version_id: PAGE_VER,
+        p_page_version_updated_at: PAGE_SAVED_AT,
         p_page_slug: "home",
         p_navigation_doc_id: NAV_DOC,
         p_navigation_updated_at: navUpdatedAt,
@@ -441,6 +446,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         intentId: INTENT,
         pageDocId: PAGE_DOC,
         pageVersionId: PAGE_VER,
+        pageVersionUpdatedAt: PAGE_SAVED_AT,
         navigationDocId: NAV_DOC,
         navigationUpdatedAt: navUpdatedAt,
       }),

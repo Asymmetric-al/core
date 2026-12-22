@@ -8961,7 +8961,7 @@
   {
     "file": "tests/unit/cms/publish-endpoints.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 177,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
