@@ -61,9 +61,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
 
     expect(manifest.scripts.lint.split(" && ")).toEqual([
       "node tooling/quality/lint.mts --typed",
-      "bun run lint:residual",
-      "bun run lint:query",
-      "bun run lint:ui",
+      "node tooling/quality/eslint-bridge.mjs all",
     ]);
     expect(
       loadWorkflowJobs(".github/workflows/ci.yml").lint?.steps?.map(
@@ -86,6 +84,9 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
         "--no-config-lookup",
         "--config",
         path.join(root, "tooling/quality/eslint-ui.config.mjs"),
+        "--exit-on-fatal-error",
+        "--max-warnings",
+        "0",
         "--suppressions-location",
         path.join(root, "tooling/eslint-config/suppressions.json"),
         path.join(root, workspace),

@@ -19,70 +19,87 @@ const session = Buffer.from(
 export function portalRequest() {
   const requests = createAuthRequests();
   const unexpected: string[] = [];
-  const seen = { links: vi.fn(), assignments: vi.fn(), history: vi.fn() };
+
+  const seen = {
+    links: vi.fn(),
+    assignments: vi.fn(),
+    suspended: vi.fn(),
+    history: vi.fn(),
+  };
 
   interface PortalState {
-    role: "donor" | "staff" | "two" | "none" | "out";
+    role: "donor" | "staff" | "two" | "none" | "out" | "suspended";
     entry: boolean;
     destination: string | null;
   }
 
   const state: PortalState = { role: "donor", entry: true, destination: null };
+  let activeFetches = 0;
+  let fetchCount = 0;
 
   function begin() {
     state.role = "donor";
     state.entry = true;
     state.destination = null;
+    activeFetches = 0;
+    fetchCount = 0;
     vi.stubGlobal(
       "fetch",
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        const url = new URL(request.url);
-        const path = `${request.method} ${url.pathname}`;
-        const params = url.searchParams;
-        const tenant = request.headers.get("x-asym-tenant");
-        const row = request.headers.get("x-asym-assignment");
+        activeFetches += 1;
+        fetchCount += 1;
 
-        if (
-          url.origin === "http://127.0.0.1:54321" &&
-          request.headers.get("apikey") === "test-anon-key"
-        ) {
-          if (
-            path === "POST /rest/v1/rpc/check_website_hand_off" &&
-            state.entry &&
-            (await request.text()) ===
-              JSON.stringify({ p_site_id: SITE, p_host: null })
-          ) {
-            return Response.json([{ tenant_id: TENANT, host_admitted: true }]);
-          }
+        try {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          const path = `${request.method} ${url.pathname}`;
+          const params = url.searchParams;
+          const tenant = request.headers.get("x-asym-tenant");
+          const row = request.headers.get("x-asym-assignment");
 
           if (
-            request.headers.get("authorization") === "Bearer portal-fixture"
+            url.origin === "http://127.0.0.1:54321" &&
+            request.headers.get("apikey") === "test-anon-key"
           ) {
-            if (path === "GET /auth/v1/user") {
-              return Response.json({ id: USER, email: "donor@example.test" });
+            if (
+              path === "POST /rest/v1/rpc/check_website_hand_off" &&
+              state.entry &&
+              (await request.text()) ===
+                JSON.stringify({ p_site_id: SITE, p_host: null })
+            ) {
+              return Response.json([
+                { tenant_id: TENANT, host_admitted: true },
+              ]);
             }
 
             if (
-              path === "POST /rest/v1/rpc/account_claim_status" &&
-              tenant === TENANT &&
-              (await request.text()) === JSON.stringify({ p_tenant_id: TENANT })
+              request.headers.get("authorization") === "Bearer portal-fixture"
             ) {
-              return Response.json([{ status: "verified" }]);
-            }
+              if (path === "GET /auth/v1/user") {
+                return Response.json({
+                  id: USER,
+                  email: "donor@example.test",
+                });
+              }
 
-            if (
-              path === "GET /rest/v1/profiles" &&
-              params.get("user_id") === `eq.${USER}` &&
-              params.get("select") === "id"
-            ) {
-              return Response.json({
-                id: "00000000-0000-4000-8000-0000000000d9",
-              });
-            }
+              if (
+                path === "POST /rest/v1/rpc/account_claim_status" &&
+                tenant === TENANT &&
+                (await request.text()) ===
+                  JSON.stringify({ p_tenant_id: TENANT })
+              ) {
+                return Response.json([{ status: "verified" }]);
+              }
 
-            if (path === "POST /rest/v1/rpc/current_user_assignments") {
-              seen.assignments();
+              if (
+                path === "GET /rest/v1/profiles" &&
+                params.get("user_id") === `eq.${USER}` &&
+                params.get("select") === "id"
+              ) {
+                return Response.json({
+                  id: "00000000-0000-4000-8000-0000000000d9",
+                });
+              }
 
               const assignment = {
                 id: ROW,
@@ -94,81 +111,106 @@ export function portalRequest() {
                 updated_at: "2026-12-01T00:00:00Z",
               };
 
-              if (state.role === "none") {
-                return Response.json([]);
+              if (
+                path ===
+                "POST /rest/v1/rpc/current_user_suspended_donor_assignments"
+              ) {
+                seen.suspended();
+
+                return Response.json(
+                  state.role === "suspended" ? [assignment] : [],
+                );
               }
 
-              if (state.role === "staff") {
-                return Response.json([
-                  { ...assignment, role: "staff", staff_role: "development" },
-                ]);
+              if (path === "POST /rest/v1/rpc/current_user_assignments") {
+                seen.assignments();
+
+                if (state.role === "none" || state.role === "suspended") {
+                  return Response.json([]);
+                }
+
+                if (state.role === "staff") {
+                  return Response.json([
+                    {
+                      ...assignment,
+                      role: "staff",
+                      staff_role: "development",
+                    },
+                  ]);
+                }
+
+                if (state.role === "two") {
+                  return Response.json([
+                    assignment,
+                    {
+                      ...assignment,
+                      id: "00000000-0000-4000-8000-0000000000d2",
+                      tenant_id: "00000000-0000-4000-8000-000000000002",
+                    },
+                  ]);
+                }
+
+                return Response.json([assignment]);
               }
 
-              if (state.role === "two") {
-                return Response.json([
-                  assignment,
-                  {
-                    ...assignment,
-                    id: "00000000-0000-4000-8000-0000000000d2",
-                    tenant_id: "00000000-0000-4000-8000-000000000002",
-                  },
-                ]);
+              if (
+                path === "GET /rest/v1/account_links" &&
+                row === ROW &&
+                tenant === TENANT &&
+                params.get("user_id") === `eq.${USER}` &&
+                params.get("tenant_id") === `eq.${TENANT}` &&
+                params.get("select") === "party_id"
+              ) {
+                seen.links({
+                  userId: USER,
+                  tenantId: tenant,
+                  assignmentId: row,
+                });
+
+                return Response.json(
+                  state.destination === null ? [{ party_id: "party" }] : [],
+                );
               }
 
-              return Response.json([assignment]);
-            }
+              if (
+                path === "GET /rest/v1/donors" &&
+                row === ROW &&
+                tenant === TENANT &&
+                params.get("party_id") === "eq.party" &&
+                params.get("tenant_id") === `eq.${TENANT}` &&
+                params.get("select") === "id" &&
+                params.get("limit") === "2"
+              ) {
+                return Response.json([{ id: "donor" }]);
+              }
 
-            if (
-              path === "GET /rest/v1/account_links" &&
-              row === ROW &&
-              tenant === TENANT &&
-              params.get("user_id") === `eq.${USER}` &&
-              params.get("tenant_id") === `eq.${TENANT}` &&
-              params.get("select") === "party_id"
-            ) {
-              seen.links({ userId: USER, tenantId: tenant, assignmentId: row });
+              if (
+                path === "POST /rest/v1/rpc/caller_is_platform_operator" &&
+                (state.role === "none" ||
+                  state.role === "staff" ||
+                  state.destination !== null)
+              ) {
+                return Response.json(
+                  state.destination === "/no-access" || state.role === "staff",
+                );
+              }
 
-              return Response.json(
-                state.destination === null ? [{ party_id: "party" }] : [],
-              );
-            }
+              if (
+                path === "POST /rest/v1/rpc/caller_has_donor_history" &&
+                state.role === "none"
+              ) {
+                seen.history();
 
-            if (
-              path === "GET /rest/v1/donors" &&
-              row === ROW &&
-              tenant === TENANT &&
-              params.get("party_id") === "eq.party" &&
-              params.get("tenant_id") === `eq.${TENANT}` &&
-              params.get("select") === "id" &&
-              params.get("limit") === "2"
-            ) {
-              return Response.json([{ id: "donor" }]);
-            }
-
-            if (
-              path === "POST /rest/v1/rpc/caller_is_platform_operator" &&
-              (state.role === "none" ||
-                state.role === "staff" ||
-                state.destination !== null)
-            ) {
-              return Response.json(
-                state.destination === "/no-access" || state.role === "staff",
-              );
-            }
-
-            if (
-              path === "POST /rest/v1/rpc/caller_has_donor_history" &&
-              state.role === "none"
-            ) {
-              seen.history();
-
-              return Response.json(false);
+                return Response.json(false);
+              }
             }
           }
-        }
 
-        unexpected.push(path);
-        throw new Error(`Unexpected portal request: ${path}`);
+          unexpected.push(path);
+          throw new Error(`Unexpected portal request: ${path}`);
+        } finally {
+          activeFetches -= 1;
+        }
       },
     );
   }
@@ -197,9 +239,27 @@ export function portalRequest() {
     return result;
   }
 
+  async function drainFetches(previous = -1): Promise<void> {
+    if (activeFetches === 0 && previous === fetchCount) {
+      return;
+    }
+
+    const current = fetchCount;
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
+    await drainFetches(current);
+  }
+
   async function end() {
-    vi.unstubAllGlobals();
-    await requests.settle();
+    try {
+      await requests.settle();
+      await drainFetches();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
     assert.deepEqual(unexpected.splice(0), []);
   }
 

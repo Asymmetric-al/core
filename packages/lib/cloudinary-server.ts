@@ -89,5 +89,3 @@ export function generateCloudinarySignature(
     signatureAlgorithm: "sha256",
   };
 }
-
-export const isCloudinaryEnabled = clientEnv.NEXT_PUBLIC_CLOUDINARY_ENABLED;

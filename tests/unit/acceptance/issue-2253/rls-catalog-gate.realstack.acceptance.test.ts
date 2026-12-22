@@ -356,7 +356,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(r)).toContain("EXCEPTIONS_MALFORMED");
     });
 
-    /** Shim for the verifier: migrations and the stdin probe are no-ops and the empty-target probe answers empty (the DB is already migrated); queries pass through. */
     function verifier(drift: string) {
       const log = path.join(dir, `log-${shims + 1}`);
       const emptyProbe = EMPTY_TARGET_PROBE.split("\n")[0];

@@ -1,6 +1,7 @@
-import { RESEND_ERROR_CODES } from "../constants";
+import { RESEND_ERROR_CODES, RESEND_LIMITS } from "../constants";
 import { extractResendErrorDetails, mapResendErrorCode } from "./errors";
-import { asString, extractRows, isJsonRecord } from "./json";
+import { asIdString, asString, extractRows, isJsonRecord } from "./json";
+import { collectResendPages } from "./pagination";
 import { createResendClientInstance } from "./sdk";
 
 import type {
@@ -180,19 +181,38 @@ function toReceivedEmail(
   return result;
 }
 
+export interface ReceivedEmailListing {
+  messages: ListReceivingEmail[];
+  complete: boolean;
+}
+
+function reachesBefore(receivedSince: number) {
+  return (page: ListReceivingEmail[]) => {
+    const oldest = Date.parse(page.at(-1)?.created_at ?? "");
+
+    return Number.isFinite(oldest) && oldest < receivedSince;
+  };
+}
+
 export async function listReceivedEmails(
   apiKey: string,
-  limit: number,
-): Promise<ListReceivingEmail[]> {
-  const response = await createResendClientInstance(
-    apiKey,
-  ).emails.receiving.list({ limit });
+  options: { receivedSince: number },
+): Promise<ReceivedEmailListing> {
+  const resend = createResendClientInstance(apiKey);
 
-  if (response.error) {
+  const listed = await collectResendPages({
+    fetchPage: (cursor) => resend.emails.receiving.list(cursor),
+    rowsOf: (data) => data.data,
+    idOf: (row) => asIdString(row.id),
+    maxPages: RESEND_LIMITS.maxReceivedEmailListPages,
+    reachedEnd: reachesBefore(options.receivedSince),
+  });
+
+  if (listed.error) {
     throw new Error("Received mail could not be listed");
   }
 
-  return response.data.data;
+  return { messages: listed.rows, complete: listed.complete };
 }
 
 export async function getReceivedEmail(
@@ -235,10 +255,17 @@ export async function listReceivedEmailAttachments(
   }
 
   const resend = createResendClientInstance(apiKey);
-  const response = await resend.emails.receiving.attachments.list({ emailId });
 
-  if (response.error) {
-    const details = extractResendErrorDetails(response.error);
+  const listed = await collectResendPages({
+    fetchPage: (cursor) =>
+      resend.emails.receiving.attachments.list({ emailId, ...cursor }),
+    rowsOf: (data) => extractRows(data),
+    idOf: (row) => asIdString(row.id),
+    maxPages: RESEND_LIMITS.maxReceivedAttachmentListPages,
+  });
+
+  if (listed.error) {
+    const details = extractResendErrorDetails(listed.error);
 
     return {
       success: false,
@@ -247,15 +274,21 @@ export async function listReceivedEmailAttachments(
     };
   }
 
-  const rows = extractRows(response.data).map(
-    (row): ResendReceivedAttachment => ({
-      id: asString(row.id) ?? "",
-      filename: asString(row.filename) ?? "attachment",
-      content_type: asString(row.content_type) ?? undefined,
-      download_url: asString(row.download_url) ?? "",
-      expires_at: asString(row.expires_at) ?? undefined,
-    }),
-  );
+  if (!listed.complete) {
+    return {
+      success: false,
+      error: "Attachment listing stopped before Resend reported completion",
+      errorCode: RESEND_ERROR_CODES.UNKNOWN,
+    };
+  }
+
+  const rows = listed.rows.map((row): ResendReceivedAttachment => ({
+    id: asString(row.id) ?? "",
+    filename: asString(row.filename) ?? "attachment",
+    content_type: asString(row.content_type) ?? undefined,
+    download_url: asString(row.download_url) ?? "",
+    expires_at: asString(row.expires_at) ?? undefined,
+  }));
 
   return {
     success: true,

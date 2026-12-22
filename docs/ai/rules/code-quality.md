@@ -1,17 +1,40 @@
 # Code Quality, Linting, Formatting, and Comments
 
-Core uses Ultracite `8.3.2` presets, Oxlint `1.98.0` with TSRS `7.1.0` for
-typed lint, Oxfmt `0.81.0` and three narrow ESLint bridges. TSRS also runs
+Core uses Ultracite `8.4.0` presets, Oxlint `1.99.0` with TSRS `7.1.0` for
+typed lint, Oxfmt `0.84.0` and three narrow ESLint bridges. TSRS also runs
 every type check, through `tooling/quality/typecheck.mts`. Workspaces and the
 root `@typescript/native` alias pin `typescript@7.1.2`, the release TSRS
 `7.1.0` ports, for Next builds, editors and the type tests. The root
 `typescript@6.0.3` package supplies the compiler API, parser tooling and editor
 SDK.
 
-For lint and formatting diagnostics or policy changes, load the
+For every authored JavaScript or TypeScript edit, including shell writes,
+and for lint and formatting diagnostics or policy changes, load the
 [Core Ultracite skill](../skills/ultracite/SKILL.md). Use the root Bun scripts.
 Stock `ultracite check` and `ultracite fix` omit Core's launcher and bridges.
 Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
+
+## Check a new agent session
+
+1. Read root and nearest `AGENTS.md` and the Core Ultracite skill above.
+   In the same shell, check `bun --version` and `node --version` against
+   the pins, then run `bun run verify:runtime`.
+   Resolve mismatches before installing. A version manager can change the
+   executable path between commands.
+2. In every new checkout or linked worktree, run `bun install --frozen-lockfile`,
+   `bun run verify:workspace-contract` and
+   `node scripts/agent-hooks/verify-checkout.mjs`. The last command checks
+   Git's effective hook path, the local launchers and the current `HUSKY`
+   setting. A separate host trust step may still be needed for edit feedback.
+3. After a shell write, a Copilot or Antigravity edit, or any edit without
+   complete feedback, run `bun run format:check <paths>` and for JS/TS
+   `bun run lint:fast -- <paths>`. Quote each path separately. Verify the
+   expected files were checked. Report any skipped, ignored or missing path
+   and the reason. A silent hook does not establish coverage.
+4. For a complete lint result run `bun run lint`. Check types separately with
+   `bun run typecheck`. Run affected tests and the other local checks in
+   [general rules](general.md). State which commands passed, failed or
+   could not run. Keep live host evidence distinct from script tests.
 
 ## Architecture and Policy Ownership
 
@@ -58,15 +81,21 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   formatting. Core sets `proseWrap: "preserve"` and `trailingComma: "all"`
   over the Ultracite preset. Package manifest sorting is on. Import and
   Tailwind class sorting are off.
-- **Launcher and safe fixer:** `tooling/quality/lint.mts` resolves explicit
+- **Launcher and scoped fixes:** `tooling/quality/lint.mts` resolves explicit
   paths with on-disk case checks, disables nested configs, denies warnings
   and refuses a root `oxlint-suppressions.json`. Typed runs clear inherited
   `OXLINT_TSGOLINT_*` and `TSRS_*` settings, pin `OXLINT_TSGOLINT_PATH` to
-  `tsrs-lint` and set `TSRS_FAST=0`. The launcher returns 1 for findings and
+  `tsrs-lint` and set `TSRS_FAST=0`. Typed lint also catches floating and
+  misused promises inferred in JavaScript. The launcher returns 1 for findings and
   2 for tool or configuration failures. `tooling/quality/fix.mts` applies
-  untyped Oxlint safe fixes followed by Oxfmt to named files or
-  subdirectories. It refuses the repository root.
-- **Three narrow ESLint bridges:**
+  only audited mechanical Oxlint fixes followed by Oxfmt to named files or
+  subdirectories. It refuses the repository root. Repair other findings by hand.
+- **Three narrow ESLint bridges.** After typed Oxlint passes, Bun runs
+  the three bridges in parallel and reports all failures. Query still checks
+  one workspace at a time to bound memory. Query and residual lint use
+  `tooling/quality/eslint-bridge.mjs`. Keep the root configuration fixed.
+  The launcher rejects implicit suppression files and unapproved options.
+  Only the UI bridge may use the reviewed shadcn ledger.
   - `bun run lint:ui` (`tooling/quality/eslint-ui.config.mjs`) — the six
     `shadcn/*` design-system rules, theme/component discovery, health probes,
     and native suppressions across `apps/{admin,donor,missionary,factory-console}`,
@@ -80,24 +109,29 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
     `@tanstack/eslint-plugin-oracles` (`oracle/*` with `--no-inline-config`),
     the three JavaScript TypeScript-directive/alias checks
     (`@typescript-eslint/{ban-ts-comment,no-this-alias,triple-slash-reference}`),
-    and the remaining React compiler/deprecation rules (`react-hooks/config`,
-    `react-hooks/gating`, `react/no-deprecated`).
+    the remaining React compiler/deprecation rules (`react-hooks/config`,
+    `react-hooks/gating`, `react/no-deprecated`) and Ultracite's ESLint
+    Turborepo preset on Next configs. Its Oxlint counterpart has no rules.
+    Declare build inputs in the owning Turbo task. A variable listed for
+    another task can satisfy the lint rule without affecting the build hash.
 - **Enforcement scope** follows the root policy. Every applicable rule runs
   in its declared scope. The migration list and its count check have been
-  retired. The UI bridge still checks the reviewed shadcn ledger.
+  retired. `bun run verify:ui-suppressions` rejects new entries or higher
+  counts per file and rule against the base. Repair the source and lower
+  the corresponding allowance when reducing debt.
 
 ## Daily Commands
 
-| Command                                                            | Scope and behavior                                                                                                                                                                           |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run lint`                                                     | Authoritative uncached root gate: typed Oxlint (`lint.mts --typed`) + `lint:residual` + `lint:query` + `lint:ui`. Set `CORE_LINT_PARALLEL=1` on shared machines.                             |
-| `bun run lint:fast -- <paths...>`                                  | Untyped Oxlint on explicit paths for rapid edit feedback.                                                                                                                                    |
-| `bun run fix -- <paths...>`                                        | Applies Oxlint `--fix` and Oxfmt `--write` to explicit paths (refuses the repository root). Always run `bun run typecheck` after auto-fixes.                                                 |
-| `bun run format` / `bun run format:check`                          | Formats or checks formatting with Oxfmt across the repository (or explicit paths).                                                                                                           |
-| `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                                                   |
-| `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                                               |
-| `bun run verify:comments`                                          | Runs the independent comment-count ratchet (`tooling/eslint-config/comment-baseline.json`); `core/no-comments` runs in Oxlint.                                                               |
-| `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and `typecheck:programs` (root config, scripts, tooling and the Base UI fixture), all through the TSRS launcher. Central tests have lint context only. |
+| Command                                                            | Scope and behavior                                                                                                                                                       |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bun run lint`                                                     | Authoritative uncached root gate: typed Oxlint (`lint.mts --typed`) + `lint:residual` + `lint:query` + `lint:ui`. Set `CORE_LINT_PARALLEL=1` on shared machines.         |
+| `bun run lint:fast -- <paths...>`                                  | Untyped Oxlint on explicit paths for rapid edit feedback.                                                                                                                |
+| `bun run fix -- <paths...>`                                        | Applies audited mechanical fixes and formatting to explicit paths. Review the diff, run `bun run typecheck` and affected tests.                                          |
+| `bun run format -- <paths>` / `bun run format:check`               | Writes only the selected paths. Use `bun run format -- .` for an intentional whole-tree write. A check with no paths reads the full tree.                                |
+| `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                               |
+| `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                           |
+| `bun run verify:comments`                                          | Checks parsed comment text and multiplicity by file against the base, plus `tooling/eslint-config/comment-baseline.json`. Oxlint runs `core/no-comments`.                |
+| `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and the root, scripts, tooling and registered test programs via TSRS. See `tooling/quality/program-inventory.json` for each scope. |
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
@@ -109,21 +143,20 @@ Workspace `lint` scripts do not run `lint:residual` or `lint:query`; run root
 and CI lint stages that call it, run the UI bridge once through `lint:ui` and
 never call a workspace `lint` script. Pre-commit runs neither.
 
-Fast preflight and CI both run root `bun run lint`. The fast profile limits
-format checks to changed files and typechecks affected workspaces. See
-[CI stages](../../ci.md) for the full list and fallback behavior.
+Git runs fast preflight on an ordinary push. It checks changed files, runs
+the relevant lint passes and typechecks affected workspaces. Shared
+configuration changes or an unknown diff trigger full lint. Required CI runs
+root `bun run lint` on every pull request. See [CI stages](../../ci.md).
 
 ## Autofix Caveats (`bun run fix`)
 
-The launcher checks for `vitest/prefer-expect-resolves` before applying
-fixes. Oxlint 1.96 can discard a failure message while moving `await`.
+Keep semantic changes manual. In particular, `vitest/prefer-expect-resolves`
+can discard a failure message while moving `await`.
 For example, change `expect(await load(), message).toBe(1)` to
 `await expect(load(), message).resolves.toBe(1)` by hand. If building
-the message depends on the result, await the value first. The launcher
-leaves the affected file or directory for manual repair and still checks
-it. It can fix other targets named separately. Oxfmt still runs.
+the message depends on the result, await the value first. Review every diff, including formatting changes.
 
-M2 qualified Oxlint safe autofixes across the full repository (`E118`). Always run
+Always run
 `bun run typecheck` and affected tests after `bun run fix`, and repair findings
 from the rules below by hand rather than relying on autofix:
 
@@ -157,16 +190,34 @@ from the rules below by hand rather than relying on autofix:
   rule other than `shadcn/*`, is read by nothing: `core/no-comments` counts it
   as a banned comment and `bun run verify:eslint` rejects it. The vendored ReUI
   grid files keep their upstream directives.
-- **Type assertions:** Core disables the anti-slop rule that demands a
-  `SAFETY:` comment. Narrow the input or type the producer. A clean lint run
-  cannot establish the shape of rows from an untyped database client.
+- **Type assertions:** Core disables
+  `anti-slop/require-safety-comment-for-type-assertion`. It would require
+  developers to add a `SAFETY:` source comment to justify a type assertion.
+  Core bans those comments. Narrow the input or type the producer instead.
+  Unsafe assertion checks still run. Lint alone cannot establish the shape
+  of rows from an untyped database client.
 - **Comment ban:** Write no new comments in TypeScript or JavaScript source
   (`core/no-comments` and `bun run verify:comments`). Put decisions in
   `docs/adr/`, workarounds in issues, and lint policy rationale as config data.
+  Do not replace an old comment with new text or duplicate an existing
+  comment even when the total count stays the same.
 - **Forbidden repairs:** Never silence lint by weakening types to `any`,
   disguising assertions, adding always-true guards, evading mock detection,
   deleting negative tests, or weakening tenant, authorization, or financial
   boundaries.
+
+## Verify delivery in a host
+
+In a disposable checkout, use the host's registered edit tool to create an
+unformatted scratch file under `scripts/` containing `debugger;`. Confirm
+that the tool reports the rewrite and the agent sees `no-debugger`. Replace
+the contents with `export const value = 1;` and confirm both explicit checks
+pass. Repeat using a shell write and the explicit checks. Remove the scratch
+file. Record the client, native or T3 mode, revision, worktree, edit tool and
+visible result. If the message reaches only the host log, use explicit checks.
+`bunx vitest run tests/unit/scripts/agent-checkout.test.ts tests/unit/scripts/agent-hooks.test.ts`
+checks local scripts and installed Git hooks with fixtures. It cannot attest
+to a live host's delivery.
 
 ## Hooks and Editor Workflow
 
@@ -178,6 +229,11 @@ from the rules below by hand rather than relying on autofix:
   feedback is missing, run `bun run format:check <paths>` and, for JS/TS,
   `bun run lint:fast -- <paths>`. Check the active harness and worktree
   before assuming the hook ran.
+- **Where to look.** Claude Code registers `Edit` and `Write`. Codex
+  registers `apply_patch`. Both hooks return additional context. Cursor uses
+  `afterFileEdit` and writes to standard error. Check what actually reached
+  the agent. `ASYM_EDIT_HOOK=format` and `ASYM_EDIT_HOOK=off` both require
+  explicit lint checks. Never infer T3 delivery from native client results.
 - **Codex:** In the checkout you edit, use `/hooks` to check that the
   `apply_patch` hook from `.codex/hooks.json` is listed and enabled. Review
   the command and its script before granting trust. A linked worktree can
@@ -189,4 +245,4 @@ from the rules below by hand rather than relying on autofix:
 - **VS Code and Cursor:** Use the recommended Oxc extension and select the
   workspace TypeScript SDK (`typescript@6.0.3`). Format on command. Workspace
   settings disable format and automatic fixes on save. For typed lint and
-  the three bridges, run `bun run lint` explicitly or via fast preflight.
+  the three bridges, run `bun run lint` explicitly.

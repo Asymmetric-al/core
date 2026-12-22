@@ -229,6 +229,9 @@ export RESEND_API_KEY='re_hidden'
 
   it("blocks when env names, target deployment, or health checks are missing", () => {
     const report = summarizeProjectReadiness({
+      envKeys: undefined,
+      envTypes: undefined,
+      productionBranch: undefined,
       project,
       envValues: { NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co" },
       deployments: [],
@@ -247,6 +250,7 @@ export RESEND_API_KEY='re_hidden'
 
   it("does not mark Vercel-sensitive present values missing when pull hides them", () => {
     const report = summarizeProjectReadiness({
+      productionBranch: undefined,
       project,
       envKeys: project.requiredEnv,
       envTypes: { STRIPE_SECRET_KEY: "sensitive" },
@@ -399,6 +403,8 @@ PAYLOAD_SECRET="[sensitive]"
 
   it("marks a project ready only when env, deployment, and health all pass", () => {
     const report = summarizeProjectReadiness({
+      envKeys: undefined,
+      envTypes: undefined,
       project,
       envValues: {
         NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
@@ -428,6 +434,8 @@ PAYLOAD_SECRET="[sensitive]"
 
   it("blocks when release health reports a different commit", () => {
     const report = summarizeProjectReadiness({
+      envKeys: undefined,
+      envTypes: undefined,
       project,
       envValues: {
         NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
@@ -469,6 +477,8 @@ PAYLOAD_SECRET="[sensitive]"
 
   it("blocks while Vercel's Git integration still deploys the production branch", () => {
     const report = summarizeProjectReadiness({
+      envKeys: undefined,
+      envTypes: undefined,
       project,
       envValues: {
         NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
@@ -498,6 +508,7 @@ PAYLOAD_SECRET="[sensitive]"
 
   it("blocks an application environment that holds a Postgres connection string, naming it only", () => {
     const report = summarizeProjectReadiness({
+      envTypes: undefined,
       project,
       envKeys: [
         "NEXT_PUBLIC_SUPABASE_URL",
@@ -600,6 +611,7 @@ PAYLOAD_SECRET="[sensitive]"
       );
 
       const missingReport = summarizeProjectReadiness({
+        envTypes: undefined,
         project: item,
         envKeys: keys.filter(
           (key) => key !== "INNGEST_EVENT_KEY" && key !== "INNGEST_SIGNING_KEY",
@@ -967,6 +979,8 @@ CMS_BASE_URL="https://admin.asymmetric.al"
 describe("AL-2681 WP8c fix round R1: the production readiness check names both Turnstile variables", () => {
   const ready = (envValues: Record<string, string>) =>
     summarizeProjectReadiness({
+      envKeys: undefined,
+      envTypes: undefined,
       project,
       envValues: {
         NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",

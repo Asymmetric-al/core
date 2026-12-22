@@ -1,6 +1,6 @@
 import type { SupportConversationStatus } from "@asym/database/hooks";
 
-export type { SupportInbox, SupportInboxSettings } from "@asym/database/hooks";
+export type { SupportInboxSettings } from "@asym/database/hooks";
 
 /* App-only inbox stats shape — derived locally from the conversation
  * collection by `lib/selectors.ts`, never written to the wire. */

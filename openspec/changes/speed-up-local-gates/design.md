@@ -69,17 +69,17 @@ transition.
 
 Order follows the full profile so the two stay comparable:
 
-| Stage                                                                         | Command                                                                             | Scope                                                                                 |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| runtime                                                                       | `verify:node-version`                                                               | always                                                                                |
-| format                                                                        | `bun run format:check` (Oxfmt) on changed files                                     | changed files that still exist, in batches; whole repository when the diff is unknown |
-| verify-phase25/27/28-spec                                                     | the scripts                                                                         | when the push changes their inputs                                                    |
-| openspec-validate, verify-openspec-deltas                                     | the scripts                                                                         | when the push changes their inputs                                                    |
-| lint                                                                          | `turbo run lint --affected` with the CI filters and `TURBO_SCM_BASE=origin/develop` | affected workspaces                                                                   |
-| verify-data-boundary, verify-cms-public-sole-entry, verify-workspace-contract | the scripts                                                                         | when the push changes their inputs                                                    |
-| verify-bun-lock-drift, verify-shadcn-config                                   | the scripts                                                                         | always (under a second each)                                                          |
-| verify-shadcn-diff                                                            | the script (calls the public shadcn registry)                                       | when the push changes its inputs                                                      |
-| typecheck                                                                     | `turbo run typecheck --affected` with the same filters                              | affected workspaces                                                                   |
+| Stage                                                                         | Command                                                | Scope                                                                                 |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| runtime                                                                       | `verify:runtime`                                       | always                                                                                |
+| format                                                                        | `bun run format:check` (Oxfmt) on changed files        | changed files that still exist, in batches; whole repository when the diff is unknown |
+| verify-phase25/27/28-spec                                                     | the scripts                                            | when the push changes their inputs                                                    |
+| openspec-validate, verify-openspec-deltas                                     | the scripts                                            | when the push changes their inputs                                                    |
+| lint                                                                          | root launcher and scoped lint bridges                  | changed sources and affected workspaces, with full fallback for configuration changes |
+| verify-data-boundary, verify-cms-public-sole-entry, verify-workspace-contract | the scripts                                            | when the push changes their inputs                                                    |
+| verify-bun-lock-drift, verify-shadcn-config                                   | the scripts                                            | always (under a second each)                                                          |
+| verify-ui-suppressions                                                        | `verify:ui-suppressions`                               | when the ledger, adapter, base resolver or verifier changes                           |
+| typecheck                                                                     | `turbo run typecheck --affected` with the same filters | affected workspaces                                                                   |
 
 Each candidate stage was timed alone on the Windows host while it ran at
 100% CPU with other sessions' suites. Two that were expected to be cheap were
