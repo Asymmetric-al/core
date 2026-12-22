@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getAttentionGaps,
-  getCriticalCarePriorities,
-  getDashboardNotifications,
-  getOpenInterventionsCount,
   getRecentCheckInCount,
-  getDueCareTasks,
   getIntervalDaysForActivity,
   getUpcomingBirthdays,
   getLastContactDate,
@@ -16,10 +12,7 @@ import type {
   ActivityLogEntry,
   CarePersonnel,
 } from "../../../../../../../apps/admin/features/mission-control/care/types";
-import type {
-  CarePlanTask,
-  CareRequirement,
-} from "../../../../../../../apps/admin/features/mission-control/care/member-care.types";
+import type { CareRequirement } from "../../../../../../../apps/admin/features/mission-control/care/member-care.types";
 
 const now = new Date("2026-04-11T00:00:00Z");
 
@@ -287,67 +280,20 @@ describe("member care derivations", () => {
     );
   });
 
-  it("computes due and overdue care tasks from pending tasks", () => {
-    const tasks: CarePlanTask[] = [
-      {
-        id: "t-1",
-        personnelId: "p-1",
-        title: "Follow up",
-        dueDate: "2026-04-10T00:00:00Z",
-        status: "pending",
-      },
-      {
-        id: "t-2",
-        personnelId: "p-1",
-        title: "Future",
-        dueDate: "2026-04-20T00:00:00Z",
-        status: "pending",
-      },
-    ];
-
-    const dueTasks = getDueCareTasks(tasks, now);
-
-    expect(dueTasks[0]?.status).toBe("overdue");
-    expect(dueTasks).toHaveLength(2);
-  });
-
-  it("derives notifications from the shared selectors", () => {
-    const notifications = getDashboardNotifications({
+  it("marks flagged personnel as a critical attention gap", () => {
+    const critical = getAttentionGaps({
       personnel,
       activities,
       requirements,
-      tasks: [
-        {
-          id: "t-1",
-          personnelId: "p-1",
-          title: "Follow up",
-          dueDate: "2026-04-10T00:00:00Z",
-          status: "pending",
-        },
-      ],
       now,
-    });
+    }).filter((gap) => gap.severity === "critical");
 
-    expect(notifications.some((note) => note.type === "critical")).toBe(true);
-    expect(notifications.some((note) => note.type === "task")).toBe(true);
-  });
-
-  it("filters critical priority list from full attention gaps", () => {
-    const critical = getCriticalCarePriorities(
-      getAttentionGaps({ personnel, activities, requirements, now }),
-    );
-
-    expect(critical.every((gap) => gap.severity === "critical")).toBe(true);
-  });
-
-  it("counts open interventions from active care gaps", () => {
-    const count = getOpenInterventionsCount([
-      { ...manualPriority, careGaps: ["stress"] },
-      { ...routineFollowup, careGaps: [] },
-      { ...neverMet, careGaps: ["rhythm", "support"] },
+    expect(critical).toEqual([
+      expect.objectContaining({
+        personnelId: manualPriority.id,
+        reason: "manual_attention",
+      }),
     ]);
-
-    expect(count).toBe(2);
   });
 
   it("counts recent check-ins in the 30-day window", () => {

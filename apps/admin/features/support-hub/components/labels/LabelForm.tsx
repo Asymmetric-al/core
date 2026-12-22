@@ -28,6 +28,7 @@ interface LabelFormProps {
   onSaved: () => void;
   onCancel: () => void;
   onStateChange?: (state: { hasChanges: boolean; isSaving: boolean }) => void;
+  autoFocus?: boolean;
 }
 
 const TONE_LABELS: Record<SupportLabelTone, string> = {
@@ -67,6 +68,7 @@ export function LabelForm({
   onSaved,
   onCancel,
   onStateChange,
+  autoFocus = true,
 }: LabelFormProps) {
   const saveLabel = useSaveSupportLabel();
   const [name, setName] = React.useState(label?.name ?? "");
@@ -148,7 +150,7 @@ export function LabelForm({
           }}
           placeholder="Finance"
           maxLength={80}
-          autoFocus
+          autoFocus={autoFocus}
         />
         <FieldError id="support-label-name-error">{nameError}</FieldError>
       </Field>

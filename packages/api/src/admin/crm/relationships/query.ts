@@ -43,17 +43,17 @@ export interface AdminCrmRelationshipsParams {
 }
 
 function isRelationshipDomain(value: string): value is CrmRelationshipDomain {
-  return (SUPPORTED_CRM_RELATIONSHIP_DOMAINS as readonly string[]).includes(
-    value,
-  );
+  const domains: readonly string[] = SUPPORTED_CRM_RELATIONSHIP_DOMAINS;
+
+  return domains.includes(value);
 }
 
 function isRelationshipSortField(
   value: string,
 ): value is CrmRelationshipSortField {
-  return (SUPPORTED_CRM_RELATIONSHIP_SORT_FIELDS as readonly string[]).includes(
-    value,
-  );
+  const fields: readonly string[] = SUPPORTED_CRM_RELATIONSHIP_SORT_FIELDS;
+
+  return fields.includes(value);
 }
 
 function parseLimit(value: string | null) {

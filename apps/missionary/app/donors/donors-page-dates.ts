@@ -1,9 +1,5 @@
 const LOCAL_CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-export function currentDisplayDate(): Date {
-  return new globalThis.Date();
-}
-
 function isDateString(value: string | number | Date): value is string {
   return typeof value === "string";
 }

@@ -34,6 +34,44 @@ export async function readAllPages<T>(
   );
 }
 
+export async function readAllAfterId<T extends { id: string }>(
+  page: (
+    afterId: string | null,
+    pageSize: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize = READ_ALL_PAGE_SIZE,
+): Promise<T[]> {
+  const rows: T[] = [];
+  let afterId: string | null = null;
+
+  for (let pages = 0; pages < MAX_PAGES; pages += 1) {
+    const { data, error } = await page(afterId, pageSize);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const last = data?.at(-1);
+
+    if (!data || !last) {
+      return rows;
+    }
+
+    if (afterId !== null && last.id <= afterId) {
+      throw new Error(
+        "readAllAfterId: a page did not move past the last id; is it filtered by id?",
+      );
+    }
+
+    rows.push(...data);
+    afterId = last.id;
+  }
+
+  throw new Error(
+    `readAllAfterId: more than ${MAX_PAGES} pages; is the query limited?`,
+  );
+}
+
 /** Rows asked for per page; under the Data API's default `max_rows` (1,000). */
 export const READ_ALL_PAGE_SIZE = 500;
 

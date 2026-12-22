@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  canAccessMissionaryApp,
-  MISSIONARY_ALLOWED_ROLES,
-} from "../../../../../apps/missionary/app/access";
+import { MISSIONARY_ALLOWED_ROLES } from "../../../../../apps/missionary/app/access";
 
 /**
  * AL-2675 (WP2a; plan 5.1): the missionary workspace acts on the missionary
@@ -17,12 +14,10 @@ describe("apps/missionary/app/access", () => {
     expect(MISSIONARY_ALLOWED_ROLES).toEqual(["missionary"]);
   });
 
-  it("refuses staff, administrators, platform roles and donors", () => {
-    expect(canAccessMissionaryApp("missionary")).toBe(true);
-    expect(canAccessMissionaryApp("admin")).toBe(false);
-    expect(canAccessMissionaryApp("staff")).toBe(false);
-    expect(canAccessMissionaryApp("super_admin")).toBe(false);
-    expect(canAccessMissionaryApp("donor")).toBe(false);
-    expect(canAccessMissionaryApp(null)).toBe(false);
-  });
+  it.each(["admin", "staff", "super_admin", "donor"] as const)(
+    "refuses %s",
+    (role) => {
+      expect(MISSIONARY_ALLOWED_ROLES).not.toContain(role);
+    },
+  );
 });

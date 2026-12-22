@@ -132,6 +132,7 @@ type ChangeCommand =
 type DonorCommand =
   | ChangeCommand
   | "donor_recurring_commitments"
+  | "donor_live_recurring_commitments"
   | "prepare_recurring_pm_setup"
   | "attach_recurring_setup";
 
@@ -241,6 +242,14 @@ export function donorRecurring({
     async list(limit = 50) {
       return DonorCommitment.array().parse(
         await call("donor_recurring_commitments", {
+          p_tenant: tenantId,
+          p_limit: limit,
+        }),
+      );
+    },
+    async listLive(limit = 50) {
+      return DonorCommitment.array().parse(
+        await call("donor_live_recurring_commitments", {
           p_tenant: tenantId,
           p_limit: limit,
         }),

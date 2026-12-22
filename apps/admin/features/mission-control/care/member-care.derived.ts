@@ -8,8 +8,6 @@ import {
 import type {
   AttentionGap,
   CareRequirement,
-  CarePlanTask,
-  DashboardNotification,
   MemberCareDerivationInput,
 } from "./member-care.types";
 import type { ActivityLogEntry, ActivityType, CarePersonnel } from "./types";
@@ -333,71 +331,6 @@ export function getPeopleNeedingAttention(
   });
 }
 
-export function getCriticalCarePriorities(
-  gaps: AttentionGap[],
-): AttentionGap[] {
-  return gaps.filter((gap) => gap.severity === "critical");
-}
-
-export function getDueCareTasks(
-  tasks: CarePlanTask[],
-  now = new Date(),
-): CarePlanTask[] {
-  return tasks
-    .flatMap((task) => {
-      if (task.status === "completed") {
-        return [];
-      }
-
-      const isPastDue = toDate(task.dueDate) < now;
-
-      return [
-        {
-          ...task,
-          status:
-            isPastDue && task.status === "pending"
-              ? ("overdue" as const)
-              : task.status,
-        },
-      ];
-    })
-    .sort((a, b) => toDate(a.dueDate).getTime() - toDate(b.dueDate).getTime());
-}
-
-export function getDashboardNotifications(
-  input: MemberCareDerivationInput,
-): DashboardNotification[] {
-  const now = input.now ?? new Date();
-  const gaps = getAttentionGaps(input);
-  const critical = getCriticalCarePriorities(gaps);
-  const dueTasks = getDueCareTasks(input.tasks ?? [], now);
-  const upcomingBirthdays = getUpcomingBirthdays(input.personnel, now);
-
-  return [
-    ...critical.map((item) => ({
-      id: `critical-${item.personnelId}-${item.reason}`,
-      type: "critical" as const,
-      title: `${item.personnelName} requires immediate care`,
-      detail: item.reasonLabel,
-      personnelId: item.personnelId,
-    })),
-    ...dueTasks.slice(0, 5).map((task) => ({
-      id: `task-${task.id}`,
-      type: "task" as const,
-      title: task.status === "overdue" ? "Overdue care task" : "Due care task",
-      detail: task.title,
-      personnelId: task.personnelId,
-    })),
-    ...upcomingBirthdays.slice(0, 5).map((person) => ({
-      id: `birthday-${person.id}`,
-      type: "birthday" as const,
-      title: "Upcoming birthday",
-      detail: person.name,
-      personnelId: person.id,
-    })),
-  ];
-}
-
 export function getRecentCheckInCount(
   activities: ActivityLogEntry[],
   now = new Date(),
@@ -412,8 +345,4 @@ export function getRecentCheckInCount(
 
     return daysSince !== undefined && daysSince >= 0 && daysSince < days;
   }).length;
-}
-
-export function getOpenInterventionsCount(personnel: CarePersonnel[]): number {
-  return personnel.filter((person) => person.careGaps.length > 0).length;
 }
