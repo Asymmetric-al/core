@@ -279,6 +279,33 @@ test("a page address that names a sub-role the person does not hold opens under 
   });
 });
 
+test("a missing page returns home under the selected staff role", async ({
+  page,
+}) => {
+  await signInAs(page, "admin", "twoRows", baseURL());
+
+  const care = requireValue(
+    fixturePerson("twoRows").memberships[1],
+    "member care membership",
+  );
+
+  const response = await page.goto(
+    tenantPath(DEMO, "/missing-page?tab=open", "member_care"),
+  );
+
+  expect(response?.status()).toBe(404);
+  await expect(page.locator("[data-tenant-scope]")).toHaveCount(0);
+
+  const home = page.getByRole("link", { name: "Return home" });
+  const prefix = `/${DEMO}~member_care`;
+  await expect(home).toHaveAttribute("href", prefix);
+  const documents = trackDocumentLoads(page);
+  await home.press("Enter");
+  await expect(page).toHaveURL(prefix);
+  expect(documents).toEqual([prefix]);
+  expect(await documentScope(page)).toEqual({ prefix, assignment: care.id });
+});
+
 test("a person with finance and member-care rows chooses one and acts under it, and an unheld suffix never acts", async ({
   page,
 }) => {
