@@ -1,9 +1,12 @@
+import "next/dist/server/node-environment-baseline";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { globSync } from "glob";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { createAuthRequests } from "../auth/next-auth-request";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const DATABASE = "https://database.example.test";
@@ -18,47 +21,64 @@ const APP_CLASS = {
 
 type RoleClass = (typeof APP_CLASS)[keyof typeof APP_CLASS];
 
+type Answer = { status: number; reads: string[] };
+
+const METHODS = ["GET", "HEAD"] as const;
+
 type Handler = (
   request: NextRequest,
   context: { params: Promise<Record<string, string | string[]>> },
 ) => Promise<Response>;
 
-const OPEN_TO_VISITORS = [
-  "admin/app/(auth)/forgot-password/callback",
-  "admin/app/(payload)/web-studio/api/[...slug]",
-  "admin/app/api/auth/demo-account",
-  "admin/app/api/auth/session",
-  "admin/app/api/health",
-  "admin/app/api/health/db",
-  "admin/app/api/health/migrations",
-  "admin/app/api/inngest",
-  "admin/app/api/monitoring",
+const HEALTH_CHECK = "/rest/v1/rpc/platform_health";
+
+const OPEN_TO_VISITORS = {
+  "admin/app/(auth)/forgot-password/callback": { status: 307, reads: [] },
+  "admin/app/api/auth/demo-account": { status: 200, reads: [] },
+  "admin/app/api/auth/session": { status: 200, reads: [] },
+  "admin/app/api/health": { status: 200, reads: [] },
+  "admin/app/api/health/db": { status: 503, reads: ["/rest/v1/tenants"] },
+  "admin/app/api/health/migrations": { status: 503, reads: [HEALTH_CHECK] },
+  "admin/app/api/inngest": { status: 500, reads: [] },
+  "admin/app/api/monitoring": { status: 405, reads: [] },
+  "admin/app/api/playwright-ready": { status: 200, reads: [] },
+  "admin/app/auth/callback": { status: 307, reads: [] },
+  "admin/app/auth/link/[selector]": { status: 200, reads: [] },
+  "donor/app/(auth)/forgot-password/callback": { status: 307, reads: [] },
+  "donor/app/api/[...slug]": { status: 404, reads: [] },
+  "donor/app/api/auth/demo-account": { status: 200, reads: [] },
+  "donor/app/api/auth/session": { status: 200, reads: [] },
+  "donor/app/api/health": { status: 200, reads: [] },
+  "donor/app/api/health/migrations": { status: 503, reads: [HEALTH_CHECK] },
+  "donor/app/api/monitoring": { status: 405, reads: [] },
+  "donor/app/api/playwright-ready": { status: 200, reads: [] },
+  "donor/app/auth/[...slug]": { status: 404, reads: [] },
+  "donor/app/auth/callback": { status: 307, reads: [] },
+  "donor/app/auth/hand-off": { status: 303, reads: [] },
+  "donor/app/auth/link/[selector]": { status: 200, reads: [] },
+  "missionary/app/api/auth/demo-account": { status: 200, reads: [] },
+  "missionary/app/api/auth/session": { status: 200, reads: [] },
+  "missionary/app/api/health": { status: 200, reads: [] },
+  "missionary/app/api/health/migrations": {
+    status: 503,
+    reads: [HEALTH_CHECK],
+  },
+  "missionary/app/api/monitoring": { status: 405, reads: [] },
+  "missionary/app/auth/callback": { status: 307, reads: [] },
+  "missionary/app/auth/link/[selector]": { status: 200, reads: [] },
+  "missionary/app/forgot-password/callback": { status: 307, reads: [] },
+} satisfies Record<string, Answer>;
+
+const NEEDS_THE_CMS_DATABASE = {
+  route: "admin/app/(payload)/web-studio/api/[...slug]",
+  reason:
+    "only with CORE_SERVE_UNDER_PATHS on: without it Payload answers, and Payload needs its own Postgres, which a unit test has not",
+};
+
+const HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR = [
   "admin/app/api/operator/domains",
   "admin/app/api/operator/history",
   "admin/app/api/operator/mfa",
-  "admin/app/api/playwright-ready",
-  "admin/app/auth/callback",
-  "admin/app/auth/link/[selector]",
-  "donor/app/(auth)/forgot-password/callback",
-  "donor/app/api/[...slug]",
-  "donor/app/api/auth/demo-account",
-  "donor/app/api/auth/session",
-  "donor/app/api/health",
-  "donor/app/api/health/migrations",
-  "donor/app/api/monitoring",
-  "donor/app/api/playwright-ready",
-  "donor/app/auth/[...slug]",
-  "donor/app/auth/callback",
-  "donor/app/auth/hand-off",
-  "donor/app/auth/link/[selector]",
-  "missionary/app/api/auth/demo-account",
-  "missionary/app/api/auth/session",
-  "missionary/app/api/health",
-  "missionary/app/api/health/migrations",
-  "missionary/app/api/monitoring",
-  "missionary/app/auth/callback",
-  "missionary/app/auth/link/[selector]",
-  "missionary/app/forgot-password/callback",
 ];
 
 const ANSWERS_EVERY_SIGNED_IN_CLASS = [
@@ -70,11 +90,11 @@ const ANSWERS_EVERY_SIGNED_IN_CLASS = [
   "missionary/app/api/media/[assetId]",
 ];
 
-const READS_ONLY_A_SUSPENDED_DONOR = "donor/app/api/donor/suspended/recurring";
 const ANSWERS_NOT_FOUND_INSTEAD = "donor/app/api/donor/statements/[year]";
 
-const routes = new Map<string, Handler>();
+const handlers = new Map<string, Handler>();
 const reads: string[] = [];
+const requests = createAuthRequests();
 let signedInAs: RoleClass = "donor";
 
 function appOf(route: string) {
@@ -110,18 +130,22 @@ async function onlyIdentity(input: RequestInfo | URL, init?: RequestInit) {
     return Response.json({ id: USER, email: "person@example.test" });
   }
 
+  const assignment = {
+    id: "00000000-0000-4000-8000-0000000000b1",
+    tenant_id: "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
+    user_id: USER,
+    role: signedInAs,
+    staff_role: signedInAs === "staff" ? "finance" : null,
+    is_tenant_admin: false,
+    updated_at: "r1",
+  };
+
   if (pathname === "/rest/v1/rpc/current_user_assignments") {
-    return Response.json([
-      {
-        id: "00000000-0000-4000-8000-0000000000b1",
-        tenant_id: "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
-        user_id: USER,
-        role: signedInAs,
-        staff_role: signedInAs === "staff" ? "finance" : null,
-        is_tenant_admin: false,
-        updated_at: "r1",
-      },
-    ]);
+    return Response.json([assignment]);
+  }
+
+  if (pathname === "/rest/v1/rpc/current_user_suspended_donor_assignments") {
+    return Response.json(signedInAs === "donor" ? [assignment] : []);
   }
 
   if (
@@ -137,16 +161,20 @@ async function onlyIdentity(input: RequestInfo | URL, init?: RequestInit) {
   return Response.json({ message: "refused by the test" }, { status: 500 });
 }
 
-async function answers(names: string[], signedIn: boolean) {
-  const found = new Map<string, { status: number; reads: string[] }>();
+const nameOf = (handler: string) => handler.slice(handler.indexOf(" ") + 1);
 
-  for (const name of names) {
-    const handler = routes.get(name);
+async function answers(called: string[], signedIn: boolean) {
+  const found = new Map<string, Answer>();
+
+  for (const key of called) {
+    const handler = handlers.get(key);
 
     if (!handler) {
-      throw new Error(`${name} has no GET handler`);
+      throw new Error(`${key} is not a read handler`);
     }
 
+    const name = nameOf(key);
+    const method = key.slice(0, key.indexOf(" "));
     reads.length = 0;
 
     const headers = new Headers({ "x-asym-role-class": appOf(name) });
@@ -155,22 +183,41 @@ async function answers(names: string[], signedIn: boolean) {
       headers.set("authorization", "Bearer fixture");
     }
 
-    const response = await handler(
-      new NextRequest("http://127.0.0.1:3000/api/read", { headers }),
-      { params: Promise.resolve(paramsOf(name)) },
+    const request = new NextRequest("http://127.0.0.1:3000/api/read", {
+      headers,
+      method,
+    });
+
+    const response = await requests.inRequest(
+      request,
+      async () =>
+        await handler(request, { params: Promise.resolve(paramsOf(name)) }),
     );
 
-    found.set(name, { status: response.status, reads: [...reads] });
+    await requests.settle();
+
+    found.set(key, { status: response.status, reads: [...reads] });
   }
 
   return found;
 }
 
-function refusals(names: string[]) {
-  return new Map(names.map((name) => [name, { status: 401, reads: [] }]));
+const NOT_FOUND: Answer = { status: 404, reads: [] };
+
+function refusals(called: string[], notFound: string[] = []) {
+  return new Map(
+    called.map((key): [string, Answer] => [
+      key,
+      [...HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR, ...notFound].includes(
+        nameOf(key),
+      )
+        ? NOT_FOUND
+        : { status: 401, reads: [] },
+    ]),
+  );
 }
 
-describe("AL-3552: an app's read routes refuse a stranger before they read anything", () => {
+describe("AL-3552: every GET and HEAD route handler of a product app refuses a stranger before it reads anything", () => {
   beforeAll(async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", DATABASE);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key");
@@ -179,20 +226,24 @@ describe("AL-3552: an app's read routes refuse a stranger before they read anyth
     vi.stubGlobal("fetch", onlyIdentity);
     vi.spyOn(console, "error").mockReturnValue(undefined);
 
-    const files = globSync("apps/{admin,donor,missionary}/app/**/route.ts", {
+    const files = globSync("apps/*/{app,src/app}/**/route.{ts,tsx,js,jsx}", {
       cwd: root,
+      ignore: ["apps/factory-console/**", "**/node_modules/**"],
     });
 
     for (const file of files.toSorted()) {
-      const loaded = await vi.importActual<{ GET?: Handler }>(
-        nodePath.join(root, file),
-      );
+      const loaded = await vi.importActual<
+        Partial<Record<(typeof METHODS)[number], Handler>>
+      >(nodePath.join(root, file));
 
-      if (loaded.GET) {
-        routes.set(
-          file.replace(/^apps\//, "").replace(/\/route\.ts$/, ""),
-          loaded.GET,
-        );
+      const name = file.replace(/^apps\//, "").replace(/\/route\.[jt]sx?$/, "");
+
+      for (const method of METHODS) {
+        const handler = loaded[method];
+
+        if (handler) {
+          handlers.set(`${method} ${name}`, handler);
+        }
       }
     }
   }, 180_000);
@@ -203,46 +254,70 @@ describe("AL-3552: an app's read routes refuse a stranger before they read anyth
     vi.restoreAllMocks();
   });
 
-  function closedRoutes() {
-    return [...routes.keys()].filter(
-      (name) => !OPEN_TO_VISITORS.includes(name),
+  const closed = () =>
+    [...handlers.keys()].filter(
+      (key) =>
+        !(nameOf(key) in OPEN_TO_VISITORS) &&
+        nameOf(key) !== NEEDS_THE_CMS_DATABASE.route,
     );
-  }
 
-  it("names every route a visitor may call, and no route that has gone", () => {
+  it("lists no route that has gone", () => {
+    const served = new Set([...handlers.keys()].map(nameOf));
+
     expect(
-      [...OPEN_TO_VISITORS, ...ANSWERS_EVERY_SIGNED_IN_CLASS].filter(
-        (name) => !routes.has(name),
-      ),
+      [
+        ...Object.keys(OPEN_TO_VISITORS),
+        ...HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR,
+        ...ANSWERS_EVERY_SIGNED_IN_CLASS,
+        NEEDS_THE_CMS_DATABASE.route,
+        ANSWERS_NOT_FOUND_INSTEAD,
+      ].filter((name) => !served.has(name)),
     ).toEqual([]);
-    expect(closedRoutes().length).toBeGreaterThan(100);
+    expect(closed().length).toBeGreaterThan(100);
   });
 
-  it("answers 401 to a signed-out visitor everywhere else", async () => {
-    const closed = closedRoutes();
+  it("gives a signed-out visitor of each open route the listed answer and no record", async () => {
+    const listed = Object.entries(OPEN_TO_VISITORS).flatMap(([name, answer]) =>
+      METHODS.map((method): [string, Answer] => [`${method} ${name}`, answer]),
+    );
 
-    await expect(answers(closed, false)).resolves.toEqual(refusals(closed));
+    const open = new Map(listed.filter(([key]) => handlers.has(key)));
+
+    await expect(answers([...open.keys()], false)).resolves.toEqual(open);
   });
 
-  it.each(["donor", "missionary"] as const)(
+  it(`refuses a signed-out visitor of ${NEEDS_THE_CMS_DATABASE.route} before Payload runs (${NEEDS_THE_CMS_DATABASE.reason})`, async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+
+    const key = `GET ${NEEDS_THE_CMS_DATABASE.route}`;
+
+    try {
+      await expect(answers([key], false)).resolves.toEqual(
+        new Map([[key, { status: 401, reads: [] }]]),
+      );
+    } finally {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+    }
+  });
+
+  it("answers 401 to a signed-out visitor everywhere else, and 404 where only an operator may look", async () => {
+    await expect(answers(closed(), false)).resolves.toEqual(refusals(closed()));
+  });
+
+  it.each(["staff", "donor", "missionary"] as const)(
     "refuses a signed-in %s in every app that is not theirs",
     async (person) => {
       signedInAs = person;
 
-      const foreign = closedRoutes().filter(
-        (name) =>
-          appOf(name) !== person &&
-          !ANSWERS_EVERY_SIGNED_IN_CLASS.includes(name) &&
-          name !== READS_ONLY_A_SUSPENDED_DONOR,
+      const foreign = closed().filter(
+        (key) =>
+          appOf(nameOf(key)) !== person &&
+          !ANSWERS_EVERY_SIGNED_IN_CLASS.includes(nameOf(key)),
       );
 
-      const expected = refusals(foreign);
-
-      if (person !== "donor") {
-        expected.set(ANSWERS_NOT_FOUND_INSTEAD, { status: 404, reads: [] });
-      }
-
-      await expect(answers(foreign, true)).resolves.toEqual(expected);
+      await expect(answers(foreign, true)).resolves.toEqual(
+        refusals(foreign, [ANSWERS_NOT_FOUND_INSTEAD]),
+      );
     },
   );
 
@@ -251,10 +326,7 @@ describe("AL-3552: an app's read routes refuse a stranger before they read anyth
     async (person) => {
       signedInAs = person;
 
-      const own = closedRoutes().filter(
-        (name) =>
-          appOf(name) === person && name !== READS_ONLY_A_SUSPENDED_DONOR,
-      );
+      const own = closed().filter((key) => appOf(nameOf(key)) === person);
 
       const found = await answers(own, true);
 
