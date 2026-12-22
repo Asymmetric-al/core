@@ -1,0 +1,100 @@
+import { createClient } from "@asym/database/supabase/server";
+import type { ServerSupabaseClient } from "@asym/database/supabase/server";
+import { unstable_rethrow } from "next/navigation";
+
+import { readActiveAssignments } from "./principal/assignment";
+import {
+  createRpcAssignmentReader,
+  createRpcSuspendedDonorAssignmentReader,
+} from "./principal/reader";
+import type { ActiveAssignment, RoleClass } from "./principal/types";
+import { isNameTenantRefused, nameTenantIdOf } from "./request-headers";
+import { readServerNameTenantState } from "./tenant-server";
+
+const TENANT_NOT_ACTIVE = "tenant_guard: tenant is not active";
+
+async function readOwnTenantId(
+  client: ServerSupabaseClient,
+  userId: string,
+): Promise<string | null> {
+  const { data } = await client
+    .from("profiles")
+    .select("tenant_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  return data?.tenant_id ?? null;
+}
+
+async function isMemberOfInactiveTenant(
+  client: ServerSupabaseClient,
+  tenantId: string,
+): Promise<boolean> {
+  const { error } = await client.rpc("resolve_command_assignment", {
+    p_tenant_id: tenantId,
+  });
+
+  return error?.code === "42501" && error.message === TENANT_NOT_ACTIVE;
+}
+
+async function readSuspendedMember(roleClass: RoleClass): Promise<boolean> {
+  const name = await readServerNameTenantState();
+
+  if (isNameTenantRefused(name)) {
+    return false;
+  }
+
+  const client = await createClient(null);
+  const { data, error } = await client.auth.getUser();
+
+  if (error) {
+    return false;
+  }
+
+  const userId = data.user.id;
+  const nameTenantId = nameTenantIdOf(name);
+
+  const isInName = ({ tenantId }: ActiveAssignment) =>
+    nameTenantId === null || tenantId === nameTenantId;
+
+  const active = await readActiveAssignments(
+    userId,
+    createRpcAssignmentReader(client),
+  );
+
+  if (
+    !active.ok ||
+    active.assignments.some(
+      (row) => row.membershipRole === roleClass && isInName(row),
+    )
+  ) {
+    return false;
+  }
+
+  if (roleClass === "donor") {
+    const suspended = await readActiveAssignments(
+      userId,
+      createRpcSuspendedDonorAssignmentReader(client),
+    );
+
+    return suspended.ok && suspended.assignments.some(isInName);
+  }
+
+  const tenantId = nameTenantId ?? (await readOwnTenantId(client, userId));
+
+  return (
+    tenantId !== null && (await isMemberOfInactiveTenant(client, tenantId))
+  );
+}
+
+export async function isSuspendedMember(
+  roleClass: RoleClass,
+): Promise<boolean> {
+  try {
+    return await readSuspendedMember(roleClass);
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return false;
+  }
+}
