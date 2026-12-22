@@ -258,12 +258,16 @@ below record the set as #2256 froze it, not current authorization:
     login also links, has no photo and is named only by an
     alias or not at all.
   - `member_care_directory_rows` (AL-2677, WP4b part 1; W4b-R4; updated by WP4b
-    PR 1, `20270134010000`): the Member Care directory and detail reader, gated
-    on active tenant scope and `care.access`. It resolves linked logins through
-    `public.account_links` joined to `public.profiles` on `user_id` (no longer
-    joining `missionaries.profile_id`) and filters only `missionaries.tenant_id`
-    and `account_links.tenant_id`, never `profiles.tenant_id`; the lexical scan
-    keeps it.
+    PR 1, `20270134010000`, and by AL-2671 FR-38, `20270261020000`): the
+    Member Care directory and detail reader, gated on active tenant scope and
+    `care.access`. It resolves linked logins through `public.account_links`
+    joined to `public.profiles` on `user_id` (no longer joining
+    `missionaries.profile_id`) and filters only `missionaries.tenant_id` and
+    `account_links.tenant_id`, never `profiles.tenant_id`; the lexical scan
+    keeps it. It names a worker by the staff directory's rule (D-411): a
+    restricted or high-risk worker has no `first_name`, `last_name` or
+    `full_name` and is named through `private.worker_public_name_for`, because
+    `care.access` is not Security Clearance (Phase 10 PRD A7).
   - `admin_missionary_directory_rows` (AL-2677, WP4b PR 1, `20270134010000`;
     W4b-R22, W4b-R23): the 7-column non-care staff directory reader, gated on
     `authz.current_tenant_id()` and `authz.staff_read()`. It resolves linked
