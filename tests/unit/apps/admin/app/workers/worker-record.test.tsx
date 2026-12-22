@@ -287,7 +287,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it("Confirm says what follows only when it does: a Standard worker not marked do not publish can then publish without review if their policy allows it (AL-2911)", async () => {
     const consequence =
-      "Their updates and profile revisions can then publish without review, if their publication policy allows it.";
+      "Their updates and profile revisions may then publish without review, if their publication policy allows it.";
 
     for (const [stored, said] of [
       [{ securityLevel: "standard" }, true],

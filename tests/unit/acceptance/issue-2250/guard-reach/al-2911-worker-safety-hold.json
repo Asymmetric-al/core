@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2911 (20270401010000): tenant_guard.submit_profile_revision and private.posts_review_on_write, which runs inside the guard's update commands, ask private.worker_may_publish_without_review(uuid, uuid) whether staff have reviewed the worker as standard before an automatic publication policy approves anything (ADR-0242, decision 1). It is a postgres-owned STABLE SECURITY INVOKER function with an empty search path that reads the worker's Party with the caller's own rights, so the guard gains no table privilege."
+    "AL-2911 (20270268030000): tenant_guard.submit_profile_revision and private.posts_review_on_write, which runs inside the guard's update commands, ask private.worker_may_publish_without_review(uuid, uuid) whether staff have reviewed the worker as standard before an automatic publication policy approves anything (ADR-0242, decision 1). It is a postgres-owned STABLE SECURITY INVOKER function with an empty search path that reads the worker's Party with the caller's own rights, so the guard gains no table privilege."
   ],
   "entries": ["private.worker_may_publish_without_review(uuid,uuid) EXECUTE"]
 }

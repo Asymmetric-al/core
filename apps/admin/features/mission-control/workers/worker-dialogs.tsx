@@ -559,7 +559,7 @@ export function ConfirmLevelDialog({
           ? "The current level is not confirmed yet. Confirm it once what is stored has been read."
           : `The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.${
               worker.securityLevel === "standard" && !worker.doNotPublish
-                ? " Their updates and profile revisions can then publish without review, if their publication policy allows it."
+                ? " Their updates and profile revisions may then publish without review, if their publication policy allows it."
                 : ""
             }`
       }

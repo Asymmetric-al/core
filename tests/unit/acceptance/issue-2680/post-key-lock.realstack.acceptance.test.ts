@@ -28,7 +28,7 @@ const FILE = "supabase/migrations/20261127090500_wp7_1b_post_key_lock.sql";
 const REVIEW = "supabase/migrations/20261127070000_wp7_1_review.sql";
 
 const LATER_DOWN =
-  "supabase/migrations/rollback_20270401010000_al2911_worker_safety_hold.sql";
+  "supabase/migrations/rollback_20270268030000_al2911_worker_safety_hold.sql";
 
 const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
