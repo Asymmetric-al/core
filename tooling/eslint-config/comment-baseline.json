@@ -2088,7 +2088,7 @@
   "tests/unit/scripts/ci-gate-comment.test.ts": 2,
   "tests/unit/scripts/ci-integration-workflow.contract.test.ts": 98,
   "tests/unit/scripts/ci-preflight.contract.test.ts": 15,
-  "tests/unit/scripts/ci-self-hosted-workflow-mutations.test.ts": 74,
+  "tests/unit/scripts/ci-self-hosted-workflow-mutations.test.ts": 73,
   "tests/unit/scripts/cms-media-remote-pattern.test.ts": 3,
   "tests/unit/scripts/cms-migration-connection.test.ts": 8,
   "tests/unit/scripts/cms-migration-target.test.ts": 31,

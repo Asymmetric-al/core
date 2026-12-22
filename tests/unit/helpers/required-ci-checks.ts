@@ -8,6 +8,8 @@ import {
   gateEnforcementProblems,
   ifExpression,
   isAlwaysExpression,
+  isQueueGateExpression,
+  leavesTestsToQueue,
   isPinnedForkRejectIf,
   jobCallsReusableWorkflow,
   needsList,
@@ -64,6 +66,7 @@ type Gate = {
   workflow: string;
   /** Jobs the gate must need and read; "every-other-job" = all other jobs of its workflow. */
   gates: "every-other-job" | readonly string[];
+  skippedWithTests?: true;
   /** Jobs of the workflow that are advisory by design and may stay ungated. */
   advisory?: readonly string[];
   /**
@@ -87,6 +90,7 @@ export const GATES = {
   "e2e-smoke-gate": {
     workflow: CII,
     gates: SMOKE_GATE_NEEDS,
+    skippedWithTests: true,
     failsUnlessAllSucceed: true,
   },
 } satisfies Readonly<Record<string, Gate>>;
@@ -158,6 +162,10 @@ const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
       }
     }
   },
+);
+
+const DEVELOP_TEST_EVENTS = DEVELOP_EVENTS.filter(
+  (scenario) => !leavesTestsToQueue(scenario),
 );
 
 /** Every job the given job needs, as having succeeded. */
@@ -254,7 +262,7 @@ function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
     return [];
   }
 
-  for (const scenario of DEVELOP_EVENTS) {
+  for (const scenario of DEVELOP_TEST_EVENTS) {
     let runs: boolean;
 
     try {
@@ -788,7 +796,13 @@ function gateProblems(
   const problems: string[] = [];
   const at = `${gate.workflow} ${gateId}`;
 
-  if (!isAlwaysExpression(ifExpression(job))) {
+  if (gate.skippedWithTests) {
+    if (!isQueueGateExpression(ifExpression(job))) {
+      problems.push(
+        `${at}: if is not the merge-queue rule, so a skipped gate could report success for tests that ran`,
+      );
+    }
+  } else if (!isAlwaysExpression(ifExpression(job))) {
     problems.push(
       `${at}: if is not always(), so a skipped gate reports success`,
     );
@@ -814,7 +828,12 @@ function gateProblems(
     problems.length === 0 &&
     isFalseOrUnset(job["continue-on-error"])
   ) {
-    const ran = gateEnforcementProblems(job, gated, DEVELOP_EVENTS);
+    const ran = gateEnforcementProblems(
+      job,
+      gated,
+      gate.skippedWithTests ? DEVELOP_TEST_EVENTS : DEVELOP_EVENTS,
+    );
+
     const outcomes = ran.map((p) => p.slice(p.indexOf(": ") + 2));
     problems.push(...[...new Set(outcomes)].map((p) => `${at}: ${p}`));
   }

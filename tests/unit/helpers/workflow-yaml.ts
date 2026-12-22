@@ -105,6 +105,13 @@ export function stepIdentity(step: WorkflowStep): string {
 export const SAME_REPO_GUARD =
   "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
 
+export const QUEUE_TEST_GUARD =
+  "github.event_name != 'pull_request' || github.base_ref == 'production' || github.event.pull_request.head.repo.full_name != github.repository";
+
+export const QUEUE_GATE_IF = `always() && (${QUEUE_TEST_GUARD})`;
+
+export const QUEUE_SAME_REPO_GUARD = `(github.event_name != 'pull_request' || github.base_ref == 'production') && (${SAME_REPO_GUARD})`;
+
 /** Fork-only step guard (inverse of same-repo success on PRs). */
 export const FORK_ONLY_STEP_GUARD =
   "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
@@ -145,15 +152,18 @@ interface JobConditions {
  */
 export const PINNED_JOB_IFS: JobConditions = {
   ...Object.fromEntries(
-    MIGRATION_JOBS.map((id) => [id, { role: "reject" as const, jobIf: null }]),
+    MIGRATION_JOBS.map((id) => [
+      id,
+      { role: "reject" as const, jobIf: QUEUE_TEST_GUARD },
+    ]),
   ),
   smoke: {
     role: "reject",
     jobIf:
       "always() && (needs.migrate.result == 'success' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository))",
   },
-  "e2e-smoke-gate": { role: "gate", jobIf: "always()" },
-  "integration-gate": { role: "gate", jobIf: "always()" },
+  "e2e-smoke-gate": { role: "gate", jobIf: QUEUE_GATE_IF },
+  "integration-gate": { role: "gate", jobIf: QUEUE_GATE_IF },
   "e2e-gate": {
     role: "gate",
     jobIf:
@@ -541,6 +551,7 @@ export const MODELLED_STEP_KEYS: Record<ModelledRole, readonly string[]> = {
 };
 
 const MIGRATION_JOB_KEYS = [
+  "if",
   "runs-on",
   "timeout-minutes",
   "env",
@@ -1099,6 +1110,7 @@ export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
       "name:Validate correctness checks and requested compilation": [
         "CI_BUILD_REQUESTED",
         "CI_RESULTS",
+        "CI_TESTS_DEFERRED",
       ],
     },
   },
@@ -1589,6 +1601,13 @@ export function isAlwaysExpression(expression: unknown): boolean {
   );
 }
 
+export function isQueueGateExpression(expression: unknown): boolean {
+  const ast =
+    isString(expression) && expression ? tryParse(expression) : undefined;
+
+  return ast !== undefined && exprEquals(ast, parseExpression(QUEUE_GATE_IF));
+}
+
 // ---------------------------------------------------------------------------
 // Event model and evaluation of job `if` / `runs-on`
 // ---------------------------------------------------------------------------
@@ -1804,6 +1823,14 @@ export function evaluateIfCondition(
 
   return truthy(value);
 }
+
+export function leavesTestsToQueue(scenario: EventScenario): boolean {
+  return !evaluateIfCondition(QUEUE_TEST_GUARD, scenarioContext(scenario, {}));
+}
+
+export const TEST_SCENARIOS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
+  (scenario) => !leavesTestsToQueue(scenario),
+);
 
 /**
  * A job is self-hosted when any same-repo event, under either
@@ -3538,6 +3565,28 @@ export type GateJobExecution = GateExecution & {
   steps: StepExecution[];
 };
 
+function withPlannedTests(
+  context: NeedsContext,
+  scenario: EventScenario,
+): NeedsContext {
+  const plan = context.outputs?.["compilation-plan"];
+
+  if (plan === undefined) {
+    return context;
+  }
+
+  return {
+    ...context,
+    outputs: {
+      ...context.outputs,
+      "compilation-plan": {
+        "tests-deferred": String(leavesTestsToQueue(scenario)),
+        ...plan,
+      },
+    },
+  };
+}
+
 /**
  * Model one run of a gate job for an event and needs results: the job `if`
  * (skipped job -> status 0), each step's `if` (with `success()`/`failure()`
@@ -3550,9 +3599,10 @@ export type GateJobExecution = GateExecution & {
  */
 export function executeGateJob(
   job: WorkflowJob,
-  context: NeedsContext,
+  needsContext: NeedsContext,
   scenario: EventScenario,
 ): GateJobExecution {
+  const context = withPlannedTests(needsContext, scenario);
   assertJobKeysModelled(job, "gate");
   const [pinProblem] = pinnedIfProblems(job);
 
@@ -3701,7 +3751,9 @@ const GATE_NON_SUCCESS_RESULTS = ["failure", "cancelled", "skipped"] as const;
 export function gateEnforcementProblems(
   job: WorkflowJob,
   heavyNeedIds: readonly string[],
-  scenarios: readonly EventScenario[] = EVENT_SCENARIOS,
+  scenarios: readonly EventScenario[] = isQueueGateExpression(ifExpression(job))
+    ? TEST_SCENARIOS
+    : EVENT_SCENARIOS,
   outputs?: NeedsContext["outputs"],
 ): string[] {
   const problems: string[] = [];
@@ -3761,7 +3813,7 @@ export function hostedGateFailsClosedWhenHeavyNeedsSkipped(
   job: WorkflowJob,
   heavyNeedIds: string[],
 ): boolean {
-  if (!isAlwaysExpression(ifExpression(job))) {
+  if (!isQueueGateExpression(ifExpression(job))) {
     return false;
   }
 

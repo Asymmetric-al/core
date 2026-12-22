@@ -22,6 +22,10 @@ concurrency:
 
 jobs:
   migrate:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -110,6 +114,10 @@ jobs:
         run: bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts
 
   migrate-release:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -175,6 +183,10 @@ jobs:
   # half the files, so those that start with w run apart from the rest. The disk
   # inventory checks each test has exactly one blocking owner.
   migrate-program-1:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -224,6 +236,10 @@ jobs:
         run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/[!w]*.realstack.acceptance.test.ts
 
   migrate-program-2:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -273,6 +289,10 @@ jobs:
         run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts
 
   migrate-program-3:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -391,8 +411,10 @@ jobs:
   # its own servers. e2e-smoke-gate still needs and reads migrate and smoke.
   test-e2e-smoke:
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production') &&
+      (github.event_name != 'pull_request' ||
+        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -502,8 +524,10 @@ jobs:
     if: >-
       github.event_name != 'merge_group' &&
       (github.event_name != 'pull_request' ||
+        github.base_ref == 'production') &&
+      (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository)
-    continue-on-error: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
+    continue-on-error: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     runs-on: ubuntu-latest
     # Normal hosted runs take 24-29m; 45m leaves headroom for slower runners (#2874 item 36).
     timeout-minutes: 45
@@ -751,7 +775,11 @@ jobs:
           retention-days: 7
 
   e2e-smoke-gate:
-    if: always()
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production' ||
+        github.event.pull_request.head.repo.full_name != github.repository)
     needs:
       - migrate
       - migrate-release
@@ -923,7 +951,11 @@ jobs:
           retention-days: 7
 
   integration-gate:
-    if: always()
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production' ||
+        github.event.pull_request.head.repo.full_name != github.repository)
     needs: [migrate, smoke, e2e-smoke-gate]
     runs-on: ubuntu-slim
     steps:

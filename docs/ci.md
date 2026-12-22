@@ -22,13 +22,48 @@ on pushes to `develop`, on manual dispatch and weekly. It
 does not run on a push to `production`. It is advisory: no required check waits for it (see
 [Oracles workflow](#oracles-workflow-oraclesyml)).
 
+### Where the long tests run
+
+Each change runs the long tests once before it merges, in the merge queue, on
+the commit that lands (AL-3450). The same commit runs them again on the push to
+`develop`.
+
+| Event                                                      | Fast checks | Long tests                                           |
+| ---------------------------------------------------------- | ----------- | ---------------------------------------------------- |
+| Same-repository pull request, any base except `production` | run         | skipped                                              |
+| Merge queue (`merge_group`)                                | run         | run (`test-e2e` stays skipped)                       |
+| Push to `develop` or `production`, manual dispatch         | run         | run                                                  |
+| Pull request into `production`                             | run         | run                                                  |
+| Fork pull request                                          | run         | not deferred: required jobs fail at their first step |
+
+The fast checks are `format`, `integrity`, `lint`, `typecheck` and the build a
+change calls for. The long tests are `test-unit`, `acceptance-tests`, every
+job of `ci-integration.yml` except `instant-nav` and the production-only
+`e2e-gate`, `api-contract`, and the three `local-supabase*` jobs.
+
+GitHub counts a job that its own `if:` skips as a passing required check, so
+the pull request can join the queue. The merge queue asks for the same eight
+contexts on its own commit, where the jobs do run. The triggers stay
+unfiltered: a workflow that a trigger filter leaves out never reports, and the
+pull request would wait for it. `ci-gate` accepts the skip only when
+`compilation-plan` reports `tests-deferred=true` and both `test-unit` and
+`acceptance-tests` were skipped. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
+and `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
+
+A pull request is therefore not proof that the whole suites pass. Run the
+tests your change calls for before you queue it, because a failed entry leaves
+the queue and restarts the entries behind it. To run the long tests on a
+branch first, dispatch the workflow on it:
+`gh workflow run ci.yml --ref <branch>` (or `ci-integration.yml`,
+`local-supabase.yml`, `api-contract.yml`).
+
 Current workflow semantics:
 
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
 - `develop` pushes retain correctness feedback but do not repeat full compilation or trigger Vercel deployments. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
-- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
-- `test-unit` runs every non-acceptance unit test on each eligible event (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
+- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
+- `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
 - `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
@@ -37,7 +72,7 @@ Current workflow semantics:
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all seven succeeded; `integration-gate` summarizes `migrate`,
-  `smoke`, and that gate. A skipped need never passes either gate (fail closed).
+  `smoke`, and that gate. A skipped need never passes either gate (fail closed). Both gates are skipped with the long tests on a pull request that leaves them to the merge queue.
   On failure each gate logs one `Root cause: <job> (<result>)` line naming the
   first non-success need in dependency order, so an upstream `migrate` or
   `smoke` failure is not reported as an E2E failure. See § Branch protection
@@ -114,11 +149,12 @@ Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a cur
 
 ### Local checks before a handback
 
-Required CI runs the whole unit suite, the whole acceptance suite, the
-`migrate` job, the browser smoke and the API contract check on every push to a
-same-repository pull request, and the build of the apps a change calls for
-(every app on a pull request into `production`), so a handback or a push needs
-only the checks the change itself calls for. The rule and its six items are in
+The merge queue runs every unit and acceptance test, the
+database jobs, the browser smoke, the local Supabase jobs and the API contract
+check once, before the change lands. The pull request itself runs only the fast
+checks and the build of the apps a change calls for (every app on a pull
+request into `production`). So a handback or a push needs the checks the change
+itself calls for, and those are the only tests that run before the queue. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -625,7 +661,7 @@ The private factory console uses webpack and cannot produce this Turbopack repor
 
 ### `test-unit`
 
-- _What it checks:_ Runs `bun run test:unit` (Vitest with coverage enabled, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each eligible event runs all of these files. Fork pull requests skip this job, and there is no changed-path filter.
+- _What it checks:_ Runs `bun run test:unit` (Vitest with coverage enabled, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each event that runs the long tests runs all of these files. Fork pull requests skip this job, a same-repository pull request leaves it to the merge queue, and there is no changed-path filter.
 - _Shards:_ A matrix of three jobs (`test-unit (1)` to `test-unit (3)` in the checks list), each running `bun run test:unit --shard=<i>/3`. Vitest assigns files to shards by a hash of their path, in equal counts, so each file runs in exactly one shard; `tests/unit/scripts/unit-test-shards.test.ts` checks that against Vitest's own assignment. `fail-fast: false` lets every shard finish, so one red shard cannot hide another's failures. `ci-gate` needs `test-unit` and requires `"unit": "success"`; a matrix job's result is `success` only when every shard succeeded.
 - _Timing:_ Unsharded, the job took 795–1,222 s on the last five develop pushes (test step median about 971 s, with the acceptance directory). Modelled from the per-file times of three of those runs, each shard job takes about 5–7.5 minutes, of which setup (checkout, canvas packages, Node, Bun, install) is about 1.3–1.5 minutes, against about 12–18 minutes for one job without the acceptance directory. Each shard repeats the setup and GitHub rounds each job up to a whole minute, so billed minutes for `test-unit` rise from about 12–18 to about 17–23 per run; the repository is public, so hosted minutes are free. Real timings come from the first PR run.
 - _Artifacts:_ Each shard uploads its `coverage/` as `unit-test-coverage-<i>` (`if-no-files-found: ignore`, retained for 7 days). The supported V8 provider emits measured `coverage-summary.json`, the standard Istanbul `coverage-final.json`, and an HTML report. Each report covers only the files its shard ran; nothing merges or reads them.
@@ -639,9 +675,9 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 
 - _What it checks:_ Runs `bun run test:acceptance` (`scripts/verify/acceptance-tests.mjs`). The script runs the Vitest CLI over `tests/unit/acceptance/` with the JSON reporter, reads the run summary and prints `acceptance-tests: <files> files, <passed> passed, <skipped> skipped, <failed> failed`.
 - _Fails closed:_ The job fails when Vitest is missing, cannot be spawned or exits non-zero; when the JSON summary is missing or unreadable; when zero acceptance test files are collected; when zero tests execute (skipped and todo tests do not count); or when any test fails.
-- _Runner:_ GitHub-hosted `ubuntu-latest`, with no job-level `if:`, no `needs` and no path filter. It runs on every event, including fork PRs and `merge_group`, and never concludes `skipped`. It uses no secrets, variables or Turbo cache and inherits the workflow's read-only token permissions.
-- _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result, including `skipped`, fails `ci-gate`.
-- _Why it exists:_ Acceptance criteria get a named check that cannot be skipped, including on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
+- _Runner:_ GitHub-hosted `ubuntu-latest`, with no `needs` and no path filter. Its job-level `if:` skips it only on a same-repository pull request that does not target `production`; it runs on every other event, including fork PRs and `merge_group`. It uses no secrets, variables or Turbo cache and inherits the workflow's read-only token permissions.
+- _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result fails `ci-gate`, except `skipped` for both this job and `test-unit` on a pull request that leaves them to the merge queue.
+- _Why it exists:_ Acceptance criteria get a named check that runs before every merge, and on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
 - _Debug locally:_ Run one issue's suite with `bunx vitest run tests/unit/acceptance/issue-<number>`, or one file with `bunx vitest run <file>`. For a focused issue-2680 PostgREST run, select the running local stack with `AUTH_MAIL_SUPABASE_WORKDIR` if it uses a separate workdir, then run `ASYM_LOCAL_STACK_SUITE_PROFILE=identity node --import ./tests/fixtures/load-local-stack-suite.mjs node_modules/vitest/vitest.mjs run tests/unit/acceptance/issue-2680/{anon-closed,public-admission}.postgrest.acceptance.test.ts`. The loader supplies both the publishable and legacy anon keys. The whole suite, `bun run test:acceptance`, is CI's: run it locally only on a machine you do not share.
 - _Oracle laws:_ A second step runs `bun run test:oracles` (`scripts/oracles/run.mjs`): for each workspace that has a `vitest.oracle.config.mjs`, Vitest over `tests/oracles/**/*.oracle.ts` with `ORACLE_SEED` set to the repository's seed, so two runs of one commit draw the same histories. It takes seconds and has no `if:`. A workspace with that configuration and no oracle file fails the step. A failing law prints the shrunk history and a `Core replay:` line; run that line from the repository root to reproduce it. Run one workspace with `bun run test:oracles <workspace>`.
 
@@ -854,7 +890,8 @@ Its job, `api-contract`, is a required check on `develop` (owner ruling of
 required, the workflow runs on every pull request, with no path filter, in the merge queue
 (`merge_group`), on pushes to `develop` and on manual dispatch: a required
 check that a path filter skips never reports, and the pull request waits for
-it. It starts PostgREST on a fresh Postgres service after applying the same
+it. On a same-repository pull request the job is skipped and the merge queue
+runs it. It starts PostgREST on a fresh Postgres service after applying the same
 migrations and demo seed as `migrate`.
 The tests exercise statically resolvable `packages/api` selects, real missionary
 portal reads, the configured row cap, and tenant isolation. The isolation sweep
@@ -863,7 +900,7 @@ tables produced isolation evidence, lacked fixture evidence, or refused access.
 The required unit job also runs the pure tests under `tests/unit/api-contract/`;
 `workflow-paths.test.ts` there fails if the pull-request trigger gains any
 filter (paths, branches or types), the `merge_group` trigger is removed, or
-the `api-contract` job gains an `if` condition.
+the `api-contract` job's `if` is anything but the merge-queue rule.
 
 For a local run on a disposable Docker stack:
 
@@ -953,7 +990,7 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 ## Local Supabase stack workflow (`local-supabase.yml`)
 
-The workflow runs on every pull request, every push to `develop`, every merge group and manual dispatch, with no path filter (AL-2671), so its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change and are required checks on `develop` (see [Branch protection](#branch-protection)). A newer push to a pull request cancels its older run; a run on `develop` or in a merge group is never cancelled.
+The workflow runs on every pull request, every push to `develop`, every merge group and manual dispatch, with no path filter (AL-2671), so its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change and are required checks on `develop` (see [Branch protection](#branch-protection)). On a same-repository pull request they report `skipped` and run in the merge queue instead. A newer push to a pull request cancels its older run; a run on `develop` or in a merge group is never cancelled.
 
 Three jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. `local-supabase-auth-mail-a` runs eight files (including the seeded CMS journey) and `local-supabase-auth-mail-b` runs seven files from the auth-mail Playwright config with one worker and zero retries. A failed job records its own artifacts.
 
@@ -1097,7 +1134,8 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   `gh-readonly-queue/develop/...` branch that holds `develop`, the entries
   ahead of it and the pull request, and `ci.yml`, `ci-integration.yml`,
   `local-supabase.yml` and `api-contract.yml` run on it under `merge_group`
-  and report the eight contexts; `test-e2e` is skipped there by design. So a
+  and report the eight contexts; `test-e2e` is skipped there by design. This
+  is the first run of the long tests for the change. So a
   pull request is tested against the `develop` it merges into without a
   manual branch update and a second run of its own checks. A failed or
   timed-out entry leaves the queue and its pull request stays open. The
@@ -1121,7 +1159,8 @@ Verified through the GitHub branch-protection API on 2026-12-19:
 - `integration-gate` remains a workflow summary job but is not currently a
   required branch-protection context.
 - `acceptance-tests` is not a required status check. It is enforced through
-  `ci-gate`, which needs it and fails unless it succeeded.
+  `ci-gate`, which needs it and fails unless it succeeded or the merge queue
+  will run it.
 - `ci-gate-comment` is not a required status check. It only reports the
   settled `ci-gate` result as a PR comment.
 - The `gaps` and `explore` jobs of `oracles.yml` are not required status

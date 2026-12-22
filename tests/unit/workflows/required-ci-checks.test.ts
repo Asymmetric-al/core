@@ -22,6 +22,7 @@ import type { Workflows } from "../helpers/required-ci-checks";
 import {
   FORK_FAIL_MESSAGE,
   FORK_REJECT_IF,
+  QUEUE_GATE_IF,
   loadWorkflowDocument,
   loadWorkflowJobs,
   parseWorkflowSource,
@@ -118,7 +119,7 @@ jobs:
     steps:
       - run: bun run test
   e2e-smoke-gate:
-    if: always()
+    if: ${QUEUE_GATE_IF}
     needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, smoke, test-e2e-smoke]
     steps:
       - run: |
@@ -1074,13 +1075,23 @@ describe("requiredCheckProblems (fixtures)", () => {
       );
     });
 
-    it("a gate that can be skipped (no always())", () => {
+    it("a gate whose condition is not the merge-queue rule", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "e2e-smoke-gate").if = "success()";
       });
 
       expect(problems).toEqual([
-        expect.stringMatching(/e2e-smoke-gate.*always\(\)/),
+        expect.stringMatching(/e2e-smoke-gate.*not the merge-queue rule/),
+      ]);
+    });
+
+    it("ci-gate skipped with the long tests, so a pull request has no blocking check", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CI, "ci-gate").if = QUEUE_GATE_IF;
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(/ci-gate.*not always\(\)/),
       ]);
     });
   });
