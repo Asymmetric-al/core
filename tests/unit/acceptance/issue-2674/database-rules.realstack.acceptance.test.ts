@@ -327,6 +327,15 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toHaveProperty("rows", []);
     });
 
+    it("no API role may enter the private schema, where migrations keep their saved copies", async () => {
+      await expect(
+        db.query(
+          `SELECT name FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS name
+            WHERE has_schema_privilege(name, 'private', 'USAGE')`,
+        ),
+      ).resolves.toHaveProperty("rows", []);
+    });
+
     const pointsNowhere = (table: string, column: string, parent: string) =>
       `SELECT 1 FROM public.${table} AS child WHERE id = $1 AND ${column} IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM public.${parent} AS parent WHERE parent.id = child.${column})`;
