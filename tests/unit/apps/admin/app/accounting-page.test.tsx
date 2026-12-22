@@ -357,7 +357,9 @@ describe("AL-1042: what accounting can use", () => {
     ]);
 
     for (const item of items) {
-      expect(item.textContent).toContain("Asym has to add this first.");
+      expect(item.textContent).toContain(
+        "Asym has to connect these to accounting first.",
+      );
     }
 
     expect(

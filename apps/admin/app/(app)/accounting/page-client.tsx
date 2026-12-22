@@ -119,7 +119,7 @@ const SOURCES: Record<AccountingSource["source"], string> = {
 
 const SOURCE_STATUS: Record<AccountingSource["status"], string> = {
   ready: "Accounting can use these records.",
-  not_recorded: "Asym has to add this first.",
+  not_recorded: "Asym has to connect these to accounting first.",
   disabled: "Turned off for now. Asym has to turn it back on.",
   contract_unsupported:
     "Accounting can’t read these records yet. Asym has to update them.",
