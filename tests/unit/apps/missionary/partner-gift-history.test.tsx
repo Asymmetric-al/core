@@ -43,7 +43,7 @@ interface Row {
 interface Workspace {
   partner?: Row;
   posted?: Row[];
-  older?: Row[];
+  older?: Row[] | "unavailable";
   activities?: Row[];
   hidden?: string[];
 }
@@ -153,7 +153,7 @@ function workspaceClient({
     ["rpc/missionary_own_partners", [partner]],
     ["rpc/missionary_own_donor_activities", activities],
     ["rpc/missionary_posted_effective_lines", posted],
-    ["rpc/missionary_own_legacy_gifts", older],
+    ["rpc/missionary_own_legacy_gifts", older === "unavailable" ? [] : older],
     ["donor_pledges", []],
     [
       "field_policies",
@@ -175,6 +175,14 @@ function workspaceClient({
     const name = pathname.replace("/rest/v1/", "");
     const rows = tables.get(name);
     assert.isDefined(rows, `unexpected read of ${name}`);
+
+    if (name === "rpc/missionary_own_legacy_gifts" && older === "unavailable") {
+      return Response.json(
+        { code: "57014", message: `statement timeout for ${PARTNER}` },
+        { status: 500 },
+      );
+    }
+
     const query = new StrictTableQuery(name, rows);
 
     for (const [key, value] of searchParams) {
@@ -404,6 +412,33 @@ describe("what Partners says about a partner's gifts, from the server's own read
       );
     },
   );
+
+  it("still lists the partner when older-format gifts can't be read, with the history unknown", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(readPartner({ older: "unavailable" })).resolves.toEqual({
+      ...(await readPartner({})),
+      has_gift_history: null,
+    });
+    expect(logged.mock.calls).toEqual([
+      [
+        "[missionary.partners.gift-history] Request failed",
+        expect.objectContaining({ code: "57014" }),
+      ],
+    ]);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(PARTNER);
+    await expect(openPartner({ older: "unavailable" })).resolves.toEqual(
+      NOTHING_TO_SHOW,
+    );
+  });
+
+  it("still knows of a posted gift when older-format gifts can't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      readPartner({ older: "unavailable", posted: [postedLine(0)] }),
+    ).resolves.toMatchObject({ has_gift_history: true });
+  });
 
   it("keeps an anonymous partner's wording, and answers the same with and without gifts", async () => {
     const gifts = { posted: [postedLine(0)], older: [olderGift()] };

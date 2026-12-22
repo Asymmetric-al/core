@@ -138,7 +138,7 @@ export function PartnerStats({
   let committedDetail = `${committedAmount} a month committed`;
 
   if (support?.monthlyPartnerCount === 0) {
-    committedDetail = "No monthly gifts right now";
+    committedDetail = "No committed amount to show";
   } else if (committedAmount === "Unavailable") {
     committedDetail = COMMITTED_UNAVAILABLE;
   }

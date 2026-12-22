@@ -97,14 +97,16 @@ describe("Partners summary", () => {
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
-  it("says there are no monthly gifts when nobody gives monthly, instead of blaming the currency (FR-99)", async () => {
+  it("neither blames the currency nor claims there are no monthly gifts when the count is zero, because the count leaves out newer recurring gifts (FR-99, FR-04)", async () => {
     currencyState.support.recurringMonthlyCents = null;
     currencyState.support.recurringCurrency = null;
     currencyState.support.monthlyPartnerCount = 0;
     await renderStats();
     const monthly = screen.getByRole("button", { name: /Monthly partners/ });
-    expect(monthly.textContent).toContain("0No monthly gifts right now");
-    expect(document.body.textContent).not.toMatch(/unavailable|currenc/iu);
+    expect(monthly.textContent).toContain("0No committed amount to show");
+    expect(document.body.textContent).not.toMatch(
+      /unavailable|currenc|no monthly gifts/iu,
+    );
   });
 
   it("has no lifetime giving tile, even when a roster row carries a scalar total", async () => {

@@ -8,7 +8,7 @@ import { isAnonymousToRecipient } from "./redaction";
 import type { GivingPreferences } from "./redaction";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
-import { toApiHttpError } from "../shared/http-errors";
+import { logApiError, toApiHttpError } from "../shared/http-errors";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
 import {
   missionaryScope,
@@ -631,6 +631,30 @@ async function readRelatedRows<T>(
   });
 }
 
+async function loadOlderFormatGifts(
+  input: { sessionClient: RequestSessionClient; tenantId: string },
+  donorIds: string[],
+) {
+  try {
+    return await readRelatedRows<{ donor_id: string | null }>(
+      (from, to) =>
+        input.sessionClient
+          .rpc("missionary_own_legacy_gifts")
+          .select("donor_id")
+          .eq("tenant_id", input.tenantId)
+          .in("donor_id", donorIds)
+          .in("status", OLDER_FORMAT_GIFT_STATUSES)
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Unable to load gift history",
+    );
+  } catch (error) {
+    logApiError("missionary.partners.gift-history", error);
+
+    return null;
+  }
+}
+
 function normalizePaginationInteger(
   value: number | null | undefined,
   fallback: number,
@@ -754,18 +778,7 @@ export async function getMissionaryDonorRows(input: {
         "Unable to load recurring donations",
       ),
       loadPostedEffectiveLinesForMissionary(input.sessionClient),
-      readRelatedRows<{ donor_id: string | null }>(
-        (from, to) =>
-          input.sessionClient
-            .rpc("missionary_own_legacy_gifts")
-            .select("donor_id")
-            .eq("tenant_id", input.tenantId)
-            .in("donor_id", donorIds)
-            .in("status", OLDER_FORMAT_GIFT_STATUSES)
-            .order("id", { ascending: true })
-            .range(from, to),
-        "Unable to load gift history",
-      ),
+      loadOlderFormatGifts(input, donorIds),
       loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
     ]);
 
@@ -798,10 +811,12 @@ export async function getMissionaryDonorRows(input: {
 
   const donorsWithGifts = new Set(
     [
-      ...olderFormatGifts,
+      ...(olderFormatGifts ?? []),
       ...activities.filter((activity) => activity.type === "gift"),
     ].map((gift) => gift.donor_id),
   );
+
+  const noGiftsAnswer = olderFormatGifts ? false : null;
 
   for (const gift of postedGifts.values()) {
     if (!gift.donorId) {
@@ -883,7 +898,7 @@ export async function getMissionaryDonorRows(input: {
       last_gift_date: projected.last_gift_date ?? null,
       last_gift_amount: projected.last_gift_amount ?? null,
       has_gift_history: Object.hasOwn(projected, "last_gift_date")
-        ? donorsWithGifts.has(merged.id)
+        ? donorsWithGifts.has(merged.id) || noGiftsAnswer
         : null,
       frequency: projected.frequency ?? null,
       has_active_pledge: projected.has_active_pledge ?? null,
