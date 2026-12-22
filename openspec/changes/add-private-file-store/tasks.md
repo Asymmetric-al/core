@@ -1,0 +1,14 @@
+## 1. Base
+
+- [x] 1.1 Add the kind registry, the file record, the removal queue, the private bucket and the guarded commands, with rollback, grants and generated types. Prove them on real Postgres.
+- [x] 1.2 Add the shared server code for upload, check, download and cleanup, and the half-hour job, with unit tests.
+- [x] 1.3 Prove upload, refusal, access and deletion on real Auth, PostgREST and Storage.
+
+## 2. First use
+
+- [x] 2.1 Add staff documents: table, commands, routes, page and navigation entry, with tests.
+
+## 3. Verify
+
+- [x] 3.1 Replay the migrations as superuser and with hosted defaults, run the rollbacks, and run the gates for grants, policies, locks and privileged clients.
+- [ ] 3.2 A security reviewer approves the three new names in `CALLER_MEDIA_STORE_ALLOWED_EXPORTS`.
