@@ -407,7 +407,7 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.update_own_profile(UUID, JSONB, JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.update_own_profile(UUID, JSONB, JSONB)
   TO authenticated;
 
