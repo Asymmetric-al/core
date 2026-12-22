@@ -79,12 +79,15 @@ type CardFace = {
 };
 
 function cardExpiry({ brand, last4, expMonth, expYear }: CardFace, now: Date) {
-  if (!expMonth || !expYear) {
+  const month = expMonth ?? 0;
+  const year = expYear ?? 0;
+
+  if (month === 0 || year === 0) {
     return null;
   }
 
   const thisMonth = now.getFullYear() * 12 + now.getMonth();
-  const expires = expYear * 12 + (expMonth - 1);
+  const expires = year * 12 + (month - 1);
 
   if (expires > thisMonth + 1) {
     return null;
@@ -98,7 +101,7 @@ function cardExpiry({ brand, last4, expMonth, expYear }: CardFace, now: Date) {
     title: expired ? "Your card has expired" : "Your card expires soon",
     when: expired
       ? `Your ${card} has expired.`
-      : `Your ${card} expires at the end of ${MONTH.format(new Date(expYear, expMonth - 1, 1))}.`,
+      : `Your ${card} expires at the end of ${MONTH.format(new Date(year, month - 1, 1))}.`,
   };
 }
 
