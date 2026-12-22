@@ -340,7 +340,8 @@ file applied and not recorded, and the next run applies it again (see
    writes the ledger row in a separate extended-protocol `INSERT` transaction
    afterwards, each concurrent statement commits on its own (`20260704140000`,
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
-   and `20270207010000` apply this way) and nothing later in the file can
+   `20270207010000`, and `20270260010000`–`20270260050000` apply this way)
+   and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
    and marked invalid (`pg_index.indisvalid` false), and, like any migration
@@ -387,6 +388,18 @@ file applied and not recorded, and the next run applies it again (see
    what stopped it, and start a fresh dispatch. Its leading
    `DROP INDEX CONCURRENTLY IF EXISTS` clears the invalid index and builds it
    again, and step 4 (`INVALID_INDEX_SQL`) refuses any invalid index.
+   `20270260010000`–`20270260050000` (AL-2671, foundation review FR-57)
+   build one index each the same way: `public.audit_logs_tenant_resource_created_idx`
+   and `public.audit_logs_tenant_user_action_created_idx` on
+   `public.audit_logs`, then `public.post_comments_tenant_created_idx`,
+   `public.post_comments_post_created_idx` and `public.post_comments_parent_idx`
+   on `public.post_comments`. While each runs it holds
+   `SHARE UPDATE EXCLUSIVE` on its table: reads, new audit rows and new
+   comments go on, while other DDL, `VACUUM` and `ANALYZE` on that table
+   wait. `public.audit_logs` holds every organization's history, so its two
+   builds take the longest. If one is cancelled or interrupted, recover it as
+   above: never mark it applied while its index has `indisvalid = false`,
+   resolve what stopped it, and start a fresh dispatch.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1243,6 +1256,7 @@ WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once 
 
 - **`20270152000100`–`20270152000500`, `20270152020000`, `20270155010000`, and `20270157010000` are idempotent on direct fresh dispatch**, even after a commit-before-ledger-write gap or an interrupted concurrent build or drop. `20270152000100`–`20270152000500` and `20270155010000` drop any invalid or unattached index before rebuilding concurrently; `20270152020000` repeats `VALIDATE CONSTRAINT` as a no-op on already-validated constraints; `20270157010000` drops `public.donors_tenant_party_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`. Resolve any blocking cause (for example duplicate donor rows or lock contention) and start a fresh dispatch rather than repairing the ledger. **Never** mark a concurrent-build migration applied with `supabase migration repair --status applied` when its index has `indisvalid = false` (`to_regclass(...) IS NOT NULL` still returns `true` for an invalid index, and marking it applied makes `20270152010000` or `20270156010000` fail with `SQLSTATE 55000`, `index "..." is not valid`).
 - **`20270207010000` (AL-2681) is idempotent on direct fresh dispatch** in the same way: it drops `public.posted_gifts_tenant_gift_date_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gifts`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270260010000`–`20270260050000` (AL-2671, FR-57) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.audit_logs_tenant_resource_created_idx`, `public.audit_logs_tenant_user_action_created_idx`, `public.post_comments_tenant_created_idx`, `public.post_comments_post_created_idx`, `public.post_comments_parent_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.audit_logs` or `public.post_comments`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
   ```sql
@@ -3217,6 +3231,135 @@ the missing prerequisite before retrying.
   and moderation. Keep the expansion installed. Any return to pre-reader
   builds requires this database reversal first and a new retirement review.
 
+### Import file and staging purge (AL-2671: `20270258010000`)
+
+`20270258010000_al2671_import_purge.sql` adds the import worker's purge
+step. It ships report-only: it finds and reports what it would delete and
+deletes nothing until the owner turns deletion on (ADR-IM-015 point 12).
+
+Once `apps/admin` is promoted, each ten-minute `import-schedule` run first
+works on active imports as before, then runs the purge with its own budget of
+10 seconds. It always reads the report first. The run output carries it as
+`purge.deletes`, `purge.total` (batches due now) and `purge.due` (the first
+100 in the order the purge takes them: batch, organization, state, date and
+any purge problem, no row content). While `purge.deletes` is false the run
+stops there.
+
+With deletion on, a run takes up to ten due batches. A step removes the
+batch's uploaded file from the private `core-imports` bucket through the
+storage service and checks that it is gone, each call limited to 5 seconds,
+then deletes up to 1,000 of the batch's staged rows. A call that runs out of
+time counts as not removed. The step that deletes the last row records
+`purged_at` and one `import.purged` audit row with no row content.
+
+To turn deletion on, the owner first confirms each of these, then runs the
+statement below in the production project's SQL editor, as `postgres`, with
+the reason:
+
+1. At least 7 days have passed since the release that carries this migration
+   was applied and `apps/admin` promoted. From then on every draft's page has
+   shown the date from which it can be discarded, so a draft whose date passed
+   while the purge was report-only has had its full 7 days of notice
+   (ADR-IM-019 point 14) before the first run that deletes. Turning deletion
+   on sooner would discard such drafts with less notice.
+2. The hosted signed-upload link lifetime is comfortably under 24 hours (the
+   storage service's default is 7,200 seconds; see below).
+3. The report of the runs since the promotion has been reviewed: `purge.due`
+   lists what the first runs will delete, and `purge.failed` is 0. No command
+   places a hold yet, so any batch that must be kept is held first, by a
+   reviewed statement that sets its `held`.
+
+```sql
+SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
+```
+
+It records the new value, the time, the database role that ran it and the
+reason in `private.import_purge_settings`, and one `import.purge_deletes_changed`
+audit row. `false` with a reason returns the purge to report-only. No tenant,
+staff or service session can read or change the setting. To read it:
+
+```sql
+SELECT deletes, changed_at, changed_by, reason FROM private.import_purge_settings;
+```
+
+The file and the staged rows are kept at least until the batch's `purge_at`,
+which the import commands set, and are deleted by the first run after it once
+deletion is on:
+
+| Batch                                                   | File and staged rows can be deleted from                |
+| ------------------------------------------------------- | ------------------------------------------------------- |
+| An upload that was never checked                        | 24 hours after the last upload attempt                  |
+| A checked file that was not committed                   | 14 days after the check finished                        |
+| A check paused during validation                        | 14 days after it last paused or resumed                 |
+| A rejected or stopped batch                             | 14 days after the check finished                        |
+| A committed batch, reversed or not                      | 30 days after the commit, when its reversal window ends |
+| A batch running, or paused while importing or reversing | Never, while it stays so                                |
+
+An upload attempt either issues the upload or retries it, and a retry signs a
+new upload link. Each link is valid for 7,200 seconds (2 hours, the storage
+service's signed-upload lifetime; the owner confirms the hosted value), so an
+unchecked upload is purged at least 22 hours after every link it was given
+has expired, and within 24 hours and one run of its last attempt.
+
+An unchecked upload, an uncommitted checked file or a check paused during
+validation is first marked `rejected` with the problem `expired` (a paused
+check also loses its phase), so nothing can check, commit, resume or upload it
+again, and the Imports page shows it as Discarded. From 7 days before its
+date, the page shows the date from which it can be discarded if nothing
+changes; resuming a paused check restarts its 14 days. A running batch, and a
+batch paused while importing or reversing, is never purged: its file may still
+be needed to finish or reverse it. A batch whose `held` is set is never purged;
+once the hold is released the next run purges it. No command sets a hold yet.
+
+The Imports page says only when a file and its rows can be deleted at the
+earliest, that deletion may come later, and that a held import, or one paused
+while importing or reversing, keeps them. That stays true while the purge is
+report-only and after deletion is on.
+
+The purge keeps the batch record for the life of the account: its state,
+counts, digest, expected and actual totals, problem, who issued and committed
+it, its outcomes and its bindings. Every Party, donor, worker, fund, gift and
+external identifier the import wrote keeps its `import_batch_id`.
+
+Each run takes the organization tried least recently first, then the batch
+tried least recently, then the oldest date. One organization's failing,
+locked or large batches therefore never hold back another organization's: a
+due batch of another organization is purged in the same run or the next.
+
+A batch whose file cannot be removed keeps its file and its rows. Its status
+reports `purge_problem` `file_not_removed`, kept apart from the import's own
+`problem`, and the run output counts it under `purge.unremoved`. It is tried
+again no sooner than one hour after its last try, and while fewer than ten
+batches are due a run, within one hour and ten minutes. The problem clears
+when a step succeeds. To list such batches, and batches whose purge is more
+than a day late, run this read-only query:
+
+```sql
+SELECT tenant_id, id, state, purge_at, purge_problem
+  FROM private.import_batches
+ WHERE purged_at IS NULL
+   AND NOT held
+   AND (purge_problem IS NOT NULL
+        OR (purge_at < now() - INTERVAL '1 day'
+            AND (state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+                 OR (state = 'paused' AND phase = 'validate'))))
+ ORDER BY purge_at;
+```
+
+For a release that carries it:
+
+- Until `apps/admin` is promoted, the older build never calls the purge:
+  nothing is reported or deleted, and the Imports page shows what it showed
+  before.
+- After the promotion, every run reports and nothing is deleted until the
+  owner turns deletion on.
+- Once deletion is on, batches whose date passed while the purge was
+  report-only are purged over the first runs, ten a run. With the first
+  precondition above met, each of their drafts has shown its date for at least
+  7 days by then.
+- Its committed-check, its locks, its Recovery and its Down are in the file's
+  header.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run
@@ -3233,6 +3376,111 @@ role `postgres` instead: it sets `lock_timeout = '5s'`, restores `EXECUTE` to
 PostgREST to reload its schema cache.
 
 On a fresh database, replay every forward migration in order instead.
+
+### Gift dates in the issuer's tax time zone (AL-2671 FR-01: `20270257010000` and `20270257020000`)
+
+`20270257010000_al2671_issuer_tax_time_zone.sql` adds
+`legal_entities.tax_time_zone`, with no default. `20270257020000_al2671_gift_date_at_payment.sql`
+dates each new online gift once, when its payment is recorded: it takes the
+provider's payment time and converts it to that zone. The same statement writes
+that date into the gift's intake row (`donations.gift_date`), which then never
+changes. Posting copies the date and the zone onto the posted gift and its
+receipt facts. Posting no longer reads the database session's date. Until
+resolution, the intake row can still show the day the gift was started.
+That day is not the gift's final date.
+
+After a release that carries them, set the tax time zone of every legal entity.
+Use Mission Control, **Settings → Payments**, field **Tax time zone**, with an
+audit reason. It needs `payments.manage_account` and fresh staff proof.
+Verify the issuer's zone before saving. Saving immediately dates waiting
+gifts with known payment times. Changing the zone later cannot correct them.
+
+Until a legal entity has a zone, its new online gifts are received and their
+payments are recorded, but none of them posts. Automatic posting answers
+`waiting` and skips them, and staff approval is refused with
+`staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
+entity has no tax time zone. Once the zone is set, each waiting gift is dated
+from its own payment time, its intake row takes the same date, and it posts at
+the next run or approval. A later change of zone leaves dated gifts as they are.
+
+For each undated, unposted line-based gift, the migration recovers a missing
+payment time (`paid_at`) from the gift's own stored provider evidence when
+available. If the issuer already has a zone, the migration dates the gift and
+its intake together. Otherwise they wait for staff to set the zone.
+
+A tenant provisioned with the 7-argument `public.provision_tenant` gets its
+first legal entity's zone from the last argument. The 6-argument form leaves it
+unset, so set it in Payments.
+
+Read-only checks after the release, both expected to answer no rows once every
+zone is set:
+
+```sql
+SELECT le.tenant_id, le.id, le.legal_name
+  FROM public.legal_entities AS le
+ WHERE le.tax_time_zone IS NULL;
+
+SELECT g.tenant_id, g.id, g.paid_at
+  FROM public.staged_gifts AS g
+ WHERE g.intake_format = 'line_based'
+   AND g.gift_date IS NULL
+   AND g.status NOT IN ('posted', 'refunded', 'voided', 'failed');
+```
+
+A row of the second query whose `paid_at` is empty lacks payment time in its
+accepted evidence. It answers `staged_gift_payment_time_unknown` and does not
+post. Prefer signed payment evidence when available. Before adopting a
+reconciliation snapshot through the API, have an authorized database operator
+check the selected case. The parked-work screen does not show its payment time.
+In psql, set `tenant_id` and `case_id` to the two UUIDs for this decision.
+
+```sql
+SELECT c.kind, c.provider_object ->> 'paid_at' AS paid_at_epoch_seconds
+  FROM public.payment_event_cases AS c
+ WHERE c.tenant_id = :'tenant_id'::uuid AND c.id = :'case_id'::uuid
+   AND c.provenance = 'reconciliation' AND c.event_id IS NULL
+   AND c.resolved_at IS NULL;
+```
+
+If this returns no row, recheck the organization and case before proceeding.
+An empty time means the gift will wait. Another comparison for the same
+PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
+keep the gift on hold for finance review. Repeating the decision or changing
+the issuer's zone cannot add evidence. There is no supported command to add
+that evidence to a completed decision yet.
+
+Both files set `lock_timeout` to `5s`. They add nullable columns with no default
+and create triggers on `public.legal_entities`, `public.staged_gifts`,
+`public.parked_provider_resolutions` and `public.donations`. Check the size
+of `public.staged_gifts` before release.
+The pre-launch lock review assumes a small or empty table. Installing the
+triggers blocks writers on those tables until the scan and updates
+above commit. The timeout bounds lock acquisition only. The second migration
+requests the staging lock without waiting so a concurrent refund can finish
+updating the intake. If either file rolls back with a lock conflict or
+timeout (`55P03`) or deadlock (`40P01`), check which files
+committed and retry the release once the competing work has finished.
+
+**Database rollback requires a maintenance window.** Prefer a forward repair
+if the application has already accepted gifts. Before running either rollback,
+stop gift intake, payment and reconciliation workers, scheduled and staff
+posting, corrections, and receipt issuance and reissues. Drain in-flight work
+and keep these writers stopped through recovery. If you cannot keep them
+stopped, leave the database guards installed.
+
+The first rollback restores the earlier posting rules. An undated gift can
+then post with its intake date, and posting or reissuing a receipt can omit
+the issuer zone even for a dated gift. Such writes cannot be fixed by
+restoring the triggers later.
+
+With writers stopped, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
+first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
+role `postgres`. The added columns and every value already resolved stay,
+including each `paid_at` the migration recorded and each intake row's date it
+wrote, so the forward files cannot be applied again as they stand.
+Resume writes only after a compatible forward repair has restored the guards.
+In a disposable rehearsal, verify that an undated gift still waits and that
+posting and reissuing a dated gift preserve both its date and issuer zone.
 
 ### Donor giving backfill
 

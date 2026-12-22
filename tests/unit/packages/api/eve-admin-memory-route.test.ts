@@ -265,6 +265,68 @@ describe("Eve admin-memory route tenant binding", () => {
     deleteMemoryMock.mockResolvedValue(undefined);
   });
 
+  it.each([
+    ["", false],
+    ["false", false],
+    ["true", true],
+  ] as const)(
+    "pages the verified operator's search with includeDeleted=%s",
+    async (value, includeDeleted) => {
+      const updatedAt = "2026-12-01T12:00:00.123456+00:00";
+
+      const params = new URLSearchParams({
+        query: " concise ",
+        match: "contains",
+        afterId: entryId,
+        afterUpdatedAt: updatedAt,
+      });
+
+      if (value) {
+        params.set("includeDeleted", value);
+      }
+
+      const get = request("GET");
+
+      const response = await eveRequest(
+        new NextRequest(`${get.url}?${params}`, { headers: get.headers }),
+        handlers.GET,
+      );
+
+      expect(response.status).toBe(200);
+      expect(loadViewMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ownerProfileId: profileId,
+          tenantId,
+          query: "concise",
+          match: "contains",
+          includeDeleted,
+          after: { id: entryId, updatedAt },
+        }),
+      );
+    },
+  );
+
+  it.each([
+    "includeDeleted=maybe",
+    `afterId=${entryId}`,
+    "afterUpdatedAt=2026-12-01T12:00:00Z",
+    `afterId=${entryId}&afterUpdatedAt=bad`,
+    "afterId=bad&afterUpdatedAt=2026-12-01T12:00:00Z",
+  ])(
+    "rejects an invalid entry filter or cursor before reading (%s)",
+    async (params) => {
+      const get = request("GET");
+
+      const response = await eveRequest(
+        new NextRequest(`${get.url}?${params}`, { headers: get.headers }),
+        handlers.GET,
+      );
+
+      expect(response.status).toBe(400);
+      expectNoMemoryAccess();
+    },
+  );
+
   it.each(routeCases)(
     "allows a verified platform operator to use $name",
     async ({ invoke, mutationMock }) => {

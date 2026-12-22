@@ -181,12 +181,14 @@ export async function pay(
   db: pg.Client,
   intake: GiftIntake,
   pi = paymentIntent(),
+  created?: number,
 ) {
   await recordReference(db, intake.donationId, pi);
 
   const event = await storeEvent(db, intake.side, {
     pi,
     amount: intake.amount,
+    created,
   });
 
   const outcome = await work(db, event.id);

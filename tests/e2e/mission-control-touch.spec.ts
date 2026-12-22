@@ -949,6 +949,7 @@ test("report filters and summary stay inside the viewport when the staff sidebar
 test("on a phone each fund shows its name, status, and actions together", async ({
   page,
 }) => {
+  const fundName = fund.padEnd(160, "A");
   await page.setViewportSize({ width: 320, height: 640 });
   await page.route(
     (url) => url.pathname === "/api/admin/organization-funds",
@@ -958,7 +959,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
           funds: [
             {
               id: "c1000000-0000-4000-8000-000000000001",
-              name: fund,
+              name: fundName,
               public_visibility: "listed",
               restriction_class: "purpose_restricted",
               public_note: "Published on the ministry site.",
@@ -973,7 +974,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
     new URL(demoTenantPath("/settings/funds"), adminBaseURL).href,
   );
   const list = page.getByRole("list", { name: "Organization funds" });
-  const label = list.getByText(fund, { exact: true });
+  const label = list.getByText(fundName, { exact: true });
   await expect(label).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   expect
@@ -988,7 +989,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
     .soft(await facts.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
   await list
-    .getByRole("button", { name: `Change visibility of ${fund}` })
+    .getByRole("button", { name: `Change visibility of ${fundName}` })
     .tap();
   const dialog = page.getByRole("dialog");
   await waitForOverlayOpen(dialog);
@@ -996,8 +997,21 @@ test("on a phone each fund shows its name, status, and actions together", async 
   expect
     .soft(await dialog.evaluate((el) => el.getBoundingClientRect().bottom))
     .toBeLessThanOrEqual(632);
+  expect
+    .soft(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
   await dialog.getByRole("button", { name: "Cancel" }).tap();
   await expect(dialog).toBeHidden();
+
+  await list.getByRole("button", { name: `Close ${fundName}` }).tap();
+  const confirmation = page.getByRole("alertdialog");
+  await waitForOverlayOpen(confirmation);
+  await expect(confirmation.getByText(/You can’t reopen/)).toBeInViewport();
+  expect
+    .soft(await confirmation.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await confirmation.getByRole("button", { name: "Cancel" }).tap();
+  await expect(confirmation).toBeHidden();
 });
 
 test("an overview fits the location pins, including more than one place at one point", async ({

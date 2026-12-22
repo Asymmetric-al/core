@@ -300,7 +300,7 @@ export const navigation: NavItem[] = [
     icon: CheckSquare,
     roles: EVERY_ROLE,
     section: "tools",
-    keywords: ["to-dos", "follow-ups", "calls"],
+    keywords: ["follow-ups", "needs attention"],
   },
   {
     id: "support",

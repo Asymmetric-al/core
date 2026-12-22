@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   EVE_ENGINEERING_FINDING_SEVERITIES,
   EVE_ENGINEERING_FINDING_STATUSES,
+  EVE_ENGINEERING_MONITOR_RUN_STATUSES,
   EVE_ENGINEERING_MONITOR_TYPES,
 } from "./types";
 import type {
@@ -478,6 +479,15 @@ export async function recordEveEngineeringFindingDownstreamOutcomeForWorker(inpu
   }
 }
 
+const runSummaryRowSchema = z.object({
+  status: z.enum(EVE_ENGINEERING_MONITOR_RUN_STATUSES),
+  finding_count: z.number().int().nonnegative(),
+});
+
+const adminConfigRowSchema = configRowSchema.extend({
+  last_run: z.array(runSummaryRowSchema).max(1),
+});
+
 export async function loadEveEngineeringMonitorAdminView(input: {
   supabaseAdmin?: AdminSupabaseClient;
   sessionClient?: RequestSessionClient;
@@ -492,9 +502,13 @@ export async function loadEveEngineeringMonitorAdminView(input: {
   const [configs, findings, runs] = await Promise.all([
     client
       .from("eve_engineering_monitor_configs")
-      .select("*")
+      .select("*, last_run:eve_engineering_monitor_runs(status, finding_count)")
       .eq("tenant_id", input.tenantId)
-      .order("monitor_type"),
+      .eq("last_run.tenant_id", input.tenantId)
+      .order("monitor_type")
+      .order("started_at", { referencedTable: "last_run", ascending: false })
+      .order("id", { referencedTable: "last_run", ascending: false })
+      .limit(1, { referencedTable: "last_run" }),
     client
       .from("eve_engineering_findings")
       .select("*")
@@ -518,26 +532,26 @@ export async function loadEveEngineeringMonitorAdminView(input: {
   }
 
   return {
-    configs: (configs.data ?? []).map((row) =>
-      toConfig(configRowSchema.parse(row)),
-    ),
+    configs: (configs.data ?? []).map((row) => {
+      const config = adminConfigRowSchema.parse(row);
+      const latest = config.last_run[0];
+
+      return {
+        ...toConfig(config),
+        lastRun: latest
+          ? { status: latest.status, findingCount: latest.finding_count }
+          : null,
+      };
+    }),
     findings: (findings.data ?? []).map((row) =>
       toFinding(findingRowSchema.parse(row)),
     ),
     recentRuns: z
       .array(
-        z.object({
+        runSummaryRowSchema.extend({
           id: z.uuid(),
           monitor_id: z.string(),
-          status: z.enum([
-            "blocked",
-            "failed",
-            "running",
-            "succeeded",
-            "suppressed",
-          ]),
           reason: z.string().nullable(),
-          finding_count: z.number().int().nonnegative(),
           started_at: z.string(),
           completed_at: z.string().nullable(),
         }),

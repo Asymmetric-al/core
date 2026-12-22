@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("offers proof without resending a refused work request", async () => {
+test("focuses the retry instructions without resending a refused work request", async () => {
   const { StaffProofPrompt } =
     await import("../../../../apps/admin/app/staff-proof-prompt");
 
@@ -40,13 +40,23 @@ test("offers proof without resending a refused work request", async () => {
   const password = await screen.findByLabelText("Current password");
   fireEvent.change(password, { target: { value: randomUUID() } });
   expect(screen.getByText(/Forgot password/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm identity" }));
+  const confirm = screen.getByRole("button", { name: "Confirm identity" });
+  confirm.focus();
+  fireEvent.click(confirm);
   await waitFor(() =>
     expect(send.mock.calls.map((c) => c[0])).toContain(
       "/api/admin/staff-session/password",
     ),
   );
-  await screen.findByText(/try your action again/i);
+
+  const confirmed = await screen.findByRole("dialog", {
+    name: "Identity confirmed",
+    description: /try your action again/i,
+  });
+
+  expect(document.activeElement).toBe(confirmed);
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(send).toHaveBeenCalledExactlyOnceWith(
     "/api/admin/staff-session/password",
     expect.objectContaining({

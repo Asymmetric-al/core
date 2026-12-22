@@ -87,6 +87,68 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("DataTableResponsive empty states", () => {
+  const config = {
+    enableFilters: false,
+    enablePagination: false,
+    enableRowSelection: false,
+  };
+
+  it.each([false, true])(
+    "keeps unfiltered and custom content distinct from search misses (mobile %s)",
+    (mobile) => {
+      installMatchMedia(mobile);
+      const props = { columns, config, data: [] };
+      const { rerender } = render(<DataTableResponsive {...props} />);
+
+      expect(screen.getByText("Nothing to show")).toBeTruthy();
+      expect(screen.queryByText(/search|filter/i)).toBeNull();
+
+      const search = {
+        columns,
+        config: { ...config, enableFilters: true },
+        data,
+        searchColumnId: "name",
+        state: { columnFilters: [{ id: "name", value: "Grace" }] },
+      };
+
+      rerender(<DataTableResponsive {...search} />);
+      expect(screen.getByText("No matches for this search")).toBeTruthy();
+
+      rerender(
+        <DataTableResponsive
+          {...search}
+          emptyState={<p>No workers match</p>}
+        />,
+      );
+      expect(screen.getByText("No workers match")).toBeTruthy();
+      expect(screen.queryByText("No matches for this search")).toBeNull();
+    },
+  );
+
+  it("recognizes advanced filtering before rows reach the table", () => {
+    installMatchMedia(false);
+    render(
+      <DataTableResponsive
+        columns={columns}
+        data={data}
+        config={{ ...config, enableAdvancedFilters: true }}
+        initialState={{
+          advancedFilter: {
+            logic: "and",
+            conditions: [
+              { id: "1", field: "name", operator: "contains", value: "Grace" },
+            ],
+            groups: [],
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("No matches for these filters")).toBeTruthy();
+  });
+});
+
 describe("DataTableResponsive accessible name", () => {
   const config = {
     enableFilters: false,

@@ -88,7 +88,7 @@ import {
   TooltipTrigger,
 } from "@asym/ui/components/shadcn/tooltip";
 import { LegacyUnlayerDocumentEditor } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
-import { PDFStudioSetupStatus } from "@asym/ui/components/studio/PDFStudioSetupStatus";
+import { PDFStudioConfigBadge } from "@asym/ui/components/studio/PDFStudioSetupStatus";
 import { cn } from "@asym/ui/lib/utils";
 import {
   FileText,
@@ -151,6 +151,7 @@ import {
 import type { StudioPreviewDevice } from "@/components/studio/studio-chrome";
 import {
   isUnknownOutcome,
+  RefusedWriteError,
   readRefusalError,
   readRoute,
   writeRoute,
@@ -187,6 +188,12 @@ interface PDFMetadata {
 }
 
 type PDFTemplateListEntry = PdfTemplateRowAnswer;
+
+interface UnconfirmedPdfDraft {
+  id: string;
+  metadata: PDFMetadata;
+  error: Error;
+}
 
 type StudioReadyConfig = PDFStudioFullConfig | EmailStudioFullConfig;
 
@@ -459,6 +466,7 @@ interface PDFStudioHeaderStatus {
   isFullscreen: boolean;
   engine: PDFTemplateEngine;
   nativeBuilderEnabled: boolean;
+  exportsWithBranding: boolean;
   /** Free mode: Unlayer refuses PDF export, so the item says so up front. */
   pdfExportBlocked?: boolean;
 }
@@ -495,6 +503,7 @@ export function PDFStudioHeaderSection({
     isFullscreen,
     engine,
     nativeBuilderEnabled,
+    exportsWithBranding,
     pdfExportBlocked = false,
   },
   actions: {
@@ -512,6 +521,7 @@ export function PDFStudioHeaderSection({
   },
 }: PDFStudioHeaderSectionProps) {
   const exportNoteId = useId();
+  const brandingNoteId = useId();
   const saveShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.save);
   const undoShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.undo);
   const redoShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.redo);
@@ -530,9 +540,11 @@ export function PDFStudioHeaderSection({
             <FileText aria-hidden="true" className="size-4" />
           </div>
 
-          <div className="hidden md:block">
-            <PDFStudioSetupStatus variant="badge" />
-          </div>
+          {engine === "unlayer" && (
+            <div className="hidden md:block">
+              <PDFStudioConfigBadge />
+            </div>
+          )}
 
           <div className="hidden md:block">
             <Separator orientation="vertical" className="h-5" />
@@ -660,7 +672,12 @@ export function PDFStudioHeaderSection({
               />
               <TooltipContent side="bottom">Export options</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent
+              align="end"
+              aria-describedby={
+                exportsWithBranding ? brandingNoteId : undefined
+              }
+            >
               <DropdownMenuItem
                 onClick={onExportPDF}
                 disabled={pdfExportBlocked}
@@ -683,6 +700,14 @@ export function PDFStudioHeaderSection({
                   {exportShortcut.text}
                 </DropdownMenuShortcut>
               </DropdownMenuItem>
+              {exportsWithBranding && (
+                <p
+                  id={brandingNoteId}
+                  className="px-2 py-1.5 text-xs text-muted-foreground"
+                >
+                  Exports include Unlayer branding.
+                </p>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -1335,6 +1360,7 @@ async function archivePdfTemplate(templateId: string): Promise<void> {
 
 type TemplateSavePayload =
   | {
+      id: string;
       name: string;
       description: string | undefined;
       design: Awaited<
@@ -1424,6 +1450,7 @@ type SaveTemplateResult =
 
 async function runSaveTemplate(options: {
   editor: LegacyUnlayerDocumentEditorHandle;
+  templateId: string;
   metadata: PDFMetadata;
 }): Promise<SaveTemplateResult> {
   try {
@@ -1433,6 +1460,7 @@ async function runSaveTemplate(options: {
     });
 
     const payload = {
+      id: options.templateId,
       name: options.metadata.name,
       description: options.metadata.description || undefined,
       design: exportData.design,
@@ -1523,6 +1551,8 @@ async function runNativePreview(template: DocumentTemplateV1) {
 
 export function usePDFStudioController() {
   const editorRef = useRef<LegacyUnlayerDocumentEditorHandle>(null);
+  const saveInFlightRef = useRef(false);
+  const editRevision = useRef(0);
   const copyHtmlInFlightRef = useRef(false);
   const copiedHtmlTimeoutRef = useRef<number | null>(null);
 
@@ -1586,10 +1616,11 @@ export function usePDFStudioController() {
 
   const [draft, setDraft] = useState(newPdfDraft);
   const saveTarget = metadata.id ? `template:${metadata.id}` : draft;
-  const sentDrafts = useRef(new Map<string, PDFMetadata>());
+  const sentDrafts = useRef(new Map<string, UnconfirmedPdfDraft>());
 
   const [draftFound, setDraftFound] = useState<{
     draft: string;
+    sent: UnconfirmedPdfDraft;
     template: PDFTemplateListEntry | null;
   } | null>(null);
 
@@ -1619,8 +1650,11 @@ export function usePDFStudioController() {
         sentDrafts.current.delete(thing);
         setDraftFound({
           draft: thing,
+          sent,
           template:
-            read?.find((template) => storedAsSent(template, sent)) ?? null,
+            read?.find((template) => template.id === sent.id) ??
+            read?.find((template) => storedAsSent(template, sent.metadata)) ??
+            null,
         });
       }
     },
@@ -1630,10 +1664,8 @@ export function usePDFStudioController() {
     held(saveTarget) ||
     (metadata.id !== null && held(archiveThing(metadata.id)));
 
-  const draftMatch =
-    draftFound && draftFound.draft === saveTarget
-      ? { template: draftFound.template }
-      : null;
+  const recovery = draftFound?.draft === saveTarget ? draftFound : null;
+  const draftMatch = recovery && { template: recovery.template };
 
   useEffect(
     () => () => {
@@ -1653,7 +1685,7 @@ export function usePDFStudioController() {
   }, []);
 
   const handleSaveClick = useCallback(() => {
-    if (isWriteHeld) {
+    if (saveInFlightRef.current || isWriteHeld) {
       return;
     }
 
@@ -1837,20 +1869,18 @@ export function usePDFStudioController() {
   }, []);
 
   const handleDesignUpdate = useCallback((design: UnlayerDesignJSON) => {
+    editRevision.current += 1;
     currentDesignRef.current = design;
     dispatchUi({ type: "set_unsaved_changes", value: true });
   }, []);
 
   const handleNativeTemplateTextChange = useCallback((value: string) => {
+    editRevision.current += 1;
     setNativeTemplateText(value);
     dispatchUi({ type: "set_unsaved_changes", value: true });
   }, []);
 
-  const handleConfirmSave = useCallback(async () => {
-    if (isWriteHeld) {
-      return;
-    }
-
+  const saveTemplate = useCallback(async () => {
     const editor = editorRef.current;
 
     if (metadata.engine !== "asym_pdf_document_builder" && !editor) {
@@ -1862,13 +1892,18 @@ export function usePDFStudioController() {
 
     let result: SaveTemplateResult;
     let normalizedNativeTemplateText: string | null = null;
+    const retry = recovery?.template === null ? recovery.sent : null;
+    const savedRevision = editRevision.current;
+    let templateId = metadata.id ?? retry?.id;
 
     if (metadata.engine === "asym_pdf_document_builder") {
       try {
         const template = parseNativeTemplateJson(nativeTemplateText);
+        templateId ??= recovery?.template ? crypto.randomUUID() : template.id;
 
         const normalizedTemplate = {
           ...template,
+          id: templateId,
           category: coreToNativeCategory[metadata.category],
           name: metadata.name,
           pageSettings: {
@@ -1895,8 +1930,10 @@ export function usePDFStudioController() {
         };
       }
     } else if (editor) {
+      templateId ??= crypto.randomUUID();
       result = await runSaveTemplate({
         editor,
+        templateId,
         metadata,
       });
     } else {
@@ -1906,37 +1943,56 @@ export function usePDFStudioController() {
     if (result.ok) {
       setMetadata((prev) => ({ ...prev, id: result.templateId }));
 
-      if (normalizedNativeTemplateText) {
-        setNativeTemplateText(normalizedNativeTemplateText);
-      }
+      if (editRevision.current === savedRevision) {
+        if (normalizedNativeTemplateText) {
+          setNativeTemplateText(normalizedNativeTemplateText);
+        }
 
-      dispatchUi({ type: "set_unsaved_changes", value: false });
+        dispatchUi({ type: "set_unsaved_changes", value: false });
+      }
 
       toast.success("Template saved", {
         description: `"${metadata.name}" has been saved successfully`,
         duration: 3000,
       });
-    } else {
-      toast.error(
-        isUnknownOutcome(result.error)
-          ? UNKNOWN_WRITE_TITLES.save
-          : "Save failed",
-        { description: result.error.message },
-      );
-    }
 
-    dispatchUi({ type: "set_saving", value: false });
-
-    if (result.ok) {
       return;
     }
 
-    if (!metadata.id) {
-      sentDrafts.current.set(saveTarget, metadata);
+    const { error } = result;
+    toast.error(
+      isUnknownOutcome(error) ? UNKNOWN_WRITE_TITLES.save : "Save failed",
+      { description: error.message },
+    );
+
+    if (retry && error instanceof RefusedWriteError && error.status === 400) {
+      sentDrafts.current.set(saveTarget, retry);
+      afterWriteError(retry.error, saveTarget);
+
+      return;
     }
 
-    afterWriteError(result.error, saveTarget);
-  }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText, saveTarget]);
+    if (!metadata.id && templateId && isUnknownOutcome(error)) {
+      sentDrafts.current.set(saveTarget, { id: templateId, metadata, error });
+    }
+
+    afterWriteError(error, saveTarget);
+  }, [afterWriteError, metadata, nativeTemplateText, recovery, saveTarget]);
+
+  const handleConfirmSave = useCallback(async () => {
+    if (saveInFlightRef.current || isWriteHeld) {
+      return;
+    }
+
+    saveInFlightRef.current = true;
+
+    try {
+      await saveTemplate();
+    } finally {
+      saveInFlightRef.current = false;
+      dispatchUi({ type: "set_saving", value: false });
+    }
+  }, [isWriteHeld, saveTemplate]);
 
   const handleDelete = useCallback(async () => {
     if (!metadata.id || isWriteHeld) {
@@ -2342,6 +2398,10 @@ export function PDFWorkspace({
           isFullscreen,
           engine: metadata.engine,
           nativeBuilderEnabled: nativeBuilderPublicEnabled,
+          exportsWithBranding:
+            !isNativeBuilder &&
+            !!studioConfig?.account.isConfigured &&
+            !studioConfig.account.isWhiteLabel,
           pdfExportBlocked: isUnlayerPdfExportBlocked({
             engine: metadata.engine,
             config: studioConfig,

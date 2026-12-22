@@ -3,7 +3,7 @@ name: Production Source
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
     branches: [production]
 
 permissions:

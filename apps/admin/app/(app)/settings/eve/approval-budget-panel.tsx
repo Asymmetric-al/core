@@ -77,6 +77,8 @@ const USD_FORMATTER = new Intl.NumberFormat("en-US", {
 
 type ResponseBody = EveApprovalBudgetAnswer;
 
+type Approval = ResponseBody["approvals"][number];
+
 type OverrideBody = {
   action: "override_budget";
   overrideId: string;
@@ -205,6 +207,14 @@ function targetKeyError(targetKey: string) {
   return message;
 }
 
+function approvalStatus(approval: Approval, now: number) {
+  if (approval.status === "denied" || approval.status === "used") {
+    return approval.status;
+  }
+
+  return Date.parse(approval.expiresAt) > now ? approval.status : "expired";
+}
+
 function ApprovalPolicySection({
   mutation,
   refused,
@@ -214,7 +224,7 @@ function ApprovalPolicySection({
   setActionId,
   targetKey,
   setTargetKey,
-  matchingApproval,
+  approvals,
 }: {
   mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   refused: Error | null;
@@ -251,7 +261,7 @@ function ApprovalPolicySection({
   >;
   targetKey: string;
   setTargetKey: Dispatch<SetStateAction<string>>;
-  matchingApproval: ResponseBody["approvals"][number] | undefined;
+  approvals: ResponseBody["approvals"];
 }) {
   const [showErrors, setShowErrors] = useState(false);
   const targetRef = useRef<HTMLInputElement>(null);
@@ -269,11 +279,27 @@ function ApprovalPolicySection({
       return;
     }
 
-    mutation.mutate(
-      action === "execute"
-        ? { action, actionId, targetKey, approvalId: matchingApproval?.id }
-        : { action, actionId, targetKey },
+    if (action === "request_approval") {
+      mutation.mutate({ action, actionId, targetKey });
+
+      return;
+    }
+
+    const now = Date.now();
+
+    const matchingApproval = approvals.find(
+      (approval) =>
+        approval.actionId === actionId &&
+        approval.targetKey === targetKey &&
+        approvalStatus(approval, now) === "approved",
     );
+
+    mutation.mutate({
+      action,
+      actionId,
+      targetKey,
+      approvalId: matchingApproval?.id,
+    });
   };
 
   return (
@@ -595,6 +621,47 @@ function PendingApprovalsSection({
   mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   busy: boolean;
 }) {
+  const [checkedAt, setCheckedAt] = useState(0);
+  const now = Math.max(query.dataUpdatedAt, checkedAt);
+  const approvals = query.data?.approvals;
+
+  useEffect(() => {
+    const nextExpiry = Math.min(
+      ...(approvals ?? [])
+        .filter(({ status }) => status === "pending" || status === "approved")
+        .map(({ expiresAt }) => Date.parse(expiresAt))
+        .filter((expiry) => expiry > now),
+    );
+
+    const timer = Number.isFinite(nextExpiry)
+      ? window.setTimeout(
+          () => setCheckedAt(Date.now()),
+          Math.min(nextExpiry - Date.now(), 2_147_483_647),
+        )
+      : undefined;
+
+    return () => window.clearTimeout(timer);
+  }, [approvals, now]);
+
+  function decide(approval: Approval, approved: boolean) {
+    const at = Date.now();
+
+    if (approvalStatus(approval, at) !== "pending") {
+      setCheckedAt(at);
+
+      return;
+    }
+
+    mutation.mutate({
+      action: "decide_approval",
+      approvalId: approval.id,
+      approved,
+      reason: approved
+        ? "Verified operator approved this exact tracer action and target."
+        : "Verified operator denied this tracer action.",
+    });
+  }
+
   return (
     <Card id="eve-approvals">
       <CardHeader>
@@ -620,7 +687,9 @@ function PendingApprovalsSection({
           />
         ) : (
           <ul className="divide-y">
-            {query.data?.approvals.map((approval) => {
+            {approvals?.map((approval) => {
+              const status = approvalStatus(approval, now);
+
               const actionLabel =
                 ACTION_LABELS_MAP.get(approval.actionId) ?? approval.actionId;
 
@@ -633,19 +702,17 @@ function PendingApprovalsSection({
                     <p className="text-sm font-medium">{actionLabel}</p>
                     <p className="text-xs text-muted-foreground">
                       {approval.targetKey} · {approval.trustZone} ·{" "}
-                      {approval.approvalLevel} · expires{" "}
+                      {approval.approvalLevel} · expiry{" "}
                       {formatDateTime(approval.expiresAt)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge
-                      variant={
-                        approval.status === "denied" ? "destructive" : "outline"
-                      }
+                      variant={status === "denied" ? "destructive" : "outline"}
                     >
-                      {approval.status}
+                      {status}
                     </Badge>
-                    {approval.status === "pending" ? (
+                    {status === "pending" ? (
                       <>
                         <Button
                           size="sm"
@@ -658,15 +725,7 @@ function PendingApprovalsSection({
                             mutation.variables.approved
                           }
                           disabled={busy}
-                          onClick={() =>
-                            mutation.mutate({
-                              action: "decide_approval",
-                              approvalId: approval.id,
-                              approved: true,
-                              reason:
-                                "Verified operator approved this exact tracer action and target.",
-                            })
-                          }
+                          onClick={() => decide(approval, true)}
                         >
                           Approve
                         </Button>
@@ -682,15 +741,7 @@ function PendingApprovalsSection({
                             !mutation.variables.approved
                           }
                           disabled={busy}
-                          onClick={() =>
-                            mutation.mutate({
-                              action: "decide_approval",
-                              approvalId: approval.id,
-                              approved: false,
-                              reason:
-                                "Verified operator denied this tracer action.",
-                            })
-                          }
+                          onClick={() => decide(approval, false)}
                         >
                           Deny
                         </Button>
@@ -813,13 +864,6 @@ export function EveApprovalBudgetPanel() {
       ? mutation.variables.overrideId
       : undefined;
 
-  const matchingApproval = query.data?.approvals.find(
-    (approval) =>
-      approval.actionId === actionId &&
-      approval.targetKey === targetKey &&
-      approval.status === "approved",
-  );
-
   return (
     <section className="space-y-6" aria-labelledby="approval-budget-title">
       {query.isError ? (
@@ -850,7 +894,7 @@ export function EveApprovalBudgetPanel() {
         setActionId={setActionId}
         targetKey={targetKey}
         setTargetKey={setTargetKey}
-        matchingApproval={matchingApproval}
+        approvals={query.data?.approvals ?? []}
       />
 
       <ApprovalBudgetSummary
