@@ -9,7 +9,6 @@
     "./posts/post": "./src/posts/post.ts",
     "./posts/comments": "./src/posts/comments.ts",
     "./posts/like": "./src/posts/like.ts",
-    "./posts/fire": "./src/posts/fire.ts",
     "./posts/prayer": "./src/posts/prayer.ts",
     "./posts/withdraw": "./src/posts/withdraw.ts",
     "./follower-requests": "./src/follower-requests/index.ts",

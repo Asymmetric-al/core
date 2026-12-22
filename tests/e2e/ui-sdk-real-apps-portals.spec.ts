@@ -561,7 +561,6 @@ function apiPost(fixture: {
     },
     user_liked: false,
     user_prayed: false,
-    user_fired: false,
   };
 }
 
