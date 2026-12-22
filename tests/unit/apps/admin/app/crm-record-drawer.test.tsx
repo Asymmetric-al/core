@@ -913,6 +913,24 @@ describe("CRM record drawer", () => {
     );
   });
 
+  it("says in the header when the record's type is not known (AL-3544)", () => {
+    const drawer = (recordType: string | null) => (
+      <QueryProvider>
+        <DetailDrawer
+          contact={{ ...contact, recordType }}
+          onClose={vi.fn<() => void>()}
+          onOpenGift={vi.fn<() => void>()}
+        />
+      </QueryProvider>
+    );
+
+    const { rerender } = render(drawer(null));
+    expect(screen.getByText("Type not known")).toBeTruthy();
+    rerender(drawer("church"));
+    expect(screen.getByText("Church")).toBeTruthy();
+    expect(screen.queryByText("Type not known")).toBeNull();
+  });
+
   it("titles the drawer with the record name and offers no canned summary", () => {
     const dialog = renderDrawer();
     expect(
