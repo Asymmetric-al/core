@@ -46,13 +46,19 @@ const download = (handler = GET) =>
     { params: Promise.resolve({ year: "2024" }) },
   );
 
+const refunds = new Map([
+  [3, 25],
+  [700, 30],
+  [1000, 50],
+]);
+
 const gift = (i: number) => ({
   id: `gift-${i}`,
   date: "2024-01-04",
   designation: "Water",
   currency: i === 1000 ? "JPY" : "USD",
   gross: i === 1000 ? 1200 : 100,
-  refunded: i === 1000 ? 50 : 0,
+  refunded: refunds.get(i) ?? 0,
   source: i === 1000 ? "previous_system" : "legacy",
 });
 
@@ -175,8 +181,14 @@ describe("annual giving activity download", () => {
     const body = await res.text();
     expect(body).toContain("Not an official statement.");
     expect(body).toContain("Donor: Avery Donor");
-    expect(body).toContain("USD\t$1,000.00\t$0.00");
-    expect(body).toContain("JPY\t¥1,200\t¥50");
+    const lines = body.split("\n");
+
+    const totals = lines.indexOf("Currency\tOriginal gifts\tConfirmed refunds");
+
+    expect(lines.slice(totals + 1, lines.indexOf("", totals))).toEqual([
+      "JPY\t¥1,200\t¥50",
+      "USD\t$1,000.00\t$0.55",
+    ]);
     expect(
       body.split("\n").flatMap((line) => line.match(/\bgift-\d+\b/g) ?? []),
     ).toEqual(Array.from({ length: 1001 }, (_, i) => `gift-${i}`));
@@ -219,6 +231,7 @@ describe("annual giving activity download", () => {
     "failed",
     "missing page",
     "short page",
+    "changed gift count",
     "duplicate gift",
     "missing count",
     "invalid amount",
@@ -233,6 +246,12 @@ describe("annual giving activity download", () => {
       const row = rows[0];
       assert.isDefined(row);
       row.gifts.pop();
+    }
+
+    if (fault === "changed gift count") {
+      const page = rows[1];
+      assert.isDefined(page);
+      page.gift_count = 1002;
     }
 
     if (fault === "duplicate gift") {

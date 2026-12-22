@@ -19,6 +19,7 @@ import {
 } from "@asym/api/eve/notifications";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
+import { strictReadFetch } from "./admin/organization-funds-fixture";
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
   NOW,
@@ -732,6 +733,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
   const lease = "88888888-8888-4888-8888-888888888888";
   const earlier = "99999999-9999-4999-8999-999999999999";
   const later = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const otherTenant = "22222222-2222-4222-8222-222222222222";
 
   const unansweredOnce = () =>
     vi
@@ -753,9 +755,30 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     vi.unstubAllEnvs();
   });
 
-  function sweep() {
+  function sweep(connected = [otherTenant, TENANT_ID]) {
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
-    const sealed = encryptResendApiKey("re_test_key");
+
+    const readSettings = strictReadFetch({
+      tenant_email_settings: [
+        {
+          tenant_id: otherTenant,
+          is_connected: true,
+          default_from_email: "ops@other.test",
+          default_from_name: "Other operations",
+          reply_to_email: null,
+          resend_api_key_encrypted: encryptResendApiKey("re_other_key"),
+        },
+        {
+          tenant_id: TENANT_ID,
+          is_connected: true,
+          default_from_email: "ops@example.test",
+          default_from_name: "Operations",
+          reply_to_email: null,
+          resend_api_key_encrypted: encryptResendApiKey("re_test_key"),
+        },
+      ].filter((row) => connected.includes(row.tenant_id)),
+    });
+
     const logs: MailWorld["logs"] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
@@ -780,16 +803,6 @@ describe("Eve operator notifications by email wait out the mail claim's window",
             ? [{ profile_id: profileId, enabled: true, opted_out: false }]
             : [],
       ],
-      [
-        "tenant_email_settings",
-        () => ({
-          is_connected: true,
-          default_from_email: "ops@example.test",
-          default_from_name: "Operations",
-          reply_to_email: null,
-          resend_api_key_encrypted: sealed,
-        }),
-      ],
       ["email_suppressions", () => []],
     ]);
 
@@ -798,9 +811,10 @@ describe("Eve operator notifications by email wait out the mail claim's window",
 
       if (!pathname.startsWith("/rest/v1/rpc/")) {
         const table = pathname.replace("/rest/v1/", "");
-        const data = answers.get(table)?.(searchParams) ?? null;
 
-        return Response.json(table === "tenant_email_settings" ? [data] : data);
+        return table === "tenant_email_settings"
+          ? await readSettings(input, init)
+          : Response.json(answers.get(table)?.(searchParams) ?? null);
       }
 
       const name = pathname.slice("/rest/v1/rpc/".length);
@@ -925,6 +939,44 @@ describe("Eve operator notifications by email wait out the mail claim's window",
       },
     };
   }
+
+  it("sends with the record's own organization's key and sender while another organization is connected too", async () => {
+    const run = sweep();
+
+    const sendEmail = vi.fn(async () => ({
+      success: true,
+      messageId: "msg_own",
+      correlationId: "corr",
+      recipientCount: 1,
+    }));
+
+    await run.deliver(run.record(later, "e"), sendEmail);
+
+    expect(sendEmail).toHaveBeenCalledExactlyOnceWith(
+      "re_test_key",
+      expect.objectContaining({
+        from: { email: "ops@example.test", name: "Operations" },
+      }),
+    );
+  });
+
+  it("sends nothing for an organization with no email settings while another organization is connected", async () => {
+    const run = sweep([otherTenant]);
+    const sendEmail = vi.fn();
+
+    await run.deliver(run.record(later, "e"), sendEmail);
+
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(run.attempts).toEqual([
+      [
+        "complete_eve_notification_attempt",
+        expect.objectContaining({
+          p_status: "terminal_failed",
+          p_error_code: "resend_unavailable",
+        }),
+      ],
+    ]);
+  });
 
   it("a sweep whose earlier sends take two minutes: an unanswered call waits past the claim's ten minutes from when it ended, as a delay the database applies when the attempt completes, so the next sweep calls once more under the same key and delivers on the second of two attempts", async () => {
     const run = sweep();

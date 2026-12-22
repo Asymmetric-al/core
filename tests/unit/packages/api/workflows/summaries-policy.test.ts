@@ -11,8 +11,10 @@ import {
   evaluateWorkflowNotification,
 } from "../../../../../packages/api/src/workflows/notification-policy";
 import { summarizeWorkflowRuns } from "../../../../../packages/api/src/workflows/summaries";
+import { strictReadFetch } from "../admin/organization-funds-fixture";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
+const OTHER_TENANT_ID = "22222222-2222-4222-8222-222222222222";
 
 function ledgerRow(overrides: Record<string, Json> = {}) {
   return {
@@ -309,6 +311,80 @@ describe("workflow run summaries (#298)", () => {
     for (const filter of mock.tenantFilters) {
       expect(filter.tenantId).toBe(TENANT_ID);
     }
+  });
+
+  it("never reports another organization's Stripe event outcome", async () => {
+    const client = createFakeSupabaseClient(
+      strictReadFetch({
+        workflow_dispatch_requests: ["event-own", "event-other"].map((id) =>
+          ledgerRow({
+            id: `req-${id}`,
+            subject_type: "stripe_raw_event",
+            subject_id: id,
+          }),
+        ),
+        stripe_raw_events: [
+          {
+            tenant_id: TENANT_ID,
+            id: "event-own",
+            processing_status: "failed",
+          },
+          {
+            tenant_id: OTHER_TENANT_ID,
+            id: "event-other",
+            processing_status: "dead_letter",
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      summarizeWorkflowRuns(client, TENANT_ID),
+    ).resolves.toMatchObject([
+      { subjectId: "event-own", state: "retrying" },
+      { subjectId: "event-other", state: "processing" },
+    ]);
+  });
+
+  it("never holds an email for another organization's routing review", async () => {
+    const client = createFakeSupabaseClient(
+      strictReadFetch({
+        workflow_dispatch_requests: ["email-own", "email-other"].map((id) =>
+          ledgerRow({
+            id: `req-${id}`,
+            workflow_name: "email/inbound-email.process.requested",
+            subject_type: "email_inbound_message",
+            subject_id: id,
+          }),
+        ),
+        email_inbound_messages: ["email-own", "email-other"].map((id) => ({
+          tenant_id: TENANT_ID,
+          id,
+          body_retrieval_status: "available",
+          support_message_id: null,
+          routing_failure_dispatch_id: null,
+        })),
+        support_inbound_routing_reviews: [
+          {
+            tenant_id: TENANT_ID,
+            inbound_email_id: "email-own",
+            status: "pending",
+          },
+          {
+            tenant_id: OTHER_TENANT_ID,
+            inbound_email_id: "email-other",
+            status: "pending",
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      summarizeWorkflowRuns(client, TENANT_ID),
+    ).resolves.toMatchObject([
+      { subjectId: "email-own", state: "action_required" },
+      { subjectId: "email-other", state: "processing" },
+    ]);
   });
 });
 
