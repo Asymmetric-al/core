@@ -58,9 +58,9 @@
 --    AND pg_catalog.to_regclass('public.idx_email_suppressions_tenant_email_type') IS NULL AS committed;
 -- Check ends
 -- If the migration committed but its ledger row is missing, follow
--- docs/ops/release-job.md with this check and version 20270268100000.
+-- docs/ops/release-job.md with this check and version 20270268054000.
 --
--- Down: rollback_20270268100000_al2350_list_opt_out_scope.sql restores the
+-- Down: rollback_20270268054000_al2350_list_opt_out_scope.sql restores the
 -- old index, key and function bodies. It stops with 23505 and changes nothing
 -- while one address holds two opt-outs of one kind.
 
