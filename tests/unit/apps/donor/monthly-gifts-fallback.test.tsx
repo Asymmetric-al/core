@@ -156,6 +156,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   apiFetch.mockReset();
   monthlyRead = {};
@@ -246,6 +247,60 @@ test("shows monthly gifts in place of an empty earlier list", () => {
   show(false);
   expect(screen.getByText("$25.00 a month")).toBeTruthy();
   expect(screen.queryByText("Earlier page")).toBeNull();
+});
+
+test.each([
+  {
+    wallet: false,
+    giving_tz: "America/Los_Angeles",
+    zone: "Pacific Time (America/Los_Angeles)",
+    anchor_date: "2028-01-31",
+    next_date: "2028-02-29",
+    start: "Jan 31, 2028",
+    dates: "Feb 29, 2028, Mar 31, 2028, Apr 30, 2028",
+  },
+  {
+    wallet: true,
+    giving_tz: "UTC",
+    zone: "Coordinated Universal Time (UTC)",
+    anchor_date: "2028-12-31",
+    next_date: "2029-01-31",
+    start: "Dec 31, 2028",
+    dates: "Jan 31, 2029, Feb 28, 2029, Mar 31, 2029",
+  },
+])(
+  "shows calendar dates across short months without moving the monthly start (wallet $wallet)",
+  ({ wallet, giving_tz, zone, anchor_date, next_date, start, dates }) => {
+    vi.stubEnv("TZ", "Pacific/Honolulu");
+    monthlyRead = { data: [{ ...gift, giving_tz, anchor_date, next_date }] };
+    show(true, wallet);
+    expect(screen.getByText(/^Started /).textContent).toBe(`Started ${start}`);
+    const upcoming = screen.getByText(/^Next gifts/);
+    expect(upcoming.textContent).toContain(dates);
+    expect(upcoming.textContent).toContain(zone);
+  },
+);
+
+test("keeps the stored billing zone and dates when the browser cannot name it", () => {
+  monthlyRead = { data: [{ ...gift, giving_tz: "Unknown/Zone" }] };
+  show(false);
+  const upcoming = screen.getByText(/^Next gifts/);
+  expect(upcoming.textContent).toContain("Unknown/Zone");
+  expect(upcoming.textContent).toContain("Jan 5, 2027");
+});
+
+test("previews the exact next gift date and same-day rule before an amount change", () => {
+  vi.stubEnv("TZ", "Pacific/Honolulu");
+  monthlyRead = {
+    data: [{ ...gift, anchor_date: "2028-01-31", next_date: "2028-02-29" }],
+  };
+  show(false);
+  fireEvent.click(screen.getByRole("button", { name: /Change amount/ }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "20.35" } });
+  const preview = screen.getByText(/^Request \$20\.35/);
+  expect(preview.textContent).toContain("from Feb 29, 2028");
+  expect(preview.textContent).toContain("on a gift date applies next month");
+  expect(apiFetch).not.toHaveBeenCalled();
 });
 
 test.each(["retry", "another control"])(
