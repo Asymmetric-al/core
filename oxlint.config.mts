@@ -641,44 +641,32 @@ export const policyRules = new Set([
   ...profiles.flatMap((profile) => enabled({ ...profile, ...adaptations })),
 ]);
 
-const jsApplicableRules = new Set([
-  "typescript/ban-ts-comment",
-  "typescript/ban-tslint-comment",
-  "typescript/class-literal-property-style",
-  "typescript/no-dynamic-delete",
-  "typescript/no-extraneous-class",
-  "typescript/no-floating-promises",
-  "typescript/no-misused-promises",
-  "typescript/no-require-imports",
-  "typescript/no-this-alias",
-  "typescript/no-useless-empty-export",
-  "typescript/no-var-requires",
-  "typescript/prefer-for-of",
-  "typescript/prefer-ts-expect-error",
-  "typescript/triple-slash-reference",
+const javascript = "**/*.{js,mjs,cjs,jsx}";
+
+const jsSyntaxExceptions = off([
+  "anti-slop/no-chained-type-assertions",
+  "anti-slop/no-known-value-widening",
+  "anti-slop/no-object-parameters",
+  "anti-slop/no-runtime-typeof",
+  "anti-slop/no-unknown-parameters",
+  "anti-slop/no-unknown-returns",
+  "anti-slop/no-unknown-type-aliases",
+  "anti-slop/no-unsafe-dictionary-type",
+  "anti-slop/no-widen-then-assert",
+  "typescript/no-duplicate-enum-values",
+  "typescript/no-empty-object-type",
+  "typescript/no-explicit-any",
+  "typescript/no-extra-non-null-assertion",
+  "typescript/no-misused-new",
+  "typescript/no-namespace",
+  "typescript/no-non-null-asserted-optional-chain",
+  "typescript/no-unnecessary-type-constraint",
+  "typescript/no-unsafe-declaration-merging",
+  "typescript/no-unsafe-function-type",
+  "typescript/no-wrapper-object-types",
+  "typescript/prefer-as-const",
+  "typescript/prefer-namespace-keyword",
 ]);
-
-const jsRules: Record<string, "off"> = {};
-
-for (const rule of Object.keys({ ...core.rules, ...antiSlop.rules })) {
-  if (rule.startsWith("typescript/") && !jsApplicableRules.has(rule)) {
-    jsRules[rule] = "off";
-  }
-}
-
-for (const rule of [
-  "no-chained-type-assertions",
-  "no-known-value-widening",
-  "no-object-parameters",
-  "no-runtime-typeof",
-  "no-unknown-parameters",
-  "no-unknown-returns",
-  "no-unknown-type-aliases",
-  "no-unsafe-dictionary-type",
-  "no-widen-then-assert",
-]) {
-  jsRules[`anti-slop/${rule}`] = "off";
-}
 
 const { ignorePatterns: presetIgnores, ...corePolicy } = core;
 
@@ -860,8 +848,52 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "AL-3506: JavaScript can infer promises, but rules that require annotations or TypeScript syntax cannot reliably check plain JavaScript.",
-    override: { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
+      "Design 4.1: JavaScript cannot express TypeScript declarations or add parameter and return annotations to satisfy these checks.",
+    override: { files: [javascript], rules: jsSyntaxExceptions },
+  },
+  {
+    reason:
+      "AL-3506: untyped subprocess results, SDK inputs and mixed tuples leave boolean, enum, method and error contracts ambiguous even after runtime checks.",
+    override: {
+      files: [javascript],
+      rules: off([
+        "typescript/no-base-to-string",
+        "typescript/no-misused-spread",
+        "typescript/no-unnecessary-boolean-literal-compare",
+        "typescript/no-unnecessary-type-conversion",
+        "typescript/no-unsafe-enum-assignment",
+        "typescript/no-unsafe-enum-comparison",
+        "typescript/no-unsafe-type-assertion",
+        "typescript/no-unsafe-unary-minus",
+        "typescript/only-throw-error",
+        "typescript/prefer-nullish-coalescing",
+        "typescript/restrict-template-expressions",
+        "typescript/strict-boolean-expressions",
+        "typescript/unbound-method",
+      ]),
+    },
+  },
+  {
+    reason:
+      "AL-3506: JavaScript runners still use supported Vitest and TypeScript compatibility APIs and inference can mistake string slices for deprecated Buffer slices.",
+    override: { files: [javascript], rules: off(["typescript/no-deprecated"]) },
+  },
+  {
+    reason:
+      "Design 4.2: JavaScript scripts intentionally forward callback results and use default lexical sorting, string matches and direct promise returns.",
+    override: {
+      files: [javascript],
+      rules: off([
+        "typescript/consistent-return",
+        "typescript/no-confusing-void-expression",
+        "typescript/no-unnecessary-template-expression",
+        "typescript/prefer-regexp-exec",
+        "typescript/prefer-string-starts-ends-with",
+        "typescript/require-array-sort-compare",
+        "typescript/return-await",
+        "typescript/strict-void-return",
+      ]),
+    },
   },
   {
     reason:
