@@ -328,8 +328,9 @@ have, is stopped by every opt-out of the address. "Stop all marketing" is an
 opt-out with no list, and so is an older or imported opt-out whose list is not
 known. Deleting a list clears it from its opt-outs, which then stop all
 marketing; the delete is refused while an address on that list already holds an
-opt-out with no list. No application code writes a list opt-out yet, and no
-marketing sender exists.
+opt-out with no list. Two lists that one address left cannot both be deleted,
+because each delete would leave it an opt-out with no list. No application code
+writes a list opt-out yet, and no marketing sender exists.
 
 Rationale: a transactional receipt is not stopped by a _marketing_ opt-out
 (`do_not_email` / `unsubscribe`), but a global `do_not_contact`, a hard bounce,

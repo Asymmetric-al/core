@@ -24,6 +24,8 @@
 --      with more rows than the consent gate reads. That limit rises from 50
 --      to 150 with the gate's, because one address can now hold a row per
 --      list, and leaving many lists must not stop a receipt or an invitation.
+--      An address with more than 150 rows gets no mail at all, receipts and
+--      sign-in mail included, as it did above 50.
 -- Each function is patched from its definition in the database, and the
 -- migration stops if the line it replaces is not there exactly once. Owner,
 -- marks and grants do not change.

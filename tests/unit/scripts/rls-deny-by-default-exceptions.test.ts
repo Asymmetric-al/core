@@ -88,7 +88,7 @@ function reviewer(table: string) {
   }
 
   if (AL_2350_TABLES.has(table)) {
-    return /^Coordinator's AL-2350 build brief, 2026-12-23$/;
+    return /^Coordinator's AL-2350 list opt-out ruling, 2026-12-23$/;
   }
 
   if (LEGACY_CORRECTION_NOTIFICATION_TABLES.has(table)) {

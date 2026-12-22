@@ -9,6 +9,8 @@
 -- delete opt-outs to get past it: a person asked for each one. Leave the
 -- schema as it is and roll back the application alone; the release before
 -- this one stops marketing for every opt-out, so it is stricter, not looser.
+-- The earlier release sends nothing, receipts and sign-in mail included, to
+-- an address with more than 50 rows; check for such addresses first.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
