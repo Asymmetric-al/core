@@ -516,9 +516,6 @@ describe("canEditWhere", () => {
   });
 
   it("refuses a where whose clauses sit beside its OR or AND list", () => {
-    // The builder shows the OR groups; a clause beside them (a root
-    // `kind`, or a key beside a group's `and`) has no row, so editing
-    // would drop that restriction without saying so.
     const groups = [
       { and: [{ title: { like: "Kenya" } }, { slug: { equals: "kenya" } }] },
       { and: [{ title: { like: "Uganda" } }, { slug: { equals: "uganda" } }] },
