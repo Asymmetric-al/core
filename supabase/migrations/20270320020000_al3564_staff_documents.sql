@@ -11,7 +11,9 @@
 -- 3. Six commands in tenant_guard with their public wrappers:
 --    start_staff_document, pending_staff_document, add_staff_document,
 --    list_staff_documents, open_staff_document and remove_staff_document.
---    Adding and removing write to public.audit_logs.
+--    Adding and removing write to public.audit_logs. The person who added a
+--    file may repeat add_staff_document with the same title, for a browser that
+--    never got the first answer: it changes nothing and writes no second entry.
 --
 -- Expand only: a row in a table that 20270320010000 created, a new table, new
 -- functions and grants.
@@ -70,6 +72,9 @@ CREATE TABLE private.staff_documents (
     AND title !~ '[[:cntrl:]]'
   )
 );
+
+CREATE INDEX staff_documents_tenant_idx
+  ON private.staff_documents (tenant_id);
 
 ALTER TABLE private.staff_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.staff_documents FORCE ROW LEVEL SECURITY;
@@ -152,6 +157,23 @@ BEGIN
     AND p_title !~ '[[:cntrl:]]'
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'title_not_allowed' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1
+     FROM private.stored_files AS f
+    WHERE f.tenant_id = v_ctx.tenant_id
+      AND f.id = p_file_id
+      FOR UPDATE;
+
+  IF EXISTS (
+    SELECT 1
+      FROM private.staff_documents AS d
+     WHERE d.tenant_id = v_ctx.tenant_id
+       AND d.file_id = p_file_id
+       AND d.added_by = v_ctx.actor_id
+       AND d.title = pg_catalog.btrim(p_title)
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('file_id', p_file_id);
   END IF;
 
   PERFORM tenant_guard.keep_file(v_ctx, 'staff_document', p_file_id);

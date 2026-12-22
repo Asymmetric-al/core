@@ -16,7 +16,8 @@
 --    organization and the kind must match, and a file in use cannot be deleted.
 -- 4. Deleting a file row queues its bytes in private.file_removals. An upload
 --    link outlives the row it was made for, so the bytes are deleted once at
---    once and once more after the link has ended.
+--    once and once more after the link has ended. The second success deletes the
+--    record, so nothing about a removed file stays.
 -- 5. Shared helpers in tenant_guard, for the guard only: require_file_right,
 --    start_file, pending_file, keep_file, open_file, remove_file. Each checks
 --    the caller's right to the file's kind again.
@@ -150,7 +151,6 @@ CREATE POLICY tenant_guard_isolation
 CREATE TABLE private.file_removals (
   file_id UUID PRIMARY KEY,
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
-  kind TEXT NOT NULL,
   bucket TEXT NOT NULL,
   object_key TEXT NOT NULL,
   upload_ends_at TIMESTAMPTZ NOT NULL,
@@ -159,15 +159,13 @@ CREATE TABLE private.file_removals (
   attempt INTEGER NOT NULL DEFAULT 0,
   lease_until TIMESTAMPTZ,
   problem TEXT,
-  bytes_removed_at TIMESTAMPTZ,
   CONSTRAINT file_removals_attempt_check CHECK (attempt >= 0),
   CONSTRAINT file_removals_problem_check
     CHECK (problem IS NULL OR problem ~ '^[a-z0-9_]{1,64}$')
 );
 
-CREATE INDEX file_removals_open_idx
-  ON private.file_removals (next_at, file_id)
-  WHERE bytes_removed_at IS NULL;
+CREATE INDEX file_removals_next_idx
+  ON private.file_removals (next_at, file_id);
 
 ALTER TABLE private.file_removals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.file_removals FORCE ROW LEVEL SECURITY;
@@ -228,20 +226,12 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 BEGIN
-  INSERT INTO private.file_removals AS r (
-    file_id, tenant_id, kind, bucket, object_key, upload_ends_at
+  INSERT INTO private.file_removals (
+    file_id, tenant_id, bucket, object_key, upload_ends_at
   )
   VALUES (
-    OLD.id, OLD.tenant_id, OLD.kind, OLD.bucket, OLD.object_key,
-    OLD.upload_ends_at
-  )
-  ON CONFLICT (file_id) DO UPDATE
-     SET queued_at = pg_catalog.now(),
-         next_at = pg_catalog.now(),
-         lease_until = NULL,
-         problem = NULL,
-         bytes_removed_at = NULL
-   WHERE r.tenant_id = EXCLUDED.tenant_id;
+    OLD.id, OLD.tenant_id, OLD.bucket, OLD.object_key, OLD.upload_ends_at
+  );
 
   RETURN NULL;
 END;
@@ -282,8 +272,7 @@ CREATE VIEW tenant_guard.file_cleanup_anchors AS
          r.tenant_id,
          'remove'::TEXT,
          GREATEST(r.next_at, r.lease_until)
-    FROM private.file_removals AS r
-   WHERE r.bytes_removed_at IS NULL;
+    FROM private.file_removals AS r;
 
 ALTER VIEW tenant_guard.file_cleanup_anchors OWNER TO postgres;
 REVOKE ALL ON tenant_guard.file_cleanup_anchors
@@ -668,7 +657,6 @@ BEGIN
     FROM private.file_removals AS r
    WHERE r.tenant_id = p_tenant_id
      AND r.file_id = p_file_id
-     AND r.bytes_removed_at IS NULL
      FOR UPDATE SKIP LOCKED;
 
   v_now := pg_catalog.clock_timestamp();
@@ -676,19 +664,6 @@ BEGIN
   IF NOT FOUND
      OR v_removal.next_at > v_now
      OR v_removal.lease_until > v_now THEN
-    RETURN NULL;
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-      FROM private.stored_files AS f
-     WHERE f.tenant_id = p_tenant_id
-       AND f.id = p_file_id
-  ) THEN
-    DELETE FROM private.file_removals AS r
-     WHERE r.tenant_id = p_tenant_id
-       AND r.file_id = p_file_id;
-
     RETURN NULL;
   END IF;
 
@@ -725,7 +700,6 @@ AS $$
 DECLARE
   v_removal private.file_removals%ROWTYPE;
   v_now TIMESTAMPTZ;
-  v_done BOOLEAN;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -741,17 +715,21 @@ BEGIN
   IF (
     v_removal.attempt = p_attempt
     AND v_removal.lease_until > v_now
-    AND v_removal.bytes_removed_at IS NULL
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'This removal attempt has ended' USING ERRCODE = '55000';
   END IF;
 
-  v_done := p_problem IS NULL AND v_removal.upload_ends_at <= v_now;
+  IF p_problem IS NULL AND v_removal.upload_ends_at <= v_now THEN
+    DELETE FROM private.file_removals AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.file_id = p_file_id;
+
+    RETURN pg_catalog.jsonb_build_object('done', TRUE);
+  END IF;
 
   UPDATE private.file_removals AS r
      SET lease_until = NULL,
          problem = p_problem,
-         bytes_removed_at = CASE WHEN v_done THEN v_now END,
          next_at = CASE
            WHEN p_problem IS NULL THEN GREATEST(r.next_at, r.upload_ends_at)
            ELSE v_now + LEAST(
@@ -762,7 +740,7 @@ BEGIN
    WHERE r.tenant_id = p_tenant_id
      AND r.file_id = p_file_id;
 
-  RETURN pg_catalog.jsonb_build_object('done', v_done);
+  RETURN pg_catalog.jsonb_build_object('done', FALSE);
 END;
 $$;
 

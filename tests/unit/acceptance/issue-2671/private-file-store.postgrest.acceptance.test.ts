@@ -246,10 +246,14 @@ describe.skipIf(!CONFIGURED)("AL-3564: private files on real Storage", () => {
       }),
     );
 
-  const send = async (uploadUrl: string, bytes = PDF_BYTES, type = PDF) =>
+  const send = async (
+    uploadUrl: string,
+    bytes = PDF_BYTES,
+    headers: Record<string, string> = {},
+  ) =>
     await fetch(uploadUrl, {
       method: "PUT",
-      headers: { "content-type": type },
+      headers: { "content-type": PDF, ...headers },
       body: new Uint8Array(bytes),
     });
 
@@ -360,6 +364,9 @@ describe.skipIf(!CONFIGURED)("AL-3564: private files on real Storage", () => {
 
     expect((await send(file.uploadUrl)).status).toBe(200);
     expect((await send(file.uploadUrl, other)).ok).toBe(false);
+    expect((await send(file.uploadUrl, other, { "x-upsert": "true" })).ok).toBe(
+      false,
+    );
     expect((await fetch(file.uploadUrl)).ok).toBe(false);
 
     const elsewhere = file.uploadUrl.replace(file.fileId, randomUUID());
@@ -394,7 +401,11 @@ describe.skipIf(!CONFIGURED)("AL-3564: private files on real Storage", () => {
     expect(refused.status).toBe(400);
 
     const file = await started();
-    const sent = await send(file.uploadUrl, PDF_BYTES, "text/html");
+
+    const sent = await send(file.uploadUrl, PDF_BYTES, {
+      "content-type": "text/html",
+    });
+
     expect(sent.ok).toBe(false);
     await expect(isStored(file.objectKey)).resolves.toBe(false);
   });
@@ -406,6 +417,7 @@ describe.skipIf(!CONFIGURED)("AL-3564: private files on real Storage", () => {
     expect((await download(reader, file.fileId)).status).toBe(404);
 
     expect((await send(file.uploadUrl)).status).toBe(200);
+    expect((await finish(manager, file.fileId)).status).toBe(201);
     expect((await finish(manager, file.fileId)).status).toBe(201);
   });
 
@@ -464,6 +476,13 @@ describe.skipIf(!CONFIGURED)("AL-3564: private files on real Storage", () => {
     await uploadEnds(file.fileId);
     await cleanUpPrivateFiles();
     await expect(isStored(file.objectKey)).resolves.toBe(false);
+
+    const { rows } = await db.query(
+      "SELECT 1 FROM private.file_removals WHERE file_id = $1",
+      [file.fileId],
+    );
+
+    expect(rows).toEqual([]);
   });
 
   it("clears an abandoned upload and leaves a file in use", async () => {

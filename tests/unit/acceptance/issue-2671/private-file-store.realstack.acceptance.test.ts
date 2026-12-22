@@ -10,7 +10,7 @@ import {
 } from "vitest";
 
 import { FILE_KINDS } from "../../../../packages/api/src/files/kinds";
-import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import { readColumn, readRowId, readText } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -34,6 +34,9 @@ import {
 
 const NOT_FOUND = "P0002: File not found";
 const NO_RIGHT = /^42501: tenant_guard: /;
+const ENDED = "55000: This removal attempt has ended";
+const ONE_BUCKET = /^\(\(bucket_id = '([^']+)'::text\) AND /;
+const byText = (left: string, right: string) => (left < right ? -1 : 1);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
@@ -87,6 +90,39 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
     }
   }
 
+  async function pidOf(client: Client) {
+    const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+
+    return readColumn(rows[0], "pid");
+  }
+
+  async function policiesReaching(bucket: string) {
+    const { rows } = await db.query<{
+      name: string;
+      read: string | null;
+      written: string | null;
+    }>(
+      `SELECT policyname AS name, qual AS read, with_check AS written
+         FROM pg_policies
+        WHERE schemaname = 'storage' AND tablename = 'objects'
+          AND permissive = 'PERMISSIVE'`,
+    );
+
+    return rows
+      .filter(({ read, written }) =>
+        [read, written].some((rule) => {
+          if (rule === null) {
+            return false;
+          }
+
+          const only = ONE_BUCKET.exec(rule)?.[1];
+
+          return only === undefined || only === bucket;
+        }),
+      )
+      .map(({ name }) => name);
+  }
+
   async function backendWaits(pid: unknown) {
     await expect
       .poll(async () => {
@@ -102,14 +138,14 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
 
   describe("the rule for each kind", () => {
     it("is the same in the code and in the database, in both directions", async () => {
-      const { rows } = await db.query(
+      const { rows } = await db.query<{ kind: string }>(
         `SELECT kind, bucket, add_by, read_by, remove_by, max_bytes::int, content_types
-           FROM private.file_kinds ORDER BY kind`,
+           FROM private.file_kinds`,
       );
 
-      expect(rows).toEqual(
+      expect(rows.sort((a, b) => byText(a.kind, b.kind))).toEqual(
         Object.entries(FILE_KINDS)
-          .sort(([left], [right]) => (left < right ? -1 : 1))
+          .sort(([left], [right]) => byText(left, right))
           .map(([kind, rule]) => ({
             kind,
             bucket: rule.bucket,
@@ -127,19 +163,18 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
         Object.values(rule.commands),
       );
 
-      const { rows } = await db.query(
+      const { rows } = await db.query<{ name: string }>(
         `SELECT p.proname AS name,
                 has_function_privilege('authenticated', p.oid, 'EXECUTE') AS person,
                 has_function_privilege('anon', p.oid, 'EXECUTE') AS anyone,
                 has_function_privilege('service_role', p.oid, 'EXECUTE') AS service
            FROM pg_proc AS p
-          WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY ($1)
-          ORDER BY p.proname`,
+          WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY ($1)`,
         [commands],
       );
 
-      expect(rows).toEqual(
-        [...commands].sort().map((name) => ({
+      expect(rows.sort((a, b) => byText(a.name, b.name))).toEqual(
+        [...commands].sort(byText).map((name) => ({
           name,
           person: true,
           anyone: false,
@@ -148,7 +183,7 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
       );
     });
 
-    it("lives in a private bucket that holds every type and size of the kind and has no policy", async () => {
+    it("lives in a private bucket that holds every type and size of the kind and that no policy reaches", async () => {
       for (const rule of Object.values(FILE_KINDS)) {
         const { rows } = await db.query(
           `SELECT public, file_size_limit >= $2 AS size, allowed_mime_types @> $3 AS types
@@ -158,15 +193,24 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
 
         expect(rows).toEqual([{ public: false, size: true, types: true }]);
 
-        const policies = await db.query(
-          `SELECT policyname FROM pg_policies
-            WHERE schemaname = 'storage' AND tablename = 'objects'
-              AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%' || $1 || '%'`,
-          [rule.bucket],
-        );
-
-        expect(policies.rows).toEqual([]);
+        await expect(policiesReaching(rule.bucket)).resolves.toEqual([]);
       }
+    });
+
+    it.each([
+      ["names the bucket", "bucket_id = 'private-files' AND name <> ''"],
+      ["names no bucket", "name <> ''"],
+      ["names another bucket or none", "bucket_id = 'media' OR name <> ''"],
+      ["names two buckets", "bucket_id IN ('media', 'private-files')"],
+    ])("would fail on a Storage policy that %s", async (_label, condition) => {
+      await inRollback(async () => {
+        await db.query(
+          `CREATE POLICY al3564_probe ON storage.objects FOR SELECT TO authenticated USING (${condition})`,
+        );
+        await expect(policiesReaching("private-files")).resolves.toEqual([
+          "al3564_probe",
+        ]);
+      });
     });
 
     it("must exist before a file of the kind can", async () => {
@@ -288,6 +332,39 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
       answer(await files.open(A.admin, id));
     });
 
+    it.each(["start", "add", "remove"] as const)(
+      "is judged again when it ends while the person's %s command runs",
+      async (step) => {
+        const kept = await files.added(A.admin);
+        const { file_id: checked } = await files.started(A.admin);
+        answer(await files.check(checked));
+
+        const elsewhere = filesFor(other);
+        const pid = await pidOf(other);
+
+        const steps = {
+          start: () => elsewhere.start(A.admin),
+          add: () => elsewhere.add(A.admin, checked),
+          remove: () => elsewhere.remove(A.admin, kept),
+        };
+
+        await db.query("BEGIN");
+        await revokeAssignment(db, A.admin.assignment);
+
+        const attempt = steps[step]();
+
+        try {
+          await backendWaits(pid);
+        } finally {
+          await db.query("COMMIT");
+        }
+
+        expect(refusal(await attempt)).toMatch(NO_RIGHT);
+        await expect(files.status(kept)).resolves.toBe("ready");
+        await expect(files.status(checked)).resolves.toBe("checked");
+      },
+    );
+
     it("never crosses organizations", async () => {
       const id = await files.added(A.admin);
 
@@ -374,9 +451,6 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
     const id = await files.added(A.admin);
 
     expect(refusal(await files.check(id, { sha: OTHER_SHA }))).toBe(NOT_FOUND);
-    expect(refusal(await files.add(A.admin, id))).toBe(
-      "55000: file_not_checked",
-    );
 
     for (const change of [
       `sha256 = '${OTHER_SHA}'`,
@@ -399,6 +473,72 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
     expect(refusal(await files.check(checked, { sha: OTHER_SHA }))).toBe(
       "55000: A stored file is written once",
     );
+  });
+
+  describe("a document whose answer was lost", () => {
+    const added = "staff_document.added";
+
+    async function actionsFor(id: string) {
+      const { rows } = await db.query(
+        "SELECT action FROM public.audit_logs WHERE resource_id = $1",
+        [id],
+      );
+
+      return rows.map((row) => readText(readColumn(row, "action")));
+    }
+
+    it("can be added again by the same person, and is added once", async () => {
+      const id = await files.added(A.admin);
+
+      for (const title of ["Handbook", " Handbook "]) {
+        expect(answer(await files.add(A.admin, id, title))).toEqual({
+          file_id: id,
+        });
+      }
+
+      expect(answer(await files.list(A.admin))).toHaveLength(1);
+      await expect(actionsFor(id)).resolves.toEqual([added]);
+    });
+
+    it("is not added again under another title, by another person, or after its removal", async () => {
+      const id = await files.added(A.admin);
+
+      expect(refusal(await files.add(A.admin, id, "Other"))).toBe(
+        "55000: file_not_checked",
+      );
+      expect(refusal(await files.add(A.secondAdmin, id))).toBe(NOT_FOUND);
+
+      answer(await files.remove(A.admin, id));
+      expect(refusal(await files.add(A.admin, id))).toBe(NOT_FOUND);
+    });
+
+    it("waits for a first attempt that is still running, and then finds it done", async () => {
+      const { file_id: id } = await files.started(A.admin);
+      answer(await files.check(id));
+
+      const pid = await pidOf(other);
+
+      await db.query("BEGIN");
+      await db.query(
+        "UPDATE private.stored_files SET status = 'ready', ready_at = now() WHERE id = $1",
+        [id],
+      );
+      await db.query(
+        "INSERT INTO private.staff_documents (file_id, tenant_id, title, added_by) VALUES ($1, $2, 'Handbook', $3)",
+        [id, A.tenant, A.admin.user],
+      );
+
+      const repeat = filesFor(other).add(A.admin, id);
+
+      try {
+        await backendWaits(pid);
+      } finally {
+        await db.query("COMMIT");
+      }
+
+      expect(answer(await repeat)).toEqual({ file_id: id });
+      await expect(actionsFor(id)).resolves.toEqual([]);
+    });
   });
 
   describe("a file in use", () => {
@@ -447,10 +587,7 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
         return id;
       };
 
-      const pid = readColumn(
-        (await other.query("SELECT pg_backend_pid() AS pid")).rows[0],
-        "pid",
-      );
+      const pid = await pidOf(other);
 
       const used = await ready();
       await db.query("BEGIN");
@@ -543,14 +680,59 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
         [id],
       );
       expect(answer(await files.claim(id))).toMatchObject({ attempt: 2 });
-      expect(refusal(await files.finish(id, 1))).toBe(
-        "55000: This removal attempt has ended",
-      );
+      expect(refusal(await files.finish(id, 1))).toBe(ENDED);
       expect(answer(await files.finish(id, 2))).toEqual({ done: true });
       expect(answer(await files.claim(id))).toBeNull();
-      expect(refusal(await files.finish(id, 2))).toBe(
-        "55000: This removal attempt has ended",
+      expect(refusal(await files.finish(id, 2))).toBe(ENDED);
+    });
+
+    it("keeps no record of a file once its bytes are gone for good", async () => {
+      const id = await files.added(A.admin);
+      answer(await files.remove(A.admin, id));
+
+      const records = async () => {
+        const { rows } = await db.query(
+          "SELECT 1 FROM private.file_removals WHERE file_id = $1",
+          [id],
+        );
+
+        return rows.length;
+      };
+
+      answer(await files.claim(id));
+      expect(answer(await files.finish(id, 1))).toEqual({ done: false });
+      await expect(records()).resolves.toBe(1);
+
+      await db.query(
+        "UPDATE private.file_removals SET upload_ends_at = now(), next_at = now() WHERE file_id = $1",
+        [id],
       );
+      answer(await files.claim(id));
+      expect(answer(await files.finish(id, 2))).toEqual({ done: true });
+      await expect(records()).resolves.toBe(0);
+    });
+
+    it("hands a removal to one run at a time, and to the next when a run never came back", async () => {
+      const id = await files.added(A.admin);
+      answer(await files.remove(A.admin, id));
+
+      const isDue = async () =>
+        (await files.due()).some((row) => row.file_id === id);
+
+      await expect(isDue()).resolves.toBe(true);
+      expect(answer(await files.claim(id))).toMatchObject({ attempt: 1 });
+      await expect(isDue()).resolves.toBe(false);
+      expect(answer(await files.claim(id))).toBeNull();
+
+      await db.query(
+        "UPDATE private.file_removals SET lease_until = now() - interval '1 second' WHERE file_id = $1",
+        [id],
+      );
+      expect(refusal(await files.finish(id, 1))).toBe(ENDED);
+      await expect(isDue()).resolves.toBe(true);
+      expect(answer(await files.claim(id))).toMatchObject({ attempt: 2 });
+      expect(refusal(await files.finish(id, 1))).toBe(ENDED);
+      expect(answer(await files.finish(id, 2))).toEqual({ done: false });
     });
 
     it("tries a failed deletion again later", async () => {
@@ -562,28 +744,12 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
       });
 
       const { rows } = await db.query(
-        `SELECT problem, next_at > now() + interval '5 minutes' AS later, bytes_removed_at
+        `SELECT problem, next_at > now() + interval '5 minutes' AS later
            FROM private.file_removals WHERE file_id = $1`,
         [id],
       );
 
-      expect(rows).toEqual([
-        { problem: "storage_failed", later: true, bytes_removed_at: null },
-      ]);
-    });
-
-    it("leaves the bytes of a file whose row came back", async () => {
-      const id = await files.added(A.admin);
-      answer(await files.remove(A.admin, id));
-      await db.query(
-        `INSERT INTO private.stored_files (id, tenant_id, kind, bucket, status, file_name, content_type, byte_size, sha256, ready_at, created_by)
-         VALUES ($1, $2, 'staff_document', 'private-files', 'ready', 'a.pdf', 'application/pdf', 1, $3, now(), $4)`,
-        [id, A.tenant, SHA, A.admin.user],
-      );
-
-      expect(answer(await files.claim(id))).toBeNull();
-      const due = await files.due();
-      expect(due.filter((row) => row.file_id === id)).toEqual([]);
+      expect(rows).toEqual([{ problem: "storage_failed", later: true }]);
     });
 
     it("takes turns between organizations", async () => {

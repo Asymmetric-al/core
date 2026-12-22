@@ -1,9 +1,9 @@
 -- Rollback of 20270320010000_al3564_private_file_store.sql (AL-3564).
 -- Run it after rollback_20270320020000 and the rollback of every later kind of
 -- file, with the file cleanup job stopped. It refuses while a kind, a file or
--- an unfinished removal exists, because its rows are the only record of the
--- stored bytes. The empty private bucket private-files stays: Storage deletes
--- a bucket through its API only, and the forward migration accepts it.
+-- a removal exists, because its rows are the only record of the stored bytes.
+-- The empty private bucket private-files stays: Storage deletes a bucket
+-- through its API only, and the forward migration accepts it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -14,9 +14,7 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM private.file_kinds)
      OR EXISTS (SELECT 1 FROM private.stored_files)
-     OR EXISTS (
-       SELECT 1 FROM private.file_removals WHERE bytes_removed_at IS NULL
-     ) THEN
+     OR EXISTS (SELECT 1 FROM private.file_removals) THEN
     RAISE EXCEPTION 'Private files exist. Keep the store and repair forward.'
       USING ERRCODE = '55000';
   END IF;
