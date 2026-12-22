@@ -33,6 +33,10 @@ import {
   vi,
 } from "vitest";
 import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
+import {
+  DELETE as commentDELETE,
+  PATCH as commentPATCH,
+} from "../../../../packages/api/src/admin/comments/comment";
 import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
 import {
   postedPolicyPUT,
@@ -42,17 +46,83 @@ import {
 import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
 import { GET as crmReportsGET } from "../../../../packages/api/src/admin/crm/reports";
-import { GET as automationsGET } from "../../../../packages/api/src/admin/mission-control-automations/route";
-import { GET as supportTicketsGET } from "../../../../packages/api/src/admin/support/tickets";
-import { GET as inboundRoutesGET } from "../../../../packages/api/src/admin/support-hub/inbound-routes";
+import {
+  DELETE as locationsDELETE,
+  POST as locationsPOST,
+} from "../../../../packages/api/src/admin/locations";
+import {
+  GET as automationsGET,
+  POST as automationsPOST,
+} from "../../../../packages/api/src/admin/mission-control-automations/route";
+import {
+  GET as paymentAccountsGET,
+  POST as paymentAccountsPOST,
+} from "../../../../packages/api/src/admin/payment-accounts/route";
+import {
+  GET as supportTicketsGET,
+  POST as supportTicketsPOST,
+} from "../../../../packages/api/src/admin/support/tickets";
+import { POST as inboundRetryPOST } from "../../../../packages/api/src/admin/support-hub/inbound-retry";
+import {
+  DELETE as inboundRouteDELETE,
+  PATCH as inboundRoutePATCH,
+} from "../../../../packages/api/src/admin/support-hub/inbound-route";
+import {
+  GET as inboundRoutesGET,
+  POST as inboundRoutesPOST,
+} from "../../../../packages/api/src/admin/support-hub/inbound-routes";
+import {
+  bulkMovePOST,
+  POST as movePOST,
+  retryPOST as moveRetryPOST,
+} from "../../../../packages/api/src/admin/support-hub/move";
 import { GET as usersGET } from "../../../../packages/api/src/admin/users";
-import { GET as notificationPolicyGET } from "../../../../packages/api/src/admin/workflows/notification-policy";
+import { POST_CREATE as workerPOST } from "../../../../packages/api/src/admin/workers/commands";
+import {
+  GET as notificationPolicyGET,
+  PUT as notificationPolicyPUT,
+} from "../../../../packages/api/src/admin/workflows/notification-policy";
+import {
+  activatePOST as domainActivatePOST,
+  cancelPOST as domainCancelPOST,
+  checkPOST as domainCheckPOST,
+} from "../../../../packages/api/src/domains/admin-routes";
 import { GET as donationsGET } from "../../../../packages/api/src/donations";
-import { GET as donorPortalGET } from "../../../../packages/api/src/donor-portal";
-import { GET as emailTemplatesGET } from "../../../../packages/api/src/email/templates";
+import {
+  GET as donorPortalGET,
+  PATCH as donorPortalPATCH,
+} from "../../../../packages/api/src/donor-portal";
+import { DELETE as emailConnectionDELETE } from "../../../../packages/api/src/email/connect";
+import {
+  DELETE_TEMPLATE as emailTemplateDELETE,
+  GET as emailTemplatesGET,
+  PATCH_TEMPLATE as emailTemplatePATCH,
+  POST as emailTemplatesPOST,
+  POST_DUPLICATE as emailTemplateDuplicatePOST,
+  POST_EXPORT as emailTemplateExportPOST,
+  POST_RESTORE as emailTemplateRestorePOST,
+} from "../../../../packages/api/src/email/templates";
 import { GET as eveGovernanceGET } from "../../../../packages/api/src/eve/governance/route";
 import { GET as missionaryPortalGET } from "../../../../packages/api/src/missionary-portal";
-import { GET as pdfTemplatesGET } from "../../../../packages/api/src/pdf-templates";
+import {
+  DELETE_TEMPLATE as pdfTemplateDELETE,
+  GET as pdfTemplatesGET,
+  POST as pdfTemplatesPOST,
+  PUT_TEMPLATE as pdfTemplatePUT,
+} from "../../../../packages/api/src/pdf-templates";
+import {
+  POST_NATIVE_PREVIEW as pdfPreviewPOST,
+  POST_NATIVE_RENDER as pdfRenderPOST,
+} from "../../../../packages/api/src/pdf-templates/native";
+import { POST as postsPOST } from "../../../../packages/api/src/posts";
+import {
+  DELETE as postDELETE,
+  PATCH as postPATCH,
+} from "../../../../packages/api/src/posts/post";
+import {
+  GET_RECEIPT_FILE_PDF as receiptPdfGET,
+  GET_RECEIPT_FILE_STATE as receiptStateGET,
+} from "../../../../packages/api/src/receipt-files/staff-route";
 import { hasContextCapability } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 
@@ -675,4 +745,339 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
     expect(h.touched.slice(2)).toContainEqual(expect.stringMatching(/^query /));
     expect(response.status).toBe(200);
   });
+});
+
+const ID = "10000000-0000-4000-8000-000000000003";
+
+function send(method: string, body?: unknown) {
+  return new NextRequest("https://app.example.test/api/refusal", {
+    method,
+    headers: {
+      ...sessionHeaders(),
+      ...(body !== undefined && { "content-type": "application/json" }),
+    },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+}
+
+const params = <Params extends Record<string, string>>(values: Params) => ({
+  params: Promise.resolve(values),
+});
+
+type Refusal = [
+  action: string,
+  right: string,
+  call: () => Promise<Response>,
+  without: AuthModule.AuthContext,
+];
+
+const REFUSALS: Refusal[] = [
+  [
+    "payment accounts read",
+    "requires payments.manage_account",
+    () => paymentAccountsGET(send("GET")),
+    member("staff", "finance"),
+  ],
+  [
+    "payment account onboarding",
+    "requires payments.manage_account",
+    () =>
+      paymentAccountsPOST(
+        send("POST", { legal_entity_id: ID, reason: "Open the account" }),
+      ),
+    member("staff", "finance"),
+  ],
+  [
+    "domain check",
+    "requires sites.manage",
+    () => domainCheckPOST(send("POST", { attemptId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "domain cancel",
+    "requires sites.manage",
+    () => domainCancelPOST(send("POST", { attemptId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "domain activate",
+    "requires sites.manage",
+    () => domainActivatePOST(send("POST", { host: "give.example.test" })),
+    member("staff", "development"),
+  ],
+  [
+    "email template create",
+    "requires the tenant administrator",
+    () =>
+      emailTemplatesPOST(send("POST", { name: "Welcome", subject: "Hello" })),
+    member("staff", "development"),
+  ],
+  [
+    "email template change",
+    "requires the tenant administrator",
+    () =>
+      emailTemplatePATCH(
+        send("PATCH", { name: "Welcome" }),
+        params({ templateId: ID }),
+      ),
+    member("staff", "development"),
+  ],
+  [
+    "email template delete",
+    "requires the tenant administrator",
+    () => emailTemplateDELETE(send("DELETE"), params({ templateId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "email template copy",
+    "requires the tenant administrator",
+    () => emailTemplateDuplicatePOST(send("POST"), params({ templateId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "email template restore",
+    "requires the tenant administrator",
+    () =>
+      emailTemplateRestorePOST(
+        send("POST"),
+        params({ templateId: ID, version: "2" }),
+      ),
+    member("staff", "development"),
+  ],
+  [
+    "email template export",
+    "requires the tenant administrator",
+    () => emailTemplateExportPOST(send("POST"), params({ templateId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "email connection disconnect",
+    "requires the tenant administrator",
+    () => emailConnectionDELETE(send("DELETE")),
+    member("staff", "development"),
+  ],
+  [
+    "PDF template create",
+    "requires the tenant administrator",
+    () => pdfTemplatesPOST(send("POST", { name: "Receipt", design: {} })),
+    member("staff", "development"),
+  ],
+  [
+    "PDF template change",
+    "requires the tenant administrator",
+    () =>
+      pdfTemplatePUT(
+        send("PUT", { name: "Receipt" }),
+        params({ templateId: ID }),
+      ),
+    member("staff", "development"),
+  ],
+  [
+    "PDF template archive",
+    "requires the tenant administrator",
+    () => pdfTemplateDELETE(send("DELETE"), params({ templateId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "PDF preview",
+    "requires the tenant administrator",
+    () => pdfPreviewPOST(send("POST", { template: {} })),
+    member("staff", "development"),
+  ],
+  [
+    "PDF render",
+    "requires the tenant administrator",
+    () => pdfRenderPOST(send("POST", { template: {}, renderId: "render-1" })),
+    member("staff", "development"),
+  ],
+  [
+    "automation create",
+    "requires the tenant administrator",
+    () => automationsPOST(send("POST", { rule: { name: "Thank donors" } })),
+    member("staff", "development"),
+  ],
+  [
+    "notification policy change",
+    "requires the tenant administrator",
+    () => notificationPolicyPUT(send("PUT", { muteFailed: ["giving"] })),
+    member("staff", "development"),
+  ],
+  [
+    "inbound route change",
+    "requires the tenant administrator",
+    () =>
+      inboundRoutePATCH(
+        send("PATCH", { isActive: false }),
+        params({ routeId: ID }),
+      ),
+    member("staff", "development"),
+  ],
+  [
+    "inbound route delete",
+    "requires the tenant administrator",
+    () => inboundRouteDELETE(send("DELETE"), params({ routeId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "worker create",
+    "Only staff with the Restrict publication permission",
+    () =>
+      workerPOST(
+        send("POST", {
+          displayName: "A Worker",
+          legalName: "A Worker",
+          reason: "New worker",
+        }),
+      ),
+    member("staff", "hr"),
+  ],
+  [
+    "receipt file state",
+    "requires admin.gifts.manage",
+    () => receiptStateGET(send("GET"), params({ contributionId: ID })),
+    member("missionary"),
+  ],
+  [
+    "receipt file download",
+    "requires admin.gifts.manage",
+    () => receiptPdfGET(send("GET"), params({ contributionId: ID })),
+    member("missionary"),
+  ],
+  [
+    "location save",
+    "requires admin.dashboard.access",
+    () =>
+      locationsPOST(
+        send("POST", {
+          title: "Base",
+          lat: 1,
+          lng: 2,
+          type: "custom",
+          status: "draft",
+        }),
+      ),
+    member("missionary"),
+  ],
+  [
+    "location delete",
+    "requires admin.dashboard.access",
+    () => locationsDELETE(send("DELETE", { id: ID })),
+    member("missionary"),
+  ],
+  [
+    "comment change",
+    "requires admin.dashboard.access",
+    () =>
+      commentPATCH(
+        send("PATCH", { content: "Edited" }),
+        params({ commentId: ID }),
+      ),
+    member("missionary"),
+  ],
+  [
+    "comment delete",
+    "requires admin.dashboard.access",
+    () => commentDELETE(send("DELETE"), params({ commentId: ID })),
+    member("missionary"),
+  ],
+  [
+    "support ticket create",
+    "requires admin.dashboard.access",
+    () =>
+      supportTicketsPOST(
+        send("POST", { subject: "Help", description: "Please help" }),
+      ),
+    member("missionary"),
+  ],
+  [
+    "inbound route save",
+    "requires admin.dashboard.access",
+    () =>
+      inboundRoutesPOST(
+        send("POST", {
+          inboundEmailRowId: ID,
+          inboxId: ID,
+          scope: "recipient",
+          matchValue: "help@example.test",
+        }),
+      ),
+    member("missionary"),
+  ],
+  [
+    "inbound email retry",
+    "requires admin.dashboard.access",
+    () =>
+      inboundRetryPOST(send("POST", { inboundEmailRowId: ID, kind: "body" })),
+    member("missionary"),
+  ],
+  [
+    "conversation move",
+    "requires admin.dashboard.access",
+    () =>
+      movePOST(
+        send("POST", {
+          conversationId: ID,
+          destinationInboxId: ID,
+          reason: "Wrong inbox",
+        }),
+      ),
+    member("missionary"),
+  ],
+  [
+    "conversation bulk move",
+    "requires admin.dashboard.access",
+    () =>
+      bulkMovePOST(
+        send("POST", {
+          conversationIds: [ID],
+          destinationInboxId: ID,
+          reason: "Wrong inbox",
+        }),
+      ),
+    member("missionary"),
+  ],
+  [
+    "conversation move retry",
+    "requires admin.dashboard.access",
+    () => moveRetryPOST(send("POST", { batchOperationId: ID })),
+    member("missionary"),
+  ],
+  [
+    "ministry update create",
+    "requires a missionary membership",
+    () => postsPOST(send("POST", { content: "News" })),
+    member("staff", "development"),
+  ],
+  [
+    "ministry update change",
+    "requires a missionary membership",
+    () => postPATCH(send("PATCH", { content: "News" }), params({ postId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "ministry update delete",
+    "requires a missionary membership",
+    () => postDELETE(send("DELETE"), params({ postId: ID })),
+    member("staff", "development"),
+  ],
+  [
+    "donor portal profile change",
+    "requires a donor membership",
+    () => donorPortalPATCH(send("PATCH", { firstName: "Ada" })),
+    member("missionary"),
+  ],
+];
+
+describe("AL-3537: an action the approved plan gives to one right refuses a signed-in caller who holds others", () => {
+  it.each(REFUSALS)(
+    "%s: refused with 403 naming the right (%s), before any data access",
+    async (_action, right, call, without) => {
+      session = without;
+      const response = await inSession(call);
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(await response.json())).toContain(right);
+      expect(h.touched).toEqual([]);
+      expect(h.getAdminClient).not.toHaveBeenCalled();
+    },
+  );
 });
