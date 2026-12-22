@@ -4,7 +4,7 @@
 | -------------------------------------------------------- | -------- | ----------------------------------- |
 | `public.update_donor_portal_profile(uuid, jsonb, jsonb)` | DEFINER  | `postgres` (owner), `authenticated` |
 
-`20270251020000_ism07_donor_giving_preferences_merge.sql` replaces
+`20270255030000_ism07_donor_giving_preferences_merge.sql` replaces
 `public.update_donor_portal_profile` in place, keeping its signature, owner,
 security, empty search path and grants. It revokes `PUBLIC`, `anon` and
 `authenticated` and then grants `authenticated` again, as
