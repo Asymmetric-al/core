@@ -149,16 +149,29 @@ export interface EveEngineeringMonitorGateResult {
     | "governance_blocked";
 }
 
+export const EVE_ENGINEERING_MONITOR_RUN_STATUSES = [
+  "blocked",
+  "failed",
+  "running",
+  "succeeded",
+  "suppressed",
+] as const;
+
+interface MonitorRunSummary {
+  status: (typeof EVE_ENGINEERING_MONITOR_RUN_STATUSES)[number];
+  findingCount: number;
+}
+
 export interface EveEngineeringMonitorAdminView {
-  configs: EveEngineeringMonitorConfig[];
+  configs: (EveEngineeringMonitorConfig & {
+    lastRun: MonitorRunSummary | null;
+  })[];
   findings: EveEngineeringFinding[];
-  recentRuns: {
+  recentRuns: (MonitorRunSummary & {
     id: string;
     monitorId: string;
-    status: "blocked" | "failed" | "running" | "succeeded" | "suppressed";
     reason?: string;
-    findingCount: number;
     startedAt: string;
     completedAt?: string;
-  }[];
+  })[];
 }

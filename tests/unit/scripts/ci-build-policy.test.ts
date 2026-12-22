@@ -261,6 +261,51 @@ describe("compilation targets", () => {
   });
 });
 
+describe("CI compilation identity", () => {
+  it.each([
+    ["", "", "release=ci-compile sha="],
+    ["manual", "", "release=manual sha=commit"],
+    ["", "fixture", "release= sha=commit"],
+  ])(
+    "separates compile-only builds from release builds (%s, %s)",
+    (release, upload, expected) => {
+      const directory = mkdtempSync(path.join(tmpdir(), "ci-compile-"));
+
+      try {
+        writeFileSync(
+          path.join(directory, "package.json"),
+          JSON.stringify({
+            scripts: {
+              "build:donor": "echo release=$SENTRY_RELEASE sha=$GITHUB_SHA",
+            },
+          }),
+        );
+
+        const output = execFileSync(
+          process.execPath,
+          [path.resolve("scripts/verify/ci-build-policy.mjs"), "--build"],
+          {
+            cwd: directory,
+            encoding: "utf-8",
+            env: {
+              PATH: process.env.PATH,
+              CI_BUILD_APPS: '["donor"]',
+              GITHUB_SHA: "commit",
+              SENTRY_AUTH_TOKEN: upload,
+              SENTRY_RELEASE: release,
+            },
+            stdio: "pipe",
+          },
+        );
+
+        expect(output.trim()).toBe(expected);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe("required CI gate", () => {
   const results = {
     plan: "success",

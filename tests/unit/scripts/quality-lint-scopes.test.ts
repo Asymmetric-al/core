@@ -579,11 +579,27 @@ describe("lint scopes through the real root config", () => {
   });
 
   it(
-    "checks inferred JavaScript promises even when discarded with void",
+    "checks inferred JavaScript promises, arrays and awaited values",
     () => {
       const file = "scripts/promises.mjs";
+      const array = "scripts/array.mjs";
 
       const result = lintRootFiles({
+        [array]: [
+          "export const items = [1, 2];",
+          "",
+          "delete items[0];",
+          "",
+          "for (const key in items) {",
+          "  if (Object.hasOwn(items, key)) {",
+          "    console.log(key);",
+          "  }",
+          "}",
+          "",
+          "const count = items.length;",
+          "",
+          "export const value = await count;",
+        ].join("\n"),
         [file]:
           "void Promise.resolve(1);\n\n[1].forEach(async (n) => { await Promise.resolve(n); });\n",
       });
@@ -592,6 +608,9 @@ describe("lint scopes through the real root config", () => {
         expect.arrayContaining([
           { file, line: 1, rule: "typescript/no-floating-promises" },
           { file, line: 3, rule: "typescript/no-misused-promises" },
+          { file: array, line: 3, rule: "typescript/no-array-delete" },
+          { file: array, line: 5, rule: "typescript/no-for-in-array" },
+          { file: array, line: 13, rule: "typescript/await-thenable" },
         ]),
       );
     },

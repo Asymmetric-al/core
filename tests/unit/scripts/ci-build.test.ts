@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -90,11 +91,23 @@ describe("ci-build command planning", () => {
     const api = tasks.find(({ taskId }) => taskId === "@asym/api#build");
     assert.isDefined(api);
 
+    const sharedInputs = [
+      "../../.bun-version",
+      "../../.node-version",
+      "../../package.json",
+      "../../tooling/quality/typecheck.mts",
+      "../../scripts/lib/invoked-directly.mjs",
+      "../../scripts/repair-workspace-links.mjs",
+      "../../scripts/run-with-ci-env.mjs",
+      "../../scripts/verify/ci-build.mjs",
+      "../../scripts/verify/ci-build-policy.mjs",
+      ...readdirSync("vendor/react-pdf-packages")
+        .filter((name) => name.endsWith(".tgz"))
+        .map((name) => `../../vendor/react-pdf-packages/${name}`),
+    ];
+
     expect(Object.keys(api.inputs)).toEqual(
-      expect.arrayContaining([
-        "../../tooling/quality/typecheck.mts",
-        "../../scripts/lib/invoked-directly.mjs",
-      ]),
+      expect.arrayContaining(sharedInputs),
     );
     expect(api.resolvedTaskDefinition.env).not.toContain("GITHUB_SHA");
 
@@ -113,6 +126,7 @@ describe("ci-build command planning", () => {
       );
       expect(Object.keys(task.inputs), app.id).toEqual(
         expect.arrayContaining([
+          ...sharedInputs,
           "../../scripts/sentry/next-config.mjs",
           "../../scripts/resolve-monorepo-root.mjs",
           ...(app.id === "missionary"
