@@ -65,8 +65,7 @@ judges. Zero stays zero.
 
 ### Test target
 
-The loader, the drills and the stand-ins write freely, so test their guard before you load anything (`BS-05`,
-`VAL-21`).
+The loader and the stand-ins write freely, so test their guard before you load anything (`BS-05`, `VAL-21`).
 
 - Offer each of them a database that is not marked `disposable`. Then offer a hosted one that is marked but is not on
   the repository's list of test targets. Both are refused, with nothing written and no call to an outside service.
@@ -195,9 +194,9 @@ _Must be seen._
   Account. The receipt becomes current again at 100.00 under the same number. The old loss notice changes nothing.
 
 _While the dispute is open._ Hard close a month in Native books. The 100.00 that Stripe took shows as a receivable
-from the processor, as 60.00, 39.00 and 1.00 in the gift's own Fund shares. Revenue has not moved, and Core's
-processor register agrees with Stripe's balance. The loss clears that receivable against the reversal. The later win
-restores revenue and leaves the receivable at zero.
+from the processor, as 60.00, 39.00 and 1.00, line by line. Revenue has not moved, and Core's processor register
+agrees with Stripe's balance. The loss clears that receivable against the reversal. The later win restores revenue and
+leaves the receivable at zero.
 
 _A dispute that is won without a loss_ clears the receivable, and revenue never moves. If a dispute has ended and any
 Fund still has a balance left from it, the period cannot hard close.
@@ -207,14 +206,17 @@ Fund still has a balance left from it, the period cannot hard close.
 **The donor gets the right benefit disclosure** · Stage `0e`, `FRC`, `VAL-00D`, `GL-124`
 
 _Set up._ A card gift of 275.37 that includes a banquet seat worth 30.12 under the sample disclosure policy. Beside
-it, the same gift of 275.37 with no benefit. The amount is above both U.S. disclosure thresholds, 75 and 250 dollars.
+it, the same gift of 275.37 where the intake recorded that the donor received nothing in return, and a gift of 60.00
+with nothing to disclose. The amount of 275.37 is above both U.S. disclosure thresholds, 75 and 250 dollars.
 
-_Do._ Issue both receipts, download them as the donor and as staff, and reissue the first.
+_Do._ Issue the three receipts, download them as the donor and as staff, and reissue the first.
 
 _Must be seen._
 
-- The first receipt shows 275.37, the seat, 30.12 and a deductible amount of 245.25. The other shows 275.37 deductible
-  and looks exactly as Core's receipts look today.
+- The first receipt shows 275.37, the seat, 30.12 and a deductible amount of 245.25. The second shows 275.37
+  deductible and says that the donor received nothing in return. The third looks exactly as Core's receipts look
+  today.
+- Repeat the second gift without that record from the intake. Its receipt does not say "nothing".
 - The disclosure file exists as soon as the receipt is issued. Donor and staff both see it become ready and can
   download it, and its mail goes out once.
 - The reissue keeps the number, the seat, 30.12 and 245.25. It adds no gift and has no accounting effect. Files
@@ -462,8 +464,9 @@ _Must be seen in the statements._
   flow. Ending cash, restricted cash included, ties to Financial Position.
 - Balances carry into the new year by Fund, net-asset class and restriction. Income and expense start again at zero,
   with no closing entry (`GL-023`).
-- An error from before the Native books adjusts the opening balance on a line of its own. Only a person can make it,
-  and it is neither activity nor cash flow (`GL-022`).
+- An error from before the current Native books adjusts the opening balance on a line of its own. Only a person can
+  make it, and it is neither activity nor cash flow. If it changes cash, Cash Flows starts from the adjusted opening
+  cash (`GL-022`).
 
 _Must be seen after the reopening._
 
@@ -1035,7 +1038,7 @@ _Must be seen._
 
 **Stage `2B-4a`, after Build Acceptance** · `ADR-0245`, `BK-42`
 
-This test belongs to Asym's own billing, so `VAL-21` does not wait for it. It needs no live charge and no paid pilot.
+This test belongs to Asym's own billing, so `VAL-21` does not wait for it. It needs no live charge.
 
 _Do._ In billing test mode, record two billable units in A and three in B, covering both seats and the email channel.
 Send one of A's units again. Let A's invoice fail, and take A through the grace period into read-only.
@@ -1057,8 +1060,8 @@ _Must be seen._
 **The build is accepted when all of this is true.**
 
 - Every stage up to Build Acceptance does what its _Done when_ in §6 says, including what no scenario here touches.
-  The 36 results of `BA-01` to `BA-18` in both modes do not prove, for example, the restore rehearsal of the books or
-  the reference books.
+  The 36 results of `BA-01` to `BA-18` in both modes do not prove, for example, the restore test of the books or the
+  reference books.
 - `BA-01` to `BA-18` pass with AI off and with AI on.
 - No amount differs from the expected one, nothing crosses tenants or leaves sealed care, no effect falls outside a
   grant, tier or approval, and every expected refusal happens.
@@ -1073,8 +1076,7 @@ or the plan, and fix it there. Every fixed defect leaves a regression test. Keep
 later pass. Never loosen an expectation to pass.
 
 **What waits and does not hold acceptance:** Asym's own billing (Stage `2B-4a`), the certified proof of disposal
-(`PW-04`), cases that need cash or checks (`PW-02`), and everything in §9A. Say that these are waiting, and never
-count them as passed.
+(`PW-04`), and cases that need cash or checks (`PW-02`). Say that these are waiting, and never count them as passed.
 
 _Example of a useful report._ **`BA-03`, AI on, Stripe test mode: failed.** The donor chose G. The new card was saved
 and nothing was charged, but G still used the old card and the customer default had changed. The request stays open.

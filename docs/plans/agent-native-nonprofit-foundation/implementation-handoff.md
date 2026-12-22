@@ -19,8 +19,7 @@ As of 22 December 2026 nothing in the plan has been built.
 1. [implementation-plan.md](./implementation-plan.md) is the plan. Among these documents it governs. Core's ADRs
    and OpenSpec specs stay in force until your pull request amends them (§5). Read §1 and §1A first, then the stage
    you are working on in §6 and the parts of §3 it points to.
-2. §9 holds the decisions, with a short reason for each. §9A lists what must be true before real use. It never holds
-   your work.
+2. §9 holds the decisions, with a short reason for each.
 3. [acceptance-tests.md](./acceptance-tests.md) holds detailed scenarios for Build Acceptance and for single stages.
    If your design uses other names than a scenario does, keep what it observes and use your names. Where a scenario
    and the plan disagree, the plan wins.
@@ -47,8 +46,8 @@ you wait.
 
 ## Lines you must not cross
 
-- **Sample data only.** No real organization's records, no live money and no live sealed care until §9A is met for
-  that use.
+- **Sample data only.** No real organization's records, no live money and no live sealed care. The owner decides when
+  a real organization starts.
 - **Protections do not move (`BS-05`).** Nothing relaxes tenant isolation, the hiding of sealed care, separation of
   duties, the list of things only people may do, limits a tenant has tightened, or consent. Never weaken a test to
   make it pass.
@@ -85,8 +84,8 @@ one against current `develop` before you rely on it.
 
 **OpenSpec**
 
-- Seven of the changes the plan names did not exist yet. The stage index in §6 marks them _new_. Create one when you
-  need it, and rename or combine them as you see fit.
+- The stage index in §6 marks the changes that did not exist yet as _new_. Create one when you need it, and rename or
+  combine them as you see fit.
 - `A1` to `A10` in §5 are not in Core's text yet. Each one belongs in the pull request that first needs it.
 
 **Pull requests and CI**
@@ -110,8 +109,8 @@ touch the first pieces. Look each one up on GitHub before you start on that piec
   license inventory, and change how Eve is built, after it.
 - `#3389`, `#3456`, `#3469` and `#3496` (queued) change Eve screens, routes or exports. You can write the Eve refusal
   tests now. Move or delete Eve code after these four.
-- `#3533` (not queued) corrects the wording on Eve access in six ADRs and some accounting text. Leave those sentences to
-  it.
+- `#3533` (not queued) changes 167 files, among them the wording on Eve access in six ADRs and some accounting text.
+  Leave the sentences it changes to it.
 - `#3520` (not queued) refuses a new migration that can wait more than five seconds for a lock, or that runs its own
   transaction without a _Recovery_ paragraph in its header. Write yours that way now.
 - `#3513` (not queued) adds a worker that deletes expired import files. The restore fences must stop it too.
@@ -152,8 +151,9 @@ touch the first pieces. Look each one up on GitHub before you start on that piec
 
 - Issue #3551 writes both from §3.6 of the plan. Check that the number 0246 is still free when they are ready to merge.
 - An early draft made older choices, listed in §9.6. It is not in the repository, and the plan wins over it.
-- Do not write that a consequential books action by an agent will always need a person. In this build nothing posts to
-  the books unattended, but the plan leaves later releases open.
+- Do not write that a consequential books action by an agent will always need a person. In this build no agent posts
+  to the books without a person. Core posts releases itself, by the confirmed policy. The plan leaves later releases
+  open for agents.
 
 **Points people get wrong**
 
@@ -165,11 +165,9 @@ touch the first pieces. Look each one up on GitHub before you start on that piec
   Core and has never run on PostgreSQL. Its cost is unmeasured too, and a simple design may hold up a tenant's inbound
   mail while a seal starts. Ref 6.12 of the reference lists what waits. Test the race between a seal and an arriving
   reply first.
-- **No clinician or lawyer has read the care, retention or crisis rules.**
-- **The CPA has confirmed the twelve accounting defaults,** as the owner reported on 22 December 2026. That report
-  does not mention two newer rules: a hard close waits for every due release (`GL-020`), and how an open card dispute
-  is shown (`GL-052`). It does not cover the accounting paragraphs the plan cites either (`GL-002`).
 - **Vendor behavior was mostly read, not tested,** from public pages on 10 December 2026.
 - **No real model has completed a task here** (`FD-SCOPE-03`).
 
 Build these as the plan says, and expect to find faults.
+
+The owner reported on 22 December 2026 that a lawyer, a CPA and a clinician have all signed off.

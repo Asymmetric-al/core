@@ -1,7 +1,7 @@
 # Asym Core: Agent-Native Missions Platform — Implementation Reference
 
 - **Optional background.** It explains the subjects of the [implementation plan](./implementation-plan.md) (revision
-  `v63`) in more depth. The plan can be built without it.
+  `v64`) in more depth. The plan can be built without it.
 - **Not a source of requirements.** What to build, what must hold, who approves and when something is done stands in
   the plan, the [acceptance tests](./acceptance-tests.md) and the [handoff](./implementation-handoff.md). Nothing here
   adds to them or changes them.
@@ -49,7 +49,7 @@
 - **Ref 10. The native ledger: rules and postings.** 10.1 The data · 10.2 Letting PostgreSQL keep the balance · 10.3 A
   small chart for the examples · 10.4 Gifts, fees, payouts and disputes · 10.5 Restrictions, transfers, advances and
   deficits · 10.6 Support, agency and payroll · 10.7 Promises, conditions, benefits and gifts in kind · 10.8 Earlier
-  years and the wire of `UC20` · 10.9 The standards behind the rules · 10.10 What each entity's CPA settles
+  years and the wire of `UC20` · 10.9 The standards behind the rules · 10.10 Options for an entity's policy
 - **Ref 11. The native ledger: operations, close and reports.** 11.1 Registers and bank statements · 11.2 Matching and
   reconciling · 11.3 Vendors, bills and payments · 11.4 Tax facts of a payment · 11.5 Organization cards · 11.6 Grants
   paid out, shared costs, assets and budget · 11.7 Closing a period · 11.8 Late facts, reopening and year end · 11.9
@@ -84,7 +84,7 @@ it to do the work.
   Core. Another design that keeps the plan's result is just as good, and a simpler one is better.
 - If a sentence here seems to say something other than the plan, the acceptance tests or the handoff, follow them, and
   correct or delete the sentence here.
-- This file matches revision `v63` of the plan. When a rule in the plan changes, search this file for the same id and
+- This file matches revision `v64` of the plan. When a rule in the plan changes, search this file for the same id and
   correct or delete what no longer fits. Deleting is always safe, because the plan stands without it.
 
 ### Ref 1.2 What is in it
@@ -404,21 +404,21 @@ _Plan:_ §2.1, `AL-2910`.
 `docs/audits/core-crm-cms-database-implementation-record.md` tracks them. The record lags behind: it counts `WP12` and
 `WP13` as without merged work, while their migrations are in the tree.
 
-| Package          | In the source                                                                                        | Not found in the source                                                                           |
-| ---------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `WP2`, `WP4a`    | Memberships, request tenant, command openings, operator list                                         |                                                                                                   |
-| `WP3a`           | Provisioning, `platform.set_tenant_status`, Sites and domains                                        |                                                                                                   |
-| `WP4b`           | Commands for Support, care, settings and Eve                                                         | Some uses of the service key remain, each listed in the allowlist file                            |
-| `WP5`            | Parties, account links, account claims, worker safety fields                                         | Removal of the old columns, such as `missionaries.profile_id`                                     |
-| `WP7`            | `public.site_releases`, publishing commands, public readers behind `PUBLIC_RELEASES_ENABLED`         |                                                                                                   |
-| `WP8b`, `WP8b-3` | Posting, receipt facts and files, mail gateway and events                                            | Removal of `contribution_receipt_snapshots`                                                       |
-| `WP8c`           | Change requests, refunds, disputes, comparison with Stripe                                           |                                                                                                   |
-| `WP12`           | Tables, commands and reducers of `20270230010000_wp12_schema.sql` and the files after it             |                                                                                                   |
-| `WP13`           | Import tables and commands of `20270240010000_al2686_wp13_contract.sql` and the files after it       |                                                                                                   |
-| `WP14`           | Nothing of its own yet. `WP5` brought `private.party_restricted` and `public.reveal_worker_identity` | A clearance right, access grants, a separate log of sensitive reads, country risk                 |
-| `WP9`, `WP10`    |                                                                                                      | The journey test, a restore rehearsal, tenant export, erasure of a person, a second copy of files |
-| `N5`, `N6`       | Domain onboarding, `private.staff_sessions` and fresh proof                                          |                                                                                                   |
-| `N7`, `N8`       |                                                                                                      | Replacing or losing a domain, a release check through a test domain                               |
+| Package          | In the source                                                                                        | Not found in the source                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `WP2`, `WP4a`    | Memberships, request tenant, command openings, operator list                                         |                                                                                              |
+| `WP3a`           | Provisioning, `platform.set_tenant_status`, Sites and domains                                        |                                                                                              |
+| `WP4b`           | Commands for Support, care, settings and Eve                                                         | Some uses of the service key remain, each listed in the allowlist file                       |
+| `WP5`            | Parties, account links, account claims, worker safety fields                                         | Removal of the old columns, such as `missionaries.profile_id`                                |
+| `WP7`            | `public.site_releases`, publishing commands, public readers behind `PUBLIC_RELEASES_ENABLED`         |                                                                                              |
+| `WP8b`, `WP8b-3` | Posting, receipt facts and files, mail gateway and events                                            | Removal of `contribution_receipt_snapshots`                                                  |
+| `WP8c`           | Change requests, refunds, disputes, comparison with Stripe                                           |                                                                                              |
+| `WP12`           | Tables, commands and reducers of `20270230010000_wp12_schema.sql` and the files after it             |                                                                                              |
+| `WP13`           | Import tables and commands of `20270240010000_al2686_wp13_contract.sql` and the files after it       |                                                                                              |
+| `WP14`           | Nothing of its own yet. `WP5` brought `private.party_restricted` and `public.reveal_worker_identity` | A clearance right, access grants, a separate log of sensitive reads, country risk            |
+| `WP9`, `WP10`    |                                                                                                      | The journey test, a restore test, tenant export, erasure of a person, a second copy of files |
+| `N5`, `N6`       | Domain onboarding, `private.staff_sessions` and fresh proof                                          |                                                                                              |
+| `N7`, `N8`       |                                                                                                      | Replacing or losing a domain, a release check through a test domain                          |
 
 An empty cell does not say that the package is complete. It means that this reading did not look for gaps there.
 
@@ -1390,7 +1390,7 @@ this design, so the log cannot hold one.
 
 ### Ref 5.11 Crisis records and stewardship
 
-_Plan:_ Stage `1A-γ`, `BD-12`, `BD-26`, `PQ-09`.
+_Plan:_ Stage `1A-γ`, `BD-12`, `BD-26`.
 
 - **Contact tree.** Each line has a person, a channel, an order, who calls and when the line was last checked. It
   prints as a call list. Printing counts as a read.
@@ -1979,10 +1979,10 @@ be extended and never shortened (_S3 Object Lock_).
 
 ### Ref 7.4 What storage providers do
 
-_Plan:_ §9.5, `BD-07`, `FD-WORM-01`, `TS-01`, `PQ-10`.
+_Plan:_ §9.5, `BD-07`, `FD-WORM-01`, `TS-01`.
 
-_Facts,_ read on 22 December 2026. The hosting owner picks the launch storage (§9.5). "S3-compatible" does not promise
-these two features. Test them with 20 writers that race for one key in a locked, versioned bucket.
+_Facts,_ read on 22 December 2026. Asym's own deployment uses Amazon S3 (§9.5). "S3-compatible" does not promise these
+two features. Test them with 20 writers that race for one key in a locked, versioned bucket.
 
 | Storage          | Lock that nobody can lift                                                                          | Create only if absent                                          |
 | ---------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -2223,7 +2223,7 @@ saw, so it cannot end a later one. Each provider credential stores the restore i
 
 ### Ref 7.13 Care after a restore
 
-_Plan:_ §3.5(3), `[M-RESTORE]`, `E3-care`, `care-pitr`, `PQ-08`.
+_Plan:_ §3.5(3), `[M-RESTORE]`, `E3-care`, `care-pitr`.
 
 _Worked design._ _`private.care_restore_epochs`_ gives each organization a current restore number. A care approval and
 a place on a case count only if they were confirmed under that number. A restore raises it, which turns off all care
@@ -2373,11 +2373,11 @@ _Plan:_ §3.6(1), Stage `0e`, `BA-05`.
 _Worked design._ `private.receipt_file_template` takes the whole row of `public.gift_receipt_facts` in place of the
 version number.
 
-| Facts                                                        | First version | Later version |
-| ------------------------------------------------------------ | ------------- | ------------- |
-| Nothing to disclose                                          | 1             | 2             |
-| A benefit, a gift in kind or an intangible religious benefit | 3             | 4             |
-| Void                                                         | No file       | No file       |
+| Facts                                                                                                                                     | First version | Later version |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------- |
+| Nothing to disclose                                                                                                                       | 1             | 2             |
+| A benefit, a gift in kind, an intangible religious benefit, or a gift of $250 or more where the intake recorded that nothing was received | 3             | 4             |
+| Void                                                                                                                                      | No file       | No file       |
 
 **The callers at this commit:** `private.gift_receipt_files_seed`, `private.receipt_file_admitted`,
 `public.gift_receipt_file_claim`, `private.current_receipt_file_projection` and `private.receipt_target_admission`.
@@ -2400,9 +2400,9 @@ version number.
 
 ### Ref 8.6 The law behind disclosures
 
-_Plan:_ §3.6(1), §9A, `PB-1`, `BA-05`, `PQ-03`.
+_Plan:_ §3.6(1), `PB-1`, `BA-05`.
 
-These are U.S. federal rules. The wording waits for the CPA and tax counsel (§9A).
+These are U.S. federal rules.
 
 - **Payments above 75 dollars that are partly a gift and partly a purchase.** The charity must state in writing that
   the deduction is limited to the payment less the value of what the donor received, with a good faith estimate of
@@ -2421,7 +2421,7 @@ These are U.S. federal rules. The wording waits for the CPA and tax counsel (§9
 
 ### Ref 8.7 Checking that no real gift exists
 
-_Plan:_ §3.6(1), Stage `0e`, `BD-02`, `PQ-01`.
+_Plan:_ §3.6(1), Stage `0e`, `BD-02`.
 
 _Worked design._ The migration takes a `SHARE ROW EXCLUSIVE` lock on each table that a gift, refund, dispute or
 payment case can enter. That mode conflicts with the lock every insert takes (PostgreSQL locking). An insert under way
@@ -2576,7 +2576,8 @@ _Worked design._
    event for the outside journal.
 6. **Release.** Each waiting fact is settled by what the opening already holds (Ref 9.8). What it does not hold is
    released to the new books once the journal has the event. So no outside company holds entries from a change that a
-   lost database cannot prove.
+   lost database cannot prove. An entity that enters External releases nothing there that was posted before the change
+   began (§3.6(3)).
 
 **Races and crashes**
 
@@ -2770,8 +2771,8 @@ _Facts, read on 22 December 2026._
 ## Ref 10. The native ledger: rules and postings
 
 This chapter shows one way to store entries so that PostgreSQL itself keeps them balanced, and what the common
-postings look like in cents. It names the standard behind each rule and lists the choices of each entity's CPA. Daily
-work, close, statements and permissions are in Ref 11, releases and changes of books in Ref 9.
+postings look like in cents. It names the standard behind each rule and lists the options for an entity's policy.
+Daily work, close, statements and permissions are in Ref 11, releases and changes of books in Ref 9.
 
 ### Ref 10.1 The data
 
@@ -2993,9 +2994,9 @@ Giving, and the −80.00 is flagged for correction before the close (§3.6(4.3))
 100.00 more (w) and General with 100.00 less. The release moved no cash.
 
 **A purpose met before the gift.** _Example._ Clinic spends 300.00 in March, with nothing to release. In April a donor
-gives 300.00 for "the March clinic costs", which posts as (r). Whether the March expense can release it is for the
-entity's CPA (§9.7). If it can, the release is dated no earlier than the gift. If it cannot, the 300.00 waits for a
-later expense.
+gives 300.00 for "the March clinic costs", which posts as (r). By the starting policy (§9.7) the March expense cannot
+release it, and the 300.00 waits for a later expense. Where an entity's policy allows it, the release is dated no
+earlier than the gift.
 
 **Time.** _Example._ 1,200.00 arrives in December 2026 for use in 2027. It posts as (r). On January 1, 2027 a release
 of 1,200.00 moves it to (w). An expense in December does not, because the money is unavailable until the time has
@@ -3070,13 +3071,13 @@ own valuation evidence. The entry names the gift it books (§3.6(3)).
 
 _Plan:_ §3.6(4.5), §3.6(4.7), `GL-014`, `GL-022`, `GL-062`–`GL-065`, `GL-069`.
 
-**An error in an earlier Native year.** _Example._ A cost of 480.00 of December 2027 was booked in Clinic and belongs
-to General. It is found in May 2028. After reopening, an exact reversal in Clinic and a linked new entry in General
-both carry the December date. The later periods are closed again in order (`GL-021`).
+**An error in an earlier year of the current books.** _Example._ A cost of 480.00 of December 2027 was booked in
+Clinic and belongs to General. It is found in May 2028. After reopening, an exact reversal in Clinic and a linked new
+entry in General both carry the December date. The later periods are closed again in order (`GL-021`).
 
-**An error from before the Native books.** _Example._ A cost of 350.00 was never in the opening. The entry debits net
+**An error from before the current books.** _Example._ A cost of 350.00 was never in the opening. The entry debits net
 assets (w) 350.00 and credits accrued costs. Its kind, _`prior_period_adjustment`_, gives it its own line beside the
-opening balance.
+opening balance. If such an error changes cash, Cash Flows starts from the adjusted opening cash.
 
 **The wire** (`UC20`, `BA-12`):
 
@@ -3125,11 +3126,12 @@ numbers the statement of activities 958-225. Later text points to 958-220 (_PwC 
 _Tax is a separate question._ For a deduction, the IRS asks whether the organization has full control of the money and
 discretion over its use (_IRS donor control_). That does not decide the class in the books.
 
-### Ref 10.10 What each entity's CPA settles
+### Ref 10.10 Options for an entity's policy
 
-_Plan:_ §9.7, §9A, `PQ-04`, `GL-046`, `GL-055`, `GL-068`.
+_Plan:_ §9.7, `GL-046`, `GL-055`, `GL-068`.
 
-These are common options, in no order of preference. Openings are in Ref 9 and reports in Ref 11.
+§9.7 has the starting policy. An entity's own CPA may choose another of these options. Openings are in Ref 9 and
+reports in Ref 11.
 
 - **Which Fund bears the processor's fee.** _General:_ gifts reach their Funds whole. _The gift's own Fund:_ each Fund
   shows its cost. _Fee cover first:_ what donors added is used first, and the rest still needs a Fund.
@@ -3154,9 +3156,6 @@ These are common options, in no order of preference. Openings are in Ref 9 and r
   program:_ money sent is an advance until costs are reported.
 - **Advances to field staff and partners.** _One account for each holder_ or _one for each project,_ with the holder
   on the line.
-
-The plan names two more rules for the entity's CPA to settle: due releases before a hard close (`GL-020`), and how
-money in an open dispute is shown (`GL-052`).
 
 ## Ref 11. The native ledger: operations, close and reports
 
@@ -3447,9 +3446,9 @@ change in everything else. If every other account has exactly one category, the 
 
 _Plan:_ §3.6(4.8), `GL-110` to `GL-113`.
 
-_Example._ A made-up entity, one year put into a few entries. Its sample policy lets General bear processor fees and
-calls them fundraising. A real entity's CPA settles which Fund bears them. _Free_ means without donor restrictions and
-_Restr._ means with them.
+_Example._ A made-up entity, one year put into a few entries. General bears the processor fees, as in the starting
+policy (§9.7), and the entity calls them fundraising. _Free_ means without donor restrictions and _Restr._ means with
+them.
 
 ```text
  1 Opening          Dr bank            Cr net assets        General 5,000.00 Free, Water 1,200.00 Restr.
@@ -3902,7 +3901,7 @@ Stripe. A good test checks that the second agent can neither see nor use a reque
 
 ### Ref 13.6 Running Core yourself
 
-_Plan:_ `E4`, §8.1, §3.5(3), `R4`, `VAL-00B`, `BD-06`, `PQ-11`.
+_Plan:_ `E4`, §8.1, §3.5(3), `R4`, `VAL-00B`, `BD-06`.
 
 - **Install and upgrade.** A test from nothing and a test on a filled copy find different faults. Compare the two
   schemas at the end. They should be equal.
@@ -3952,7 +3951,7 @@ also lists what the fourteen local proofs showed. The scenarios and pass marks a
 
 ### Ref 14.1 The stand-ins, one by one
 
-_Plan:_ §1A.5, `TS-01` to `TS-12`.
+_Plan:_ §1A.5, `TS-01` to `TS-10`, `TS-12`.
 
 §6, _Build Acceptance_, says which databases a stand-in refuses. `scripts/lib/environment-marker.mjs` already reads
 the `disposable` marker.
@@ -4005,7 +4004,7 @@ the `disposable` marker.
   that asks for an unknown tool. _Does not show:_ how good a model is.
 - **`TS-10` Payroll and bank files.** Keep them small enough to check by eye. Add a repeated line that is genuine and
   a total that is off by one cent.
-- **`TS-11` People** cannot be simulated. For **`TS-12` Load** see Ref 14.5.
+- **`TS-12` Load.** See Ref 14.5.
 
 ### Ref 14.2 Making a race happen on purpose
 
@@ -4074,7 +4073,7 @@ _Plan:_ `VAL-18a`, `VAL-00A-S1`, `[M-CARE]`.
 
 ### Ref 14.5 Sample workloads
 
-_Plan:_ §8.2, `VAL-11-1Ab`, `VAL-11a`, `VAL-11b`, `TS-12`, `PQ-14`.
+_Plan:_ §8.2, `VAL-11-1Ab`, `VAL-11a`, `VAL-11b`, `TS-12`.
 
 §8.2 has the targets. The sizes below are examples.
 
@@ -4144,8 +4143,7 @@ Each line names an event that would show a real need.
 #### Payments and subledgers
 
 - **Check printing.** An entity prints checks itself every week.
-- **Bank payment files** (`FD-ACCT-09`). Payment runs are too long to enter by hand, for example over 20 payments, and
-  counsel has answered (`PQ-17`).
+- **Bank payment files** (`FD-ACCT-09`). Payment runs are too long to enter by hand, for example over 20 payments.
 - **Customer invoices.** An entity sells on credit, or has grants that are paid for work done.
 - **A promises engine** (Phase 16). A campaign brings written pledges over several years.
 - **Multi-year outgoing grants.** An entity commits to pay a grantee over more than one year.
@@ -4668,8 +4666,8 @@ for them directly.
 | `BD-27`        | §3.5(3)                                                 | Ref 6.2, Ref 6.4                                      | Seal recovery                                                           |
 | `BD-28`        | Stage 2B-1, §9.4                                        | Ref 4.5                                               |                                                                         |
 | `BD-30`        | §9.4                                                    | Ref 3.3, Ref 4.2                                      |                                                                         |
-| `BD-31`        | §1, §3.6(4.6), Stage 2A-2, §9.1, §9A                    | Ref 11.2, Ref 11.7                                    | BA-13                                                                   |
-| `BD-32`        | §3.6(3), Stage 2A-2, §9.6, §9A                          | Ref 9.1                                               |                                                                         |
+| `BD-31`        | §1, §3.6(4.6), Stage 2A-2, §9.1                         | Ref 11.2, Ref 11.7                                    | BA-13                                                                   |
+| `BD-32`        | §3.6(3), Stage 2A-2, §9.6                               | Ref 9.1                                               |                                                                         |
 | `BK-01`        | §3.6(3)                                                 | Ref 9.1                                               |                                                                         |
 | `BK-02`        | §3.6(3), §8.2                                           | Ref 9.1                                               |                                                                         |
 | `BK-03`        | §3.6(3)                                                 | Ref 9.1                                               |                                                                         |
@@ -4705,10 +4703,10 @@ for them directly.
 | `BK-42`        | §3.6(3), Stage 2A-2, Stage 2B-3, §9.6                   | Ref 9.10, Ref 13.4                                    | BA-17, Billing continuity                                               |
 | `BK-43`        | §3.6(3), Stage 2A-2                                     | Ref 9.2                                               |                                                                         |
 | `BS-05`        | Top of the plan, §1A.2, Build Acceptance                | Ref 2.5                                               | Test target                                                             |
-| `CNS-09`       | §1A.7, §9A                                              | Ref 2.11                                              |                                                                         |
-| `E2`           | §1, §3.4(6), §6, Stage 2B-3, Stage 2B-4a, §8.2          | Ref 13.5                                              | Portability and self-host                                               |
-| `E4`           | §1, §6, Stage 2B-3, §8.2, §9A                           | Ref 13.6                                              | Portability and self-host                                               |
-| `E5`           | §1, §1A.5, §6, Stage 2B-3, §8.2, §9A                    | Ref 13.2, Ref 13.3                                    | BA-17                                                                   |
+| `CNS-09`       | §1A.7                                                   | Ref 2.11                                              |                                                                         |
+| `E2`           | §1, §3.4(6), §6, Stage 2B-3, §8.2                       | Ref 13.5                                              | Portability and self-host                                               |
+| `E4`           | §1, §6, Stage 2B-3, §8.2                                | Ref 13.6                                              | Portability and self-host                                               |
+| `E5`           | §1, §1A.5, §6, Stage 2B-3, §8.2                         | Ref 13.2, Ref 13.3                                    | BA-17                                                                   |
 | `EMP-01`       | §4, §8.1                                                | Ref 10.2, Ref 14.6                                    |                                                                         |
 | `EMP-02`       | §4                                                      | Ref 14.6                                              |                                                                         |
 | `EMP-03`       | §4                                                      | Ref 14.6                                              |                                                                         |
@@ -4725,7 +4723,7 @@ for them directly.
 | `EMP-14`       | §4                                                      | Ref 14.6                                              |                                                                         |
 | `FD-ACCT-01`   | §3.6(4.1), §9.6                                         | Ref 15.1                                              |                                                                         |
 | `FD-ACCT-02`   | §3.6(4.9), §9.6                                         | Ref 11.12                                             |                                                                         |
-| `FD-ACCT-09`   | §3.6(4.1), §9.6, §9A                                    | Ref 15.1                                              |                                                                         |
+| `FD-ACCT-09`   | §3.6(4.1), §9.6                                         | Ref 15.1                                              |                                                                         |
 | `FD-ACCT-11`   | §3.6(4.3), §9.2                                         | Ref 8.2                                               |                                                                         |
 | `FD-ACCT-13`   | §3.6(4.9), §9.6                                         | Ref 2.2                                               |                                                                         |
 | `FD-AUTH-01`   | §1A.7, §9.4                                             | Ref 4.2                                               |                                                                         |
@@ -4734,7 +4732,7 @@ for them directly.
 | `FD-SCOPE-02`  | Stage 2B-4a, §9.1                                       | Ref 13.7                                              |                                                                         |
 | `FD-TRIAGE-01` | §1A.7, §3.5(4), §8.2, §9.3                              | Ref 6.13, Ref 15.2                                    |                                                                         |
 | `FD-WORM-01`   | §3.5(3), Stage 1A, §9.5                                 | Ref 7.3, Ref 7.4                                      |                                                                         |
-| `GL-002`       | §3.6(4.1), §9A                                          | Ref 10.9                                              |                                                                         |
+| `GL-002`       | §3.6(4.1)                                               | Ref 10.9                                              |                                                                         |
 | `GL-003`       | §3.6(4.1), §5                                           | Ref 10.9                                              |                                                                         |
 | `GL-004`       | §2.3, §3.6(4.1), §9.6                                   | Ref 11.1, Ref 11.15, Ref 15, Ref 15.1                 |                                                                         |
 | `GL-005`       | §3.6(4.1), §9.6                                         | Ref 2.4                                               |                                                                         |
@@ -4742,7 +4740,7 @@ for them directly.
 | `GL-007`       | §3.6(4.2), §9.7                                         | Ref 10.1, Ref 10.3                                    |                                                                         |
 | `GL-008`       | §3.6(4.2)                                               | Ref 10.1, Ref 10.2                                    | BA-12                                                                   |
 | `GL-009`       | §3.6(4.2)                                               | Ref 10.1, Ref 10.2                                    | BA-12                                                                   |
-| `GL-010`       | §3.6(4.2)                                               | Ref 10.1, Ref 10.2, Ref 10.4                          |                                                                         |
+| `GL-010`       | §3.6(3), §3.6(4.2)                                      | Ref 10.1, Ref 10.2, Ref 10.4                          |                                                                         |
 | `GL-011`       | §3.6(4.2)                                               | Ref 10.1, Ref 10.2, Ref 10.6                          |                                                                         |
 | `GL-012`       | §3.6(4.2)                                               | Ref 10.1, Ref 10.2                                    |                                                                         |
 | `GL-013`       | §3.6(4.2)                                               | Ref 10.1, Ref 10.2                                    |                                                                         |
@@ -4752,7 +4750,7 @@ for them directly.
 | `GL-017`       | §3.6(4.6)                                               | Ref 11.7                                              |                                                                         |
 | `GL-018`       | §3.6(4.6)                                               | Ref 11.7                                              |                                                                         |
 | `GL-019`       | §3.6(4.6)                                               | Ref 10.2, Ref 11.7, Ref 11.8                          | Close and posting                                                       |
-| `GL-020`       | §3.6(4.6), §9A                                          | Ref 10.10, Ref 11.7                                   | BA-11, Close and posting                                                |
+| `GL-020`       | §3.6(4.6)                                               | Ref 11.7                                              | BA-11, Close and posting                                                |
 | `GL-021`       | §3.6(4.7)                                               | Ref 10.8, Ref 11.8                                    | BA-10                                                                   |
 | `GL-022`       | §3.6(4.7), §5, §9.7                                     | Ref 10.8, Ref 11.8                                    | BA-10, BA-13, Close and posting                                         |
 | `GL-023`       | §3.6(4.6)                                               | Ref 11.8                                              | BA-13                                                                   |
@@ -4767,7 +4765,7 @@ for them directly.
 | `GL-048`       | §3.6(4.3), §9.7                                         | Ref 10.5                                              |                                                                         |
 | `GL-050`       | §3.6(4.3), §9.7                                         | Ref 10.4                                              |                                                                         |
 | `GL-051`       | §3.6(4.3), §9.7                                         | Ref 10.4                                              |                                                                         |
-| `GL-052`       | §3.6(4.4), §9.7, §9A                                    | Ref 10.4, Ref 10.10                                   | BA-04, BA-10                                                            |
+| `GL-052`       | §3.6(4.4), §9.7                                         | Ref 10.4                                              | BA-04, BA-10                                                            |
 | `GL-053`       | §3.6(4.3), §9.7                                         | Ref 10.4, Ref 10.5                                    |                                                                         |
 | `GL-054`       | §3.6(4.3), §9.7                                         | Ref 10.5                                              | BA-13                                                                   |
 | `GL-055`       | §3.6(4.3), §9.7                                         | Ref 10.6, Ref 10.10                                   | BA-01                                                                   |
@@ -4801,7 +4799,7 @@ for them directly.
 | `GL-111`       | §3.6(4.8)                                               | Ref 11.9, Ref 11.10                                   |                                                                         |
 | `GL-112`       | §3.6(4.8), §9.7                                         | Ref 11.9, Ref 11.10                                   | BA-13                                                                   |
 | `GL-113`       | §3.6(4.5), §3.6(4.8)                                    | Ref 11.3, Ref 11.9, Ref 11.10                         | Native payables and tax withholding                                     |
-| `GL-114`       | §3.6(4.8), §9.7                                         | Ref 11.11                                             |                                                                         |
+| `GL-114`       | §3.6(4.8)                                               | Ref 11.11                                             |                                                                         |
 | `GL-115`       | §3.6(4.8)                                               | Ref 11.11                                             | BA-13                                                                   |
 | `GL-116`       | §3.6(4.8)                                               | Ref 11.11                                             | BA-13                                                                   |
 | `GL-117`       | §3.6(4.8)                                               | Ref 11.11                                             |                                                                         |
@@ -4867,16 +4865,7 @@ for them directly.
 | `OT-10`        | §3.1, Stage 1A, Stage 1B, §8.2                          | Ref 3.6                                               | BA-06, Agent actions                                                    |
 | `OT-11`        | §3.1, Stage 2B-5, §8.2                                  | Ref 3.6, Ref 4.3                                      | Conflicting evidence                                                    |
 | `OT-12`        | §1A.7, §3.1                                             | Ref 3.5, Ref 3.9                                      |                                                                         |
-| `PB-1`         | §3.6(1), §9.2, §9A                                      | Ref 8.6                                               |                                                                         |
-| `PQ-01`        | §9.2, §9.5, §9A                                         | Ref 8.7                                               |                                                                         |
-| `PQ-03`        | §9.2, §9A                                               | Ref 8.6                                               |                                                                         |
-| `PQ-04`        | §9.7, §9A                                               | Ref 10.10                                             |                                                                         |
-| `PQ-08`        | §3.5(3), §9.3, §9A                                      | Ref 7.13                                              |                                                                         |
-| `PQ-09`        | Stage 1A-γ, §9.3, §9A                                   | Ref 5.11                                              |                                                                         |
-| `PQ-10`        | §8.2, §9.4, §9.5, §9A                                   | Ref 7.4                                               |                                                                         |
-| `PQ-11`        | §3.6(2), §9.4, §9.5, §9A                                | Ref 13.6                                              |                                                                         |
-| `PQ-14`        | §8.2, §9A                                               | Ref 14.5                                              |                                                                         |
-| `PQ-17`        | §9.6, §9A                                               | Ref 15.1                                              |                                                                         |
+| `PB-1`         | §9.2                                                    | Ref 8.6                                               |                                                                         |
 | `PW-01`        | §1A.6, §3.4(6), §3.6(4.2), §3.6(4.4), §6, Stage 2A-2    | Ref 10.1, Ref 10.4                                    | BA-10                                                                   |
 | `PW-03`        | §1A.6, §6.0                                             | Ref 2.6                                               |                                                                         |
 | `R4`           | Stage 0a                                                | Ref 13.6                                              |                                                                         |
@@ -4887,15 +4876,14 @@ for them directly.
 | `T07`          | §2.3                                                    | Ref 2.8                                               |                                                                         |
 | `TS-01`        | §1A.5, §3.5(3), §6                                      | Ref 7.4, Ref 14.1                                     |                                                                         |
 | `TS-02`        | §1A.5                                                   | Ref 7.1, Ref 14.1, Ref 14.3                           |                                                                         |
-| `TS-03`        | §1A.5, §3.4(5), §6, §9A                                 | Ref 4.3, Ref 4.15, Ref 14.1                           |                                                                         |
+| `TS-03`        | §1A.5, §3.4(5), §6                                      | Ref 4.3, Ref 4.15, Ref 14.1                           |                                                                         |
 | `TS-04`        | §1A.5, Stage 1A                                         | Ref 7.5, Ref 14.1                                     |                                                                         |
-| `TS-05`        | §1A.5, §3.5(3), §6, §9A                                 | Ref 7.6, Ref 7.9, Ref 14.1                            | Care files                                                              |
+| `TS-05`        | §1A.5, §3.5(3), §6                                      | Ref 7.6, Ref 7.9, Ref 14.1                            | Care files                                                              |
 | `TS-06`        | §1A.5                                                   | Ref 13.2, Ref 14.1                                    |                                                                         |
 | `TS-07`        | §1A.5, §3.7(2)                                          | Ref 6.14, Ref 14.1                                    | BA-07, Care mail                                                        |
 | `TS-08`        | §1A.5                                                   | Ref 14.1                                              |                                                                         |
 | `TS-09`        | §1A.5                                                   | Ref 14.1                                              |                                                                         |
 | `TS-10`        | §1A.5, §3.6(4.2)                                        | Ref 14.1                                              | BA-10                                                                   |
-| `TS-11`        | §1A.5                                                   | Ref 14.1                                              |                                                                         |
 | `TS-12`        | §1A.5, §8.2                                             | Ref 14.1, Ref 14.5                                    | BA-16                                                                   |
 | `UC12`         | §1, §1A.6, §3.4, §6.0, Stage 2B-1                       | Ref 2.6                                               | BA-03                                                                   |
 | `UC14`         | §1, §3.4, §3.6(2), Stage 2B-5, §9.1, §9.2               | Ref 8.10                                              | BA-09                                                                   |
@@ -4915,15 +4903,15 @@ for them directly.
 | `VAL-08`       | §3.3, §8.2                                              | Ref 14.6, Ref 15.2                                    |                                                                         |
 | `VAL-09`       | §3.3, §8.2                                              | Ref 15.2                                              |                                                                         |
 | `VAL-10`       | §3.3, §8.2                                              | Ref 15.2                                              |                                                                         |
-| `VAL-11a`      | Stage 2B-1, Stage 2B-4a, §8.1, §8.2, §9A                | Ref 4.12, Ref 14.5                                    | BA-16                                                                   |
-| `VAL-11b`      | §1A.5, Stage 2B-2, Stage 2B-4a, §8.1, §8.2, §9A         | Ref 2.10, Ref 6.14, Ref 14.5                          | BA-16                                                                   |
-| `VAL-11-1Ab`   | §3.5(3), Stage 1A-β, §8.2, §9A                          | Ref 6.8, Ref 6.12, Ref 14.5                           |                                                                         |
-| `VAL-12`       | Stage 2B-3, §8.2, §9A                                   | Ref 13.5                                              | Disposal proof, Financial restore continuity, Portability and self-host |
-| `VAL-13`       | Stage 2B-5, Stage 2B-4b, §8.1, §8.2, §9A                | Ref 4.12                                              | BA-15                                                                   |
+| `VAL-11a`      | Stage 2B-1, §8.1, §8.2                                  | Ref 4.12, Ref 14.5                                    | BA-16                                                                   |
+| `VAL-11b`      | §1A.5, Stage 2B-2, §8.1, §8.2                           | Ref 2.10, Ref 6.14, Ref 14.5                          | BA-16                                                                   |
+| `VAL-11-1Ab`   | §3.5(3), Stage 1A-β, §8.2                               | Ref 6.8, Ref 6.12, Ref 14.5                           |                                                                         |
+| `VAL-12`       | Stage 2B-3, §8.2                                        | Ref 13.5                                              | Disposal proof, Financial restore continuity, Portability and self-host |
+| `VAL-13`       | Stage 2B-5, §8.1, §8.2                                  | Ref 4.12                                              | BA-15                                                                   |
 | `VAL-15`       | §8.2                                                    | Ref 15.2                                              |                                                                         |
 | `VAL-16a`      | Stage 2A-2, §8.2                                        | Ref 11.7, Ref 11.14                                   |                                                                         |
-| `VAL-16c`      | §3.6(3), §3.6(4.9), Stage 2A-2, §8.2, §9.6, §9A         | Ref 11.11                                             |                                                                         |
-| `VAL-16f`      | §3.6(4.9), Stage 2A-2, §8.2, §9A                        | Ref 7.14, Ref 11.13, Ref 11.14                        | Books recovery                                                          |
+| `VAL-16c`      | §3.6(3), §3.6(4.9), Stage 2A-2, §8.2, §9.6              | Ref 11.11                                             |                                                                         |
+| `VAL-16f`      | §3.6(4.9), Stage 2A-2, §8.2                             | Ref 7.14, Ref 11.13, Ref 11.14                        | Books recovery                                                          |
 | `VAL-17`       | §8.2                                                    | Ref 3.6, Ref 14.6                                     |                                                                         |
 | `VAL-18a`      | §3.1, §3.4(6), §3.5, Stage 2B-1, §8.2                   | Ref 3.6, Ref 3.7, Ref 4.11, Ref 14.3, Ref 14.4        | BA-06                                                                   |
 | `VAL-18b`      | §3.1, Stage 2B-1, §8.2                                  | Ref 3.4, Ref 4.7                                      |                                                                         |

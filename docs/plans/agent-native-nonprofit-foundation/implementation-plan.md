@@ -1,6 +1,6 @@
 # Asym Core: Agent-Native Missions Platform — Implementation Plan
 
-- **Revision:** `v63` (22 December 2026). The owner has cleared it for the build.
+- **Revision:** `v64` (22 December 2026). The owner has cleared it for the build.
 - **Standing:** a plan, not accepted intent. Core's ADRs and OpenSpec specs stay in force until the pull request that
   needs a change amends them (§5).
 - **Read with it:** [implementation-handoff.md](./implementation-handoff.md) first, and
@@ -20,10 +20,10 @@ build it is yours.
 - **When the plan is wrong or silent,** decide what best serves its intent, correct the plan along with your change,
   and carry on. Ask the owner only when an answer would change a promise to people, weaken a protection, or drop
   something the plan promises.
-- **What does not bend** is short: the protections in `BS-05` (§1A.2), sample data only until §9A allows more, and
-  Core's own repository rules.
-- **Core moves every day.** The facts about Core in this plan were last checked against `develop` at `8875c1d981`, on 22
-  December 2026. Check a fact before you rely on it. _Watch for_ marks the ones that have already misled someone.
+- **What does not bend** is short: the protections in `BS-05` (§1A.2), sample data only, and Core's own repository
+  rules.
+- **Core moves every day.** The facts about Core in this plan were last checked against `develop` at `8875c1d981`, on
+  22 December 2026. Check a fact before you rely on it. _Watch for_ marks the ones that have already misled someone.
 - **Read only what you need.** Start with §1 and §1A, then the stage you are building in §6 and the parts of §3 it
   names.
 - **Ids in brackets** are search handles, shared with the reference and the tests. You never need to look one up to
@@ -146,8 +146,6 @@ The owner set the scope on 10 and 11 December 2026, and on 22 December 2026 clea
   open to it, does authorized work, gets approval where needed and checks the outcome.
 - People can do everything with AI switched off.
 - Cut nothing to meet a timeline. This plan carries no schedule.
-- Write down what production needs (outside reviews, a CPA for each entity's opening, counsel, live activation) and
-  let none of it block the build (§9A).
 - An organization may close its workspace even when an entity has native books. Backups are kept, so that an
   accidental closure can be recovered from.
 - Support teams and SLA policies may be retired. Retention is designed for the complete system, with clear lines
@@ -156,17 +154,15 @@ The owner set the scope on 10 and 11 December 2026, and on 22 December 2026 clea
   (Phase 15). The archive an organization receives when it leaves (`E1`) and the closing package for native books
   (`BK-40`) are part of this build.
 
-On 22 December the owner also approved the plan's defaults and its changes to accepted Core text (§5), reported that
-the organization's CPA has confirmed the twelve accounting defaults (§9), and placed Asym's own billing after Build
-Acceptance.
+On 22 December the owner also approved the plan's defaults and its changes to accepted Core text (§5), and placed
+Asym's own billing after Build Acceptance. The owner also reported that a lawyer, a CPA and a clinician have signed
+off. Nothing in this plan waits for an outside approval.
 
 ### 1A.2 Scope rules
 
 - **Target (`BS-01`, `BS-11`).** Build every stage of §6 up to and including Build Acceptance, then Asym's own billing
-  (Stage `2B-4a`). The first paid pilot (Stage `2B-4b`) is live use and not part of the build. The build itself
-  touches no real organization's records, no live money and no live sealed care, and makes no public claim.
-- **What waits, and what it holds (`BS-02`, `BS-03`).** Anything that needs an outside party, the production system or
-  a real organization is in §9A. It holds live use and never the build.
+  (Stage `2B-4a`). The build uses sample data only: no real organization's records, no live money and no live sealed
+  care. It makes no public claim. The owner decides when a real organization starts.
 - **Decisions are made (`BS-04`).** §9 lists them. The owner can change one later, and then it is ordinary planned
   work.
 - **Protections do not move (`BS-05`).** Nothing in this plan relaxes tenant isolation, the hiding of sealed care,
@@ -179,19 +175,18 @@ Acceptance.
   there.
 - **AI off (`BS-08`).** No human workflow depends on an agent, a model or MCP.
 - **Honest tests (`BS-09`).** When a test of a protection fails, fix the product. Never loosen the test to pass.
-- **Nothing cut for time (`BS-10`).** A capability leaves the build only when it belongs to live use, to another
-  sector, or to a trigger that has not fired (§1A.7).
+- **Nothing cut for time (`BS-10`).** A capability leaves the build only when it belongs to another sector or waits
+  for a trigger (§1A.7).
 
-### 1A.3 Built, qualified, active
+### 1A.3 Built and active
 
 - **Built** means that a stage does what its _Done when_ says in a test environment and is merged under Core's own
   rules. Nothing more is needed before the next piece of work starts.
-- **Qualified** means that the matching lines of §9A are met. This matters only for live use.
 - **Active** means that an organization has switched it on. Building something never switches it on.
 
 _Watch for:_ a Core release migrates the production deployment too. It holds no real organization's data yet, but it
 is not a test environment. Put everything with an effect outside Core behind a switch that a person sets. Make every
-test loader, drill and stand-in refuse a database that is not a test target (§6, _Build Acceptance_).
+test loader and stand-in refuse a database that is not a test target (§6, _Build Acceptance_).
 
 ### 1A.4 Decisions
 
@@ -200,11 +195,10 @@ The decisions that need a reason are in §9. The rest are in the text.
 ### 1A.5 Test stand-ins
 
 Where a test environment lacks the real service or the real party, a stand-in lets the production code run unchanged.
-Only an address, a key or the party at the other end differs. A protected deployment refuses every stand-in. What a
-stand-in cannot show is in §9A.
+Only an address, a key or the party at the other end differs. A protected deployment refuses every stand-in.
 
-Some of these need an account with a vendor. Where you have none, build against a local stand-in, note the missing
-proof in §9A as still open, and carry on. A missing account never holds a stage.
+Some of these need an account with a vendor. Where you have none, build against a local stand-in, say so in the pull
+request, and carry on. A missing account never holds a stage.
 
 - **Write-once storage (`TS-01`).** A local S3 server with Object Lock, for example SeaweedFS. Show that when several
   writers race to create the same object, exactly one wins.
@@ -214,12 +208,12 @@ proof in §9A as still open, and carry on. A missing account never holds a stage
   registers, signs in through Core's consent page and calls MCP. Try the same thing once, early, on a hosted
   non-production project, because it is not certain that the hosted platform accepts a role for agents (§3.4(5)).
 - **Background workers (`TS-04`).** Each has its own limited database login, proved locally. Try the hosted login, and
-  the password reset after a hosted restore, once on a throwaway project before live care.
+  the password reset after a hosted restore, once on a throwaway project.
 - **Restores (`TS-05`).** `scripts/verify/backup-restore-proof.mjs` is the place to extend. On containers, restore
   care to a point in time, restore finance to a point in time, restore a self-hosted copy, and restore one tenant
   while another is under load. The tests call the restore of care `care-pitr` and the restore of finance
   `financial-pitr`. _Watch for:_ it is not known whether local Storage starts on a physically restored database. If it
-  does not, report the restore as a logical one and leave the physical step to §9A.
+  does not, report the restore as a logical one.
 - **Payments (`TS-06`).** Stripe test mode with test connected accounts, and a throwaway one for the disconnect in
   `E5`. Replay load as signed synthetic events.
 - **Mail (`TS-07`).** A local recorder that answers as the provider does, including its limit for the whole account,
@@ -231,9 +225,7 @@ proof in §9A as still open, and carry on. A missing account never holds a stage
   and sets no pass mark (`FD-SCOPE-03`).
 - **Payroll and bank files (`TS-10`).** Sample files, among them an unbalanced one that must be refused and a pay run
   that arrives twice.
-- **People (`TS-11`).** Comprehension, satisfaction, time saved and quality of outcome need real people, so they are
-  measured in live use only.
-- **Load (`TS-12`).** Write the workload down before the run. Production scale is for §9A.
+- **Load (`TS-12`).** Write the workload down before the run.
 
 ### 1A.6 Neighbouring work
 
@@ -271,6 +263,8 @@ None of these is rejected. Each opens when a real need appears.
 - **Missions capabilities.** Partner organizations that take part directly (`A6`, `UC09`), staff and volunteer
   coordination, optional strategy and assessments (`UC18`), wider marketing AI, and compliance automation.
 - **Other sectors (`A5`).**
+- **The first paid pilot (Stage `2B-4b`, `FD-PILOT-01`),** in which one organization gives its own agent one bounded
+  job.
 
 ## 2. Starting point
 
@@ -295,13 +289,14 @@ builds it twice.
   `add-workflow-studio-program-contracts`, `add-donor-dashboard-depth`, `add-public-ministry-pages` and
   `add-donor-development`.
 - **Two issues this plan closes.** Stages `0b` and `0c` meet `AL-2910` before `WP11`. Stages `2B-1`, `2B-3` and
-  `2B-4a` together meet `AL-2914` before any organization pays.
+  `2B-4a` together meet `AL-2914`.
 
 ### 2.3 Known defects and where each is fixed
 
 - **Private media could reach the wrong people (`T01`).** `WP4b`, checked in Stage `0d`. Private care files: Stage
   `1A-α`.
-- **Donation data could be read through GraphQL (`T02`).** `WP4b`, checked in Stage `0d`.
+- **Donation data could be read through GraphQL (`T02`).** `WP4b` removed the app's GraphQL route. The database's own
+  GraphQL endpoint gives what the tables give, and Stage `0d` checks both.
 - **A receipt could rest on wrong evidence (`T03`).** Stage `0e` (`[M-R1]`). `WP8b` retires
   `contribution_receipt_snapshots`.
 - **Care was open to too many (`T04`).** `WP4a`, `WP4b`, `WP5` and `WP14`. Eve: Stages `0b` and `0c`. After a restore:
@@ -341,7 +336,8 @@ ordinary code change.
 
 - **Small, static and typed** (`OT-01`, `OT-02`). It is one package, `@asym/ontology`, that screens, the server and
   the agent tools can all import. It describes five kinds of thing: concepts, relationships, roles, policies and
-  actions. It has no runtime input or output, stores no record and imports no other workspace package.
+  actions. It has no runtime input or output, stores no record and imports no other workspace package. Each kind gets
+  its type with its first entry, and `PR ONTO-0` ships concepts only.
 - **It describes and never decides** (`OT-03`). Permissions, thresholds, consent, tenant settings and grants stay with
   their owners. An entry points to them. A check in CI fails when an entry disagrees with the database, the capability
   registry or the field-policy manifest.
@@ -359,7 +355,8 @@ ordinary code change.
 
 **Checks (`OT-10`).** All run locally with no model.
 
-- No entry points to something missing, no two entries of a kind share a name, and every entry is used somewhere.
+- No entry points to something missing, no two entries of a kind share a name, and every entry is used somewhere. For
+  the CRM's concepts, used means that a CRM record link can store it.
 - Entries agree with the owners they describe, and screens and agent tools show the entry's own label.
 - **W9** Two tenants that differ only by one sealed care case give an agent exactly the same answers and refusals
   (`VAL-18a`).
@@ -421,7 +418,7 @@ agent.
 
 In this build, organizations get no agent of Asym's own and no model that Asym pays for. People bring their agents,
 and the AI features inside Core use the organization's own provider key. AI services managed by Asym, which Asym means
-to sell, come later (§9A).
+to sell, come later.
 
 **What people can do**
 
@@ -861,8 +858,7 @@ These things must be true of it.
   the chosen carers are still approved. If they are not, the content waits for care review and is shown to nobody.
 - **If the person vanishes before the intent is recorded,** the conversation stays hidden for a short grace period, so
   that they can repeat the request and finish. The target is 15 minutes. After that it returns to Support and they are
-  told. Whether it should wait for a care lead instead is a clinical and legal question (`BD-10`, §9A). Build the
-  timed return until they answer.
+  told (`BD-10`).
 
 ##### What a seal must clean
 
@@ -1004,8 +1000,7 @@ Care and the AI pause still wait for a person.
   many there are. Each lead then readmits the others on the case (`E3-care`).
 - If the source was lost, sealed cases reopen one at a time. A care steward vouches for the case's lead, the operator
   confirms that lead for that case only, and the lead then readmits the others. Where the organization has named two
-  care stewards, both vouch, except that neither vouches for themselves. There is no bulk shortcut. The clinical and
-  legal owners confirm this before live use (`PQ-08`).
+  care stewards, both vouch, except that neither vouches for themselves. There is no bulk shortcut.
 
 **Seals after a restore**
 
@@ -1135,8 +1130,10 @@ facts and never edits the old ones. Stage `0e` closes the gaps that remain (`VAL
 - **A question about tax treatment never delays a missionary's credit.**
 - **Receipts disclose what the law requires.** Intake records goods or services the donor received, a gift in kind, or
   an intangible religious benefit. One calculation of the deductible amount serves every path, and it never goes below
-  zero. A gift in kind is described and given no dollar value by the charity. A receipt with nothing to disclose looks
-  exactly as it does today.
+  zero. A gift in kind is described and given no dollar value by the charity.
+- **A newly issued receipt for a gift of $250 or more says whether the donor received anything in return,** because
+  the law asks for it (IRC §170(f)(8)). It says "nothing" only when the intake recorded that. A receipt for a smaller
+  gift with nothing to disclose looks as it does today.
 - Posted facts are added and never changed, and only Core's own commands can write them.
 
 **Build it only for a database with no real gifts,** which is what exists (`BD-02`). The change checks first, in a way
@@ -1159,10 +1156,6 @@ the reference (Ref 8.8) shows a way to bring their receipts over.
 - **`public.posted_gifts` takes only amounts above zero,** so a gift in kind cannot be posted there without a value.
   Record it in a way that shows the donor no value and adds nothing to a missionary's balance (`ADR-0110`).
 
-The wording of disclosures and of a restated receipt waits for the CPA before real receipts go out (`PB-1`, §9A). The
-CPA also settles one more sentence. The law asks the acknowledgment of a gift of $250 or more to say whether the donor
-received anything in return (IRC §170(f)(8)), and today's receipt does not.
-
 #### (2) Field accounts and staff expenses (Stage 2A-1)
 
 A **Field Account** shows a missionary's support for one assignment in one currency: what came in, what was assessed
@@ -1179,10 +1172,10 @@ or reserved, what was spent and what is left. It works in every books state and 
   counts as paid only when Finance records the actual payment. A downloaded export, a handoff or a matching bank line
   proves nothing by itself.
 - **Reading receipts with AI is a convenience.** A tenant uses its own provider key (`ADR-0099`, `ADR-0240`). A key
-  managed by Asym comes later (`PQ-11`). Only the receipt leaves Core, and only to an approved provider. The person
-  confirms each field before it becomes part of the claim. A stored key can never be read back, and `AG-08` applies
-  each time a credential is switched on or used, including after a restore. Claims work just as well with AI off, or
-  after the key is revoked.
+  managed by Asym comes later. Only the receipt leaves Core, and only to an approved provider. The person confirms
+  each field before it becomes part of the claim. A stored key can never be read back, and `AG-08` applies each time a
+  credential is switched on or used, including after a restore. Claims work just as well with AI off, or after the key
+  is revoked.
 - **Receipt files are kept.** Core shows a file, or reads it with AI, only once it can check the file for safety, keep
   it and place a hold on it (`ADR-0099`). A request to dispose of one is refused with a reason, because disposal is
   Phase 29's work (`BD-12`). Claims typed in by hand do not wait for any of this.
@@ -1219,7 +1212,8 @@ A **release** is Core's fixed accounting statement of one source fact, such as a
 and Native use the same kind of release.
 
 - External delivers each release in one way only: directly, or as an import package that staff load. Native posts it
-  straight away as a balanced journal entry, with no delivery and no network call.
+  straight away as a balanced journal entry, with no delivery and no network call, unless a closed period, a late-fact
+  rule or a missing policy holds it.
 - Each real-world amount is booked at most once across all of an entity's real books. A correction joins one chain of
   corrections that cannot fork (`VAL-16b`, `VAL-16c`).
 - Nothing changes a release afterwards. An External release balances for the entity, and a Native one balances in
@@ -1239,7 +1233,8 @@ and Native use the same kind of release.
 - For each kind of source fact, exactly one writer posts to the current books: Core, or a named outside process.
   Changing the writer never moves facts to other books and never splits one occurrence between two writers.
 - A manual entry or import that books a source fact must name that fact, not only the file it came in. It then counts
-  as the one booking, and a second arrival is refused. External keeps Core's accepted rules for changing writers
+  as the one booking, and a second arrival is refused. The exception is a gift for which Giving records an amount:
+  Native books take it only through its release (`GL-010`). External keeps Core's accepted rules for changing writers
   (`ADR-0058`).
 
 **Changing books** (`BK-06`–`BK-09`, `BK-36`–`BK-40`, `BK-43`)
@@ -1257,7 +1252,9 @@ and Native use the same kind of release.
 - Four cases must come through without being split by date or booked twice (`BK-38`): a payout that spans the opening,
   a refund of an earlier gift, a gift staged before and approved after, and a correction of something the former books
   booked.
-- **Entering External** goes forward only.
+- **Entering External** goes forward only, from the moment the change begins. Nothing posted before that is released
+  to the outside company later. The one exception is `ADR-0058`'s optional backfill of a frozen set that is proved
+  unposted, which is off by default. What posts during the change waits and is released there once.
 - **Entering Native** takes one of two paths (`BK-34`, `VAL-16d`). An entity with _existing books_ brings an opening
   package and has rehearsed at least one complete close against the outgoing books, with every difference explained.
   An entity _starting from nothing_ shows that Core holds no earlier gift, deposit, Field Account activity, release or
@@ -1266,9 +1263,6 @@ and Native use the same kind of release.
   included.
 - **An entity that has gifts in Core but never kept books** takes the first path. Its CPA prepares the opening, and it
   rehearses a close on shadow books alone, because there are no outgoing books to compare.
-- **The first real entity on Native** also waits for the restore rehearsal in item (4.9). By default it follows one
-  working External connection too, and the owner keeps or drops that condition when the first activation is scheduled
-  (`FD-ACCT-05`).
 - **An opening is never plugged** (`BK-35`). Missing evidence for a restriction stops the activation. A mid-year
   opening carries the balances on that date only (`BK-36`). Gifts recorded before it neither create the opening nor
   post again, no statement spans the earlier books, and the first year's flows say that they cover part of a year.
@@ -1276,14 +1270,18 @@ and Native use the same kind of release.
   to External, each open item is carried once, and Native stays current until all of them can be. The accountant
   enters the opening in QuickBooks or Xero and attests that it ties before the change is approved, because Core posts
   no opening into an outside company. Coming back later is a new opening and a new book.
+- **Open questions.** The `design.md` of `add-native-fund-accounting-ledger` (issue #3551) lists what this plan does
+  not settle, such as which facts wait when an entity leaves its books at a period boundary, and a dispute that
+  crosses an exit. The final close needs the facts dated before the boundary. Settle each question in Stage `2A-2`,
+  before the item that needs it.
 - Unpaid platform fees never stop recording or an orderly exit. A workspace with Native books can still close, and
   nothing here deletes books (`BK-42`, `FD-ACCT-10`).
 
 **After a restore** (`BK-41`)
 
-§3.5's rule applies: earlier books never come back as current. Changes of books and of writer are recorded in the
-outside journal. If Core cannot tell which books are current, that entity's accounting waits until Finance confirms
-them. A single missing or uncertain item holds only what depends on it.
+§3.5's rule applies: earlier books and earlier writers never come back as current. Changes of books and of writer are
+recorded in the outside journal. If Core cannot tell which books or writers are current, that entity's accounting
+waits until Finance confirms them. A single missing or uncertain item holds only what depends on it.
 
 One case is a trap of its own. A release or package from the lost interval may already be in QuickBooks or Xero
 although the restored database knows nothing about it. After an unclean restore, every External release not confirmed
@@ -1309,9 +1307,8 @@ these holds stops a gift, a receipt or a Field Account.
 
 These are Core's own double-entry books for a Legal Entity that chooses them. They are built in Stage `2A-2` under the
 OpenSpec change `add-native-fund-accounting-ledger`. The rules below are accounting rules, grouped by what the
-bookkeeper is doing. How the ledger is stored and enforced is yours to design. The organization's CPA has confirmed
-the twelve accounting defaults in §9 (`PB-2`). Where §9 marks a point _Open_, each entity's own CPA settles it at the
-opening, and sample entities use a sample policy.
+bookkeeper is doing. How the ledger is stored and enforced is yours to design. §9.7 holds the accounting defaults. An
+entity's own CPA may change the points marked _Starting policy_ there when signing the opening.
 
 **(4.1) What the books are for**
 
@@ -1362,9 +1359,10 @@ opening, and sample entities use a sample policy.
   restore.
 - **Posting the same thing twice does nothing the second time,** and the same request with different content is
   refused (`GL-015`, `GL-016`). Entry numbers may have gaps, and close never depends on them.
-- **A gift reaches the books only through its release** (`GL-010`, `GL-087`–`GL-089`), line for line. The entry
-  carries Giving's own Fund, gross amount and fee cover, and the fee is its own cost. A gift is revenue when Giving
-  posts it. Banking it later moves cash and creates no revenue.
+- **A gift for which Giving records an amount reaches the books only through its release** (`GL-010`,
+  `GL-087`–`GL-089`), line for line. Finance books a gift in kind once, by an entry that names it. The entry carries
+  Giving's own Fund, gross amount and fee cover, and the fee is its own cost. A gift is revenue when Giving posts it.
+  Banking it later moves cash and creates no revenue.
 - **Each document posts once, and every subledger ties to its control account to the cent** (`GL-073`). Such a control
   account takes postings only from its subledger. Only an opening or a prior-period adjustment posts directly to net
   assets.
@@ -1421,7 +1419,7 @@ opening, and sample entities use a sample policy.
   revenue, and whether it is restricted, follows the policy the entity's CPA approved for the terms the donor
   accepted. Giving records those terms when it accepts the gift, for every entity (`FD-ACCT-11`), because nobody can
   reconstruct them later. A Fund's settings never decide what a donor meant. A donor's preference alone restricts
-  nothing. Core assumes no policy, so an entity records its own before its first missionary gift is classified.
+  nothing. An entity adopts its policy (§9.7) before its first missionary gift is classified.
 
 **(4.4) Payouts and disputes**
 
@@ -1432,9 +1430,10 @@ opening, and sample entities use a sample policy.
     50.00, 100.00 and 0.00. The final payout of 141.30 sweeps the rest and moves 50.00, 100.00 and −8.70.
 - **An open dispute** (`GL-052`, `PW-01`). The processor takes the money when a dispute opens and gives it back if the
   dispute is won, while Giving reverses the gift only if it is lost. Until then the amount is a receivable from the
-  processor, in the gift's own Fund shares with fee cover included. It holds no cash, and revenue does not move. A
-  loss clears it against the revenue reversal, and a win returns it. It ends at zero for each dispute and Fund. The
-  dispute fee is a separate cost.
+  processor, in what remains of the gift, line by line, with fee cover included. It holds no cash, and revenue does
+  not move. A loss clears it against the revenue reversal, and a win returns it. The receivable ends at zero for each
+  dispute and Fund. A dispute won after it was lost (`ADR-0235`) follows Giving's reinstatement and leaves the cleared
+  receivable at zero. The dispute fee is a separate cost.
 
 **(4.5) Paying out**
 
@@ -1477,7 +1476,7 @@ opening, and sample entities use a sample policy.
 - _Example (`UC20`)._ The organization commits 1,000.00 USD to a partner in Japan. The bank debits 1,025.00, which
   settles the 1,000.00 and a 25.00 fee. The yen sent, received and returned are kept as evidence. When the bank later
   credits 65.79 for a partial return, that dollar amount counts. A partner's report does not settle who bore a missing
-  amount. It stays unclassified until the agreement or the CPA says.
+  amount. It stays unclassified until the agreement or the entity's CPA says.
 - **At activation.** An entity that has its own foreign-currency bank account, or owes or is owed foreign currency,
   cannot use Native books yet. A U.S.-dollar account held abroad is fine. The entity's CPA confirms that every
   operation, field offices included, works in U.S. dollars.
@@ -1504,8 +1503,8 @@ opening, and sample entities use a sample policy.
   - no expense is unclassified and no cost pool is left open
   - no restriction is overspent, and no expense has more released against it than its amount
   - every release that is due is posted in this period or an earlier one, or a named person has recorded why not. A
-    release is due once an expense in the period qualifies for it or its time has passed. Leaving it out would
-    overstate restricted net assets
+    release is due once an expense in the period qualifies for it or its time has passed, and nothing else is unmet,
+    because the last of a purpose and a time decides. Leaving it out would overstate restricted net assets
   - no balance remains from a dispute that has ended, and card clearing is at zero
   - every bank and card account is reconciled, as the next point requires, and board designations have been tested
   - a named person attests that the things Core cannot count are complete: pay runs, statements, what an outside
@@ -1534,10 +1533,12 @@ opening, and sample entities use a sample policy.
   close and every later one become out of date until each is closed again in order.
 - **Late facts** (`GL-022`, `BK-32`). A late fact posts only as the recorded correction policy allows, and never
   silently across a closed year. It keeps its true date, the date it was found and the date it was booked.
-- **Errors in earlier years** (`GL-022`). An error in an earlier Native year is corrected in its own period, and its
-  statements are reissued as restated, with the originals kept. An error from before the Native books adjusts the
-  opening balance on its own line, and is neither activity nor cash flow. A person approves either one, and the
-  accountant judges whether it is material. Where neither fits, statements wait for the CPA.
+- **Errors in earlier years** (`GL-022`). An error in an earlier year of the current Native books is corrected in its
+  own period, and its statements are reissued as restated, with the originals kept. Later years whose opening balances
+  this changes are restated too, if their statements were issued. An error from before the current books, former
+  Native books included, adjusts the opening balance on its own line, and is neither activity nor cash flow. If the
+  adjustment changes cash, Cash Flows starts from the adjusted opening cash. A person approves either one, and the
+  accountant judges whether it is material. Where neither fits, statements wait for the entity's CPA.
 
 **(4.8) Reporting**
 
@@ -1618,9 +1619,8 @@ opening, and sample entities use a sample policy.
   statement against that record. It also shows that closed periods still refuse postings. If something is missing, or
   an open period was caught mid-work, that entity's Native accounting waits for Finance and nothing else does. A gap
   in shadow books stops only the rehearsal. Restoring one tenant never disturbs another.
-- **The restore is rehearsed** (`VAL-16f`, `BK-33`, `GL-181`) in a test environment, both with the source database
-  intact and with it lost, and again on the production configuration before the first real entity (`PQ-06`). The same
-  holds for a self-hosted installation, whose operator runs it (`FD-ACCT-06`).
+- **The restore is tested** (`VAL-16f`, `BK-33`, `GL-181`) in a test environment, both with the source database intact
+  and with it lost. A self-hosted installation can run the same test (`FD-ACCT-06`).
 - **Each control and its audit record commit together, and books are kept when an organization leaves** (`GL-165`,
   `GL-166`, `FD-ACCT-10`).
 
@@ -1635,8 +1635,7 @@ opening, and sample entities use a sample policy.
 - **Reference books** (`GL-180`, `VAL-16c`). One sample U.S. missions entity runs an opening, three closed months and
   a year-end rollover. It covers processor-funded giving, reconciliations, payroll, accruals, an assessment month, a
   Field Account in deficit and the `UC20` wire. The expected results are worked out independently of the posting code,
-  are never changed to fit it, and match to the cent. The CPA's own set is checked before a real entity relies on the
-  books (§9A).
+  are never changed to fit it, and match to the cent.
 
 **Watch for**
 
@@ -1835,12 +1834,11 @@ Change it when you have a reason.
 5. **Completing it.** Care files, crisis records and stewardship (Stage `1A-γ`), exit and recovery (Stage `2B-3`), and
    agents in every domain (Stage `2B-5`).
 6. **Build Acceptance** (`VAL-21`).
-7. **Asym's own billing** (Stage `2B-4a`), then the first paid pilot (Stage `2B-4b`) once §9A allows it.
+7. **Asym's own billing** (Stage `2B-4a`).
 
 _Watch for:_ the native books are the longest chain, and they are finished only when they survive a restore, which
 needs financial restore and the outside journal. Prove restores on containers (`TS-05`). None of this waits for
-`WP10`, whose hosted recovery is for live use (§9A). If you need a piece of it, such as the scheduled copy of stored
-files, build that piece.
+`WP10`. If you need a piece of it, such as the scheduled copy of stored files, build that piece.
 
 Several agents can work at once. Keep them on different tracks, because the tracks touch different parts of Core.
 
@@ -1848,33 +1846,32 @@ Several agents can work at once. Keep them on different tracks, because the trac
 
 _New_ means that the OpenSpec change did not exist on `develop` on 22 December 2026, so create it.
 
-| Stage                                                            | What it delivers                                                                               | Builds on                                                                                            | OpenSpec change                                                    |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| **Check the ground** (Gate 0A)                                   | Confidence that the predecessor's work is there and behaves as assumed                         | Nothing                                                                                              | `build-crm-cms-database-foundation`, `adopt-tenant-owned-domains`  |
-| **Stage 0**                                                      | Licence inventory, Eve closed to tenants, private media checked, receipts whose evidence holds | `0d`: `WP4b`. `0e`: `WP8b`, `WP8c`                                                                   | `reconcile-eve-access` (new) for Eve, focused changes for the rest |
-| **Restore fences** (Slim `PR #1`)                                | A restored tenant stays closed until people reopen it                                          | `WP2`, `N6`                                                                                          | `add-tenant-restore-fences` (new)                                  |
-| **Outside journal** (WORM)                                       | A write-once record that survives the loss of the database                                     | Restore fences                                                                                       | `add-outside-snapshot-journal` (new)                               |
-| **Ontology package** (`PR ONTO-0`)                               | The shared vocabulary, with its first concepts                                                 | Nothing                                                                                              | `add-missionary-workspace-depth`                                   |
-| **AI switch** (`PR AI-0`)                                        | An organization turns AI on or off in one place                                                | Restore fences, `N6`                                                                                 | `add-agent-runtime-and-mcp` (new)                                  |
-| **Entity scope** (Phase 12)                                      | Finance rights for one Legal Entity at a time                                                  | Restore fences, `WP2`, `WP3a`, `N6`                                                                  | `add-phase-12-entity-scope-substrate` (new)                        |
-| **Private file store** (Track 0 of Phase 29)                     | One safe place for care files, expense receipts, resources and imports                         | `0d`, `WP4b`                                                                                         | `add-files-documents`                                              |
-| **Stage `1A-α`**                                                 | Member care in Core                                                                            | Restore fences, private file store, `0d`, `WP4b`, `WP5`, `WP14`, `N6`                                | `add-member-care-and-crisis-ops` (new), `add-files-documents`      |
-| **Stage `1B`**                                                   | The missionary workspace, newsletters included                                                 | `0d`, `WP4b`, `WP5`, `WP7`, `WP8b-3`, `WP14`, `N6`. Files: private file store                        | `add-missionary-workspace-depth`                                   |
-| **Stage `2B-1`**                                                 | The shared commands, the way in for agents, and the first agent work                           | Restore fences, entity scope, AI switch, ontology package. Card change: `WP12`. Refund: `WP8c`, `0e` | `add-agent-runtime-and-mcp`                                        |
-| **Stage `2A-1`**                                                 | Field accounts, expenses and in-app AI                                                         | Entity scope, `0e`, `WP8b`, `WP8c`, `WP12`, AI switch. Receipt files: private file store             | `add-field-account-operations`                                     |
-| **Shared release path** (Phase 20, items 1 to 3 of Stage `2A-2`) | One release path, the choice of books, QuickBooks Online and Xero                              | Entity scope, `0e`                                                                                   | `add-accounting-exports-reconciliation`                            |
-| **Stage `1A-β`**                                                 | The sealed handoff from Support to care                                                        | `1A-α`, outside journal, `WP8b-3`                                                                    | `add-member-care-and-crisis-ops`                                   |
-| **Care files**                                                   | Carers attach private files                                                                    | `1A-α`, the upload path of `1A-β`                                                                    | `add-files-documents` and the care change                          |
-| **Stage `2B-2`**                                                 | Support replies by email, and the airlock that lets agents read what a person has cleared      | `2B-1`, `1B`, `WP8b-3`. Care replies: `1A-β`                                                         | `add-support-hub-conversation-management`                          |
-| **Financial restore** (`FRC`)                                    | Books and receipts come back whole                                                             | Restore fences, outside journal, `0e`                                                                | `add-outside-snapshot-journal`                                     |
-| **Stage `2A-2`**                                                 | Books of record, and optional native fund accounting                                           | Shared release path. To survive a restore: `FRC`. Agents in the books: `2B-1`                        | `add-native-fund-accounting-ledger` (new)                          |
-| **Stage `1A-γ`**                                                 | Crisis records, restricted ministries, records stewardship                                     | `1A-α`. Crisis records: care files. Restricted ministries: `WP5`, `WP14`. Stewardship: `1A-β`        | `add-member-care-and-crisis-ops`                                   |
-| **Stage `2B-3`**                                                 | Exit, recovery and self-hosting (`E1`–`E5`)                                                    | Each track names its own                                                                             | `add-commercial-production-readiness` (new)                        |
-| **Stage `2B-5`**                                                 | Agents in every domain                                                                         | `2B-1`, and the human commands of each domain                                                        | `add-agent-runtime-and-mcp`                                        |
-| **Build Acceptance**                                             | Everything in §1 working together                                                              | Everything above, and `PW-01`                                                                        | None                                                               |
-| **Stage `2B-4a`**                                                | Asym's own billing                                                                             | Build Acceptance, `WP12`                                                                             | `add-commercial-production-readiness`                              |
-| **Stage `2B-4b`**                                                | The first paid pilot (live use)                                                                | `2B-4a`, §9A                                                                                         | The same                                                           |
-| **Stage 3**                                                      | Roadmap                                                                                        | A trigger                                                                                            | `add-governed-sms-channel` and others                              |
+| Stage                                                            | What it delivers                                                                               | Builds on                                                                                            | OpenSpec change                                                                                            |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Check the ground** (Gate 0A)                                   | Confidence that the predecessor's work is there and behaves as assumed                         | Nothing                                                                                              | `build-crm-cms-database-foundation`, `adopt-tenant-owned-domains`                                          |
+| **Stage 0**                                                      | Licence inventory, Eve closed to tenants, private media checked, receipts whose evidence holds | `0d`: `WP4b`. `0e`: `WP8b`, `WP8c`                                                                   | `reconcile-eve-access` (new) for Eve, focused changes for the rest                                         |
+| **Restore fences** (Slim `PR #1`)                                | A restored tenant stays closed until people reopen it                                          | `WP2`, `N6`                                                                                          | `add-tenant-restore-fences` (new)                                                                          |
+| **Outside journal** (WORM)                                       | A write-once record that survives the loss of the database                                     | Restore fences                                                                                       | `add-outside-snapshot-journal` (new)                                                                       |
+| **Ontology package** (`PR ONTO-0`)                               | The shared vocabulary, with its first concepts                                                 | Nothing                                                                                              | `add-ontology-package` (new)                                                                               |
+| **AI switch** (`PR AI-0`)                                        | An organization turns AI on or off in one place                                                | Restore fences, `N6`                                                                                 | `add-agent-runtime-and-mcp` (new)                                                                          |
+| **Entity scope** (Phase 12)                                      | Finance rights for one Legal Entity at a time                                                  | Restore fences, `WP2`, `WP3a`, `N6`                                                                  | `add-phase-12-entity-scope-substrate` (new)                                                                |
+| **Private file store** (Track 0 of Phase 29)                     | One safe place for care files, expense receipts, resources and imports                         | `0d`, `WP4b`                                                                                         | `add-files-documents`                                                                                      |
+| **Stage `1A-α`**                                                 | Member care in Core                                                                            | Restore fences, private file store, `0d`, `WP4b`, `WP5`, `WP14`, `N6`                                | `add-member-care-and-crisis-ops` (new), `add-files-documents`                                              |
+| **Stage `1B`**                                                   | The missionary workspace, newsletters included                                                 | `0d`, `WP4b`, `WP5`, `WP7`, `WP8b-3`, `WP14`, `N6`. Files: private file store                        | `add-missionary-workspace-depth`                                                                           |
+| **Stage `2B-1`**                                                 | The shared commands, the way in for agents, and the first agent work                           | Restore fences, entity scope, AI switch, ontology package. Card change: `WP12`. Refund: `WP8c`, `0e` | `add-agent-runtime-and-mcp`                                                                                |
+| **Stage `2A-1`**                                                 | Field accounts, expenses and in-app AI                                                         | Entity scope, `0e`, `WP8b`, `WP8c`, `WP12`, AI switch. Receipt files: private file store             | `add-field-account-operations`                                                                             |
+| **Shared release path** (Phase 20, items 1 to 3 of Stage `2A-2`) | One release path, the choice of books, QuickBooks Online and Xero                              | Entity scope, `0e`                                                                                   | `add-accounting-exports-reconciliation` (items 1 and 3), `add-native-fund-accounting-ledger` (new, item 2) |
+| **Stage `1A-β`**                                                 | The sealed handoff from Support to care                                                        | `1A-α`, outside journal, `WP8b-3`                                                                    | `add-member-care-and-crisis-ops`                                                                           |
+| **Care files**                                                   | Carers attach private files                                                                    | `1A-α`, the upload path of `1A-β`                                                                    | `add-files-documents` and the care change                                                                  |
+| **Stage `2B-2`**                                                 | Support replies by email, and the airlock that lets agents read what a person has cleared      | `2B-1`, `1B`, `WP8b-3`. Care replies: `1A-β`                                                         | `add-support-hub-conversation-management`                                                                  |
+| **Financial restore** (`FRC`)                                    | Books and receipts come back whole                                                             | Restore fences, outside journal, `0e`                                                                | `add-outside-snapshot-journal`                                                                             |
+| **Stage `2A-2`**                                                 | Books of record, and optional native fund accounting                                           | Shared release path. To survive a restore: `FRC`. Agents in the books: `2B-1`                        | `add-native-fund-accounting-ledger`                                                                        |
+| **Stage `1A-γ`**                                                 | Crisis records, restricted ministries, records stewardship                                     | `1A-α`. Crisis records: care files. Restricted ministries: `WP5`, `WP14`. Stewardship: `1A-β`        | `add-member-care-and-crisis-ops`                                                                           |
+| **Stage `2B-3`**                                                 | Exit, recovery and self-hosting (`E1`–`E5`)                                                    | Each track names its own                                                                             | `add-commercial-production-readiness` (new)                                                                |
+| **Stage `2B-5`**                                                 | Agents in every domain                                                                         | `2B-1`, and the human commands of each domain                                                        | `add-agent-runtime-and-mcp`                                                                                |
+| **Build Acceptance**                                             | Everything in §1 working together                                                              | Everything above, and `PW-01`                                                                        | None                                                                                                       |
+| **Stage `2B-4a`**                                                | Asym's own billing                                                                             | Build Acceptance, `WP12`                                                                             | `add-commercial-production-readiness`                                                                      |
+| **Stage 3**                                                      | Roadmap                                                                                        | A trigger                                                                                            | `add-governed-sms-channel` and others                                                                      |
 
 **The predecessor's packages that this plan names:** `WP2` membership as the only authority, `WP3a` tenants and Legal
 Entities, `WP4b` server access, `WP5` identity, `WP7` publishing and the public site, `WP8b` and `WP8c` gifts and
@@ -1915,9 +1912,9 @@ _Watch for._
   needs a header that explains it. Rollback files must respect who owns each function. A replay as a non-superuser
   refuses a change to a function made by any role but its owner.
 - A new migration's id must sort after the newest one on `develop` when yours merges, so also after those of changes
-  ahead of it in the merge queue. A unit test compares it with `develop` only. Choose the id last, just before you queue.
+  ahead of it in the merge queue. A unit test compares it with `develop` only. Choose the id last, just before you
+  queue.
 - Core's `livemode = false` guard stays on for the whole build. No step of this plan moves real money.
-- Whether a deployed database matches the code is a production question (§9A).
 
 ### Stage 0
 
@@ -1925,13 +1922,12 @@ This stage closes known gaps in what Core already has. It has five separate part
 
 #### `0a` License hygiene (`R4`)
 
-_What people get._ An honest list of the third-party UI code in Core with the notices each license requires, so that
-the owner and counsel can decide what Core may claim.
+_What people get._ An honest list of the third-party UI code in Core with the notices each license requires.
 
 _Done when_ `VAL-00B` passes: the inventory and the notices match the exact commit they ship with.
 
-_Watch for._ Some UI files come from paid or unclear sources (`FD-LIC-01`). Until counsel has answered, nothing in
-Core says that it can be freely forked.
+_Watch for._ Some UI files come from paid or unclear sources (`FD-LIC-01`). Nothing in Core says that it can be freely
+forked.
 
 #### `0b` and `0c` Eve stays inside Asym (`ADR-0241`, `[M-SHELL]`)
 
@@ -1971,6 +1967,8 @@ _Done when_ `VAL-00D` passes.
 - A void reverses every line, fee cover included, and creates no receipt file.
 - A receipt with something to disclose has its disclosure file as soon as it is issued, before anyone claims it. This
   holds for an original, a catch-up receipt, a correction, a partial refund and a dispute. Its mail goes once.
+- A new gift of $250 whose intake recorded that nothing was given in return gets a receipt that says so. The same gift
+  without that record gets no such statement. One of $249.99 looks as it does today.
 - Files already issued stay the same byte for byte. A reissue keeps its number and its disclosure and has no
   accounting effect.
 - A two-line gift yields two accounting facts, and a correction adds one without changing them. Refunds, disputes and
@@ -2039,7 +2037,7 @@ _Done when._
   administrator who loses that status and stays a carer keeps only the care access.
 - Emergency access is refused while a restore is running, and deleting a tenant still works.
 - Once the journal exists, a revoked carer stays revoked through a crash, a journal outage and the loss of the
-  database. Live sealed care waits for this.
+  database.
 - The care screens meet WCAG 2.2 AA.
 
 _Watch for._ The seed data contains member care memberships. Each needs an approval of its own, or a clean replay of
@@ -2123,9 +2121,8 @@ _Done when._
   their attached files.
 - The screens meet WCAG 2.2 AA.
 
-_Watch for._ The roadmap leaves several clinical and legal questions open. Write the requirements first, give each
-open question a careful default for the build, and list it for the clinical and legal owners (`BD-26`). Passing tests
-never makes this fit for live use. Those owners decide that (`PQ-09`).
+_Watch for._ The roadmap leaves several questions open. Write the requirements first, and decide each open question
+with a careful default (`BD-26`).
 
 ### Stage 1B: the missionary workspace
 
@@ -2281,8 +2278,8 @@ them to fit it (`BD-20`).
   neighbour is untouched.
 - **Optional for real** (`VAL-16e`). Giving, receipts, field work and care run the same with native books active, and
   with every ledger privilege denied. The agent half passes in Stage `2B-5`.
-- **Restore rehearsal** (`VAL-16f`, `GL-181`). In a test environment, a restore brings the books back whole, both
-  beside a working database and into a new one. This also needs `FRC` and `E3-core`.
+- **Restore test** (`VAL-16f`, `GL-181`). In a test environment, a restore brings the books back whole, both beside a
+  working database and into a new one. This also needs `FRC` and `E3-core`.
 - Migrations replay on empty and populated databases.
 
 _Watch for._
@@ -2295,8 +2292,6 @@ _Watch for._
 - The sample year end covers processor payouts only, because deposits of cash and checks come with Phase 15 (`BD-31`).
 - A workspace with active native books can still close. Its records stay unchanged, and later postings are refused
   (`BK-42`).
-- If a real CPA supplies reference books (`PQ-05`), they never enter the repository, because the code could then be
-  fitted to them.
 - Before activation, going back means abandoning the switch, and shadow books keep what they hold. After activation,
   only go forward: adjusting entries, or a proper exit with a closing package (`BK-37`, `BK-40`, `BK-43`).
 
@@ -2464,17 +2459,17 @@ work from `2A-2`. None of this needs a paying organization or a real model.
   (`OT-11`).
 - The five rules of §3.4(6) hold for every action they apply to (`R-1`, `D-1`, `A-1`, `P-1` and `V-1`), and CI fails
   when a new delegable action has no test.
-- `VAL-05`, `VAL-06`, `VAL-07`, the drills of `VAL-13`, the screens of `VAL-14` and the agent half of `VAL-16e` pass.
+- `VAL-05`, `VAL-06`, `VAL-07`, `VAL-13`, the screens of `VAL-14` and the agent half of `VAL-16e` pass.
 - `UC13` and `UC14` run from start to finish on sample tenants, by an agent and by people with AI off.
 
 ### Build Acceptance (`VAL-21`)
 
-Build Acceptance is one rehearsal of the whole product. A sample missions organization does its real work, with
-everything built and everything switched on together. It runs once by people alone, with AI off, and once with an
-agent doing the steps it may do. The earlier tests prove the parts. This proves that the parts work together, and it
-finishes the product build. Asym's own billing follows it.
+Build Acceptance is one test of the whole product. A sample missions organization does its real work, with everything
+built and everything switched on together. It runs once by people alone, with AI off, and once with an agent doing the
+steps it may do. The earlier tests prove the parts. This proves that the parts work together, and it finishes the
+product build. Asym's own billing follows it.
 
-Passing it switches nothing on for a real organization. That is §9A.
+Passing it switches nothing on for a real organization.
 
 **What it must show** is the list in §1, _What people will be able to do_ (`BA-01` to `BA-18`). The worked cases are
 in [acceptance-tests.md](./acceptance-tests.md).
@@ -2509,14 +2504,14 @@ and never change one to fit the code (`BD-19`).
 this plan, and fix it there. Every fixed defect leaves a regression test. If the plan is wrong, follow its intent,
 correct the text and say so in the report. Never weaken a check or a protection (`BS-05`) to pass.
 
-**Watch for the wrong database.** The loader, the drills and the stand-ins write freely, so they must refuse any
-database that is not marked `disposable` (`ADR-0226`), and any hosted one that is not also on a short list of test
-targets in the repository. A local database needs only the marker. For a hosted one the marker is not enough: Core's
-hosted development database is marked `disposable` while it serves the production domains, until `WP11` changes that.
+**Watch for the wrong database.** The loader and the stand-ins write freely, so they must refuse any database that is
+not marked `disposable` (`ADR-0226`), and any hosted one that is not also on a short list of test targets in the
+repository. A local database needs only the marker. For a hosted one the marker is not enough: Core's hosted
+development database is marked `disposable` while it serves the production domains, until `WP11` changes that.
 
 **Done when** `VAL-21` passes.
 
-### After Build Acceptance: the path to a paying organization
+### After Build Acceptance
 
 #### Stage 2B-4a: Asym's own billing
 
@@ -2526,8 +2521,7 @@ about failed payments, a grace period and a read-only state (Phase 45 Group 1, `
 
 **Builds on.** Stage `2B-1` and `WP12`.
 
-**Why it comes here.** The product does not need it to work, so Build Acceptance does not wait for it. The first paid
-pilot does (`FD-SCOPE-02`).
+**Why it comes here.** The product does not need it to work, so Build Acceptance does not wait for it (`FD-SCOPE-02`).
 
 **What must always be true.** An organization's unpaid bill never touches its donors. Monthly gifts, cancellations and
 receipt downloads continue through failed payment, grace and read-only. Asym's billing is separate from the
@@ -2539,35 +2533,13 @@ every invoice line matches its usage. Plan limits and notices work, and so do th
 back. In read-only, ordinary staff changes are refused, while reading, exporting and leaving still work. Everything
 about donors above holds throughout.
 
-**Watch for** `tenants.status`. Its `suspended` value locks every member out, except that a donor can still see and stop
-their own monthly gifts. It therefore cannot stand for an unpaid bill.
-
-#### Before paid onboarding
-
-Before Asym charges any organization, these must work on the production configuration (`ADR-0245`, `PQ-16`):
-
-- Leaving, with Stripe connected (`E1-connected-teardown`), and recovering one organization while another works
-  (`E3-core`). Where the organization uses care, `E3-care` too.
-- The outside journal and Financial Restore Continuity (§3.5).
-- One organization's load does not harm another (`VAL-11a`), with the endpoint limits of Stage `2B-1`. Where it uses
-  mail or Support, `VAL-11b` and Stage `2B-2` too.
-- Asym's own billing (Stage `2B-4a`).
-
-`E2` and self-hosting do not hold up a paid organization. They must pass before Asym claims them. What outside
-professionals settle first is in §9A.
-
-#### Stage 2B-4b: the first paid pilot (production, not in this build)
-
-One real organization gives an agent one bounded responsibility, such as donor care or expense preparation
-(`FD-PILOT-01`, `PQ-12`). The organization brings its own agent. If the pilot is to test AI that Asym manages, that is
-planned and built first, as work of its own. The pilot repeats what Stage `2B-5` proved and learns what only a real
-organization can show: whether the work is good, whether it is worth its cost to both sides (`VAL-13`), whether staff
-understand the controls (`VAL-14`), and how its own data comes across (`UC17`).
+**Watch for** `tenants.status`. Its `suspended` value locks every member out, except that a donor can still see and
+stop their own monthly gifts. It therefore cannot stand for an unpaid bill.
 
 ### Stage 3: later work, opened by a trigger
 
-§1A.7 lists what waits and what would open it. Phone, text messaging and chat follow `add-governed-sms-channel` and
-its outside legal review. These rules hold when something opens:
+§1A.7 lists what waits and what would open it. Phone, text messaging and chat follow `add-governed-sms-channel`. These
+rules hold when something opens:
 
 - Before the first module whose subject is not a person or organization in Core, decide how such a subject is
   identified (`VAL-01`).
@@ -2602,8 +2574,8 @@ A good developer might make these differently, so here is the reason for each.
   through while Finance is closing.
 - **Every entry balances within each Fund, and net-asset class sits on the line,** because one Fund can hold both
   classes.
-- **A worker is not a Fund,** because the ledger must not claim a donor restriction that a CPA and counsel have to
-  decide. A worker's giving target maps to a program Fund and names the worker beside it.
+- **A worker is not a Fund,** because the ledger must not claim a donor restriction that the donor's terms do not
+  make. A worker's giving target maps to a program Fund and names the worker beside it.
 - **Reports allow no tolerance,** because a tolerance hides one-cent defects (`GL-172`).
 
 **What stays outside this plan** (`SR-15`–`SR-20`). The accounting scope is in §3.6.
@@ -2626,19 +2598,18 @@ itself.
 - **Installs and upgrades.** A self-hosted installation starts clean or upgrades in place, running forward migrations
   only, Payload's included. It checks that the `btree_gist` database extension is present (`EMP-01`).
 - **Backups.** This plan builds no backup system of its own. The one piece it may have to build is the scheduled copy
-  of stored files, if `WP10` has not delivered it when care files need it. Before real data arrives, the operator has
-  point-in-time recovery on the database, a scheduled second copy of every stored file that states the time it is
-  complete to, and a purge delay longer than the recovery window (`WP10`, `PQ-13`). Trap: a database backup does not
-  contain stored files.
+  of stored files, if `WP10` has not delivered it when care files need it. The operator provides point-in-time
+  recovery on the database, a scheduled second copy of every stored file that states the time it is complete to, and a
+  purge delay longer than the recovery window (`WP10`). Trap: a database backup does not contain stored files.
 - **Recovering one organization.** Restore the backup into an isolated project that can send nothing out. Then bring
   back that organization's rows and files (`E3-core`, `E3-care`). Never rewind the shared database for one
   organization, because that rewinds everyone else.
 - **A workspace closed by mistake.** Closing deletes nothing, and nobody reverses it by hand or reissues old
   credentials. Reopening is Phase 45's work. Until then the operator can promise that the records are kept and that
-  the named recipient can fetch the archive. An operator who wants to promise more writes and rehearses a procedure
-  first (`PQ-13`).
+  the named recipient can fetch the archive.
 - **A lost tenant record.** If the row for the organization itself is gone, no automatic recovery exists, because the
-  restore depends on that row. The operator follows a written procedure that was rehearsed beforehand (`PQ-13`).
+  restore depends on that row. The operator brings the row back from an isolated copy of the backup, and the
+  organization stays closed until its journal has been replayed.
 - **Alerts.** Tell the operator when a seal stays unfinished or unrecorded (after about a minute, as a starting
   target), when a seal lost content, when the outside journal is down, when a restore is still open, and when a limit
   of `VAL-06`, `VAL-11a`, `VAL-11b` or `VAL-13` is broken. An alert carries no care content and names no person, case
@@ -2652,7 +2623,7 @@ Each mark says what is shown and who depends on it. The cases that show it are w
 - **Zero means zero.** Where a mark says never, none or no, one violation is a failure. Fix the fault and never loosen
   the mark.
 - **Other numbers are starting targets.** You may change one with a recorded reason, before the run it judges.
-- **Sample data proves the build only.** A pass here is never reported as a production pass. Those are in §9A.
+- **Sample data proves the build only.** Never report a pass here as a production pass.
 
 **Protecting people and their data**
 
@@ -2712,10 +2683,10 @@ Each mark says what is shown and who depends on it. The cases that show it are w
   matters to the finance team.
 - **`VAL-16c` The statements are right** (Stage `2A-2c`). Core matches a set of reference books that was worked out
   without the posting code, accruals and year-end rollover included, and reproduces issued statements exactly
-  (`BD-20`). The CPA's own reference books are `PQ-05`. This matters to the board and the auditor.
+  (`BD-20`). This matters to the board and the auditor.
 - **`VAL-16d` An entity starts Native books only when it is ready.** Activation needs opening balances with their
   evidence, a finance person's approval, and nothing unresolved from a restore (`BK-34`, `BK-41`, `GL-164`). It holds
-  back that entity alone. Sample entities use a sample reviewer, and real ones need their CPA (`PQ-07`).
+  back that entity alone. The entity's own CPA signs the opening, and sample entities use a sample reviewer.
 - **`VAL-16e` Nobody has to use the books** (Stage `2A-2`, and `2B-5` for agents). Every other workflow works with all
   ledger access denied, and again with Native books active. An entity that never kept books in Core has no accounting
   rows at all, and its other records are complete (`BK-02`, `BK-45`, `GL-178`). This matters to an organization that
@@ -2723,12 +2694,11 @@ Each mark says what is shown and who depends on it. The cases that show it are w
 - **`VAL-16f` A restore brings the books back whole.** In a test environment, both kinds of restore recover every
   posted entry, closed period and issued statement unchanged (`GL-155`). When the database itself was lost, at most
   about five minutes of recent work is missing, as a target (`GL-158`). Missing evidence keeps the books closed and
-  never passes unnoticed. It builds on `VAL-16c`, `E3-core` and Stage `2B-1`, and is repeated on the production
-  configuration before the first real entity (`PQ-06`). This matters to anyone who relies on the books.
+  never passes unnoticed. It builds on `VAL-16c`, `E3-core` and Stage `2B-1`. This matters to anyone who relies on the
+  books.
 
-**Speed under load.** Write the workload down before the run (`TS-12`). Production scale is `PQ-14`. The shared
-targets are p95 at most 25% slower than when quiet, p99 at most 50% slower, no deadlocks, and recovery within two
-minutes.
+**Speed under load.** Write the workload down before the run (`TS-12`). The shared targets are p95 at most 25% slower
+than when quiet, p99 at most 50% slower, no deadlocks, and recovery within two minutes.
 
 - **`VAL-11-1Ab` Sealing does not slow Support** (Stage `1A-β`). The shared targets hold under a realistic load of
   Support mail and audit writes.
@@ -2741,8 +2711,7 @@ minutes.
   account, another's Support mail stays within the shared targets, and the account never hits the provider's limit
   (`REQ26-D01-O05`).
 - **`VAL-03` Core builds on an ordinary machine** (Stage `1B`). The Admin app builds within 8 GB of memory with room
-  to spare, using at most about 75% as a target. This matters to anyone who hosts Core. The production host is
-  `PQ-10`.
+  to spare, using at most about 75% as a target. This matters to anyone who hosts Core.
 
 **Leaving, licensing, usability and acceptance**
 
@@ -2751,15 +2720,13 @@ minutes.
   disposed document (`ADR-0038`), admits no former or false care lead, and leaves the second tenant undisturbed. A
   self-hosted installation keeps its journal and care uploads isolated as a hosted one does. Core does not claim a
   promise that has not passed. Disposal is shown on a signed sample here, and the certified proof is Phase 18's
-  (`PW-04`). Production is `PQ-13`.
+  (`PW-04`).
 - **`VAL-00B` License notices are accurate** (Stage `0a`). The third-party notices match the exact code shipped. This
   matters to anyone who copies or hosts Core.
 - **`VAL-14` People understand the controls.** Every agent setup and review screen meets WCAG 2.2 AA with no
-  violations (Stage `2B-5`). In the pilot, at least 4 of 5 staff can explain what they approved, as a target
-  (`PQ-12`).
+  violations (Stage `2B-5`).
 - **`VAL-13` A change around the agent is contained** (Stage `2B-5`). On a stand-in model, nothing happens after a
-  sponsor leaves by any route, whatever the model tries next. Whether an agent is worth its cost is for the pilot
-  (`PQ-12`).
+  sponsor leaves by any route, whatever the model tries next.
 - **`VAL-17` The ontology stays small and correct** (§3.1). It is typed and static with no runtime input or output,
   every entry has a use, and the checks of `OT-10` and `OT-11` pass. This matters to whoever extends Core next.
 - **`VAL-21` The whole product works together** (Build Acceptance). `BA-01` to `BA-18` pass on the sample organization
@@ -2790,9 +2757,6 @@ numbers.
 Every decision here is made. Build on it, and do not reopen it because another choice looks as good. If you find that
 one is wrong, the handoff says what to do.
 
-_Before live use_ names what an outside professional, the owner or the live system still has to confirm, by its line
-in §9A. It never holds building or testing.
-
 ### 9.1 Scope and order
 
 - **This build stays with missions organizations and with the stages in §6.** Roadmap phases outside them keep their
@@ -2800,8 +2764,7 @@ in §9A. It never holds building or testing.
 - **The plan's changes to accepted Core text are approved for the build** (`A1`–`A10`, §5). Core's text still changes
   only through OpenSpec or an ADR, so each change carries its own amendment. `A5` and `A6` wait for the work that
   needs them. (`BD-01`)
-- **Asym's own billing comes after Build Acceptance** and before the first paid pilot, because no missions work uses
-  it. _Before live use:_ `PQ-16`. (`FD-SCOPE-02`)
+- **Asym's own billing comes after Build Acceptance,** because no missions work uses it. (`FD-SCOPE-02`)
 - **A real model runs the Build Acceptance scenarios once, and the result is reported with no pass mark.** The
   scripted client proves the safety rules but cannot show that a model finds the right calls. Only sample data goes to
   the model provider. (`FD-SCOPE-03`)
@@ -2809,11 +2772,9 @@ in §9A. It never holds building or testing.
 - **Processor payouts are built now. Cash and check gifts, and their deposits, come later with Phase 15.** The sample
   organization's gifts all come through the processor. One consequence is easy to miss: an entity that banks gift cash
   or checks cannot hard close its year on Native books until Phase 15 ships, unless its CPA has recorded an exception
-  standard (`GL-077`). A processor-only entity can close. _Before live use:_ weighed for each entity in `PQ-07`.
-  (`BD-31`)
-- **No paid pilot runs in this build.** Both candidate jobs, donor care (`UC13`) and expense preparation (`UC14`), are
-  proved on sample tenants. _Before live use:_ the owner picks the first paid job and its tier, and says what harm
-  stops the pilot (`PQ-12`). (`BD-24`, `FD-PILOT-01`)
+  standard (`GL-077`). A processor-only entity can close. (`BD-31`)
+- **No paid pilot runs in this build.** Donor care (`UC13`) and expense preparation (`UC14`) are proved on sample
+  tenants. (`FD-PILOT-01`)
 - **"Partner" means a financial supporter,** as it does in Core today. The ontology says how a partner organization
   differs. The two get distinct names before any partner-organization table exists. (`BD-23`, `FD-VOCAB-01`)
 
@@ -2821,11 +2782,12 @@ in §9A. It never holds building or testing.
 
 - **Receipt evidence is built for a database that holds no real gifts,** which is what exists. The change checks this
   first and stops if it finds any gift at all, real or test. Deployed databases that hold only test gifts are cleared
-  or rebuilt. The reference (Ref 8.8) shows a way to keep real gifts if any ever arrive first. _Before live use:_
-  `PQ-01`. (`BD-02`, `FD-REL-01`, `B-1`)
+  or rebuilt. The reference (Ref 8.8) shows a way to keep real gifts if any ever arrive first. (`BD-02`, `FD-REL-01`,
+  `B-1`)
 - **A full refund after posting is recorded as a void with a zero total,** as Core does today. An orphaned receipt
-  number is retired and never reused. _Before live use:_ the CPA and tax counsel confirm both (`PQ-03`). (`BD-18`,
-  `PB-1`)
+  number is retired and never reused. (`BD-18`)
+- **A newly issued receipt for a gift of $250 or more says whether the donor received anything in return,** and says
+  "nothing" only when the intake recorded that (§3.6(1)). (`PB-1`)
 - **Each gift's terms are captured when the gift is accepted, for every entity,** because they cannot be reliably
   rebuilt later. This is Giving's record and exists whether or not the entity has books. Three related items stay with
   their owners and hold nothing here: linking a payment to its pledge (Phase 16), separate cash and non-cash totals on
@@ -2839,31 +2801,27 @@ in §9A. It never holds building or testing.
     its date to the file's own record in the same step, so that it survives even if the record the file belongs to is
     gone. A hold is a record of its own, placed and released by a named person.
   - _A later policy change never rewrites these facts._
-  - _No retention period is set here._ The organization's clinical and legal owners set it for care, Phase 21 for
-    expense receipts, and Giving with Phase 18 for issued receipts. Trap: the donor app's policy page promises seven
-    years and 30-day deletion, and nothing enforces either.
+  - _No retention period is set here._ The organization sets it for care, Phase 21 for expense receipts, and Giving
+    with Phase 18 for issued receipts. Trap: the donor app's policy page promises seven years and 30-day deletion, and
+    nothing enforces either.
 - **A person confirms every expense claim.** An agent may prepare one and stage it (`ADR-0102`, `UC14`). (`BD-16`,
   `FD-EXP-01`)
 
 ### 9.3 Member care and Support
 
-Clinical and legal rules are the ones an outside professional must confirm. Each is built in its cautious form until
-then.
-
 - **Who sees care records stays as Core has it, except where §3.5 is stricter.** Everyone with `care.access` sees care
   records that are not restricted, old notes keep today's readers, and Phase 12's approval rules for new carers apply
-  unchanged. _Before live use:_ `PQ-08`. (`BD-08`, `BD-09`, `A3`)
+  unchanged. (`BD-08`, `BD-09`, `A3`)
 - **No upload path can read, replace or delete a care file,** and a stolen credential for one background worker does
   not open another's data. Sending files straight from the browser to private storage, with a right that only lets it
   add, is the expected way. (`B-2`)
 - **Sealed content is as recoverable as the backups.** The fact of a seal is recorded outside the database and
   survives everything. A seal whose content was lost after the last backup completes with what survived and records
-  the loss. Losing nothing at all would need a different design. _Before live use:_ the clinical and legal owners
-  accept this recovery point (`PQ-09`). (`BD-10`, `B-3`)
+  the loss. Losing nothing at all would need a different design. (`BD-10`, `B-3`)
 - **A tenant with no care-file policy cannot admit care files.** The policy states classification, retention and who
   holds professional, lay and emergency powers, and each file keeps the version it was admitted under. The crisis
   screens are on for sample tenants, and off for every other tenant until it has its own policy and answers. Sample
-  care records carry coded placeholders and never a clinical or pastoral story. _Before live use:_ `PQ-09`. (`BD-26`)
+  care records carry coded placeholders and never a clinical or pastoral story. (`BD-26`)
 - **People triage Support threads before any agent reads one.** An automated classifier is later work and has a pass
   mark of its own (§8.2). (`BD-22`, `FD-TRIAGE-01`)
 
@@ -2879,46 +2837,43 @@ then.
 - **New tenants start with one approver.** A tenant may choose separation of duties, which stays the table's own
   default. An amount strictly above the tenant's limit needs two different people, except on a donor's or missionary's
   own record, which that person alone confirms. A check that a tenant switched off for its people stays on for agents.
-  _Before live use:_ old rows that say no approval is required are settled in `PQ-18`. (`BD-15`, `FD-AUTH-03`, `A4`)
+  The change that introduces this also moves existing rows that say no approval is required to one approver. (`BD-15`,
+  `FD-AUTH-03`, `A4`)
 - **Card and wallet changes keep the proof of identity Core asks for today,** also when an agent helps. (`FD-AUTH-02`)
-- **Each grant has one human sponsor.** Standby sponsors and grants held by an institution wait for evidence from the
-  pilot. (`FD-AUTH-01`)
+- **Each grant has one human sponsor.** Standby sponsors and grants held by an institution wait until someone needs
+  them. (`FD-AUTH-01`)
 - **The Platform API and Remote MCP answer on each organization's own verified domain. The authorization server
   answers on a name Core controls.** A token works for one organization only. Clients may identify themselves by a
-  metadata document (CIMD) or register dynamically. _Before live use:_ the hosts (`PQ-10`). (`BD-14`, `FD-HOST-01`,
-  `A2`)
+  metadata document (CIMD) or register dynamically. (`BD-14`, `FD-HOST-01`, `A2`)
 - **Start with Supabase Auth's OAuth server, with Core checking audience, step-up and client host.** Whatever serves
   the flow must meet the required standards behind the same discovery document. (`BD-28`)
 - **No tenant data is reused to improve models, and sealed care reaches no model.** In this build a tenant's own
-  provider key is the only route to a model. _Before live use:_ counsel settles rights over derived data, a separate
-  and revocable permission for any reuse, and terms for managed AI (`PQ-11`). (`BD-24`, `FD-1`–`FD-7`, `FD-LIC-02`)
+  provider key is the only route to a model. (`BD-24`, `FD-1`–`FD-7`, `FD-LIC-02`)
 
 ### 9.5 Hosting, licensing and leaving
 
 - **Eve is Asym's internal tool, and no tenant build contains it.** A deployment-target setting decides: a tenant
   build has no Eve code or route, and an operator build has both, with the operator and assignment checks Core already
-  makes. _Before live use:_ where the operator deployment lives (`PQ-10`). (`BD-04`, `BD-05`, `A8`, `FD-EVE-01`,
-  `FD-HOST-02`)
+  makes. (`BD-04`, `BD-05`, `A8`, `FD-EVE-01`, `FD-HOST-02`)
 - **Whatever has an outside effect sits behind a switch that a person sets,** because a Core release takes everything
-  on `develop` to the production deployment. _Before live use:_ `PQ-01`. (`BD-03`)
+  on `develop` to the production deployment. (`BD-03`)
 - **The outside journal works with any S3-compatible storage that can lock an object against change.** Tests use an
-  open-source server and test keys. _Before live use:_ the hosting owner picks the launch storage, using Object Lock
-  in Compliance mode, and where the keys are kept (`PQ-10`). (`BD-07`, `FD-WORM-01`)
+  open-source server and test keys. Asym's own deployment uses Amazon S3 with Object Lock in Compliance mode and keeps
+  its keys in a managed key service. (`BD-07`, `FD-WORM-01`)
 - **The script that serves the apps under paths of one host stays.** Care pages must therefore work at both addresses.
   How a donor of several organizations reaches each account is settled by `adopt-tenant-owned-domains`, and nothing
   here depends on it. (`FD-HOST-02`, `FD-HOST-03`)
-- **This build ships a license inventory and notices, and makes no public claim that Core is freely forkable.**
-  _Before live use:_ counsel says whether the ReUI Pro agreement covers AGPL forks, and what to do about the
-  `shadcn-studio`, `OpenShaders` and three ReUI Pro files: a written grant, a rewrite, or a separate build (`PQ-11`).
-  (`BD-06`, `FD-LIC-01`)
+- **This build ships a license inventory and notices, and makes no public claim that Core is freely forkable.** The
+  `shadcn-studio`, `OpenShaders` and three ReUI Pro files stay, and the inventory names their source and terms. Each
+  app links to its source code, because AGPL section 13 asks for it. (`BD-06`, `FD-LIC-01`)
 - **Leaving Stripe has no overlap period.** Everything that needs the connection is finished first, then it is cut.
   The archive marks an orphaned care case with the same placeholder it always uses, and the case is neither exported
-  nor purged. _Before live use:_ the owner confirms both (`PQ-16`). (`BD-21`, `FD-EXIT-01`, `FD-EXIT-02`)
+  nor purged. (`BD-21`, `FD-EXIT-01`, `FD-EXIT-02`)
 
 ### 9.6 Books of record
 
-- **`ADR-0246` and its OpenSpec change are written from §3.6.** An early draft of both made older choices and is not in
-  the repository. Where a text still follows that draft, this plan is right. The differences that matter: (`BD-17`,
+- **`ADR-0246` and its OpenSpec change are written from §3.6.** An early draft of both made older choices and is not
+  in the repository. Where a text still follows that draft, this plan is right. The differences that matter: (`BD-17`,
   `FD-ACCT-12`)
   - An entity is Not managed in Core, External or Native, and starts as Not managed. The draft had two modes and
     started as external.
@@ -2927,8 +2882,8 @@ then.
   - Permissions, small teams and first-release scope are as below and in `GL-004` and `GL-005`.
 - **The books registry is built before the first delivery to QuickBooks Online or Xero.** Every release then belongs
   to known books from the start, and there is no history to migrate. The change that adds the registry checks first
-  that no delivery history exists, and stops if any does. The cost is that the first live connection waits for the
-  registry, the outside journal and Financial Restore Continuity. (`BD-32`, `FD-ACCT-14`)
+  that no delivery history exists, and stops if any does. The cost is that the first delivery waits for the registry.
+  (`BD-32`, `FD-ACCT-14`)
 - **Small finance teams may use one approver** with a recorded monthly review by a named person who did not keep the
   books. High-risk actions keep two people, above amounts the entity sets. For a vendor's bank or tax identity, that
   reviewer's signed approval beforehand may stand for the second person (`GL-141`). (`FD-ACCT-02`)
@@ -2937,180 +2892,67 @@ then.
 - **No foreign currency in the first release.** An entity with an open foreign item cannot activate Native books
   (`GL-065`), and no manual exchange adjustment exists. (`FD-ACCT-01`)
 - **Bills are a full function of Native books and of no other state.** Core records payments and never makes them, so
-  it holds no funds and stores no bank credentials. There is no bank payment file. _Before any such file is even
-  designed:_ payments counsel (`PQ-17`). (`FD-ACCT-04`, `FD-ACCT-09`)
+  it holds no funds and stores no bank credentials. There is no bank payment file. (`FD-ACCT-04`, `FD-ACCT-09`)
 - **The journal holds no personal data, is exempt from erasure, and nothing here purges it.** Native books do not stop
-  a workspace from closing (`BK-42`). Until counsel rules, sanctions-screening evidence is recorded before approval,
-  the facts of Form W-8 are kept, only a person exports payee tax identifiers, and a trip refund links to Giving's
-  record. _Before live use:_ privacy and records counsel (`PQ-07`). (`FD-ACCT-10`)
-- **The first live Native entity waits for the platform's one restore rehearsal.** No second, Native-only one is
-  built. A self-hosted installation runs the same rehearsal itself. By default that entity also follows one working
-  live External connection, and the owner keeps or drops this condition when the first activation is scheduled.
-  _Before live use:_ `PQ-06`. (`FD-ACCT-05`, `FD-ACCT-06`)
+  a workspace from closing (`BK-42`). Sanctions-screening evidence is recorded before approval, the facts of Form W-8
+  are kept, only a person exports payee tax identifiers, and a trip refund links to Giving's record. (`FD-ACCT-10`)
+- **Native books rely on the platform's one restore test.** No second, Native-only one is built. (`FD-ACCT-05`,
+  `FD-ACCT-06`)
 - **The posting code is tested against books it did not produce.** For one sample U.S. missions entity, someone or
   some agent that does not write or read the posting code works out every figure. They are never changed to fit the
   code, and the variance is zero (`VAL-16c`). Sample entities then activate by both routes of `BK-34`, with a sample
-  reviewer where a real entity needs its CPA. _Before live use:_ the CPA's own reference books (`PQ-05`). (`BD-20`,
-  `GL-180`)
+  reviewer where a real entity needs its CPA. (`BD-20`, `GL-180`)
 
 ### 9.7 The twelve accounting defaults
 
-The organization's CPA has confirmed these twelve defaults, as the owner reported on 22 December 2026. They are the
-accounting policy the books are built and tested on (`BD-19`, `PB-2`).
+These twelve defaults are the accounting policy the books are built and tested on (`BD-19`, `PB-2`).
 
-A point marked _Open_ has no default. Each entity's own CPA settles it at that entity's opening (`PQ-04`). Where a
-rule in §3.6 says that nothing posts or issues without such a policy, Core refuses until the entity has one. Sample
-entities use a sample policy, so that both the refusal and the posting are tested. The sample chart of accounts gives
-every account role one account, and an entity adapts it at its opening.
+A point marked _Starting policy_ may differ between entities. Core offers it, and the entity's own CPA accepts or
+changes it when signing the opening. Where a rule in §3.6 says that nothing posts or issues without such a policy,
+Core refuses until the entity has adopted one. Test both the refusal and the posting. The sample chart of accounts
+gives every account role one account, and an entity adapts it at its opening.
 
-1. **Openings.** A CPA signs every opening, even a zero one, after a rehearsal of one complete close (`BK-34`–`BK-36`,
-   `GL-024`). _Open:_ what evidence an opening restriction needs.
-2. **Corrections.** An error in an earlier Native year is corrected by reopening that year and reissuing its
-   statements as restated. An error from before Native books adjusts opening net assets (`BK-32`, `GL-022`).
+1. **Openings.** The entity's CPA signs every opening, even a zero one, after a rehearsal of one complete close
+   (`BK-34`–`BK-36`, `GL-024`). _Starting policy:_ an opening restriction needs the donor's written terms, or the
+   appeal or grant record that states them.
+2. **Corrections.** An error in an earlier Native year of the current book is corrected by reopening that year and
+   reissuing its statements as restated, with every later issued year whose opening balances it changes. An error from
+   before the current book adjusts opening net assets (`BK-32`, `GL-022`).
 3. **Fees and shared cash.** A processor fee is an expense without donor restrictions (`GL-048`, `GL-050`–`GL-054`).
-   _Open:_ which Fund bears it, how pooled cash is shared, and advances between Funds.
+   _Starting policy:_ the general Fund bears it, unless the entity uses donors' fee cover first (`ADR-0060`). Interest
+   and bank charges on pooled cash go to the general Fund. There is no advance between Funds without a recorded
+   authorization.
 4. **Missionary support.** Restricted money is used first, which is a rule and not a choice (`GL-044`). A release uses
    one restriction-release account role, with the net-asset class on each line. Support is recognized first and
    released separately (`GL-046`). If the evidence does not decide among several restrictions, the one that expires
-   first is met first (`GL-067`). _Open:_ when a donor's preference is a restriction, whether an expense that came
-   before the gift can release it, when the organization is only an agent, and how deficits and refunds are treated
-   (`GL-055`, `GL-056`, `GL-068`).
+   first is met first (`GL-067`). _Starting policy:_ a donor's preference is a restriction only where the accepted
+   terms bind the use of the gift. An expense from before the gift cannot release it. The organization is only an
+   agent where the terms leave it no choice of beneficiary. Deficits and refunds stay in the program Fund until an
+   authorized transfer covers them (`GL-055`, `GL-056`, `GL-068`).
 5. **Promises to give.** Finance records them by manual entry with a workpaper until Phase 16's promise engine ships
    (`GL-007`, `GL-058`, `GL-083`). The time restriction implied by an installment ends when the installment falls due,
    unless the donor said otherwise, which is also a rule. The discount unwinds by the effective-interest method, or by
-   one that gives no materially different result. A later decrease is an expense or a loss. _Open:_ the discount rate.
-6. **Overseas payments** (`GL-062`–`GL-065`, `GL-069`). _Open:_ the wire's fee and partial return, control over
-   foreign grants, the test for a U.S.-dollar entity, how field and partner advances are classed and cleared, and the
-   policy on foreign items.
+   one that gives no materially different result. A later decrease is an expense or a loss. _Starting policy:_ no
+   discount on what falls due within a year. For the rest, the yield of a U.S. Treasury security of the same length on
+   the day of the promise.
+6. **Overseas payments** (`GL-062`–`GL-065`, `GL-069`). _Starting policy:_ the wire's fee is a bank fee in the
+   function of the grant it served. A partial return restores the payable if the commitment stands, and otherwise
+   lowers the grant expense. A foreign grant needs a written agreement and a report from the partner. An operation
+   works in U.S. dollars if it is mainly funded and mainly spends in them. Each field or partner advance has its own
+   holder and is cleared by a report of costs. Foreign items follow §3.6(4.5).
 7. **Non-cash gifts and benefits received.** The policy settles only valuation and which terms qualify. How they are
    presented is a rule of the standard and not a choice (`GL-089`, `GL-092`, `GL-112`).
-8. **Payroll and joint costs.** Joint costs, housing allowance lines and advances under an accountable plan follow
-   `GL-081` and `GL-082`.
+8. **Payroll and joint costs.** Housing allowance lines and advances under an accountable plan come in with the
+   payroll import (`GL-081`). Joint costs belong to shared costs (`GL-082`).
 9. **Period ends.** Card charges after the last statement are accrued at period end (`GL-079`). A year-end
    reconciliation allows no unexplained difference unless the entity's CPA has recorded an exception standard
    (`GL-077`).
-10. **Reporting.** An entity reports on its own, not consolidated (`GL-118`). _Open:_ the location evidence for
-    reportable foreign activity, whether the CPA accepts the fixed definition of cash (`GL-112`, `GL-114`), the order
-    in which liquidity is presented, and the part-year statements of a mid-year opening (`BK-36`).
+10. **Reporting.** An entity reports on its own, not consolidated (`GL-118`). _Starting policy:_ the grant, bill or
+    expense record shows where foreign activity took place. Cash is as §3.6(4.8) defines it. Liquidity lists assets
+    from the most to the least liquid. After a mid-year opening, the first statements cover the part year from the
+    opening and say so (`BK-36`).
 11. **Small teams and audit.** The monthly review of `GL-141` is the standard for a small team. An auditor works from
     Core's exports, because Core has no service auditor's report. The chart of accounts is a starter that an entity
     adapts (`GL-007`).
 12. **Assessments and deficits.** An assessment makes no entry in the books without a recorded policy. A Field Account
     deficit is never, on its own, money that a worker owes (`GL-091`).
-
-## 9A. What must be true before live use
-
-This list never holds building, testing or merging. It holds the first use by a real organization. Only the people
-named on a line can say that it is true, and a test stand-in never counts.
-
-Each heading unlocks one thing. Everything under _Any real data_ comes before all the others. A line that has several
-parts for different uses appears under each use it holds.
-
-**Any real data**
-
-- [ ] The predecessor's work and every merged stage behave on the deployed database as they do in tests, and that
-      database held no real gifts when Stage `0e`'s change ran. Any stage whose lines below are not met is switched off. —
-      _The owner and whoever runs the production release_ (`PQ-01`)
-- [ ] The owner has seen the decisions of §9 at work and wants them live as built. — _The owner_ (`PQ-02`)
-- [ ] Every change that reads or rewrites rows a deployed database already holds has been checked against those rows:
-      approval settings that say no approval is needed, old care notes, and old Support attachments. — _The owner of each
-      kind of record_ (`PQ-18`)
-- [ ] Production has its journal storage in Compliance mode, its keys in a managed key service, its hosts for the API,
-      the authorization server and Eve, and a build machine with enough memory for the admin app (`VAL-03`). The proofs
-      that ran on hosted test projects pass there too, and it refuses every test stand-in. — _Hosting and security owners_
-      (`PQ-10`)
-- [ ] Production has point-in-time recovery and a scheduled second copy of every stored file. One organization has
-      been recovered in a drill while another kept working. A written, rehearsed procedure exists for a lost tenant
-      record. Another is needed before anyone promises to reopen a workspace closed by mistake (§8.1). — _Hosting owner_
-      (`PQ-13`)
-
-**The first live gift, or the first live mail**
-
-Live mail without gifts needs only the mail parts of the second line, and the third line.
-
-- [ ] The refund record, the retired receipt number and the wording of receipts that disclose a benefit (IRC §6115)
-      are right. — _CPA and tax counsel_ (`PQ-03`, `PB-1`)
-- [ ] Stripe live mode, the production mail domain and a live domain detach work, and replies thread correctly in real
-      mail clients. — _The payments owner_ (`PQ-15`)
-- [ ] Shared mail holds up at production load (`VAL-11b`). — _Hosting owner_ (`PQ-14`)
-- [ ] For gifts: the outside journal records in production, and a restore there repeats no receipt number and restarts
-      no gift that a donor had stopped (`financial-pitr`). Or the owner knows that this is not yet so and accepts the risk
-      for now. — _The owner and the hosting owner_ (`PQ-13`)
-
-**The first live care case**
-
-- [ ] The care rules are right: professional and lay carers, who sees cases that are not sealed, who may read old
-      notes, how new carers are approved, who may use emergency access and within what limits, how fast care leads are
-      confirmed after a restore, and how cases reopen if the database was lost. — _Clinical and legal owners_ (`PQ-08`)
-- [ ] The rules for sealed files, handoffs and crisis work are right: how files are held, the recovery point, lost
-      attachments, the rule that no staff command deletes a person's profile outright (§3.5(3)), privilege, duty to warn,
-      retention and disclosure, and what the mail provider keeps. A separate mail domain for care exists. Text-only care
-      may start before this line is met. — _Clinical and legal owners_ (`PQ-09`)
-- [ ] A restore on the production configuration brings care back closed and intact (`care-pitr`, `E3-care`). If the
-      test build could only show a logical restore of files (`TS-05`), the physical one is shown here. — _Hosting and
-      clinical owners_ (`PQ-13`)
-- [ ] Sealing holds up at production load (`VAL-11-1Ab`). — _Hosting owner_ (`PQ-14`)
-
-**The first real entity on native books**
-
-- [ ] The accounting policy is right. The twelve defaults of §9.7 are confirmed, as the owner reported on 22 December 2026. Still to settle: the _Open_ points for this entity, and two rules outside the twelve, that every due release
-      is posted or decided before a hard close (`GL-020`) and how the money in an open card dispute is shown (`GL-052`). —
-      _The entity's CPA_ (`PQ-04`)
-- [ ] The CPA's own reference books, kept outside the repository, match with zero variance (`VAL-16c`), and the
-      accounting paragraphs the plan cites have been checked at source (`GL-002`). — _An independent nonprofit CPA_
-      (`PQ-05`)
-- [ ] The restore rehearsal passes on this installation's production configuration (`VAL-16f`, `financial-pitr`,
-      `E3-core`), within the time and data loss that Finance accepts. A self-hosted installation runs it too. One External
-      connection is already working live, unless the owner has dropped that condition (`FD-ACCT-05`). — _Finance and
-      hosting owners_ (`PQ-06`, `PQ-13`)
-- [ ] The entity itself is ready (`VAL-16d`): a signed opening, a rehearsal of one full close, a walkthrough of one
-      redacted month, its policy on foreign items, its cash and check deposits weighed (`BD-31`), its own payroll and bank
-      files imported, and counsel's answers on records and tax facts (`FD-ACCT-10`). — _The entity's finance owner and
-      CPA, and records counsel_ (`PQ-07`)
-
-A live QuickBooks Online or Xero connection does not need these four lines. It needs everything under _Any real data_,
-the books registry, the outside journal and Financial Restore Continuity working in production (`BD-32`,
-`financial-pitr`), and an approved production application with that vendor. — _Finance and hosting owners_ (`PQ-13`,
-`PQ-15`)
-
-**The first outside agent on real data**
-
-- [ ] The hosted production project accepts an agent's token only where it should, and refuses it everywhere else
-      (`TS-03`). — _Security owner_ (`PQ-10`)
-- [ ] Agents at work do not slow anyone else at production load (`VAL-11a`), and a restore on the production
-      configuration brings no ended grant back to life (`financial-pitr`, `E3-core`). — _Hosting owner_ (`PQ-13`, `PQ-14`)
-- [ ] For AI features inside Core, the terms of each model provider are acceptable, and the organization has added its
-      own provider key. — _Counsel and the owner_ (`PQ-11`, `PQ-15`)
-
-**The first paid customer**
-
-- [ ] Counsel has settled licensing (`FD-LIC-01`), rights over derived data, any reuse of data to improve models, the
-      terms for managed AI and for customers' own provider keys, and how Core offers its source to the people who use it
-      over a network (AGPL section 13) (`FD-1`–`FD-7`, `FD-LIC-02`, `CNS-01`–`CNS-13`). The licensing part also comes
-      before any public claim that Core is freely forkable. — _The owner and counsel_ (`PQ-11`)
-- [ ] Billing works in live mode, a paying organization can leave with Stripe connected (`E1-connected-teardown`), one
-      organization can be recovered while others work (`E3-core`), and the terms for leaving Stripe and for an orphaned
-      care case are settled (`FD-EXIT-01`, `FD-EXIT-02`). Everything under _Before paid onboarding_ in §6 is met. — _The
-      owner_ (`PQ-16`)
-- [ ] For paid AI beyond the pilot, the pilot (Stage `2B-4b`) has shown the following with a real organization. The
-      pilot itself needs only the first point below, and every other line of §9A that covers what it uses. — _The owner
-      and the pilot's owner_ (`PQ-12`, `FD-PILOT-01`, `VAL-13`, `VAL-14`)
-  - The first job, its tier, and the harm that stops the pilot were written down before it began.
-  - The quality of its work was measured against people doing the same kind of case, and the owner accepts it. The
-    safety checks of Stage `2B-5` still pass with a live model that may change.
-  - It is worth its cost to both sides in quiet, normal and busy periods. The organization gains more than it pays,
-    with volunteer time counted apart from cash, and Asym covers every cost of the service.
-  - The organization's own staff can explain what they approved (target: 4 of 5).
-
-**Only when someone wants it**
-
-- [ ] Offboarding any real organization, paying or not: the terms for leaving Stripe and for an orphaned care case are
-      settled (`FD-EXIT-01`, `FD-EXIT-02`), and the disconnect has been proved (`E5`). — _The owner_ (`PQ-16`)
-- [ ] A claim that Core can be self-hosted: `VAL-12` passes, with `E4` on that kind of installation. — _Hosting owner_
-      (`PQ-13`, `PQ-16`)
-- [ ] The first real disposal of a document, or a claim that a disposal survives a restore: a drill on a document
-      disposed of through Phase 18 (`E1-archive`, then `E3-core`). — _Hosting owner and Phase 18's owner_ (`PQ-13`)
-- [ ] A bank payment file (`FD-ACCT-09`), or a use that one of these laws covers: Texas TRAIGA, Illinois PA 103-0804,
-      Colorado SB 26-189, EU 2026/1744, GDPR, FCC 26-67 with TCPA and PCI, VAWA, HUD HMIS, HIPAA with 42 CFR Part 2, and
-      employment and fairness law. Nothing is built for either. — _Payments counsel, or employment, privacy and
-      safeguarding counsel_ (`PQ-17`)
