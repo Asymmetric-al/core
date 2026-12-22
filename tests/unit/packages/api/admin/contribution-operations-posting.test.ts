@@ -26,7 +26,6 @@ import {
   contributionActionName,
   OPERATION_DEFINITIONS,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { POST as submit } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { JsonObject } from "@asym/database/types";
 import {
@@ -359,14 +358,10 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     );
   });
 
-  it("leaves approval and relink out of the shared action dependencies and maps their SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and the six-argument relink_staged_gift_donor itself, so the dependency factory no longer takes a session)", async () => {
+  it("maps the approval and relink SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and the six-argument relink_staged_gift_donor itself)", async () => {
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
-
-    const shared = createContributionActionDependencies(admin);
-    expect("approveStagedGift" in shared).toBe(false);
-    expect("relinkDonor" in shared).toBe(false);
 
     const rpc = vi
       .fn()

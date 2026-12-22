@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   parseContributionCommand,
   serializeContributionCommand,
-  withCommandPayload,
 } from "../../../../../packages/api/src/admin/contribution-operations/command";
 
 describe("parseContributionCommand", () => {
@@ -188,18 +187,5 @@ describe("serializeContributionCommand", () => {
     const command = parseContributionCommand("allocation_correction", payload);
 
     expect(serializeContributionCommand(command)).toEqual(payload);
-  });
-});
-
-describe("withCommandPayload", () => {
-  it("re-parses the same action type against a new bag", () => {
-    const original = parseContributionCommand("refund", { amount: 500 });
-    const next = withCommandPayload(original, { amount: 750, note: "bump" });
-
-    expect(next).toEqual({
-      type: "refund",
-      amount: 750,
-      extras: { note: "bump" },
-    });
   });
 });

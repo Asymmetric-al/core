@@ -903,6 +903,22 @@ describe("a receipt with no one to send it to is refused before it is queued", (
     await expect(runAfterTasks()).resolves.toBe(0);
   });
 
+  it("a refunded line-based gift is still queued, so the command answers from its stored result", async () => {
+    const { calls } = sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      },
+    });
+
+    loadDetail.mockResolvedValue(giftDetail("refunded"));
+
+    const response = await post(resendBody);
+
+    expect(response.status).toBe(202);
+    expect(calls.map(([fn]) => fn)).toEqual(["request_receipt_resend"]);
+  });
+
   it("a gift with no donor is answered 409 and nothing is queued", async () => {
     const { calls } = sessionWith({
       request_receipt_resend: {
@@ -1089,23 +1105,26 @@ describe("the route refuses before any command", () => {
     }
   });
 
-  it("a retired current-receipt choice is 409 and runs nothing", async () => {
-    const { calls } = sessionWith({});
+  it.each(["email", "pdf"])(
+    "a retired current-receipt choice of %s is 409 and runs nothing",
+    async (choice) => {
+      const { calls } = sessionWith({});
 
-    const response = await post({
-      ...resendBody,
-      payload: {
-        resendOf: PARENT_DELIVERY_ID,
-        currentReceipt: {
-          adjustmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-          choice: "email",
+      const response = await post({
+        ...resendBody,
+        payload: {
+          resendOf: PARENT_DELIVERY_ID,
+          currentReceipt: {
+            adjustmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            choice,
+          },
         },
-      },
-    });
+      });
 
-    expect(response.status).toBe(409);
-    expect(calls).toEqual([]);
-  });
+      expect(response.status).toBe(409);
+      expect(calls).toEqual([]);
+    },
+  );
 });
 
 describe("non-JSON bodies do not stall the route before dispatch", () => {
