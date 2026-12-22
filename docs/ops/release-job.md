@@ -3318,14 +3318,20 @@ The CRM people list: `20270271010000_al2671_crm_kept_giving_list.sql` adds
 gift the list shows, kept by triggers on `private.donor_giving` and
 `public.donors`. The migration lists every organization that already has people
 in `private.crm_donor_giving_pending` and fills nothing. After the release that
-applies it, run the job once more for every organization, with `--verify-only`
-if the donor summaries are already complete. The job's check creates the rows
-still missing, compares every row with its figures, and takes the organization
-off the pending list when both tables agree. Until then the list shows the same
-people and figures but keeps the slower path that reads every posted gift. A
-check that finds a difference puts the organization back on the pending list,
-so the list returns to that path at once. After a Down and a second apply of
-`20270271010000`, run the job again.
+applies it, run the job once more for every organization **without**
+`--verify-only`, even when `private.donor_giving` is already complete: the full
+pass rebuilds in committed batches of 200 people so the trigger fills
+`private.crm_donor_giving` incrementally without blocking concurrent postings,
+and then its check compares every row and takes the organization off the
+pending list when both tables agree. Do not use `--verify-only` for the first
+fill on a large organization: its check creates and locks every missing row in
+one transaction, which can block concurrent gift postings and hit the check
+timeout. Until the full run completes, the list shows the same people and
+figures but keeps the slower path that reads every posted gift. A later
+`--verify-only` check that finds a difference puts the organization back on the
+pending list so the list returns to that path at once, but `--verify-only` does
+not repair mismatched rows; run a full pass without `--verify-only` to repair
+them or after a Down and a second apply of `20270271010000`.
 
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and
