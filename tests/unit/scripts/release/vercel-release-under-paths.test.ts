@@ -11,6 +11,7 @@ import {
   healthy,
   noSleep,
   oneRoute,
+  runCli,
   silent,
   urlOf,
 } from "./support/vercel-release-fixtures";
@@ -23,7 +24,6 @@ import {
   readLiveCommit,
   readLiveRelease,
   registerJobFunctions,
-  runCli,
   verifyLive,
 } from "../../../../scripts/release/vercel-release.mjs";
 import { EXPECTED_PROJECTS } from "../../../../scripts/verify/vercel-build-controls.mjs";
@@ -72,7 +72,10 @@ function answersAt(answers: Record<string, Answer | Answer[]>) {
     const index = seen.get(url) ?? 0;
     seen.set(url, index + 1);
 
-    return json(answer[Math.min(index, answer.length - 1)]);
+    const next = answer[Math.min(index, answer.length - 1)];
+    assert.isDefined(next, url);
+
+    return json(next);
   });
 }
 
@@ -313,7 +316,7 @@ describe("check reads the migration health route under the prefix its environmen
       );
       expect(urlsOf(request)).toEqual([healthUrl]);
       expect(urlsOf(request)).not.toContain(`${origin}/api/health/migrations`);
-      expect(request.mock.calls[0][1]).toMatchObject({
+      expect(request.mock.calls[0]?.[1]).toMatchObject({
         redirect: "error",
         cache: "no-store",
         headers: { "x-vercel-protection-bypass": "b" },
@@ -482,7 +485,10 @@ describe("production release selection and registration under paths", () => {
       await expect(
         runCli(
           [step],
-          { RELEASE_SHA: sha, CORE_SERVE_UNDER_PATHS: "true" },
+          {
+            RELEASE_SHA: sha,
+            CORE_SERVE_UNDER_PATHS: "true",
+          },
           silent,
           { request },
         ),
@@ -501,7 +507,7 @@ describe("production release selection and registration under paths", () => {
       { request },
     );
     expect(urlsOf(request)).toEqual([url]);
-    expect(request.mock.calls[0][1]?.method).toBe("PUT");
+    expect(request.mock.calls[0]?.[1]?.method).toBe("PUT");
   });
 
   it.each(["preflight", "deploy"])(
@@ -607,6 +613,10 @@ describe("each caller puts the prefix it is given between the host and the path"
     });
 
     await checkDeploymentHealth({
+      bypassSecret: undefined,
+      deploymentId: undefined,
+      projectRef: undefined,
+      sha: undefined,
       url: "https://m-1.vercel.app/elsewhere",
       pathPrefix: "/missionary",
       request,
@@ -626,6 +636,7 @@ describe("each caller puts the prefix it is given between the host and the path"
     });
 
     await verifyLive({
+      bypassSecret: undefined,
       app: "admin",
       sha,
       projectRef: ref,
@@ -692,7 +703,7 @@ describe("each caller puts the prefix it is given between the host and the path"
       }),
     ).resolves.toMatchObject(release);
     expect(urlsOf(request)).toEqual([url]);
-    expect(request.mock.calls[0][1]?.headers).toEqual({
+    expect(request.mock.calls[0]?.[1]?.headers).toEqual({
       "x-vercel-protection-bypass": "fixture",
     });
   });
@@ -782,7 +793,7 @@ describe("release state convergence", () => {
       expect(request).toHaveBeenCalledTimes(3);
 
       for (const [index, app] of releaseApps.entries()) {
-        expect(request.mock.calls[index][1]?.headers).toMatchObject({
+        expect(request.mock.calls[index]?.[1]?.headers).toMatchObject({
           "x-vercel-protection-bypass": app,
         });
         expect(logs[index]).toContain(

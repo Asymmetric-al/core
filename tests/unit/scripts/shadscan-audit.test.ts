@@ -120,7 +120,7 @@ describe("Shadscan advisory audit", () => {
   // report is the recording that the summary cases replay through a stand-in
   // scanner, so they still go through the whole audit without rescanning.
   describe("against the pinned scanner's report for the fixture", () => {
-    const scanned = { code: -1, lines: [] as string[], output: "" };
+    const scanned = { code: -1, lines: new Array<string>(), output: "" };
     const recording = () => path.join(scanned.output, "shadscan.raw.json");
 
     // Replays the recorded report, so `main` validates and summarizes the

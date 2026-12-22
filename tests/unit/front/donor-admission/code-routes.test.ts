@@ -36,6 +36,8 @@ function routeSegments(dir: string, segments: string[] = []): string[][] {
 
 const ROUTES = routeSegments("apps/donor/app");
 
+const staticPaths: readonly string[] = DONOR_CODE_ROUTE_PATHS;
+
 const CODE_ROUTES = ROUTES.filter(
   (segments) => !segments.includes(PUBLIC_CATCH_ALL),
 );
@@ -55,7 +57,7 @@ describe("the donor app's code routes are the list the proxy reads", () => {
       const route = asPath(segments);
 
       const listed =
-        (DONOR_CODE_ROUTE_PATHS as readonly string[]).includes(route) ||
+        staticPaths.includes(route) ||
         DONOR_CODE_ROUTE_PREFIXES.some((prefix) => route.startsWith(prefix));
 
       expect(listed, route).toBe(true);
@@ -100,9 +102,7 @@ describe("the application's not-found route, which Core's names are rewritten to
   it("is a listed static code route under a first segment the donor app routes and no organization's page can take", () => {
     expect(DONOR_NOT_FOUND_ROUTE).toBe("/help/not-found");
     expect(CODE_ROUTES.map(asPath)).toContain(DONOR_NOT_FOUND_ROUTE);
-    expect(DONOR_CODE_ROUTE_PATHS as readonly string[]).toContain(
-      DONOR_NOT_FOUND_ROUTE,
-    );
+    expect(staticPaths).toContain(DONOR_NOT_FOUND_ROUTE);
     expect(isCatchAllOnlyPath(DONOR_NOT_FOUND_ROUTE)).toBe(false);
     expect(isCodeOwnedPath(DONOR_NOT_FOUND_ROUTE)).toBe(true);
     expect(isReservedPublicPageSlug(DONOR_NOT_FOUND_ROUTE)).toBe(true);

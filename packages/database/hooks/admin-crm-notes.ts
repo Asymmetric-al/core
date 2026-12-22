@@ -1,6 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import * as React from "react";
 import { z } from "zod";
 
@@ -8,6 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { useCrmNoteSubmission } from "./crm-note-submission";
 
@@ -144,16 +146,21 @@ async function fetchCrmNotes({
   });
 
   if (!response.ok) {
-    throw new Error(
-      await readErrorText(
-        response,
-        `Failed to load CRM notes (${response.status})`,
+    throw Object.assign(
+      new Error(
+        await readErrorText(
+          response,
+          `Failed to load CRM notes (${response.status})`,
+        ),
       ),
+      { status: response.status },
     );
   }
 
   return pageSchema.parse(await response.json());
 }
+
+const NO_NOTES: CrmNoteRow[] = [];
 
 export function useAdminCrmNotesGrid() {
   const queryClient = useQueryClient();
@@ -168,15 +175,19 @@ export function useAdminCrmNotesGrid() {
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 notes ("Load more").
   const notesQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_NOTES_QUERY_KEY),
     queryKey: [...CRM_NOTES_QUERY_KEY, { search: debouncedSearch, sorting }],
-    queryFn: ({ signal, pageParam }) =>
+    queryFn: ({
+      signal,
+      pageParam,
+    }: QueryFunctionContext<QueryKey, string | null>) =>
       fetchCrmNotes({
         after: pageParam,
         search: debouncedSearch,
         signal,
         sorting,
       }),
-    initialPageParam: null as string | null,
+    initialPageParam: null,
     getNextPageParam: (lastPage) =>
       lastPage.hasMore ? (lastPage.nextCursor ?? undefined) : undefined,
     gcTime: 5 * 60 * 1000,
@@ -207,6 +218,14 @@ export function useAdminCrmNotesGrid() {
       : { notes, hasIncompleteRows: true as const };
   }, [notesQuery.data]);
 
+  const failure = readLoadFailure(notesQuery.error, {
+    hasRows: grid.notes.length > 0,
+  });
+
+  const shownGrid = failure.blocking
+    ? { notes: NO_NOTES, hasIncompleteRows: false as const }
+    : grid;
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
 
   const loadMore = React.useCallback(() => {
@@ -227,14 +246,20 @@ export function useAdminCrmNotesGrid() {
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",
-    ...grid,
+    ...shownGrid,
     onRefresh: notesQuery.refetch,
     onSearchChange: setSearch,
+    onRetry: notesQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(notesQuery.refetch()),
     onSortingChange: setSorting,
     rollback: firstPage?.rollback,
     search,
     sorting,
-    tableError: notesQuery.error instanceof Error ? notesQuery.error : null,
-    totalCount: notesQuery.data?.pages.at(-1)?.totalCount ?? null,
+    refreshError: failure.retained,
+    tableError: failure.blocking,
+    totalCount: failure.blocking
+      ? null
+      : (notesQuery.data?.pages.at(-1)?.totalCount ?? null),
   };
 }

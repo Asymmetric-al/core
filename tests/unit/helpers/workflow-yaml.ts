@@ -80,9 +80,6 @@ export function jobCallsReusableWorkflow(job: WorkflowJob): boolean {
   return isString(job.uses) && job.uses.length > 0;
 }
 
-export const SPEC_COMMENT_URL =
-  "https://github.com/Asymmetric-al/core/issues/2158#issuecomment-6269823612";
-
 export function normalizeWorkflowExpression(expression: string): string {
   return expression.replaceAll(/\s+/g, " ").trim();
 }
@@ -107,6 +104,13 @@ export function stepIdentity(step: WorkflowStep): string {
 /** Spec rev 3 §3 guard `G` (same-repo only on self-hosted heavy jobs). */
 export const SAME_REPO_GUARD =
   "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
+
+export const QUEUE_TEST_GUARD =
+  "github.event_name != 'pull_request' || github.base_ref == 'production' || github.event.pull_request.head.repo.full_name != github.repository";
+
+export const QUEUE_GATE_IF = `always() && (${QUEUE_TEST_GUARD})`;
+
+export const QUEUE_SAME_REPO_GUARD = `(github.event_name != 'pull_request' || github.base_ref == 'production') && (${SAME_REPO_GUARD})`;
 
 /** Fork-only step guard (inverse of same-repo success on PRs). */
 export const FORK_ONLY_STEP_GUARD =
@@ -148,15 +152,18 @@ interface JobConditions {
  */
 export const PINNED_JOB_IFS: JobConditions = {
   ...Object.fromEntries(
-    MIGRATION_JOBS.map((id) => [id, { role: "reject" as const, jobIf: null }]),
+    MIGRATION_JOBS.map((id) => [
+      id,
+      { role: "reject" as const, jobIf: QUEUE_TEST_GUARD },
+    ]),
   ),
   smoke: {
     role: "reject",
     jobIf:
       "always() && (needs.migrate.result == 'success' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository))",
   },
-  "e2e-smoke-gate": { role: "gate", jobIf: "always()" },
-  "integration-gate": { role: "gate", jobIf: "always()" },
+  "e2e-smoke-gate": { role: "gate", jobIf: QUEUE_GATE_IF },
+  "integration-gate": { role: "gate", jobIf: QUEUE_GATE_IF },
   "e2e-gate": {
     role: "gate",
     jobIf:
@@ -382,11 +389,6 @@ const jobByStep = new WeakMap<WorkflowStep, WorkflowJob>();
 /** Job id (its key under `jobs:`) of each job handed out by {@link workflowJobs}. */
 const jobIdByJob = new WeakMap<WorkflowJob, string>();
 
-/** The `jobs:` key a job was loaded under (undefined for fixtures). */
-export function jobIdOf(job: WorkflowJob): string | undefined {
-  return jobIdByJob.get(job);
-}
-
 export const DATABASE_SETUP_ACTION =
   "./.github/actions/setup-migration-database";
 
@@ -549,6 +551,7 @@ export const MODELLED_STEP_KEYS: Record<ModelledRole, readonly string[]> = {
 };
 
 const MIGRATION_JOB_KEYS = [
+  "if",
   "runs-on",
   "timeout-minutes",
   "env",
@@ -658,14 +661,18 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard }) => [
+      `migrate-program-${shard}`,
       {
         job: MIGRATION_JOB_KEYS,
         steps: {
           ...MIGRATION_SETUP_KEYS,
-          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
-            ["name", "if", "env", "run"],
+          [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: [
+            "name",
+            "if",
+            "env",
+            "run",
+          ],
         },
       },
     ]),
@@ -686,6 +693,7 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
       "name:Stage verified canvas prebuild": ["name", "run"],
       "uses:actions/setup-node": ["uses", "with"],
       "uses:oven-sh/setup-bun": ["uses", "with"],
+      "name:Require the repository's Bun and Node.js": ["name", "run"],
       "name:Install dependencies": ["name", "run"],
       "name:Start donor app": ["name", "run"],
       "name:Wait for health endpoint": ["name", "run"],
@@ -794,12 +802,12 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range, pattern }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard, files }) => [
+      `migrate-program-${shard}`,
       {
-        [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]: {
+        [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: {
           index: 12,
-          run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
+          run: `bun x vitest run --no-file-parallelism ${files}`,
           env: {
             TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
           },
@@ -1061,13 +1069,14 @@ export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard }) => [
+      `migrate-program-${shard}`,
       {
         job: MIGRATION_ENV_KEYS,
         steps: {
-          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
-            ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
+          [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: [
+            "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
+          ],
         },
       },
     ]),
@@ -1101,6 +1110,7 @@ export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
       "name:Validate correctness checks and requested compilation": [
         "CI_BUILD_REQUESTED",
         "CI_RESULTS",
+        "CI_TESTS_DEFERRED",
       ],
     },
   },
@@ -1575,25 +1585,6 @@ export function containsSameRepoGuard(expression: string): boolean {
   return conjuncts(ast).some((part) => exprEquals(part, guard));
 }
 
-/** Structural: every conjunct of the fork-only condition is a top-level conjunct of the step `if`. */
-export function isForkOnlyStepGuard(expression: unknown): boolean {
-  if (!isString(expression) || !expression) {
-    return false;
-  }
-
-  const ast = tryParse(expression);
-
-  if (!ast) {
-    return false;
-  }
-
-  const parts = conjuncts(ast);
-
-  return conjuncts(parseExpression(FORK_ONLY_STEP_GUARD)).every((required) =>
-    parts.some((part) => exprEquals(part, required)),
-  );
-}
-
 /** Structural: the expression is exactly `always()` (optionally `${{ }}`-wrapped). */
 export function isAlwaysExpression(expression: unknown): boolean {
   if (!isString(expression) || !expression) {
@@ -1608,6 +1599,21 @@ export function isAlwaysExpression(expression: unknown): boolean {
     ast.name === "always" &&
     ast.args.length === 0
   );
+}
+
+function isExpression(expression: unknown, expected: string): boolean {
+  const ast =
+    isString(expression) && expression ? tryParse(expression) : undefined;
+
+  return ast !== undefined && exprEquals(ast, parseExpression(expected));
+}
+
+export function isQueueGateExpression(expression: unknown): boolean {
+  return isExpression(expression, QUEUE_GATE_IF);
+}
+
+export function isQueueTestExpression(expression: unknown): boolean {
+  return isExpression(expression, QUEUE_TEST_GUARD);
 }
 
 // ---------------------------------------------------------------------------
@@ -1826,6 +1832,14 @@ export function evaluateIfCondition(
   return truthy(value);
 }
 
+export function leavesTestsToQueue(scenario: EventScenario): boolean {
+  return !evaluateIfCondition(QUEUE_TEST_GUARD, scenarioContext(scenario, {}));
+}
+
+export const TEST_SCENARIOS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
+  (scenario) => !leavesTestsToQueue(scenario),
+);
+
 /**
  * A job is self-hosted when any same-repo event, under either
  * {@link RUNNER_FALLBACK_VAR} state, would put it on self-hosted labels.
@@ -1996,12 +2010,6 @@ export function checkoutSteps(job: WorkflowJob): WorkflowStep[] {
   });
 }
 
-export function stepRunText(job: WorkflowJob): string {
-  return allSteps(job)
-    .map((step) => step.run ?? "")
-    .join("\n");
-}
-
 export function findCiGatePolicyStep(
   job: WorkflowJob,
 ): WorkflowStep | undefined {
@@ -2039,10 +2047,6 @@ export function ciGateStepReferencesNeedResults(
       ciResults.includes(`needs['${needId}'].result`) ||
       ciResults.includes(`needs["${needId}"].result`),
   );
-}
-
-export function ciGateStepReferencesHeavyNeeds(step: WorkflowStep): boolean {
-  return ciGateStepReferencesNeedResults(step, DEFAULT_CI_GATE_HEAVY_NEEDS);
 }
 
 const CI_GATE_SUCCESS_RESULTS = {
@@ -3224,7 +3228,7 @@ export function executeRunScript(
     proc = spawnSync(command, [...args, file], {
       encoding: "utf-8",
       cwd: process.cwd(),
-      env: spawnEnv,
+      env: { NODE_ENV: "test", ...spawnEnv },
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -3569,6 +3573,28 @@ export type GateJobExecution = GateExecution & {
   steps: StepExecution[];
 };
 
+function withPlannedTests(
+  context: NeedsContext,
+  scenario: EventScenario,
+): NeedsContext {
+  const plan = context.outputs?.["compilation-plan"];
+
+  if (plan === undefined) {
+    return context;
+  }
+
+  return {
+    ...context,
+    outputs: {
+      ...context.outputs,
+      "compilation-plan": {
+        "tests-deferred": String(leavesTestsToQueue(scenario)),
+        ...plan,
+      },
+    },
+  };
+}
+
 /**
  * Model one run of a gate job for an event and needs results: the job `if`
  * (skipped job -> status 0), each step's `if` (with `success()`/`failure()`
@@ -3581,9 +3607,10 @@ export type GateJobExecution = GateExecution & {
  */
 export function executeGateJob(
   job: WorkflowJob,
-  context: NeedsContext,
+  needsContext: NeedsContext,
   scenario: EventScenario,
 ): GateJobExecution {
+  const context = withPlannedTests(needsContext, scenario);
   assertJobKeysModelled(job, "gate");
   const [pinProblem] = pinnedIfProblems(job);
 
@@ -3732,7 +3759,9 @@ const GATE_NON_SUCCESS_RESULTS = ["failure", "cancelled", "skipped"] as const;
 export function gateEnforcementProblems(
   job: WorkflowJob,
   heavyNeedIds: readonly string[],
-  scenarios: readonly EventScenario[] = EVENT_SCENARIOS,
+  scenarios: readonly EventScenario[] = isQueueGateExpression(ifExpression(job))
+    ? TEST_SCENARIOS
+    : EVENT_SCENARIOS,
   outputs?: NeedsContext["outputs"],
 ): string[] {
   const problems: string[] = [];
@@ -3792,7 +3821,7 @@ export function hostedGateFailsClosedWhenHeavyNeedsSkipped(
   job: WorkflowJob,
   heavyNeedIds: string[],
 ): boolean {
-  if (!isAlwaysExpression(ifExpression(job))) {
+  if (!isQueueGateExpression(ifExpression(job))) {
     return false;
   }
 

@@ -28,6 +28,10 @@
           "bodySha256": "c4a7b5e42d1a4ff4d8b88e2bc2ec0169fcc085b03e72b8e05fd4420e8db88d07"
         },
         {
+          "signature": "tenant_guard.begin_donor_stop_command(p_tenant_id uuid)",
+          "bodySha256": "86f5bec8b6782a5c59ca73d6e452257dab9318b2ac49531344743ffb42d2399c"
+        },
+        {
           "signature": "tenant_guard.begin_human_command(p_tenant_id uuid, p_capability text)",
           "bodySha256": "6579830cf30cd1ac7022b7b154f2002979381f56499b2f2caffe9f10d628ba94"
         }

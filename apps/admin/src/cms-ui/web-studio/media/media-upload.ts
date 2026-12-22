@@ -103,12 +103,6 @@ const mediaErrorAnswer = z.union([
   z.object({ errors: z.array(z.object({ message: sentence })).min(1) }),
 ]);
 
-export type MediaStartAnswer = z.infer<typeof mediaStartAnswer>;
-
-export type MediaRegistrationAnswer = z.infer<typeof mediaRegistrationAnswer>;
-
-export type MediaErrorAnswer = z.infer<typeof mediaErrorAnswer>;
-
 async function parseAnswer<T>(
   response: Response,
   schema: z.ZodType<T>,

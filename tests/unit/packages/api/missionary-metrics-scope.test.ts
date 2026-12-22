@@ -27,7 +27,7 @@ const ROW = "00000000-0000-4000-8000-00000000b0b1";
 const h = vi.hoisted(() => ({
   from: vi.fn<(table: string) => void>(),
   rpc: vi.fn<(name: string, args: unknown) => void>(),
-  clientOptions: [] as { global?: { headers?: Record<string, string> } }[],
+  clientOptions: new Array<{ global?: { headers?: Record<string, string> } }>(),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The route must construct exactly one scoped session reader. Capture its initial headers because a wire trace cannot count unused clients or expose constructor options.

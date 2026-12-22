@@ -62,11 +62,15 @@ export interface AdminContributionsParams {
 }
 
 function isSortField(value: string): value is ContributionSortField {
-  return (SUPPORTED_SORT_FIELDS as readonly string[]).includes(value);
+  const fields: readonly string[] = SUPPORTED_SORT_FIELDS;
+
+  return fields.includes(value);
 }
 
 function isReceiptStatus(value: string): value is ContributionReceiptStatus {
-  return (SUPPORTED_RECEIPT_STATUSES as readonly string[]).includes(value);
+  const statuses: readonly string[] = SUPPORTED_RECEIPT_STATUSES;
+
+  return statuses.includes(value);
 }
 
 function getNormalizedValues(searchParams: URLSearchParams, key: string) {

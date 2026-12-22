@@ -1379,7 +1379,7 @@ SELECT m.profile_id FROM m;`;
     ] as const;
 
     it("covers missionary_id on all five worker-keyed tables without adding ledger tables", () => {
-      const legacy = LEGACY_COLUMNS as Record<string, readonly string[]>;
+      const legacy: Record<string, readonly string[]> = LEGACY_COLUMNS;
 
       for (const table of workerKeyedTables) {
         expect(legacy[table], table).toContain("missionary_id");
