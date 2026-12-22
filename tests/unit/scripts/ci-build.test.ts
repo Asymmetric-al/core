@@ -36,7 +36,9 @@ const turboDryRunSchema = z.object({
   tasks: z.array(
     z.object({
       taskId: z.string(),
+      inputs: z.record(z.string(), z.string()),
       resolvedTaskDefinition: z.object({
+        env: z.array(z.string()),
         outputs: z.array(z.string()),
       }),
     }),
@@ -48,7 +50,7 @@ const packageJsonSchema = z.object({
 });
 
 describe("ci-build command planning", () => {
-  it.each(["linux", "win32"])(
+  it.each(["linux", "win32"] as const)(
     "captures a product app's production bundle in its own build on %s",
     (platform) => {
       const apps = getRequestedApps(["--app", "donor", "--analyze"]);
@@ -74,7 +76,7 @@ describe("ci-build command planning", () => {
     ).toThrow(/Turbopack/);
   });
 
-  it("keeps saved analyzer reports out of each product app's Turbo cache", () => {
+  it("hashes the build inputs and keeps saved analyzer reports out of each product app's Turbo cache", () => {
     const apps = getRequestedApps();
 
     const output = execFileSync(
@@ -84,16 +86,50 @@ describe("ci-build command planning", () => {
         "build",
         "--only",
         "--dry=json",
+        "--filter=@asym/api",
         ...apps.map((app) => `--filter=${app.filter}`),
       ],
       { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
     );
 
     const { tasks } = turboDryRunSchema.parse(JSON.parse(output));
+    const api = tasks.find(({ taskId }) => taskId === "@asym/api#build");
+    assert.isDefined(api);
+
+    expect(Object.keys(api.inputs)).toEqual(
+      expect.arrayContaining([
+        "../../tooling/quality/typecheck.mts",
+        "../../scripts/lib/invoked-directly.mjs",
+      ]),
+    );
+    expect(api.resolvedTaskDefinition.env).not.toContain("GITHUB_SHA");
 
     for (const app of apps) {
       const task = tasks.find(({ taskId }) => taskId === `${app.filter}#build`);
-      expect(task?.resolvedTaskDefinition.outputs, app.id).toEqual(
+      assert.isDefined(task);
+
+      expect(task.resolvedTaskDefinition.env, app.id).toEqual(
+        expect.arrayContaining([
+          "EXPOSE_TESTING_API",
+          "VERCEL_GIT_COMMIT_SHA",
+          "GIT_SHA",
+          "GITHUB_SHA",
+          ...(app.id === "donor" ? ["CMS_BASE_URL"] : []),
+        ]),
+      );
+      expect(Object.keys(task.inputs), app.id).toEqual(
+        expect.arrayContaining([
+          "../../scripts/sentry/next-config.mjs",
+          "../../scripts/resolve-monorepo-root.mjs",
+          ...(app.id === "missionary"
+            ? []
+            : ["../../scripts/copy-maplibre-worker-assets.mjs"]),
+          ...(app.id === "donor"
+            ? ["../../scripts/cms/public-media-remote-pattern.mjs"]
+            : []),
+        ]),
+      );
+      expect(task.resolvedTaskDefinition.outputs, app.id).toEqual(
         expect.arrayContaining([".next/**", "!.next/diagnostics/analyze/**"]),
       );
     }
@@ -107,7 +143,7 @@ describe("ci-build command planning", () => {
       nextDir: "apps/admin/.next",
     };
 
-    for (const platform of ["linux", "win32"]) {
+    for (const platform of ["linux", "win32"] as const) {
       for (const strict of [false, true]) {
         const steps = [
           ...getSharedPackageBuildSteps({ platform, strict, apps: [app] }),
@@ -194,9 +230,9 @@ describe("ci-build command planning", () => {
 
     const result = resolveTurboBin({
       platform: "win32",
-      exists: (candidate: string) =>
+      exists: (candidate) =>
         existingPaths.has(
-          candidate
+          String(candidate)
             .replaceAll("\\", "/")
             .replace(/^.*node_modules/, "/repo/node_modules"),
         ),
@@ -341,6 +377,7 @@ describe("ci-build command planning", () => {
       "missionary",
     ]);
     const [console] = getRequestedApps(["--app", "factory-console"]);
+    assert.isDefined(console);
     expect(console).toEqual({
       id: "factory-console",
       filter: "@asym/factory-console",
@@ -448,7 +485,11 @@ describe("Next lock clean-up", () => {
 describe("prerender diagnostics after a failed CI build", () => {
   const donor = getRequestedApps(["--app", "donor"])[0];
   assert.isDefined(donor);
-  const github = { GITHUB_ACTIONS: "true", RUNNER_TEMP: "/runner/tmp" };
+
+  const github = {
+    GITHUB_ACTIONS: "true",
+    RUNNER_TEMP: "/runner/tmp",
+  };
 
   it("rebuilds an app with --debug-prerender through the CI env wrapper", () => {
     expect(getDebugPrerenderStep(donor)).toEqual({
@@ -511,7 +552,7 @@ describe("prerender diagnostics after a failed CI build", () => {
   });
 
   it("never adds the flag to the normal app build", () => {
-    for (const platform of ["linux", "win32"]) {
+    for (const platform of ["linux", "win32"] as const) {
       for (const strict of [false, true]) {
         expect(
           buildStepSchema

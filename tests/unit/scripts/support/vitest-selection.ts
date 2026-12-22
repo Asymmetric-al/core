@@ -10,6 +10,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { z } from "zod";
 
+import { spawnFixture } from "./spawn-fixture";
 import { runUnitTests } from "../../../../scripts/verify/unit-tests.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
@@ -27,12 +28,12 @@ export function unitRunnerVitestArgs(
   let vitestArgs: string[] = [];
   runUnitTests(
     platform,
-    (_command: string, commandArgs: string[]) => {
+    spawnFixture((_command, commandArgs) => {
       // The last call is Vitest (on Windows the Bun guard comes first).
       vitestArgs = commandArgs.slice(1);
 
       return { status: 0 };
-    },
+    }),
     args,
   );
 

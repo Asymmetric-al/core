@@ -1,6 +1,8 @@
 import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
+import { readAllAfterId } from "../shared/read-all-pages";
+
 import type { RequestSessionClient } from "../shared/request-session-client";
 
 type QueryError = { message?: string; code?: string } | null;
@@ -240,9 +242,7 @@ function toQueryError(
   error: QueryError,
   fallback: string,
 ): Error & { code?: string } {
-  const err = new Error(error?.message || fallback) as Error & {
-    code?: string;
-  };
+  const err: Error & { code?: string } = new Error(error?.message || fallback);
 
   if (error?.code !== undefined) {
     err.code = error.code;
@@ -493,40 +493,54 @@ async function readActivityRows(
   return data ?? [];
 }
 
+function byUpdatedNewest(
+  left: { id: string; updated_at: string },
+  right: { id: string; updated_at: string },
+) {
+  const byUpdated = Date.parse(right.updated_at) - Date.parse(left.updated_at);
+
+  return byUpdated === 0 || Number.isNaN(byUpdated)
+    ? left.id.localeCompare(right.id)
+    : byUpdated;
+}
+
 async function readGoalRows(
   sessionClient: RequestSessionClient,
   tenantId: string,
   missionaryId?: string,
 ) {
-  let query = sessionClient
-    .from("member_care_goals")
-    .select("id, missionary_id, title, status, target_date")
-    .eq("tenant_id", tenantId)
-    .order("updated_at", { ascending: false })
-    .limit(1000);
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    let query = sessionClient
+      .from("member_care_goals")
+      .select("id, missionary_id, title, status, target_date, updated_at")
+      .eq("tenant_id", tenantId)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  if (missionaryId) {
-    query = query.eq("missionary_id", missionaryId);
-  }
+    if (missionaryId) {
+      query = query.eq("missionary_id", missionaryId);
+    }
 
-  const { data, error } = await query;
+    if (afterId) {
+      query = query.gt("id", afterId);
+    }
 
-  if (error) {
-    throw toQueryError(error, "Failed to read member care goals.");
-  }
+    const { data, error } = await query;
 
-  const rows: GoalRow[] = (data ?? []).map((row) => ({
-    ...row,
+    if (error) {
+      throw toQueryError(error, "Failed to read member care goals.");
+    }
+
+    return { data, error: null };
+  });
+
+  return rows.sort(byUpdatedNewest).map((row): GoalRow => ({
+    id: row.id,
+    missionary_id: row.missionary_id,
+    title: row.title,
     status: toGoalStatus(row.status),
+    target_date: row.target_date,
   }));
-
-  if (rows.length === 1000) {
-    console.warn(
-      "member-care: member_care_goals query hit its row limit; results may be truncated.",
-    );
-  }
-
-  return rows;
 }
 
 async function readRequirementRows(
@@ -534,32 +548,34 @@ async function readRequirementRows(
   tenantId: string,
   missionaryId?: string,
 ) {
-  let query = sessionClient
-    .from("member_care_requirements")
-    .select("id, missionary_id, activity_type, interval_days, notes")
-    .eq("tenant_id", tenantId)
-    .order("updated_at", { ascending: false })
-    .limit(1000);
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    let query = sessionClient
+      .from("member_care_requirements")
+      .select(
+        "id, missionary_id, activity_type, interval_days, notes, updated_at",
+      )
+      .eq("tenant_id", tenantId)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  if (missionaryId) {
-    query = query.eq("missionary_id", missionaryId);
-  }
+    if (missionaryId) {
+      query = query.eq("missionary_id", missionaryId);
+    }
 
-  const { data, error } = await query;
+    if (afterId) {
+      query = query.gt("id", afterId);
+    }
 
-  if (error) {
-    throw toQueryError(error, "Failed to read member care requirements.");
-  }
+    const { data, error } = await query;
 
-  const rows = data ?? [];
+    if (error) {
+      throw toQueryError(error, "Failed to read member care requirements.");
+    }
 
-  if (rows.length === 1000) {
-    console.warn(
-      "member-care: member_care_requirements query hit its row limit; results may be truncated.",
-    );
-  }
+    return { data, error: null };
+  });
 
-  return rows;
+  return rows.sort(byUpdatedNewest);
 }
 
 async function readPrivateNoteRows(

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRoutePathname as usePathname } from "@asym/auth/tenant-navigation";
+import { SkipLink } from "@asym/ui/components/primitives/skip-link";
 import {
   SidebarProvider,
   SidebarInset,
@@ -37,6 +38,7 @@ export function AppShell({
 
   return (
     <SidebarProvider>
+      <SkipLink targetId="workspace-content" />
       <AppSidebar role={role} tenantLogo={tenantLogo} tenantName={tenantName} />
       <SidebarInset className="flex min-h-svh min-w-0 flex-col">
         <AppHeader
@@ -44,8 +46,14 @@ export function AppShell({
           sectionLabel={sectionLabel}
           navigation={navigation}
         />
-        <RouteMainViewTransitionBoundary className="container-responsive flex-1 py-responsive-section">
-          {children}
+        <RouteMainViewTransitionBoundary>
+          <div
+            id="workspace-content"
+            tabIndex={-1}
+            className="container-responsive flex-1 py-responsive-section"
+          >
+            {children}
+          </div>
         </RouteMainViewTransitionBoundary>
       </SidebarInset>
     </SidebarProvider>

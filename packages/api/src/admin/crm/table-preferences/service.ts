@@ -215,15 +215,6 @@ export async function saveCrmUserTablePreference(
   return mapRequiredPreferenceRow(row);
 }
 
-export async function saveCrmUserRowActionPin(input: {
-  sessionClient: RequestSessionClient;
-  tenantId: string;
-  tableId: string;
-  pinnedActionId: string | null;
-}): Promise<CrmTableRowActionPreference> {
-  return await saveCrmUserTablePreference(input);
-}
-
 export async function saveCrmTenantTableDefault(
   input: SaveCrmTablePreferenceInput,
 ): Promise<CrmTableRowActionPreference> {
@@ -262,13 +253,4 @@ export async function saveCrmTenantTableDefault(
   );
 
   return mapRequiredPreferenceRow(row);
-}
-
-export async function saveCrmTenantRowActionDefault(input: {
-  sessionClient: RequestSessionClient;
-  tenantId: string;
-  tableId: string;
-  pinnedActionId: string | null;
-}): Promise<CrmTableRowActionPreference> {
-  return await saveCrmTenantTableDefault(input);
 }

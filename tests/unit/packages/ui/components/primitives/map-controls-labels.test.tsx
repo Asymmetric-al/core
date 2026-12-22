@@ -60,7 +60,7 @@ describe("MapControls labels", () => {
       "Find my location",
       "Toggle full screen",
     ]) {
-      const button = await screen.findByRole("button", { name, exact: true });
+      const button = await screen.findByRole("button", { name });
       // The accessible name comes from aria-label, not only a hover title.
       expect(button.getAttribute("aria-label")).toBe(name);
       expect(button.getAttribute("title")).toBe(name);
