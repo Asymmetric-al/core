@@ -76,8 +76,8 @@ export function ReportFilters({
   });
 
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-end gap-4">
+    <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-1.5 shadow-sm sm:p-4">
+      <div className="flex flex-wrap items-end gap-2 sm:gap-4">
         <div className="flex flex-col gap-1.5">
           <Label
             htmlFor={`${id}-from`}
@@ -111,7 +111,7 @@ export function ReportFilters({
           />
         </div>
         {hideGroupBy ? null : (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex w-28 flex-col gap-1.5 sm:w-35">
             <Select<typeof state.groupBy>
               items={[
                 { value: "day", label: "Day" },
@@ -128,7 +128,7 @@ export function ReportFilters({
               <SelectControlLabel className="text-sm font-medium text-muted-foreground">
                 Group by
               </SelectControlLabel>
-              <SelectTrigger className="h-9 w-35">
+              <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
