@@ -16,7 +16,7 @@ import type { Person } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
-const screenshots = process.env.ACCOUNTING_SCREENSHOT_DIR;
+const screenshots = process.env.E2E_ACCOUNTING_SCREENSHOT_DIR;
 let finance: Person | null = null;
 let development: Person | null = null;
 
