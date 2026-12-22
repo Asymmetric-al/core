@@ -1269,6 +1269,9 @@ describe("ContributionOperationShell", () => {
     await expect(
       view.findByText(/current gift detail could not be loaded/i),
     ).resolves.toBeTruthy();
+    expect(view.getByRole("note").textContent).toContain(
+      "Close this dialog and reopen the gift to reload its details.",
+    );
     fireEvent.click(
       view.getByRole("button", { name: "View full contribution detail" }),
     );
@@ -1296,11 +1299,18 @@ describe("ContributionOperationShell", () => {
           operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="invalid-contribution-id"
           sourceSurface="donor_crm_record"
+          onOpenFullDetail={vi.fn<(donationId: string) => void>()}
         />
       </QueryProvider>,
     );
 
     expect(view.getByText(/current gift detail is unavailable/i)).toBeTruthy();
+    expect(view.getByRole("note").textContent).toContain(
+      "Close this dialog. The link to this gift isn’t valid.",
+    );
+    expect(
+      view.queryByRole("button", { name: "View full contribution detail" }),
+    ).toBeNull();
     expect(view.queryByLabelText("Amount (USD)")).toBeNull();
     expect(
       view.queryByRole("button", { name: "Correct gift amount" }),
