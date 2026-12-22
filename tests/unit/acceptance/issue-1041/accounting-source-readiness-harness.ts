@@ -307,15 +307,14 @@ export async function seedTodaysRecords(db: Client, scope: Scope) {
   return readInteger(n);
 }
 
-const TRAIL = "private.accounting_source_readiness_changes";
-
-const TRIGGERS = [
-  "accounting_source_readiness_no_mutate",
-  "accounting_source_readiness_no_truncate",
-];
+export interface CommittedFixtures {
+  tenants: string[];
+  users: string[];
+}
 
 export async function withCommittedReadyFamily(
   db: Client,
+  committed: CommittedFixtures,
   family: Family,
   run: (sessions: {
     org: Awaited<ReturnType<typeof oneEntityTenant>>;
@@ -328,9 +327,11 @@ export async function withCommittedReadyFamily(
   const s2 = new Client({ connectionString: ADMIN_URL });
   await Promise.all([s1.connect(), s2.connect()]);
   const org = await oneEntityTenant(db);
-  await declare(db, org, family);
+  committed.tenants.push(org.tenant);
+  committed.users.push(org.finance.user);
 
   try {
+    await declare(db, org, family);
     await s1.query("BEGIN");
     await s2.query("BEGIN");
     await run({
@@ -341,26 +342,5 @@ export async function withCommittedReadyFamily(
     });
   } finally {
     await Promise.all([s1.end(), s2.end()]);
-    await db.query("BEGIN");
-
-    for (const trigger of TRIGGERS) {
-      await db.query(`ALTER TABLE ${TRAIL} DISABLE TRIGGER ${trigger}`);
-    }
-
-    await db.query(`DELETE FROM ${TRAIL} WHERE tenant_id = $1`, [org.tenant]);
-
-    for (const trigger of TRIGGERS) {
-      await db.query(`ALTER TABLE ${TRAIL} ENABLE ALWAYS TRIGGER ${trigger}`);
-    }
-
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of ["authz.memberships", "public.legal_entities"]) {
-      await db.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [org.tenant]);
-    }
-
-    await db.query("DELETE FROM public.tenants WHERE id = $1", [org.tenant]);
-    await db.query("DELETE FROM auth.users WHERE id = $1", [org.finance.user]);
-    await db.query("COMMIT");
   }
 }

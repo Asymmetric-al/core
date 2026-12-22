@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -20,7 +21,12 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  leftovers,
+  removeTenantsAndLogins,
+} from "../issue-2681/money-proofs-lane-harness";
 import { readRows } from "../issue-2681/postgres-result";
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   addEntity,
   callDoorway,
@@ -43,11 +49,14 @@ import {
   withCommittedReadyFamily,
 } from "./accounting-source-readiness-harness";
 import type {
+  CommittedFixtures,
   Declaration,
   Family,
 } from "./accounting-source-readiness-harness";
 
 const TRAIL = "private.accounting_source_readiness_changes";
+
+const committed: CommittedFixtures = { tenants: [], users: [] };
 
 async function shownTo(db: Client, who: Staff) {
   const answer = await serviceFor(db, who).service.getReadyForAccounting({});
@@ -91,7 +100,15 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => db.connect());
 
-    afterAll(() => db.end());
+    afterAll(async () => {
+      try {
+        await removeTenantsAndLogins(db, committed);
+        assert.deepEqual(await leftovers(db, committed), {});
+        assert.deepEqual((await foreignKeyOrphans(db)).orphans, []);
+      } finally {
+        await db.end();
+      }
+    });
 
     it("starts with no readiness record in any organization", async () => {
       await inTx(db, async () => {
@@ -590,6 +607,7 @@ describe.skipIf(!ADMIN_URL)(
       const family: Family = "deposit_groups";
       await withCommittedReadyFamily(
         db,
+        committed,
         family,
         async ({ org, s1, s2, pids }) => {
           await declare(s1, org, family, {
@@ -609,6 +627,7 @@ describe.skipIf(!ADMIN_URL)(
       const family: Family = "deposit_groups";
       await withCommittedReadyFamily(
         db,
+        committed,
         family,
         async ({ org, s1, s2, pids }) => {
           await expect(admissionOf(s2, org, { family })).resolves.toBe("ready");
