@@ -75,9 +75,10 @@ async function plant(db: Client) {
     [DEMO],
   );
 
-  expect(donation.rows, "the seeded demo organization holds a gift").toEqual([
-    { id: expect.any(String) },
-  ]);
+  expect(
+    donation.rows,
+    "the seeded demo organization holds a gift",
+  ).toHaveLength(1);
 
   await db.query(
     "insert into public.contribution_corrections (id, tenant_id, donation_id, correction_type, reason, source_surface, actor_profile_id) values ($1, $3, $4, 'metadata_update', 'FR-32 staff correction', 'contribution_hub', $5), ($2, $3, $4, 'resend_receipt', 'FR-32 colleague correction', 'donor_crm_record', $6)",
@@ -94,7 +95,12 @@ async function plant(db: Client) {
 
 async function memberships(db: Client, user: string) {
   return (
-    await db.query(
+    await db.query<{
+      tenant_id: string;
+      role: string;
+      staff_role: string | null;
+      is_active: boolean;
+    }>(
       "select tenant_id, role::text, staff_role::text, is_active from authz.memberships where user_id = $1 order by tenant_id",
       [user],
     )
@@ -103,7 +109,11 @@ async function memberships(db: Client, user: string) {
 
 async function stamps(db: Client) {
   return (
-    await db.query(
+    await db.query<{
+      id: string;
+      actor_profile_id: string | null;
+      reason: string;
+    }>(
       'select id, actor_profile_id, reason from public.contribution_corrections where id = any($1::uuid[]) order by reason collate "C"',
       [[staffCorrection, colleagueCorrection]],
     )
@@ -112,7 +122,7 @@ async function stamps(db: Client) {
 
 async function logins(db: Client) {
   return (
-    await db.query(
+    await db.query<{ id: string; has_profile: boolean }>(
       'select u.id, p.id is not null as has_profile from auth.users u left join public.profiles p on p.id = u.id where u.id = any($1::uuid[]) order by u.email collate "C"',
       [[staff, colleague]],
     )
