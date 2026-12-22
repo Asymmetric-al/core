@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { z } from "zod";
 
-import { fileAnswer, fileRefusal } from "../files/commands";
+import { fileAnswer, fileFault, fileRefusal } from "../files/commands";
 import {
   FILE_EDGE_BYTES,
   contentMatchesType,
@@ -12,12 +12,13 @@ import {
 import type { FileEdges } from "../files/content-type";
 import type { OpenedFile } from "../files/download";
 import { FILE_KINDS } from "../files/kinds";
-import type { FileKind } from "../files/kinds";
+import type { FileKind, FileKindRule } from "../files/kinds";
 import type { RequestSessionClient } from "../shared/request-session-client";
 import { ApiHttpError } from "../shared/api-http-error";
-import { isNotStored } from "./receipt-file-store";
 
 const CLEANUP_BATCH = 100;
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+const MISSING_OBJECT = /^(?:object not found|no such (?:key|object))\.?$/i;
 
 const locationSchema = z.object({
   bucket: z.string().min(1),
@@ -48,12 +49,47 @@ const claimSchema = locationSchema
 
 const discardedSchema = z.object({ discarded: z.boolean() });
 
-export type FileSession = Pick<RequestSessionClient, "rpc">;
+type FileSession = Pick<RequestSessionClient, "rpc">;
 
 export interface PrivateFileRequest {
   fileName: string;
   contentType: string;
   byteSize: number;
+}
+
+function ruleOf(kind: FileKind) {
+  if (!Object.hasOwn(FILE_KINDS, kind)) {
+    throw new Error("Core knows no such kind of private file.");
+  }
+
+  return FILE_KINDS[kind];
+}
+
+function requireOwnObject(
+  rule: FileKindRule,
+  fileId: string,
+  { bucket, object_key: key }: Location,
+): void {
+  const [tenant = ""] = key.split("/");
+
+  if (
+    bucket !== rule.bucket ||
+    !UUID.test(fileId) ||
+    !UUID.test(tenant) ||
+    key !== `${tenant}/${fileId}`
+  ) {
+    throw new Error("A private file command named another object.");
+  }
+}
+
+function storageUnavailable(options: ErrorOptions): ApiHttpError {
+  return new ApiHttpError(
+    503,
+    "File storage is unavailable.",
+    undefined,
+    "file_storage_unavailable",
+    options,
+  );
 }
 
 export async function runStartPrivateFile(
@@ -62,8 +98,10 @@ export async function runStartPrivateFile(
   kind: FileKind,
   request: PrivateFileRequest,
 ): Promise<{ fileId: string; uploadUrl: string }> {
+  const rule = ruleOf(kind);
+
   const file = fileAnswer(
-    await session.rpc(FILE_KINDS[kind].commands.start, {
+    await session.rpc(rule.commands.start, {
       p_file_name: request.fileName,
       p_content_type: request.contentType,
       p_byte_size: request.byteSize,
@@ -71,14 +109,14 @@ export async function runStartPrivateFile(
     startedSchema,
   );
 
+  requireOwnObject(rule, file.file_id, file);
+
   const { data, error } = await admin.storage
     .from(file.bucket)
     .createSignedUploadUrl(file.object_key, { upsert: false });
 
   if (error) {
-    throw new Error("Failed to open an upload for a private file.", {
-      cause: error,
-    });
+    throw storageUnavailable({ cause: error });
   }
 
   return { fileId: file.file_id, uploadUrl: data.signedUrl };
@@ -97,11 +135,11 @@ async function openBytes(
     return data;
   }
 
-  if (isNotStored(error)) {
+  if (MISSING_OBJECT.test(error.message)) {
     return null;
   }
 
-  throw new Error("Failed to read a private file.", { cause: error });
+  throw storageUnavailable({ cause: error });
 }
 
 async function measure(body: ReadableStream<Uint8Array>, limit: number) {
@@ -133,16 +171,28 @@ async function measure(body: ReadableStream<Uint8Array>, limit: number) {
   return { byteSize, sha256: hash.digest("hex"), edges };
 }
 
+async function measureStored(body: ReadableStream<Uint8Array>, limit: number) {
+  try {
+    return await measure(body, limit);
+  } catch (error) {
+    throw storageUnavailable({ cause: error });
+  }
+}
+
 export async function runCheckPrivateFile(
   admin: AdminSupabaseClient,
   session: FileSession,
   kind: FileKind,
   fileId: string,
 ): Promise<void> {
+  const rule = ruleOf(kind);
+
   const file = fileAnswer(
-    await session.rpc(FILE_KINDS[kind].commands.pending, { p_file_id: fileId }),
+    await session.rpc(rule.commands.pending, { p_file_id: fileId }),
     pendingSchema,
   );
+
+  requireOwnObject(rule, fileId.toLowerCase(), file);
 
   if (file.status !== "uploading") {
     return;
@@ -159,7 +209,7 @@ export async function runCheckPrivateFile(
     );
   }
 
-  const found = await measure(body, file.byte_size);
+  const found = await measureStored(body, file.byte_size);
 
   if (
     found?.byteSize !== file.byte_size ||
@@ -171,7 +221,7 @@ export async function runCheckPrivateFile(
     });
 
     if (error) {
-      throw fileRefusal(error);
+      throw fileFault({ cause: error });
     }
 
     throw new ApiHttpError(
@@ -190,8 +240,27 @@ export async function runCheckPrivateFile(
   });
 
   if (error) {
-    throw fileRefusal(error);
+    throw error.code === "P0002"
+      ? fileRefusal(error)
+      : fileFault({ cause: error });
   }
+}
+
+function firstBytes(limit: number) {
+  let left = limit;
+
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      const part = chunk.subarray(0, left);
+
+      left -= part.byteLength;
+      controller.enqueue(part);
+
+      if (left === 0) {
+        controller.terminate();
+      }
+    },
+  });
 }
 
 export async function runOpenPrivateFile(
@@ -200,10 +269,14 @@ export async function runOpenPrivateFile(
   kind: FileKind,
   fileId: string,
 ): Promise<OpenedFile> {
+  const rule = ruleOf(kind);
+
   const file = fileAnswer(
-    await session.rpc(FILE_KINDS[kind].commands.open, { p_file_id: fileId }),
+    await session.rpc(rule.commands.open, { p_file_id: fileId }),
     openedSchema,
   );
+
+  requireOwnObject(rule, fileId.toLowerCase(), file);
 
   const body = await openBytes(admin, file);
 
@@ -212,7 +285,7 @@ export async function runOpenPrivateFile(
   }
 
   return {
-    body,
+    body: body.pipeThrough(firstBytes(file.byte_size)),
     fileName: file.file_name,
     contentType: file.content_type,
     byteSize: file.byte_size,

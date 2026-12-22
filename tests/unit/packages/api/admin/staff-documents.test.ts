@@ -48,7 +48,11 @@ const place = {
 
 type Reply = { data: unknown } | { code: string; message: string };
 
-function serve(caller: Caller, replies: Record<string, Reply> = {}) {
+function serve(
+  caller: Caller,
+  replies: Record<string, Reply> = {},
+  storage?: () => Response,
+) {
   const commands: string[] = [];
   const stored: string[] = [];
 
@@ -82,6 +86,10 @@ function serve(caller: Caller, replies: Record<string, Reply> = {}) {
     }
 
     stored.push(`${call.method} ${url.pathname}`);
+
+    if (storage) {
+      return storage();
+    }
 
     return url.pathname.includes("/upload/sign/")
       ? Response.json({ url: `/object/upload/sign/${KEY}?token=once` })
@@ -294,15 +302,87 @@ describe("staff documents", () => {
     });
   });
 
-  it.each([
-    ["another field", { ...upload, bucket: "media" }],
-    ["no size", { fileName: "a.pdf", contentType: "application/pdf" }],
-  ])("refuses a request with %s before any command", async (_label, body) => {
-    const { commands } = serve(administrator);
-    const response = await start(request(administrator, "POST", body));
+  const NAME = "This file name can’t be used. Rename the file.";
+  const TITLE = "Enter a title of 1 to 160 characters, on one line.";
 
-    expect(response.status).toBe(400);
-    expect(commands).toEqual([]);
+  it.each([
+    ["another field", { ...upload, bucket: "media" }, "Invalid request."],
+    ["no size", { ...upload, byteSize: null }, "This file is empty."],
+    ["no bytes", { ...upload, byteSize: 0 }, "This file is empty."],
+    [
+      "a byte too many",
+      { ...upload, byteSize: 15 * 1024 * 1024 + 1 },
+      "This file is larger than 15 MB.",
+    ],
+    [
+      "another type",
+      { ...upload, contentType: "text/html" },
+      "Choose a PDF, JPEG or PNG file.",
+    ],
+    ["a long name", { ...upload, fileName: "a".repeat(256) }, NAME],
+    ["a name on two lines", { ...upload, fileName: "a\nb.pdf" }, NAME],
+    ["half a character", { ...upload, fileName: "a\uD800.pdf" }, NAME],
+  ])(
+    "refuses a request with %s in plain words, before any command",
+    async (_label, body, error) => {
+      const { commands } = serve(administrator);
+      const response = await start(request(administrator, "POST", body));
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({ error });
+      expect(commands).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["no title", { title: "  " }],
+    ["a long title", { title: "a".repeat(161) }],
+    ["a title on two lines", { title: "Hand\nbook" }],
+    ["a title that is no text", { title: 7 }],
+  ])(
+    "refuses %s in plain words, before any byte is read",
+    async (_label, body) => {
+      const { commands, stored } = serve(administrator);
+      const response = await finish(request(administrator, "POST", body), at);
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({ error: TITLE });
+      expect({ commands, stored }).toEqual({ commands: [], stored: [] });
+    },
+  );
+
+  it("is a server error when the database answers something else than a list", async () => {
+    serve(staff, { list_staff_documents: { data: [{ file_id: FILE }] } });
+
+    const response = await list(request(staff));
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Internal error",
+    });
+  });
+
+  it("answers 503 for a download while Storage is unavailable", async () => {
+    serve(
+      staff,
+      {
+        open_staff_document: {
+          data: {
+            ...place,
+            file_name: "Handbook.pdf",
+            content_type: "application/pdf",
+            byte_size: PDF.byteLength,
+          },
+        },
+      },
+      () =>
+        Response.json(
+          { statusCode: "403", error: "Unauthorized", message: "Invalid key" },
+          { status: 400 },
+        ),
+    );
+
+    expect((await download(request(staff), at)).status).toBe(503);
   });
 
   it("answers 404 for an address that names no file", async () => {

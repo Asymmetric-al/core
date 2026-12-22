@@ -6,12 +6,14 @@ import { z } from "zod";
 import type { Json, JsonObject } from "@asym/database/types";
 
 import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { FileKind } from "../../../../../packages/api/src/files/kinds";
 import {
   runCheckPrivateFile,
   runCleanUpPrivateFiles,
   runOpenPrivateFile,
   runStartPrivateFile,
 } from "../../../../../packages/api/src/storage/private-file-store";
+import { toApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const FILE = "22222222-2222-4222-8222-222222222222";
@@ -36,11 +38,28 @@ const refused =
   () =>
     Response.json({ code, message }, { status: 400 });
 
-const notFound = () =>
-  Response.json(
-    { statusCode: "404", error: "not_found", message: "Object not found" },
-    { status: 400 },
-  );
+const storageSays = (statusCode: string, message: string, status = 400) =>
+  Response.json({ statusCode, error: message, message }, { status });
+
+const notFound = () => storageSays("404", "Object not found");
+
+const STORAGE_FAILURES: [string, () => Response][] = [
+  ["has no such bucket", () => storageSays("404", "Bucket not found")],
+  ["refuses the key", () => storageSays("403", "Invalid Compact JWS")],
+  ["is too busy", () => storageSays("429", "Too many requests", 429)],
+  ["has no such route", () => storageSays("404", "Route not found", 404)],
+  ["times out", () => storageSays("504", "upstream timed out", 504)],
+];
+
+async function failure<T>(attempt: Promise<T>) {
+  try {
+    await attempt;
+  } catch (error) {
+    return toApiHttpError(error);
+  }
+
+  throw new Error("Expected a failure");
+}
 
 function world({
   commands = {},
@@ -48,7 +67,7 @@ function world({
   storage,
 }: {
   commands?: Record<string, Answer>;
-  objects?: Record<string, Uint8Array>;
+  objects?: Record<string, Uint8Array<ArrayBuffer>>;
   storage?: (method: string, path: string) => Response | undefined;
 }) {
   const stored = new Map(Object.entries(objects));
@@ -135,40 +154,149 @@ function world({
   };
 }
 
+const place = {
+  file_id: FILE,
+  bucket: "private-files",
+  object_key: keyOf(FILE),
+};
+
 const pending = (over: JsonObject = {}) =>
   says({
-    file_id: FILE,
-    bucket: "private-files",
-    object_key: keyOf(FILE),
+    ...place,
     content_type: "application/pdf",
     byte_size: PDF.byteLength,
     status: "uploading",
     ...over,
   });
 
-describe("starting an upload", () => {
-  const request = {
-    fileName: "Handbook.pdf",
-    contentType: "application/pdf",
-    byteSize: PDF.byteLength,
-  };
+const ready = (over: JsonObject = {}) =>
+  says({
+    ...place,
+    file_name: "Handbook.pdf",
+    content_type: "application/pdf",
+    byte_size: PDF.byteLength,
+    ...over,
+  });
 
+const HANDBOOK = {
+  fileName: "Handbook.pdf",
+  contentType: "application/pdf",
+  byteSize: PDF.byteLength,
+};
+
+describe("the object an answer names", () => {
+  const steps = [
+    {
+      step: "start",
+      command: "start_staff_document",
+      says: (over: JsonObject) => says({ ...place, ...over }),
+      run: async ({ admin, session }: ReturnType<typeof world>, kind) => {
+        await runStartPrivateFile(admin, session, kind, HANDBOOK);
+      },
+    },
+    {
+      step: "check",
+      command: "pending_staff_document",
+      says: pending,
+      run: async ({ admin, session }: ReturnType<typeof world>, kind) => {
+        await runCheckPrivateFile(admin, session, kind, FILE);
+      },
+    },
+    {
+      step: "open",
+      command: "open_staff_document",
+      says: ready,
+      run: async ({ admin, session }: ReturnType<typeof world>, kind) => {
+        await runOpenPrivateFile(admin, session, kind, FILE);
+      },
+    },
+  ] satisfies {
+    step: string;
+    command: string;
+    says: (over: JsonObject) => Answer;
+    run: (files: ReturnType<typeof world>, kind: FileKind) => Promise<void>;
+  }[];
+
+  const answers: [string, JsonObject][] = [
+    ["another bucket", { bucket: "receipt-originals" }],
+    ["another file", { object_key: keyOf(OTHER_FILE) }],
+    ["a path below the file", { object_key: `${keyOf(FILE)}/x` }],
+    ["a path above the file", { object_key: `x/${keyOf(FILE)}` }],
+    ["no organization", { object_key: `../${FILE}` }],
+    ["nothing it can read", { object_key: null }],
+  ];
+
+  it.each(
+    steps.flatMap(({ step, ...rest }) =>
+      answers.map(([label, over]) => ({ step, label, over, ...rest })),
+    ),
+  )(
+    "is never $label, when the server key would $step it",
+    async ({ command, says: answer, over, run }) => {
+      const files = world({
+        commands: { [command]: answer(over) },
+        objects: {
+          [`private-files/${keyOf(OTHER_FILE)}`]: PDF,
+          [`receipt-originals/${keyOf(FILE)}`]: PDF,
+        },
+      });
+
+      const { status } = await failure(run(files, "staff_document"));
+
+      expect(status).toBe(500);
+      expect(files.calls).toEqual([`person ${command}`]);
+    },
+  );
+
+  it.each(steps)(
+    "is not asked for when Core does not know the kind ($step)",
+    async ({ run }) => {
+      const files = world({});
+
+      for (const kind of ["care_note", "constructor"]) {
+        const { status } = await failure(
+          run(files, z.custom<FileKind>().parse(kind)),
+        );
+
+        expect(status).toBe(500);
+      }
+
+      expect(files.calls).toEqual([]);
+    },
+  );
+
+  it("is found when the address wrote the id in capitals", async () => {
+    const id = "ABCDEFAB-2222-4222-8222-222222222222";
+    const file_id = id.toLowerCase();
+    const object_key = keyOf(file_id);
+
+    const files = world({
+      commands: { open_staff_document: ready({ file_id, object_key }) },
+      objects: { [`private-files/${object_key}`]: PDF },
+    });
+
+    const { body } = await runOpenPrivateFile(
+      files.admin,
+      files.session,
+      "staff_document",
+      id,
+    );
+
+    expect(new Uint8Array(await new Response(body).arrayBuffer())).toEqual(PDF);
+  });
+});
+
+describe("starting an upload", () => {
   it("asks the database as the person first, then signs that one path", async () => {
     const { admin, session, calls, bodies } = world({
-      commands: {
-        start_staff_document: says({
-          file_id: FILE,
-          bucket: "private-files",
-          object_key: keyOf(FILE),
-        }),
-      },
+      commands: { start_staff_document: says(place) },
     });
 
     const started = await runStartPrivateFile(
       admin,
       session,
       "staff_document",
-      request,
+      HANDBOOK,
     );
 
     expect(calls).toEqual([
@@ -202,7 +330,7 @@ describe("starting an upload", () => {
         admin,
         session,
         "staff_document",
-        request,
+        HANDBOOK,
       );
 
       await expect(attempt).rejects.toMatchObject({ status });
@@ -218,11 +346,46 @@ describe("starting an upload", () => {
       },
     });
 
-    await expect(
-      runStartPrivateFile(admin, session, "staff_document", request),
-    ).rejects.not.toHaveProperty("status");
+    const { status, message } = await failure(
+      runStartPrivateFile(admin, session, "staff_document", HANDBOOK),
+    );
+
+    expect(status).toBe(500);
+    expect(message).not.toContain("private.x");
     expect(calls).toEqual(["person start_staff_document"]);
   });
+
+  it.each(["22P02", "23505", "PGRST116"])(
+    "does not blame the person for the database code %s",
+    async (code) => {
+      const { admin, session } = world({
+        commands: { start_staff_document: refused(code, "a broken command") },
+      });
+
+      await expect(
+        failure(
+          runStartPrivateFile(admin, session, "staff_document", HANDBOOK),
+        ),
+      ).resolves.toMatchObject({ status: 500 });
+    },
+  );
+
+  it.each(STORAGE_FAILURES)(
+    "is unavailable, and never the person's fault, when Storage %s",
+    async (_label, storage) => {
+      const { admin, session } = world({
+        commands: { start_staff_document: says(place) },
+        storage,
+      });
+
+      const { status, cause } = await failure(
+        runStartPrivateFile(admin, session, "staff_document", HANDBOOK),
+      );
+
+      expect(status).toBe(503);
+      expect(cause).toBeInstanceOf(Error);
+    },
+  );
 });
 
 describe("checking an upload", () => {
@@ -311,15 +474,52 @@ describe("checking an upload", () => {
     expect(files.bodies.discard_file).toBeUndefined();
   });
 
-  it("does not give a file up because Storage failed", async () => {
+  it.each(STORAGE_FAILURES)(
+    "is unavailable, and does not give the file up, when Storage %s",
+    async (_label, storage) => {
+      const files = world({
+        commands: { pending_staff_document: pending() },
+        storage,
+      });
+
+      const { status, cause } = await failure(check(files));
+
+      expect(status).toBe(503);
+      expect(cause).toBeInstanceOf(Error);
+      expect(files.bodies.discard_file).toBeUndefined();
+    },
+  );
+
+  it("is unavailable, and does not give the file up, when Storage stops in the middle", async () => {
     const files = world({
       commands: { pending_staff_document: pending() },
       storage: () =>
-        Response.json({ message: "upstream timed out" }, { status: 504 }),
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(PDF.subarray(0, 8));
+            },
+            pull(controller) {
+              controller.error(new TypeError("terminated"));
+            },
+          }),
+        ),
     });
 
-    await expect(check(files)).rejects.not.toHaveProperty("status");
+    await expect(failure(check(files))).resolves.toMatchObject({ status: 503 });
     expect(files.bodies.discard_file).toBeUndefined();
+  });
+
+  it("is a server error when the server's own command is refused", async () => {
+    const files = world({
+      commands: {
+        pending_staff_document: pending(),
+        record_checked_file: refused("42501", "permission denied for function"),
+      },
+      objects: { [`private-files/${keyOf(FILE)}`]: PDF },
+    });
+
+    await expect(failure(check(files))).resolves.toMatchObject({ status: 500 });
   });
 
   it("does not read a checked file again", async () => {
@@ -345,18 +545,9 @@ describe("opening a file", () => {
   const open = ({ admin, session }: ReturnType<typeof world>) =>
     runOpenPrivateFile(admin, session, "staff_document", FILE);
 
-  const ready = says({
-    file_id: FILE,
-    bucket: "private-files",
-    object_key: keyOf(FILE),
-    file_name: "Handbook.pdf",
-    content_type: "application/pdf",
-    byte_size: PDF.byteLength,
-  });
-
   it("asks the database as the person on every request, then streams the bytes", async () => {
     const files = world({
-      commands: { open_staff_document: ready },
+      commands: { open_staff_document: ready() },
       objects: { [`private-files/${keyOf(FILE)}`]: PDF },
     });
 
@@ -389,9 +580,49 @@ describe("opening a file", () => {
   });
 
   it("fails as a server error when the bytes of a kept file are gone", async () => {
-    const files = world({ commands: { open_staff_document: ready } });
+    const files = world({ commands: { open_staff_document: ready() } });
 
-    await expect(open(files)).rejects.not.toHaveProperty("status");
+    await expect(failure(open(files))).resolves.toMatchObject({ status: 500 });
+  });
+
+  it.each(STORAGE_FAILURES)(
+    "is unavailable, and never the reader's fault, when Storage %s",
+    async (_label, storage) => {
+      const files = world({
+        commands: { open_staff_document: ready() },
+        storage,
+      });
+
+      const { status, cause } = await failure(open(files));
+
+      expect(status).toBe(503);
+      expect(cause).toBeInstanceOf(Error);
+    },
+  );
+
+  it("sends no byte past the size the database holds, and stops reading there", async () => {
+    let cancelled = false;
+
+    const files = world({
+      commands: { open_staff_document: ready() },
+      storage: () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(PDF.subarray(0, 5));
+              controller.enqueue(new Uint8Array([...PDF.subarray(5), 1, 2, 3]));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+        ),
+    });
+
+    const { body } = await open(files);
+
+    expect(new Uint8Array(await new Response(body).arrayBuffer())).toEqual(PDF);
+    await expect.poll(() => cancelled).toBe(true);
   });
 });
 

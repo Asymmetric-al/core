@@ -38,15 +38,16 @@ import type {
   MediaVariantName,
 } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
+import { isRequestSessionClient } from "../shared/request-session-client";
 
 import type {
-  FileSession,
   PrivateFileCleanup,
   PrivateFileRequest,
 } from "./private-file-store";
 import type { OpenedFile } from "../files/download";
 import type { FileKind } from "../files/kinds";
 import type { CommandClient } from "../posts/command-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 sharp.cache(false);
@@ -2387,11 +2388,19 @@ export async function uploadEmailAsset(
   return { url: bucket.getPublicUrl(path).data.publicUrl, path };
 }
 
+function requireRequestSession(session: RequestSessionClient): void {
+  if (!isRequestSessionClient(session)) {
+    throw new Error("Private files need the request session Core made.");
+  }
+}
+
 export async function startPrivateFile(
-  session: FileSession,
+  session: RequestSessionClient,
   kind: FileKind,
   request: PrivateFileRequest,
 ): Promise<{ fileId: string; uploadUrl: string }> {
+  requireRequestSession(session);
+
   const { runStartPrivateFile } = await import("./private-file-store");
 
   return await runStartPrivateFile(
@@ -2403,20 +2412,24 @@ export async function startPrivateFile(
 }
 
 export async function checkPrivateFile(
-  session: FileSession,
+  session: RequestSessionClient,
   kind: FileKind,
   fileId: string,
 ): Promise<void> {
+  requireRequestSession(session);
+
   const { runCheckPrivateFile } = await import("./private-file-store");
 
   await runCheckPrivateFile(requireMediaAdminClient(), session, kind, fileId);
 }
 
 export async function openPrivateFile(
-  session: FileSession,
+  session: RequestSessionClient,
   kind: FileKind,
   fileId: string,
 ): Promise<OpenedFile> {
+  requireRequestSession(session);
+
   const { runOpenPrivateFile } = await import("./private-file-store");
 
   return await runOpenPrivateFile(
