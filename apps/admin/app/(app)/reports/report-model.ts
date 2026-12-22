@@ -148,11 +148,13 @@ function inspectRowCurrency(row: CrmReportRow) {
   };
 }
 
-function inspectReportCurrency(report: LoadedReport | null) {
+function inspectReportCurrency(
+  report: LoadedReport | null,
+): ReturnType<typeof inspectRowCurrency> {
   if (!report || report.rows.length === 0) {
     return {
       currency: null,
-      currencies: [] as string[],
+      currencies: [],
       hasMixedCurrencies: false,
       hasUnknownCurrency: false,
     };
@@ -221,10 +223,6 @@ function inspectReportCurrency(report: LoadedReport | null) {
 
 export function reportCurrency(report: LoadedReport | null): string | null {
   return inspectReportCurrency(report).currency;
-}
-
-export function reportCurrencies(report: LoadedReport | null): string[] {
-  return inspectReportCurrency(report).currencies;
 }
 
 export function describeCurrencies(codes: readonly string[]): string {

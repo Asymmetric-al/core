@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   assertNoReleaseBlockers,
   evaluateReleaseBlockers,
   queryReleaseBlockers,
 } from "../../../scripts/release/release-blockers.mjs";
+
+import { spawnFixture } from "./support/spawn-fixture";
 
 type Reply = { status: number | null; stdout?: string; stderr?: string };
 
@@ -18,10 +20,13 @@ function fakeRun(...replies: Reply[]) {
   const run = (command: string, args: string[]) => {
     calls.push([command, ...args]);
 
-    return { stdout: "", stderr: "", ...replies[calls.length - 1] };
+    const reply = replies[calls.length - 1];
+    assert.isDefined(reply);
+
+    return reply;
   };
 
-  return { run, calls };
+  return { run: spawnFixture(run), calls };
 }
 
 interface IssueRowFields {
@@ -137,15 +142,16 @@ describe("assertNoReleaseBlockers", () => {
   it("throws on a failed query without logging the pass line", () => {
     const { run, calls } = fakeRun({ status: null, stderr: "" });
     const logged: string[] = [];
-    expect(() =>
-      assertNoReleaseBlockers({
-        run,
-        log: (line: string) => {
-          logged.push(line);
-        },
-        stage: "pre-push",
-      }),
-    ).toThrow(
+
+    const options = {
+      run,
+      log: (line: string) => {
+        logged.push(line);
+      },
+      stage: "pre-push",
+    };
+
+    expect(() => assertNoReleaseBlockers(options)).toThrow(
       /could not verify release blockers \(gh api failed: exit null\)/u,
     );
     expect(logged).toEqual([]);

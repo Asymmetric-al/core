@@ -122,6 +122,7 @@ import {
   hubSharedFilterColumnVisibility,
 } from "./shared-filters";
 import { isString, runDetached } from "../_lib/route-guards";
+import { useLatestCallback } from "../_lib/use-latest-callback";
 
 import type { Contribution } from "./types";
 import type { ContributionsLoadIssue } from "./use-admin-contributions";
@@ -1150,8 +1151,8 @@ function ContributionsEmptyState({
         </EmptyTitle>
         <EmptyDescription>
           {isFiltered
-            ? "No gifts match the current search or filters."
-            : "Gifts appear here as soon as they're received."}
+            ? "Try another search or clear the filters."
+            : "Contributions appear here when they're received."}
         </EmptyDescription>
       </EmptyHeader>
       {emptyAction}
@@ -1270,15 +1271,23 @@ function ContributionResultsGrid({
     [needsAttentionGroups],
   );
 
-  const columns = useMemo(
-    () => [
-      ...getContributionColumns({
-        onViewContribution: onSelectContribution,
+  const viewContribution = useLatestCallback(onSelectContribution);
+
+  const contributionColumns = useMemo(
+    () =>
+      getContributionColumns({
+        onViewContribution: viewContribution,
         donorCellLayout: { showAvatar, fundInDonorLine },
       }),
+    [fundInDonorLine, showAvatar, viewContribution],
+  );
+
+  const columns = useMemo(
+    () => [
+      ...contributionColumns,
       needsAttentionFilterColumn(needsAttentionIndex),
     ],
-    [fundInDonorLine, needsAttentionIndex, onSelectContribution, showAvatar],
+    [contributionColumns, needsAttentionIndex],
   );
 
   const table = useTable({
