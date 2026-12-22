@@ -1001,15 +1001,6 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/auth/cleanup-demo-users.ts",
-    "scope": "production",
-    "line": 217,
-    "column": 53,
-    "kind": "call",
-    "name": "getAdminClient",
-    "database": "generated"
-  },
-  {
     "file": "packages/api/src/auth/demo-account.ts",
     "scope": "production",
     "line": 165,
@@ -1058,7 +1049,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 80,
+    "line": 88,
     "column": 1,
     "kind": "wrapper",
     "name": "signedInAs",
@@ -1067,7 +1058,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 82,
+    "line": 90,
     "column": 28,
     "kind": "call",
     "name": "createClient",
@@ -1076,7 +1067,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 171,
+    "line": 179,
     "column": 26,
     "kind": "call",
     "name": "signedInAs",
@@ -1085,7 +1076,7 @@
   {
     "file": "packages/api/src/auth/doorway-account-claim.ts",
     "scope": "production",
-    "line": 204,
+    "line": 212,
     "column": 19,
     "kind": "call",
     "name": "signedInAs",
@@ -1609,7 +1600,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/store.ts",
     "scope": "production",
-    "line": 212,
+    "line": 216,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1627,7 +1618,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 341,
+    "line": 342,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1636,7 +1627,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 366,
+    "line": 367,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1645,7 +1636,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 398,
+    "line": 399,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1654,7 +1645,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 422,
+    "line": 423,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1663,7 +1654,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 447,
+    "line": 448,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1672,7 +1663,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 468,
+    "line": 469,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1744,7 +1735,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/route.ts",
     "scope": "production",
-    "line": 189,
+    "line": 204,
     "column": 33,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -1753,7 +1744,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 103,
+    "line": 104,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1762,7 +1753,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 283,
+    "line": 284,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1771,7 +1762,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 451,
+    "line": 464,
     "column": 18,
     "kind": "call",
     "name": "commandClient",
@@ -1852,7 +1843,7 @@
   {
     "file": "packages/api/src/eve/notifications/delivery.ts",
     "scope": "production",
-    "line": 562,
+    "line": 568,
     "column": 7,
     "kind": "call",
     "name": "mailClient",
@@ -1888,7 +1879,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 829,
+    "line": 832,
     "column": 21,
     "kind": "call",
     "name": "commandClient",
@@ -2899,7 +2890,7 @@
   {
     "file": "packages/api/src/storage/import-store.ts",
     "scope": "production",
-    "line": 15,
+    "line": 18,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -3097,8 +3088,8 @@
   {
     "file": "packages/api/src/workflows/functions/import-schedule.ts",
     "scope": "production",
-    "line": 16,
-    "column": 21,
+    "line": 19,
+    "column": 23,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
     "database": "generated"
@@ -4537,7 +4528,7 @@
   {
     "file": "packages/eve-runtime/src/monitors/sweep.ts",
     "scope": "production",
-    "line": 332,
+    "line": 333,
     "column": 17,
     "kind": "call",
     "name": "getAdminClient",
@@ -4736,6 +4727,24 @@
     "database": "generated"
   },
   {
+    "file": "tests/integration/api-contract/eve-engineering-monitors.live.test.ts",
+    "scope": "test",
+    "line": 105,
+    "column": 16,
+    "kind": "call",
+    "name": "claimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/eve-engineering-monitors.live.test.ts",
+    "scope": "test",
+    "line": 106,
+    "column": 27,
+    "kind": "call",
+    "name": "claimsClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/integration/api-contract/live-stack.test.ts",
     "scope": "test",
     "line": 41,
@@ -4903,7 +4912,7 @@
   {
     "file": "tests/integration/api-contract/row-cap.live.test.ts",
     "scope": "test",
-    "line": 50,
+    "line": 70,
     "column": 42,
     "kind": "call",
     "name": "serviceClient",
@@ -5661,7 +5670,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1841,
+    "line": 1845,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5856,7 +5865,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 854,
+    "line": 1186,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -5865,7 +5874,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 883,
+    "line": 1215,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -5874,7 +5883,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 909,
+    "line": 1241,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -5883,7 +5892,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1020,
+    "line": 1352,
     "column": 31,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -5892,7 +5901,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1039,
+    "line": 1371,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -5901,7 +5910,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1482,
+    "line": 1814,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -5910,7 +5919,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1502,
+    "line": 1834,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -5919,7 +5928,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave3-suspended-handlers.postgrest-fixture.ts",
     "scope": "fixture",
-    "line": 304,
+    "line": 306,
     "column": 29,
     "kind": "factory",
     "name": "createClient",
@@ -6323,7 +6332,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 875,
+    "line": 926,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
@@ -7560,7 +7569,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1004,
+    "line": 1009,
     "column": 44,
     "kind": "call",
     "name": "suppressionReader",
@@ -7569,7 +7578,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1017,
+    "line": 1022,
     "column": 44,
     "kind": "call",
     "name": "suppressionReader",
@@ -7578,7 +7587,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1169,
+    "line": 1174,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7587,7 +7596,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1505,
+    "line": 1510,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -7596,7 +7605,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1513,
+    "line": 1518,
     "column": 32,
     "kind": "call",
     "name": "suppressionReader",
@@ -7605,7 +7614,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2408,
+    "line": 2413,
     "column": 26,
     "kind": "call",
     "name": "suppressionReader",
@@ -7614,7 +7623,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2410,
+    "line": 2415,
     "column": 37,
     "kind": "call",
     "name": "suppressionReader",
@@ -8595,6 +8604,15 @@
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2686/wp13-purge-review.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 165,
+    "column": 26,
+    "kind": "call",
+    "name": "getAdminClient",
     "database": "generated"
   },
   {
@@ -13136,7 +13154,16 @@
   {
     "file": "tests/unit/packages/api/eve-approval-budget-store.test.ts",
     "scope": "test",
-    "line": 9,
+    "line": 35,
+    "column": 5,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-approval-budget-store.test.ts",
+    "scope": "test",
+    "line": 64,
     "column": 1,
     "kind": "wrapper",
     "name": "budgetClient",
@@ -13145,7 +13172,7 @@
   {
     "file": "tests/unit/packages/api/eve-approval-budget-store.test.ts",
     "scope": "test",
-    "line": 12,
+    "line": 67,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13154,7 +13181,7 @@
   {
     "file": "tests/unit/packages/api/eve-approval-budget-store.test.ts",
     "scope": "test",
-    "line": 43,
+    "line": 144,
     "column": 48,
     "kind": "call",
     "name": "budgetClient",
@@ -13163,7 +13190,7 @@
   {
     "file": "tests/unit/packages/api/eve-approval-budget-store.test.ts",
     "scope": "test",
-    "line": 102,
+    "line": 203,
     "column": 33,
     "kind": "call",
     "name": "budgetClient",
@@ -13172,7 +13199,7 @@
   {
     "file": "tests/unit/packages/api/eve-approval-budget-store.test.ts",
     "scope": "test",
-    "line": 154,
+    "line": 255,
     "column": 24,
     "kind": "call",
     "name": "budgetClient",
@@ -13181,7 +13208,7 @@
   {
     "file": "tests/unit/packages/api/eve-approval-budget-store.test.ts",
     "scope": "test",
-    "line": 190,
+    "line": 291,
     "column": 24,
     "kind": "call",
     "name": "budgetClient",
@@ -13209,6 +13236,15 @@
     "file": "tests/unit/packages/api/eve-audit-store.test.ts",
     "scope": "test",
     "line": 137,
+    "column": 27,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-engineering-monitor-view.test.ts",
+    "scope": "test",
+    "line": 73,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13380,7 +13416,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 110,
+    "line": 111,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13389,7 +13425,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 164,
+    "line": 180,
     "column": 1,
     "kind": "wrapper",
     "name": "launchRpcClient",
@@ -13398,7 +13434,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 167,
+    "line": 183,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13407,7 +13443,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 320,
+    "line": 336,
     "column": 22,
     "kind": "call",
     "name": "launchRpcClient",
@@ -13416,7 +13452,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 384,
+    "line": 400,
     "column": 24,
     "kind": "call",
     "name": "launchRpcClient",
@@ -13425,7 +13461,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 423,
+    "line": 439,
     "column": 24,
     "kind": "call",
     "name": "launchRpcClient",
@@ -13434,7 +13470,16 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 449,
+    "line": 477,
+    "column": 27,
+    "kind": "call",
+    "name": "launchAdminSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
+    "scope": "test",
+    "line": 529,
     "column": 24,
     "kind": "call",
     "name": "launchAdminSupabase",
@@ -13443,7 +13488,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-readiness.test.ts",
     "scope": "test",
-    "line": 498,
+    "line": 578,
     "column": 22,
     "kind": "call",
     "name": "launchAdminSupabase",
@@ -13452,7 +13497,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-safety-route.test.ts",
     "scope": "test",
-    "line": 197,
+    "line": 200,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13461,7 +13506,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-safety-route.test.ts",
     "scope": "test",
-    "line": 721,
+    "line": 753,
     "column": 13,
     "kind": "call",
     "name": "emptyAdminClient",
@@ -13632,7 +13677,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-delivery-deadline.test.ts",
     "scope": "test",
-    "line": 124,
+    "line": 126,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13695,7 +13740,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-lane-store.test.ts",
     "scope": "test",
-    "line": 1095,
+    "line": 1101,
     "column": 22,
     "kind": "call",
     "name": "notificationClient",
@@ -13785,7 +13830,7 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 498,
+    "line": 499,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13794,7 +13839,7 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 796,
+    "line": 797,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -19521,7 +19566,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 108,
+    "line": 114,
     "column": 1,
     "kind": "wrapper",
     "name": "fakeRpcClient",
@@ -19530,7 +19575,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 113,
+    "line": 119,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -19539,7 +19584,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 236,
+    "line": 242,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -19548,7 +19593,16 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 293,
+    "line": 299,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeRpcClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
+    "scope": "test",
+    "line": 375,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -19557,7 +19611,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/route.test.ts",
     "scope": "test",
-    "line": 169,
+    "line": 172,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -19566,7 +19620,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/route.test.ts",
     "scope": "test",
-    "line": 195,
+    "line": 198,
     "column": 21,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -19575,7 +19629,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/storage.test.ts",
     "scope": "test",
-    "line": 32,
+    "line": 33,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -19584,7 +19638,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/storage.test.ts",
     "scope": "test",
-    "line": 190,
+    "line": 191,
     "column": 24,
     "kind": "call",
     "name": "getAdminClient",

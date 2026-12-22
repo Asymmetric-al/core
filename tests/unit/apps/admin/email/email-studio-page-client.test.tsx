@@ -566,7 +566,9 @@ describe("EmailStudio page", () => {
         name: "New template",
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    const discard = screen.getByRole("button", { name: "Discard changes" });
+    expect(discard.getAttribute("data-variant")).toBe("destructive");
+    fireEvent.click(discard);
     expect(screen.getByPlaceholderText("Untitled email")).toHaveProperty(
       "value",
       "Untitled email",
