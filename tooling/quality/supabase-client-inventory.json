@@ -8061,7 +8061,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-effective-view.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 4345,
+    "line": 4348,
     "column": 35,
     "kind": "call",
     "name": "stub",
@@ -8461,7 +8461,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-refund-events.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 433,
+    "line": 434,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -8470,7 +8470,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-refund-events.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 713,
+    "line": 714,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",

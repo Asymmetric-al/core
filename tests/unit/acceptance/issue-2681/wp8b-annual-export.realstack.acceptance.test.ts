@@ -16,6 +16,7 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Side } from "./wp8a-rest1-harness";
 import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function annualGifts(page: unknown) {
   const { gifts } = readRow(page);
@@ -142,6 +143,8 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,8000),($1,$2,$3,'usd',2,$4,4000)",
         [A.tenant, imported, A.entity, A.fund],
       );
+
+      await allowOlderEntriesWithoutLine(db);
 
       for (const [kind, delta] of [
         ["refund_reversal", -2000],
@@ -533,6 +536,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,4000)",
         [A.tenant, fullyRefunded, A.entity, A.fund],
       );
+      await allowOlderEntriesWithoutLine(db);
       await db.query(
         "INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key) VALUES($1,$2,$3,'usd','refund_reversal',-4000,'full-refund')",
         [A.tenant, fullyRefunded, A.entity],

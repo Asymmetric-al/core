@@ -51,6 +51,7 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -1009,6 +1010,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ).rows[0],
       );
 
+      await allowOlderEntriesWithoutLine(db);
       await db.query(
         "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,amount_delta_cents,effective_at,created_at) values($1,$2,$3,'usd','correction_delta','opening-correction',1000,now()-interval '1 day',now()-interval '1 day')",
         [f.A.tenant, g, f.A.entity],
