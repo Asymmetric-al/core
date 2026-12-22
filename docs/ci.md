@@ -50,6 +50,10 @@ pull request would wait for it. `ci-gate` accepts the skip only when
 `acceptance-tests` were skipped. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
 and `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
 
+The queue is now the only place these tests block a merge. Before anyone turns
+it off, the tests go back on pull requests first: see
+[the runbook](ops/archon-vm100-factory-runbook.md) ("Turn it off").
+
 A pull request is therefore not proof that the whole suites pass. Run the
 tests your change calls for before you queue it, because a failed entry leaves
 the queue and restarts the entries behind it. To run the long tests on a

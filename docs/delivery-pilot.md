@@ -31,11 +31,14 @@ behalf. The [existing readiness rules](ai/rules/general.md) still apply.
    on superseded heads, branch pushes and other repositories.
 
 The report checks the current PR head, Actions application, triggering
-event and workflow path. A missing, ambiguous, cancelled, skipped or
-truncated result requires investigation. A partial retry needs manual
+event and workflow path. A same-repository pull request leaves the long
+tests to the merge queue: `ci-gate` succeeds and the other seven required
+checks are skipped. The report accepts exactly that pattern as ready for
+review; it is not proof that the tests passed. Any other skip, and a missing,
+ambiguous, cancelled or truncated result, requires investigation. A partial retry needs manual
 attempt reconciliation. `rollupComplete` means all reported check records
 fit in the snapshot and the commit matched. It says nothing about whether
-all required jobs ran. Even eight successes require a fresh inspection of
+all required jobs ran. Even a complete set requires a fresh inspection of
 the base, tested commit, workflow runs, attempts, prerequisites, conflicts,
 reviews and open discussions immediately before a decision.
 
