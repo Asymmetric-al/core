@@ -1,6 +1,6 @@
 import "./globals.css";
 
-import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { TenantRecoveryLink } from "@asym/auth/tenant-navigation";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Empty,
@@ -31,13 +31,13 @@ export default function GlobalNotFound() {
                 <h1>Page not found</h1>
               </EmptyTitle>
               <EmptyDescription>
-                This admin route does not exist or is no longer available.
+                This page may have moved. Check the address or return home.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Link href="/" className={buttonVariants()}>
+              <TenantRecoveryLink surface="admin" className={buttonVariants()}>
                 Return home
-              </Link>
+              </TenantRecoveryLink>
             </EmptyContent>
           </Empty>
         </main>

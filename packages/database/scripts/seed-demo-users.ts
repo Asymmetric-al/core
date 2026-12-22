@@ -56,11 +56,13 @@ function isLoopbackSupabaseUrl(value: string) {
     return false;
   }
 
+  const loopbackHosts: readonly string[] = LOOPBACK_DATABASE_HOSTS;
+
   return (
     ["http:", "https:"].includes(url.protocol) &&
     !url.username &&
     !url.password &&
-    (LOOPBACK_DATABASE_HOSTS as readonly string[]).includes(url.hostname)
+    loopbackHosts.includes(url.hostname)
   );
 }
 

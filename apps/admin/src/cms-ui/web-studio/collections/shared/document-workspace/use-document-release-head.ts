@@ -205,11 +205,16 @@ export function useDocumentReleaseHead(
     data?.updatedAt,
   ] as const;
 
-  const query = useQuery({
+  const query = useQuery<DocumentReleaseHeadPayload | null>({
     queryKey,
     enabled,
     gcTime: 0,
     staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) =>
+      state.status === "success" && state.data?.head?.status === "live"
+        ? 30_000
+        : false,
     retry: false,
     placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
@@ -242,6 +247,13 @@ export function useDocumentReleaseHead(
 
         if (!response.ok) {
           await response.text().catch(() => undefined);
+
+          if (
+            !signal.aborted &&
+            [401, 403, 404, 409].includes(response.status)
+          ) {
+            setConfirmed(null);
+          }
 
           throw new Error("The publication state request failed.");
         }
@@ -310,6 +322,8 @@ export function useDocumentReleaseHead(
     confirmedHead,
     confirmedSiteHost: confirmedData ? confirmedData.siteHost : null,
     status,
+    forgetConfirmed: () =>
+      setConfirmed((current) => (current?.key === targetKey ? null : current)),
     refetch: query.refetch,
   };
 }

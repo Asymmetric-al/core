@@ -144,13 +144,15 @@ export async function readRouteAnswer<Schema extends z.ZodType>(
 
   if (!response.ok) {
     const said = readRefusal(payload);
-    throw new Error(said?.trim() ? said : words.refused);
+    throw Object.assign(new Error(said?.trim() ? said : words.refused), {
+      status: response.status,
+    });
   }
 
   const parsed = schema.safeParse(payload);
 
   if (!parsed.success) {
-    throw new Error(words.unread);
+    throw new Error(words.unread, { cause: parsed.error });
   }
 
   return parsed.data;
@@ -166,8 +168,8 @@ export async function readRoute<Schema extends z.ZodType>(
 
   try {
     response = await send();
-  } catch {
-    throw new Error(words.unread);
+  } catch (error) {
+    throw new Error(words.unread, { cause: error });
   }
 
   return await readRouteAnswer(response, schema, words, readRefusal);

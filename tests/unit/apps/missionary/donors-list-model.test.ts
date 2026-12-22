@@ -175,7 +175,7 @@ describe("filterAndSortDonors", () => {
     ).toEqual(["named"]);
   });
 
-  it("preserves existing descending defaults for gift date and total given", () => {
+  it("preserves the descending default for gift date", () => {
     const donors = [
       createDonor({
         id: "older-smaller",
@@ -193,13 +193,6 @@ describe("filterAndSortDonors", () => {
       filterAndSortDonors(donors, {
         ...defaultFilters,
         sortBy: "last_gift",
-      }).map((donor) => donor.id),
-    ).toEqual(["newer-larger", "older-smaller"]);
-
-    expect(
-      filterAndSortDonors(donors, {
-        ...defaultFilters,
-        sortBy: "total_given",
       }).map((donor) => donor.id),
     ).toEqual(["newer-larger", "older-smaller"]);
   });

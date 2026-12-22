@@ -9,6 +9,11 @@ const portalSnapshotSchema = z.looseObject({
   donations: z.array(z.unknown()).optional(),
 });
 
+type MarkedWindow = Window & {
+  __portalDocument?: true;
+  __publicDocument?: true;
+};
+
 /**
  * The donor portal's document scope (plan 12, WP2, "Interim rules until WP3";
  * WP2b, AL-2675): the portal has no tenant in its address, so its pages take
@@ -278,7 +283,8 @@ test("leaving the portal for the public checkout loads one new document, whose o
   expect(portalRead?.headers["x-asym-assignment"]).toBeTruthy();
   // A mark that lives exactly as long as this document.
   await page.evaluate(() => {
-    (window as Window & { __portalDocument?: true }).__portalDocument = true;
+    const current: MarkedWindow = window;
+    current.__portalDocument = true;
   });
   from = log.length;
   const configFrom = configHeaders.length;
@@ -301,7 +307,11 @@ test("leaving the portal for the public checkout loads one new document, whose o
   // Leaving the portal loaded the checkout as a new document.
   await page.waitForURL(/\/checkout\?/);
   await page.waitForFunction(
-    () => !(window as Window & { __portalDocument?: true }).__portalDocument,
+    () => {
+      const current: MarkedWindow = window;
+
+      return !current.__portalDocument;
+    },
     undefined,
     { timeout: 60_000 },
   );
@@ -373,7 +383,8 @@ test("entering the portal from the public footer loads it as one new document", 
 
   await waitForHydrated(page, portalLink);
   await page.evaluate(() => {
-    (window as Window & { __publicDocument?: true }).__publicDocument = true;
+    const current: MarkedWindow = window;
+    current.__publicDocument = true;
   });
   const log = logRequests(page, ["/donor-dashboard"]);
 
@@ -386,7 +397,11 @@ test("entering the portal from the public footer loads it as one new document", 
   await page.waitForURL(/\/donor-dashboard$/);
   await expect(page.locator("[data-tenant-assignment]")).toHaveCount(1);
   await page.waitForFunction(
-    () => !(window as Window & { __publicDocument?: true }).__publicDocument,
+    () => {
+      const current: MarkedWindow = window;
+
+      return !current.__publicDocument;
+    },
     undefined,
     { timeout: 60_000 },
   );

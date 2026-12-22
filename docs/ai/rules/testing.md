@@ -49,10 +49,52 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. Required CI runs the whole unit and acceptance suites on every push to a same-repository pull request. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the factory's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`, so the tests you run here are the only ones before the queue. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the factory's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
+
+## Unit network isolation
+
+The unit setup blocks global `fetch` and outgoing TCP connections by default,
+including calls made while importing a module. It applies to each CI unit
+shard. The separate `tests/unit/acceptance/` suite, `*.realstack.test.ts`
+suites and behavior oracles keep their own setup. Exercise real providers
+and databases only through their dedicated integration suites.
+
+For a local fixture, bind to port zero on `127.0.0.1` or `::1`. After the
+listener reports its port, import `allowUnitLoopback` from
+`tests/setup/unit-network.mjs` and call it in the test or in `beforeEach`.
+
+```ts
+const origin = `http://127.0.0.1:${address.port}`;
+const revoke = allowUnitLoopback(origin);
+
+try {
+  await exerciseFixture(origin);
+} finally {
+  revoke();
+}
+```
+
+Each grant covers one IP and port. The setup removes remaining grants after
+each test. Close servers and wait for children before returning. Keep local
+negative controls capable of detecting a bug by registering the decoy listener
+too and asserting that it received no connections.
+
+The setup adds preloads to Node and Bun launches through `node:child_process`,
+even with a replacement environment. Node workers inherit the same grants
+and refusal reporting through `node:worker_threads`, including nested workers
+and workers using `SHARE_ENV`. Use global `fetch` in Bun fixtures and
+inspect redirects with `redirect: "manual"`. The native `Bun.fetch` entry
+point goes to a local refusal proxy. A refused attempt fails the test even
+if application code catches the error. The diagnostic includes the process ID
+and omits request paths, query strings and headers.
+
+These JavaScript checks cover accidental service access. Native programs,
+custom transports and a shell that discards its environment can bypass
+preloads. Use local resources for probes and run
+`bunx vitest run tests/unit/setup/unit-network.test.ts` to check the guard.
 
 ## What a check proves
 
@@ -249,9 +291,9 @@ CI uses.
   defaults follow loopback `PLAYWRIGHT_*`, `SUPABASE_DB_URL` and
   `NEXT_PUBLIC_SUPABASE_URL` values and ignore hosted ones.
 - Keep artifacts apart with `PLAYWRIGHT_REPORT_DIR`.
-- A new worktree has no `node_modules`. Run `bun install` before relying on
-  installed docs or pinned tools; until then `.next-docs/` is the Next.js
-  fallback.
+- A new worktree has no `node_modules`. Run `bun run verify:runtime` and
+  `bun install --frozen-lockfile` before relying on installed docs or pinned
+  tools. Until then, use `.next-docs/` for Next.js guidance.
 
 ## PR preview smoke label policy
 
@@ -470,10 +512,12 @@ npx playwright show-report
   swallows failure such as `|| true`, `|| echo`, `; true` or `set +e`, a step
   that never runs, or a call to a reusable workflow), when a required job
   other than a gate has a job `if` that can skip it on a `develop` pull
-  request, push or merge-queue run, when a step of a required job or of a job
+  request, push or merge-queue run (the long tests may skip a pull request,
+  and only by the exact merge-queue rule in `docs/ci.md`), when a step of a required job or of a job
   it needs is skipped on one of those events although every job it needs
   succeeded and no step before it failed, when a gate stops needing or reading a job
-  it gates or is not `if: always()`, when `e2e-smoke-gate`'s script, run once
+  it gates or is not `if: always()` (`e2e-smoke-gate`: `always()` and the
+  merge-queue rule), when `e2e-smoke-gate`'s script, run once
   per outcome, passes although a job it gates did not succeed, when a required
   job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
   list in `docs/ci.md` differ. A step reads, for each earlier step id, the
