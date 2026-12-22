@@ -630,6 +630,7 @@ function props(
     siteId: null,
     accountOrigin: null,
     websiteHost: null,
+    websiteHome: null,
     accountLinks: true,
     turnstileSiteKey: "1x00000000000000000000AA",
     ...over,
@@ -1831,26 +1832,37 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
     expect(screen.queryByLabelText("Email")).toBeNull();
   });
 
-  it("the website thank-you offers the neutral giving-history invitation through its own entry Site", async () => {
-    render(
-      <CheckoutPageClient
-        {...props({
-          siteId: SITE,
-          accountOrigin: "https://give.asymmetric.al",
-        })}
-      />,
-    );
-    await fillAndGive();
-    await screen.findByText("Your gift was received.");
+  it.each([
+    [
+      "with the way back to the website, so that the claim page can link to giving (plan 5.2; FR-111)",
+      "https://www.hope-mission.org/",
+      `&return=${encodeURIComponent("https://www.hope-mission.org/")}`,
+    ],
+    ["alone when the website has no public address to go back to", null, ""],
+  ])(
+    "the website thank-you offers the neutral giving-history invitation through its own entry Site, %s",
+    async (_label, websiteHome, back) => {
+      render(
+        <CheckoutPageClient
+          {...props({
+            siteId: SITE,
+            accountOrigin: "https://give.asymmetric.al",
+            websiteHome,
+          })}
+        />,
+      );
+      await fillAndGive();
+      await screen.findByText("Your gift was received.");
 
-    const link = screen.getByRole("link", {
-      name: "Verify your email to claim your giving history.",
-    });
+      const link = screen.getByRole("link", {
+        name: "Verify your email to claim your giving history.",
+      });
 
-    expect(link.getAttribute("href")).toBe(
-      `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=claim`,
-    );
-  });
+      expect(link.getAttribute("href")).toBe(
+        `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=claim${back}`,
+      );
+    },
+  );
 
   it("a cancelled card check says so, though Stripe reports it as a card error", async () => {
     stripe.outcomes = ["authentication_failure"];

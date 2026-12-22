@@ -96,6 +96,7 @@ export type CheckoutPageClientProps = {
   siteId: string | null;
   accountOrigin: string | null;
   websiteHost: string | null;
+  websiteHome: string | null;
   accountLinks: boolean;
   turnstileSiteKey: string;
   signedInEmail?: string | null;
@@ -706,14 +707,20 @@ function FinalView(props: {
   anotherPayment: boolean;
   client: CheckoutPageClientProps;
 }) {
-  const { surface, siteId, accountOrigin } = props.client;
+  const { surface, siteId, accountOrigin, websiteHome } = props.client;
 
   let claimHref: string | null = null;
 
   if (surface === "donor_account" && siteId) {
     claimHref = "/auth/claim";
   } else if (siteId && accountOrigin) {
-    claimHref = `${accountOrigin}/auth/hand-off?${new URLSearchParams({ site: siteId, to: "claim" })}`;
+    const params = new URLSearchParams({ site: siteId, to: "claim" });
+
+    if (websiteHome) {
+      params.set("return", websiteHome);
+    }
+
+    claimHref = `${accountOrigin}/auth/hand-off?${params.toString()}`;
   }
 
   const announced = useRef<HTMLDivElement>(null);

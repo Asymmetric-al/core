@@ -472,8 +472,7 @@ export async function handOffGET(request: Request): Promise<Response> {
 
   const returns = params.getAll("return");
 
-  const returnUrl =
-    to !== "claim" && returns.length === 1 ? publicReturnUrl(returns[0]) : null;
+  const returnUrl = returns.length === 1 ? publicReturnUrl(returns[0]) : null;
 
   return coreRedirect(destination({ siteId, returnUrl }), [
     entryCookie(
@@ -561,9 +560,7 @@ export function websiteAccountHref(input: {
   }
 
   const params = new URLSearchParams({ site: siteId, to: input.to });
-
-  const returnUrl =
-    input.to === "claim" ? null : publicReturnUrl(input.returnUrl);
+  const returnUrl = publicReturnUrl(input.returnUrl);
 
   if (returnUrl) {
     params.set("return", returnUrl);

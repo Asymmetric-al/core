@@ -1,4 +1,4 @@
-import { assert, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
@@ -105,42 +105,70 @@ function expectCoreRedirect(response: Response, location: string) {
   expect(response.headers.get("cache-control")).toBe("no-store");
 }
 
-test("hands claim over to a fixed Core path with only a verified entry Site", async () => {
-  const href = handOff.websiteAccountHref({
-    host: A_NAME,
-    siteId: SITE_A,
-    to: "claim",
-    returnUrl: RETURN,
-    env: { NEXT_PUBLIC_DONOR_URL: `https://${CORE}` },
+describe("the website's claim link (plan 5.2: the claim page offers the claim and a link to giving; FR-111)", () => {
+  const claimed = async (path: string) => {
+    const response = await handOff.handOffGET(get(CORE, path));
+    expectCoreRedirect(response, "/auth/claim");
+
+    return get(CORE, "/auth/claim", cookiePair(response));
+  };
+
+  it("hands claim over to a fixed Core path with the entry Site and the way back to its website", async () => {
+    const href = handOff.websiteAccountHref({
+      host: A_NAME,
+      siteId: SITE_A,
+      to: "claim",
+      returnUrl: RETURN,
+      env: { NEXT_PUBLIC_DONOR_URL: `https://${CORE}` },
+    });
+
+    assert.isNotNull(href);
+    expect(href).toBe(
+      `https://${CORE}/auth/hand-off?site=${SITE_A}&to=claim&return=${encodeURIComponent(RETURN)}`,
+    );
+
+    const { pathname, search } = new URL(href);
+    const arrived = await claimed(`${pathname}${search}`);
+    await expect(handOff.readEntrySite(arrived)).resolves.toEqual({
+      siteId: SITE_A,
+      tenantId: TENANT_A,
+    });
+    await expect(handOff.readEntryGiving(arrived)).resolves.toEqual({
+      host: A_NAME,
+      href: RETURN,
+    });
   });
 
-  expect(href).toBe(`https://${CORE}/auth/hand-off?site=${SITE_A}&to=claim`);
-
-  const response = await handOff.handOffGET(
-    get(CORE, handOffPath(SITE_A, RETURN, "claim")),
+  it.each([
+    ["another organization's website", `https://${B_NAME}/about`],
+    ["a site that is no organization's", "https://evil.test/"],
+    ["a protocol-relative site", "//evil.test/"],
+    ["a script", ["javascript", "alert(1)"].join(":")],
+    ["a name with a port", `https://${A_NAME}:3000/`],
+    ["plain http", `http://${A_NAME}/`],
+  ])(
+    "still binds the entry Site and offers no way to giving for %s",
+    async (_label, ret) => {
+      const arrived = await claimed(handOffPath(SITE_A, ret, "claim"));
+      await expect(handOff.readEntrySite(arrived)).resolves.toEqual({
+        siteId: SITE_A,
+        tenantId: TENANT_A,
+      });
+      await expect(handOff.readEntryGiving(arrived)).resolves.toBeNull();
+    },
   );
 
-  expectCoreRedirect(response, "/auth/claim");
-  await expect(
-    handOff.readEntrySite(get(CORE, "/auth/claim", cookiePair(response))),
-  ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+  it("binds nothing for a Site it cannot check, or on an organization's name", async () => {
+    const missing = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_B, RETURN, "claim")),
+    );
 
-  const foreignReturn = await handOff.handOffGET(
-    get(CORE, handOffPath(SITE_A, `https://${B_NAME}/about`, "claim")),
-  );
-
-  expectCoreRedirect(foreignReturn, "/auth/claim");
-  expect(cookiePair(foreignReturn)).toBe(cookiePair(response));
-
-  const missing = await handOff.handOffGET(
-    get(CORE, handOffPath(SITE_B, RETURN, "claim")),
-  );
-
-  expect(missing.status).toBe(404);
-  expect(entryCookie(missing)).toBeNull();
-  expect(
-    (await handOff.handOffGET(get(A_NAME, "/auth/hand-off?to=claim"))).status,
-  ).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(entryCookie(missing)).toBeNull();
+    expect(
+      (await handOff.handOffGET(get(A_NAME, "/auth/hand-off?to=claim"))).status,
+    ).toBe(404);
+  });
 });
 
 describe("the return URL is checked raw, before parsing", () => {

@@ -5,7 +5,7 @@ import { z } from "zod";
 export const USER = "00000000-0000-4000-9000-0000000000d1";
 export const TENANT = "00000000-0000-4000-8000-000000000001";
 export const ROW = "00000000-0000-4000-8000-0000000000d1";
-const SITE = "00000000-0000-4000-8000-0000000000a1";
+export const SITE = "00000000-0000-4000-8000-0000000000a1";
 
 const session = Buffer.from(
   JSON.stringify({
@@ -34,6 +34,7 @@ export function portalRequest() {
     destination: string | null;
     claimed: boolean;
     entryReturn: string;
+    arrival: string | null;
     website: string | null;
     cookies: string[];
   }
@@ -44,6 +45,7 @@ export function portalRequest() {
     destination: null,
     claimed: true,
     entryReturn: "",
+    arrival: null,
     website: null,
     cookies: [],
   };
@@ -57,6 +59,7 @@ export function portalRequest() {
     state.destination = null;
     state.claimed = true;
     state.entryReturn = "";
+    state.arrival = null;
     state.website = null;
     state.cookies = [];
     activeFetches = 0;
@@ -249,7 +252,8 @@ export function portalRequest() {
       ...(state.role === "out" ? [] : [`sb-127-auth-token=base64-${session}`]),
       ...(state.entry
         ? [
-            `asym-entry-site=v1.${SITE}.${Buffer.from(state.entryReturn).toString("base64url")}`,
+            state.arrival ??
+              `asym-entry-site=v1.${SITE}.${Buffer.from(state.entryReturn).toString("base64url")}`,
           ]
         : []),
       ...state.cookies,

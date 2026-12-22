@@ -372,7 +372,10 @@ link of the same kind for the address replaced it as any other.
 4. **The way back to the website.** The entry Site's return URL can be written
    by anyone who writes a hand-off link, so the claim page shows it only when
    `check_website_hand_off` answers that its host is an active website name of
-   the same organization.
+   the same organization. Every website hand-off carries it, the claim link
+   after a gift included: the plan (5.2) has the claim page offer the claim and
+   a link to giving, with no exception for how the person arrived. A website
+   whose name has a port, as local stacks have, has no address to carry.
 
 ## Consequences
 
