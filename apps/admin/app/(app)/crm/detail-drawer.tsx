@@ -68,7 +68,7 @@ import {
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
-import { hasNonZeroNumber, runDetached } from "../_lib/route-guards";
+import { isFiniteNumber, runDetached } from "../_lib/route-guards";
 import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
 import type { CrmRecordOwner } from "./crm-display";
@@ -480,9 +480,11 @@ function DetailDrawerNoteComposer({
 }
 
 function DetailDrawerTimeline({
+  activityTruncated = false,
   state,
   timeline,
 }: {
+  activityTruncated?: boolean;
   state: Exclude<DetailState, "error">;
   timeline: DrawerTimelineEntry[];
 }) {
@@ -532,7 +534,7 @@ function DetailDrawerTimeline({
                   {entry.description}
                 </p>
               ) : null}
-              {hasNonZeroNumber(entry.amountCents) ? (
+              {isFiniteNumber(entry.amountCents) ? (
                 // Pledges, other activity and unsettled gifts carry amounts
                 // that were not received, so only settled gifts read "+$".
                 <p className="text-sm font-medium text-foreground tabular-nums">
@@ -557,6 +559,11 @@ function DetailDrawerTimeline({
       <h3 id={headingId} className="text-sm font-semibold text-foreground">
         Timeline
       </h3>
+      {activityTruncated && state === "ready" ? (
+        <p className="text-xs text-muted-foreground">
+          Shows the 50 most recent activities; older ones aren&apos;t listed.
+        </p>
+      ) : null}
       {content}
     </section>
   );
@@ -806,7 +813,11 @@ function DetailDrawerActivityTab({
 
   if (timeline.length > 0) {
     timelineSection = (
-      <DetailDrawerTimeline state="ready" timeline={timeline} />
+      <DetailDrawerTimeline
+        activityTruncated={detail?.timelineActivityTruncated}
+        state="ready"
+        timeline={timeline}
+      />
     );
   } else if (detailState !== "error") {
     timelineSection = (

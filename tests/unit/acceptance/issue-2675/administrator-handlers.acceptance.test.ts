@@ -62,10 +62,16 @@ vi.hoisted(() => {
 
 afterAll(expectUnusedAdminClient);
 
-const h = {
-  touched: [] as string[],
+type HandlerFixture = {
+  touched: string[];
+  getAdminClient: ReturnType<typeof vi.fn<typeof getAdminClient>>;
+  operator: string | null;
+};
+
+const h: HandlerFixture = {
+  touched: [],
   getAdminClient: vi.fn(getAdminClient),
-  operator: null as string | null,
+  operator: null,
 };
 
 const requests = createAuthRequests();

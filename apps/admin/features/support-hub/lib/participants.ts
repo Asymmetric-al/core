@@ -29,18 +29,3 @@ export function findSupportAgentParticipant(
 
   return toSupportParticipant(agent);
 }
-
-export function getSupportAgentParticipant(
-  agentId: string,
-  agents: readonly SupportAssignee[],
-): SupportParticipant | undefined {
-  return findSupportAgentParticipant(agents, agentId);
-}
-
-export const SUPPORT_SYSTEM_PARTICIPANT: SupportParticipant = {
-  id: "system",
-  role: "system",
-  name: "Mission Control",
-  email: null,
-  avatarUrl: null,
-};

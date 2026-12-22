@@ -1,7 +1,6 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
 export type StudioMissionaryRow = {
@@ -103,11 +102,4 @@ export async function fetchStudioMissionaries(
       return missionaries;
     }
   }
-}
-
-export function useStudioMissionaries() {
-  return useQuery({
-    queryKey: ["web-studio", "admin-missionaries"],
-    queryFn: ({ signal }) => fetchStudioMissionaries(signal),
-  });
 }

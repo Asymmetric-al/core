@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -22,7 +23,7 @@ const { compile, match } = z
       }),
     }),
   })
-  .parse(await import("next/dist/compiled/path-to-regexp"));
+  .parse(createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"));
 /**
  * Council round 1, A11: the retired update pages answer a real 308 again.
  * Under the tenant address they had become pages that redirected while
