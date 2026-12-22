@@ -54,6 +54,7 @@ const READERS: StaffKind[] = ["mobilizer", "finance", "admin"];
 
 type ContributionListArgs = {
   p_anonymous_only?: boolean;
+  p_receipt_statuses?: string[];
   p_sort?: Sort;
   p_descending?: boolean;
   p_limit?: number;
@@ -419,6 +420,82 @@ describeLive(
 
         expect(byDonor.rows).toBe(1);
         expect(byDonor.reads).toBeLessThanOrEqual(2);
+      },
+    );
+
+    test.each(READERS)(
+      "%s: a receipt status filter returns the gifts whose current receipt status it names, read through a helper that keeps the default plan cache inside the reader's forced custom planning",
+      async (kind) => {
+        const reader = f.readers[kind];
+
+        const reference = z
+          .array(z.object({ id: z.string(), receipt_status: z.string() }))
+          .parse(
+            (
+              await db.query(
+                `SELECT d.id::text AS id,
+                        (SELECT rs.receipt_status
+                           FROM private.staff_receipt_delivery_state(d.tenant_id, d.id) AS rs) AS receipt_status
+                   FROM public.donations AS d
+                  WHERE d.tenant_id = $1
+                    AND (d.intake_format = 'legacy_header'
+                         OR d.status IN ('processing', 'completed', 'failed', 'refunded'))`,
+                [reader.tenant],
+              )
+            ).rows,
+          );
+
+        const statuses = [
+          ...new Set(reference.map((row) => row.receipt_status)),
+        ].toSorted();
+
+        expect(statuses.length).toBeGreaterThan(0);
+
+        for (const status of statuses) {
+          const rows = await read(reader, {
+            p_receipt_statuses: [status],
+            p_sort: "gift_date",
+            p_descending: true,
+          });
+
+          expect(rows.map((row) => row.id).toSorted(), status).toEqual(
+            reference
+              .filter((row) => row.receipt_status === status)
+              .map((row) => row.id)
+              .toSorted(),
+          );
+        }
+
+        const settings = z
+          .object({
+            reader: z.string(),
+            reader_config: z.array(z.string()),
+            helper_config: z.array(z.string()),
+          })
+          .parse(
+            (
+              await db.query(
+                `SELECT pg_catalog.pg_get_functiondef(r.oid) AS reader,
+                        r.proconfig AS reader_config,
+                        h.proconfig AS helper_config
+                   FROM pg_catalog.pg_proc AS r,
+                        pg_catalog.pg_proc AS h
+                  WHERE r.oid = 'public.staff_contribution_list(uuid[], uuid[], text[], uuid[], text[], text[], text[], text[], date, date, numeric, numeric, boolean, text, uuid[], text, boolean, text, uuid, integer)'::regprocedure
+                    AND h.oid = 'private.contribution_receipt_status(uuid, uuid)'::regprocedure`,
+              )
+            ).rows[0],
+          );
+
+        expect(settings.reader_config).toContain(
+          "plan_cache_mode=force_custom_plan",
+        );
+        expect(settings.helper_config).toContain("plan_cache_mode=auto");
+        expect(settings.reader).toContain(
+          "private.contribution_receipt_status(d.tenant_id, d.id)",
+        );
+        expect(settings.reader).not.toContain(
+          "private.staff_receipt_delivery_state",
+        );
       },
     );
   },
