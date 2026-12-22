@@ -1,8 +1,12 @@
 import { buildContributionActionAvailability } from "../../contribution-operations/action-availability";
+import { receiptStatusForAction } from "../../contribution-operations/catalog";
 import { buildInlineContributionActions } from "../../contribution-operations/inline-actions";
 import { buildContributionDesignationSet } from "../../contribution-shared/designation-set";
 import type { DesignationFundInput } from "../../contribution-shared/designation-set";
-import { buildSharedContributionRowFields } from "../../contribution-shared/row-contract";
+import {
+  buildSharedContributionRowFields,
+  projectCurrentReceiptFields,
+} from "../../contribution-shared/row-contract";
 import type {
   BuildSharedContributionRowFieldsInput,
   SharedContributionCorrectionInput,
@@ -12,6 +16,7 @@ import type {
 
 import type { PersonPostedGift } from "./giving-record";
 import type { CorrectionApprovalPolicy } from "../../contribution-operations/approval-policy";
+import type { StaffReceiptDeliveryAnswer } from "../../contribution-shared/receipt-delivery-state";
 import type {
   ContributionDesignationSet,
   CrmGiftHistoryRow,
@@ -54,6 +59,7 @@ export interface BuildCrmGiftHistoryRowInput {
    * no_approval_required tenants — always pass the loaded policy.
    */
   approvalPolicy?: CorrectionApprovalPolicy | null;
+  currentReceipt?: StaffReceiptDeliveryAnswer;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
 }
@@ -72,7 +78,7 @@ export function buildCrmGiftHistoryRow(
     "contributions.use_provider_actions",
   );
 
-  const shared = buildSharedContributionRowFields({
+  const staged = buildSharedContributionRowFields({
     donation,
     donor,
     profile: null,
@@ -92,6 +98,20 @@ export function buildCrmGiftHistoryRow(
     amountNetOfRefunds: input.isPostedLineBasedGift,
   });
 
+  const current = input.currentReceipt;
+  const delivery = current?.delivery ?? null;
+
+  const shared = current
+    ? projectCurrentReceiptFields(staged, current.receiptStatus, delivery)
+    : staged;
+
+  const actionReceiptStatus =
+    stagedGift &&
+    delivery &&
+    (delivery.factsVersion !== null || delivery.state === "withheld")
+      ? receiptStatusForAction(shared, delivery)
+      : stagedGift?.receipt_status;
+
   // Inline operations reuse the exact availability derivation contribution
   // detail uses, so blocked reasons and risk levels stay identical (#270).
   const availability = buildContributionActionAvailability({
@@ -99,7 +119,7 @@ export function buildCrmGiftHistoryRow(
       ? {
           id: stagedGift.id,
           status: stagedGift.status,
-          receiptStatus: stagedGift.receipt_status,
+          receiptStatus: actionReceiptStatus ?? null,
         }
       : null,
     donorId: donation.donor_id,
