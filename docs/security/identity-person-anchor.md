@@ -168,14 +168,16 @@ below record the set as #2256 froze it, not current authorization:
     verified platform operator on an aal2 session who holds the
     administrator flag, and no bundle holds `eve.manage`.
   - `assert_eve_admin_memory_owner`: a live row in the tenant since R1.
-  - `validate_eve_notification_recipient`: since WP2c, a live
-    administrator of the tenant (a staff row with the flag) whose profile
-    has an email, in the release that opens the recipient PATCH to
-    platform operators.
+  - `validate_eve_notification_recipient`: since AL-2910
+    (`20270401050000`) it asks `eve_notification_recipient_eligible` below
+    and names no profile, so it leaves the set.
   - `eve_notification_recipient_eligible`: added by the Eve human
-    commands, B (AL-2681, `20261224020000`), the same condition for the
-    recipient command, read before it writes; it names profiles beside the
-    membership's `tenant_id` and reads no profile's tenant.
+    commands, B (AL-2681, `20261224020000`): a live administrator of the
+    tenant (a staff row with the flag) whose profile has an email, and since
+    AL-2910 whose login is on the platform operator list. The recipient
+    command, the trigger above and the notification worker's read ask it; it
+    names profiles beside the membership's `tenant_id` and reads no
+    profile's tenant.
   - `assert_eve_launch_profile`: a live row of the role's kind since R1;
     since WP2c the `super_admin` actor is a platform operator (the operator
     list) with a live row in the tenant.
