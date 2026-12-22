@@ -139,7 +139,7 @@ const CRM_RELATIONSHIPS_LIST_ID = "crm-relationships-list";
  * filter and the actions on one row, so Refresh and View join the search's
  * row and the types take the second (two rows, not three, at 1024).
  */
-const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1120;
+const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1250;
 
 /**
  * Detail for the commitments figure: how many active pledges it covers, and

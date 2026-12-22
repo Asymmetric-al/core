@@ -680,6 +680,20 @@ describe("CRM relationships workspace", () => {
       vi.restoreAllMocks();
     });
 
+    it("keeps the actions beside the search when the type filters need their own row (AL-3544)", () => {
+      seed(relationshipsState({ relationships: [makeRow(0)] }));
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+      const searchRow = screen
+        .getByRole("searchbox", { name: "Search CRM relationships" })
+        .closest<HTMLElement>('[data-slot="crm-search-row"]');
+
+      assert.isNotNull(searchRow);
+      expect(
+        within(searchRow).getByRole("button", { name: /refresh/i }),
+      ).toBeTruthy();
+    });
+
     it("shows contact and commitment as columns when the panel has room", () => {
       seed(
         relationshipsState({
