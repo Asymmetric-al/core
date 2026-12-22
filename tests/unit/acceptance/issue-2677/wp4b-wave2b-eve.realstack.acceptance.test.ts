@@ -592,10 +592,26 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("the database refuses sensitive memory text on the session create and update commands, stores and audits none of it, and accepts near misses", () =>
+    const govern = (closed: string) =>
+      db.query(
+        `UPDATE public.eve_governance_state
+            SET release_enabled = $1::text <> 'release_enabled',
+                emergency_off = $1::text = 'emergency_off',
+                policy_status = CASE WHEN $1::text = 'policy_status' THEN 'blocked' ELSE 'ready' END,
+                kill_switch_state = kill_switch_state || jsonb_build_object(
+                  'all_automation', $1::text = 'all_automation',
+                  'production_writes', $1::text = 'production_writes',
+                  'force_approval', $1::text = 'force_approval'
+                )
+          WHERE id = 'global'`,
+        [closed],
+      );
+
+    it("the database refuses sensitive memory text on manual creates, auto-saves and updates, stores and audits none of it, and accepts near misses", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B Memory filter");
         const adminA = await verifiedOperator(db, A);
+        await govern("nothing");
 
         const sensitive = [
           "Their number is 123-45-6789",
@@ -604,12 +620,21 @@ describe.skipIf(!ADMIN_URL)(
           "mobile is +14155552671",
           "telephone: 4155552671",
           "Send it to 742 Evergreen Terrace",
+          "Meet at 12 Main Street",
           "street address 742 Evergreen",
           "mailing address: 742 Evergreen",
           "The portal password is example-only",
           `Use sk-${"a1".repeat(8)}`,
-          `Use ${["ghp", "a1".repeat(8)].join("_")}`,
+          ...["ghp", "github_pat", "sb_secret"].map(
+            (prefix) => `Use ${prefix}_${"a1".repeat(8)}`,
+          ),
           `Use eyJ${"a".repeat(20)}.${"b".repeat(10)}`,
+          "verification code 482193",
+          "cvv 123",
+          `Ref 4${"1".repeat(15)}`,
+          "Write to pat@example.org",
+          "ssn 123456789",
+          "donor balance is low",
           ...[
             "PRIVATE KEY",
             "ENCRYPTED PRIVATE KEY",
@@ -644,35 +669,58 @@ describe.skipIf(!ADMIN_URL)(
           return answer.rows[0]?.result;
         };
 
-        const create = (content: string) =>
+        const create = (source: string, title: string, content: string) =>
           save(
-            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Note', $2, 'manual', $3::uuid)",
-            [content],
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', $2, $3, $4, $5::uuid)",
+            [title, content, source],
           );
 
-        const entryId = await create("Prefer brief summaries");
+        const entryId = await create(
+          "manual",
+          "Note",
+          "Prefer brief summaries",
+        );
+
         let version = 1;
 
-        const update = (content: string) =>
+        const update = (title: string, content: string) =>
           save(
-            "update_eve_admin_memory_entry($1::uuid, $2::uuid, $3::bigint, 'preference', 'Note', $4, $5::uuid)",
-            [entryId, version, content],
+            "update_eve_admin_memory_entry($1::uuid, $2::uuid, $3::bigint, 'preference', $4, $5, $6::uuid)",
+            [entryId, version, title, content],
           );
 
-        const stored = { create: [] as string[], update: [] as string[] };
+        const samples = [
+          { title: "The portal password is example-only", content: "Ask Sam" },
+          ...[...sensitive, ...nearMisses].map((content) => ({
+            title: "Note",
+            content,
+          })),
+        ];
 
-        for (const content of [...sensitive, ...nearMisses]) {
-          if ((await create(content)) !== null) {
-            stored.create.push(content);
+        const stored: Record<"manual" | "auto_save" | "update", string[]> = {
+          manual: [],
+          auto_save: [],
+          update: [],
+        };
+
+        for (const { title, content } of samples) {
+          for (const source of ["manual", "auto_save"] as const) {
+            if ((await create(source, title, content)) !== null) {
+              stored[source].push(content);
+            }
           }
 
-          if ((await update(content)) !== null) {
+          if ((await update(title, content)) !== null) {
             stored.update.push(content);
             version += 1;
           }
         }
 
-        expect(stored).toEqual({ create: nearMisses, update: nearMisses });
+        expect(stored).toEqual({
+          manual: nearMisses,
+          auto_save: nearMisses,
+          update: nearMisses,
+        });
 
         const persisted = await db.query<{ content: string }>(
           `SELECT content FROM public.eve_admin_memory_entries WHERE tenant_id = $1
@@ -693,7 +741,7 @@ describe.skipIf(!ADMIN_URL)(
           (row) => row.action === "memory.excluded",
         );
 
-        expect(refusals).toHaveLength(sensitive.length * 2);
+        expect(refusals).toHaveLength((samples.length - nearMisses.length) * 3);
 
         for (const refusal of refusals) {
           expect(JSON.parse(refusal.row)).toMatchObject({
@@ -777,21 +825,6 @@ describe.skipIf(!ADMIN_URL)(
         expect(updated.ok, updated.message).toBe(true);
         const removed = await remove(adminA, 2);
         expect(removed.ok, removed.message).toBe(true);
-
-        const govern = (closed: string) =>
-          db.query(
-            `UPDATE public.eve_governance_state
-                SET release_enabled = $1::text <> 'release_enabled',
-                    emergency_off = $1::text = 'emergency_off',
-                    policy_status = CASE WHEN $1::text = 'policy_status' THEN 'blocked' ELSE 'ready' END,
-                    kill_switch_state = kill_switch_state || jsonb_build_object(
-                      'all_automation', $1::text = 'all_automation',
-                      'production_writes', $1::text = 'production_writes',
-                      'force_approval', $1::text = 'force_approval'
-                    )
-              WHERE id = 'global'`,
-            [closed],
-          );
 
         for (const closed of [
           "release_enabled",
