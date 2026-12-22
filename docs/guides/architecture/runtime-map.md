@@ -190,15 +190,15 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/eve/notifications`                                 | Node.js (no `runtime` segment export) | Safe operator notification status and control                           |
 | admin      | `/api/admin/funds`                                             | Node.js (no `runtime` segment export) | Caller-token fund directory (`withOperation`)                           |
 | admin      | `/api/admin/locations`                                         | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/activity`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/attention`                             | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/dashboard`                             | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/directory`                             | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/directory/[id]`                        | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/goals`                                 | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/private-notes`                         | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/requirements`                          | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/member-care/thread`                                | Node.js (no `runtime` segment export) | Admin client                                                            |
+| admin      | `/api/admin/member-care/activity`                              | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/attention`                             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/dashboard`                             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/directory`                             | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/directory/[id]`                        | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/goals`                                 | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/private-notes`                         | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/requirements`                          | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
+| admin      | `/api/admin/member-care/thread`                                | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/members/invitations`                               | Node.js (no `runtime` segment export) | Request-scoped member invitation commands                               |
 | admin      | `/api/admin/members/invitations/[invitationId]/revoke`         | Node.js (no `runtime` segment export) | Request-scoped invitation revocation                                    |
 | admin      | `/api/admin/members/revoke`                                    | Node.js (no `runtime` segment export) | Request-scoped membership revocation                                    |
