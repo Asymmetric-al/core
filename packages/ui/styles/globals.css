@@ -66,8 +66,6 @@
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
 
-  --animate-flip: flip 6s ease infinite;
-
   /* Accordion/Collapsible height animations keyed to Base UI panel vars.
      Overrides tw-animate-css keyframes, which target other primitive
      libraries' height variables. */
@@ -106,30 +104,6 @@
     }
     to {
       height: 0;
-    }
-  }
-
-  @keyframes flip {
-    0% {
-      transform: rotateX(0deg);
-    }
-    20% {
-      transform: rotateX(0deg);
-    }
-    33.33% {
-      transform: rotateX(120deg);
-    }
-    53.33% {
-      transform: rotateX(120deg);
-    }
-    66.66% {
-      transform: rotateX(240deg);
-    }
-    86.66% {
-      transform: rotateX(240deg);
-    }
-    100% {
-      transform: rotateX(360deg);
     }
   }
 }
@@ -583,26 +557,6 @@
   .card-padding {
     padding: var(--card-padding);
   }
-
-  .gap-responsive-xs {
-    gap: var(--gap-xs);
-  }
-  .gap-responsive-sm {
-    gap: var(--gap-sm);
-  }
-  .gap-responsive-md {
-    gap: var(--gap-md);
-  }
-  .gap-responsive-lg {
-    gap: var(--gap-lg);
-  }
-  .gap-responsive-xl {
-    gap: var(--gap-xl);
-  }
-
-  .p-responsive-card {
-    padding: var(--card-padding);
-  }
   .py-responsive-section {
     padding-top: var(--section-gap);
     padding-bottom: var(--section-gap);
@@ -676,10 +630,6 @@
     @apply min-h-[48px] min-w-[48px];
   }
 
-  .touch-spacing > * + * {
-    margin-top: var(--touch-spacing-min, 8px);
-  }
-
   /* ============================================
      MOTION UTILITIES
      Token-driven helpers for the most common cases. Prefer these
@@ -748,12 +698,6 @@
     animation: asym-spin 1s linear infinite;
   }
 
-  .safe-area-inset {
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
   .safe-area-bottom {
     padding-bottom: env(safe-area-inset-bottom);
   }
@@ -798,200 +742,10 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-
-  .truncate-3 {
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  .prose-width {
-    max-width: 65ch;
-  }
-
-  .prose-narrow {
-    max-width: 45ch;
-  }
-
-  .prose-wide {
-    max-width: 80ch;
-  }
-
-  .aspect-card {
-    aspect-ratio: 4 / 3;
-  }
-
-  .aspect-hero {
-    aspect-ratio: 16 / 9;
-  }
-
-  .aspect-portrait {
-    aspect-ratio: 3 / 4;
-  }
-
-  .aspect-profile {
-    aspect-ratio: 1 / 1;
-  }
-
-  .stack-sm > * + * {
-    margin-top: var(--space-2);
-  }
-
-  .stack-md > * + * {
-    margin-top: var(--space-4);
-  }
-
-  .stack-lg > * + * {
-    margin-top: var(--space-6);
-  }
-
-  .inline-sm > * + * {
-    margin-left: var(--space-2);
-  }
-
-  .inline-md > * + * {
-    margin-left: var(--space-4);
-  }
-
-  .inline-lg > * + * {
-    margin-left: var(--space-6);
-  }
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes fade-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes slide-in-from-bottom {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes scale-in {
-  from {
-    opacity: 0;
-    transform: scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-fade-in {
-  animation: fade-in 0.3s ease-out forwards;
-}
-.animate-fade-in-up {
-  animation: fade-in-up 0.4s ease-out forwards;
-}
-.animate-slide-in-from-bottom {
-  animation: slide-in-from-bottom 0.4s ease-out forwards;
-}
-.animate-scale-in {
-  animation: scale-in 0.2s ease-out forwards;
-}
-
-.stagger-1 {
-  animation-delay: 50ms;
-}
-.stagger-2 {
-  animation-delay: 100ms;
-}
-.stagger-3 {
-  animation-delay: 150ms;
-}
-.stagger-4 {
-  animation-delay: 200ms;
-}
-.stagger-5 {
-  animation-delay: 250ms;
-}
-
-.nav-delay-1 {
-  transition-delay: 50ms;
-}
-.nav-delay-2 {
-  transition-delay: 100ms;
-}
-.nav-delay-3 {
-  transition-delay: 150ms;
-}
-.nav-delay-4 {
-  transition-delay: 200ms;
 }
 
 .text-balance {
   text-wrap: balance;
-}
-
-.card-responsive {
-  border-radius: 0.5rem;
-  padding: var(--card-padding);
-  border: 1px solid var(--border);
-  background: var(--card);
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-}
-
-@media (min-width: 640px) {
-  .card-responsive {
-    border-radius: 0.75rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .card-responsive {
-    border-radius: 1rem;
-  }
-}
-
-.btn-responsive {
-  height: 2.5rem;
-  padding-left: 1rem;
-  padding-right: 1rem;
-  font-size: 0.875rem;
-}
-
-@media (min-width: 640px) {
-  .btn-responsive {
-    height: 2.25rem;
-    padding-left: 1rem;
-    padding-right: 1rem;
-  }
-}
-
-.btn-responsive-lg {
-  height: 3rem;
-  padding-left: 1.5rem;
-  padding-right: 1.5rem;
-  font-size: 1rem;
-}
-
-@media (min-width: 640px) {
-  .btn-responsive-lg {
-    height: 2.75rem;
-    padding-left: 1.25rem;
-    padding-right: 1.25rem;
-  }
 }
 
 .page-header {
@@ -1006,56 +760,6 @@
   }
 }
 
-.page-section {
-  padding-top: 1.5rem;
-  padding-bottom: 1.5rem;
-}
-
-@media (min-width: 640px) {
-  .page-section {
-    padding-top: 2rem;
-    padding-bottom: 2rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .page-section {
-    padding-top: 3rem;
-    padding-bottom: 3rem;
-  }
-}
-
-.page-section-header {
-  margin-bottom: 1rem;
-}
-
-@media (min-width: 640px) {
-  .page-section-header {
-    margin-bottom: 1.5rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .page-section-header {
-    margin-bottom: 2rem;
-  }
-}
-
-@keyframes marquee {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-.animate-marquee {
-  animation: marquee 30s linear infinite;
-  display: flex;
-  width: fit-content;
-}
-
 /* React Email Editor - full-height rendering */
 .react-email-builder-wrapper {
   position: relative;
@@ -1068,14 +772,6 @@
   overflow: auto;
   /* The desk the email page sits on. */
   background: var(--muted);
-}
-
-.react-email-builder-wrapper.absolute {
-  position: absolute;
-}
-
-.react-email-builder-wrapper.inset-0 {
-  inset: 0;
 }
 
 /* The email page. Its background, text colour and padding are left to the

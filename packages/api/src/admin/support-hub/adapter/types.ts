@@ -52,6 +52,16 @@ export interface SupportConversationFilter {
   labelSlugs?: string[];
 }
 
+export interface SupportConversationCounts {
+  total: number;
+  open: number;
+  pending: number;
+  snoozed: number;
+  resolved: number;
+  escalated: number;
+  unassigned: number;
+}
+
 export interface AssignConversationInput {
   conversationId: string;
   assigneeAgentId: string | null;
@@ -233,6 +243,7 @@ export interface SaveNotificationPreferencesInput {
 export interface SupportHubAdapter {
   conversations: {
     list: (filter: SupportConversationFilter) => Promise<SupportConversation[]>;
+    count: () => Promise<SupportConversationCounts>;
     get: (id: string) => Promise<SupportConversation | null>;
     listMessages: (conversationId: string) => Promise<SupportMessage[]>;
     assign: (input: AssignConversationInput) => Promise<SupportConversation>;

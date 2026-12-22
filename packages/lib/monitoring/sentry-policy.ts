@@ -182,8 +182,14 @@ type BrowserWindowLike = {
   };
 };
 
-function getBrowserWindow(): BrowserWindowLike | undefined {
-  return (globalThis as { window?: BrowserWindowLike }).window;
+function getBrowserWindow():
+  | (BrowserWindowLike & ReplayWindowLike)
+  | undefined {
+  const browser: typeof globalThis & {
+    window?: BrowserWindowLike & ReplayWindowLike;
+  } = globalThis;
+
+  return browser.window;
 }
 
 export function clearPendingInviteFragment(nextHref?: string): void {
@@ -273,9 +279,7 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
   return {
     block: [...SIGN_IN_DOM_BLOCK_SELECTORS],
     beforeAddRecordingEvent(event) {
-      const win = (
-        globalThis as { window?: { location?: { pathname?: string } } }
-      ).window;
+      const win = getBrowserWindow();
 
       if (win?.location?.pathname && isSignInScreen(win.location.pathname)) {
         return null;
@@ -345,9 +349,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     random?: () => number;
   },
 ): (href: string) => void {
-  const win = (globalThis as { window?: ReplayWindowLike }).window;
+  const win: ReplayWindowLike | undefined = getBrowserWindow();
 
-  if (!win) {
+  if (win === undefined || win === null) {
     return () => undefined;
   }
 

@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 
 import { assert, describe, expect, it } from "vitest";
 
-import { isString } from "../helpers/workflow-values";
+import { isObject, isString } from "../helpers/workflow-values";
 import {
   allSteps,
   loadWorkflowDocument,
@@ -114,16 +114,85 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
   return problems;
 }
 
-const jobsWithSupabaseCli = readdirSync(WORKFLOW_DIR)
+const workflows = readdirSync(WORKFLOW_DIR)
   .filter((file) => /\.ya?ml$/.test(file))
   .sort()
   .flatMap((file) =>
     Object.entries(
       workflowJobs(loadWorkflowDocument(`${WORKFLOW_DIR}/${file}`), file),
-    )
-      .filter(([, job]) => allSteps(job).some(isSupabaseCli))
-      .map(([id, job]) => ({ where: `${file} ${id}`, job })),
+    ).map(([id, job]) => ({ where: `${file} ${id}`, job })),
   );
+
+const jobsWithSupabaseCli = workflows.filter(({ job }) =>
+  allSteps(job).some(isSupabaseCli),
+);
+
+const installsDependencies = (step: WorkflowStep) =>
+  /^\s*bun (?:ci|install)\b/m.test(step.run ?? "");
+
+const installingJobs = workflows.filter(({ job }) =>
+  allSteps(job).some(installsDependencies),
+);
+
+describe("CI runtime ownership", () => {
+  it("only gives the jobs that run cacheable tasks the Turbo cache and credentials", () => {
+    const ci = workflows.filter(({ where }) => where.startsWith("ci.yml "));
+    const owners = new Set(["ci.yml build", "ci.yml typecheck"]);
+
+    for (const { where, job } of ci) {
+      const cached = owners.has(where);
+
+      const stores = allSteps(job).filter(
+        (step) => step.with?.path === ".turbo",
+      );
+
+      expect(stores, where).toHaveLength(cached ? 1 : 0);
+
+      for (const key of ["TURBO_TOKEN", "TURBO_TEAM"]) {
+        expect(isObject(job.env) && Object.hasOwn(job.env, key), where).toBe(
+          cached,
+        );
+      }
+    }
+  });
+
+  it.each(installingJobs)(
+    "$where checks its Bun and Node before installation and cache restoration",
+    ({ job }) => {
+      const steps = allSteps(job);
+      const setup = steps.findLastIndex(isRepositoryBun);
+      const install = steps.findIndex(installsDependencies);
+
+      const guard = steps.findIndex(
+        (step) => step.run?.trim().split("\n")[0] === RUNTIME_GUARD,
+      );
+
+      expect(setup).toBeGreaterThanOrEqual(0);
+      expect(guard).toBeGreaterThan(setup);
+      expect(guard).toBeLessThanOrEqual(install);
+      expect(steps[setup]?.if).toEqual(steps[install]?.if);
+      expect(steps[guard]?.if).toEqual(steps[install]?.if);
+      expect(steps[guard]?.["continue-on-error"]).toBeUndefined();
+
+      for (const [index, step] of steps.entries()) {
+        if (
+          !step.uses?.startsWith("actions/cache@") ||
+          step.with?.path !== ".turbo"
+        ) {
+          continue;
+        }
+
+        expect(guard).toBeLessThan(index);
+        expect(step.with.key).toBe(
+          `turbo-\${{ github.job }}-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-\${{ github.sha }}`,
+        );
+        expect(step.with["restore-keys"]).toBe(
+          `turbo-\${{ github.job }}-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-`,
+        );
+      }
+    },
+  );
+});
 
 describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", () => {
   it("finds every job that sets up the Supabase CLI", () => {
