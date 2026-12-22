@@ -390,6 +390,45 @@ recorded server is readable while the lock is held, a second acquire fails,
 the check exits 1 with the message, and after the holder exits the lock file
 is gone and the check exits 0.
 
+### 9. One full test per landed commit (AL-3537)
+
+The merge queue tests the commit that becomes `develop`, and the push of that
+commit then ran the same jobs again. From 19 to 22 December 2026, 60 of 66
+pushes had a green queue run on the same commit in every workflow; the other
+six were merges from before the queue. The repeat found no defect the queue
+had missed, turned five pushes red on commits the queue had passed, and used
+about 88 runner-minutes for each push that finished.
+
+- **Triggers go, jobs do not skip.** A job that skips still reports a check,
+  and GitHub counts it as a pass. A release pull request shares its commit
+  with `develop`, so a skipped `ci-gate` from the push could cover its failed
+  one (`docs/ops/release-job.md`, step 4 of the switch-on).
+- **The proof reads job results, not run results.** On 18 of those 60 pushes
+  CI Integration's queue run had not finished when the push started, although
+  its required jobs had. The proof matches whole job names, so the job of a
+  called workflow (`caller / job`) never counts, reads every page of jobs, and
+  sees a re-run job's latest attempt.
+- **In doubt it tests.** A missing result or a failed read starts the three
+  workflows. If GitHub refuses one start, the others are still tried and the
+  error names the one to start by hand.
+- **Every push gets its own proof at once.** Only the Shadscan report has a
+  concurrency group. A group on the whole workflow would hold the proof, which
+  takes seconds, behind a scan that takes minutes, and a newer push would then
+  cancel it while it waited. In `ci.yml`, which has such a group, 7 of the last
+  30 `develop` push runs ended cancelled. GitHub allows `concurrency` on a job
+  that calls a reusable workflow, and `shadscan.yml` has no group of its own to
+  clash with.
+- **CI Integration and the oracles keep their push trigger.** `test-e2e` runs
+  on `develop` only there, and `oracles.yml` no longer runs in the queue.
+- **The conditions for a `develop` push inside `ci.yml` stay.** They are inert
+  now, and restoring the trigger then restores the whole behaviour.
+- **Limit: a commit that bypassed the queue.** The manual run of `ci.yml` has
+  no earlier commit to compare with, so its four comparisons (new migrations,
+  comments, UI suppressions and the service-key ceiling) compare `develop`
+  with itself. `docs/ci.md` ("After a commit lands") says how to run them by
+  hand. The queue's ruleset has no bypass actor, so this needs an
+  administrator to change the settings first.
+
 ## Risks and trade-offs
 
 - Billed minutes for `test-unit` rise by about 3 to 5 per run (§2), because

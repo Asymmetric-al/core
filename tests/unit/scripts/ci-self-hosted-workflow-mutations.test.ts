@@ -260,7 +260,10 @@ const PINNED_TRIGGERS = [
   "workflow_dispatch",
 ];
 
-const PINNED_PUSH_BRANCHES = ["develop", "production"];
+const PINNED_PUSH_BRANCHES: Record<WorkflowPath, readonly string[]> = {
+  [CI]: ["production"],
+  [CI_INTEGRATION]: ["develop", "production"],
+};
 
 /** How the harness runs a reject/gate body (before the temp script file). */
 const RUNNER_ARGV = ["bash", ["--noprofile", "--norc", "-eo", "pipefail"]];
@@ -573,7 +576,7 @@ describe("MAJOR-4: CI trigger coverage stays pinned after hosted migration", () 
       expect(workflowTriggerEvents(doc)).toEqual(PINNED_TRIGGERS);
       expect(unmodeledTriggerEvents(doc)).toEqual([]);
       expect(workflowOnSchema.parse(doc.on).push?.branches).toEqual(
-        PINNED_PUSH_BRANCHES,
+        PINNED_PUSH_BRANCHES[file],
       );
     });
 
