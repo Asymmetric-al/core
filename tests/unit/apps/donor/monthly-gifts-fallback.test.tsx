@@ -985,3 +985,13 @@ test("opens on the monthly gift its link names", () => {
   );
   window.history.replaceState(null, "", window.location.pathname);
 });
+
+test("leaves focus alone when the link names something else", () => {
+  monthlyRead = { data: [gift] };
+  window.history.replaceState(null, "", "#monthly-gift-another");
+
+  show(false);
+
+  expect(document.activeElement).toBe(document.body);
+  window.history.replaceState(null, "", window.location.pathname);
+});

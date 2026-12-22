@@ -9,6 +9,7 @@ import {
   useDonorWallet,
 } from "@asym/database/hooks";
 import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -45,6 +46,7 @@ import { FeaturedUpdateHero } from "./featured-update-hero";
 import {
   giveHref,
   givenThisYear,
+  hasPassedGiftDate,
   lastSupported,
   nextScheduledGift,
   noNextGift,
@@ -462,7 +464,26 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const firstName = portal?.profile?.displayName?.split(" ")[0];
   const donorId = portal?.donor?.id;
   const monthlyQuery = useDonorRecurring(donorId, parseMonthlyGifts);
-  const monthlyGifts = monthlyQuery.data;
+  const monthlyRefused = readRefusalKind(monthlyQuery.error) !== null;
+  const monthlyGifts = monthlyRefused ? undefined : monthlyQuery.data;
+  const dayStart = today?.getTime() ?? 0;
+
+  const monthlyRereadDue =
+    monthlyQuery.data !== undefined &&
+    Math.max(monthlyQuery.dataUpdatedAt, monthlyQuery.errorUpdatedAt) <
+      dayStart;
+
+  const monthlyDatePassed =
+    today !== null &&
+    monthlyGifts !== undefined &&
+    monthlyQuery.dataUpdatedAt < dayStart &&
+    hasPassedGiftDate(monthlyGifts, today);
+
+  const monthlyFailed =
+    monthlyQuery.isError &&
+    (monthlyGifts === undefined ||
+      monthlyQuery.hasNextPage ||
+      (monthlyDatePassed && !monthlyRereadDue));
 
   const monthlyLoading =
     donorId !== undefined &&
@@ -470,8 +491,15 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
     (monthlyQuery.isPending || monthlyQuery.hasNextPage);
 
   React.useEffect(() => {
+    if (monthlyRereadDue && monthlyQuery.fetchStatus === "idle") {
+      monthlyQuery.refetch({ cancelRefetch: false }).catch(() => undefined);
+    }
+  });
+
+  React.useEffect(() => {
     if (
       monthlyQuery.hasNextPage &&
+      !monthlyRereadDue &&
       !monthlyQuery.isFetching &&
       !monthlyQuery.isError
     ) {
@@ -520,7 +548,7 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const heading = () => pageRef.current?.querySelector("h1");
 
   const { failureView: monthlyView, ...monthlyRetry } = useLoadRetry({
-    error: monthlyQuery.error,
+    error: monthlyFailed && monthlyQuery.error,
     loading: monthlyLoading,
     onRetry: monthlyQuery.isFetchNextPageError
       ? monthlyQuery.fetchNextPage
@@ -718,10 +746,9 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
             detail={nextGift.note}
             href="/donor-dashboard/pledges"
             linkLabel="Recurring gifts"
-            loading={summaryLoading}
+            loading={summaryLoading || (monthlyDatePassed && monthlyRereadDue)}
             failure={
-              monthlyRetry.retrying ||
-              (!summaryLoading && Boolean(monthlyQuery.error)) ? (
+              monthlyRetry.retrying || (!summaryLoading && monthlyFailed) ? (
                 <div
                   ref={monthlyView}
                   className="flex flex-col items-start gap-3"

@@ -8,6 +8,7 @@ import type {
 } from "@asym/database/hooks";
 import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -204,6 +205,13 @@ async function settledNextGift() {
   return within(nextGift());
 }
 
+const readKey = ["donor", "recurring", donor.id];
+
+const readAgain = () => getQueryClient().refetchQueries({ queryKey: readKey });
+
+const readState = () =>
+  getQueryClient().getQueryCache().find({ queryKey: readKey })?.state;
+
 const attention = () =>
   screen.findByRole("region", { name: "Needs attention" });
 
@@ -295,7 +303,7 @@ test("a past due monthly gift keeps its next date and gives one alert that opens
   expect(within(notice).getByText("A monthly payment failed")).toBeTruthy();
   expect(
     within(notice).getByText(
-      "A payment for your $26.00 monthly gift to Ana Diaz failed and remains unpaid. Your Visa ending in 4242 has expired.",
+      "A payment for your $26.00 monthly gift to Ana Diaz failed. Your Visa ending in 4242 has expired.",
     ),
   ).toBeTruthy();
   expect(
@@ -304,6 +312,25 @@ test("a past due monthly gift keeps its next date and gives one alert that opens
       .getAttribute("href"),
   ).toBe(`/donor-dashboard/pledges#monthly-gift-${GROUP}`);
   expect(within(nextGift()).getByText("To Ana Diaz on January 5")).toBeTruthy();
+});
+
+test("a past due gift whose failed payment was since paid is not called failed", async () => {
+  recurring = () =>
+    page([monthly({ status: "past_due", invoice_status: "paid" })]);
+
+  home();
+
+  const notice = await attention();
+  expect(within(notice).getAllByRole("alert")).toHaveLength(1);
+  expect(
+    within(notice).getByText("A monthly gift is marked past due"),
+  ).toBeTruthy();
+  expect(
+    within(notice).getByText(
+      "Your $26.00 monthly gift to Ana Diaz is marked past due.",
+    ),
+  ).toBeTruthy();
+  expect(within(notice).queryByText(/failed/)).toBeNull();
 });
 
 test.each([
@@ -350,6 +377,14 @@ test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
   {
     reason: "a card change on its way",
     change: { pm_exp_month: 12, pm_exp_year: 2026, card_change: "pending" },
+  },
+  {
+    reason: "a card change nobody could confirm",
+    change: { pm_exp_month: 12, pm_exp_year: 2026, card_change: "uncertain" },
+  },
+  {
+    reason: "a missed month of a gift that is active again",
+    change: { status: "active", invoice_status: "payment_failed" },
   },
   {
     reason: "a gift that has stopped",
@@ -407,6 +442,53 @@ test.each([
   },
 );
 
+test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
+  {
+    reason: "the monthly gift is moving to another card",
+    change: { card_change: "pending" },
+  },
+  {
+    reason: "nobody knows which card the monthly gift uses",
+    change: { card_change: "uncertain" },
+  },
+  {
+    reason: "the monthly gift has stopped",
+    change: { status: "cancelled", next_date: null },
+  },
+  {
+    reason: "the monthly gift uses another card of the same brand",
+    change: { pm_last4: "1881", pm_exp_month: 5, pm_exp_year: 2031 },
+  },
+])("keeps the wallet's own card alert when $reason", async ({ change }) => {
+  recurring = () =>
+    page([monthly({ pm_exp_month: 1, pm_exp_year: 2027, ...change })]);
+  wallet = {
+    status: "linked",
+    methods: [
+      {
+        id: "pm",
+        kind: "card",
+        brand: "Visa",
+        last4: "4242",
+        expMonth: 1,
+        expYear: 2027,
+        isDefault: true,
+        recurringGiftIds: [],
+      },
+    ],
+  };
+
+  home();
+
+  const notice = await attention();
+  expect(within(notice).getAllByRole("alert")).toHaveLength(1);
+  expect(
+    within(notice).getByText(
+      "Your Visa ending in 4242 expires at the end of January. It’s your default payment method.",
+    ),
+  ).toBeTruthy();
+});
+
 test.each<{
   state: string;
   change: Partial<DonorCommitmentRow>;
@@ -430,6 +512,12 @@ test.each<{
     change: { status: "pending", invoice_status: null },
     value: "None scheduled",
     detail: "The first payment of your monthly gift is pending.",
+  },
+  {
+    state: "a first payment that failed",
+    change: { status: "pending", invoice_status: "payment_failed" },
+    value: "None scheduled",
+    detail: "The first payment of your monthly gift failed.",
   },
   {
     state: "an active gift without a date",
@@ -506,6 +594,8 @@ test("offers Try again when the monthly gifts don't load, keeps the rest, and re
   fireEvent.click(retry);
   await waitFor(() => expect(retry.textContent).toBe("Trying again…"));
   expect(document.activeElement).toBe(retry);
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  expect(retry.hasAttribute("disabled")).toBe(false);
 
   pending.resolve(page([monthly()]));
   await expect(screen.findByText("$26.00")).resolves.toBeTruthy();
@@ -593,4 +683,135 @@ test("asks for no monthly gifts for a person the portal refuses", async () => {
     screen.findByText("We couldn’t load your giving summary."),
   ).resolves.toBeTruthy();
   expect(reads).toEqual([]);
+});
+
+test("announces a second failure again", async () => {
+  recurring = () => refused();
+
+  home();
+
+  const first = (await settledNextGift()).getByRole("alert");
+  fireEvent.click(
+    within(nextGift()).getByRole("button", { name: "Try again" }),
+  );
+  await waitFor(() => {
+    expect(reads).toHaveLength(2);
+    expect(
+      within(nextGift()).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+  expect(within(nextGift()).getByRole("alert")).not.toBe(first);
+});
+
+test("keeps the last good answer when a background read fails", async () => {
+  home();
+  (await settledNextGift()).getByText("To Ana Diaz on January 5");
+
+  recurring = () => refused();
+  await act(async () => await readAgain());
+
+  await waitFor(() => expect(readState()?.status).toBe("error"));
+  expect(within(nextGift()).getByText("To Ana Diaz on January 5")).toBeTruthy();
+  expect(within(nextGift()).queryByRole("alert")).toBeNull();
+});
+
+test.each([401, 403, 404])(
+  "drops the monthly gifts when a later read answers %i",
+  async (status) => {
+    recurring = () =>
+      page([monthly({ status: "past_due", invoice_status: "payment_failed" })]);
+
+    home();
+    await attention();
+
+    recurring = () => refused(status);
+    await act(async () => await readAgain());
+
+    await expect(
+      screen.findByText("We couldn’t load monthly gifts."),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(/Ana Diaz/)).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Needs attention" }),
+    ).toBeNull();
+  },
+);
+
+test("skips a monthly date that has passed, as it does for the earlier gifts", async () => {
+  portal = () => snapshot({ recurringGifts: [earlier()] });
+  recurring = () => page([monthly({ next_date: "2026-12-22" })]);
+
+  home();
+
+  expect(
+    (await settledNextGift()).getByText("To Jordan Hale on January 10"),
+  ).toBeTruthy();
+});
+
+function comeBackOn(day: Date) {
+  vi.setSystemTime(day);
+  fireEvent.focus(window);
+}
+
+test("reads the monthly gifts again on a new day before it names the next date", async () => {
+  home();
+  (await settledNextGift()).getByText("To Ana Diaz on January 5");
+
+  const fresh = Promise.withResolvers<Response>();
+  recurring = () => fresh.promise;
+  comeBackOn(new Date(2027, 0, 6, 9));
+
+  await waitFor(() => expect(reads).toHaveLength(2));
+  expect(nextGift().querySelector('[data-slot="skeleton"]')).toBeTruthy();
+  expect(within(nextGift()).queryByText(/January 5|isn’t set/)).toBeNull();
+  expect(
+    within(screen.getByRole("region", { name: "Given in 2027" })).getByText(
+      "$0.00",
+    ),
+  ).toBeTruthy();
+
+  fresh.resolve(page([monthly({ next_date: "2027-02-05" })]));
+  await expect(
+    screen.findByText("To Ana Diaz on February 5"),
+  ).resolves.toBeTruthy();
+  expect(reads).toHaveLength(2);
+});
+
+test("says the monthly gifts didn't load when the shown date has passed and the new read fails", async () => {
+  home();
+  (await settledNextGift()).getByText("To Ana Diaz on January 5");
+
+  recurring = () => refused();
+  comeBackOn(new Date(2027, 0, 6, 9));
+
+  await expect(
+    screen.findByText("We couldn’t load monthly gifts."),
+  ).resolves.toBeTruthy();
+  expect(within(nextGift()).queryByText(/January 5|isn’t set/)).toBeNull();
+  expect(reads).toHaveLength(2);
+
+  recurring = () => page([monthly({ next_date: "2027-02-05" })]);
+  fireEvent.click(
+    within(nextGift()).getByRole("button", { name: "Try again" }),
+  );
+  await expect(
+    screen.findByText("To Ana Diaz on February 5"),
+  ).resolves.toBeTruthy();
+});
+
+test("a new day keeps a date that is still ahead, whether or not the new read works", async () => {
+  home();
+  (await settledNextGift()).getByText("To Ana Diaz on January 5");
+
+  recurring = () => refused();
+  comeBackOn(new Date(2026, 11, 24, 9));
+
+  await waitFor(() => expect(readState()?.status).toBe("error"));
+  expect(reads).toHaveLength(2);
+  expect(within(nextGift()).getByText("To Ana Diaz on January 5")).toBeTruthy();
+  expect(within(nextGift()).queryByRole("alert")).toBeNull();
+
+  recurring = () => page([monthly()]);
+  comeBackOn(new Date(2026, 11, 25, 9));
+  await waitFor(() => expect(reads).toHaveLength(3));
 });

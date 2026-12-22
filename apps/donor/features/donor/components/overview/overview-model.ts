@@ -105,7 +105,11 @@ function cardExpiry({ brand, last4, expMonth, expYear }: CardFace, now: Date) {
   };
 }
 
-function monthlyCard(gift: DonorCommitmentRow): CardFace {
+function monthlyCard(gift: DonorCommitmentRow): CardFace | null {
+  if (gift.card_change === "pending" || gift.card_change === "uncertain") {
+    return null;
+  }
+
   return {
     brand: gift.pm_brand,
     last4: gift.pm_last4,
@@ -122,15 +126,9 @@ function monthlyAlerts(gifts: DonorCommitmentRow[], now: Date) {
       continue;
     }
 
-    const failed =
-      gift.status === "past_due" || gift.invoice_status === "payment_failed";
-
-    const expiry =
-      gift.card_change === "pending"
-        ? null
-        : cardExpiry(monthlyCard(gift), now);
-
-    const name = `your ${formatGiftMoney(gift.amount_cents, gift.currency)} monthly gift to ${monthlyRecipients(gift)}`;
+    const card = monthlyCard(gift);
+    const expiry = card ? cardExpiry(card, now) : null;
+    const name = `${formatGiftMoney(gift.amount_cents, gift.currency)} monthly gift to ${monthlyRecipients(gift)}`;
 
     const link = {
       id: `monthly-${gift.group_id}`,
@@ -138,19 +136,25 @@ function monthlyAlerts(gifts: DonorCommitmentRow[], now: Date) {
       action: "View this gift",
     };
 
-    if (failed) {
-      const unpaid = `A payment for ${name} failed and remains unpaid.`;
+    if (gift.status === "past_due") {
+      const failed = gift.invoice_status === "payment_failed";
+
+      const problem = failed
+        ? `A payment for your ${name} failed.`
+        : `Your ${name} is marked past due.`;
 
       alerts.push({
         ...link,
-        title: "A monthly payment failed",
-        detail: expiry ? `${unpaid} ${expiry.when}` : unpaid,
+        title: failed
+          ? "A monthly payment failed"
+          : "A monthly gift is marked past due",
+        detail: expiry ? `${problem} ${expiry.when}` : problem,
       });
     } else if (expiry) {
       alerts.push({
         ...link,
         title: expiry.title,
-        detail: `${expiry.when} It pays ${name}.`,
+        detail: `${expiry.when} It pays your ${name}.`,
       });
     }
   }
@@ -245,7 +249,7 @@ export function overviewAlerts({
       if (
         gifts === 0 &&
         (!method.isDefault ||
-          monthlyCards.some((card) => sameCard(card, method)))
+          monthlyCards.some((card) => card && sameCard(card, method)))
       ) {
         continue;
       }
@@ -268,13 +272,25 @@ export function overviewAlerts({
   return alerts;
 }
 
+function calendarDay(now: Date) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function hasPassedGiftDate(gifts: DonorCommitmentRow[], now: Date) {
+  const today = calendarDay(now);
+
+  return gifts.some(
+    (gift) =>
+      continues(gift) && gift.next_date !== null && gift.next_date < today,
+  );
+}
+
 export function nextScheduledGift(
   snapshot: DonorPortalSnapshot | undefined,
   now: Date,
   monthlyGifts: DonorCommitmentRow[] = [],
 ) {
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-
+  const today = calendarDay(now);
   const upcoming: { amount: string; name: string; date: string }[] = [];
 
   for (const gift of snapshot?.recurringGifts ?? []) {
@@ -294,7 +310,7 @@ export function nextScheduledGift(
   }
 
   for (const gift of monthlyGifts) {
-    if (continues(gift) && gift.next_date) {
+    if (continues(gift) && gift.next_date && gift.next_date >= today) {
       upcoming.push({
         amount: formatGiftMoney(gift.amount_cents, gift.currency),
         name: monthlyRecipients(gift),
@@ -325,7 +341,13 @@ export function noNextGiftNote(
     return "Your next gift date isn’t set yet.";
   }
 
-  if (monthlyGifts.some((gift) => gift.status === "pending")) {
+  const starting = monthlyGifts.filter((gift) => gift.status === "pending");
+
+  if (starting.some((gift) => gift.invoice_status === "payment_failed")) {
+    return "The first payment of your monthly gift failed.";
+  }
+
+  if (starting.length > 0) {
     return "The first payment of your monthly gift is pending.";
   }
 
