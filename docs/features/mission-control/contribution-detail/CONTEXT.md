@@ -144,7 +144,7 @@ Source-qualified filters for exact posting, document, refund, correction/approva
 _Avoid_: retired CRM-post filters, client-invented financial states
 
 **CRM gift history row**:
-The compact donor-page table row for a gift, showing amount/date/designation summary plus meaningful issue indicators before staff open contribution detail.
+The compact donor-page table row for a gift, showing amount/date/designation summary plus meaningful issue indicators before staff open contribution detail. The rows are the person's posted gifts the viewer may see, whatever their origin, and the intake rows not yet posted; a gift that is both is one row. An imported gift has no intake row: its row says "Recorded outside Asym" and opens no contribution detail, and a voided one says "Voided" and counts for nothing. The record's lifetime giving counts the same posted gifts and settled legacy gifts, never the stored donor total, and the server says how much of it lies beyond the listed 100 (FR-34).
 _Avoid_: Mini contribution detail
 
 **Issue indicator**:
