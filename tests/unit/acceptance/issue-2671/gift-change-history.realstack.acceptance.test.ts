@@ -55,6 +55,12 @@ const RESTRICTED_COLUMNS = [
   "actor_assignment_id",
 ];
 
+const GRANTS_BEFORE = {
+  table_acl:
+    "{postgres=arwdDxtm/postgres,authenticated=r/postgres,service_role=r/postgres,tenant_guard=ar/postgres}",
+  column_acl: null,
+};
+
 const ITEM_KEYS = [
   "anonymous",
   "at",
@@ -1031,7 +1037,7 @@ describe.skipIf(!ADMIN_URL)(
       const grants = await db.query(
         `select c.relacl::text table_acl,
                 (select jsonb_object_agg(a.attname,a.attacl::text) from pg_attribute a
-                  where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped) column_acl
+                  where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped and a.attacl is not null) column_acl
            from pg_class c where c.oid='public.posted_gift_entries'::regclass`,
       );
 
@@ -1099,6 +1105,7 @@ describe.skipIf(!ADMIN_URL)(
         const undone = await catalogState();
         expect(undone.functions.map(({ name }) => name)).toEqual([READER]);
         expect(undone.canCreate).toBe(false);
+        expect(undone.grants).toEqual(GRANTS_BEFORE);
 
         await db.query(transactionBody(MIGRATION));
         await expect(catalogState()).resolves.toEqual(applied);
