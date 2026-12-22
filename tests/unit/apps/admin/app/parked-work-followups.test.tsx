@@ -35,6 +35,8 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+const recordGift = { name: "Record verified payment as a gift" };
+
 const operation = {
   id: "create",
   kind: "operation",
@@ -73,31 +75,42 @@ test("offers adoption on the owning operation and independent case only", async 
     decisionOperationId: undefined,
   };
 
-  request.mockImplementation(async () =>
-    Response.json({ items: [operation, linked, independent], next: null }),
+  const cancellation = {
+    ...operation,
+    id: "cancel",
+    requestKind: "cancel_payment",
+    evidenceStatus: "canceled",
+  };
+
+  request.mockResolvedValue(
+    Response.json({
+      items: [operation, linked, independent, cancellation],
+      next: null,
+    }),
   );
 
   const ui = show();
-  const rows = await ui.findAllByRole("listitem");
 
-  const row = rows[0];
-  assert.isDefined(row);
+  const [owner, duplicate, separate, canceled] =
+    await ui.findAllByRole("listitem");
+
+  assert.isDefined(owner);
+  assert.isDefined(duplicate);
+  assert.isDefined(separate);
+  assert.isDefined(canceled);
+  expect(within(owner).getByRole("button", recordGift)).toBeTruthy();
+  expect(within(duplicate).queryByRole("button")).toBeNull();
+  expect(within(duplicate).getByText(/linked.*operation/i)).toBeTruthy();
+  expect(within(separate).getByRole("button", recordGift)).toBeTruthy();
+  expect(within(canceled).queryByRole("button", recordGift)).toBeNull();
+  fireEvent.click(
+    within(canceled).getByRole("button", { name: "Confirm cancellation" }),
+  );
   expect(
-    within(row).getByRole("button", { name: "Adopt collection" }),
+    within(canceled).getByRole("group", { name: "Confirm cancellation" }),
   ).toBeTruthy();
-  const row1 = rows[1];
-  assert.isDefined(row1);
-  expect(
-    within(row1).queryByRole("button", { name: "Adopt collection" }),
-  ).toBeNull();
-  const row2 = rows[1];
-  assert.isDefined(row2);
-  expect(within(row2).getByText(/linked.*operation/i)).toBeTruthy();
-  const row3 = rows[2];
-  assert.isDefined(row3);
-  expect(
-    within(row3).getByRole("button", { name: "Adopt collection" }),
-  ).toBeTruthy();
+  fireEvent.click(within(separate).getByRole("button", recordGift));
+  expect(within(separate).getByRole("group", recordGift)).toBeTruthy();
 });
 
 test("shows only eligible directory options for this parked collection", async () => {
@@ -131,7 +144,7 @@ test("shows only eligible directory options for this parked collection", async (
     return Response.json({ items: [held], next: null });
   });
   const ui = show();
-  fireEvent.click(await ui.findByRole("button", { name: "Adopt collection" }));
+  fireEvent.click(await ui.findByRole("button", recordGift));
   fireEvent.click(await ui.findByRole("combobox", { name: "Fund" }));
   await ui.findByRole("option", { name: "Field education" });
   expect(ui.queryByRole("option", { name: "Closed fund" })).toBeNull();
@@ -185,9 +198,7 @@ test.each(["generation drift", "already decided", "evidence refusal"])(
       });
     });
     const ui = show();
-    fireEvent.click(
-      await ui.findByRole("button", { name: "Adopt collection" }),
-    );
+    fireEvent.click(await ui.findByRole("button", recordGift));
     fireEvent.change(ui.getByLabelText("Decision reason"), {
       target: { value: "Reviewed evidence" },
     });
@@ -206,7 +217,7 @@ test.each(["generation drift", "already decided", "evidence refusal"])(
     expect(ui.queryByLabelText("Decision reason") === null).toBe(stale);
 
     if (scenario === "generation drift") {
-      fireEvent.click(ui.getByRole("button", { name: "Adopt collection" }));
+      fireEvent.click(ui.getByRole("button", recordGift));
     }
 
     const reason = ui.queryByLabelText("Decision reason");
