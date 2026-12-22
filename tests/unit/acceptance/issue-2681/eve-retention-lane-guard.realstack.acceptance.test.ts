@@ -31,7 +31,7 @@ import {
   unownedLifecycleCount,
   untilLockWait,
 } from "./eve-retention-lane-harness";
-import type { LaneOrg } from "./eve-retention-lane-harness";
+import type { DueOptions, LaneOrg } from "./eve-retention-lane-harness";
 import {
   readCommand,
   readInteger,
@@ -700,7 +700,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("an operator's expiry removes a due audit event and a due run summary, and keeps those under a hold of their own or of their category", async () => {
+    it("an operator's expiry removes a due audit event and a due run summary, whatever another organization holds, and keeps those not yet due or under a hold of their own or of their category", async () => {
       const org = await retentionOrg(db, "Operator expiry");
       orgs.push(org);
       const admin = await laneAdmin(db, org, "OperatorExpiry");
@@ -713,13 +713,13 @@ describe.skipIf(!ADMIN_URL)(
             scope: "audit_event",
             category: "audit_record",
             table: "eve_audit_events",
-            create: () => auditEvent(db, org.tenant),
+            create: (due?: DueOptions) => auditEvent(db, org.tenant, due),
           },
           {
             scope: "run_summary",
             category: "run_summary",
             table: "eve_run_summaries",
-            create: () => runSummary(db, org.profile),
+            create: (due?: DueOptions) => runSummary(db, org.profile, due),
           },
         ] as const) {
           const expired = async (id: string) =>
@@ -737,16 +737,19 @@ describe.skipIf(!ADMIN_URL)(
           const free = await create();
           const held = await create();
           const heldByCategory = await create();
+          const notDue = await create({ expiresIn: 86_400 });
           await hold(db, org, scope, held);
+          await hold(db, b, scope, free);
 
           await expect(expired(free), scope).resolves.toBe(true);
           await expect(rowOf(db, table, free)).resolves.toBeUndefined();
           await expect(expired(held), scope).resolves.toBe(false);
+          await expect(expired(notDue), scope).resolves.toBe(false);
 
           await hold(db, org, "category", category);
           await expect(expired(heldByCategory), category).resolves.toBe(false);
 
-          for (const id of [held, heldByCategory]) {
+          for (const id of [held, notDue, heldByCategory]) {
             await expect(rowOf(db, table, id), scope).resolves.toBeDefined();
           }
         }
