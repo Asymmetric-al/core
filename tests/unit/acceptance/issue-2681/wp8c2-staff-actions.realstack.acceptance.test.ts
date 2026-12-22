@@ -695,6 +695,80 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       }),
   );
 
+  it("offers and accepts a refund request only once the organization's staff refunds are activated", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+
+      const panel = async () => {
+        const read = await asCaller(
+          db,
+          f.admin,
+          "select public.read_contribution_change_approvals($1,false) r",
+          [f.gift],
+        );
+
+        expect(read.ok, read.message).toBe(true);
+
+        return readCommand(read.rows[0]);
+      };
+
+      const openRequests = async () =>
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.contribution_correction_requests where tenant_id=$1 and posted_gift_id=$2",
+                [f.A.tenant, f.gift],
+              )
+            ).rows[0],
+          ).n,
+        );
+
+      const ask = () =>
+        asCaller(
+          db,
+          f.admin,
+          "select public.request_contribution_change($1,'refund',$2,$3,true,$4,false) r",
+          [
+            f.gift,
+            { amountCents: 1000, reviewedRevision: 0 },
+            "Review refund",
+            randomUUID(),
+          ],
+        );
+
+      const viaPanel = () =>
+        asCaller(
+          db,
+          f.admin,
+          "select public.apply_posted_gift_item($1,$2,'refund',$3,0,'Reviewed refund',true) r",
+          [f.gift, randomUUID(), { amountCents: 1000 }],
+        );
+
+      const closed = await panel();
+      expect(closed.canRefund).toBe(false);
+      expect(closed.directActions).not.toContain("refund");
+      await expect(ask()).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+        message: "Refund unavailable",
+      });
+      await expect(viaPanel()).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+        message: "Refund unavailable",
+      });
+      await expect(openRequests()).resolves.toBe(0);
+
+      await enable(f.A.tenant);
+      await expect(panel()).resolves.toMatchObject({ canRefund: true });
+
+      const asked = await ask();
+      expect(asked.ok, asked.message).toBe(true);
+      expect(readCommand(asked.rows[0]).status).toBe("pending");
+      await expect(openRequests()).resolves.toBe(1);
+    }));
+
   it("honors the supplied revision when a direct refund waits for a committed fund change", async () => {
     await requireRevisionAwareReservation();
     const right = new Client({ connectionString: ADMIN_URL });

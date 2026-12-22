@@ -3,6 +3,7 @@ import type { getDonorPortalSnapshot as readSnapshot } from "../../../../../pack
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
+import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDonorPortalPatchHandler } from "../../../../../packages/api/src/donor-portal";
 
@@ -10,9 +11,15 @@ type Row = Record<string, Json>;
 
 type RpcError = { code?: string; hint?: string; message: string };
 
-const m = vi.hoisted(() => ({
-  calls: [] as Row[],
-  updateError: null as null | RpcError,
+interface ProfileState {
+  calls: Row[];
+  updateError: null | RpcError;
+  refresh: Mock<typeof readSnapshot>;
+}
+
+const m = vi.hoisted((): ProfileState => ({
+  calls: [],
+  updateError: null,
   refresh: vi.fn<typeof readSnapshot>(),
 }));
 

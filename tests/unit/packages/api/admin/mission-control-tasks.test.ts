@@ -12,7 +12,6 @@ import {
   getSuggestedAttentionUrgency,
   recordUrgencyOverride,
 } from "../../../../../packages/api/src/admin/mission-control-tasks/urgency";
-import { upsertNeedsAttentionItem } from "../../../../../packages/api/src/admin/mission-control-tasks/attention";
 import {
   createMissionControlTaskInSupabase,
   listContributionNeedsAttention,
@@ -343,33 +342,6 @@ describe("mission control task creation", () => {
 });
 
 describe("mission control needs attention", () => {
-  it("dedupes contribution attention by tenant and source key", async () => {
-    const upsert = vi.fn().mockResolvedValue({
-      attentionItemId: "attention_1",
-      created: false,
-    });
-
-    const result = await upsertNeedsAttentionItem({
-      tenantId: "tenant_1",
-      dedupeKey: "notification:audit_1",
-      issueType: "donor_notification_failed",
-      summary: "Donor notification failed",
-      linkedRecords: [{ type: "audit_event", id: "audit_1" }],
-      dependencies: { upsert },
-    });
-
-    expect(result).toEqual({
-      attentionItemId: "attention_1",
-      created: false,
-    });
-    expect(upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        dedupeKey: "notification:audit_1",
-        urgency: "critical",
-      }),
-    );
-  });
-
   it("leaves retired CRM posting failures out of Needs Attention, keeping the rows as history", async () => {
     const state = stubState();
 

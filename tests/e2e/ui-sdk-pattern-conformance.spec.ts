@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
+import type { Pattern } from "../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import type { ConsoleMessage, Locator, Page } from "@playwright/test";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
@@ -118,7 +119,7 @@ async function mount(page: Page) {
 
 // A widget id, "body", or a selector for a popup that has no trigger in its
 // section.
-const check = (page: Page, widget: string, pattern: string) =>
+const check = (page: Page, widget: string, pattern: Pattern) =>
   page.evaluate(
     ([selector, name]) => {
       const runCheck = window.__checkPattern;
@@ -423,6 +424,78 @@ test("an open command dialog follows the combobox pattern, except that Escape cl
   await expect(page.getByText("No matching pages.")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+const commandSearchBorder = (page: Page) =>
+  page.evaluate(() => {
+    const wrapper = document.querySelector<HTMLElement>(
+      '[data-slot="command-input-wrapper"]',
+    );
+
+    const probe = document.createElement("div");
+
+    probe.style.borderBottomColor = "var(--ring)";
+    document.body.append(probe);
+    const ring = getComputedStyle(probe).borderBottomColor;
+
+    probe.remove();
+
+    if (!wrapper) {
+      throw new Error("Expected the command search wrapper.");
+    }
+
+    const style = getComputedStyle(wrapper);
+
+    return {
+      color: style.borderBottomColor,
+      ring,
+      width: style.borderBottomWidth,
+    };
+  });
+
+for (const [theme, dark] of [
+  ["light", false],
+  ["dark", true],
+] as const) {
+  test(`the command dialog search shows keyboard focus in the ${theme} theme`, async ({
+    page,
+  }) => {
+    const errors = await mount(page);
+
+    await page.evaluate(
+      (isDark) => document.documentElement.classList.toggle("dark", isDark),
+      dark,
+    );
+
+    await widget(page, "command")
+      .getByRole("button", { name: "Search pages" })
+      .click();
+    const search = page.getByRole("combobox", { name: "Search pages" });
+    await expect(search).toBeFocused();
+
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
+    const away = await commandSearchBorder(page);
+
+    await page.keyboard.press("Shift+Tab");
+    await expect(search).toBeFocused();
+    expect(
+      await search.evaluate((input) => input.matches(":focus-visible")),
+    ).toBe(true);
+    const back = await commandSearchBorder(page);
+
+    expect(back.color).toBe(back.ring);
+    expect(back.width).toBe("1px");
+    expect(away.color).not.toBe(away.ring);
+
+    await page.keyboard.press("ArrowDown");
+    await expect(search).toHaveAttribute(
+      "aria-activedescendant",
+      await requireElementId(page.getByRole("option", { name: "Partners" })),
+    );
+    await expect(search).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+}
 
 // UI SDK's dialog check requires `aria-modal="true"` only when siblings carry
 // HTML `inert`. Base UI hides the page behind with `aria-hidden="true"` instead

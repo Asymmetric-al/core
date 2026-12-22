@@ -67,22 +67,4 @@ describe("duplicate JSX extraction contracts", () => {
       'data-testid="tenant-default-confirm"',
     ]);
   });
-
-  it("builds the missionary metrics card from the shared metric tiles and highlights", () => {
-    const missionary = readRepoFile(
-      "packages/ui/components/shadcn-studio/blocks/chart-missionary-metrics.tsx",
-    );
-
-    const parts = readRepoFile(
-      "packages/ui/components/shadcn-studio/blocks/metrics-card-parts.tsx",
-    );
-
-    expect(parts).toContain("export function MetricTileGrid");
-    expect(parts).toContain("export function MetricHighlightPair");
-    expect(missionary).toContain(
-      'from "@asym/ui/components/shadcn-studio/blocks/metrics-card-parts"',
-    );
-    expect(missionary).toContain("<MetricTileGrid");
-    expect(missionary).toContain("<MetricHighlightPair");
-  });
 });

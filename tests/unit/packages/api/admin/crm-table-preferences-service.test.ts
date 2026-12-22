@@ -3,9 +3,7 @@ import { assert, describe, expect, it } from "vitest";
 
 import {
   getCrmTablePreferences,
-  saveCrmTenantRowActionDefault,
   saveCrmTenantTableDefault,
-  saveCrmUserRowActionPin,
   saveCrmUserTablePreference,
 } from "../../../../../packages/api/src/admin/crm/table-preferences/service";
 
@@ -298,7 +296,7 @@ describe("admin/crm/table-preferences/service", () => {
   it("migrates renamed operation ids forward before persisting a pin", async () => {
     const { rpcCalls, sessionClient } = createSupabaseStub();
 
-    const saved = await saveCrmUserRowActionPin({
+    const saved = await saveCrmUserTablePreference({
       sessionClient,
       tenantId: "tenant-1",
       tableId: "crm.giftHistory",
@@ -332,7 +330,7 @@ describe("admin/crm/table-preferences/service", () => {
     const { sessionClient } = createSupabaseStub();
 
     await expect(
-      saveCrmUserRowActionPin({
+      saveCrmUserTablePreference({
         sessionClient,
         tenantId: "tenant-1",
         tableId: "crm.giftHistory",
@@ -536,7 +534,7 @@ describe("admin/crm/table-preferences/service", () => {
       },
     });
 
-    await saveCrmTenantRowActionDefault({
+    await saveCrmTenantTableDefault({
       sessionClient,
       tenantId: "tenant-1",
       tableId: "crm.giftHistory",
@@ -575,7 +573,7 @@ describe("admin/crm/table-preferences/service", () => {
     });
 
     await expect(
-      saveCrmTenantRowActionDefault({
+      saveCrmTenantTableDefault({
         sessionClient,
         tenantId: "tenant-1",
         tableId: "crm.giftHistory",

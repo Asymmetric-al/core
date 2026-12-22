@@ -1,3 +1,4 @@
+import { hasUnconfirmedCleanup } from "../../../../scripts/archon-factory/pack/.shared/cleanup-state.mjs";
 import { BackendError } from "./backend-error";
 import type { Archon } from "./archon";
 import { askArgs, controlArgs, interpret } from "./control";
@@ -255,10 +256,11 @@ export class Factory {
     item: WorkItem,
     lease: StateDocument["lease"],
     scope: ScopeDoc | null,
+    cleanupUnconfirmed: boolean,
   ): IssueSummary {
     const repair = item.brief?.repair ?? null;
 
-    return {
+    const summary: IssueSummary = {
       issue: item.issue,
       admitted: true,
       assignedAt: item.assignment.assignedAt,
@@ -341,10 +343,12 @@ export class Factory {
       finalDecision: item.final?.decision ?? null,
       updatedAt: item.updatedAt,
     };
-  }
 
-  async state(): Promise<Availability<FactoryState>> {
-    return (await this.readState()).state;
+    if (cleanupUnconfirmed) {
+      summary.cleanupUnconfirmed = true;
+    }
+
+    return summary;
   }
 
   /** Factory state plus every recorded round's run, mapped to its issues. */
@@ -400,7 +404,14 @@ export class Factory {
           continue;
         }
 
-        summaries.push(this.summarize(item, document.lease, scopeDoc));
+        summaries.push(
+          this.summarize(
+            item,
+            document.lease,
+            scopeDoc,
+            hasUnconfirmedCleanup(document.value),
+          ),
+        );
 
         for (const entry of item.history) {
           const linked = runs.get(entry.run) ?? [];

@@ -16,16 +16,13 @@ describe("Location overview", () => {
   });
 
   it("covers an ordinary international spread in either input order", () => {
-    const points = [
-      { lng: -78, lat: 0 },
-      { lng: 99, lat: 19 },
-      { lng: 36, lat: -1 },
-    ];
+    const first = { lng: -78, lat: 0 };
+    const points = [first, { lng: 99, lat: 19 }, { lng: 36, lat: -1 }];
 
     expect(locationBounds(points)).toEqual([-78, -1, 99, 19]);
     expect(locationBounds(points.toReversed())).toEqual([-78, -1, 99, 19]);
     expect(locationBounds([])).toBeNull();
-    expect(locationBounds([points[0], points[0]])).toEqual([-78, 0, -78, 0]);
+    expect(locationBounds([first, first])).toEqual([-78, 0, -78, 0]);
   });
 
   it("groups targets that overlap at this zoom and separates them when zoomed in", () => {
