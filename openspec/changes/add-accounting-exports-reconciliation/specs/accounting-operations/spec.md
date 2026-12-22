@@ -188,9 +188,9 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-c329ecc658
 
 ### Requirement: D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always
 
-Every Accounting Release MUST freeze exact source coverage, one Accounting Posting Intent, one balanced Canonical Accounting Effect, governing version pins, and the books and writer it belongs to.
+Every Accounting Release MUST freeze exact source coverage, one Accounting Posting Intent, one balanced Canonical Accounting Effect, governing version pins, and one Accounting Destination. A release for QuickBooks Online or Xero MUST also freeze one Accounting Destination Connection, one Provider Delivery Plan, and one exclusive delivery lane.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-6a40ead24d0595a6c35d` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-1856109b2a8a07f41037` MUST apply without exception.
 
 #### Scenario: Direct delivery succeeds with exact readback
 
@@ -199,6 +199,14 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-6a40ead24d
 - THEN the product records operation-granular provider identities and matching
   readback evidence
 - AND the immutable release and Accounting Evidence Artifact do not change
+
+#### Scenario: The destination is Core's own ledger
+
+- GIVEN a Legal Entity's current Accounting Destination is Core's own ledger
+- WHEN a release for it passes the release fence
+- THEN the release is posted there as `fund-accounting-ledger` says
+- AND it has no connection, Provider Delivery Plan, delivery lane or provider
+  operation
 
 #### Scenario: A direct operation times out after possible acceptance
 

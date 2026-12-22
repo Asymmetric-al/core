@@ -13,7 +13,7 @@ activation, correction, and records and export meaning.
 
 The product MUST expose one tenant-, actor-, environment-, and Legal-Entity-scoped `FieldAccountOperationsService` as the public business boundary for Phase 21 commands and queries.
 
-Every clause in `openspec/contracts/field-account-operations.md#contract-ca4c12c52c10f2ed2404` MUST apply without exception.
+Every clause in `openspec/contracts/field-account-operations.md#contract-d568e8bce6f1e1a361c0` MUST apply without exception.
 
 #### Scenario: Approved gifts credit the live balance immediately and Support Cycle Close locks period evidence
 

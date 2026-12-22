@@ -1052,11 +1052,11 @@ visible deficit with smallest-scope containment.
 
 <!-- prettier-ignore-start -->
 
-<a id="contract-ca4c12c52c10f2ed2404"></a>
+<a id="contract-d568e8bce6f1e1a361c0"></a>
 
 ## D1 Finance-closed Support Cycles Preserve Independent Financial Truth
 
-<!-- BEGIN CONTRACT {"id":"ca4c12c52c10f2ed2404","name":"D1 Finance-closed Support Cycles Preserve Independent Financial Truth"} -->
+<!-- BEGIN CONTRACT {"id":"d568e8bce6f1e1a361c0","name":"D1 Finance-closed Support Cycles Preserve Independent Financial Truth"} -->
 
 The product MUST expose one tenant-, actor-, environment-, and Legal-Entity-scoped `FieldAccountOperationsService` as the public business boundary for Phase 21 commands and queries.
 
@@ -1070,7 +1070,7 @@ safety.
 Under the 2026-11-30 founder amendment, each Field Account MUST maintain one
 live organization-controlled support balance per ISO currency rather than a
 provisional-vs-Finance-confirmed balance split. Approved monetary gifts
-(card/wallet succeeded, ACH cleared/succeededâ€”never while `processing`â€”
+(card/wallet succeeded, ACH cleared/succeeded—never while `processing`—
 Finance-posted Phase 15 offline gift batches, or finalized D21 noncash proceeds
 manifests) MUST credit the live Field Account balance immediately as immutable
 Gross Support Allocation occurrences. Refunds, chargebacks, ACH returns,

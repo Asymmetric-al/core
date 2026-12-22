@@ -2908,23 +2908,29 @@ ledger). This document was written for External books, and every sentence about
 QBO or Xero as the authority for the books holds for them. The sentences that
 stated it for every Legal Entity were amended in place on that date.
 
-This phase owns one release path that External and Native books share:
+Core's own ledger is a third kind of Accounting Destination on this phase's
+accounting root, beside a QBO company and a Xero organization. Connecting,
+delivering to and replacing QBO or Xero stay exactly as this document says, and
+ADR-0246 adds no condition to them. All three kinds share the accounting policy
+(D4), the release fence, the release cadence (D12) and posting ownership (D17):
 
 - An External release uses one delivery lane, as this document says. A Native
-  release is posted to Core's ledger and has no lane, no Provider Delivery Plan
-  and no provider operation. It posts straight away unless a rule of the books
-  holds it.
+  release passes the same fence and is posted to Core's ledger. It has no
+  connection, Carrier Plan, Provider Delivery Plan, delivery lane or provider
+  operation, and does not wait for them.
+- For Native books Core suggests D12's automatic release. A rule of the books, such
+  as a closed period, can still hold a release, and Finance sees why.
 - Each destination derives its own balanced effect from the same source fact. A
   Native entry also balances within every Fund.
-- Every release names the books and the writer it belongs to. That record exists
-  before the first delivery to QBO or Xero. The first live connection also waits
-  for the record kept outside the database, and for proof in production that money
-  records survive a restore.
-- A Legal Entity whose books are Not managed in Core has no release, except in shadow
-  books it rehearses on or in former books that stay readable.
-- A late fact goes to the current books with its true economic date. It never goes
-  back to former books.
+- Settlement and bank evidence is not books and runs for every Legal Entity. One
+  whose books are Not managed in Core has the payout evidence of D9 and the Bank
+  Match of D10, and no release, except in shadow books it practises on or in former
+  books that stay readable.
+- After a move to or from Native books, a late fact goes to the current books with
+  its true economic date. A release already frozen for the old destination finishes
+  there.
 - Bank Match keeps its meaning and is not the bank reconciliation of Native books.
+  Both read the same imported statement rows.
 - Retained foreign currency stays a matter for External books. Native books hold
   none in their first release.
 

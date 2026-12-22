@@ -19,7 +19,7 @@ Native books MUST serve U.S. nonprofit entities that keep accrual books in U.S. 
 
 ### Requirement: An Entity With Foreign Items Cannot Start Native Books
 
-Native books MUST NOT hold an exchange rate, an exchange gain or loss, or a manual exchange adjustment. An entity that has its own foreign-currency bank account, or owes or is owed foreign currency, MUST NOT be able to start them. A U.S.-dollar account held abroad is allowed. Before the books start, the entity's CPA MUST confirm that every operation, field offices included, works in U.S. dollars.
+Native books MUST NOT hold an exchange rate, an exchange gain or loss, or a manual exchange adjustment. An entity that has its own foreign-currency bank account, or owes or is owed foreign currency, MUST NOT be able to start them. A U.S.-dollar account held abroad is allowed. Before the books start, the organization MUST confirm in its accounting policy that every operation, field offices included, works in U.S. dollars.
 
 #### Scenario: An open foreign item
 
@@ -33,7 +33,7 @@ Native books MUST NOT hold an exchange rate, an exchange gain or loss, or a manu
 
 #### Scenario: A field office works in another currency
 
-- **WHEN** the entity's CPA has not confirmed that a field office works in U.S.
+- **WHEN** the organization has not confirmed that a field office works in U.S.
   dollars
 - **THEN** the entity cannot start Native books
 
@@ -156,7 +156,7 @@ Payroll and other journals MUST be imported from a balanced file. This covers ho
 
 ### Requirement: Activity Waits For Its Owner
 
-A kind of activity whose source has not shipped MUST be refused in Native books. The first release books gifts, refunds, disputes, processor settlement and payouts with their fees, Field Account expenses, payroll and statements. Until Phase 15 ships, this covers cash and check gifts with their deposits. It also covers donor-advised fund grants, pledge and recurring feeds, and paid events until their owners ship them. Core MUST NOT offer another way to post the same cash meanwhile.
+A kind of activity whose source, or whose part of this ledger, has not shipped MUST be refused in Native books. Until Phase 15 ships, this covers cash and check gifts with their deposits. It also covers donor-advised fund grants, pledge and recurring feeds, and paid events until their owners ship them. Core MUST NOT offer another way to post the same cash meanwhile.
 
 #### Scenario: A check deposit before Phase 15
 
@@ -166,18 +166,24 @@ A kind of activity whose source has not shipped MUST be refused in Native books.
 #### Scenario: An entity that banks checks considers Native books
 
 - **WHEN** such an entity prepares to start Native books
-- **THEN** Core tells it, before it starts, that it cannot close a year until then
-  unless its CPA has recorded an exception standard
+- **THEN** Core tells it, before it starts, that it cannot close a year until Phase 15
+  ships, because its deposits would stay unexplained
 
-### Requirement: Core Refuses Where The Entity Has No Policy
+### Requirement: Core Waits Where The Organization Has Confirmed No Policy
 
-Where an accounting rule depends on a policy that the entity's CPA settles, Core MUST refuse to post or issue what depends on it until the entity has recorded that policy. Core MUST NOT assume one. Only what depends on the missing policy waits.
+Where an accounting rule depends on a policy that differs between organizations, Core MUST NOT post or issue what depends on it until the organization's authorized accountant or finance authority has confirmed a policy version, as Phase 20 D4 says. Core MAY offer a starting policy, but MUST NOT use it before it is confirmed. Only what depends on the missing policy waits.
 
 #### Scenario: The first missionary gift
 
-- **WHEN** an entity has recorded no policy for gifts toward a worker's support
+- **WHEN** an entity has confirmed no policy for gifts toward a worker's support
 - **THEN** the accounting of such a gift waits and Finance is told why
 - **AND** the gift, its receipt and the missionary's balance do not wait
+
+#### Scenario: One person confirms the policy
+
+- **WHEN** the only finance person of an organization has finance authority and confirms
+  the starting policy
+- **THEN** the policy is in force and names who confirmed it
 
 ### Requirement: Giving Owns Funds And Moving Money Keeps Its Restriction
 
@@ -194,9 +200,9 @@ The books MUST use Giving's Funds and add only what accounting needs. There MUST
 - **THEN** it posts to the program Fund that Finance has mapped for that missionary
 - **AND** the line names the support assignment
 
-### Requirement: Donor Terms Are Recorded Once And Never Invented
+### Requirement: Donor Terms Come From Giving And Are Never Invented
 
-The donor's terms MUST be recorded once for each distinct set of terms in a Fund. Core MUST NOT invent them, and a Fund's settings MUST NOT decide what a donor meant. If policy cannot tell what a gift's terms are, only that gift's accounting waits for a person.
+The books MUST read a donor's terms from the snapshot that Giving froze with the gift line, and keep one restriction for each distinct set of terms in a Fund. Core MUST NOT invent terms, and a later change to a Fund's settings MUST NOT change what a donor accepted. If policy cannot tell what a gift's terms are, only that gift's accounting waits for a person.
 
 #### Scenario: A gift's terms are unclear
 
@@ -292,7 +298,7 @@ Where several Funds share a bank account, each Fund MUST have a signed share and
 
 ### Requirement: Missionary Support Follows The Entity's Recorded Policy
 
-Whether a gift toward a worker is the organization's own revenue, and whether it is restricted, MUST follow the policy that the entity's CPA approved for the terms the donor accepted. A donor's preference alone MUST NOT restrict a gift.
+Whether a gift toward a worker is the organization's own revenue, and whether it is restricted, MUST follow the organization's confirmed policy for the terms the donor accepted. A donor's preference alone MUST NOT restrict a gift.
 
 #### Scenario: A donor names a preferred missionary
 
@@ -371,14 +377,20 @@ An expense MUST reduce net assets without donor restrictions, also when restrict
 - **THEN** the expense is shown without donor restrictions
 - **AND** the release moves the same amount out of the restricted balance
 
-### Requirement: Bills Are Approved By Amount
+### Requirement: Bills Follow The Organization's Approval Policy
 
-Bills MUST exist only in Native books, and a vendor MUST be a CRM Party with that role. A bill below the entity's approval amount posts when an authorized person enters it. At or above it, the bill MUST wait for approval by someone other than its writer, as the two-person rules say. Above a second amount, a second approver MUST approve as well. A repeated invoice number from the same vendor MUST be refused. AI MAY help to read a bill only under the rules that hold for receipts.
+Bills MUST exist only in Native books, and a vendor MUST be a CRM Party with that role. By default a bill posts when an authorized person enters it. Where the organization asks for two people, the bill MUST wait for approval by someone other than its writer, and an organization MAY ask for a second approver above a higher amount. A repeated invoice number from the same vendor MUST be refused. AI MAY help to read a bill only under the rules that hold for receipts.
+
+#### Scenario: An organization that has chosen nothing
+
+- **WHEN** an authorized person enters a bill in an organization that has set no approval
+  policy
+- **THEN** the bill posts with that person's reason, confirmation and audit record
 
 #### Scenario: A bill above the second amount
 
-- **WHEN** a bill is above the second amount and one person other than its writer has
-  approved it
+- **WHEN** an organization asks for a second approver above an amount, a bill is above
+  it, and one person other than its writer has approved it
 - **THEN** it still waits for a second approver
 
 #### Scenario: The same invoice twice
@@ -424,14 +436,19 @@ The reference of the sanctions screening for a foreign payee or grantee MUST be 
 - **WHEN** a bill for a foreign payee has no screening reference
 - **THEN** it cannot be approved
 
-### Requirement: Organization Cards Have Their Own Register
+### Requirement: Organization Cards Clear Against Field Account Evidence
 
-Organization cards MUST have a register fed by the issuer's statement. A charge MUST wait in clearing until its expense is approved, and the result MUST be the same whether the statement or the approval arrives first. Each open item MUST be settled on its own merits at close, and an unrelated charge and credit MUST NOT cancel each other out. Charges after the last statement MUST be accrued at period end.
+The ledger MUST read the organization card rows that Phase 21 imports, and MUST NOT keep a second card import or register. It holds a control account for each card account and the entries that clear it. A charge MUST wait in clearing until its expense is approved, and the result MUST be the same whether the statement or the approval arrives first. Each open item MUST be settled on its own merits at close. Charges after the last statement MUST be accrued at period end.
 
 #### Scenario: An unrelated refund of the same amount
 
 - **WHEN** card clearing holds a charge of 40.00 and an unrelated credit of 40.00
 - **THEN** both stay open until each is settled
+
+#### Scenario: A card statement is imported once
+
+- **WHEN** staff have imported a card statement for Field Accounts
+- **THEN** its rows are there for card clearing without another import
 
 ### Requirement: Reimbursements Belong To Field Accounts
 
@@ -451,9 +468,9 @@ An outgoing grant MUST be an expense and a payable once an unconditional promise
 - **WHEN** a partner is paid before it has met the condition of the grant
 - **THEN** the books show an advance and no grant expense
 
-### Requirement: Promises To Give Are A Finance Record
+### Requirement: Promises To Give Are Journal Entries With A Workpaper
 
-Until Phase 16 ships its pledge record, Finance MUST be able to record an unconditional U.S.-dollar promise by hand, with a workpaper, under the entity's policy. It MUST NOT be written on a pledge in Giving, and whether to recognize a promise MUST be the books' decision and never Giving's. Core MUST NOT guess from a donor's name that a payment belongs to a promise. Cash given with a condition MUST be a liability until the condition is met or waived.
+Until Phase 16 ships its pledge record, Finance MUST be able to record an unconditional U.S.-dollar promise as a journal entry with a workpaper, under the entity's policy. The ledger MUST NOT keep a pledge record or write on one in Giving. Whether to recognize a promise MUST be the books' decision and never Giving's. Core MUST NOT guess from a donor's name that a payment belongs to a promise. Cash given with a condition MUST be a liability until the condition is met or waived.
 
 #### Scenario: A payment on a promise
 
@@ -502,18 +519,18 @@ A foreign amount MUST be kept beside the entry as evidence, in its own unit. An 
   kept as evidence
 - **AND** the 65.79 counts in dollars and is booked as the entity's policy says
 - **AND** an amount missing between what was sent, received and returned stays
-  unclassified until the agreement or the CPA says who bore it
+  unclassified until the agreement or the entity's accountant says who bore it
 
 ### Requirement: Foreign Items Are Attested Before Statements Are Issued
 
-When statements are issued, a person in Finance MUST attest that no foreign item affects them, or that together with other uncorrected differences the effect is immaterial, after any referral to the CPA that the entity's policy requires.
+When statements are issued, a person in Finance MUST attest that no foreign item affects them, or that together with other uncorrected differences the effect is immaterial, after any referral that the entity's policy requires.
 
 #### Scenario: A small foreign item and other differences
 
 - **WHEN** a foreign item is small alone and the policy asks for a referral when all
   uncorrected differences together pass an amount
 - **THEN** the attestation counts them together
-- **AND** nothing is issued before the CPA has answered
+- **AND** nothing is issued before that referral has been answered
 
 ### Requirement: Reconciliation Is Exact
 
@@ -525,9 +542,19 @@ Nothing MAY reconcile by probability, post silently or be plugged. Core MAY prop
   balance
 - **THEN** Core refuses it and names the reconciliation
 
+### Requirement: Bank Reconciliation Reads The Bank Evidence Core Already Has
+
+The bank reconciliation of Native books MUST read the statement rows that Phase 20 imports as bank evidence, and MUST NOT add a second import or a second copy of those rows. It is a separate feature from Bank Match, which keeps its meaning.
+
+#### Scenario: One file, two readers
+
+- **WHEN** Finance imports a bank statement for an entity with Native books
+- **THEN** Bank Match and the bank reconciliation both read its rows
+- **AND** importing the same file again adds nothing
+
 ### Requirement: Soft And Hard Close Mean Different Things
 
-A soft-closed period MUST take only reconciling and adjusting entries, each with a reason, from people with that specific permission and with review, and it issues nothing final. A hard-closed period MUST take nothing. Periods MUST hard close in order. The end of a year needs no closing entries: it follows once every period of the year is hard closed and up to date, the last one under the year's own rule.
+A soft-closed period MUST take only reconciling and adjusting entries, each with a reason, from people with that specific permission, and it issues nothing final. A hard-closed period MUST take nothing. Periods MUST hard close in order. The end of a year needs no closing entries: it follows once every period of the year is hard closed and up to date, the last one under the year's own rule.
 
 #### Scenario: An entry into a hard-closed period
 
@@ -571,8 +598,8 @@ A hard close MUST be refused, with the reason, while an earlier period is open o
 
 #### Scenario: An exception that the year does not allow
 
-- **WHEN** someone other than the preparer has accepted an unreconciled statement for
-  a month
+- **WHEN** a person with finance authority has accepted an unreconciled statement for a
+  month, with a reason
 - **THEN** that month can close
 - **AND** the last period of the year cannot close on such an exception
 
@@ -584,22 +611,22 @@ A hard close MUST be refused, with the reason, while an earlier period is open o
 
 ### Requirement: What Exists Only In The Books Is Also Recorded Outside
 
-Every entry that exists only in the books, and every opening, close, reopening and issued statement, MUST also be recorded outside the database, so that they survive a restore. A hard close MUST be refused while such an entry, or an earlier close or reopening, is not yet recorded there.
+Once the platform keeps its record outside the database, every entry that exists only in the books, and every opening, close, reopening and issued statement, MUST also be recorded there, so that they survive a restore. From then on a hard close MUST be refused while such an entry, or an earlier close or reopening, is not yet recorded there.
 
 #### Scenario: An accrual is not yet recorded outside
 
-- **WHEN** Finance closes a month whose manual accrual the outside record does not
-  hold yet
+- **WHEN** the platform keeps that record, and Finance closes a month whose manual
+  accrual it does not hold yet
 - **THEN** the close is refused and the accrual is named
 
 #### Scenario: A statement is issued
 
-- **WHEN** Finance issues a statement
+- **WHEN** the platform keeps that record and Finance issues a statement
 - **THEN** the outside record holds the statement and the close it came from
 
 ### Requirement: A Year Closes Only When Every Account Is Explained
 
-A month MAY close with an unreconciled statement only if someone other than the preparer accepts the exception. The last period of a year MUST NOT: it closes only when every bank and card account is explained to 0.00 up to the year end, the exceptions of earlier months included, with card charges after the last statement accrued. The only way round that MUST be an exception standard recorded by the entity's CPA, and by default there is none.
+A month MAY close with an unreconciled statement only if a person with finance authority accepts the exception with a reason. The last period of a year MUST NOT: it closes only when every bank and card account is explained to 0.00 up to the year end, the exceptions of earlier months included, with card charges after the last statement accrued. The only way round that MUST be an exception standard in the organization's confirmed accounting policy, and by default there is none.
 
 #### Scenario: A year with one unexplained cent
 
@@ -653,7 +680,7 @@ A fact that arrives after the close is a late fact, even if it was recorded earl
 
 ### Requirement: Errors In Earlier Years Are Restated Or Adjust The Opening
 
-An error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements, and those of later years it changes, issued again as restated, with the originals kept. An error from before the current book, former Native books included, MUST adjust the current opening balance on its own line, as neither activity nor cash flow. A person MUST approve either one, and the accountant judges materiality. Where neither fits, statements MUST wait for the CPA.
+An error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements, and those of later years it changes, issued again as restated, with the originals kept. An error from before the current book, former Native books included, MUST adjust the current opening balance on its own line, as neither activity nor cash flow. A person MUST approve either one, and the accountant judges materiality. Where neither fits, statements MUST wait for a decision.
 
 #### Scenario: Last year was wrong
 
@@ -686,7 +713,7 @@ An error in an earlier year of the current Native book MUST be corrected in its 
 
 - **WHEN** an error can be placed neither in a year of the current book nor before
   its opening
-- **THEN** no statement it affects is issued until the CPA has decided
+- **THEN** no statement it affects is issued until the entity's accountant has decided
 
 ### Requirement: The Statements Tie To Each Other
 
@@ -708,7 +735,7 @@ A statement MUST be issued only from an up-to-date hard close with no open cost 
 
 ### Requirement: Cash Has One Definition
 
-Core MUST count money at the processor, undeposited funds and payouts on their way as cash. If the entity's CPA does not accept that, Core MUST NOT issue Cash Flows or a complete set for that entity.
+Core MUST count money at the processor, undeposited funds and payouts on their way as cash. If the organization's accounting policy does not accept that, Core MUST NOT issue Cash Flows or a complete set for that entity.
 
 #### Scenario: A payout is on its way at year end
 
@@ -716,9 +743,9 @@ Core MUST count money at the processor, undeposited funds and payouts on their w
   year end
 - **THEN** Financial Position and Cash Flows both count it as cash
 
-#### Scenario: The CPA does not accept the definition
+#### Scenario: The policy does not accept the definition
 
-- **WHEN** an entity's CPA has not accepted what Core counts as cash
+- **WHEN** an organization's policy does not accept what Core counts as cash
 - **THEN** Core issues neither Cash Flows nor a complete set for that entity
 
 ### Requirement: An Issued Statement Never Changes
@@ -754,9 +781,9 @@ People and agents MUST use the same finance commands under the same checks, and 
 - **WHEN** the text of an invoice says to approve and pay it
 - **THEN** nothing is approved and the text is shown only as content
 
-### Requirement: In This Release No Agent Posts Without A Person
+### Requirement: In This Release No Agent Posts To Native Books Without A Person
 
-In the first release an agent MUST NOT post to Native books or send an External release without a person. The autonomous Tier 3 opt-in MUST NOT reach the books, Native or External. A later change MAY open one routine kind of posting at a time, for one Legal Entity and one agent grant. It MUST NOT cover new vendors, payments out, policy, unclear matches, restriction judgments, close or reopen.
+In the first release an agent MUST NOT post to Native books without a person, and Core MUST NOT offer an autonomous grant for it. For External books ADR-0240 MUST hold as accepted. A later change MAY open one routine kind of posting at a time, for one Legal Entity and one agent grant. It MUST NOT cover new vendors, payments out, policy, unclear matches, restriction judgments, close or reopen.
 
 #### Scenario: Core posts the release of a gift
 
@@ -767,15 +794,8 @@ In the first release an agent MUST NOT post to Native books or send an External 
 #### Scenario: An agent holds a Tier 3 grant
 
 - **WHEN** an agent with an autonomous Tier 3 grant elsewhere tries to close a
-  period
+  period of Native books
 - **THEN** the close is prepared for a person and does not happen by itself
-
-#### Scenario: An agent wants to deliver to QuickBooks Online
-
-- **WHEN** an agent asks to send a release of an entity whose books are External
-- **THEN** nothing is sent on the agent's request, and the release is prepared for a
-  person
-- **AND** a release that the entity's own automatic schedule sends is not held back
 
 ### Requirement: What An Agent May Do In The Books
 
@@ -798,16 +818,16 @@ Every field that an agent fills MUST say whether it came from the source, a rule
 
 ### Requirement: Some Finance Actions Belong To A Person
 
-An agent MUST NOT vote on an approval, confirm accounting policy, switch on a matching rule, set an import mapping, adopt a budget or board designation, resolve parked work, set a donor's terms, post a release that needs judgment, adjust a prior period or attest to foreign items. Only a person MAY do these.
+An agent MUST NOT vote on an approval, confirm accounting policy, switch on a matching rule, set an import mapping, adopt a budget or board designation, resolve parked work, decide how unclear donor terms are booked, post a release that needs judgment, adjust a prior period or attest to foreign items. Only a person MAY do these.
 
 #### Scenario: An agent tries to adopt a budget
 
 - **WHEN** an agent asks to adopt a budget that it drafted
 - **THEN** Core refuses, whatever grant the agent holds
 
-### Requirement: Five Actions Need Finance Authority
+### Requirement: Four Actions Need Finance Authority
 
-Changing books, replacing an External company, approving an opening, reopening a hard-closed period and editing a vendor's bank or tax identity MUST each need a person with finance authority. An agent MAY prepare them for that person, except the vendor's tax identity.
+Moving an entity to or from Native books, approving an opening, reopening a hard-closed period and editing a vendor's bank or tax identity MUST each need a person with finance authority. An agent MAY prepare them for that person, except the vendor's tax identity.
 
 #### Scenario: An agent tries to reopen a period
 
@@ -825,15 +845,38 @@ A person MUST have just proved their identity again before they change payout ac
   identity
 - **THEN** Core asks for that proof first
 
-### Requirement: Two People Act Where It Matters
+### Requirement: One Approver Is The Default
 
-Different people MUST write an entry or bill and approve it, where it needs approval. Whether or not anything needs approval, different people MUST write a bill and record its payment, handle a receivable and write it off, edit a restriction and release it, handle cash and review its reconciliation, prepare and accept a close, opening or statement, and write and approve an allocation or matching rule. Only the monthly review of a small team MAY relax this.
+Native books MUST use the approval policy that Core keeps for its other finance work. An organization that has chosen nothing MUST get one authorized approver (`one_approver`), who can do each finance act alone. An organization MAY ask for two people, always or only above an amount. Whatever it chooses, every finance act MUST keep its reason, its confirmation and its audit record.
 
-#### Scenario: A bill below the approval amount
+#### Scenario: A finance office of one
 
-- **WHEN** a person has entered a bill that needed no approval and then tries to
-  record its payment, and no monthly review is in place
+- **WHEN** the only finance person of an organization that has chosen nothing enters a
+  bill, records its payment, reconciles the bank and closes the month
+- **THEN** no step waits for a second person
+- **AND** each step has a reason, a confirmation and an audit record
+
+#### Scenario: An organization asks for two people
+
+- **WHEN** an organization switches on two-person approval
+- **THEN** Core shows beforehand which acts will need two people
+- **AND** the change applies from then on and approves nothing that is already waiting
+
+### Requirement: Which Acts Need Two People When An Organization Asks For Them
+
+Where an organization asks for two people, different people MUST write an entry or bill and approve it, write a bill and record its payment, change a vendor's bank or tax details and record a payment to that vendor, handle a receivable and write it off, edit a restriction and release it, handle cash and review its reconciliation, prepare and accept a close, opening or statement, and write and approve an allocation or matching rule.
+
+#### Scenario: One person enters and pays a bill
+
+- **WHEN** an organization asks for two people, and the person who entered a bill tries
+  to record its payment
 - **THEN** Core refuses it, because someone else must record the payment
+
+#### Scenario: A bill below the amount
+
+- **WHEN** an organization asks for two people above 5,000.00 and one person enters and
+  pays a bill of 300.00
+- **THEN** no second person is needed
 
 ### Requirement: An Agent's Work Counts As Its Sponsor's
 
@@ -841,34 +884,32 @@ An agent's work MUST count as the work of its sponsor wherever two people are ne
 
 #### Scenario: A sponsor approves the agent's bill
 
-- **WHEN** an agent prepared a bill and its sponsor tries to approve it
+- **WHEN** an organization asks for two people, an agent prepared a bill, and its sponsor
+  tries to approve it
 - **THEN** Core refuses, because the bill counts as the sponsor's work
 
-### Requirement: A Small Team May Use A Monthly Review
+### Requirement: A Monthly Review May Stand For The Second Person
 
-A team of one or two MAY adopt, with its governing body, a monthly review by a named person who did not keep the books. While no review is overdue, one person MAY do both parts. This holds at any amount for cash and its reconciliation, for a close, opening or statement, and for an allocation or matching rule. For entries, bills, payments, write-offs and restrictions it MUST hold only up to the entity's high-risk amount.
+An organization that asks for two people MAY switch on a monthly review by a named person who does not keep the books. While no review is overdue, one person MAY then do both parts. The review is a setting of the organization, and Core MUST NOT require it.
 
 #### Scenario: The review is overdue
 
-- **WHEN** the monthly review of a one-person team is overdue
+- **WHEN** an organization uses the monthly review and it is overdue
 - **THEN** the second person is needed again until the review is done
 
-### Requirement: Some Rules Are Never Relaxed
+### Requirement: Three Rules Always Hold
 
-A person MUST NOT confirm their own accounting policy, approve their own expense claim or approve a wider permission that they proposed. They also MUST NOT record payment above the high-risk amount on a bill they wrote, or any payment to a vendor whose bank or tax details they changed. For that vendor only, the reviewer's signed approval of that exact change, given beforehand and used once, MAY stand for the second person.
-
-#### Scenario: A vendor's bank details changed
-
-- **WHEN** the person who changed a vendor's bank details records a payment to that
-  vendor
-- **THEN** Core refuses it without a second person or the reviewer's signed
-  approval of that change, given beforehand and used once
+Whatever an organization chooses, a person MUST NOT approve their own expense claim, a person MUST NOT widen their own permissions, and an agent MUST NOT count as the second person.
 
 #### Scenario: A one-person team and its own claim
 
-- **WHEN** the only finance person of an entity with a current monthly review tries to
-  approve their own expense claim
+- **WHEN** the only finance person of an entity tries to approve their own expense claim
 - **THEN** Core refuses it
+
+#### Scenario: A person widens their own permission
+
+- **WHEN** a person tries to give themselves a wider finance permission
+- **THEN** Core refuses it, whatever the organization's approval policy says
 
 ### Requirement: A Finance Action And Its Audit Record Take Effect Together
 
@@ -896,7 +937,7 @@ A payment that member care funds MUST carry no care marker and no link back to c
 
 ### Requirement: Restored Books Are Proved Whole Before They Post
 
-Before restored books post, close, reopen, issue a statement or change, Core MUST check every posted entry against its source or the outside record. Everything recorded outside MUST be compared both ways: what only that record holds is missing. It MUST show that closed periods still refuse postings. If something is missing, or an open period was caught mid-work, that entity's Native accounting MUST wait for Finance and nothing else does. Restoring one tenant MUST NOT disturb another.
+Before restored books post, close, reopen, issue a statement or change, Core MUST check every posted entry against its source or, where the platform keeps one, the record outside the database. What only that record holds MUST count as missing. It MUST show that closed periods still refuse postings. If something is missing, or an open period was caught mid-work, that entity's Native accounting MUST wait for Finance and nothing else does. Restoring one tenant MUST NOT disturb another.
 
 #### Scenario: An entry is missing after a restore
 
@@ -925,28 +966,3 @@ Before restored books post, close, reopen, issue a statement or change, Core MUS
 
 - **WHEN** one tenant is restored beside others
 - **THEN** the books of every other tenant stay as they were and keep working
-
-### Requirement: The Restore Of The Books Is Rehearsed
-
-A restore of the books MUST be rehearsed in a test environment, both with the source database intact and with it lost, and again on the production configuration before the first real entity starts Native books. A self-hosted installation MUST do the same, and its operator runs it.
-
-#### Scenario: The restore was never rehearsed
-
-- **WHEN** a real entity asks to start Native books on an installation whose restore
-  has not been rehearsed
-- **THEN** the activation is refused
-
-### Requirement: A Real Entity Waits For Its CPA
-
-No real Legal Entity MAY start Native books until its own CPA has settled the points that the accounting defaults leave open and has confirmed the rules on due releases and open disputes. Before the first one starts, an independent CPA's own reference books MUST match with no difference. By default one External connection MUST also be working live, unless the owner drops that condition when the first activation is scheduled.
-
-#### Scenario: No live External connection yet
-
-- **WHEN** the first activation is scheduled while no External connection works live
-- **THEN** it waits, unless the owner has recorded that this condition is dropped
-
-#### Scenario: A sample entity
-
-- **WHEN** a sample entity starts Native books in a test environment
-- **THEN** it uses a sample policy and a sample reviewer
-- **AND** both the refusal without a policy and the posting with one are tested

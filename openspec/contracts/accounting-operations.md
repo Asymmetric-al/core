@@ -1109,20 +1109,21 @@ owned exception work.
 
 <!-- prettier-ignore-start -->
 
-<a id="contract-6a40ead24d0595a6c35d"></a>
+<a id="contract-1856109b2a8a07f41037"></a>
 
 ## D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always
 
-<!-- BEGIN CONTRACT {"id":"6a40ead24d0595a6c35d","name":"D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always"} -->
+<!-- BEGIN CONTRACT {"id":"1856109b2a8a07f41037","name":"D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always"} -->
 
 Every Accounting Release MUST freeze exact source coverage, one Accounting
 Posting Intent, one balanced Canonical Accounting Effect, governing version
-pins, and the books and writer it belongs to. A release for External books MUST
-also freeze one Accounting Destination Connection, one Provider Delivery Plan,
-and one exclusive delivery lane. A release for Native books MUST be posted to
-Core's ledger and MUST NOT have a connection, a delivery plan, or a delivery
-lane. A release MUST never change after creation and MUST NOT be both posted and
-delivered.
+pins, and one Accounting Destination: a QuickBooks Online company, a Xero
+organization, or Core's own ledger. A release for a QuickBooks Online company or
+a Xero organization MUST also freeze one Accounting Destination Connection, one
+Provider Delivery Plan, and one exclusive delivery lane. A release for Core's own
+ledger MUST be posted there and MUST NOT have a connection, a delivery plan, or a
+delivery lane. A release MUST never change after creation and MUST NOT be both
+posted and delivered.
 
 Every release MUST create one logical, immutable, human-inspectable and
 machine-verifiable **Accounting Evidence Artifact**, regardless of delivery

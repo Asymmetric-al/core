@@ -24,9 +24,19 @@ Each Legal Entity MUST be in exactly one state: Not managed in Core, External or
 - **THEN** its books are still External
 - **AND** Finance sees that the connection needs attention
 
+### Requirement: The Accounting Destination Says Which Books An Entity Uses
+
+The state of an entity's books MUST be read from its current Accounting Destination on Phase 20's accounting root: none, one QuickBooks Online company or Xero organization, or Core's own ledger. Core MUST NOT keep a second register of books or of who posts to them.
+
+#### Scenario: An entity starts Native books
+
+- **WHEN** a person with finance authority starts Native books for a Legal Entity
+- **THEN** Core's ledger becomes that entity's one current Accounting Destination
+- **AND** no QuickBooks company or Xero organization is current for it at the same time
+
 ### Requirement: Books Not Managed In Core Leave No Accounting Record
 
-For a Legal Entity whose books are Not managed in Core, Core MUST NOT keep a chart of accounts, a fiscal period, an accounting release or a journal entry, except in shadow books it rehearses on or in former books that stay readable. Core MUST NOT claim anything about where such an entity's books are or what they say. Background accounting work MUST touch only entities that have External or Native books, or a rehearsal. Only Native books and their rehearsal MAY need a fiscal calendar.
+For a Legal Entity whose books are Not managed in Core, Core MUST NOT keep a chart of accounts, a fiscal period, an accounting release or a journal entry, except in shadow books it rehearses on or in former books that stay readable. Core MUST NOT claim anything about where such an entity's books are or what they say. Background release and posting work MUST touch only entities that have External or Native books, or a rehearsal. Only Native books and their rehearsal MAY need a fiscal calendar.
 
 #### Scenario: A gift to an entity without managed books
 
@@ -35,9 +45,20 @@ For a Legal Entity whose books are Not managed in Core, Core MUST NOT keep a cha
 - **THEN** the gift, the receipt and the support balance are complete
 - **AND** no release, period or entry exists for it
 
+### Requirement: Settlement And Bank Evidence Runs For Every Entity
+
+Settlement and bank evidence is not books. Processor payout evidence, bank statement rows and Bank Match MUST work for every Legal Entity as Phase 20 says, whatever its books are, one whose books are Not managed in Core included.
+
+#### Scenario: An entity without books explains a payout
+
+- **WHEN** a processor pays out for a Legal Entity whose books are Not managed in Core
+- **THEN** Finance can see which gifts, fees and refunds make up the net deposit and
+  match it to the bank
+- **AND** no accounting release or journal entry is made for it
+
 ### Requirement: External Books Keep Their Authority Outside Core
 
-For External books, QuickBooks Online or Xero MUST remain the authority for the general ledger, periods and locks, the close and the final bank reconciliation. Phase 20's rules on destinations, posting profiles, carrier plans, delivery, import packages and provider currency MUST apply to External books only. External books MUST mean exactly one company or organization at a time. Replacing it with another one is a change of books. Reconnecting the same one is not.
+For External books, QuickBooks Online or Xero MUST remain the authority for the general ledger, periods and locks, the close and the final bank reconciliation. Connecting, delivering to, reconnecting and replacing a company or organization MUST follow Phase 20 as accepted, and this capability MUST NOT add a condition to any of them. Phase 20's rules on connections, carrier plans, delivery, import packages and provider currency MUST apply to External books only.
 
 #### Scenario: A provider closes a period
 
@@ -45,15 +66,15 @@ For External books, QuickBooks Online or Xero MUST remain the authority for the 
 - **THEN** Core records that refusal and leaves the period to the outside books
 - **AND** Core does not post the amount anywhere else
 
-#### Scenario: Finance connects a different company
+#### Scenario: Finance replaces a QuickBooks company
 
-- **WHEN** Finance tries to connect a QuickBooks company other than the one that
-  holds the entity's books
-- **THEN** Core treats it as a change of books and asks for that approval
+- **WHEN** Finance replaces the QuickBooks company of an entity with another one
+- **THEN** Phase 20's own replacement applies as accepted
+- **AND** Native books add no approval, wait or record to it
 
 ### Requirement: Native Books Make Core's Ledger The Authority
 
-For Native books, Core's ledger MUST be the authority for the entity's accounts, periods, close, bank reconciliation, payables, card register, net-asset classes, board designations and statements, from a stated opening date onward. Core MUST NOT claim that authority for any date before the opening.
+For Native books, Core's ledger MUST be the authority for the entity's accounts, periods, close, bank reconciliation, payables, net-asset classes, board designations and statements, from a stated opening date onward. Core MUST NOT claim that authority for any date before the opening.
 
 #### Scenario: A question about a date before the opening
 
@@ -92,19 +113,19 @@ The books MUST NOT take over a fact that another domain owns. Giving owns gifts,
 - **THEN** the posted entries stay exactly as they were
 - **AND** they hold no name, address or other personal detail of that person
 
-### Requirement: What A Donor Accepted Is Recorded For Every Entity
+### Requirement: What A Donor Accepted Is Read From Giving
 
-When Giving accepts a gift toward a worker's support, it MUST record the terms the donor accepted. This MUST happen for every Legal Entity, whatever its books, because nobody can reconstruct those terms later.
+Native books MUST read the terms a donor accepted from the Accepted Source Purpose Authority Snapshot that Giving freezes with each line of a posted gift (Phase 13). The books MUST NOT keep a second record of those terms. Giving freezes the snapshot for every Legal Entity, whatever its books, because nobody can reconstruct the terms later.
 
 #### Scenario: An entity opens Native books years later
 
 - **WHEN** an entity whose books were not managed in Core starts Native books
-- **THEN** the terms each donor accepted can be read for every gift since this
-  record began
+- **THEN** the terms each donor accepted can be read for every gift line that has a
+  snapshot
 
 ### Requirement: One Release Serves Both Destinations
 
-External and Native books MUST use the same kind of accounting release: Core's fixed statement of one source fact. An External release MUST be delivered in one way only: directly, or as an import package that staff load. A Native release MUST be posted as a balanced entry, with no delivery and no network call. Each destination derives its own balanced effect from the same fact. A release MUST NOT change afterwards and MUST NOT fall back to another destination.
+External and Native books MUST use the same kind of accounting release: Core's fixed statement of one source fact. An External release MUST be delivered in one way only: directly, or as an import package that staff load. Each destination derives its own balanced effect from the same fact. A release MUST NOT change afterwards and MUST NOT fall back to another destination.
 
 #### Scenario: The same gift in both kinds of books
 
@@ -126,20 +147,40 @@ External and Native books MUST use the same kind of accounting release: Core's f
   default or the silent loss of a Fund
 - **THEN** Core refuses it and names the reason
 
-### Requirement: A Native Release Posts At Once Unless A Rule Holds It
+### Requirement: A Native Release Needs No Provider
 
-A Native release MUST post at once, unless a rule of these books holds it, such as a closed period, undecided donor terms, a missing policy, or an unfinished change of books or restore. Finance MUST see each held release and the reason. A fact dated before the opening MUST follow the recorded correction policy. It MUST NOT post silently as current activity.
+A Native release MUST pass the same release fence as an External one and MUST be posted as a balanced entry. It MUST NOT need or wait for a provider connection, a Carrier Plan, a Provider Delivery Plan, a delivery lane or a network call. An External release still needs all that Phase 20 asks for.
+
+#### Scenario: No provider is connected
+
+- **WHEN** a gift is released for an entity with Native books in a tenant that has never
+  connected QuickBooks Online or Xero
+- **THEN** the release passes the fence and posts to Core's ledger
+
+### Requirement: A Native Release Follows The Cadence Unless A Rule Holds It
+
+Phase 20's release cadence MUST decide when a Native release posts, and there MUST NOT be a second schedule. For Native books Core MUST suggest automatic release, and the person who approves the opening confirms or changes that. A rule of these books MAY still hold a release, such as a closed period, undecided donor terms, a missing policy, or an unfinished change of books or restore. Finance MUST see each held release and the reason.
 
 #### Scenario: Nothing holds the release
 
-- **WHEN** a gift with settled terms posts in an open period
-- **THEN** its Native release posts at once
+- **WHEN** a gift with settled terms posts in an open period and the entity's cadence
+  is automatic
+- **THEN** its Native release posts without anybody's help
+
+#### Scenario: The organization wants to look first
+
+- **WHEN** the entity's cadence prepares releases for staff review
+- **THEN** a Native release waits for that review like any other release
 
 #### Scenario: The period is closed
 
 - **WHEN** a gift dated in a hard-closed period reaches the Native books
 - **THEN** it is a late fact and posts only as the correction policy allows
 - **AND** Finance sees it, with the reason, until then
+
+### Requirement: A Fact From Before The Opening Never Posts Silently
+
+A fact dated before the opening of Native books MUST follow the recorded correction policy. It MUST NOT post silently as current activity.
 
 #### Scenario: A fact from before the opening
 
@@ -162,26 +203,26 @@ Each real-world amount MUST be booked at most once across all the real books an 
 - **THEN** one correction is accepted
 - **AND** the other is refused and shown the first one
 
-### Requirement: One Writer Posts Each Kind Of Fact
+### Requirement: One Owner Posts Each Kind Of Fact
 
-For each kind of source fact, exactly one writer MUST post to an entity's current books: Core or a named outside process. Changing the writer MUST NOT move facts to other books or split one occurrence between two writers. For External books the accepted rules for posting ownership and for changing writers MUST hold as written (ADR-0058 and Phase 20 D17), including ownership for each source account or instrument.
+For each kind of source fact, exactly one posting owner MUST post to an entity's current books: Core or a named outside process. Phase 20's rules on posting ownership and on changing the owner MUST hold as accepted for every kind of destination (ADR-0058 and Phase 20 D17), including ownership for each source account or instrument. Changing the owner MUST NOT move facts to other books or split one occurrence between two owners.
 
-#### Scenario: The writer changes
+#### Scenario: The posting owner changes
 
 - **WHEN** Core takes over a kind of fact from an outside process
-- **THEN** every occurrence belongs to one writer only
-- **AND** the former writer's bookings stay as they are
+- **THEN** every occurrence belongs to one posting owner only
+- **AND** the former owner's bookings stay as they are
 
 #### Scenario: One processor account moves first
 
 - **WHEN** an entity with External books has two processor accounts and moves the
   posting of one of them to Core
 - **THEN** Core posts for that account only
-- **AND** the outside process stays the writer for the other
+- **AND** the outside process stays the posting owner for the other
 
 ### Requirement: A Booking By Hand Names Its Fact
 
-A manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift for which Giving records an amount is the exception: it reaches Native books only through its release, never by hand or by import. A gift in kind has no dollar value in Giving, so Finance books it once, by an entry that names the gift, at the value the entity's policy gives.
+In Native books, a manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift for which Giving records an amount is the exception: it reaches Native books only through its release, never by hand or by import. A gift in kind has no dollar value in Giving, so Finance books it once, by an entry that names the gift, at the value the entity's policy gives.
 
 #### Scenario: A manual entry has already booked a payout
 
@@ -210,39 +251,22 @@ A manual entry or an import that books a source fact MUST name that fact, and no
 - **WHEN** Finance books the refund of a trip payment
 - **THEN** the entry names Giving's record of that refund
 
-### Requirement: Books And Writers Are Known Before The First Delivery
+### Requirement: Only An Approved Record Moves An Entity To Or From Native Books
 
-The record of which books an entity uses, and of who writes to them, MUST exist before Core delivers anything to an outside company. Every release MUST name its books and its writer from the start. Introducing that record MUST stop without changing anything if a delivery history already exists. No live External connection MAY start until the record kept outside the database, and the proof that money records survive a restore, also work in production.
-
-#### Scenario: A database already holds deliveries
-
-- **WHEN** the record of books is introduced in a database that already holds an
-  accounting destination, a writer or a release
-- **THEN** the change stops and alters nothing
-
-#### Scenario: The outside record does not work in production yet
-
-- **WHEN** an entity with External books is ready for its first live delivery, and
-  production does not yet record changes of books outside the database
-- **THEN** the live connection waits
-- **AND** delivery to a test company can still be tried
-
-### Requirement: Only An Approved Record Changes The Books
-
-Only an approved and permanent record of the change MAY move an entity to other books. Billing, an outage, a lapsed connection, a rehearsal or a restore MUST NOT do so. A person with finance authority MUST approve the change. An entity's books follow one another in a single line, and that history MUST NOT fork.
+Only an approved and permanent record MAY move an entity to or from Native books. It uses Phase 20's dated destination replacement. Billing, an outage, a lapsed connection, a rehearsal or a restore MUST NOT move an entity's books. A person with finance authority MUST approve the change. An entity's books follow one another in a single line, and that history MUST NOT fork.
 
 #### Scenario: Approving races abandoning
 
-- **WHEN** one person approves a change of books while another abandons it
+- **WHEN** one person approves a move to Native books while another abandons it
 - **THEN** exactly one of the two takes effect
 
-### Requirement: A Change Of Books Runs In Order
+### Requirement: A Move To Or From Native Books Runs In Order
 
-While a change of books is under way, Core MUST hold new releases, finish the work already begun for the old books and give every open item a named outcome. Work prepared for the old books MUST be refused after the change.
+While an entity moves to or from Native books, Core MUST hold new releases and give every open item a named outcome. A release already frozen for the old destination MUST finish there and MUST NOT be rerouted, as Phase 20 says for every replacement. After the change Core MUST NOT prepare new work for the old books.
 
 #### Scenario: A gift posts during the change
 
-- **WHEN** a gift posts while a change of books is under way
+- **WHEN** a gift posts while a move to or from Native books is under way
 - **THEN** its release waits and goes to the books that are current afterwards
 - **AND** the gift and its receipt do not wait
 
@@ -252,32 +276,16 @@ While a change of books is under way, Core MUST hold new releases, finish the wo
   in Core, and the change is approved
 - **THEN** no release is made for it
 
-#### Scenario: Old work arrives after the change
+#### Scenario: A delivery was already frozen
 
-- **WHEN** a delivery prepared for the former books is attempted after the change
-- **THEN** Core refuses it
-
-### Requirement: Entering External Books Goes Forward Only
-
-An entity MUST enter External books going forward only. What was posted before the change of books began, while its books were Not managed in Core, MUST NOT be released to the outside company afterwards. The one exception is ADR-0058's optional backfill, off by default and only for a frozen set proved unposted. What posts during a change from Not managed in Core waits, and is released there once after approval, unless another writer owns or has booked it.
-
-#### Scenario: Gifts from before the entry
-
-- **WHEN** an entity whose books were Not managed in Core enters External books
-- **THEN** the gifts posted before the change began are not released to the outside
-  company
-- **AND** the gifts posted since it began are released there once, unless another
-  writer owns or has booked them
-
-#### Scenario: Staff backfill a proved gap
-
-- **WHEN** authorized staff choose to backfill a frozen set of earlier gifts that is
-  proved unposted in the outside books
-- **THEN** only that set is released there
+- **WHEN** a release was frozen for QuickBooks Online before the entity moved to Native
+  books
+- **THEN** it finishes there or stays there as an exception
+- **AND** it is never posted to Core's ledger under the same release
 
 ### Requirement: Open Items Move Only On Proof
 
-An open item MAY move to the new books only when Core has proved that the old books never received it. A statement by an accountant alone MUST NOT count as that proof, and neither does a package that was downloaded and may still be loaded.
+When an entity moves to or from Native books, an open item MAY move to the new books only when Core has proved that the old books never received it. A statement by an accountant alone MUST NOT count as that proof, and neither does a package that was downloaded and may still be loaded.
 
 #### Scenario: A downloaded import package
 
@@ -287,7 +295,7 @@ An open item MAY move to the new books only when Core has proved that the old bo
 
 ### Requirement: Later Facts Go To The Current Books
 
-A fact that is released after a change of books MUST go to the current books and keep its true economic date. Existing records MUST NOT change, and past periods stay with the books of their time. Former books MUST stay readable and MUST NOT be written again. A payout that spans the opening, a refund of an earlier gift, a gift staged before and approved after, and a correction of something the former books booked MUST each be booked once and never split by date.
+A fact that is released after a change of books MUST go to the current books and keep its true economic date. Existing records MUST NOT change, and past periods stay with the books of their time. Former books MUST stay readable and MUST NOT take new work. A payout that spans the opening, a refund of an earlier gift, a gift staged before and approved after, and a correction of something the former books booked MUST each be booked once and never split by date.
 
 #### Scenario: A payout spans the opening
 
@@ -316,7 +324,7 @@ A fact that is released after a change of books MUST go to the current books and
 
 ### Requirement: Shadow Books Are Only A Rehearsal
 
-An entity MUST be able to rehearse Native books on shadow books. Shadow books MUST always be labelled as a rehearsal. They MUST NOT issue a statement, deliver anything, feed a balance or count as the booking of a source fact.
+An entity MUST be able to practise on shadow books for as long as it likes, and Core MUST NOT require it. Shadow books MUST always be labelled as a rehearsal. They MUST NOT issue a statement, deliver anything, feed a balance or count as the booking of a source fact.
 
 #### Scenario: A gift is rehearsed
 
@@ -340,19 +348,19 @@ Native books MUST open, and be left, only on the first day of a fiscal period, b
 
 ### Requirement: Entering Native Books Takes One Of Two Paths
 
-An entity with existing books MUST bring an opening package and have rehearsed at least one complete close against the outgoing books, with every difference explained. An entity that has gifts in Core but never kept books MUST take the same path: its CPA prepares the opening, and it rehearses a complete close on shadow books alone, because there are no outgoing books to compare. The other path is for an entity that starts from nothing.
+An entity with existing books MUST bring an opening package from them. An entity that has gifts in Core but never kept books MUST take the same path and prepare its opening from its records. The other path is for an entity that starts from nothing.
 
-#### Scenario: The rehearsed close differs from the outgoing books
+#### Scenario: The opening package has an unexplained difference
 
-- **WHEN** a rehearsed close and the outgoing books differ by an amount that nobody
-  has explained
-- **THEN** the entity cannot start Native books
+- **WHEN** an opening package and the closing balances of the outgoing books differ by
+  an amount that nobody has explained
+- **THEN** the entity cannot start Native books on it
 
 #### Scenario: Gifts in Core but no books
 
 - **WHEN** an entity has received gifts in Core and never kept books
 - **THEN** it cannot start as if from nothing
-- **AND** its CPA prepares the opening and it rehearses a close on shadow books
+- **AND** it prepares an opening from its records
 
 ### Requirement: Starting From Nothing Is Shown And Attested
 
@@ -364,15 +372,15 @@ An entity that starts Native books from nothing MUST show that Core holds no ear
   activity for it
 - **THEN** Core refuses that path and shows the activity
 
-### Requirement: Every Opening Is Rehearsed, Signed And Approved
+### Requirement: The Organization Approves Every Opening
 
-Every entity MUST first practise on shadow books, and every opening MUST follow a rehearsal of one complete close. The entity's CPA MUST sign the opening, a zero one included, and Finance MUST approve it. An activation MUST wait while anything from a restore is unresolved, and it MUST hold back that entity alone.
+The organization's authorized accountant or finance authority MUST approve every opening, a zero one included. An activation MUST wait while anything from a restore is unresolved, and it MUST hold back that entity alone.
 
 #### Scenario: A zero opening
 
-- **WHEN** an entity that starts from nothing has rehearsed a close and its CPA has
-  not signed the zero opening
-- **THEN** it cannot start Native books
+- **WHEN** an entity starts from nothing and nobody with finance authority has approved
+  the zero opening
+- **THEN** its Native books have not started
 
 #### Scenario: One entity activates
 
@@ -397,7 +405,7 @@ An opening MUST balance from evidence. Core MUST NOT add an amount to make it ba
 
 ### Requirement: Leaving Native Books Is Orderly
 
-Leaving Native books MUST need a final close and a closing package that another installation can check. When an entity moves to External books, each open item MUST be carried once, and Native books stay current until all of them can be. Core MUST NOT post an opening into an outside company: the accountant enters it there and attests that it ties before the change is approved. Coming back later MUST be a new opening and a new book.
+Leaving Native books MUST need a final close and a closing package that another installation can check. When an entity moves to External books, each open item MUST be carried once, and Native books stay current until all of them can be. Core MUST NOT post an opening into an outside company: the entity's accountant enters it there and attests that it ties before the change is approved. Coming back later MUST be a new opening and a new book.
 
 #### Scenario: An entity moves to Xero
 
@@ -424,7 +432,7 @@ An unpaid platform fee MUST NOT stop recording or an orderly exit. A workspace t
 
 ### Requirement: A Restore Never Revives Earlier Books
 
-Every change of books and of writer MUST be recorded outside the database. After a restore, Core MUST compare that record with the restored state of every Legal Entity, also one restored as Not managed in Core. Earlier books and earlier writers MUST NOT come back as current. If Core cannot tell which are current, that entity's accounting MUST wait for Finance to confirm. One missing or uncertain item MUST hold only what depends on it. No such hold MAY stop a gift, a receipt or a Field Account.
+After a restore, earlier books and earlier posting owners MUST NOT come back as current for an entity that has or has had Native books. Once the platform keeps its record outside the database, that record MUST hold every change of them, and Core MUST compare it with each such entity, also one restored as Not managed in Core. If Core cannot tell which are current, that entity's accounting MUST wait for Finance.
 
 #### Scenario: The restored database names earlier books
 
@@ -432,7 +440,7 @@ Every change of books and of writer MUST be recorded outside the database. After
   outside record holds a later change
 - **THEN** the former books do not become current again
 
-#### Scenario: The restored database names an earlier writer
+#### Scenario: The restored database names an earlier posting owner
 
 - **WHEN** a restored database says that Core writes a kind of fact and the outside
   record holds a later change to an outside process
@@ -444,27 +452,14 @@ Every change of books and of writer MUST be recorded outside the database. After
   outside record holds the opening of its Native books
 - **THEN** Core notices the difference and that entity's accounting waits
 
+### Requirement: A Hold After A Restore Stays Narrow
+
+After a restore, one missing or uncertain item MUST hold only what depends on it. No such hold MAY stop a gift, a receipt or a Field Account.
+
 #### Scenario: Giving during the hold
 
 - **WHEN** a donor gives while the entity's accounting is waiting
 - **THEN** the gift and its receipt complete
-
-### Requirement: External Releases Wait After A Restore That Lost Work
-
-After a restore that may have lost work, every External release that was not confirmed before the snapshot, and every new one, MUST wait until Finance has recorded what the lost interval released.
-
-#### Scenario: A release from the lost interval
-
-- **WHEN** a restored database does not know about a release that QuickBooks Online
-  already holds
-- **THEN** Core delivers nothing to that company until Finance has recorded what the
-  lost interval released
-
-#### Scenario: A release that was unconfirmed at the snapshot
-
-- **WHEN** a release was prepared before the snapshot and its delivery was not yet
-  confirmed
-- **THEN** it waits as well and is not sent again
 
 ### Requirement: Finance Sees What Its Permission Allows
 
@@ -483,7 +478,7 @@ Every read, export, approval and command about an entity's books MUST need a cur
 
 ### Requirement: Finance Screens Explain Every Figure
 
-Finance MUST work inside Mission Control and see what the entity's state and their own permission allow. Every figure MUST open its sources and add up to them. An unknown amount MUST say that it is unknown and MUST NOT be shown as zero. Every posting MUST show a preview first and stop if anything the preview relied on has changed. The finance screens MUST meet WCAG 2.2 AA.
+Finance MUST work inside Mission Control and see what the entity's state and their own permission allow. Every figure MUST open its sources and add up to them. An unknown amount MUST say that it is unknown and MUST NOT be shown as zero. A posting that a person starts MUST show a preview first and stop if anything the preview relied on has changed. The finance screens MUST meet WCAG 2.2 AA.
 
 #### Scenario: Something changes after the preview
 

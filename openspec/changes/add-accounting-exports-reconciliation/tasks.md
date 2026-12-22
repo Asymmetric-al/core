@@ -89,14 +89,10 @@
       provider-credential, and expense-handoff writer. Record one source-family
       posting owner and keep only that source family dark until its cutover
       proof exists; other certified families may proceed independently.
-- [ ] 1.4 Before the first delivery to QBO or Xero, make every release name the
-      books and the writer it belongs to. Needs group 2 of
-      `add-native-fund-accounting-ledger`. Prove that a Legal Entity whose books are
-      Not managed in Core and that is not rehearsing gets no release, and that a
-      release for Native books has no delivery lane.
-- [ ] 1.5 Keep the first live connection to QBO or Xero off until that record and the
-      record kept outside the database work in production, and a restore there has
-      been proved to keep money records.
+- [ ] 1.4 When the Accounting Destination is Core's own ledger (ADR-0246), freeze the
+      release at the same fence with no connection, Carrier Plan, Provider Delivery
+      Plan or delivery lane, and do not wait for them. A release for QBO or Xero is
+      unchanged.
 
 ## 2. Public Service And Canonical Persistence
 

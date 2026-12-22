@@ -5,31 +5,57 @@ Tracking issue: [AL-3551](https://github.com/Asymmetric-al/core/issues/3551)
 ## Why
 
 Core's accepted accounting text assumes that every organization keeps its books,
-closes its periods and reconciles its bank in QuickBooks Online or Xero. Small
-missions organizations need fund accounting with donor restrictions, and today
-they pay for a second system and reconcile it against Core. Other organizations
-want nothing from accounting, and the accepted text has no place for them.
+closes its periods and reconciles its bank in QuickBooks Online or Xero. That
+choice stays, with everything designed around it. Small missions organizations
+need fund accounting with donor restrictions, and today they pay for a second
+system and reconcile it against Core. Other organizations want nothing from
+accounting, and the accepted text has no place for them.
 
 ## What Changes
 
 - Each Legal Entity is in one of three states. Its books are **Not managed in
   Core** (where every entity starts), **External** (one QuickBooks Online company
   or Xero organization) or **Native** (Core's own ledger).
-- For External books every accepted sentence holds. The outside company keeps the
-  general ledger, the periods, the close and the final bank reconciliation.
+- For External books every accepted sentence holds and no condition is added. The
+  outside company keeps the general ledger, the periods, the close and the final
+  bank reconciliation.
 - For Native books Core records, restricts, releases, pays, reconciles, closes
   and reports, in U.S. dollars, for U.S. nonprofit entities.
+- Settlement and bank evidence is not books. It runs for every entity.
 - Books never block giving. Gifts, receipts, support balances and portals work
   the same whatever an entity's books are.
-- Both kinds of books take the same accounting release from Phase 20. External
-  delivers it. Native posts it.
-- An entity changes its books only by an approved, permanent record, and nothing
-  is lost or booked twice on the way.
-- In this release no agent posts to the books or sends an External release without
-  a person. Later changes may open one routine kind of posting at a time.
+- Core's ledger is a third kind of Accounting Destination on Phase 20's accounting
+  root. All kinds use the same accounting release. External delivers it. Native
+  posts it.
+- Moving an entity to or from Native books is an approved, permanent record, and
+  nothing is lost or booked twice on the way.
+- One authorized person is enough by default, as in the rest of Core's finance
+  work. An organization can ask for two.
+- In the first release no agent posts to Native books without a person. Later
+  changes may open one routine kind of posting at a time.
 
 [ADR-0246](../../../docs/adr/0246-native-nonprofit-fund-accounting-ledger.md)
-records the decision and the earlier records it amends.
+records the decision and the earlier records it amends. On the roadmap this change
+is [Phase 49](../../../docs/prds/sitestacker-parity/roadmap.md#phase-49).
+
+## What this change builds, and what it uses
+
+Native books are built on what Phases 13, 20 and 21 already own. This change adds
+only the ledger and what needs one.
+
+| Needed                                                        | Owner, used as it is                                        |
+| ------------------------------------------------------------- | ----------------------------------------------------------- |
+| The accounting root of a Legal Entity, and its finance screen | #1041                                                       |
+| Which books an entity uses, and replacing them                | #1047, #1048, #1051                                         |
+| Who posts each kind of fact, changing that, and backfill      | #1094 to #1096 and ADR-0058                                 |
+| Accounting policy versions and who confirmed them             | #1052                                                       |
+| The accounting meaning of a gift, refund, dispute or fee      | #1053, and #1081 for payouts                                |
+| The release fence                                             | #1063, with no Carrier Plan, delivery plan or lane          |
+| When a release goes out                                       | #1092                                                       |
+| Bank statement files and rows                                 | #1086. Bank Match (#1088) keeps its own meaning             |
+| Organization card files and rows                              | #1193 to #1195 and #1199                                    |
+| The terms a donor accepted                                    | Phase 13's Accepted Source Purpose Authority Snapshot, #695 |
+| The approval policy                                           | #2896                                                       |
 
 ## Capability Deltas
 
@@ -45,29 +71,33 @@ decision.
 
 ## Dependencies
 
-- **Phase 20** (`add-accounting-exports-reconciliation`) owns the release path that
-  both kinds of books use, and delivery to QuickBooks Online and Xero.
-- **Phase 12** supplies finance permissions for one Legal Entity at a time.
-- **Phase 21** (`add-field-account-operations`) owns Field Accounts, expense claims
-  and reimbursements.
+- **Phase 20** (`add-accounting-exports-reconciliation`) owns the accounting root,
+  the destination, the policy, the release and the bank evidence that Native books
+  use. Native books need no QuickBooks or Xero connection.
+- **Phase 13** owns the gift, its Funds and the snapshot of what the donor accepted.
+- **Phase 7** owns the Legal Entity, and **Phase 12** supplies finance permissions
+  for one Legal Entity at a time.
+
+These feed Native books when they ship and do not hold up the first release:
+
+- **Phase 21** (`add-field-account-operations`) owns Field Accounts, expense claims,
+  reimbursements and organization card evidence.
 - **Phase 15** owns deposits of cash and checks. Until it ships, Native books
   refuse them.
 - **Phase 16** owns the pledge record. Until it ships, Finance records promises by
-  hand.
-- **A record kept outside the database, and proof that money records survive a
-  restore,** must exist before the choice of books can survive one. Both must also
-  work in production before the first live External connection.
+  hand, as journal entries.
+- **The record outside the database** (#2683) is platform work for all records that
+  must survive a restore. Native books write to it once it exists.
 
 ## What is settled and what is open
 
-The owner accepted this change on 22 December 2026 by the instruction to build the
-agent-native plan, which calls for it. The owner also reported that the
+The owner approved this change on 22 December 2026 as an intentional extension of
+the product, and ADR-0246 quotes the approval. The owner also reported that the
 organization's CPA had confirmed twelve accounting defaults, which the books are
-built and tested on. ADR-0246 lists the points those defaults leave open for each
-entity's own CPA. It also names two rules the CPA has not seen yet: the one about
-releases that are due before a hard close, and the one about money in an open card
-dispute. The design lists seven open questions that must be settled while the
-change is built.
+built and tested on. ADR-0246 lists the points on which organizations differ. Each
+organization settles those in its accounting policy, and its authorized accountant
+or finance authority confirms it, as Phase 20 D4 says. The design lists the open
+questions that must be settled while the change is built.
 
 ## Out Of Scope
 
@@ -102,8 +132,9 @@ Later work, not built by this change:
 
 Unchanged by this change:
 
-- Any change to what a Field Account is, how a support balance is worked out, or
-  what a Bank Match means.
+- What a Field Account is, how a support balance is worked out, and what a Bank
+  Match means.
+- How an entity connects to, delivers to or replaces QuickBooks Online or Xero.
 
 ## Rollback
 

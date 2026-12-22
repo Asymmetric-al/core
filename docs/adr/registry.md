@@ -221,6 +221,6 @@ not runtime implementation or activation evidence.
 The canonical directory ended at 0245 before allocation. Number 0246 was absent
 from the directory on `develop`, from the pending-collision register, and from
 the open pull requests inspected on 2026-12-22; existing accepted identities are
-unchanged. The record amends 0007, 0043, 0045, 0051, 0052, 0059, 0061, 0090, 0099,
-0100, 0102, 0103, 0109, 0110, 0112, 0239 and 0240 in the clauses it names. It records
+unchanged. The record amends 0007, 0043, 0044, 0045, 0051, 0052, 0059, 0061, 0090,
+0099, 0100, 0102, 0103, 0109, 0110, 0112 and 0239 in the clauses it names. It records
 accepted target intent, not runtime implementation.

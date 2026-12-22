@@ -65,12 +65,11 @@ or accounting-provider authority.
 ## Dependencies
 
 - `add-native-fund-accounting-ledger` ([ADR-0246](../../../docs/adr/0246-native-nonprofit-fund-accounting-ledger.md),
-  2026-12-22) decides which books a Legal Entity uses. This change owns the
-  release path that External and Native books share, and delivery to QBO and Xero.
-  The record of an entity's books and writers must exist before the first
-  delivery, so that every release names both from the start. The first live
-  connection also waits for the record kept outside the database, and for proof in
-  production that money records survive a restore.
+  2026-12-22) adds Core's own ledger as a third kind of Accounting Destination
+  beside a QBO company and a Xero organization. It uses this change's accounting
+  root, accounting policy, release fence, release cadence, posting ownership and
+  bank evidence. It adds no condition to connecting, delivering to or replacing a
+  QBO company or Xero organization.
 - Phase 7 and Phase 13 supply immutable legal-issuer, contribution,
   allocation, correction, currency, and ledger facts, including the original
   noncash Contribution, legal donor, accepted purpose, gift date, valuation,

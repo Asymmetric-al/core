@@ -77,8 +77,8 @@ after exact provider, country, account, cardholder, lifecycle, scope, and
 production behavior is separately certified. Phase 20 remains the only
 accounting doorway, and the Legal Entity's books of record retain final
 accounting and reconciliation authority _(amended 2026-12-22 by ADR-0246; before,
-"QBO/Xero")_. For Native books that includes a register of the organization's
-cards.
+"QBO/Xero")_. Native books clear the organization's cards
+from this same evidence and add no second card import.
 
 ## Consequences
 

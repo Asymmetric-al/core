@@ -4970,10 +4970,11 @@ accounting sync as gift or expense truth, a shared mutable status
 The one authoritative set of accounting books for a Legal Entity. Each Legal
 Entity is in exactly one state: **Not managed in Core** (where every entity
 starts), **External** (one QuickBooks Online company or Xero organization), or
-**Native** (Core's own ledger). No state affects giving, receipts or support
-balances.
+**Native** (Core's own ledger). The entity's current Accounting Destination says
+which. No state affects giving, receipts, support balances, or settlement and bank
+evidence, which run for every entity.
 _Avoid_: a tenant-wide accounting mode, a provider connection as the state,
-External as the default
+External as the default, a second register of books
 
 **Finance authority boundary** (Phase 20):
 Stripe is authoritative only for its processor account, balance movements,
@@ -6907,6 +6908,8 @@ retroactive activation, per-gift currency routing
 The stable external set of books to which accounting work may be delivered,
 identified by its provider-native organization identity and environment.
 Replaceable OAuth grants authorize access to it but do not define it.
+Core's own ledger is also an Accounting Destination, for a Legal Entity with Native
+books. It has no provider identity, grant or connection (ADR-0246).
 _Avoid_: an OAuth user as the destination, a display name as identity, silently
 changing companies during reconnect
 
