@@ -49,8 +49,6 @@ SET LOCAL lock_timeout = '5s';
 
 DROP FUNCTION public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb);
 DROP FUNCTION public.fulfil_site_publish(uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[]);
-DROP FUNCTION tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb);
-DROP FUNCTION tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[]);
 
 ALTER TABLE public.publish_intents
   ADD COLUMN page_version_updated_at TIMESTAMPTZ,
@@ -69,6 +67,9 @@ VALUES
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DROP FUNCTION tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb);
+DROP FUNCTION tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[]);
 
 CREATE FUNCTION tenant_guard.request_site_publish(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_page_version_id uuid, p_page_slug text, p_subject_kind text, p_ministry_assignment_id uuid, p_fund_id uuid, p_referenced_worker_ids uuid[], p_referenced_fund_ids uuid[], p_navigation_doc_id uuid, p_navigation_updated_at timestamp with time zone, p_reach text, p_locale text, p_navigation_referenced_worker_ids uuid[] DEFAULT '{}'::uuid[], p_navigation_referenced_fund_ids uuid[] DEFAULT '{}'::uuid[], p_page_referenced_page_paths text[] DEFAULT '{}'::text[], p_navigation_referenced_page_paths text[] DEFAULT '{}'::text[], p_page_body jsonb DEFAULT NULL::jsonb, p_navigation_body jsonb DEFAULT NULL::jsonb, p_page_version_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS jsonb
