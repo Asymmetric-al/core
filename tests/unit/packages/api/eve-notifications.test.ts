@@ -439,6 +439,7 @@ describe("Eve operator notifications", () => {
           secondsLeft: 3600,
           measuredFromMs: performance.now(),
           answeredAtMs: performance.now(),
+          leaseSeconds: 120,
         },
       },
       supabaseAdmin,
@@ -880,6 +881,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         secondsLeft: 86_400,
         measuredFromMs: performance.now(),
         answeredAtMs: performance.now(),
+        leaseSeconds: 120,
       },
     });
 
