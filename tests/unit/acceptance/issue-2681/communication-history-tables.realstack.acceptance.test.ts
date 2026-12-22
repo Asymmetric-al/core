@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { HARD_SUPPRESSIONS_RULE_VERSION } from "../../../../packages/api/src/email/consent";
+import type { EmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import { migrationBody } from "../issue-2674/harness";
 import {
   ADMIN_URL,
@@ -81,13 +83,27 @@ describe.skipIf(!ADMIN_URL)(
       return { conversation, message };
     }
 
+    async function staffMember(side: Side) {
+      const { user, assignment } = await staff(db, side, "finance");
+
+      return { login: user, membership: assignment };
+    }
+
     async function seed() {
       const { A, B } = await seedTwoTenants(db);
 
       const side = async (s: Side) => ({
         ...s,
         party: readText((await person(db, s, { donor: true })).party),
-        membership: readText((await staff(db, s, "finance")).assignment),
+        ...(await staffMember(s)),
+        site: readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Second site') RETURNING id",
+              [s.tenant],
+            )
+          ).rows[0],
+        ),
         mail: await mailRecord(s),
         ...(await supportThread(s)),
       });
@@ -115,18 +131,28 @@ describe.skipIf(!ADMIN_URL)(
       ...change,
     });
 
-    const insert = (table: string, columns: Columns) => {
+    const insert = (table: string, columns: Columns, returning = "") => {
       const names = Object.keys(columns);
 
       return attempt(
         db,
         `INSERT INTO public.${table} (${names.join(", ")})
-         VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING *`,
+         VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) ${returning}`,
         Object.values(columns),
       );
     };
 
-    const event = (columns: Columns) => insert("communication_events", columns);
+    const event = (columns: Columns) =>
+      insert("communication_events", columns, "RETURNING *");
+
+    async function expectRefused(side: Seeded, cases: [Columns, string][]) {
+      for (const [change, constraint] of cases) {
+        await expect(
+          event(receipt(side, change)),
+          JSON.stringify(change),
+        ).resolves.toMatchObject({ code: CHECK_VIOLATION, constraint });
+      }
+    }
 
     async function recorded(columns: Columns) {
       const outcome = await event(columns);
@@ -166,9 +192,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           event(
             receipt(A, {
-              recipient_kind: "membership",
+              recipient_kind: "login",
               recipient_party_id: null,
-              recipient_membership_id: A.membership,
+              recipient_user_id: A.login,
               kind: "crm_alert",
               retention_class: "operational",
             }),
@@ -188,41 +214,43 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).resolves.toMatchObject({ ok: true });
 
-        const refused: Columns[] = [
-          { recipient_party_id: null },
-          { recipient_membership_id: A.membership },
-          { recipient_conversation_id: A.conversation },
-          { recipient_kind: "membership" },
-          { recipient_kind: "email_address" },
-        ];
+        const one = "communication_events_one_recipient_check";
 
-        for (const change of refused) {
-          await expect(
-            event(receipt(A, change)),
-            JSON.stringify(change),
-          ).resolves.toMatchObject({ ok: false, code: CHECK_VIOLATION });
-        }
+        await expectRefused(A, [
+          [{ recipient_party_id: null }, one],
+          [{ recipient_user_id: A.login }, one],
+          [{ recipient_conversation_id: A.conversation }, one],
+          [{ recipient_kind: "login" }, one],
+          [{ recipient_kind: "email_address", recipient_party_id: null }, one],
+        ]);
+
+        await db.query(
+          `ALTER TABLE public.communication_events DROP CONSTRAINT ${one}`,
+        );
+        await expectRefused(A, [
+          [
+            { recipient_kind: "email_address", recipient_party_id: null },
+            "communication_events_recipient_kind_check",
+          ],
+        ]);
 
         await expect(
           event(receipt(A, { recipient_kind: null, recipient_party_id: null })),
         ).resolves.toMatchObject({ ok: false, code: NOT_NULL_VIOLATION });
       }));
 
-    it("refuses two source records and a second event for one source record", () =>
+    it("refuses two source records, and lets each person on a shared message have their own row", () =>
       inTx(db, async () => {
         const { A } = await seed();
 
-        await expect(
-          event(
-            receipt(A, {
-              email_send_log_id: A.mail,
-              support_message_id: A.message,
-            }),
-          ),
-        ).resolves.toMatchObject({
-          code: CHECK_VIOLATION,
-          constraint: "communication_events_one_source_check",
-        });
+        await expectRefused(A, [
+          [
+            { email_send_log_id: A.mail, support_message_id: A.message },
+            "communication_events_one_source_check",
+          ],
+        ]);
+
+        const second = readText((await person(db, A, { donor: true })).party);
 
         const sources: Columns[] = [
           { email_send_log_id: A.mail },
@@ -230,11 +258,11 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         for (const source of sources) {
-          await recorded(receipt(A, source));
-          await expect(event(receipt(A, source))).resolves.toMatchObject({
-            ok: false,
-            code: UNIQUE_VIOLATION,
-          });
+          for (const party of [A.party, second]) {
+            await expect(
+              event(receipt(A, { ...source, recipient_party_id: party })),
+            ).resolves.toMatchObject({ ok: true });
+          }
         }
       }));
 
@@ -245,19 +273,13 @@ describe.skipIf(!ADMIN_URL)(
         const refused: Columns[] = [
           { recipient_party_id: B.party },
           {
-            recipient_kind: "membership",
-            recipient_party_id: null,
-            recipient_membership_id: B.membership,
-          },
-          {
             recipient_kind: "support_conversation",
             recipient_party_id: null,
             recipient_conversation_id: B.conversation,
           },
           { email_send_log_id: B.mail },
           { support_message_id: B.message },
-          { actor_kind: "staff", actor_membership_id: B.membership },
-          { site_id: randomUUID() },
+          { site_id: B.site },
         ];
 
         for (const change of refused) {
@@ -267,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toMatchObject({ ok: false, code: FOREIGN_KEY_VIOLATION });
         }
 
-        const own = await recorded(receipt(A));
+        const own = await recorded(receipt(A, { site_id: A.site }));
 
         await expect(
           relation({
@@ -277,6 +299,64 @@ describe.skipIf(!ADMIN_URL)(
             related_id: randomUUID(),
           }),
         ).resolves.toMatchObject({ ok: false, code: FOREIGN_KEY_VIOLATION });
+      }));
+
+    it("refuses a recipient login that is no live member of the organization", () =>
+      inTx(db, async () => {
+        const { A, B } = await seed();
+
+        const alert = (login: string) =>
+          receipt(A, {
+            recipient_kind: "login",
+            recipient_party_id: null,
+            recipient_user_id: login,
+            kind: "crm_alert",
+            retention_class: "operational",
+          });
+
+        await recorded(alert(A.login));
+        await expect(event(alert(B.login))).resolves.toMatchObject({
+          code: CHECK_VIOLATION,
+          message: "communication_recipient_not_member",
+        });
+
+        await db.query(
+          "UPDATE authz.memberships SET is_active = false, revoked_at = now() WHERE id = $1",
+          [A.membership],
+        );
+        await expect(event(alert(A.login))).resolves.toMatchObject({
+          code: CHECK_VIOLATION,
+          message: "communication_recipient_not_member",
+        });
+      }));
+
+    it("lets a membership that history names be deleted, and keeps the row", () =>
+      inTx(db, async () => {
+        const { A } = await seed();
+        await recorded(
+          receipt(A, {
+            recipient_kind: "login",
+            recipient_party_id: null,
+            recipient_user_id: A.login,
+            actor_kind: "staff",
+            actor_user_id: A.login,
+            kind: "crm_alert",
+            retention_class: "operational",
+          }),
+        );
+
+        const history = () =>
+          db.query("SELECT * FROM public.communication_events");
+
+        const before = await history();
+
+        const deleted = await db.query(
+          "DELETE FROM authz.memberships WHERE id = $1",
+          [A.membership],
+        );
+
+        expect(deleted.rowCount).toBe(1);
+        expect((await history()).rows).toEqual(before.rows);
       }));
 
     it("refuses a row without an organization and a platform row", () =>
@@ -308,18 +388,8 @@ describe.skipIf(!ADMIN_URL)(
           { status: "suppressed" },
           { channel: "mail", status: "mailed" },
           { channel: "in_product", status: "available" },
+          { channel: "in_product", direction: "internal", status: "available" },
           { ...inbound, status: "recorded" },
-        ];
-
-        const refused: Columns[] = [
-          { status: "complained" },
-          { status: "opened" },
-          { status: "mailed" },
-          { status: "available" },
-          { status: "recorded" },
-          { channel: "mail", status: "delivered" },
-          { channel: "in_product", status: "sent" },
-          { ...inbound, status: "sent" },
         ];
 
         for (const change of accepted) {
@@ -329,45 +399,81 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toMatchObject({ ok: true });
         }
 
-        for (const change of refused) {
-          await expect(
-            event(receipt(A, change)),
-            JSON.stringify(change),
-          ).resolves.toMatchObject({ ok: false, code: CHECK_VIOLATION });
-        }
+        const status = "communication_events_status_check";
+
+        await expectRefused(A, [
+          [{ status: "complained" }, status],
+          [{ status: "opened" }, status],
+          [{ status: "mailed" }, status],
+          [{ status: "available" }, status],
+          [{ status: "recorded" }, status],
+          [{ channel: "mail", status: "delivered" }, status],
+          [{ channel: "in_product", status: "sent" }, status],
+          [
+            {
+              channel: "in_product",
+              direction: "internal",
+              status: "recorded",
+            },
+            status,
+          ],
+          [{ ...inbound, status: "sent" }, status],
+          [
+            {
+              channel: "in_product",
+              status: "available",
+              email_send_log_id: A.mail,
+            },
+            "communication_events_in_product_check",
+          ],
+        ]);
       }));
 
     it("refuses values outside the closed lists, and holds official documents as official", () =>
       inTx(db, async () => {
         const { A } = await seed();
 
-        const refused: Columns[] = [
-          { channel: "mailchimp" },
-          { channel: "care" },
-          { direction: "sideways" },
-          { kind: "test_send" },
-          { visibility: "public" },
-          { retention_class: "operational" },
-          { kind: "acknowledgment", retention_class: "official" },
-          { actor_kind: "staff" },
-          { actor_kind: "recipient" },
-          { reason: "Not a code" },
-          { rendered_locale: "english" },
-        ];
-
-        for (const change of refused) {
-          await expect(
-            event(receipt(A, change)),
-            JSON.stringify(change),
-          ).resolves.toMatchObject({ ok: false, code: CHECK_VIOLATION });
-        }
+        await expectRefused(A, [
+          [{ channel: "mailchimp" }, "communication_events_channel_check"],
+          [{ channel: "care" }, "communication_events_channel_check"],
+          [
+            { direction: "sideways", status: "recorded" },
+            "communication_events_direction_check",
+          ],
+          [{ kind: "test_send" }, "communication_events_kind_check"],
+          [{ visibility: "public" }, "communication_events_visibility_check"],
+          [
+            { kind: "crm_alert", retention_class: "forever" },
+            "communication_events_retention_class_check",
+          ],
+          [
+            { retention_class: "operational" },
+            "communication_events_retention_check",
+          ],
+          [
+            { kind: "acknowledgment", retention_class: "official" },
+            "communication_events_retention_check",
+          ],
+          [{ actor_kind: "robot" }, "communication_events_actor_kind_check"],
+          [{ actor_kind: "staff" }, "communication_events_actor_check"],
+          [{ actor_kind: "recipient" }, "communication_events_actor_check"],
+          [
+            { reason: "member_care_follow_up" },
+            "communication_events_reason_check",
+          ],
+          [{ reason: "test_send" }, "communication_events_reason_check"],
+          [
+            { rendered_locale: "english" },
+            "communication_events_rendered_locale_check",
+          ],
+        ]);
 
         await expect(
           event(
             receipt(A, {
               actor_kind: "staff",
-              actor_membership_id: A.membership,
-              reason: "resend",
+              actor_user_id: A.login,
+              reason: "receipt",
               rendered_locale: "pt-BR",
             }),
           ),
@@ -391,43 +497,84 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ ok: true });
       }));
 
-    it("accepts only a versioned consent snapshot, and no address in the snapshot or the key", () =>
+    it("accepts the gate's consent record with a version, and refuses free text in it", () =>
       inTx(db, async () => {
         const { A } = await seed();
 
+        const verdict: EmailConsentRecord = {
+          allowed: false,
+          reason: "suppressed",
+          suppression_type: "hard_bounce",
+          flags: {
+            donor_found: true,
+            do_not_contact: false,
+            do_not_email: false,
+          },
+          suppressions: [{ id: randomUUID(), type: "hard_bounce" }],
+          message_type: "transactional",
+          rule_version: HARD_SUPPRESSIONS_RULE_VERSION,
+        };
+
+        const snapshot = { snapshot_version: 1, ...verdict, at_open: verdict };
+
         await expect(
-          event(
-            receipt(A, {
-              consent_snapshot: '{"snapshot_version": 1, "verdict": "allowed"}',
-            }),
-          ),
+          event(receipt(A, { consent_snapshot: JSON.stringify(snapshot) })),
         ).resolves.toMatchObject({ ok: true });
 
-        const refused: Columns[] = [
-          { consent_snapshot: "{}" },
-          { consent_snapshot: "[1]" },
-          { consent_snapshot: "null" },
-          { consent_snapshot: '{"snapshot_version": null}' },
-          { consent_snapshot: '{"snapshot_version": "1"}' },
-          { consent_snapshot: '{"snapshot_version": 0}' },
-          {
-            consent_snapshot:
-              '{"snapshot_version": 1, "to": "person@example.test"}',
-          },
-          {
-            consent_snapshot:
-              '{"snapshot_version": 1, "to": "person\\u0040example.test"}',
-          },
-          { idempotency_key: "person@example.test" },
-          { idempotency_key: "" },
+        const refused = [
+          {},
+          [1],
+          null,
+          { snapshot_version: null },
+          { snapshot_version: "1" },
+          { snapshot_version: 0 },
+          { snapshot_version: 1.5 },
+          { snapshot_version: 1, note: "burnout counselling" },
+          { snapshot_version: 1, to: "person@example.test" },
+          { snapshot_version: 1, call: "+15550100" },
+          { snapshot_version: 1, flags: { seen: [{ note: "in care" }] } },
+          { snapshot_version: 1, "Jane Miller": true },
+          { snapshot_version: 1, flags: [{ "Jane Miller": true }] },
         ];
 
-        for (const change of refused) {
+        await expectRefused(
+          A,
+          refused.map((value) => [
+            { consent_snapshot: JSON.stringify(value) },
+            "communication_events_consent_check",
+          ]),
+        );
+      }));
+
+    it("accepts the gateway's keys and refuses sentences, addresses and phone numbers", () =>
+      inTx(db, async () => {
+        const { A } = await seed();
+        const id = randomUUID();
+
+        for (const key of [
+          `auth/${A.tenant}/${id}/auth_recovery`,
+          `receipt-reissue/${id}/resend/${id}`,
+          `receipt-reissue/${id}/after/${id}`,
+          "a".repeat(256),
+        ]) {
           await expect(
-            event(receipt(A, change)),
-            JSON.stringify(change),
-          ).resolves.toMatchObject({ ok: false, code: CHECK_VIOLATION });
+            event(receipt(A, { idempotency_key: key })),
+          ).resolves.toMatchObject({ ok: true });
         }
+
+        await expectRefused(
+          A,
+          [
+            "",
+            "burnout counselling booked",
+            "person@example.test",
+            "+15550100",
+            "a".repeat(257),
+          ].map((key) => [
+            { idempotency_key: key },
+            "communication_events_key_check",
+          ]),
+        );
       }));
 
     it("keeps what happened fixed while the status can move on", () =>
@@ -443,6 +590,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const changeable = new Set([
           "status",
+          "consent_snapshot",
+          "occurred_at",
           "visibility",
           "retention_class",
           "updated_at",
@@ -480,6 +629,48 @@ describe.skipIf(!ADMIN_URL)(
           ok: true,
           rows: [{ status: "delivered", visibility: "donor_visible" }],
         });
+      }));
+
+    it("lets a late refusal replace the consent and time while queued, and freezes both at dispatch", () =>
+      inTx(db, async () => {
+        const { A } = await seed();
+
+        const id = await recorded(
+          receipt(A, {
+            consent_snapshot: '{"snapshot_version": 1, "allowed": true}',
+          }),
+        );
+
+        const refusal = `UPDATE public.communication_events
+             SET status = 'suppressed', occurred_at = now(),
+                 consent_snapshot = '{"snapshot_version": 1, "allowed": false}'
+           WHERE id = $1
+          RETURNING status, consent_snapshot`;
+
+        await expect(attempt(db, refusal, [id])).resolves.toMatchObject({
+          ok: true,
+          rows: [
+            {
+              status: "suppressed",
+              consent_snapshot: { snapshot_version: 1, allowed: false },
+            },
+          ],
+        });
+
+        const post = await recorded(receipt(A, { channel: "mail" }));
+
+        for (const frozen of [id, post]) {
+          for (const column of ["consent_snapshot", "occurred_at"]) {
+            await expect(
+              attempt(
+                db,
+                `UPDATE public.communication_events SET ${column} = ${column} WHERE id = $1`,
+                [frozen],
+              ),
+              column,
+            ).resolves.toMatchObject({ message: "posted_fact_immutable" });
+          }
+        }
       }));
 
     it("relates an event to listed record types once each, and never rewrites a relation", () =>
@@ -583,22 +774,58 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("shows the guard role only the entered organization's rows once a grant exists", () =>
+    it("holds the guard role to the entered organization on both tables once a grant exists", () =>
       inTx(db, async () => {
         const { A, B } = await seed();
         const own = await recorded(receipt(A));
-        await recorded(receipt(B));
+        const other = await recorded(receipt(B));
+
+        const about = (side: Seeded, id: string) => ({
+          tenant_id: side.tenant,
+          event_id: id,
+          related_type: "fund",
+          related_id: side.fund,
+        });
+
+        await expect(relation(about(A, own))).resolves.toMatchObject({
+          ok: true,
+        });
+        await expect(relation(about(B, other))).resolves.toMatchObject({
+          ok: true,
+        });
         await db.query(
-          "GRANT SELECT ON public.communication_events TO tenant_guard",
+          `GRANT SELECT, INSERT ON public.communication_events, public.communication_event_relations
+             TO tenant_guard`,
         );
         await role(db, "tenant_guard");
         await db.query("SELECT tenant_guard.enter($1::uuid)", [A.tenant]);
 
-        const { rows } = await db.query(
+        const events = await db.query(
           "SELECT id FROM public.communication_events",
         );
 
-        expect(rows).toEqual([{ id: own }]);
+        const relations = await db.query(
+          "SELECT event_id FROM public.communication_event_relations",
+        );
+
+        expect(events.rows).toEqual([{ id: own }]);
+        expect(relations.rows).toEqual([{ event_id: own }]);
+
+        await recorded(
+          receipt(A, {
+            recipient_kind: "login",
+            recipient_party_id: null,
+            recipient_user_id: A.login,
+          }),
+        );
+
+        for (const refused of [
+          await insert("communication_events", receipt(B)),
+          await relation({ ...about(B, other), related_type: "campaign" }),
+        ]) {
+          expect(refused.code).toBe(PERMISSION_DENIED);
+          expect(refused.message).toContain("row-level security");
+        }
       }));
 
     it("counts a message to an imported person as use, so reversing the import keeps the person", () =>
@@ -669,7 +896,7 @@ describe.skipIf(!ADMIN_URL)(
         const { rows: columns } = await db.query(
           `SELECT table_name, column_name FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = ANY ($1)
-              AND column_name ~ '(address|email|subject|body|title|donor|missionary|care)'
+              AND column_name ~ '(address|email|membership|subject|body|title|donor|missionary|care)'
               AND column_name <> 'email_send_log_id'`,
           [TABLES],
         );

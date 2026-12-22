@@ -19,5 +19,6 @@ DELETE FROM public.field_policies
    AND record_type IN ('communication_events', 'communication_event_relations');
 DROP TABLE public.communication_event_relations;
 DROP TABLE public.communication_events;
+DROP FUNCTION private.require_communication_recipient_member();
 NOTIFY pgrst, 'reload schema';
 COMMIT;

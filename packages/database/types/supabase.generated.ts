@@ -397,7 +397,7 @@ export type Database = {
       communication_events: {
         Row: {
           actor_kind: string;
-          actor_membership_id: string | null;
+          actor_user_id: string | null;
           channel: string;
           consent_snapshot: Json | null;
           correlation_id: string;
@@ -411,8 +411,8 @@ export type Database = {
           reason: string | null;
           recipient_conversation_id: string | null;
           recipient_kind: string;
-          recipient_membership_id: string | null;
           recipient_party_id: string | null;
+          recipient_user_id: string | null;
           rendered_locale: string | null;
           retention_class: string;
           scope_kind: string;
@@ -427,7 +427,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           actor_kind: string;
-          actor_membership_id?: string | null;
+          actor_user_id?: string | null;
           channel: string;
           consent_snapshot?: Json | null;
           correlation_id?: string;
@@ -441,8 +441,8 @@ export type Database = {
           reason?: string | null;
           recipient_conversation_id?: string | null;
           recipient_kind: string;
-          recipient_membership_id?: string | null;
           recipient_party_id?: string | null;
+          recipient_user_id?: string | null;
           rendered_locale?: string | null;
           retention_class: string;
           scope_kind?: string;
@@ -456,7 +456,7 @@ export type Database = {
         };
         Update: {
           actor_kind?: string;
-          actor_membership_id?: string | null;
+          actor_user_id?: string | null;
           channel?: string;
           consent_snapshot?: Json | null;
           correlation_id?: string;
@@ -470,8 +470,8 @@ export type Database = {
           reason?: string | null;
           recipient_conversation_id?: string | null;
           recipient_kind?: string;
-          recipient_membership_id?: string | null;
           recipient_party_id?: string | null;
+          recipient_user_id?: string | null;
           rendered_locale?: string | null;
           retention_class?: string;
           scope_kind?: string;

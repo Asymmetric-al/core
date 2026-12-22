@@ -10680,7 +10680,7 @@
         "public": "---",
         "export": "---"
       },
-      "recipient_membership_id": {
+      "recipient_user_id": {
         "type": "uuid",
         "nullable": true,
         "category": "internal",
@@ -10820,7 +10820,7 @@
         "public": "---",
         "export": "---"
       },
-      "actor_membership_id": {
+      "actor_user_id": {
         "type": "uuid",
         "nullable": true,
         "category": "internal",
