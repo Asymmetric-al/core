@@ -131,9 +131,9 @@ describe("linkRootEnvToApps", () => {
       const source = path.join(repoRoot, ".env.local");
       const dest = path.join(repoRoot, "apps", "donor", ".env.local");
 
-      const symlinkError = new Error(
+      const symlinkError: NodeJS.ErrnoException = new Error(
         "symlink not permitted",
-      ) as NodeJS.ErrnoException;
+      );
 
       symlinkError.code = "EPERM";
 

@@ -22,10 +22,16 @@ import {
   EXPECTATIONS_PATH,
   checkSeedCounts,
   countSql,
-  main,
+  main as runSeedCounts,
   readSeedExpectations,
   validateSeedExpectations,
 } from "../../../scripts/verify/seed-counts.mjs";
+
+const main: (
+  options: NonNullable<Parameters<typeof runSeedCounts>[0]> & {
+    count?: (table: string) => string;
+  },
+) => ReturnType<typeof runSeedCounts> = runSeedCounts;
 
 const scratch = mkdtempSync(path.join(tmpdir(), "seed-counts-"));
 

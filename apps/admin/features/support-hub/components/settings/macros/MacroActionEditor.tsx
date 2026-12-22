@@ -103,7 +103,7 @@ function defaultActionForKind(
     }
 
     default: {
-      const _exhaustive: never = kind;
+      kind satisfies never;
 
       return { kind: "set_status", status: "open" };
     }

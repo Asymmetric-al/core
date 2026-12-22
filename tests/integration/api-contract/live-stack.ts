@@ -138,9 +138,6 @@ export function sweepClients(
 export const serviceClient = (stack: LiveStack) =>
   dataApiClient(stack, tokenFor(stack, { role: "service_role" }));
 
-export const anonClient = (stack: LiveStack) =>
-  dataApiClient(stack, tokenFor(stack, { role: "anon" }));
-
 const authUser = z.looseObject({
   id: z.string(),
   email: z.string().nullable(),
