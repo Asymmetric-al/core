@@ -107,6 +107,7 @@ consumers are never whole-phase prerequisites of their own foundations.
 | **46** | `self-serve-onboarding-domains` | [Self-Serve Tenant Signup, Charity KYB & Automated Domain Provisioning](#phase-46) | 2, 4, 17, 24, 45 | Post-launch growth phase; operator-assisted onboarding serves pilot orgs first | Public Asym onboarding, operator KYB queue, automated DNS/Vercel/Resend provisioning | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
 | **47** | `multicurrency-field-fx` | [Multi-Currency Missionary Goals & Local-Currency Field-Expense FX](#phase-47) | 2, 13, 20, 21, 28 | Post-launch growth phase; builds on Phase 13/20/21 FX primitives | Missionary Workspace & Mission Control Finance | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
 | **48** | `international-tax-dsar` | [International Tax Packs (UK Gift Aid, Australia DGR) & GDPR Art. 20 Individual DSAR Export](#phase-48) | 7, 18, 19, 29, 45 | Post-launch growth phase; extends US/CA compliance and ADR-0239 lifecycle | Mission Control Compliance/Receipts & Unified Supporter Portal | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
+| **49** | `native-fund-accounting` | [Native Fund Accounting](#phase-49) | 7, 12, 13, 20 | Built beside Phase 20 as a third choice of books; Phases 15, 16, 21 and 31 feed later parts and do not block the first release | Mission Control Finance | founder-ratified 2026-12-22 (ADR-0246, #3551); specified in `add-native-fund-accounting-ledger`; implementation required |
 
 ## Renumbering map (v1 → v2)
 
@@ -751,8 +752,9 @@ implementation accidents replaced outright under the fresh-build ruling are
 **Boundaries & guardrails.** Do not keep donation-row-only accounting —
 totals, exports, and visibility reconcile to designation lines. Stripe
 executes payment; Asym owns ledger truth. Fund accounting (net-asset
-reclassification, release from restriction) stays in the org's GL — Asym is
-a **subledger** with restriction metadata and provider-neutral downstream
+reclassification, release from restriction) stays in the Legal Entity's books of
+record, which may be Core's own ledger ([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md)) —
+the giving ledger is a **subledger** with restriction metadata and provider-neutral downstream
 accounting projections. Enforce
 invariants in Postgres (CHECK/trigger sum rule, no UPDATE/DELETE on posted
 rows), not just app code. Idempotency end-to-end: webhook dedupe, charge
@@ -879,8 +881,8 @@ operations (14) it must capture during entry.
   pledge/commitment-matching inspector seam that activates only against Phase
   16's authoritative fulfillment contract.
 - **Deposit grouping** for operational bank-deposit preparation and
-  slips/reports. Phase 20 owns bounded Bank Match; QBO/Xero owns final
-  reconciliation.
+  slips/reports. Phase 20 owns bounded Bank Match; the Legal Entity's books of
+  record own final reconciliation.
 - **Non-cash gifts**: stock (ticker, share count, gift date, high/low-average
   FMV, receipts that never state a value per IRS Pub 561), in-kind with
   description + FMV handling.
@@ -899,7 +901,7 @@ operations (14) it must capture during entry.
 **Boundaries & guardrails.** Batch totals must reconcile before posting. A
 posted batch revision and its contribution postings are immutable; later
 changes append source-owned compensating entries. Accounting release,
-delivery, and period treatment belong to Phase 20 and QBO/Xero, not a mutable
+delivery, and period treatment belong to Phase 20 and the books of record, not a mutable
 Phase 15 “exported” state. If grid entry is slower than Excel, ops staff will
 keep shadow spreadsheets — the keyboard UX is an acceptance criterion, not
 polish.
@@ -1266,8 +1268,9 @@ source-coverage fences and immutable balanced Accounting Releases. It supports
 exact, mode-honest Stripe settlement/payout evidence; bounded source-labelled
 Bank Match; prospective Legal-Entity-scoped Posting Profiles, designation
 mapping, QBO/Xero carrier plans, destination connections, and Posting Ownership
-Cutovers; and exactly one delivery lane per release: direct QBO, direct Xero, or
-an evidence-always staff-mediated artifact. Provider authorization, capacity,
+Cutovers; and, for External books, exactly one delivery lane per release: direct
+QBO, direct Xero, or an evidence-always staff-mediated artifact. Provider
+authorization, capacity,
 operation-level ambiguity recovery, exact readback, drift detection, and
 cause-linked compensating releases remain independently truthful.
 
@@ -1278,9 +1281,9 @@ fee-cover-first uncovered-cost attribution mode. Local settlement currency
 matching the QBO home or Xero base currency is the default; retained foreign
 settlement lanes require explicit end-to-end proof. Phase 21 later owns expense
 reports and supplies only an immutable Approved Expense Snapshot plus
-PII-minimized Accounting-Ready Expense Handoff. Asym never becomes the GL:
-QBO/Xero owns accepted records, books, periods, translation/revaluation, and
-final bank reconciliation.
+PII-minimized Accounting-Ready Expense Handoff. Unless the books are Native, Asym
+never becomes the GL. For External books QBO/Xero owns accepted records, books,
+periods, translation/revaluation, and final bank reconciliation.
 
 Phase 21 D5 identifies one future source root, but the current Phase 20
 generation keeps the entire support-reallocation source family unsupported and
@@ -1320,8 +1323,8 @@ reports.
 - **Bank evidence for offline batches (15):** Phase 15 owns deposit groups,
   exact membership revisions, slips, and operational deposit state. Phase 20
   derives Expected Bank Arrivals and bounded Bank Match from frozen evidence.
-  QBO/Xero owns native undeposited-funds/clearing accounts and final bank
-  reconciliation.
+  The Legal Entity's books of record own undeposited-funds/clearing accounts and
+  final bank reconciliation.
 - **Refund/chargeback/fee accounting** as compensating entries in the
   current period (never reopening exported batches).
 - **Immutable release and period discipline:** released intent never changes.
@@ -1330,9 +1333,14 @@ reports.
   periods; originals remain immutable.
 
 **Boundaries & guardrails.** Accounting releases and provider records are
-downstream projections, never gift truth. Asym does not become a GL:
-tenant-confirmed net-asset accounting and release-from-restriction remain in
-QBO/Xero. One Legal Entity is the quiet default; proof-gated multi-entity
+downstream projections, never gift truth. This phase does not make Asym a GL:
+for External books, tenant-confirmed net-asset accounting and
+release-from-restriction remain in QBO/Xero. A Legal Entity may instead keep Native
+books in Core, or tell Core nothing about its books
+([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), 2026-12-22;
+[`add-native-fund-accounting-ledger`](../../../openspec/changes/add-native-fund-accounting-ledger/proposal.md)).
+Native books take the same Accounting Releases, add no scope to this phase, and are
+[Phase 49](#phase-49). One Legal Entity is the quiet default; proof-gated multi-entity
 activation is supported without permitting a release to cross entity,
 destination, currency, or posting-owner boundaries.
 
@@ -1381,7 +1389,7 @@ A Field Account is a **source-authoritative operational allocation subledger**,
 not a second general ledger and not a mirror of the current QBO or Xero balance.
 It links to contribution, expense, and payment facts only through explicit
 immutable coverage. Final accounting delivery and reconciliation stay in Phase
-20 and QBO/Xero respectively.
+20 and the Legal Entity's books of record respectively.
 
 **What it covers.**
 
@@ -1674,7 +1682,8 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   remain Phase 20 accounting concerns, not Phase 21 adapter shortcuts.
 - **Independent compensation result and effect truth**: the External
   Compensation Result, External Payment Occurrence, Compensation Field Account
-  Effect, and QBO/Xero accounting remain independently authoritative. Each
+  Effect, and the Legal Entity's books of record remain independently
+  authoritative. Each
   Legal Entity pins one prospective recognition policy: the guided default
   recognizes a finalized external result; the bounded alternative recognizes
   exact external payment evidence only when that occurrence carries an exact
@@ -2128,7 +2137,7 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   stricter advisories are configurable; arithmetic, isolation, currency,
   source coverage, pair atomicity, immutability, and adverse-correction
   continuity are not waivable. Mission Control owns follow-up only, while
-  Phase 20 and QBO/Xero retain separately authoritative accounting delivery
+  Phase 20 and the books of record retain separately authoritative accounting delivery
   and final-reconciliation truth.
 - **Immutable Support Cycle statements with automatic tenant publication**:
   D11's Support Cycle Integrity Manifest and covered occurrences remain the
@@ -2475,7 +2484,7 @@ Exact quantity and per-currency minor-unit coverage, deterministic purpose
 allocation, D6 conversion, D17 non-overlap, append-only corrections, and D2/D11
 CAS-guarded admission are binding. D3 assesses only the realized basis. Phase 20
 must separately certify one nonduplicate accounting source before any delivery;
-QBO/Xero remain authoritative for asset derecognition, gain/loss, cash, and
+the books of record remain authoritative for asset derecognition, gain/loss, cash, and
 reconciliation. The experience stays conditional, exception-first, and one
 grouped lifecycle, with no availability, payment, or accounting claim.
 Phase 21 D22 resolves one independently optional, structurally absent-by-
@@ -6099,6 +6108,45 @@ The **post-launch international compliance phase** extending Phase 18/19 jurisdi
 
 - **UK Gift Aid & Australia DGR tax packs:** Code-owned jurisdiction packs (`ADR-0036`) covering UK Gift Aid declaration capture/revocation, HMRC claim export bundles, and Australian DGR tax-deductible receipt rules.
 - **GDPR Art. 20 Individual DSAR export:** Verified, role-scoped portable machine-readable export of an individual's personal data within a tenant — preserving Phase 3/10 redaction of third-party PII, staff/member-care sealed notes, and audit-integrity invariants.
+
+---
+
+<a id="phase-49"></a>
+
+### Phase 49 — Native Fund Accounting (`native-fund-accounting`)
+
+<a id="phase-49-what-this-phase-is"></a>
+
+#### What this phase is
+
+Complete, built-in fund accounting in Core, as a **third choice of books** beside QuickBooks Online and Xero ([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), [AL-3551](https://github.com/Asymmetric-al/core/issues/3551)). Each Legal Entity chooses for itself, and one that chooses nothing has no books managed in Core. QuickBooks Online and Xero keep every function and condition that Phase 20 gives them, and gain none.
+
+**Primary surface:** Mission Control Finance. **Stable slug:** `native-fund-accounting`. **Specification:** [`add-native-fund-accounting-ledger`](../../../openspec/changes/add-native-fund-accounting-ledger/proposal.md).
+
+<a id="phase-49-why-it-sits-here"></a>
+
+#### Why it sits here
+
+**Starting dependencies:** Phases 7, 12, 13 and 20. Core's ledger is a third kind of Accounting Destination on Phase 20's accounting root, so it needs that root, the accounting policy, the typed Posting Intent, the designation mapping, the release fence and the bank evidence. It does not need a QuickBooks or Xero connection. It has its own entry because Phase 20's scope is closed under D1–D20 and holds no general ledger.
+
+Phases 15, 16 and 21 feed it when they ship, with offline gifts and their deposits, promises to give, and expenses and card evidence. Phase 31 is the ground for agents. None of them holds up the first release.
+
+<a id="phase-49-what-it-covers"></a>
+
+#### What it covers
+
+- **First release — one U.S. dollar entity's books for a year, closed in Core:** starting the ledger as an act of finance; a starter chart by account role, with Giving's Funds; fiscal periods, soft and hard close, year end and reopening with a reason; entries that balance for the entity and within every Fund and never change; gifts, refunds, disputes, fees and payouts through the shared release fence; opening, manual, reversing and imported entries; releases from restriction; exact bank reconciliation on Phase 20's imported statement rows; and the trial balance, Financial Position and Activities by Fund, with drill-down and an auditor's export.
+- **Later parts of the same change:** payables and withholding, card clearing on Phase 21's card rows, outgoing and foreign grants, installments and discounts of promises to give, shared costs, Functional Expenses, Cash Flows, issued statements, mid-year openings, leaving and coming back, and what agents may prepare.
+
+<a id="phase-49-boundaries-and-guardrails"></a>
+
+#### Boundaries and guardrails
+
+- Books never block giving, receipts, support balances or portals.
+- Settlement and bank evidence is not books and runs for every Legal Entity.
+- No second register of books, bank import, card register, posting cutover or release path beside Phases 20 and 21.
+- One authorized approver is the default, as elsewhere in Core's finance work. Two people, or a threshold, is the organization's choice.
+- An entity that receives gifts by cash, check, wire, bank-direct ACH, church remittance or stock cannot close a year in Native books until Phase 15 ships them, and Core says so before the entity starts.
 
 ---
 

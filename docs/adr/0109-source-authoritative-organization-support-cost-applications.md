@@ -1,6 +1,7 @@
 # ADR-0109: Source-authoritative Organization Support Cost Applications
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D20)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D20; amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 ## Context
 
@@ -107,8 +108,9 @@ Phase 21 D20 observation, policy, occurrence, determination, manifest, coverage,
 carryforward, and candidate handoff is accounting-dark. Only a future, separately
 approved Phase 20 source contract may admit a closed economic occurrence after
 accountant-confirmed semantics, compatible Posting Profile treatment, positive
-nonduplicate/unposted proof, and Phase 20 D17 posting ownership. QBO/Xero remains
-authoritative for posted books and final reconciliation.
+nonduplicate/unposted proof, and Phase 20 D17 posting ownership. The Legal
+Entity's books of record remain authoritative for posted books and final
+reconciliation _(amended 2026-12-22 by ADR-0246; before, "QBO/Xero")_.
 
 The feature is structurally absent when disabled, unauthorized, zero-work, or
 irrelevant. Only an authorized optional-feature settings row remains
