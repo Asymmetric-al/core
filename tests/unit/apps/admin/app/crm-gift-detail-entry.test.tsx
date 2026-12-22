@@ -24,6 +24,7 @@ import { z } from "zod";
 import type {
   CrmDonorDetailResponse,
   CrmGiftHistoryRow,
+  CrmTablePreferencesResponse,
 } from "@asym/database/types";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
@@ -1731,6 +1732,49 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     expect(giftButtons[1]?.textContent).toContain("$250.00");
     // The designation column is hidden by the user preference.
     expect(view.queryByText("Clean Water Initiative")).toBeNull();
+  });
+
+  it("shows no matches in a saved Needs attention view when only retired CRM posting was blocked", async () => {
+    mockSearch = `donor=${DONOR_RECORD_ID}`;
+    readDetail.mockReturnValue(
+      mockQuery<CrmDonorDetailResponse>({
+        data: {
+          ...crmDonorDetail,
+          giftHistory: [
+            {
+              ...crmDonorDetail.giftHistory[0],
+              crmPostStatus: "blocked",
+              shared: { ...sharedGiftFields, crmPostStatus: "blocked" },
+            },
+          ],
+        },
+      }),
+    );
+    tablePreferencesQuery.mockReturnValue(
+      mockQuery<CrmTablePreferencesResponse>({
+        data: {
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: {
+            actionId: null,
+            schemaVersion: 1,
+            settings: { filtersSort: { issue: "needs_attention" } },
+          },
+          tenantDefault: null,
+        },
+      }),
+    );
+
+    const view = render(
+      <CrmProviders>
+        <CrmPage />
+      </CrmProviders>,
+    );
+
+    const history = await view.findByRole("region", { name: "Gift history" });
+    expect(within(history).getByRole("status").textContent).toMatch(
+      /no gifts match/i,
+    );
   });
 
   it("previews a scoped reset before applying it", async () => {

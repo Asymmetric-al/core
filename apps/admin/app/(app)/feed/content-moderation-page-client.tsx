@@ -66,7 +66,7 @@ import {
 } from "./use-moderation-feed";
 import type {
   ModerationPost,
-  ModerationPostsResponse,
+  ModerationPostPage,
   ModerationRead,
   PublicationMode,
 } from "./use-moderation-feed";
@@ -218,13 +218,58 @@ function PostFilter({
   );
 }
 
+function PostPager({ page }: { page: ModerationPostPage }) {
+  const { query, offset, previous, next } = page;
+  const total = query.isSuccess ? query.data.total : 0;
+  const size = query.isSuccess ? query.data.posts.length : 0;
+  let range = "";
+
+  if (size === 1) {
+    range = `Showing update ${offset + 1} of ${total}.`;
+  } else if (size > 1) {
+    range = `Showing ${offset + 1}–${offset + size} of ${total} updates.`;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p role="status" className="text-sm text-muted-foreground">
+        {range}
+      </p>
+      {previous || next || query.isPending ? (
+        <nav aria-label="Update pages" className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!previous}
+            focusableWhenDisabled
+            onClick={previous}
+          >
+            Previous
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!next}
+            focusableWhenDisabled
+            onClick={next}
+          >
+            Next
+          </Button>
+        </nav>
+      ) : null}
+    </div>
+  );
+}
+
 function Posts({
-  data,
+  page,
+  name,
   policies,
   policiesFailed,
   canSetPolicy,
 }: {
-  data: ModerationPostsResponse;
+  page: ModerationPostPage;
+  name: string;
   policies: Map<string, PublicationMode> | null;
   policiesFailed: boolean;
   canSetPolicy: boolean;
@@ -235,10 +280,31 @@ function Posts({
   const [postType, setPostType] = useState("all");
   const [sort, setSort] = useState("newest");
 
+  const { query } = page;
+
+  if (!query.isSuccess) {
+    return (
+      <div className="flex flex-col gap-4">
+        <PostPager page={page} />
+        {query.isError ? (
+          <LoadError
+            name={name}
+            error={query.error}
+            retry={() => runDetached(query.refetch())}
+          />
+        ) : (
+          <Loading name={name} />
+        )}
+      </div>
+    );
+  }
+
+  const { data } = query;
+
   const filtered =
     search.trim() !== "" || visibility !== "all" || postType !== "all";
 
-  const engagement = (post: ModerationPostsResponse["posts"][number]) =>
+  const engagement = (post: ModerationPost) =>
     [
       post.like_count,
       post.prayer_count,
@@ -263,13 +329,17 @@ function Posts({
           (a.created_at ?? "").localeCompare(b.created_at ?? ""),
     );
 
-  const values = (key: "visibility" | "post_type", label: string) => [
+  const values = (
+    key: "visibility" | "post_type",
+    label: string,
+    selected: string,
+  ) => [
     { value: "all", label },
     ...[
       ...new Set(
-        data.posts
-          .map((post) => post[key])
-          .filter((value): value is string => Boolean(value)),
+        [...data.posts.map((post) => post[key]), selected].filter(
+          (value): value is string => Boolean(value) && value !== "all",
+        ),
       ),
     ].map((value) => ({
       value,
@@ -279,6 +349,7 @@ function Posts({
 
   return (
     <div className="flex flex-col gap-4">
+      <PostPager page={page} />
       <div className="flex flex-wrap items-center gap-2">
         <Input
           aria-label="Search loaded updates"
@@ -288,13 +359,13 @@ function Posts({
         />
         <PostFilter
           label="Filter visibility"
-          items={values("visibility", "All visibility")}
+          items={values("visibility", "All visibility", visibility)}
           value={visibility}
           onChange={setVisibility}
         />
         <PostFilter
           label="Filter post type"
-          items={values("post_type", "All post types")}
+          items={values("post_type", "All post types", postType)}
           value={postType}
           onChange={setPostType}
         />
@@ -309,9 +380,6 @@ function Posts({
           onChange={setSort}
         />
       </div>
-      <p className="text-sm text-muted-foreground">
-        Showing the latest {data.posts.length} of {data.total} updates.
-      </p>
       <p className="text-xs text-muted-foreground">
         Search, filters and sorting apply to these loaded updates only.{" "}
         <span role="status">{filtered ? `${updates.length} match.` : ""}</span>
@@ -443,7 +511,15 @@ function Posts({
 type Notice = { text: string; times: number };
 
 function ModerationQueuePage({ notice }: { notice: ReactNode }) {
-  const { posts, review, comments, policies } = useModerationFeed();
+  const {
+    posts: allPage,
+    review: reviewPage,
+    comments,
+    policies,
+  } = useModerationFeed();
+
+  const { query: posts } = allPage;
+  const { query: review } = reviewPage;
   const missionControl = useMC();
 
   const canSetPolicy = missionControl.hasCapability(
@@ -462,7 +538,7 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
 
   const tab =
     selectedTab ??
-    (review.isSuccess && review.data.posts.length === 0 ? "all" : "review");
+    (review.isSuccess && review.data.total === 0 ? "all" : "review");
 
   let reviewCountState: "loading" | "unavailable" | "ready" = "ready";
 
@@ -472,51 +548,15 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
     reviewCountState = "unavailable";
   }
 
-  let reviewTabContent: ReactNode;
-
-  if (review.isError) {
-    reviewTabContent = (
-      <LoadError
-        name="review queue"
-        error={review.error}
-        retry={() => runDetached(review.refetch())}
-      />
-    );
-  } else if (review.isPending) {
-    reviewTabContent = <Loading name="review queue" />;
-  } else {
-    reviewTabContent = (
-      <Posts
-        data={review.data}
-        policies={policyModes}
-        policiesFailed={policies.isError}
-        canSetPolicy={canSetPolicy}
-      />
-    );
-  }
-
-  let allPostsTabContent: ReactNode;
-
-  if (posts.isError) {
-    allPostsTabContent = (
-      <LoadError
-        name="posts"
-        error={posts.error}
-        retry={() => runDetached(posts.refetch())}
-      />
-    );
-  } else if (posts.isPending) {
-    allPostsTabContent = <Loading name="posts" />;
-  } else {
-    allPostsTabContent = (
-      <Posts
-        data={posts.data}
-        policies={policyModes}
-        policiesFailed={policies.isError}
-        canSetPolicy={canSetPolicy}
-      />
-    );
-  }
+  const postList = (page: ModerationPostPage, name: string) => (
+    <Posts
+      page={page}
+      name={name}
+      policies={policyModes}
+      policiesFailed={policies.isError}
+      canSetPolicy={canSetPolicy}
+    />
+  );
 
   let commentsCardContent: ReactNode;
 
@@ -575,18 +615,20 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
             ministry updates are managed separately in Web Studio.
           </AlertDescription>
         </Alert>
-        {posts.isSuccess ? (
+        {posts.isError ? null : (
           <MetricGrid label="Moderation summary">
             <MetricCard
               compactOnPhone
               label="Posts"
-              value={posts.data.stats.total}
+              state={posts.isPending ? "loading" : "ready"}
+              value={posts.data?.stats.total}
               detail="All posts in your organization"
             />
             <MetricCard
               compactOnPhone
               label="Flagged posts"
-              value={posts.data.stats.flagged}
+              state={posts.isPending ? "loading" : "ready"}
+              value={posts.data?.stats.flagged}
               detail="Flagged by readers"
             />
             <MetricCard
@@ -600,11 +642,12 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
             <MetricCard
               compactOnPhone
               label="Hidden posts"
-              value={posts.data.stats.hidden}
+              state={posts.isPending ? "loading" : "ready"}
+              value={posts.data?.stats.hidden}
               detail="Hidden from the feed"
             />
           </MetricGrid>
-        ) : null}
+        )}
         <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-12">
           <section aria-label="Updates" className="min-w-0 xl:col-span-8">
             <Tabs value={tab} onValueChange={setSelectedTab}>
@@ -613,14 +656,18 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
                 <TabsTrigger value="all">All posts</TabsTrigger>
                 <TabsTrigger value="profiles">Profiles</TabsTrigger>
               </TabsList>
-              <TabsContent value="review">{reviewTabContent}</TabsContent>
+              <TabsContent value="review">
+                {postList(reviewPage, "review queue")}
+              </TabsContent>
               <TabsContent value="profiles">
                 <ProfileReviewList
                   policies={policies.data?.policies}
                   canSetPolicy={canSetPolicy}
                 />
               </TabsContent>
-              <TabsContent value="all">{allPostsTabContent}</TabsContent>
+              <TabsContent value="all">
+                {postList(allPage, "posts")}
+              </TabsContent>
             </Tabs>
             {posts.isError && tab !== "all" ? (
               <LoadError
