@@ -21,7 +21,8 @@
 --    notice already queued included.
 --
 -- No row is rewritten: a stored setting that names a person item 1 refuses
--- stops working when this file commits.
+-- stays stored. A notice may still be queued for it; the release that carries
+-- this file cancels that notice and sends nothing.
 --
 -- Expand-only. It replaces three functions from their live definitions
 -- (pg_get_functiondef) with the same signature, return type, marks, owner and
@@ -30,7 +31,7 @@
 --
 -- Recovery. The file runs again unchanged: every statement is CREATE OR
 -- REPLACE, COMMENT, or a GRANT, REVOKE or role change of its own, and none
--- changes a row. If it committed and only the ledger row 20270401050000 is
+-- changes a row. If it committed and only the ledger row 20270268060000 is
 -- missing, this read-only check answers true:
 -- Check begins
 -- SELECT bool_and(strpos(p.prosrc, w.word) > 0)

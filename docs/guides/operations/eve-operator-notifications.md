@@ -12,8 +12,9 @@ disabled and paused, and Eve's global release switch remains authoritative.
 2. Email is closed for now. Core has no mail sender of its own, and an
    organization's Resend connection is never used for Eve, so every email
    notice that comes due ends as a terminal failure with the reason
-   `platform_sender_unavailable`. The platform's sender arrives with task 2.1a
-   of the change `add-eve-email-discord-notifications`.
+   `platform_sender_unavailable`, before the policy is asked, so it uses none of
+   the hourly limit below. The platform's sender arrives with task 2.1a of the
+   change `add-eve-email-discord-notifications`.
 3. Add `EVE_DISCORD_WEBHOOK_URL` only to the Eve runtime environment. Use an
    `https://discord.com/api/webhooks/...` URL; it is never persisted.
 4. In Mission Control, enable the recipients who should be told, then enable
@@ -22,10 +23,11 @@ disabled and paused, and Eve's global release switch remains authoritative.
 
 ## Safety and operations
 
-- Only a platform operator can be a recipient, and only while they hold a live administrator row in the organization, have a nonblank profile email, and have notices enabled without opting out (`20270401050000`, an interim rule until task 2.1b moves recipients out of the organization's settings). The settings screen lists nobody else, and neither the command nor a direct write stores anyone else. The delivery worker asks again when it takes up a notice: one whose recipient no longer qualifies ends `cancelled` with the class `recipient_ineligible`.
+- Only a platform operator can be a recipient, and only while they hold a live administrator row in the organization, have a nonblank profile email, and have notices enabled without opting out (`20270268060000`, an interim rule until task 2.1b moves recipients out of the organization's settings). The settings screen lists nobody else, and neither the command nor a direct write stores anyone else. The delivery worker asks again when it takes up a notice: one whose recipient no longer qualifies ends `cancelled` with the class `recipient_ineligible`, and the audit event `notification.delivery_suppressed` gives that reason.
 - Discord receives high/critical events by default, with rich details off.
 - Pause or disable a channel before rotating provider credentials.
-- Inspect delivery state and #419 audit events in Mission Control. Stored
+- Inspect delivery state and #419 audit events in Mission Control. The delivery
+  list shows whether a notice failed; the audit history gives the reason. Stored
   provider outcomes are classifications only; no response body is retained.
 - Retryable failures use exponential backoff and stop after three attempts or
   envelope expiry. A one-minute static Eve schedule lists the due records of
