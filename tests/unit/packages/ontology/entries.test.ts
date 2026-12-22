@@ -48,13 +48,13 @@ const linkableIds: readonly string[] =
 
 const extra: Entry = { id: "probe", label: "Probe", notSameAs: [] };
 
-describe("the lists @asym/ontology exports", () => {
-  it("are all checked below: a new list joins these checks in the change that adds it", () => {
-    const lists = Object.entries(ontology)
-      .filter(([, value]) => Array.isArray(value))
-      .map(([name]) => name);
+describe("what @asym/ontology exports", () => {
+  it("is all checked below: a new export joins these checks in the change that adds it", () => {
+    expect(Object.keys(ontology).toSorted()).toEqual([
+      "CRM_IDENTITY_CONCEPTS",
+      "getCrmIdentityConcept",
+    ]);
 
-    expect(lists).toEqual(["CRM_IDENTITY_CONCEPTS"]);
     expect(crmConcepts).toHaveLength(17);
   });
 });

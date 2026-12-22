@@ -25,7 +25,8 @@ the first entry of another kind adds that kind's type.
   to it.
 - Put any other concept in a list of its own beside the CRM's, export it from
   `src/index.ts`, and add it to the checks in
-  `tests/unit/packages/ontology/entries.test.ts`. They fail until you do.
+  `tests/unit/packages/ontology/entries.test.ts`. They fail on any new export
+  until you do.
 
 ## Checks
 

@@ -13,4 +13,4 @@
 
 ## Risks
 
-A later contributor could add a list and forget its checks. The tests name the lists that the package exports, so a new one fails until it is added to them.
+A later contributor could add a list and forget its checks. The tests name everything that the package exports, so a new export of any shape fails until it is added to them.
