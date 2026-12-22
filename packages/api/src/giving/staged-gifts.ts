@@ -83,14 +83,6 @@ export interface StageGiftInput {
   stripeChargeId: string | null;
 }
 
-export interface StagedGiftActionInput {
-  supabaseAdmin: SupabaseAdminClient;
-  stagedGiftId: string;
-  tenantId: string;
-  actorProfileId: string | null;
-  note?: string | null;
-}
-
 const RETIRED_CRM_POSTING_MESSAGE =
   "Twenty CRM posting is retired. Staged gifts stay in Asym Postgres as finance records.";
 

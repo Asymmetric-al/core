@@ -3,6 +3,7 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -111,6 +112,35 @@ function createMissionControlAutomationsSupabaseStub(
     const offset = searchParams.get("offset");
     const limit = searchParams.get("limit");
 
+    if (table === "mission_control_automation_rules") {
+      const rows = z.array(z.record(z.string(), z.json())).parse(result.data);
+
+      const query = strictTableClient({ [table]: rows }, { cap: 1000 })
+        .from(table)
+        .select(z.string().parse(searchParams.get("select")));
+
+      for (const [kind, column, value] of filters) {
+        if (kind === "eq") {
+          query.eq(column, z.string().parse(value));
+        } else if (kind === "in") {
+          query.in(column, z.array(z.string()).parse(value));
+        }
+      }
+
+      for (const term of searchParams.get("order")?.split(",") ?? []) {
+        const [column, direction] = term.split(".");
+        query.order(z.string().parse(column), {
+          ascending: direction !== "desc",
+        });
+      }
+
+      if (limit !== null) {
+        query.range(Number(offset), Number(offset) + Number(limit) - 1);
+      }
+
+      return Response.json((await query).data);
+    }
+
     if (Array.isArray(result.data) && limit !== null) {
       const start = offset === null ? 0 : Number(offset);
 
@@ -128,6 +158,7 @@ function createMissionControlAutomationsSupabaseStub(
 
 function automationRuleRow(overrides: Record<string, Json> = {}) {
   return {
+    tenant_id: "tenant_1",
     id: "rule_1",
     name: "Receipt follow-up",
     mode: "advanced",
@@ -588,6 +619,51 @@ describe("mission control automation preview and evaluation", () => {
 });
 
 describe("mission control automation dashboard summary", () => {
+  it.each([100, 101, 1001])(
+    "lists and counts all %i quiet drafts for this tenant in saved order",
+    async (count) => {
+      const tied = Array.from({ length: count - 1 }, (_, index) =>
+        automationRuleRow({ id: `rule_${String(index).padStart(4, "0")}` }),
+      );
+
+      const oldest = automationRuleRow({
+        id: "oldest",
+        name: "Oldest quiet draft",
+        updated_at: "2026-05-29T00:00:00.000Z",
+      });
+
+      const { supabaseAdmin } = createMissionControlAutomationsSupabaseStub({
+        mission_control_automation_rules: {
+          data: [
+            oldest,
+            ...tied.toReversed(),
+            automationRuleRow({ id: "foreign", tenant_id: "tenant_2" }),
+          ],
+        },
+        mission_control_automation_activity_logs: { data: [] },
+      });
+
+      const dashboard = await loadMissionControlAutomationDashboard({
+        client: supabaseAdmin,
+        tenantId: "tenant_1",
+      });
+
+      expect(dashboard.summary).toMatchObject({
+        totalRules: count,
+        draftRules: count,
+      });
+      expect(dashboard.automationRules.map((rule) => rule.id)).toEqual([
+        ...tied.map((row) => row.id),
+        "oldest",
+      ]);
+      expect(dashboard.automationRules.at(-1)).toMatchObject({
+        name: "Oldest quiet draft",
+        runs24h: 0,
+        failedRuns24h: 0,
+      });
+    },
+  );
+
   it("quarantines persisted CRM repost rules without breaking dashboard reads", async () => {
     const { supabaseAdmin } = createMissionControlAutomationsSupabaseStub({
       mission_control_automation_rules: {
@@ -900,30 +976,31 @@ describe("mission control automation dashboard summary", () => {
   });
 
   it("lists rules past the first page that ran, so their failures are not blamed on deleted rules", async () => {
-    const pageRows = Array.from({ length: 100 }, (_, index) =>
+    const pageRows = Array.from({ length: 1000 }, (_, index) =>
       automationRuleRow({ id: `rule_${index}`, name: `Rule ${index}` }),
     );
 
     const { calls, supabaseAdmin } =
       createMissionControlAutomationsSupabaseStub({
-        mission_control_automation_rules: [
-          { data: pageRows },
-          // The follow-up read of rules the page left out.
-          {
-            data: [
-              automationRuleRow({ id: "rule_150", name: "Older busy rule" }),
-            ],
-          },
-        ],
+        mission_control_automation_rules: {
+          data: [
+            ...pageRows,
+            automationRuleRow({
+              id: "rule_older",
+              name: "Older busy rule",
+              updated_at: "2026-05-29T00:00:00.000Z",
+            }),
+          ],
+        },
         mission_control_automation_activity_logs: {
           data: [
             {
-              rule_id: "rule_150",
+              rule_id: "rule_older",
               failures: [{ message: "Action failed" }],
               created_at: "2026-11-10T09:30:00.000Z",
             },
             {
-              rule_id: "rule_150",
+              rule_id: "rule_older",
               failures: [],
               created_at: "2026-11-10T09:00:00.000Z",
             },
@@ -951,25 +1028,20 @@ describe("mission control automation dashboard summary", () => {
       (call) => call.table === "mission_control_automation_rules",
     );
 
-    expect(ruleCalls).toHaveLength(2);
-    // Only the rule the page left out is read, and only in this tenant.
-    expect(ruleCalls[1]?.filters).toContainEqual(["in", "id", ["rule_150"]]);
-    expect(ruleCalls[1]?.filters).toContainEqual([
-      "eq",
-      "tenant_id",
-      "tenant_1",
-    ]);
+    for (const call of ruleCalls) {
+      expect(call.filters).toContainEqual(["eq", "tenant_id", "tenant_1"]);
+    }
 
-    expect(dashboard.automationRules).toHaveLength(101);
+    expect(dashboard.automationRules).toHaveLength(1001);
     expect(
-      dashboard.automationRules.find((rule) => rule.id === "rule_150"),
+      dashboard.automationRules.find((rule) => rule.id === "rule_older"),
     ).toMatchObject({
       name: "Older busy rule",
       runs24h: 2,
       failedRuns24h: 1,
       lastFailureAt: "2026-11-10T09:30:00.000Z",
     });
-    expect(dashboard.summary.totalRules).toBe(101);
+    expect(dashboard.summary.totalRules).toBe(1001);
     expect(dashboard.summary.failedRuns24h).toBe(2);
     // Only the run with no rule on record is left unattributed.
     expect(dashboard.summary.failedRunsWithoutRule24h).toBe(1);
@@ -977,10 +1049,9 @@ describe("mission control automation dashboard summary", () => {
 
   it("counts a failed run as without a rule when its rule can't be read", async () => {
     const { supabaseAdmin } = createMissionControlAutomationsSupabaseStub({
-      mission_control_automation_rules: [
-        { data: [automationRuleRow({ id: "rule_1" })] },
-        { data: [] },
-      ],
+      mission_control_automation_rules: {
+        data: [automationRuleRow({ id: "rule_1" })],
+      },
       mission_control_automation_activity_logs: {
         data: [
           {
@@ -1003,7 +1074,7 @@ describe("mission control automation dashboard summary", () => {
     expect(dashboard.summary.failedRunsWithoutRule24h).toBe(1);
   });
 
-  it("reads no extra rules when every rule that ran is already listed", async () => {
+  it("does not fetch rules by id when their activity is already accounted for", async () => {
     const { calls, supabaseAdmin } =
       createMissionControlAutomationsSupabaseStub({
         mission_control_automation_rules: {
@@ -1025,16 +1096,19 @@ describe("mission control automation dashboard summary", () => {
       tenantId: "tenant_1",
     });
 
-    expect(
-      calls.filter((call) => call.table === "mission_control_automation_rules"),
-    ).toHaveLength(1);
+    expect(dashboard.automationRules).toHaveLength(1);
+    expect(calls.flatMap((call) => call.filters)).not.toContainEqual([
+      "in",
+      "id",
+      expect.anything(),
+    ]);
     expect(dashboard.summary.failedRunsWithoutRule24h).toBe(0);
   });
 
-  it("does not hide a failed read of the rules that ran past the first page", async () => {
+  it("rejects a failed later page instead of reporting a partial rule total", async () => {
     const { supabaseAdmin } = createMissionControlAutomationsSupabaseStub({
       mission_control_automation_rules: [
-        { data: [] },
+        { data: [automationRuleRow()] },
         { error: { message: "rules unavailable" } },
       ],
       mission_control_automation_activity_logs: {

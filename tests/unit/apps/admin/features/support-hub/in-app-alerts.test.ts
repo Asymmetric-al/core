@@ -16,6 +16,7 @@ function conversation(
 ): SupportConversation {
   return {
     ...supportConversation,
+    lastCustomerMessageAt: null,
     assignee: {
       id: ME,
       name: "Me",
@@ -36,14 +37,25 @@ const someoneElse = {
 } satisfies SupportConversation["assignee"];
 
 const rows: SupportConversation[] = [
-  // Mine, unread, open: counts as unread assigned.
-  conversation({ id: "c-1", unreadCount: 2 }),
-  // Mine, unread, pending: counts.
-  conversation({ id: "c-2", status: "pending", unreadCount: 1 }),
-  // Mine, unread but resolved: not active, does not count.
-  conversation({ id: "c-3", status: "resolved", unreadCount: 1 }),
-  // Someone else's unread: does not count.
-  conversation({ id: "c-4", assignee: someoneElse, unreadCount: 3 }),
+  conversation({ id: "c-1", lastCustomerMessageAt: NOW, unreadCount: 0 }),
+  conversation({
+    id: "c-2",
+    lastCustomerMessageAt: NOW,
+    status: "pending",
+    unreadCount: 1,
+  }),
+  conversation({
+    id: "c-3",
+    lastCustomerMessageAt: NOW,
+    status: "resolved",
+    unreadCount: 1,
+  }),
+  conversation({
+    id: "c-4",
+    lastCustomerMessageAt: NOW,
+    assignee: someoneElse,
+    unreadCount: 3,
+  }),
   // Mine, first reply overdue: SLA.
   conversation({ id: "c-5", firstResponseDueAt: "2026-04-15T11:00:00.000Z" }),
   // Mine, next reply due in 30 minutes: SLA.
@@ -69,7 +81,7 @@ const rows: SupportConversation[] = [
 ];
 
 describe("computeInAppAlerts", () => {
-  it("counts my unread active conversations and my overdue or due-within-the-hour ones", () => {
+  it("counts active assignments with recorded incoming mail independently of the shared counter and SLA", () => {
     expect(
       computeInAppAlerts({
         conversations: rows,
@@ -77,7 +89,7 @@ describe("computeInAppAlerts", () => {
         preferences: DEFAULT_IN_APP_PREFERENCES,
         now: NOW,
       }),
-    ).toEqual({ unreadAssigned: 2, slaAtRisk: 2 });
+    ).toEqual({ assignedWithMail: 2, slaAtRisk: 2 });
   });
 
   it("leaves out a channel the agent turned off", () => {
@@ -92,7 +104,7 @@ describe("computeInAppAlerts", () => {
         },
         now: NOW,
       }),
-    ).toEqual({ unreadAssigned: null, slaAtRisk: 2 });
+    ).toEqual({ assignedWithMail: null, slaAtRisk: 2 });
     expect(
       computeInAppAlerts({
         conversations: rows,
@@ -104,7 +116,7 @@ describe("computeInAppAlerts", () => {
         },
         now: NOW,
       }),
-    ).toEqual({ unreadAssigned: 2, slaAtRisk: null });
+    ).toEqual({ assignedWithMail: 2, slaAtRisk: null });
   });
 
   it("says nothing when the viewer is not a Support Hub agent", () => {
@@ -115,7 +127,7 @@ describe("computeInAppAlerts", () => {
         preferences: DEFAULT_IN_APP_PREFERENCES,
         now: NOW,
       }),
-    ).toEqual({ unreadAssigned: null, slaAtRisk: null });
+    ).toEqual({ assignedWithMail: null, slaAtRisk: null });
   });
 
   it("defaults every in-app channel on, like a new agent's preferences", () => {

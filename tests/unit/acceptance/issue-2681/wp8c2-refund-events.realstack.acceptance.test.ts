@@ -13,6 +13,7 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  endClean,
   inTx,
   feeFund,
   seedTwoTenants,
@@ -70,7 +71,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
   afterEach(verifyTransport);
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function rpc(sql: string, args: unknown[]) {
     await role(db, null);

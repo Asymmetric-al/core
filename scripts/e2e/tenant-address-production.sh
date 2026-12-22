@@ -7,8 +7,8 @@
 # started on the loopback name and its spec run; the specs' production block
 # (prerendered shells, form sign-in, the D-19 guard) runs only this way.
 #
-# Needs: a Payload database for Mission Control's Web Studio case, migrated
-# with `bun run cms:migrate`, in PAYLOAD_DATABASE_URI. Ports below 49152, all
+# Needs: a Payload database on this machine for Mission Control's Web Studio
+# case, migrated with `bun run cms:migrate`, in PAYLOAD_DATABASE_URI. Ports below 49152, all
 # overridable: TENANT_E2E_STUB_PORT (24399), TENANT_E2E_ADMIN_PORT (24432),
 # TENANT_E2E_MISSIONARY_PORT (24442); each spec also starts a second server of
 # its build on the port after its own, bound to 127.0.0.1 (the D-19 case).
@@ -34,6 +34,10 @@ done
 
 if [[ " ${apps[*]} " == *" admin "* && -z "${PAYLOAD_DATABASE_URI:-}" ]]; then
   echo "PAYLOAD_DATABASE_URI must name a Payload database migrated with bun run cms:migrate (Mission Control's Web Studio case)." >&2
+  exit 2
+fi
+if [[ -n "${PAYLOAD_DATABASE_URI:-}" ]] && ! node scripts/lib/local-database.mjs admit PAYLOAD_DATABASE_URI; then
+  echo "PAYLOAD_DATABASE_URI must name a database on this machine: the servers are given no other." >&2
   exit 2
 fi
 
@@ -63,6 +67,7 @@ export E2E_SUPABASE_STUB_URL="http://127.0.0.1:${stub_port}"
 export VERCEL_ENV=preview EXPOSE_TESTING_API=1 INSTANT_NAV_RIG=1
 export EVE_BASE_URL=http://127.0.0.1:9 PLAYWRIGHT_REUSE_EXISTING_SERVER=1
 export PAYLOAD_SECRET="${PAYLOAD_SECRET:-tenant-address-e2e-payload-secret}"
+app_server=--app-server=VERCEL_ENV,EXPOSE_TESTING_API
 
 status=0
 for app in "${apps[@]}"; do
@@ -78,13 +83,13 @@ for app in "${apps[@]}"; do
   esac
   echo "==> ${app}: production build against the Supabase stub"
   rm -rf "apps/${app}/.next" packages/eve-runtime/.eve
-  node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" build || {
+  node scripts/run-with-ci-env.mjs "$app_server" -- bun run --cwd "apps/${app}" build || {
     status=1
     continue
   }
   # The loopback name, never the IP literal (record D-19).
   NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first" \
-    setsid node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" start -- \
+    setsid node scripts/run-with-ci-env.mjs "$app_server" -- bun run --cwd "apps/${app}" start -- \
     --port "$port" --hostname localhost &
   server=$!
   pids+=("$server")
