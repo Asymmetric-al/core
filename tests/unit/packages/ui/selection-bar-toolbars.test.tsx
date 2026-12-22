@@ -362,7 +362,11 @@ describe("DataGridSelectionBar", () => {
     render(<PeopleGrid drawer />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Maya Chen" }));
     const drawer = screen.getByRole("dialog", { name: "Edit people" });
-    const title = within(drawer).getByRole("textbox", { name: "Title" });
+
+    const title = within(drawer).getByRole<HTMLInputElement>("textbox", {
+      name: "Title",
+    });
+
     const save = within(drawer).getByRole("button", { name: "Save" });
 
     focus(title);

@@ -121,11 +121,10 @@ test.each([
       });
     }
 
-    fireEvent.click(screen.getByRole("button", { name: action, exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: action }));
 
     const button = await screen.findByRole("button", {
       name: pending,
-      exact: true,
     });
 
     expect(button).toHaveProperty("disabled", true);
@@ -171,10 +170,10 @@ test("parks focus on the form while saving, then returns it to Create Task on fa
   );
   const title = await openTaskDialog();
   fireEvent.change(title, { target: { value: task.title } });
-  const save = screen.getByRole("button", { name: "Create Task", exact: true });
+  const save = screen.getByRole("button", { name: "Create Task" });
   save.focus();
   fireEvent.click(save);
-  await screen.findByRole("button", { name: "Creating task…", exact: true });
+  await screen.findByRole("button", { name: "Creating task…" });
   const form = screen.getByRole("dialog").querySelector("form");
   expect(document.activeElement).toBe(form);
   expect(form?.tabIndex).toBe(-1);
@@ -183,14 +182,14 @@ test("parks focus on the form while saving, then returns it to Create Task on fa
   });
   await waitFor(() =>
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Create Task", exact: true }),
+      screen.getByRole("button", { name: "Create Task" }),
     ),
   );
 });
 
 test("moves focus to the title when validation stops the save", async () => {
   const title = await openTaskDialog();
-  const save = screen.getByRole("button", { name: "Create Task", exact: true });
+  const save = screen.getByRole("button", { name: "Create Task" });
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(document.activeElement).toBe(title));
