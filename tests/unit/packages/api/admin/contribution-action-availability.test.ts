@@ -19,22 +19,23 @@ function availabilityFor(
 }
 
 describe("admin/contribution-operations/action-availability", () => {
-  it("blocks staged-gift workflow actions with clear reasons when no staged gift exists", () => {
-    const entries = buildContributionActionAvailability({
-      stagedGift: null,
-      paymentStatus: "completed",
-    });
+  it.each(["completed", "failed"])(
+    "blocks staged-gift workflow actions without suggesting a second entry for a %s payment",
+    (paymentStatus) => {
+      const entries = buildContributionActionAvailability({
+        stagedGift: null,
+        paymentStatus,
+      });
 
-    const approveEntry = availabilityFor(entries, "approve_staged_gift");
-    expect(approveEntry.available).toBe(false);
-    expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
-    expect(approveEntry.nextStep).toMatch(/valid/i);
-
-    const receiptEntry = availabilityFor(entries, "resend_receipt");
-    expect(receiptEntry.available).toBe(false);
-    expect(receiptEntry.blockedReason).toMatch(/no staged gift/i);
-    expect(receiptEntry.nextStep).toMatch(/valid/i);
-  });
+      for (const action of ["approve_staged_gift", "resend_receipt"]) {
+        const entry = availabilityFor(entries, action);
+        expect(entry.available).toBe(false);
+        expect(entry.blockedReason).toMatch(/no finance review record/i);
+        expect(entry.nextStep).toMatch(/gift record is valid and read-only/i);
+        expect(entry.nextStep).not.toMatch(/import|create|staged gift/i);
+      }
+    },
+  );
 
   it("computes staged-gift action availability from workflow state", () => {
     const reviewable = buildContributionActionAvailability({
@@ -328,6 +329,113 @@ describe("admin/contribution-operations/action-availability", () => {
       expect(refundEntry.blockedReason).toMatch(/retired/i);
       expect(refundEntry.nextStep).toMatch(/Posted gift requests/i);
     });
+  });
+});
+
+describe("approve availability for a gift with no linked donor (ISM-20)", () => {
+  const DONOR_REQUIRED_REASON = /needs a linked donor before it can be posted/i;
+
+  it.each(["received", "needs_review"])(
+    "blocks approval of a %s staged gift whose donor is not linked",
+    (status) => {
+      const entries = buildContributionActionAvailability({
+        stagedGift: { id: "staged-1", status, receiptStatus: "pending" },
+        donorId: null,
+        paymentStatus: "completed",
+      });
+
+      const approve = availabilityFor(entries, "approve_staged_gift");
+      expect(approve.available).toBe(false);
+      expect(approve.blockedReason).toMatch(DONOR_REQUIRED_REASON);
+      expect(approve.nextStep).toMatch(/relink this gift to its donor/i);
+    },
+  );
+
+  it("still offers approval once the gift has a linked donor", () => {
+    const entries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-1",
+        status: "needs_review",
+        receiptStatus: "pending",
+      },
+      donorId: "donor-1",
+      paymentStatus: "completed",
+    });
+
+    expect(availabilityFor(entries, "approve_staged_gift")).toMatchObject({
+      available: true,
+      blockedReason: null,
+      nextStep: null,
+    });
+  });
+
+  it("derives the block from the donation's donor in the detail read model", () => {
+    const donation = (
+      donorId: string | null,
+    ): ContributionDetailInput["donation"] => ({
+      id: "donation-guest",
+      tenantId: "tenant-1",
+      donorId,
+      missionaryId: null,
+      fundId: null,
+      amount: 5000,
+      currency: "usd",
+      status: "completed",
+      donationType: "one_time",
+      paymentMethod: "card",
+      isRecurring: false,
+      recurringInterval: null,
+      notes: null,
+      stripePaymentIntentId: "pi_guest",
+      stripeChargeId: "ch_guest",
+      giftDate: "2026-06-01",
+      campaignId: null,
+      pledgeId: null,
+      processedAt: null,
+      completedAt: "2026-06-01T00:00:00.000Z",
+      failedAt: null,
+      errorCode: null,
+      errorMessage: null,
+      refundedAt: null,
+      refundAmount: 0,
+      source: "online",
+      createdAt: "2026-06-01T00:00:00.000Z",
+      updatedAt: "2026-06-01T00:00:00.000Z",
+    });
+
+    const stagedGift: ContributionDetailInput["stagedGift"] = {
+      id: "staged-guest",
+      status: "needs_review",
+      receiptStatus: "pending",
+      crmPostStatus: null,
+      reviewReason: null,
+      twentyRecordId: null,
+      updatedAt: "2026-06-01T00:00:00.000Z",
+      holds: [],
+    };
+
+    const unlinked = buildContributionDetail({
+      donation: donation(null),
+      stagedGift,
+    });
+
+    const blocked = availabilityFor(
+      unlinked.actionAvailability,
+      "approve_staged_gift",
+    );
+
+    expect(blocked.available).toBe(false);
+    expect(blocked.blockedReason).toMatch(DONOR_REQUIRED_REASON);
+
+    const linked = buildContributionDetail({
+      donation: donation("donor-1"),
+      stagedGift,
+    });
+
+    expect(
+      availabilityFor(linked.actionAvailability, "approve_staged_gift")
+        .available,
+    ).toBe(true);
   });
 });
 

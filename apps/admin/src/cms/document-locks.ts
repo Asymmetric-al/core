@@ -1,6 +1,7 @@
 import { getTenantContext } from "./access/tenant-context";
 import { idOf } from "./tenancy/reference-id";
 
+import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
 import type {
   Access,
@@ -79,12 +80,12 @@ function organizationCollection(
   req: PayloadRequest,
   collectionSlug: string,
 ): { slug: CollectionSlug; field: string } | null {
-  const collections = req.payload.collections as Record<
-    string,
-    Collection | undefined
-  >;
+  const collections: Record<string, Collection | undefined> =
+    req.payload.collections;
 
-  const collection = collections[collectionSlug];
+  const collection = Object.hasOwn(collections, collectionSlug)
+    ? collections[collectionSlug]
+    : undefined;
 
   if (!collection) {
     return null;
@@ -164,7 +165,7 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     return false;
   }
 
-  const { docs } = await req.payload.db.find({
+  const { docs } = await req.payload.db.find<unknown>({
     collection: LOCKED_DOCUMENTS_SLUG,
     limit: 0,
     pagination: false,
@@ -174,16 +175,24 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
 
   const byCollection = new Map<string, { lock: string; doc: string }[]>();
 
-  for (const row of docs as { id: Id; document?: Relation }[]) {
-    const slug = row.document?.relationTo;
-    const doc = idOf(row.document?.value);
+  for (const row of docs) {
+    if (
+      !isJsonBodyRecord(row) ||
+      (!isString(row.id) && !isNumber(row.id)) ||
+      !isJsonBodyRecord(row.document)
+    ) {
+      continue;
+    }
 
-    if (!slug || !doc) {
+    const slug = row.document.relationTo;
+    const doc = idOf(row.document.value);
+
+    if (!isString(slug) || !slug || !doc) {
       continue;
     }
 
     const entries = byCollection.get(slug) ?? [];
-    entries.push({ lock: documentKey(row), doc });
+    entries.push({ lock: documentKey({ id: row.id }), doc });
     byCollection.set(slug, entries);
   }
 
@@ -251,24 +260,22 @@ type FormStateLockArgs = {
  * a lock only for a document the person can read in the organization they
  * selected. For anything else it runs without lock status, as C3 did.
  */
-export function withOrganizationLocks<Args extends object, Result>(
+export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
   handler: (args: Args) => Promise<Result>,
 ): (args: Args) => Promise<Result> {
   return async (args) => {
-    const lock = args as FormStateLockArgs;
-
-    if (!lock.returnLockStatus && !lock.updateLastEdited) {
+    if (!args.returnLockStatus && !args.updateLastEdited) {
       return await handler(args);
     }
 
     const inOrganization =
-      !lock.globalSlug &&
-      lock.req !== undefined &&
-      lock.collectionSlug !== undefined &&
-      lock.collectionSlug.length > 0 &&
-      lock.id !== undefined &&
-      lock.id !== null &&
-      (await canLockDocument(lock.req, lock.collectionSlug, lock.id));
+      !args.globalSlug &&
+      args.req !== undefined &&
+      args.collectionSlug !== undefined &&
+      args.collectionSlug.length > 0 &&
+      args.id !== undefined &&
+      args.id !== null &&
+      (await canLockDocument(args.req, args.collectionSlug, args.id));
 
     return await handler(
       inOrganization

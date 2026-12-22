@@ -142,7 +142,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       for (const [who, gift, activity, donor] of [
         ["donor", ids.gDonor, ids.aDonor, ids.dDonor],
         ["claimed", ids.gClaimed, ids.aClaimed, ids.dClaimed],
-      ] as [Person, string, string, string][]) {
+      ] satisfies [Person, string, string, string][]) {
         for (const [table, expected] of [
           ["donations", gift],
           ["donor_activities", activity],
@@ -311,7 +311,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(set.status, JSON.stringify(await body(set))).toBe(200);
 
-      for (const who of ["admin", "donor", "missionary"] as Person[]) {
+      for (const who of ["admin", "donor", "missionary"] satisfies Person[]) {
         const direct = await as(who, "rest/v1/party_restricted?select=*", {
           headers: { "Accept-Profile": "private" },
         });
@@ -344,7 +344,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "donor",
         "missionary",
         "staffB",
-      ] as Person[]) {
+      ] satisfies Person[]) {
         const refused = await reveal(who);
         expect(refused.status, who).toBe(403);
         const error = readResponse(await body(refused));
@@ -352,7 +352,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(JSON.stringify(error)).not.toContain("Legal Worker");
       }
 
-      for (const who of ["admin", "plain", "donor"] as Person[]) {
+      for (const who of ["admin", "plain", "donor"] satisfies Person[]) {
         const old = await as(who, "rest/v1/rpc/read_party_restricted", {
           body: { p_party_id: ids.pMissionary },
         });

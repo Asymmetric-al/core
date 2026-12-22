@@ -20,7 +20,19 @@ import {
 } from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
+import {
+  ContributionsFundFilterBar,
+  scopeContributionsToFund,
+} from "../../../../../apps/admin/app/(app)/contributions/fund-filter";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
+import { buildOrganizationFundGifts } from "../../../../../packages/api/src/admin/funds/gifts";
+import {
+  ORG_GENERAL,
+  POSTED_ORG_GIFT,
+  TENANT,
+  createCallerClient,
+  givingTables,
+} from "../../../packages/api/admin/organization-funds-fixture";
 
 /**
  * jsdom never lays anything out, so a ResizeObserver stand-in records what
@@ -543,10 +555,71 @@ describe("Contributions hub grid", () => {
     search("nobody-matches-this");
     expect(screen.getByText("No contributions found")).toBeTruthy();
     expect(
+      screen.getByText("Try another search or clear the filters."),
+    ).toBeTruthy();
+    expect(
       screen.queryByRole("button", { name: /add contribution/i }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByText("Kenji Nakamura")).toBeTruthy();
+  });
+
+  it("explains why an imported gift can count toward a fund with no listed contributions", async () => {
+    const tables = givingTables();
+
+    const gifts = await buildOrganizationFundGifts({
+      tenantId: TENANT,
+      fundId: ORG_GENERAL,
+      sessionClient: createCallerClient({
+        ...tables,
+        donations: [],
+        posted_gifts: [
+          {
+            tenant_id: TENANT,
+            id: POSTED_ORG_GIFT,
+            donation_id: null,
+            posting_kind: "import",
+          },
+        ],
+        posted_gift_effective_lines: tables.posted_gift_effective_lines
+          .filter((line) => line.posted_gift_id === POSTED_ORG_GIFT)
+          .map((line) => ({ ...line, recorded_outside_asym: true })),
+      }),
+    });
+
+    expect(gifts).toMatchObject({
+      giftCount: 1,
+      netGivingCents: 2500,
+      donationIds: [],
+      completeness: { complete: false },
+    });
+
+    const scope = {
+      selection: { fundId: ORG_GENERAL },
+      gifts,
+      isLoading: false,
+      isError: false,
+      error: null,
+      errorStatus: null,
+      onRefresh: vi.fn(),
+    };
+
+    const listed = scopeContributionsToFund(rows, scope);
+    render(
+      <ContributionsFundFilterBar
+        scope={scope}
+        shownCount={listed.length}
+        onChange={vi.fn<() => void>()}
+      />,
+    );
+    const filter = screen.getByRole("region", { name: "Fund filter" });
+    expect(filter.textContent).toContain("$25.00 net giving in 1 gift");
+    expect(filter.textContent).toContain("Showing 0 of 1 gift");
+    expect(filter.textContent).not.toContain("older than");
+    expect(filter.textContent).toMatch(/imported gifts.*total.*list/i);
+    renderHub(listed, { hasFundGifts: gifts.giftCount > 0 });
+    expect(screen.queryByText("No contributions yet")).toBeNull();
+    expect(screen.getByText("No contributions to list")).toBeTruthy();
   });
 
   it("offers a refresh, not a dead button, when there are no gifts yet", () => {
@@ -560,7 +633,7 @@ describe("Contributions hub grid", () => {
     // single channel: card, bank-transfer and phone gifts all arrive the same
     // way.
     expect(
-      screen.getByText("Gifts appear here as soon as they're received."),
+      screen.getByText("Contributions appear here when they're received."),
     ).toBeTruthy();
     expect(screen.queryByText(/staff record|online/i)).toBeNull();
     expect(

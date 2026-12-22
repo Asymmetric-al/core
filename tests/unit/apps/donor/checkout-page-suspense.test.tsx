@@ -14,13 +14,18 @@ import {
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
-const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
+const answers = vi.hoisted<{ rows: unknown[] }>(() => ({ rows: [] }));
 
-const request = vi.hoisted(() => ({
+const request = vi.hoisted<{
+  host: string;
+  order: string[];
+  ready: Promise<void> | null;
+  session: null | { answer?: unknown; throws?: boolean };
+}>(() => ({
   host: "give.example.test",
-  order: [] as string[],
-  ready: null as Promise<void> | null,
-  session: null as null | { answer?: unknown; throws?: boolean },
+  order: [],
+  ready: null,
+  session: null,
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The streamed checkout needs a request store absent from Vitest. Counting host reads distinguishes the shell from the suspended body.

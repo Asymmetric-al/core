@@ -30,11 +30,11 @@ import {
   createServiceEveSessionIdentity,
 } from "@asym/api/eve/session-ownership";
 
-import { collectEveEngineeringMonitorEvidence } from "./collect";
 import {
   createEveMonitorGithubReader,
   runEveEngineeringMonitorFollowup,
 } from "./github";
+import { processMonitorSample } from "./sample";
 
 import type { EveEngineeringMonitorConfig } from "@asym/api/eve/engineering-monitors";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -237,56 +237,56 @@ async function runClaimedMonitor(input: {
       supabaseAdmin: input.supabaseAdmin,
     });
 
-    const evidence = await collectEveEngineeringMonitorEvidence({
+    await processMonitorSample({
       config: input.config,
       github: createEveMonitorGithubReader(input.installationId),
       now: input.now,
-    });
+      async save(item) {
+        const existing = await loadEveEngineeringFindingByDedupe({
+          dedupeKey: createEveEngineeringFindingDedupeKey({
+            evidence: item,
+            monitorId: input.config.id,
+          }),
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: input.config.tenantId,
+        });
 
-    for (const item of evidence) {
-      const dedupeKey = createEveEngineeringFindingDedupeKey({
-        evidence: item,
-        monitorId: input.config.id,
-      });
+        const finding = await upsertEveEngineeringFinding({
+          finding: prepareEveEngineeringFinding({
+            config: input.config,
+            evidence: item,
+            existing,
+            now: input.now.toISOString(),
+            runId,
+          }),
+          supabaseAdmin: input.supabaseAdmin,
+        });
 
-      const existing = await loadEveEngineeringFindingByDedupe({
-        dedupeKey,
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: input.config.tenantId,
-      });
+        findingCount += 1;
 
-      const finding = await upsertEveEngineeringFinding({
-        finding: prepareEveEngineeringFinding({
+        return finding;
+      },
+      followup: (finding) =>
+        runEveEngineeringMonitorFollowup({
+          auditStore: createEveAuditStore(input.supabaseAdmin),
           config: input.config,
-          evidence: item,
-          existing,
-          now: input.now.toISOString(),
-          runId,
+          finding,
+          governanceStore: createWorkerEveGovernanceStore(input.supabaseAdmin),
+          installationId: input.installationId,
+          policyConsult: consult,
         }),
-        supabaseAdmin: input.supabaseAdmin,
-      });
-
-      findingCount += 1;
-
-      const outcome = await runEveEngineeringMonitorFollowup({
-        auditStore: createEveAuditStore(input.supabaseAdmin),
-        config: input.config,
-        finding,
-        governanceStore: createWorkerEveGovernanceStore(input.supabaseAdmin),
-        installationId: input.installationId,
-        policyConsult: (actionId, targetKey) => consult(actionId, targetKey),
-      });
-
-      await recordEveEngineeringFindingDownstreamOutcomeForWorker({
-        findingId: finding.id,
-        outcome: { ...outcome },
-        supabaseAdmin: input.supabaseAdmin,
-      });
-      await enqueueEveEngineeringFindingNotifications({
-        request: { finding, sourceTrigger: `engineering-monitor:${runId}` },
-        supabaseAdmin: input.supabaseAdmin,
-      });
-    }
+      record: (finding, outcome) =>
+        recordEveEngineeringFindingDownstreamOutcomeForWorker({
+          findingId: finding.id,
+          outcome: { ...outcome },
+          supabaseAdmin: input.supabaseAdmin,
+        }),
+      notify: (finding) =>
+        enqueueEveEngineeringFindingNotifications({
+          request: { finding, sourceTrigger: `engineering-monitor:${runId}` },
+          supabaseAdmin: input.supabaseAdmin,
+        }),
+    });
 
     await finishEveEngineeringMonitorRunForWorker({
       completedAt: new Date().toISOString(),

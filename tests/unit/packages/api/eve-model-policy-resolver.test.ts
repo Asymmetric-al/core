@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { createClearedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
 import { resolveEveModelRole } from "../../../../packages/api/src/eve/model-policy/resolver";
@@ -14,6 +14,7 @@ const now = new Date("2026-07-17T12:00:00.000Z");
 
 function createPolicy(): EveModelPolicyRecord {
   const policy = createDefaultEveModelPolicy();
+  assert.isDefined(policy.roles.agent);
   policy.roles.agent.fallbacks.push({
     route: "direct_provider",
     providerId: "partner-gpu",

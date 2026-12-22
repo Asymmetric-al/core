@@ -273,7 +273,7 @@ describe("Eve engineering health monitors", () => {
     const nextEvidence = {
       ...evidence("stale_pull_request"),
       targetRevision: "def456",
-    } as EveEngineeringMonitorEvidence;
+    } satisfies EveEngineeringMonitorEvidence;
 
     expect(
       createEveEngineeringFindingDedupeKey({
