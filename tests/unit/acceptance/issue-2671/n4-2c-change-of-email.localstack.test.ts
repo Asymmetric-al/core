@@ -43,10 +43,12 @@ test.runIf(REQUIRED && !READY)(
   () => expect(READY).toBe(true),
 );
 
-const h = {
+const h: Parameters<typeof authRequest>[0] & {
+  sent: { to: string; subject: string; text: string }[];
+} = {
   jar: new Map<string, string>(),
-  tasks: [] as (() => Promise<void> | void)[],
-  sent: [] as { to: string; subject: string; text: string }[],
+  tasks: [],
+  sent: [],
 };
 
 function inRequest<Args extends unknown[], Result>(

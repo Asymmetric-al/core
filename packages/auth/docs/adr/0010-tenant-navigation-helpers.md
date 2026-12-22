@@ -37,6 +37,14 @@ The proxy renders a tenant address from a page whose own path has no tenant pref
    (R6), and the document's prefix off. See
    [0015](0015-organization-from-the-verified-name.md), decision 24.
 
+10. **Return home from a global 404 without assuming a membership.** Next.js
+    serves this document outside the dashboard layouts. `TenantRecoveryLink`
+    renders the app root on the server and during hydration. In the browser
+    it keeps only a recognized prefix from the visible address, including a
+    staff sub-role in Mission Control. On a verified name it never carries an
+    organization ID. The link opens a new document so the proxy checks the
+    current assignments again. The 404 itself reads no session or tenant data.
+
 [plan]: ../../../../docs/audits/core-crm-cms-database-target-architecture.md#52-choosing-the-tenant
 [reviews]: ../../../../docs/audits/core-crm-cms-database-implementation-record.md#11-council-reviews
 [issue]: https://github.com/Asymmetric-al/core/issues/2675

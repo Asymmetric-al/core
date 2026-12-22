@@ -1,22 +1,3 @@
-export type ActivityType =
-  | "gift"
-  | "note"
-  | "call"
-  | "email"
-  | "meeting"
-  | "pledge_started"
-  | "pledge_completed";
-
-export type GiftType =
-  | "Online"
-  | "Check"
-  | "Cash"
-  | "Bank Transfer"
-  | "Stock"
-  | "In-Kind";
-
-export type RecurringStatus = "active" | "completed" | "paused" | "cancelled";
-
 export interface Activity {
   id: string;
   type: string;

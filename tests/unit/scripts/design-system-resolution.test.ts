@@ -15,9 +15,9 @@ import path from "node:path";
 
 import parser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
-import { afterAll, describe, expect, it } from "vitest";
+import { assert, afterAll, describe, expect, it } from "vitest";
 
-import { designSystemConfig } from "../../../tooling/eslint-config/design-system.mjs";
+import { fixtureConfig } from "./support/design-system-config";
 
 function compareRuleIds(a: string | null, b: string | null) {
   const left = String(a);
@@ -191,7 +191,7 @@ const fixtureLinter = new ESLint({
         parserOptions: { ecmaFeatures: { jsx: true } },
       },
     },
-    ...designSystemConfig({ rootDir: fixture }),
+    ...fixtureConfig(fixture),
   ],
 });
 
@@ -205,7 +205,10 @@ async function lintFixture(source: string, workspace = "apps/donor") {
     source,
   );
 
-  return (await fixtureLinter.lintFiles([filename]))[0];
+  const [result] = await fixtureLinter.lintFiles([filename]);
+  assert.isDefined(result, filename);
+
+  return result;
 }
 
 describe("Core component resolution through actual ESLint configurations", () => {
@@ -225,6 +228,8 @@ describe("Core component resolution through actual ESLint configurations", () =>
         });
 
         const [fromRoot] = await actualLinter().lintText(source, { filePath });
+        assert.isDefined(local);
+        assert.isDefined(fromRoot);
         expect(messagesFor(local), `${workspace}: ${specifier}`).toHaveLength(
           1,
         );
@@ -246,7 +251,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
         expect(messagesFor(fromRoot).map(decision)).toEqual(
           messagesFor(local).map(decision),
         );
-        expect(messagesFor(local)[0].message).toContain("icon-xs");
+        expect(messagesFor(local)[0]?.message).toContain("icon-xs");
       }
     },
   );
@@ -260,6 +265,8 @@ describe("Core component resolution through actual ESLint configurations", () =>
       { filePath },
     );
 
+    assert.isDefined(auth);
+
     expect(
       auth.messages.filter((message) => message.ruleId?.startsWith("shadcn/")),
     ).toEqual([]);
@@ -268,6 +275,8 @@ describe("Core component resolution through actual ESLint configurations", () =>
       'import { AuthCardHeader } from "@asym/ui"; export const Probe = () => <AuthCardHeader className="bg-zinc-500 p-[13px] hovr:flex" style={{width:13}}/>;',
       { filePath },
     );
+
+    assert.isDefined(invalid);
 
     expect(messagesFor(invalid)).toEqual([]);
     expect(
@@ -288,6 +297,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       path.join(root, "packages/ui/components/shadcn/button-component.tsx"),
     ]);
 
+    assert.isDefined(result);
     expect(
       result.messages.filter((message) =>
         message.ruleId?.startsWith("shadcn/"),
@@ -302,7 +312,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(result)).toHaveLength(1);
-    expect(messagesFor(result)[0].message).toContain("<Button>");
+    expect(messagesFor(result)[0]?.message).toContain("<Button>");
   });
 
   it("follows shared bindings through a mixed physical barrel and className forwarding", async () => {
@@ -316,7 +326,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
         message.message.includes("icon-xs"),
       ),
     ).toBe(true);
-    expect(messagesFor(result)[0].message).toContain(
+    expect(messagesFor(result)[0]?.message).toContain(
       "forwards className to <Button>",
     );
   });
@@ -410,7 +420,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(invalid)).toHaveLength(1);
-    expect(messagesFor(invalid)[0].message).toContain("<Button>");
+    expect(messagesFor(invalid)[0]?.message).toContain("<Button>");
   });
 
   it("attributes caller classes to the actual Base UI rendered Button", async () => {
@@ -421,8 +431,8 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(result)).toHaveLength(1);
-    expect(messagesFor(result)[0].message).toContain("<Button>");
-    expect(messagesFor(result)[0].message).toContain("icon-xs");
+    expect(messagesFor(result)[0]?.message).toContain("<Button>");
+    expect(messagesFor(result)[0]?.message).toContain("icon-xs");
   });
 
   it("keeps native render presentation caller-owned only for proven classless Base UI wrappers", async () => {
@@ -473,7 +483,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(invalid)).toHaveLength(1);
-    expect(messagesFor(invalid)[0].message).toContain("<ButtonLink>");
+    expect(messagesFor(invalid)[0]?.message).toContain("<ButtonLink>");
   });
 
   it("retains a styled owner's protection on its native render target", async () => {
@@ -482,7 +492,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(result)).toHaveLength(1);
-    expect(messagesFor(result)[0].message).toContain("<Button>");
+    expect(messagesFor(result)[0]?.message).toContain("<Button>");
   });
 
   it("invalidates classless-owner proof when its own implementation gains styling", async () => {
@@ -506,7 +516,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       utimesSync(file, changed, changed);
       const result = await lintFixture(probe);
       expect(messagesFor(result)).toHaveLength(1);
-      expect(messagesFor(result)[0].message).toContain("<DialogTrigger>");
+      expect(messagesFor(result)[0]?.message).toContain("<DialogTrigger>");
     } finally {
       writeFileSync(file, source);
       const restored = new Date(Date.now() + 4000);
@@ -597,8 +607,8 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(result)).toHaveLength(1);
-    expect(messagesFor(result)[0].message).toContain("<Button>");
-    expect(messagesFor(result)[0].message).toContain("icon-xs");
+    expect(messagesFor(result)[0]?.message).toContain("<Button>");
+    expect(messagesFor(result)[0]?.message).toContain("icon-xs");
   });
 
   it("does not treat arbitrary external namespace re-exports as raw Base UI", async () => {
@@ -644,6 +654,6 @@ describe("Core component resolution through actual ESLint configurations", () =>
     );
 
     expect(messagesFor(result)).toHaveLength(1);
-    expect(messagesFor(result)[0].message).toContain("<DialogTrigger>");
+    expect(messagesFor(result)[0]?.message).toContain("<DialogTrigger>");
   });
 });

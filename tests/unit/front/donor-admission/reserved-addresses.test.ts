@@ -13,20 +13,17 @@ import {
   resetOnMode,
 } from "./fixtures";
 
-import type { Answer, Init } from "./fixtures";
+import type { AdmissionState, Init } from "./fixtures";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A reserved path must never reach session refresh. The synthetic getUser write makes a late refusal visible even for a signed-out visitor.

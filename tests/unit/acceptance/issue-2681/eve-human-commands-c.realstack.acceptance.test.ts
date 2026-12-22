@@ -1270,7 +1270,7 @@ describe.skipIf(!ADMIN_URL)(
             { attestation: stale },
             { attestation: others },
             { attestation: randomUUID() },
-          ] as ActivateOptions[]) {
+          ] satisfies ActivateOptions[]) {
             await expect(
               activate(w.opA, manifest, target, options),
             ).resolves.toMatchObject({

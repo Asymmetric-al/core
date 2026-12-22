@@ -7,7 +7,16 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ReportsCharts } from "../../../../../../apps/admin/app/(app)/reports/reports-charts";
 
@@ -176,5 +185,61 @@ describe("Reports charts layout", () => {
     expect(region.textContent).toContain(
       "Different donors giving to each fund",
     );
+  });
+});
+
+describe("Reports chart keyboard stops", () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function measure(this: HTMLElement) {
+        return this.classList.contains("recharts-responsive-container")
+          ? new DOMRect(0, 0, 600, 288)
+          : new DOMRect();
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("names each chart's keyboard stop with its own title on wide screens", async () => {
+    await renderAt(1440);
+
+    for (const title of ["Giving by fund", "Donors by fund"]) {
+      const chart = await screen.findByRole(
+        "application",
+        { name: title },
+        { timeout: 10_000 },
+      );
+
+      expect(chart.tagName.toLowerCase()).toBe("svg");
+      expect(chart.getAttribute("tabindex")).toBe("0");
+      expect(screen.getByRole("region", { name: title }).contains(chart)).toBe(
+        true,
+      );
+    }
+
+    expect(screen.getAllByRole("application")).toHaveLength(2);
+  });
+
+  it("names the switchable chart for the series it shows below lg", async () => {
+    await renderAt(390);
+
+    await expect(
+      screen.findByRole(
+        "application",
+        { name: "Giving by fund" },
+        { timeout: 10_000 },
+      ),
+    ).resolves.toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Donors" }));
+    await expect(
+      screen.findByRole(
+        "application",
+        { name: "Donors by fund" },
+        { timeout: 10_000 },
+      ),
+    ).resolves.toBeTruthy();
   });
 });
