@@ -1,7 +1,7 @@
 -- AL-3339 / ISM-24. The rule save has no trusted preview, test run or activity
 -- log evidence. Keep the authenticated command as inert as the admin POST.
 -- EXPAND-EXCEPTION: The REVOKE removes only the schema CREATE needed in this transaction to replace the command as its owner. issue=AL-3339
--- Down: rollback_20270278010000_al3339_ism24_automation_rule_save.sql
+-- Down: rollback_20270311120000_al3339_ism24_automation_rule_save.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
