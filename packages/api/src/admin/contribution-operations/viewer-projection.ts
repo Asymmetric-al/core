@@ -63,6 +63,7 @@ export interface ContributionReceiptDeliveryView {
 export type ViewerProjectedContributionDetail = ContributionDetail & {
   canReviewPostedChanges?: boolean;
   canResolveHolds?: boolean;
+  canSetDeductibility?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
   /**

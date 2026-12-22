@@ -114,7 +114,7 @@ function jsonRequest(method: string, body: unknown) {
 }
 
 describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers", () => {
-  it("gates every fund handler with withOperation and contributions.manage_settings", async () => {
+  it("gates every fund command with contributions.manage_settings", async () => {
     const staff = { ...administrator, isTenantAdmin: false };
     network.mockImplementation(
       callerFetch(staff, async () => {
@@ -124,7 +124,6 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     vi.stubGlobal("fetch", network);
 
     const routes = [
-      [listFunds, "GET"],
       [createFund, "POST"],
       [updateFund, "PATCH"],
       [setVisibility, "POST"],
@@ -133,7 +132,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       [pinFund, "POST"],
     ] as const;
 
-    expect(routes).toHaveLength(7);
+    expect(routes).toHaveLength(6);
 
     for (const [handler, method] of routes) {
       const response = await handler(
@@ -148,6 +147,35 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
         error: "Forbidden: requires contributions.manage_settings",
       });
     }
+  });
+
+  it("AL-575: lists the funds for Finance, and for no staff member without contributions.apply_corrections", async () => {
+    const headersOf = (staff: typeof administrator) => ({
+      headers: callerHeaders(staff),
+    });
+
+    const url = "http://admin.test/api/admin/organization-funds";
+    const finance = { ...administrator, isTenantAdmin: false };
+    network.mockImplementation(
+      callerFetch(finance, async () => Response.json([])),
+    );
+    vi.stubGlobal("fetch", network);
+    expect(
+      (await listFunds(new NextRequest(url, headersOf(finance)))).status,
+    ).toBe(200);
+
+    const care = { ...finance, staffRole: "member_care" as const };
+    network.mockImplementation(
+      callerFetch(care, async () => {
+        throw new Error("A refused caller must not access fund data");
+      }),
+    );
+
+    const response = await listFunds(new NextRequest(url, headersOf(care)));
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Forbidden: requires contributions.apply_corrections",
+    });
   });
 
   it("GET lists organization-level funds on sessionClient under the caller tenant with no-store", async () => {
@@ -190,6 +218,14 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     expect(requests[0]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_ID}`);
     expect(requests[0]?.searchParams.get("fund_kind")).toBe("eq.organization");
     expect(requests[0]?.searchParams.get("system_purpose")).toBe("is.null");
+    expect(requests[0]?.searchParams.get("select")?.split(",")).toEqual(
+      expect.arrayContaining([
+        "deductibility_policy",
+        "goods_services_fmv",
+        "quid_pro_quo",
+        "in_kind_description",
+      ]),
+    );
   });
 
   it("POST creates an organization-level fund via create_organization_fund RPC and rejects blank/control/bidi names", async () => {
