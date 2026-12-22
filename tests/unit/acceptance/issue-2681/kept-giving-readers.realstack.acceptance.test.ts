@@ -92,6 +92,9 @@ const POSTED_LINE_RELATIONS = new Set([
   "posted_gift_revision_state",
 ]);
 
+const GROWN_TABLES =
+  "public.donations, public.donation_intake_lines, public.posted_gifts, public.posted_gift_lines";
+
 const STAFF_ROLES = [
   "finance",
   "mobilizer",
@@ -327,7 +330,13 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
-    afterAll(() => db.end());
+    afterAll(async () => {
+      try {
+        await db.query(`VACUUM (FULL) ${GROWN_TABLES}`);
+      } finally {
+        await db.end();
+      }
+    });
 
     const kit = postingKit(db, thisMonth);
 
