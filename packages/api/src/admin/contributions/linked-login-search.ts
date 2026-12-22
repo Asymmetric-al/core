@@ -106,12 +106,13 @@ export async function donorIdsLinkedToMatchingLogins(
   sessionClient: Reader,
   tenantId: string,
   term: string,
+  room = LINKED_LOGIN_MATCH_CAP,
 ): Promise<string[]> {
   const seenPartyIds = new Set<string>();
   const donorIds: string[] = [];
   let after: string | null = null;
 
-  while (donorIds.length < LINKED_LOGIN_MATCH_CAP) {
+  while (donorIds.length < room) {
     const links = await organizationLinksAfter(sessionClient, tenantId, after);
 
     if (links.length === 0) {
@@ -139,7 +140,7 @@ export async function donorIdsLinkedToMatchingLogins(
         sessionClient,
         tenantId,
         newPartyIds,
-        LINKED_LOGIN_MATCH_CAP - donorIds.length,
+        room - donorIds.length,
       )),
     );
     const lastLink = links.at(-1);

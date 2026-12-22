@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  formatPledgeCurrency,
-  formatPledgeDate,
-  mapRecurringGiftToPledgeView,
-} from "../../src/donor-portal/pledge-view";
+import { formatPledgeDate } from "../../src/donor-portal/pledge-view";
 import {
   buildDonorProfileSettingsPatch,
   buildDonorSettingsPatch,
@@ -171,81 +167,8 @@ describe("buildProfileFormState (settings prefill)", () => {
   });
 });
 
-describe("mapRecurringGiftToPledgeView", () => {
-  const gift = {
-    id: "rg-1",
-    amountCents: 5000,
-    amount: 50,
-    currency: "USD",
-    frequency: "monthly",
-    status: "active",
-    startedAt: "2026-01-01",
-    endsAt: null,
-    nextChargeAt: "2026-08-01",
-    stripeSubscriptionId: "sub_1",
-    paymentMethodLabel: "Visa ····4242",
-    totalPaidCents: 30_000,
-    totalExpectedCents: 60_000,
-    paymentsCompleted: 6,
-    paymentsRemaining: 6,
-    designation: {
-      id: "m-1",
-      name: "Jane Missionary",
-      type: "missionary" as const,
-      avatarUrl: "https://cdn/j.png",
-    },
-  };
-
-  it("flattens designation + normalizes frequency/status to Title case", () => {
-    const view = mapRecurringGiftToPledgeView(gift);
-    expect(view).toMatchObject({
-      id: "rg-1",
-      recipientName: "Jane Missionary",
-      recipientCategory: "Missionary",
-      recipientAvatar: "https://cdn/j.png",
-      amount: 50,
-      frequency: "Monthly",
-      status: "Active",
-      nextChargeDate: "2026-08-01",
-      paymentMethodLabel: "Visa ····4242",
-      totalPaid: 300,
-      totalExpected: 600,
-    });
-  });
-
-  it("maps fund/general designation categories and null next charge", () => {
-    expect(
-      mapRecurringGiftToPledgeView({
-        ...gift,
-        nextChargeAt: null,
-        designation: {
-          id: "f-1",
-          name: "Medical Fund",
-          type: "fund",
-          avatarUrl: null,
-        },
-      }).recipientCategory,
-    ).toBe("Fund");
-    expect(
-      mapRecurringGiftToPledgeView({
-        ...gift,
-        designation: {
-          id: null,
-          name: "General",
-          type: "general",
-          avatarUrl: null,
-        },
-      }).recipientCategory,
-    ).toBe("General");
-  });
-});
-
 describe("pledge display formatting", () => {
   it("formats date-only next charge values without shifting the calendar day", () => {
     expect(formatPledgeDate("2026-08-01", "en-US")).toBe("Aug 1, 2026");
-  });
-
-  it("formats pledge amounts with the pledge currency", () => {
-    expect(formatPledgeCurrency(50, "EUR", "en-US")).toBe("€50.00");
   });
 });

@@ -18,8 +18,12 @@
       "@/*": ["../../../../packages/ui/*"],
       "@ui-sdk/core/testing": [
         "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.d.ts"
+      ],
+      "@/features/mission-control/*": [
+        "../../../../apps/admin/features/mission-control/*"
       ]
-    }
+    },
+    "allowJs": true
   },
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": []

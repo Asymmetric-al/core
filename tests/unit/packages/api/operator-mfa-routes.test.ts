@@ -44,8 +44,8 @@ vi.hoisted(() => {
 const h = vi.hoisted(() => ({
   operator: true,
   level: "aal1",
-  factors: [] as unknown[],
-  history: [] as unknown[],
+  factors: new Array<unknown>(),
+  history: new Array<unknown>(),
   challengeAndVerify: vi.fn(),
   enroll: vi.fn(),
   unenroll: vi.fn(),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   givingMix,
@@ -117,6 +117,9 @@ describe("one period everywhere", () => {
     expect(givingYear(gifts, NOW).last12Cents).toBe(chartCents);
     expect(givingYear(gifts, NOW).last12Cents).toBe(15_000);
     const mix = givingMix(gifts, NOW);
+    assert(mix.recurringCents !== null);
+    assert(mix.oneTimeCents !== null);
+    assert(mix.offlineCents !== null);
     expect(mix.recurringCents + mix.oneTimeCents + mix.offlineCents).toBe(
       chartCents,
     );

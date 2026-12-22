@@ -32,12 +32,14 @@ describe("missionary task routes (AL-2678)", () => {
     const calls: string[] = [];
     offlineCaller(
       async (url, req) => {
-        calls.push(url.pathname);
+        calls.push(`${url.pathname}?id=${url.searchParams.get("id")}`);
         await expect(req.json()).resolves.toEqual({});
 
-        return Response.json([
-          { id: taskId, title: "Call", donor_id: null, sort_key: 1 },
-        ]);
+        return Response.json(
+          url.searchParams.has("id")
+            ? []
+            : [{ id: taskId, title: "Call", donor_id: null, sort_key: 1 }],
+        );
       },
       { role: "missionary" },
     );
@@ -47,7 +49,10 @@ describe("missionary task routes (AL-2678)", () => {
     const response = await getHandler(request("GET", undefined));
     expect(mapper.mock.calls[0]?.[0]).toMatchObject({ id: taskId });
     expect(mapper.mock.calls[0]?.[0]).not.toHaveProperty("missionary_id");
-    expect(calls).toEqual(["/rest/v1/rpc/missionary_own_tasks"]);
+    expect(calls).toEqual([
+      "/rest/v1/rpc/missionary_own_tasks?id=null",
+      `/rest/v1/rpc/missionary_own_tasks?id=gt.${taskId}`,
+    ]);
     const { tasks } = tasksResponseSchema.parse(await response.json());
     expect(tasks).toMatchObject([{ id: taskId, title: "Call" }]);
     expect(tasks[0]).not.toHaveProperty("missionary_id");

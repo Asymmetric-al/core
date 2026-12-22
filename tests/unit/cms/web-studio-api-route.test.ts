@@ -50,7 +50,7 @@ describe("writes to /web-studio/api", () => {
   it.each(["POST", "PATCH", "PUT", "DELETE"])(
     "%s from another origin is refused with JSON before Payload runs",
     async (method) => {
-      for (const headers of [
+      for (const headers of Array.of<Record<string, string>>(
         { origin: "https://evil.example" },
         { origin: "https://donor.example.org" },
         { origin: "null" },
@@ -58,7 +58,7 @@ describe("writes to /web-studio/api", () => {
         { "sec-fetch-site": "same-site" },
         { referer: "https://evil.example/form" },
         {},
-      ]) {
+      )) {
         const inner = handler();
         const response = await call(sameOriginWrites(inner), method, headers);
         expect(response.status, JSON.stringify(headers)).toBe(403);
@@ -79,11 +79,11 @@ describe("writes to /web-studio/api", () => {
   );
 
   it("from the same origin reaches Payload", async () => {
-    for (const headers of [
+    for (const headers of Array.of<Record<string, string>>(
       { origin: ORIGIN },
       { "sec-fetch-site": "same-origin" },
       { referer: `${ORIGIN}/web-studio/collections/pages/7` },
-    ]) {
+    )) {
       const inner = handler();
       const response = await call(sameOriginWrites(inner), "PATCH", headers);
       expect(response.status).toBe(200);

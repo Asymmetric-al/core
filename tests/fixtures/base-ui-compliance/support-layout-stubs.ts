@@ -1,6 +1,10 @@
 import { useState } from "react";
 
-import type { SupportLabel, SupportMacro } from "@asym/database/hooks";
+import type {
+  SupportLabel,
+  SupportMacro,
+  SupportSavedView,
+} from "@asym/database/hooks";
 
 const agents = [
   { id: "agent-a", name: `${"W".repeat(75)} Lastname`, avatarUrl: null },
@@ -38,10 +42,35 @@ const macros = [
   ownerAgentId: null,
   name,
   description: null,
-  actions: [{ kind: "set_status", status: "waiting" }],
+  actions: [{ kind: "set_status", status: "pending" }],
   createdAt: "2026-10-01T00:00:00.000Z",
   updatedAt: "2026-10-01T00:00:00.000Z",
 }));
+
+const inboxState = {
+  view: "all",
+  layout: "board",
+  status: "all",
+  q: "",
+  labelSlugs: [],
+  assignee: "",
+  selectedConversationId: null,
+  section: "inbox",
+} as const;
+
+const savedViews: SupportSavedView[] = [
+  {
+    id: "priority",
+    slug: "priority",
+    name: "Priority escalations",
+    tenantId: "tenant-a",
+    ownerAgentId: null,
+    scope: "workspace",
+    filter: { ...inboxState, status: "open", labelSlugs: [] },
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+];
 
 const reportState = {
   from: "2026-10-01T00:00:00.000Z",
@@ -71,7 +100,16 @@ export function useSupportInboxes() {
 }
 
 export function useSupportLabels() {
-  return { data: labels };
+  return {
+    data: labels,
+    isError: false,
+    isLoading: false,
+    refetch: () => Promise.resolve(),
+  };
+}
+
+export function useDeleteSupportLabel() {
+  return { mutateAsync: () => Promise.resolve() };
 }
 
 export function LabelManagerDialog() {
@@ -162,5 +200,31 @@ export function useSupportReportRouteState() {
       setState((previous) => ({ ...previous, ...patch }));
     },
     resetState: () => setState(reportState),
+  };
+}
+
+export function useSupportSavedViews() {
+  return {
+    data: savedViews,
+    access: { agentId: "agent-b", canManageAll: true },
+  };
+}
+
+export function useSaveSupportSavedView() {
+  return { isPending: false, mutateAsync: () => Promise.resolve() };
+}
+
+export function useDeleteSupportSavedView() {
+  return { isPending: false, mutateAsync: () => Promise.resolve() };
+}
+
+export function useSupportInboxState() {
+  const [state, setState] = useState(inboxState);
+
+  return {
+    state,
+    setState: (patch: Partial<typeof inboxState>) => {
+      setState((previous) => ({ ...previous, ...patch }));
+    },
   };
 }

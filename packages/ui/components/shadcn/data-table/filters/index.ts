@@ -2,10 +2,6 @@ export { FilterBuilder, ActiveFilters } from "./filter-builder";
 
 export { FilterRow } from "./filter-row";
 
-export { DateRangeFilter, QuickDateFilter } from "./date-range-filter";
-
-export { DATE_RANGE_PRESETS } from "./date-range-presets";
-
 export {
   FilterTextInput,
   FilterNumberInput,
@@ -34,12 +30,10 @@ export {
   getDefaultValue,
   createFilterCondition,
   createEmptyFilterState,
-  createFilterGroup,
   filterGroupsOf,
   filterStateOfGroups,
   serializeFilter,
   deserializeFilter,
-  isFilterActive,
   countActiveFilters,
 } from "./types";
 
@@ -55,7 +49,6 @@ export type {
   FilterConditionGroup,
   AdvancedFilterState,
   SavedFilter,
-  DateRangePreset,
 } from "./types";
 
 export type {

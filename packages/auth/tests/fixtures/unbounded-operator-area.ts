@@ -40,10 +40,6 @@ interface Refresh {
 
 const loggedProblems = new Set<string>();
 
-export function resetOperatorAreaLogForTests(): void {
-  loggedProblems.clear();
-}
-
 function logOnce(problem: string, message: string): void {
   if (loggedProblems.has(problem)) {
     return;

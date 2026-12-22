@@ -51,9 +51,12 @@ export function scannedTestFiles(files: readonly string[]) {
   return files.filter((file) => TEST_FILE_PATTERN.test(file)).sort();
 }
 
-const gitEnvironment = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-);
+const gitEnvironment = {
+  NODE_ENV: process.env.NODE_ENV,
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+  ),
+};
 
 export type TrackedLink = { file: string; kind: "link" | "submodule" };
 
