@@ -630,15 +630,15 @@ const READERS = {
 
 const NOT_CALLED = {
   "public.checkout_giving_config(text,jsonb,text,uuid)":
-    "needs an admitted Site with an active domain",
+    "needs an admitted Site with an active domain; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
-    "reached only through checkout_giving_config",
+    "reached only through checkout_giving_config; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
     "reached only through checkout_giving_config",
   "public.read_public_worker_frame(text,text,uuid)":
-    "needs a published Site release admitted for a host",
+    "needs a published Site release admitted for a host; issue-2680/public-frames.realstack covers restricted and high-risk workers",
   "public.read_public_project_frame(text,text,uuid)":
-    "needs a published Site release admitted for a host",
+    "needs a published Site release admitted for a host; issue-2680/public-frames.realstack covers restricted and high-risk workers",
   "public.gift_receipt_file_claim(integer,integer)":
     "claims from the receipt queue of every tenant",
   "private.receipt_file_projection_proof(uuid,jsonb)":

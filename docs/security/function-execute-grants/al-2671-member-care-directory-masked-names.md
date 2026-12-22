@@ -1,4 +1,4 @@
-## AL-2671 foundation review FR-38: Care's directory masks restricted and high-risk workers
+## AL-2671 member care directory masks restricted and high-risk workers (foundation review FR-38)
 
 | Function                                                 | Security | EXECUTE grantees (exact)            |
 | -------------------------------------------------------- | -------- | ----------------------------------- |
