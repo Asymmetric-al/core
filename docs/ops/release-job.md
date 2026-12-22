@@ -3286,8 +3286,21 @@ SELECT g.tenant_id, g.id, g.paid_at
 
 A row of the second query whose `paid_at` is empty lacks payment time in its
 accepted evidence. It answers `staged_gift_payment_time_unknown` and does not
-post. For a reconciliation adoption, check the selected case before adopting.
-Prefer signed payment evidence when available. Another comparison for the same
+post. Prefer signed payment evidence when available. Before adopting a
+reconciliation snapshot through the API, have an authorized database operator
+check the selected case. The parked-work screen does not show its payment time.
+In psql, set `tenant_id` and `case_id` to the two UUIDs for this decision.
+
+```sql
+SELECT c.kind, c.provider_object ->> 'paid_at' AS paid_at_epoch_seconds
+  FROM public.payment_event_cases AS c
+ WHERE c.tenant_id = :'tenant_id'::uuid AND c.id = :'case_id'::uuid
+   AND c.provenance = 'reconciliation' AND c.event_id IS NULL
+   AND c.resolved_at IS NULL;
+```
+
+If this returns no row, recheck the organization and case before proceeding.
+An empty time means the gift will wait. Another comparison for the same
 PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
 keep the gift on hold for finance review. Repeating the decision or changing
 the issuer's zone cannot add evidence. There is no supported command to add
@@ -3299,8 +3312,10 @@ and create triggers on `public.legal_entities`, `public.staged_gifts`,
 of `public.staged_gifts` before release.
 The pre-launch lock review assumes a small or empty table. Installing the
 triggers blocks writers on those tables until the scan and updates
-above commit. The timeout bounds lock acquisition only. If the transaction
-rolls back with lock timeout `55P03` or deadlock `40P01`, check which files
+above commit. The timeout bounds lock acquisition only. The second migration
+requests the staging lock without waiting so a concurrent refund can finish
+updating the intake. If either file rolls back with a lock conflict or
+timeout (`55P03`) or deadlock (`40P01`), check which files
 committed and retry the release once the competing work has finished.
 
 **Database rollback requires a maintenance window.** Prefer a forward repair

@@ -81,6 +81,9 @@
 --
 -- Locks: take the SHARE ROW EXCLUSIVE lock required by CREATE TRIGGER on
 -- public.donations before public.staged_gifts, matching payment writers.
+-- A refund can write staged_gifts before updating donations. If it holds
+-- the staged lock, fail this transaction with 55P03 instead of waiting
+-- for the refund while blocking its intake update.
 -- Trigger creation also locks public.parked_provider_resolutions and
 -- public.legal_entities through COMMIT. Check volume before release. Item 7 scans for
 -- waiting gifts while these locks are held and item 8 updates only the
@@ -253,6 +256,7 @@ REVOKE ALL ON FUNCTION private.staged_gifts_resolve_gift_date()
 -- Take the intake trigger's lock now. A writer that already modified an
 -- intake can finish staging it before we lock the staged gift table.
 LOCK TABLE public.donations IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.staged_gifts IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 
 CREATE TRIGGER staged_gifts_resolve_gift_date
   BEFORE INSERT OR UPDATE OF paid_at, gift_date, gift_date_time_zone ON public.staged_gifts

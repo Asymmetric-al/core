@@ -584,6 +584,56 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("keeps the selected payment time until the issuer sets a zone, then dates both gift and intake", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.legal_entities SET tax_time_zone = NULL WHERE id = $1",
+          [A.entity],
+        );
+
+        const { donationId } = await snapshotAdopted(A, admin);
+
+        await role(db, null);
+
+        const waiting = await db.query(
+          `SELECT extract(epoch FROM paid_at)::integer AS paid_at, gift_date, gift_date_time_zone
+             FROM public.staged_gifts WHERE tenant_id = $1 AND donation_id = $2`,
+          [A.tenant, donationId],
+        );
+
+        expect(waiting.rows).toEqual([
+          { paid_at: now() - 7200, gift_date: null, gift_date_time_zone: null },
+        ]);
+
+        const configured = await asCaller(
+          db,
+          admin,
+          "SELECT public.set_legal_entity_tax_time_zone($1, $2, $3, $4)",
+          [A.tenant, A.entity, "America/New_York", "Date waiting gifts"],
+        );
+
+        expect(configured.ok, configured.message).toBe(true);
+        await role(db, null);
+
+        const dated = await db.query(
+          `SELECT s.gift_date_time_zone AS zone,
+                  s.gift_date = (to_timestamp($3) AT TIME ZONE 'America/New_York')::date AS correct_date,
+                  d.gift_date = s.gift_date AS mirrored
+             FROM public.staged_gifts s
+             JOIN public.donations d ON d.tenant_id = s.tenant_id AND d.id = s.donation_id
+            WHERE s.tenant_id = $1 AND s.donation_id = $2`,
+          [A.tenant, donationId, now() - 7200],
+        );
+
+        expect(dated.rows).toEqual([
+          { zone: "America/New_York", correct_date: true, mirrored: true },
+        ]);
+      }));
+
     it("after a snapshot adoption, a late signed processing or payment_failed event is stale: the gift stays completed and no money row moves, while a pending intake with no adoption still moves to processing", () =>
       inTx(async () => {
         const { A, B } = await seedTwoTenants(db);
