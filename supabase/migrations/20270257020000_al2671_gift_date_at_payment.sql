@@ -15,9 +15,10 @@
 --    payload's created, checked when the event was applied); for a paid
 --    invoice, LEAST(event_created_at, status_transitions.paid_at), the paid
 --    time tenant_guard.apply_invoice already uses. With no event (a payment
---    adopted from reconciliation), the reconciliation snapshot's paid_at for
---    the same payment, account and mode. Nothing here reads clock or session
---    time.
+--    adopted from reconciliation), only the snapshot finance selected for
+--    this gift. The resolution is inserted after the staged gift, so its
+--    AFTER INSERT trigger supplies that payment time in the same transaction.
+--    Nothing here reads clock or session time.
 -- 2. Trigger staged_gifts_resolve_gift_date (BEFORE INSERT, and BEFORE UPDATE
 --    OF the three columns), on line-based staged gifts only. On insert, which
 --    is when a payment is recorded as succeeded (or a paid invoice applied),
@@ -59,7 +60,7 @@
 --    zone, date the gift and its intake together. Otherwise item 3 dates
 --    them when staff set the zone. Never substitute the session's date.
 -- 8. Trigger staged_gifts_date_intake (AFTER INSERT, and AFTER UPDATE OF
---    gift_date), on line-based staged gifts: the statement that dates the
+--    paid_at or gift_date), on line-based staged gifts: the statement that dates the
 --    staged gift, at payment (item 2) or when its zone is set (item 3), also
 --    writes that date into public.donations.gift_date of its intake row. One
 --    write, at resolution: an intake row's date is otherwise never written.
@@ -78,9 +79,10 @@
 -- 8 and 9 never touch either. Posted gifts are immutable and none exists on
 -- the hosted databases. Item 7 leaves posted gifts and their intakes alone.
 --
--- Locks: CREATE TRIGGER on public.staged_gifts and public.donations (listed
--- large tables) and on public.legal_entities takes SHARE ROW EXCLUSIVE
--- until COMMIT. Check staging volume before release. Item 7 scans for
+-- Locks: take the SHARE ROW EXCLUSIVE lock required by CREATE TRIGGER on
+-- public.donations before public.staged_gifts, matching payment writers.
+-- Trigger creation also locks public.parked_provider_resolutions and
+-- public.legal_entities through COMMIT. Check volume before release. Item 7 scans for
 -- waiting gifts while these locks are held and item 8 updates only the
 -- corresponding intakes whose dates differ. No posted row is updated.
 --
@@ -125,12 +127,18 @@ AS $$
     ),
     (
       SELECT pg_catalog.to_timestamp((c.provider_object ->> 'paid_at')::DOUBLE PRECISION)
-        FROM public.payment_event_cases AS c
+        FROM public.parked_provider_resolutions AS r
+        JOIN public.payment_event_cases AS c
+          ON c.tenant_id = r.tenant_id AND c.id = r.item_id
         JOIN public.donations AS d
-          ON d.tenant_id = c.tenant_id
-         AND d.id = p_donation_id
+          ON d.tenant_id = r.tenant_id AND d.id = r.donation_id
        WHERE p_stripe_event_id IS NULL
-         AND c.tenant_id = p_tenant_id
+         AND r.tenant_id = p_tenant_id
+         AND r.donation_id = p_donation_id
+         AND r.item_kind = 'event_case' AND r.outcome = 'adopted'
+         AND r.evidence_event_id IS NULL
+         AND r.payment_object_id = p_payment_intent_id
+         AND r.provider_account_ref = d.provider_account_ref AND r.livemode = d.livemode
          AND c.provenance = 'reconciliation'
          AND c.event_id IS NULL
          AND c.payment_object_id = p_payment_intent_id
@@ -138,8 +146,6 @@ AS $$
          AND c.livemode = d.livemode
          AND pg_catalog.jsonb_typeof(c.provider_object -> 'paid_at') = 'number'
          AND (c.provider_object ->> 'paid_at') ~ '^[1-9][0-9]{0,10}$'
-       ORDER BY c.created_at DESC, c.id DESC
-       LIMIT 1
     )
   );
 $$;
@@ -162,13 +168,22 @@ BEGIN
       RETURN NEW;
     END IF;
 
-    NEW.paid_at := COALESCE(
-      private.staged_gift_paid_at(NEW.tenant_id, NEW.donation_id, NEW.stripe_event_id, NEW.stripe_payment_intent_id),
-      NEW.paid_at
-    );
+    IF NEW.stripe_event_id IS NOT NULL THEN
+      NEW.paid_at := COALESCE(
+        private.staged_gift_paid_at(NEW.tenant_id, NEW.donation_id, NEW.stripe_event_id, NEW.stripe_payment_intent_id),
+        NEW.paid_at
+      );
+    END IF;
     NEW.gift_date := NULL;
     NEW.gift_date_time_zone := NULL;
+  END IF;
 
+  -- A snapshot adoption records the selected case just after staging.
+  -- Use the same issuer lock and conversion when that payment time arrives.
+  IF TG_OP = 'INSERT' OR (
+    OLD.intake_format = 'line_based' AND OLD.paid_at IS NULL AND OLD.gift_date IS NULL
+    AND NEW.paid_at IS NOT NULL AND NEW.gift_date IS NULL AND NEW.gift_date_time_zone IS NULL
+  ) THEN
     IF NEW.paid_at IS NULL THEN
       RETURN NEW;
     END IF;
@@ -235,10 +250,46 @@ ALTER FUNCTION private.staged_gifts_resolve_gift_date() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.staged_gifts_resolve_gift_date()
   FROM PUBLIC, anon, authenticated, service_role;
 
+-- Take the intake trigger's lock now. A writer that already modified an
+-- intake can finish staging it before we lock the staged gift table.
+LOCK TABLE public.donations IN SHARE ROW EXCLUSIVE MODE;
+
 CREATE TRIGGER staged_gifts_resolve_gift_date
   BEFORE INSERT OR UPDATE OF paid_at, gift_date, gift_date_time_zone ON public.staged_gifts
   FOR EACH ROW
   EXECUTE FUNCTION private.staged_gifts_resolve_gift_date();
+
+CREATE FUNCTION private.date_adopted_snapshot_gift()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_paid_at TIMESTAMPTZ;
+BEGIN
+  v_paid_at := private.staged_gift_paid_at(NEW.tenant_id, NEW.donation_id, NULL, NEW.payment_object_id);
+  IF v_paid_at IS NOT NULL THEN
+    UPDATE public.staged_gifts AS s
+       SET paid_at = v_paid_at
+     WHERE s.tenant_id = NEW.tenant_id AND s.donation_id = NEW.donation_id
+       AND s.stripe_payment_intent_id = NEW.payment_object_id AND s.stripe_event_id IS NULL
+       AND s.intake_format = 'line_based' AND s.status <> 'posted'
+       AND s.paid_at IS NULL AND s.gift_date IS NULL;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+ALTER FUNCTION private.date_adopted_snapshot_gift() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.date_adopted_snapshot_gift()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER date_adopted_snapshot_gift
+  AFTER INSERT ON public.parked_provider_resolutions
+  FOR EACH ROW
+  WHEN (NEW.item_kind = 'event_case' AND NEW.outcome = 'adopted' AND NEW.evidence_event_id IS NULL)
+  EXECUTE FUNCTION private.date_adopted_snapshot_gift();
 
 CREATE FUNCTION private.legal_entities_resolve_waiting_gifts()
 RETURNS TRIGGER
@@ -331,7 +382,7 @@ REVOKE ALL ON FUNCTION private.staged_gifts_date_intake()
   FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TRIGGER staged_gifts_date_intake
-  AFTER INSERT OR UPDATE OF gift_date ON public.staged_gifts
+  AFTER INSERT OR UPDATE OF paid_at, gift_date ON public.staged_gifts
   FOR EACH ROW
   WHEN (NEW.intake_format = 'line_based' AND NEW.gift_date IS NOT NULL)
   EXECUTE FUNCTION private.staged_gifts_date_intake();

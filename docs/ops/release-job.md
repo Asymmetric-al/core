@@ -3284,24 +3284,45 @@ SELECT g.tenant_id, g.id, g.paid_at
    AND g.status NOT IN ('posted', 'refunded', 'voided', 'failed');
 ```
 
-A row of the second query whose `paid_at` is empty has no stored provider record
-of its payment time, whether it was staged before the release or after. It
-answers `staged_gift_payment_time_unknown` and does not post.
+A row of the second query whose `paid_at` is empty lacks payment time in its
+accepted evidence. It answers `staged_gift_payment_time_unknown` and does not
+post. For a reconciliation adoption, check the selected case before adopting.
+Prefer signed payment evidence when available. Another comparison for the same
+PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
+keep the gift on hold for finance review. Repeating the decision or changing
+the issuer's zone cannot add evidence. There is no supported command to add
+that evidence to a completed decision yet.
 
 Both files set `lock_timeout` to `5s`. They add nullable columns with no default
-and create triggers on `public.legal_entities`, `public.staged_gifts` and
-`public.donations`. Check the size of `public.staged_gifts` before release.
+and create triggers on `public.legal_entities`, `public.staged_gifts`,
+`public.parked_provider_resolutions` and `public.donations`. Check the size
+of `public.staged_gifts` before release.
 The pre-launch lock review assumes a small or empty table. Installing the
-triggers blocks writers on those three tables until the scan and updates
+triggers blocks writers on those tables until the scan and updates
 above commit. The timeout bounds lock acquisition only. If the transaction
 rolls back with lock timeout `55P03` or deadlock `40P01`, check which files
 committed and retry the release once the competing work has finished.
 
-To roll back, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
+**Database rollback requires a maintenance window.** Prefer a forward repair
+if the application has already accepted gifts. Before running either rollback,
+stop gift intake, payment and reconciliation workers, scheduled and staff
+posting, corrections, and receipt issuance and reissues. Drain in-flight work
+and keep these writers stopped through recovery. If you cannot keep them
+stopped, leave the database guards installed.
+
+The first rollback restores the earlier posting rules. An undated gift can
+then post with its intake date, and posting or reissuing a receipt can omit
+the issuer zone even for a dated gift. Such writes cannot be fixed by
+restoring the triggers later.
+
+With writers stopped, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
 first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
 role `postgres`. The added columns and every value already resolved stay,
 including each `paid_at` the migration recorded and each intake row's date it
 wrote, so the forward files cannot be applied again as they stand.
+Resume writes only after a compatible forward repair has restored the guards.
+In a disposable rehearsal, verify that an undated gift still waits and that
+posting and reissuing a dated gift preserve both its date and issuer zone.
 
 ### Donor giving backfill
 

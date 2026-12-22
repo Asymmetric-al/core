@@ -1,4 +1,7 @@
 -- Rollback of 20270257020000_al2671_gift_date_at_payment.sql (AL-2671 FR-01).
+-- Offline recovery only. Stop intake, payment processing, all posting,
+-- corrections and receipt writers before this transaction. Keep them stopped
+-- until compatible date and zone guards are restored. See docs/ops/release-job.md.
 -- Apply it before rollback_20270257010000. Posting dates a gift as it did
 -- before: tenant_guard.approve_and_post_staged_gift and
 -- tenant_guard.auto_post_staged_gift copy donations.gift_date (the session's
@@ -24,6 +27,8 @@ DROP TRIGGER staged_gifts_date_intake ON public.staged_gifts;
 DROP FUNCTION private.staged_gifts_date_intake();
 DROP TRIGGER legal_entities_resolve_waiting_gifts ON public.legal_entities;
 DROP FUNCTION private.legal_entities_resolve_waiting_gifts();
+DROP TRIGGER date_adopted_snapshot_gift ON public.parked_provider_resolutions;
+DROP FUNCTION private.date_adopted_snapshot_gift();
 DROP TRIGGER staged_gifts_resolve_gift_date ON public.staged_gifts;
 DROP FUNCTION private.staged_gifts_resolve_gift_date();
 DROP FUNCTION private.staged_gift_paid_at(uuid, uuid, text, text);
