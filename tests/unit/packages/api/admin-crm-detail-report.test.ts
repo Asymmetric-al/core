@@ -27,7 +27,6 @@ const text = z.coerce.string();
 const parameters = z.looseObject({
   p_contribution_ids: z.array(z.string()).optional(),
   p_ids: z.array(z.string()).optional(),
-  p_posted_gift_ids: z.array(z.string()).optional(),
   p_profile_ids: z.array(z.string()).optional(),
   p_tenant_id: z.string().optional(),
 });
@@ -198,12 +197,6 @@ function createSupabaseFixture(
       return staffPostedLinesPage(
         tables.posted_gift_effective_lines ?? [],
         args,
-      );
-    }
-
-    if (name === "posted_gift_anonymity_for_staff") {
-      return (tables.posted_gift_anonymity ?? []).filter((row) =>
-        args.p_posted_gift_ids?.includes(String(row.posted_gift_id)),
       );
     }
 
@@ -1203,6 +1196,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         {
           tenant_id: "tenant-1",
           posted_gift_id: "pg-anon-1",
+          is_anonymous: true,
           fund_id: "fund-1",
           missionary_id: null,
           legal_entity_id: "le-1",
@@ -1215,6 +1209,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         {
           tenant_id: "tenant-1",
           posted_gift_id: "pg-named-1",
+          is_anonymous: false,
           fund_id: "fund-1",
           missionary_id: null,
           legal_entity_id: "le-1",
@@ -1225,20 +1220,22 @@ describe("Phase 5 CRM donor detail and reports", () => {
           recorded_outside_asym: false,
         },
       ],
-      posted_gift_anonymity: [
-        { posted_gift_id: "pg-anon-1", is_anonymous: true },
-        { posted_gift_id: "pg-named-1", is_anonymous: false },
-      ],
     };
+
+    const { sessionClient, rpc } = createSupabaseFixture(tables);
 
     const groups = await buildAdminCrmExportGroups({
       tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables).sessionClient,
+      sessionClient,
       params: {
         slice: "donors",
         filters: { dateFrom: null, dateTo: null, search: null },
       },
     });
+
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+      "posted_gift_anonymity_for_staff",
+    );
 
     const anonGroup = groups.rows.find((r) => r.row.id === "donor-anon-gift");
     const namedGroup = groups.rows.find((r) => r.row.id === "donor-named-gift");
@@ -1333,6 +1330,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         {
           tenant_id: "tenant-1",
           posted_gift_id: "pg-anon-import",
+          is_anonymous: true,
           fund_id: "fund-1",
           missionary_id: null,
           legal_entity_id: "le-1",
@@ -1357,6 +1355,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         {
           tenant_id: "tenant-1",
           posted_gift_id: "pg-named-import",
+          is_anonymous: false,
           fund_id: "fund-1",
           missionary_id: null,
           legal_entity_id: "le-1",
@@ -1367,11 +1366,20 @@ describe("Phase 5 CRM donor detail and reports", () => {
           recorded_outside_asym: true,
         },
       ],
-      posted_gift_anonymity: [
-        { posted_gift_id: "pg-anon-import", is_anonymous: true },
-        { posted_gift_id: "pg-named-import", is_anonymous: false },
-      ],
     };
+
+    await expect(
+      buildAdminCrmExportGroups({
+        tenantId: "tenant-1",
+        sessionClient: createSupabaseFixture(tables).sessionClient,
+        params: {
+          slice: "donors",
+          filters: { dateFrom: null, dateTo: null, search: null },
+        },
+      }),
+    ).rejects.toThrow(
+      "A posted gift anonymity record could not be resolved for export.",
+    );
 
     const restricted = await buildAdminCrmReport({
       tenantId: "tenant-1",

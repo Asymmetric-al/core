@@ -90,6 +90,7 @@ function parseFeeCoverCents(value: number | string | null | undefined): number {
 }
 
 const optionalText = z.string().nullable().catch(null);
+const anonymityFlag = z.boolean().nullable().catch(null);
 
 function nullableText(value: string | null | undefined): string | null {
   return optionalText.parse(value);
@@ -237,6 +238,7 @@ export type PostedStaffLineRead = {
   line: PostedEffectiveLineForStaff;
   lineNumber: number;
   isVoid: boolean;
+  isAnonymous: boolean | null;
 };
 
 function staffPageFilterArgs(
@@ -349,6 +351,7 @@ export async function* readPostedStaffGiftsNewestFirst(
         line: mapStaffPostedLine(row),
         lineNumber: row.line_number,
         isVoid: row.is_void,
+        isAnonymous: anonymityFlag.parse(row.is_anonymous),
       });
     }
 

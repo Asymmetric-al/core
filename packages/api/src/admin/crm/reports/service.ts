@@ -15,10 +15,7 @@ import {
   lineCurrency,
 } from "../../../shared/gift-currency";
 import { ApiHttpError } from "../../../shared/http-errors";
-import {
-  loadPostedGiftAnonymityForStaff,
-  readPostedStaffGiftsNewestFirst,
-} from "../../../shared/line-based-gifts";
+import { readPostedStaffGiftsNewestFirst } from "../../../shared/line-based-gifts";
 import { mapContributionAdjustmentRow } from "../../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../../contribution-shared/effective-values";
 import type { PostedStaffLineRead } from "../../../shared/line-based-gifts";
@@ -104,7 +101,7 @@ interface ReportGift {
   donorId: string | null;
   createdAt: string | null;
   netAmountCents: number;
-  isAnonymous?: boolean;
+  isAnonymous: boolean | null;
   lines: ReportGiftLine[];
 }
 
@@ -639,37 +636,6 @@ export function buildReportResponse(
   };
 }
 
-async function fetchPostedGiftAnonymity(
-  sessionClient: RequestSessionClient,
-  postedGiftIds: string[],
-  strict: boolean,
-): Promise<Map<string, boolean>> {
-  let result: Map<string, boolean>;
-
-  try {
-    result = await loadPostedGiftAnonymityForStaff(
-      sessionClient,
-      postedGiftIds,
-    );
-  } catch (error) {
-    throw new ApiHttpError(
-      500,
-      error instanceof Error && error.message
-        ? error.message
-        : "Failed to load posted gift anonymity flags.",
-    );
-  }
-
-  if (strict && postedGiftIds.some((id) => !result.has(id))) {
-    throw new ApiHttpError(
-      500,
-      "A posted gift anonymity record could not be resolved for export.",
-    );
-  }
-
-  return result;
-}
-
 function postedReportGift(reads: PostedStaffLineRead[]): ReportGift {
   const [first] = reads;
 
@@ -687,6 +653,9 @@ function postedReportGift(reads: PostedStaffLineRead[]): ReportGift {
   return {
     id: first.line.posted_gift_id,
     donorId: first.line.donor_id,
+    isAnonymous: reads.every((read) => read.isAnonymous === first.isAnonymous)
+      ? first.isAnonymous
+      : null,
     createdAt: `${first.line.gift_date}T00:00:00.000Z`,
     netAmountCents: giftLines.reduce((sum, line) => sum + line.amountCents, 0),
     lines: giftLines,
@@ -711,7 +680,7 @@ async function readPostedReportGifts(
   })) {
     read.gifts.push(postedReportGift(reads));
 
-    for (const { line, lineNumber, isVoid } of reads) {
+    for (const { line, lineNumber, isVoid, isAnonymous } of reads) {
       read.lines.push([
         line.posted_gift_id,
         lineNumber,
@@ -722,6 +691,7 @@ async function readPostedReportGifts(
         line.currency,
         line.effective_amount_cents,
         isVoid,
+        isAnonymous,
       ]);
     }
 
@@ -812,19 +782,16 @@ interface ReportLabels {
   donors: Map<string, DonorRow>;
   funds: Map<string, FundLabelRow>;
   missionaries: Map<string, string | null>;
-  postedAnonymity: Map<string, boolean>;
 }
 
 async function readReportLabels(
   input: ReportInput,
   selection: ReportSelection,
-  exporting: boolean,
 ): Promise<ReportLabels> {
   const labels: ReportLabels = {
     donors: new Map(),
     funds: new Map(),
     missionaries: new Map(),
-    postedAnonymity: new Map(),
   };
 
   const lines = selection.gifts.flatMap((gift) => gift.lines);
@@ -853,17 +820,6 @@ async function readReportLabels(
     (chunk) => fetchDonors(input.sessionClient, input.tenantId, chunk, true),
   );
 
-  if (
-    exporting ||
-    (input.viewerAudience ?? "identity_restricted") !== "finance"
-  ) {
-    labels.postedAnonymity = await fetchPostedGiftAnonymity(
-      input.sessionClient,
-      uniq(selection.postedGifts.map((gift) => gift.id)),
-      exporting,
-    );
-  }
-
   return labels;
 }
 
@@ -886,7 +842,6 @@ interface ReportRead {
 async function readReportOnce(
   input: ReportInput,
   donationLimit: number,
-  exporting: boolean,
 ): Promise<ReportRead> {
   const [legacy, posted] = await Promise.all([
     readLegacyReportGifts(
@@ -899,7 +854,7 @@ async function readReportOnce(
   ]);
 
   const selection = selectReportGifts(legacy, posted.gifts, donationLimit);
-  const labels = await readReportLabels(input, selection, exporting);
+  const labels = await readReportLabels(input, selection);
 
   return {
     key: JSON.stringify([
@@ -910,7 +865,6 @@ async function readReportOnce(
       entriesByKey(labels.funds),
       entriesByKey(labels.missionaries),
       entriesByKey(labels.donors),
-      entriesByKey(labels.postedAnonymity),
     ]),
     labels,
     selection,
@@ -923,12 +877,11 @@ export const CRM_REPORT_CHANGED_MESSAGE =
 async function readAgreedReport(
   input: ReportInput,
   donationLimit: number,
-  exporting: boolean,
 ): Promise<ReportRead> {
-  let previous = await readReportOnce(input, donationLimit, exporting);
+  let previous = await readReportOnce(input, donationLimit);
 
   for (let attempt = 1; attempt < REPORT_READ_ATTEMPTS; attempt += 1) {
-    const next = await readReportOnce(input, donationLimit, exporting);
+    const next = await readReportOnce(input, donationLimit);
 
     if (next.key === previous.key) {
       return next;
@@ -957,11 +910,7 @@ async function buildReport(
 
   const donationLimit = input.maxDonations ?? CRM_REPORT_DONATION_LIMIT;
 
-  const agreed = await readAgreedReport(
-    input,
-    donationLimit,
-    anonymousDonors !== undefined,
-  );
+  const agreed = await readAgreedReport(input, donationLimit);
 
   const { gifts, postedGifts } = agreed.selection;
 
@@ -1057,21 +1006,18 @@ async function buildReport(
   const ids = uniq(gifts.map((gift) => gift.donorId));
   const donors = agreed.labels.donors;
   recordLookupCompleteness(ids, donors);
-  const postedGiftIds = uniq(postedGifts.map((gift) => gift.id));
-  const postedGiftIdSet = new Set(postedGiftIds);
   let visibleGifts = gifts;
 
   if (anonymousDonors) {
-    const postedAnonymity = agreed.labels.postedAnonymity;
-
     for (const gift of gifts) {
-      const isPosted = postedGiftIdSet.has(gift.id);
+      if (gift.isAnonymous === null) {
+        throw new ApiHttpError(
+          500,
+          "A posted gift anonymity record could not be resolved for export.",
+        );
+      }
 
-      const isGiftAnonymous = isPosted
-        ? postedAnonymity.get(gift.id) !== false
-        : gift.isAnonymous === true;
-
-      if (gift.donorId && isGiftAnonymous) {
+      if (gift.donorId && gift.isAnonymous) {
         anonymousDonors.add(gift.donorId);
       }
     }
@@ -1082,19 +1028,17 @@ async function buildReport(
       }
     }
   } else if ((input.viewerAudience ?? "identity_restricted") !== "finance") {
-    const postedAnonymity = agreed.labels.postedAnonymity;
+    const postedGiftIdSet = new Set(postedGifts.map((gift) => gift.id));
 
     visibleGifts = gifts.map((gift) => {
       if (!gift.donorId) {
         return gift;
       }
 
-      const isPosted = postedGiftIdSet.has(gift.id);
-
-      const isHidden = isPosted
-        ? postedAnonymity.get(gift.id) !== false
-        : gift.isAnonymous === true ||
-          donorHasAnonymousPreference(donors.get(gift.donorId));
+      const isHidden =
+        gift.isAnonymous !== false ||
+        (!postedGiftIdSet.has(gift.id) &&
+          donorHasAnonymousPreference(donors.get(gift.donorId)));
 
       return isHidden ? { ...gift, donorId: null } : gift;
     });
