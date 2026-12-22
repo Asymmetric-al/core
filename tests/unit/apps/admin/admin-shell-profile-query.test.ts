@@ -62,7 +62,7 @@ const auth: AuthContext & { tenantId: string } = {
   tenantId: "00000000-0000-4000-8000-000000000001",
   role: "admin",
   profileId: "profile-1",
-  email: null,
+  email: "login@example.org",
   memberships: [],
 };
 
@@ -218,7 +218,7 @@ describe("admin shell identity", () => {
     expect(rpc).toHaveBeenCalledWith("current_tenant_shell");
     expect(registrations).not.toHaveBeenCalled();
     expect(state).toMatchObject({
-      user: { email: "staff@example.org" },
+      user: { email: "staff@example.org", signInEmail: "login@example.org" },
       role: "admin",
       tenant: {
         id: "00000000-0000-4000-8000-000000000001",

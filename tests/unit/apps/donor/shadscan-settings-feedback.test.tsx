@@ -84,6 +84,12 @@ function DonorSettingsPage() {
 }
 
 async function saveSettings(path: string, init?: RequestInit) {
+  if (path === "/api/auth/session?profile=1" && init?.method === "GET") {
+    return Response.json({
+      user: { id: "donor", email: "login@example.test" },
+    });
+  }
+
   const body = z.string().safeParse(init?.body);
 
   if (
@@ -572,10 +578,12 @@ test("saves email and privacy choices as soon as they change", async () => {
   ).toBeNull();
 });
 
-test("shows the sign-in email as text the organization manages", () => {
+test("shows the session login as read-only text even when the donor profile differs", async () => {
   render(<DonorSettingsPage />);
   const email = screen.getByRole("group", { name: "Sign-in email" });
-  expect(email.textContent).toContain("fixture@example.test");
+  expect(email.textContent).not.toContain("fixture@example.test");
+  await within(email).findByText("login@example.test");
+  expect(email.textContent).not.toContain("Receipts go here");
   expect(screen.queryByRole("textbox", { name: "Sign-in email" })).toBeNull();
 });
 

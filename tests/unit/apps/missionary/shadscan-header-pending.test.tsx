@@ -36,7 +36,7 @@ beforeEach(() => {
           first_name: "Jordan",
           last_name: "Hale",
           display_name: "Jordan Hale",
-          email: "jordan@example.test",
+          email: "old@example.test",
           avatar_url: null,
         },
       });
@@ -106,6 +106,17 @@ test("keeps sign-out pending until the session operation finishes", async () => 
     const ready = screen.getByRole("menuitem", { name: "Sign out" });
     expect(ready.getAttribute("aria-disabled")).not.toBe("true");
   });
+});
+
+test("shows the current sign-in email beside the missionary's profile name", async () => {
+  render(<AccountMenu />);
+
+  const trigger = await screen.findByRole("button", {
+    name: "Account menu for Jordan Hale",
+  });
+
+  expect(trigger.textContent).toContain("jordan@example.test");
+  expect(trigger.textContent).not.toContain("old@example.test");
 });
 
 test("offers settings and help from the account menu", async () => {
