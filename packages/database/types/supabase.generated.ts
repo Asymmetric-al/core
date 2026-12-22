@@ -20722,6 +20722,7 @@ export type Database = {
         };
         Returns: undefined;
       };
+      report_import_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       request_contribution_change: {
         Args: {
           p_action: string | null;

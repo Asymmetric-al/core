@@ -6,89 +6,131 @@
 -- uploads), the dry run 14 days after the file was checked (ADR-IM-019 14,
 -- drafts), and the commit 30 days after commit, the end of the reversal
 -- window (ADR-IM-015, ADR-IM-018). Nothing deleted anything. This migration
--- adds the worker step that does:
+-- adds the worker step that does, and ships it report-only (ADR-IM-015 12):
 --
--- 1. public.claim_import_purge() and tenant_guard.claim_import_purge(uuid,
---    uuid) lease the batch whose purge_at passed first: not held, not purged,
---    and in a state nothing will act on again (rejected, committed, reversed,
---    stopped), or an unfinished upload or unimported check (uploading,
---    ready), which the claim discards first as rejected with problem
---    'expired', so no command can commit it, dry-run it or reissue its
---    upload. Paused and running batches are never claimed.
--- 2. public.purge_import_chunk(uuid, bigint, text) and
+-- 1. private.import_purge_settings, one row, says whether the purge deletes.
+--    It ships with deletes false. Only the owner turns deletion on, as
+--    postgres, with private.set_import_purge_deletes(boolean, text), which
+--    records who, when and why in the row and in one audit row. No tenant,
+--    staff, service or tenant_guard role can read or change the row. The
+--    view tenant_guard.import_purge_mode shows the worker the switch only.
+--    The public wrappers read it: the worker's only way in, since PostgREST
+--    exposes no tenant_guard function. tenant_guard itself may hold no
+--    privilege on a view (#2250 check 17), so its commands do not read it.
+-- 2. tenant_guard.import_purge_due lists the batches the purge would act on
+--    now, and public.report_import_purge() reports them, the first 100 in
+--    the order the purge takes them, without changing anything. The worker
+--    reads the report on every run. While deletes is false it stops there,
+--    the claim wrapper returns nothing before it claims anything, and the
+--    step wrapper refuses (55000).
+-- 3. public.claim_import_purge() and tenant_guard.claim_import_purge(uuid,
+--    uuid) lease the next due batch: not held, not purged, and in a state
+--    nothing will act on again (rejected, committed, reversed, stopped), or
+--    an unfinished upload or unimported check (uploading, ready), which the
+--    claim discards first as rejected with problem 'expired', so no command
+--    can commit it, dry-run it or reissue its upload. Paused and running
+--    batches are never claimed. The organization tried least recently comes
+--    first, then the batch tried least recently, then the oldest date, so
+--    one organization's failing, locked or large batches never hold back
+--    another organization's. A batch whose file could not be removed waits
+--    one hour before it is tried again. The wrapper passes over a batch that
+--    another session holds locked and tries the next, up to ten. Each try
+--    runs in its own subtransaction, rolled back with the private code P2671
+--    when nothing was claimed, so the organization a passed-over try entered
+--    is left again before the next.
+-- 4. public.purge_import_chunk(uuid, bigint, text) and
 --    tenant_guard.purge_import_chunk(uuid, uuid, bigint, text) finish one
 --    leased step. Called after the worker removed the file through the
 --    storage module, it deletes up to 1,000 staged rows (their gift subtotals
 --    cascade), and once none remain records purged_at and one audit row
 --    without row content. Called with a problem code because the file could
---    not be removed, it deletes nothing, records the code in the new column
---    purge_problem and keeps the lease, so the run moves on to other batches
---    and the next run tries again.
--- 3. private.import_batches.purge_problem (nullable) and its safe-code check.
---    tenant_guard.import_batch_status reports it as the batch's problem
---    while it is set, so the staff screen shows a batch that cannot be
---    purged. The batch's own problem is kept and shows again afterwards.
--- 4. tenant_guard.import_batch_anchors gains held, purge_at and purged_at,
---    for the worker's discovery. It still shows no key, file or row.
--- 5. private.enforce_import_rows_lifecycle also admits the expired delete
+--    not be removed, it deletes nothing, records the code in purge_problem
+--    and frees the lease.
+-- 5. private.import_batches gains purge_problem, with a safe-code check, and
+--    purge_tried_at, the time of the batch's last purge claim.
+-- 6. tenant_guard.issue_import_upload: a retry that returns the same upload,
+--    which the caller signs again, moves purge_at to at least 24 hours after
+--    the retry. An abandoned upload is purged within 24 hours and one worker
+--    run of its last signing, after every link it was given has expired. The
+--    body is otherwise unchanged from 20270240010000. Its owner holds
+--    EXECUTE on it for the replace only (the plpgsql validator asks for it).
+-- 7. tenant_guard.import_batch_status adds purge_problem, discard_at (the
+--    purge date of an upload or checked file that is not held, from 7 days
+--    before it, ADR-IM-019 14) and discarded (true once the purge discarded
+--    it, ADR-IM-019 7). problem stays the import's own.
+-- 8. tenant_guard.import_batch_anchors gains held, purge_at and purged_at.
+--    It still shows no key, file or row.
+-- 9. private.enforce_import_rows_lifecycle also admits the expired delete
 --    for a stopped batch, which nothing resumes, commits or reverses.
 --
 -- The batch row, its counts, digest and outcomes, its bindings, and every
 -- Party, donor, worker, fund, gift and external identifier the import wrote
 -- with its import_batch_id stay. A held batch is never purged.
 --
--- Expand only: one nullable column with a check on a private table, a view
--- replaced in place with three columns appended, two function bodies
--- replaced with unchanged signatures, return types, owners and grants, and
--- four new functions. Nothing is dropped, renamed or revoked from a caller.
--- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role keeps USAGE and every function privilege it had. issue=AL-2671
+-- Expand only: two nullable columns on a private table, one with a check; a
+-- new private table with one row; two new views and one view replaced in
+-- place with three columns appended; three function bodies replaced with
+-- unchanged signatures, return types, owners and grants; and six new
+-- functions. Nothing is dropped, renamed or revoked from a caller, and no
+-- privilege changes once this transaction commits.
+-- EXPAND-EXCEPTION: The two REVOKEs on existing objects remove only this transaction's temporary grants to tenant_guard, CREATE on its schema and EXECUTE on tenant_guard.issue_import_upload, which its owner needs to replace the body. Every role ends with exactly the privileges it had. issue=AL-2671
 --
 -- Locks: ALTER TABLE private.import_batches ADD COLUMN takes a brief ACCESS
 -- EXCLUSIVE lock on that small private table and scans it once for the new
--- check, whose column is empty. CREATE OR REPLACE VIEW and FUNCTION, CREATE
--- FUNCTION, GRANT and REVOKE take catalog locks only. lock_timeout is 5s.
+-- check, whose column is empty. CREATE TABLE and its one INSERT touch only
+-- the new table. CREATE OR REPLACE VIEW and FUNCTION, CREATE FUNCTION, GRANT
+-- and REVOKE take catalog locks only. lock_timeout is 5s.
 --
 -- Read-only check:
 -- Check begins
 -- SELECT to_regprocedure('public.claim_import_purge()') IS NOT NULL
 --    AND to_regprocedure('public.purge_import_chunk(uuid,bigint,text)') IS NOT NULL
+--    AND to_regprocedure('public.report_import_purge()') IS NOT NULL
 --    AND has_function_privilege('service_role', 'public.purge_import_chunk(uuid,bigint,text)', 'EXECUTE')
+--    AND has_function_privilege('service_role', 'public.report_import_purge()', 'EXECUTE')
 --    AND NOT has_function_privilege('authenticated', 'public.purge_import_chunk(uuid,bigint,text)', 'EXECUTE')
 --    AND NOT has_function_privilege('authenticated', 'public.claim_import_purge()', 'EXECUTE')
---    AND EXISTS (
---          SELECT 1 FROM information_schema.columns
+--    AND NOT has_function_privilege('service_role', 'private.set_import_purge_deletes(boolean,text)', 'EXECUTE')
+--    AND (SELECT count(*) FROM private.import_purge_settings) = 1
+--    AND (
+--          SELECT count(*) FROM information_schema.columns
 --           WHERE table_schema = 'private'
 --             AND table_name = 'import_batches'
---             AND column_name = 'purge_problem'
---        );
+--             AND column_name IN ('purge_problem', 'purge_tried_at')
+--        ) = 2;
 -- Check ends
 -- Expected: true.
 --
 -- Recovery. Nothing here is written to run twice: a run lost between its
 -- COMMIT and its ledger row stops on the next run at its first statement,
 -- the ADD COLUMN (42701). This file has committed when this read-only check
--- is true: SELECT to_regprocedure('public.purge_import_chunk(uuid,bigint,text)')
--- IS NOT NULL. Then follow the steps of docs/ops/release-job.md, "If the
--- migration committed but its ledger row is missing", with this check and
--- this file's version, 20270258010000, in place of the section's own.
+-- is true: SELECT to_regprocedure('public.report_import_purge()') IS NOT
+-- NULL. Then follow the steps of docs/ops/release-job.md, "If the migration
+-- committed but its ledger row is missing", with this check and this file's
+-- version, 20270258010000, in place of the section's own.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-import-purge.md.
 --
 -- Down: roll back the application first, so that no worker calls
--- claim_import_purge or purge_import_chunk. Files and rows already purged
--- stay deleted; their windows had ended. The column, the view's added
--- columns, the status read and the trigger's admission of stopped batches
--- stay too: without these functions nothing writes purge_problem or deletes
--- a staged row, so they change nothing.
+-- report_import_purge, claim_import_purge or purge_import_chunk. Files and
+-- rows already purged stay deleted; their windows had ended. The columns,
+-- the settings table and its row, the anchors view's and the status read's
+-- added columns, the upload retry's later date and the trigger's admission
+-- of stopped batches stay too: without these functions nothing reads the
+-- switch, writes purge_problem or purge_tried_at, or deletes a staged row.
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
+-- DROP FUNCTION IF EXISTS public.report_import_purge();
 -- DROP FUNCTION IF EXISTS public.purge_import_chunk(uuid, bigint, text);
 -- DROP FUNCTION IF EXISTS public.claim_import_purge();
+-- DROP FUNCTION IF EXISTS private.set_import_purge_deletes(boolean, text);
 -- SET LOCAL ROLE tenant_guard;
 -- DROP FUNCTION IF EXISTS tenant_guard.purge_import_chunk(uuid, uuid, bigint, text);
 -- DROP FUNCTION IF EXISTS tenant_guard.claim_import_purge(uuid, uuid);
 -- RESET ROLE;
+-- DROP VIEW IF EXISTS tenant_guard.import_purge_due;
+-- DROP VIEW IF EXISTS tenant_guard.import_purge_mode;
 -- NOTIFY pgrst, 'reload schema';
 -- COMMIT;
 -- Down ends
@@ -98,13 +140,73 @@ SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE private.import_batches
   ADD COLUMN purge_problem TEXT
-  CONSTRAINT import_batches_purge_problem_check
-    CHECK (purge_problem IS NULL OR purge_problem ~ '^[a-z0-9_]{1,64}$');
+    CONSTRAINT import_batches_purge_problem_check
+      CHECK (purge_problem IS NULL OR purge_problem ~ '^[a-z0-9_]{1,64}$'),
+  ADD COLUMN purge_tried_at TIMESTAMPTZ;
+
+CREATE TABLE private.import_purge_settings (
+  id BOOLEAN PRIMARY KEY DEFAULT TRUE
+    CONSTRAINT import_purge_settings_one_row CHECK (id),
+  deletes BOOLEAN NOT NULL DEFAULT FALSE,
+  changed_at TIMESTAMPTZ NOT NULL,
+  changed_by TEXT NOT NULL,
+  reason TEXT NOT NULL
+    CONSTRAINT import_purge_settings_reason_check
+      CHECK (pg_catalog.char_length(pg_catalog.btrim(reason)) BETWEEN 1 AND 500)
+);
+
+ALTER TABLE private.import_purge_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.import_purge_settings FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.import_purge_settings
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+INSERT INTO private.import_purge_settings (id, deletes, changed_at, changed_by, reason)
+VALUES (
+  TRUE,
+  FALSE,
+  pg_catalog.clock_timestamp(),
+  'migration 20270258010000',
+  'Report-only until the owner turns deletion on (ADR-IM-015 point 12)'
+);
 
 CREATE OR REPLACE VIEW tenant_guard.import_batch_anchors AS
   SELECT b.id, b.tenant_id, b.phase, b.state, b.lease_until, b.next_at,
          b.held, b.purge_at, b.purged_at
     FROM private.import_batches AS b;
+
+CREATE VIEW tenant_guard.import_purge_mode AS
+  SELECT s.deletes, s.changed_at
+    FROM private.import_purge_settings AS s;
+
+ALTER VIEW tenant_guard.import_purge_mode OWNER TO postgres;
+REVOKE ALL ON tenant_guard.import_purge_mode
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT ON tenant_guard.import_purge_mode TO service_role;
+
+CREATE VIEW tenant_guard.import_purge_due AS
+  SELECT b.id, b.tenant_id, b.state, b.purge_at, b.purge_problem,
+         b.purge_tried_at,
+         (
+           SELECT pg_catalog.max(o.purge_tried_at)
+             FROM private.import_batches AS o
+            WHERE o.tenant_id = b.tenant_id
+         ) AS tenant_tried_at
+    FROM private.import_batches AS b
+   WHERE b.purged_at IS NULL
+     AND NOT b.held
+     AND b.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+     AND b.purge_at <= pg_catalog.clock_timestamp()
+     AND (b.lease_until IS NULL OR b.lease_until <= pg_catalog.clock_timestamp())
+     AND (
+       b.purge_problem IS NULL
+       OR b.purge_tried_at IS NULL
+       OR b.purge_tried_at <= pg_catalog.clock_timestamp() - INTERVAL '1 hour'
+     );
+
+ALTER VIEW tenant_guard.import_purge_due OWNER TO postgres;
+REVOKE ALL ON tenant_guard.import_purge_due
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT ON tenant_guard.import_purge_due TO service_role;
 
 CREATE OR REPLACE FUNCTION private.enforce_import_rows_lifecycle()
 RETURNS TRIGGER
@@ -217,14 +319,265 @@ BEGIN
     'actual', v_batch.actual,
     'rejected', v_batch.rejected,
     'errors', v_errors,
-    'problem', COALESCE(v_batch.purge_problem, v_batch.problem),
-    'reverse_until', v_batch.reverse_until
+    'problem', v_batch.problem,
+    'purge_problem', v_batch.purge_problem,
+    'reverse_until', v_batch.reverse_until,
+    'discard_at', CASE
+      WHEN v_batch.state IN ('uploading', 'ready')
+       AND NOT v_batch.held
+       AND v_batch.purged_at IS NULL
+       AND v_batch.purge_at <= pg_catalog.clock_timestamp() + INTERVAL '7 days'
+      THEN v_batch.purge_at
+    END,
+    'discarded', v_batch.state = 'rejected'
+      AND v_batch.problem IS NOT DISTINCT FROM 'expired'
   );
 END;
 $$;
 
+CREATE FUNCTION private.set_import_purge_deletes(
+  p_deletes BOOLEAN,
+  p_reason TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+PARALLEL UNSAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_reason TEXT;
+  v_setting private.import_purge_settings%ROWTYPE;
+BEGIN
+  v_reason := pg_catalog.btrim(p_reason);
+
+  IF p_deletes IS NULL
+     OR v_reason IS NULL
+     OR pg_catalog.char_length(v_reason) NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION 'Invalid import purge setting' USING ERRCODE = '22023';
+  END IF;
+
+  UPDATE private.import_purge_settings AS s
+     SET deletes = p_deletes,
+         changed_at = pg_catalog.clock_timestamp(),
+         changed_by = SESSION_USER,
+         reason = v_reason
+   WHERE s.id
+  RETURNING s.* INTO v_setting;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Import purge setting not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  INSERT INTO public.audit_logs (
+    tenant_id,
+    user_id,
+    action,
+    resource_type,
+    resource_id,
+    details
+  )
+  VALUES (
+    NULL,
+    NULL,
+    'import.purge_deletes_changed',
+    'import_purge_settings',
+    NULL,
+    pg_catalog.jsonb_build_object(
+      'deletes', v_setting.deletes,
+      'changed_by', v_setting.changed_by,
+      'reason', v_setting.reason
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'deletes', v_setting.deletes,
+    'changed_at', v_setting.changed_at,
+    'changed_by', v_setting.changed_by,
+    'reason', v_setting.reason
+  );
+END;
+$$;
+
+ALTER FUNCTION private.set_import_purge_deletes(BOOLEAN, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.set_import_purge_deletes(BOOLEAN, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+GRANT EXECUTE ON FUNCTION tenant_guard.issue_import_upload(UUID, TEXT, UUID) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.issue_import_upload(
+  p_tenant_id UUID,
+  p_source TEXT,
+  p_request_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_existing private.import_batches%ROWTYPE;
+  v_batch_id UUID;
+  v_object_key TEXT;
+  v_now TIMESTAMPTZ;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  IF tenant_guard.request_assignment_id() IS NULL
+     OR v_ctx.role IS DISTINCT FROM 'staff'
+     OR v_ctx.is_tenant_admin IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: active tenant administrator staff assignment is required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  IF NOT tenant_guard.import_enabled() THEN
+    RAISE EXCEPTION 'imports_disabled' USING ERRCODE = '0A000';
+  END IF;
+
+  IF p_source IS NULL OR p_source !~ '^[A-Za-z0-9_-]{1,100}$' THEN
+    RAISE EXCEPTION 'Invalid import source' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_request_id IS NULL THEN
+    RAISE EXCEPTION 'Import request id is required' USING ERRCODE = '22004';
+  END IF;
+
+  SELECT b.*
+    INTO v_existing
+    FROM private.import_batches AS b
+   WHERE b.tenant_id = v_ctx.tenant_id
+     AND b.request_id = p_request_id
+     FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_existing.created_by = v_ctx.actor_id
+       AND v_existing.source = p_source
+       AND v_existing.state = 'uploading' THEN
+      UPDATE private.import_batches AS b
+         SET purge_at = GREATEST(b.purge_at, pg_catalog.clock_timestamp() + INTERVAL '24 hours')
+       WHERE b.tenant_id = v_ctx.tenant_id
+         AND b.id = v_existing.id;
+
+      RETURN pg_catalog.jsonb_build_object(
+        'batch_id', v_existing.id,
+        'object_key', v_existing.object_key
+      );
+    END IF;
+
+    RAISE EXCEPTION 'Import request id already used' USING ERRCODE = '23505';
+  END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+  v_batch_id := pg_catalog.gen_random_uuid();
+  v_object_key := v_ctx.tenant_id::text || '/' || v_batch_id::text || '/input.ndjson';
+
+  INSERT INTO private.import_batches (
+    tenant_id,
+    id,
+    source,
+    request_id,
+    object_key,
+    created_by,
+    created_at,
+    actor_id,
+    assignment_id,
+    state,
+    phase,
+    attempt,
+    failures,
+    byte_offset,
+    cursor,
+    rejected,
+    held,
+    purge_at
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_batch_id,
+    p_source,
+    p_request_id,
+    v_object_key,
+    v_ctx.actor_id,
+    v_now,
+    v_ctx.actor_id,
+    v_ctx.assignment_id,
+    'uploading',
+    NULL,
+    0,
+    0,
+    0,
+    0,
+    0,
+    FALSE,
+    v_now + INTERVAL '24 hours'
+  )
+  ON CONFLICT ON CONSTRAINT import_batches_tenant_request_id_key DO NOTHING
+  RETURNING id, object_key INTO v_batch_id, v_object_key;
+
+  IF v_batch_id IS NULL THEN
+    SELECT b.*
+      INTO v_existing
+      FROM private.import_batches AS b
+     WHERE b.tenant_id = v_ctx.tenant_id
+       AND b.request_id = p_request_id
+       FOR UPDATE;
+
+    IF FOUND
+       AND v_existing.created_by = v_ctx.actor_id
+       AND v_existing.source = p_source
+       AND v_existing.state = 'uploading' THEN
+      UPDATE private.import_batches AS b
+         SET purge_at = GREATEST(b.purge_at, pg_catalog.clock_timestamp() + INTERVAL '24 hours')
+       WHERE b.tenant_id = v_ctx.tenant_id
+         AND b.id = v_existing.id;
+
+      RETURN pg_catalog.jsonb_build_object(
+        'batch_id', v_existing.id,
+        'object_key', v_existing.object_key
+      );
+    END IF;
+
+    RAISE EXCEPTION 'Import request id already used' USING ERRCODE = '23505';
+  END IF;
+
+  INSERT INTO public.audit_logs (
+    tenant_id,
+    user_id,
+    action,
+    resource_type,
+    resource_id,
+    details
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'import.upload_issued',
+    'import_batch',
+    v_batch_id::text,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'source', p_source,
+      'state', 'uploading'
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'batch_id', v_batch_id,
+    'object_key', v_object_key
+  );
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION tenant_guard.issue_import_upload(UUID, TEXT, UUID) FROM tenant_guard;
 
 CREATE FUNCTION tenant_guard.claim_import_purge(
   p_tenant_id UUID,
@@ -267,7 +620,12 @@ BEGIN
      OR v_batch.state NOT IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
      OR v_batch.purge_at IS NULL
      OR v_batch.purge_at > v_now
-     OR (v_batch.lease_until IS NOT NULL AND v_batch.lease_until > v_now) THEN
+     OR (v_batch.lease_until IS NOT NULL AND v_batch.lease_until > v_now)
+     OR (
+       v_batch.purge_problem IS NOT NULL
+       AND v_batch.purge_tried_at IS NOT NULL
+       AND v_batch.purge_tried_at > v_now - INTERVAL '1 hour'
+     ) THEN
     RETURN NULL;
   END IF;
 
@@ -279,7 +637,8 @@ BEGIN
          problem = CASE WHEN b.state IN ('uploading', 'ready') THEN 'expired' ELSE b.problem END,
          attempt = v_attempt,
          lease_until = v_lease_until,
-         next_at = v_lease_until
+         next_at = v_lease_until,
+         purge_tried_at = v_now
    WHERE b.tenant_id = p_tenant_id
      AND b.id = p_batch_id;
 
@@ -349,7 +708,9 @@ BEGIN
 
   IF p_problem IS NOT NULL THEN
     UPDATE private.import_batches AS b
-       SET purge_problem = p_problem
+       SET purge_problem = p_problem,
+           lease_until = NULL,
+           next_at = NULL
      WHERE b.tenant_id = p_tenant_id
        AND b.id = p_batch_id;
 
@@ -442,32 +803,54 @@ AS $$
 DECLARE
   v_batch_id UUID;
   v_tenant_id UUID;
+  v_claim JSONB;
+  v_passed UUID[];
 BEGIN
-  SELECT b.id
-    INTO v_batch_id
-    FROM tenant_guard.import_batch_anchors AS b
-   WHERE b.purged_at IS NULL
-     AND NOT b.held
-     AND b.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
-     AND b.purge_at <= pg_catalog.clock_timestamp()
-     AND (b.lease_until IS NULL OR b.lease_until <= pg_catalog.clock_timestamp())
-   ORDER BY b.purge_at ASC, b.id ASC
-   LIMIT 1;
-
-  IF v_batch_id IS NULL THEN
+  IF (SELECT m.deletes FROM tenant_guard.import_purge_mode AS m) IS NOT TRUE THEN
     RETURN NULL;
   END IF;
 
-  SELECT b.tenant_id
-    INTO v_tenant_id
-    FROM tenant_guard.import_batch_anchors AS b
-   WHERE b.id = v_batch_id;
+  v_passed := ARRAY[]::UUID[];
 
-  IF v_tenant_id IS NULL THEN
-    RETURN NULL;
-  END IF;
+  FOR v_try IN 1..10 LOOP
+    SELECT d.id
+      INTO v_batch_id
+      FROM tenant_guard.import_purge_due AS d
+     WHERE d.id <> ALL (v_passed)
+     ORDER BY d.tenant_tried_at ASC NULLS FIRST,
+              d.purge_tried_at ASC NULLS FIRST,
+              d.purge_at ASC,
+              d.id ASC
+     LIMIT 1;
 
-  RETURN tenant_guard.claim_import_purge(v_tenant_id, v_batch_id);
+    IF v_batch_id IS NULL THEN
+      RETURN NULL;
+    END IF;
+
+    SELECT b.tenant_id
+      INTO v_tenant_id
+      FROM tenant_guard.import_batch_anchors AS b
+     WHERE b.id = v_batch_id;
+
+    IF v_tenant_id IS NULL THEN
+      RETURN NULL;
+    END IF;
+
+    BEGIN
+      v_claim := tenant_guard.claim_import_purge(v_tenant_id, v_batch_id);
+
+      IF v_claim IS NULL THEN
+        RAISE EXCEPTION 'import_purge_passed' USING ERRCODE = 'P2671';
+      END IF;
+
+      RETURN v_claim;
+    EXCEPTION
+      WHEN SQLSTATE 'P2671' THEN
+        v_passed := v_passed || v_batch_id;
+    END;
+  END LOOP;
+
+  RETURN NULL;
 END;
 $$;
 
@@ -491,6 +874,10 @@ AS $$
 DECLARE
   v_tenant_id UUID;
 BEGIN
+  IF (SELECT m.deletes FROM tenant_guard.import_purge_mode AS m) IS NOT TRUE THEN
+    RAISE EXCEPTION 'import_purge_report_only' USING ERRCODE = '55000';
+  END IF;
+
   SELECT b.tenant_id
     INTO v_tenant_id
     FROM tenant_guard.import_batch_anchors AS b
@@ -508,6 +895,56 @@ ALTER FUNCTION public.purge_import_chunk(UUID, BIGINT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.purge_import_chunk(UUID, BIGINT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.purge_import_chunk(UUID, BIGINT, TEXT) TO service_role;
+
+CREATE FUNCTION public.report_import_purge()
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+PARALLEL UNSAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.jsonb_build_object(
+    'deletes',
+    COALESCE((SELECT m.deletes FROM tenant_guard.import_purge_mode AS m), FALSE),
+    'total',
+    (SELECT pg_catalog.count(*) FROM tenant_guard.import_purge_due AS d),
+    'due',
+    COALESCE(
+      (
+        SELECT pg_catalog.jsonb_agg(
+                 pg_catalog.jsonb_build_object(
+                   'batch_id', x.id,
+                   'tenant_id', x.tenant_id,
+                   'state', x.state,
+                   'purge_at', x.purge_at,
+                   'problem', x.purge_problem
+                 )
+                 ORDER BY x.tenant_tried_at ASC NULLS FIRST,
+                          x.purge_tried_at ASC NULLS FIRST,
+                          x.purge_at ASC,
+                          x.id ASC
+               )
+          FROM (
+            SELECT d.id, d.tenant_id, d.state, d.purge_at, d.purge_problem,
+                   d.purge_tried_at, d.tenant_tried_at
+              FROM tenant_guard.import_purge_due AS d
+             ORDER BY d.tenant_tried_at ASC NULLS FIRST,
+                      d.purge_tried_at ASC NULLS FIRST,
+                      d.purge_at ASC,
+                      d.id ASC
+             LIMIT 100
+          ) AS x
+      ),
+      '[]'::jsonb
+    )
+  );
+$$;
+
+ALTER FUNCTION public.report_import_purge() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.report_import_purge()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.report_import_purge() TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 
