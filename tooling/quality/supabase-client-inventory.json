@@ -4134,7 +4134,7 @@
   {
     "file": "packages/auth/suspended-member.ts",
     "scope": "production",
-    "line": 47,
+    "line": 34,
     "column": 24,
     "kind": "call",
     "name": "createClient",

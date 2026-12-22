@@ -33,6 +33,15 @@ describe("FR-95: the account trigger's name contains the letters it shows (WCAG 
     },
   );
 
+  it("keeps the person's name for assistive technology where the name never shows", () => {
+    menu({ showName: false });
+
+    const name = screen.getByText("Jordan Hale");
+
+    expect(name.classList).toContain("sr-only");
+    expect(name.classList).not.toContain("hidden");
+  });
+
   it("keeps the person's name for assistive technology on screens too narrow to show it", () => {
     menu();
 

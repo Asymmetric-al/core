@@ -5,7 +5,7 @@ import { reviewFocus } from "../../../../../../apps/admin/app/(app)/feed/review-
 
 const UPDATES = ["First", "Second", "Third"];
 
-function queue() {
+function queue(dialogOpen = () => false) {
   document.body.innerHTML = `<main><h1>Moderation</h1><section>${UPDATES.map(
     (name) =>
       `<article data-review-card="${name}"><h3 role="heading">${name}</h3><button>Approve ${name}</button></article>`,
@@ -14,11 +14,11 @@ function queue() {
   const region = document.querySelector("section");
   assert.isNotNull(region);
 
-  return reviewFocus({ region: () => region, dialogOpen: () => false });
+  return reviewFocus({ region: () => region, dialogOpen });
 }
 
-function decideAndRemove(name: string) {
-  const focus = queue();
+function decideAndRemove(name: string, dialogOpen?: () => boolean) {
+  const focus = queue(dialogOpen);
   const card = document.querySelector(`[data-review-card="${name}"]`);
   const button = card?.querySelector("button");
   assert(card && button);
@@ -26,6 +26,8 @@ function decideAndRemove(name: string) {
   focus.acting(button);
   card.remove();
   focus.settled();
+
+  return focus;
 }
 
 afterEach(() => {
@@ -46,3 +48,19 @@ test.each([
     expect(document.activeElement?.tagName).toBe("H3");
   },
 );
+
+test("focus stays out of the list while a dialog is open, and goes there once it has closed", async () => {
+  const dialog = { open: true };
+  const focus = decideAndRemove("First", () => dialog.open);
+
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  expect(document.activeElement).toBe(document.body);
+
+  dialog.open = false;
+  focus.settled();
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("Second"),
+  );
+});

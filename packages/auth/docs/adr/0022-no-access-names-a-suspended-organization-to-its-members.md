@@ -36,34 +36,43 @@ learn it there.
    true one.
 
 4. **Which organization.** On an organization's verified name, that
-   organization and no other. Otherwise the donor app asks about every
-   suspended organization the person gives to, and Mission Control and the
-   missionary workspace ask about the one on the person's own profile.
+   organization and no other. On Core's own address, which names none, the
+   donor app asks about every suspended organization the person gives to.
+   Mission Control and the missionary workspace ask about none there and
+   show the general text. No reader returns a person's suspended staff or
+   missionary rows without being told the organization, and
+   `profiles.tenant_id` is retired: WP5-Expand moved every reader off it, new
+   logins never get it, and `scripts/verify/wp5-column-references.mjs`
+   refuses a new one. FR-130 is the follow-up that adds the reader.
 
 5. **Membership is decided by the database.** The donor app reads
    `current_user_suspended_donor_assignments()`, which returns the caller's
-   own live donor rows in `suspended` organizations. No such reader exists
-   for staff and missionaries, so the other two call
-   `resolve_command_assignment(tenant)` and accept one refusal only: `42501`
-   with the message `tenant_guard: tenant is not active`. The database
-   raises it after it has found the caller's live row in that tenant, so a
-   non-member and a former member get a different refusal and the general
-   text. Neither the code alone nor any other message counts.
+   own live donor rows in `suspended` organizations. The other two call
+   `resolve_command_assignment(tenant)` with the organization the verified
+   name gives, and accept one refusal only: `42501` with the message
+   `tenant_guard: tenant is not active`. The database raises it after it has
+   found the caller's live row in that tenant, so a non-member and a former
+   member get a different refusal and the general text. Neither the code
+   alone nor any other message counts.
 
 ## Consequences
 
 - That refusal does not separate `suspended` from `closed`, so Mission
   Control and the missionary workspace say "suspended or closed". The donor
   reader is exact, and the donor page says "suspended".
-- The general text stays for a staff member or missionary whose profile
-  names no organization, who holds several live rows in the suspended one,
-  or whose staff session has ended. A reader like the donors' would close
-  these gaps; it needs a migration.
+- Every staff member and missionary reads the general text on Core's own
+  address until FR-130 lands. It needs a migration: a reader of the caller's
+  own suspended rows, like the donors'.
+- On their organization's own name they also read it while they hold several
+  live rows there, or once their staff session has ended.
 
 ## Proofs
 
 `tests/unit/auth/suspended-organization-no-access.test.tsx` renders the three
 pages for members, anonymous callers, rejected sessions, non-members, former
-members, members of another suspended organization and failed reads.
+members, members of another suspended organization and failed reads, on
+Core's own address and on an organization's name. It also holds back the
+database's answer to read what every visitor is sent first, and reads each
+page's metadata.
 `tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts` lists
 `suspended-member.ts` among the files that may use the assignment reader.

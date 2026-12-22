@@ -26,7 +26,6 @@ export interface HeldRow {
 
 export interface Visitor {
   readonly session: "none" | "accepted" | "rejected";
-  readonly profileTenantId: string | null;
   readonly rows: readonly HeldRow[];
   readonly nameTenantId?: string | null;
   readonly unconfigured?: true;
@@ -151,14 +150,6 @@ export function suspendedOrganizationPages() {
       );
     }
 
-    if (
-      path === "GET /rest/v1/profiles" &&
-      url.searchParams.get("user_id") === `eq.${USER}` &&
-      url.searchParams.get("select") === "tenant_id"
-    ) {
-      return Response.json([{ tenant_id: visitor.profileTenantId }]);
-    }
-
     if (path === "POST /rest/v1/rpc/resolve_command_assignment") {
       const { p_tenant_id: tenantId } = z
         .strictObject({ p_tenant_id: z.string() })
@@ -171,12 +162,19 @@ export function suspendedOrganizationPages() {
     throw new Error(`Unexpected request: ${path}`);
   }
 
-  async function read(visitor: Visitor, page: ReactElement) {
+  async function visit<T>(
+    visitor: Visitor,
+    handle: () => Promise<T>,
+    held?: Promise<null>,
+  ): Promise<T> {
     reads.length = 0;
     vi.stubGlobal(
       "fetch",
-      async (input: RequestInfo | URL, init?: RequestInit) =>
-        await answer(visitor, new Request(input, init)),
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        await held;
+
+        return await answer(visitor, new Request(input, init));
+      },
     );
 
     const headers = new Headers({
@@ -200,26 +198,48 @@ export function suspendedOrganizationPages() {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     }
 
-    const errors: unknown[] = [];
-    let markup = "";
+    const answers: T[] = [];
 
     await requests.inRequest(
       new Request("http://localhost:3000/no-access", { headers }),
       async () => {
-        const stream = await renderToReadableStream(page, {
-          onError: (error) => {
-            errors.push(error);
-          },
-        });
-
-        await stream.allReady;
-        markup = await new Response(stream).text();
+        answers.push(await handle());
 
         return new Response(null);
       },
     );
 
-    assert.deepEqual(errors, []);
+    const [handled] = answers;
+    assert.isDefined(handled);
+
+    return handled;
+  }
+
+  async function render(page: ReactElement) {
+    const errors: unknown[] = [];
+
+    const stream = await renderToReadableStream(page, {
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    return {
+      stream,
+      done: async () => {
+        await stream.allReady;
+        assert.deepEqual(errors, []);
+      },
+    };
+  }
+
+  async function read(visitor: Visitor, page: ReactElement) {
+    const markup = await visit(visitor, async () => {
+      const { stream, done } = await render(page);
+      await done();
+
+      return await new Response(stream).text();
+    });
 
     const main = new DOMParser()
       .parseFromString(markup, "text/html")
@@ -231,6 +251,40 @@ export function suspendedOrganizationPages() {
     return { main, markup };
   }
 
+  async function readBeforeTheAnswer(visitor: Visitor, page: ReactElement) {
+    const database = Promise.withResolvers<null>();
+
+    return await visit(
+      visitor,
+      async () => {
+        const { stream, done } = await render(page);
+        const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+        let first = "";
+        let rest = "";
+
+        while (!first.includes("</main>")) {
+          const { done: ended, value } = await reader.read();
+          assert.isFalse(ended);
+          first += value;
+        }
+
+        database.resolve(null);
+        await done();
+
+        for (
+          let next = await reader.read();
+          !next.done;
+          next = await reader.read()
+        ) {
+          rest += next.value;
+        }
+
+        return { first, rest };
+      },
+      database.promise,
+    );
+  }
+
   async function end() {
     await requests.settle();
     vi.unstubAllGlobals();
@@ -238,5 +292,5 @@ export function suspendedOrganizationPages() {
     assert.deepEqual(unexpected.splice(0), []);
   }
 
-  return { end, read, reads };
+  return { end, read, readBeforeTheAnswer, reads, visit };
 }

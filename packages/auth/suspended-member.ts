@@ -13,19 +13,6 @@ import { readServerNameTenantState } from "./tenant-server";
 
 const TENANT_NOT_ACTIVE = "tenant_guard: tenant is not active";
 
-async function readOwnTenantId(
-  client: ServerSupabaseClient,
-  userId: string,
-): Promise<string | null> {
-  const { data } = await client
-    .from("profiles")
-    .select("tenant_id")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  return data?.tenant_id ?? null;
-}
-
 async function isMemberOfInactiveTenant(
   client: ServerSupabaseClient,
   tenantId: string,
@@ -80,10 +67,9 @@ async function readSuspendedMember(roleClass: RoleClass): Promise<boolean> {
     return suspended.ok && suspended.assignments.some(isInName);
   }
 
-  const tenantId = nameTenantId ?? (await readOwnTenantId(client, userId));
-
   return (
-    tenantId !== null && (await isMemberOfInactiveTenant(client, tenantId))
+    nameTenantId !== null &&
+    (await isMemberOfInactiveTenant(client, nameTenantId))
   );
 }
 

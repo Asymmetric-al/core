@@ -2056,15 +2056,37 @@ describe("FR-75 (d): a finished Members change is announced, not only shown by i
     );
   });
 
-  it("announces no success for a change the server refused", async () => {
-    serve({ "/api/admin/members/revoke": refused });
-    const view = await send("Revoke Sam Staff", "Revoke membership");
+  it.each([
+    {
+      change: "a membership revocation",
+      open: "Revoke Sam Staff",
+      submit: "Revoke membership",
+      url: "/api/admin/members/revoke",
+    },
+    {
+      change: "an invitation revocation",
+      open: "Revoke invitation for pending@example.org",
+      submit: "Revoke invitation",
+      url: "/api/admin/members/invitations/inv-pending-1/revoke",
+    },
+    {
+      change: "a role change",
+      open: "Change role for Sam Staff",
+      submit: "Save role",
+      url: "/api/admin/members/role",
+    },
+  ])(
+    "announces no success for $change the server refused",
+    async ({ open, submit, url }) => {
+      serve({ [url]: refused });
+      const view = await send(open, submit);
 
-    expect((await view.findByRole("alert")).textContent).toContain(
-      "The last administrator must stay.",
-    );
-    expect(announced()).not.toContain("was revoked");
-  });
+      expect((await view.findByRole("alert")).textContent).toContain(
+        "The last administrator must stay.",
+      );
+      expect(announced()).not.toMatch(/was revoked|was saved/);
+    },
+  );
 });
 
 describe("AL-2676: Members screen displays revoked invitations and their revocation reason", () => {
