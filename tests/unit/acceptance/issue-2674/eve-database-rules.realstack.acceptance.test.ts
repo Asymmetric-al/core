@@ -1,0 +1,329 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  readBoolean,
+  readColumn,
+  readRows,
+} from "../../../fixtures/pg-results";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  caller,
+  eveOrg,
+  inTx,
+  verifiedOperator,
+} from "../issue-2681/eve-human-commands-harness";
+import type { Caller } from "../issue-2681/eve-human-commands-harness";
+import { role } from "../issue-2681/wp8a-p2r1a-harness";
+import { tableWrites } from "./database-rules-harness";
+import type { Values } from "./database-rules-harness";
+
+const KILL_SWITCHES = [
+  "all_automation",
+  "active_runs",
+  "github_actions",
+  "production_writes",
+  "sandbox_networking",
+  "dynamic_workflows",
+  "model_policy_changes",
+  "force_approval",
+] as const;
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "Eve's audit, kill switch and session tables keep the rules they were built on, whichever migration last changed them (real stack, rolled back)",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    const { outcome, insert, create, change } = tableWrites(db);
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    it("eve_audit_events lets the service role add an event, and never change or delete one", () =>
+      inTx(db, async () => {
+        const tenant = await eveOrg(db, "audit rules");
+        await role(db, "service_role");
+
+        const table = "eve_audit_events";
+        const refusal = `42501 permission denied for table ${table}`;
+
+        const id = await create(table, {
+          tenant_id: tenant,
+          actor_id: "eve-service",
+          identity_mode: "service",
+          initiator_type: "system",
+          initiator_id: "nightly",
+          policy_id: "database-rules",
+          policy_status: "ready",
+          action: "audit.check",
+          result: "blocked",
+          evidence_summary: "Evidence",
+          change_summary: "Change",
+          decision_summary: "Decision",
+        });
+
+        await expect(change(table, id, "result", "succeeded")).resolves.toBe(
+          refusal,
+        );
+        await expect(
+          outcome(`DELETE FROM public.${table} WHERE id = $1`, [id]),
+        ).resolves.toBe(refusal);
+        await expect(outcome(`TRUNCATE public.${table}`)).resolves.toBe(
+          refusal,
+        );
+
+        const column = await db.query<{ updatable: boolean }>(
+          "SELECT has_any_column_privilege('service_role', $1, 'UPDATE') AS updatable",
+          [`public.${table}`],
+        );
+
+        expect(
+          readBoolean(column.rows[0]?.updatable),
+          "an UPDATE grant on any single column",
+        ).toBe(false);
+      }));
+
+    it.each([
+      [
+        "eve_audit_events",
+        [
+          "id",
+          "tenant_id",
+          "run_id",
+          "actor_id",
+          "actor_profile_id",
+          "actor_role",
+          "identity_mode",
+          "initiator_type",
+          "initiator_id",
+          "policy_id",
+          "policy_status",
+          "governance_state_version",
+          "action",
+          "target",
+          "result",
+          "model_role",
+          "subagent_name",
+          "tool_name",
+          "evidence_summary",
+          "change_summary",
+          "decision_summary",
+          "debug_metadata",
+          "redaction_version",
+          "retention_category",
+          "expires_at",
+          "created_at",
+        ],
+      ],
+      [
+        "eve_session_ownership",
+        [
+          "session_id",
+          "tenant_id",
+          "owner_actor_id",
+          "owner_profile_id",
+          "actor_role",
+          "identity_mode",
+          "initiator_type",
+          "initiator_id",
+          "created_at",
+          "updated_at",
+        ],
+      ],
+    ])(
+      "%s has no column that nobody checked for prompts, reasoning, payloads, tokens or messages",
+      async (table, checked) => {
+        const { rows } = await db.query<{ name: string }>(
+          `SELECT attname::text AS name FROM pg_attribute
+            WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped`,
+          [`public.${table}`],
+        );
+
+        expect(
+          rows
+            .map(({ name }) => name)
+            .filter((name) => !checked.includes(name)),
+          `${table} must never store a prompt, model reasoning, a payload, a continuation token or a message (ADR 0020, ADR 0027). If the new column holds none of these, add its name to this list`,
+        ).toEqual([]);
+      },
+    );
+
+    it("eve_governance_state holds exactly the eight kill switches, each true or false", () =>
+      inTx(db, async () => {
+        await role(db, "service_role");
+
+        const set = (expression: string, name: string) =>
+          outcome(
+            `UPDATE public.eve_governance_state
+                SET kill_switch_state = kill_switch_state ${expression}
+              WHERE id = 'global' RETURNING id`,
+            [name],
+          );
+
+        const refusal = "23514 eve_governance_state_kill_switch_shape_check";
+        const turnOn = "|| jsonb_build_object($1::text, true)";
+
+        for (const name of KILL_SWITCHES) {
+          await expect(
+            set("- $1::text", name),
+            `${name} removed`,
+          ).resolves.toBe(refusal);
+          await expect(
+            set("|| jsonb_build_object($1::text, 'on'::text)", name),
+            `${name} set to text`,
+          ).resolves.toBe(refusal);
+          await expect(set(turnOn, name), `${name} turned on`).resolves.toBe(
+            "accepted 1",
+          );
+        }
+
+        await expect(set(turnOn, "another_switch")).resolves.toBe(refusal);
+      }));
+
+    it("a kill switch change raises the version by one and is audited to its operator and organization, and a second operator still on the old version changes and records nothing", () =>
+      inTx(db, async () => {
+        const first = await verifiedOperator(db, await eveOrg(db, "first"));
+        const second = await verifiedOperator(db, await eveOrg(db, "second"));
+        const audits = [randomUUID(), randomUUID()] as const;
+
+        const governance = async () =>
+          (
+            await db.query<{ version: number; on: boolean; by: string }>(
+              `SELECT state_version::int AS version,
+                      (kill_switch_state ->> 'force_approval')::boolean AS on,
+                      updated_by_profile_id AS by
+                 FROM public.eve_governance_state WHERE id = 'global'`,
+            )
+          ).rows[0];
+
+        const recorded = async () =>
+          readRows(
+            (
+              await db.query(
+                `SELECT id, tenant_id, actor_id, actor_profile_id, initiator_id, action, target,
+                      result, governance_state_version::int AS version
+                 FROM public.eve_audit_events
+                WHERE id = ANY($1::uuid[]) OR tenant_id = ANY($1::uuid[])`,
+                [[...audits, first.tenant, second.tenant]],
+              )
+            ).rows,
+          );
+
+        const before = await governance();
+        const version = Number(readColumn(before, "version"));
+        const on = !readBoolean(readColumn(before, "on"));
+
+        const set = (operator: Caller, enabled: boolean, audit: string) =>
+          asCaller(
+            db,
+            operator,
+            "SELECT public.set_eve_kill_switch_for_operator($1::uuid, 'force_approval', $2::boolean, $3::bigint, $4::uuid, 'Drill') AS r",
+            [operator.tenant, enabled, version, audit],
+          );
+
+        const accepted = await set(first, on, audits[0]);
+        const after = { version: version + 1, on, by: first.user };
+
+        const event = {
+          id: audits[0],
+          tenant_id: first.tenant,
+          actor_id: first.user,
+          actor_profile_id: first.user,
+          initiator_id: first.user,
+          action: "kill_switch.set",
+          target: "kill_switch:force_approval",
+          result: "succeeded",
+          version: version + 1,
+        };
+
+        expect(accepted.ok, accepted.message).toBe(true);
+        await expect(governance()).resolves.toEqual(after);
+        await expect(recorded()).resolves.toEqual([event]);
+
+        await expect(set(second, !on, audits[1])).resolves.toMatchObject({
+          ok: false,
+          message: "stale_eve_governance_state",
+        });
+        await expect(governance()).resolves.toEqual(after);
+        await expect(recorded()).resolves.toEqual([event]);
+      }));
+
+    it("eve_session_ownership ties an admin session to the admin who started it and a service session to no person", () =>
+      inTx(db, async () => {
+        const { tenant, user } = await caller(
+          db,
+          await eveOrg(db, "session rules"),
+          "admin",
+        );
+
+        await role(db, "service_role");
+
+        const admin = {
+          tenant_id: tenant,
+          identity_mode: "admin",
+          owner_actor_id: user,
+          owner_profile_id: user,
+          initiator_type: "authenticated_admin",
+          initiator_id: user,
+        };
+
+        const service = {
+          tenant_id: tenant,
+          identity_mode: "service",
+          owner_actor_id: "eve-service",
+          owner_profile_id: null,
+          initiator_type: "schedule",
+          initiator_id: "nightly",
+        };
+
+        const own = (values: Values) =>
+          insert("eve_session_ownership", {
+            session_id: randomUUID(),
+            ...values,
+          });
+
+        await expect(own(admin)).resolves.toBe("accepted 1");
+
+        for (const initiator_type of ["admin", "schedule", "system"]) {
+          await expect(own({ ...service, initiator_type })).resolves.toBe(
+            "accepted 1",
+          );
+        }
+
+        for (const values of [
+          { ...admin, owner_profile_id: null },
+          { ...admin, initiator_id: "someone-else" },
+          { ...admin, initiator_type: "admin" },
+          { ...service, owner_profile_id: user },
+          { ...service, initiator_type: "authenticated_admin" },
+          { ...service, initiator_type: "anonymous" },
+          { ...service, identity_mode: "github_bot" },
+        ]) {
+          await expect(own(values), JSON.stringify(values)).resolves.toBe(
+            "23514 eve_session_ownership_check",
+          );
+        }
+
+        for (const column of ["session_id", "owner_actor_id", "initiator_id"]) {
+          for (const value of ["  ", "x".repeat(201)]) {
+            await expect(own({ ...service, [column]: value })).resolves.toBe(
+              `23514 eve_session_ownership_${column}_check`,
+            );
+          }
+        }
+      }));
+  },
+);

@@ -3,29 +3,17 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { readBoolean, readRowId } from "../../../fixtures/pg-results";
+import { readBoolean } from "../../../fixtures/pg-results";
 import { seedTenant } from "../database-guards/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  attempt,
   inTx,
   role,
 } from "../issue-2681/wp8a-p2r1a-harness";
 import { staff } from "../issue-2681/wp8a-rest1-harness";
-
-type Values = Record<string, string | number | null>;
-
-const KILL_SWITCHES = [
-  "all_automation",
-  "active_runs",
-  "github_actions",
-  "production_writes",
-  "sandbox_networking",
-  "dynamic_workflows",
-  "model_policy_changes",
-  "force_approval",
-] as const;
+import { tableWrites } from "./database-rules-harness";
+import type { Values } from "./database-rules-harness";
 
 const REASON = { reason: "Database rule check", source_surface: "api" };
 
@@ -35,9 +23,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "money, audit, Eve and Support Hub tables refuse the write each rule exists to stop, whichever migration last changed them (real stack, rolled back)",
+  "money, receipt, notification and Support Hub tables refuse the write each rule exists to stop, whichever migration last changed them (real stack, rolled back)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
+    const { outcome, insert, create, change } = tableWrites(db);
 
     beforeAll(async () => {
       await db.connect();
@@ -46,36 +35,6 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       await db.end();
     });
-
-    const outcome = async (sql: string, params: unknown[] = []) => {
-      const result = await attempt(db, sql, params);
-
-      return result.ok
-        ? `accepted ${result.rows.length}`
-        : `${result.code} ${result.constraint ?? result.message}`;
-    };
-
-    const insertSql = (table: string, values: Values) => {
-      const columns = Object.keys(values);
-
-      return `INSERT INTO public.${table} (${columns.join(", ")})
-              VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")}) RETURNING *`;
-    };
-
-    const insert = (table: string, values: Values) =>
-      outcome(insertSql(table, values), Object.values(values));
-
-    const create = async (table: string, values: Values) =>
-      readRowId(
-        (await db.query(insertSql(table, values), Object.values(values)))
-          .rows[0],
-      );
-
-    const change = (table: string, id: string, column: string, value: string) =>
-      outcome(
-        `UPDATE public.${table} SET ${column} = $2 WHERE id = $1 RETURNING id`,
-        [id, value],
-      );
 
     const donate = (tenant: string, donor: string, amount: number) =>
       create("donations", {
@@ -89,18 +48,20 @@ describe.skipIf(!ADMIN_URL)(
     async function organization(label: string) {
       const { tenant, donor } = await seedTenant(db, label);
       const donation = await donate(tenant, donor, 4050);
+      const record = { ...REASON, tenant_id: tenant, donation_id: donation };
 
       const correction = await create("contribution_corrections", {
-        ...REASON,
-        tenant_id: tenant,
-        donation_id: donation,
+        ...record,
         correction_type: "refund",
       });
 
+      const adjustment = await create("contribution_adjustments", {
+        ...record,
+        adjustment_type: "refund",
+      });
+
       const auditEvent = await create("contribution_operation_audit_events", {
-        ...REASON,
-        tenant_id: tenant,
-        donation_id: donation,
+        ...record,
         operation: "refund",
       });
 
@@ -122,6 +83,7 @@ describe.skipIf(!ADMIN_URL)(
         donor,
         donation,
         correction,
+        adjustment,
         auditEvent,
         template,
         templateVersion,
@@ -130,81 +92,225 @@ describe.skipIf(!ADMIN_URL)(
 
     type Organization = Awaited<ReturnType<typeof organization>>;
 
-    const refundOf = (side: Organization, amount: number) => ({
-      tenant_id: side.tenant,
-      donation_id: side.donation,
-      idempotency_key: "refund-1",
-      requested_amount: amount,
-    });
-
-    const notificationOf = (side: Organization) => ({
-      tenant_id: side.tenant,
-      idempotency_key: `notice-${randomUUID()}`,
-      action_type: "refund",
-      decision: "sent",
-    });
-
-    const correctionOf = (side: Organization) => ({
+    const giftRecord = (side: Organization) => ({
       ...REASON,
       tenant_id: side.tenant,
       donation_id: side.donation,
     });
 
-    it.each<{
-      table: string;
-      key: string;
-      constraint: string;
-      values: (side: Organization) => Values;
-    }>([
-      {
-        table: "contribution_refund_attempts",
-        key: "idempotency_key",
-        constraint:
-          "contribution_refund_attempts_tenant_id_idempotency_key_key",
-        values: (side) => refundOf(side, 1050),
-      },
-      {
-        table: "contribution_adjustments",
-        key: "idempotency_key",
-        constraint: "idx_contribution_adjustments_idempotency",
-        values: (side) => ({
-          ...correctionOf(side),
-          adjustment_type: "refund",
-        }),
-      },
-      {
-        table: "contribution_correction_requests",
-        key: "idempotency_key",
-        constraint: "idx_contribution_correction_requests_idempotency",
-        values: (side) => ({ ...correctionOf(side), action_type: "refund" }),
-      },
-      {
-        table: "contribution_notification_events",
-        key: "idempotency_key",
-        constraint: "idx_contribution_notification_events_idempotency",
-        values: notificationOf,
-      },
-      {
-        table: "mission_control_queues",
-        key: "key",
-        constraint: "mission_control_queues_tenant_id_key_key",
-        values: (side) => ({ tenant_id: side.tenant, name: "Finance" }),
-      },
-    ])(
-      "$table refuses a second row under a used $key, and accepts that $key from another organization",
-      ({ table, key, constraint, values }) =>
+    const validRow = {
+      contribution_refund_attempts: (side: Organization): Values => ({
+        tenant_id: side.tenant,
+        donation_id: side.donation,
+        idempotency_key: randomUUID(),
+        requested_amount: 1050,
+      }),
+      contribution_adjustments: (side: Organization): Values => ({
+        ...giftRecord(side),
+        adjustment_type: "refund",
+      }),
+      contribution_correction_requests: (side: Organization): Values => ({
+        ...giftRecord(side),
+        action_type: "refund",
+      }),
+      contribution_receipt_snapshots: (side: Organization): Values => ({
+        tenant_id: side.tenant,
+        donation_id: side.donation,
+        kind: "email",
+      }),
+      contribution_notification_events: (side: Organization): Values => ({
+        tenant_id: side.tenant,
+        idempotency_key: randomUUID(),
+        action_type: "refund",
+        decision: "sent",
+      }),
+      email_template_system_bindings: (side: Organization): Values => ({
+        tenant_id: side.tenant,
+        template_id: side.template,
+        family_key: "contribution_correction",
+        variant_key: "refund",
+      }),
+      mission_control_queues: (side: Organization): Values => ({
+        tenant_id: side.tenant,
+        name: "Finance",
+      }),
+    };
+
+    it.each([
+      [
+        "contribution_refund_attempts",
+        "idempotency_key",
+        "contribution_refund_attempts_tenant_id_idempotency_key_key",
+      ],
+      [
+        "contribution_refund_attempts",
+        "provider_reference_id",
+        "idx_contribution_refund_attempts_tenant_provider_reference",
+      ],
+      [
+        "contribution_adjustments",
+        "idempotency_key",
+        "idx_contribution_adjustments_idempotency",
+      ],
+      [
+        "contribution_correction_requests",
+        "idempotency_key",
+        "idx_contribution_correction_requests_idempotency",
+      ],
+      [
+        "contribution_notification_events",
+        "idempotency_key",
+        "idx_contribution_notification_events_idempotency",
+      ],
+      [
+        "email_template_system_bindings",
+        "family_key",
+        "email_template_system_binding_tenant_id_family_key_variant__key",
+      ],
+      [
+        "email_template_system_bindings",
+        "variant_key",
+        "email_template_system_binding_tenant_id_family_key_variant__key",
+      ],
+      [
+        "mission_control_queues",
+        "key",
+        "mission_control_queues_tenant_id_key_key",
+      ],
+    ] as const)(
+      "%s refuses a second row under a used %s, and accepts that value from another organization",
+      (table, key, constraint) =>
         inTx(db, async () => {
           const A = await organization("A");
           const B = await organization("B");
           await role(db, "service_role");
 
           const write = (side: Organization, value: string) =>
-            insert(table, { ...values(side), [key]: value });
+            insert(table, { ...validRow[table](side), [key]: value });
 
           await expect(write(A, "key-1")).resolves.toBe("accepted 1");
           await expect(write(A, "key-1")).resolves.toBe(`23505 ${constraint}`);
           await expect(write(A, "key-2")).resolves.toBe("accepted 1");
           await expect(write(B, "key-1")).resolves.toBe("accepted 1");
+        }),
+    );
+
+    it.each([
+      ["contribution_adjustments", "status", ["applied", "reversed"]],
+      ["contribution_receipt_snapshots", "kind", ["email", "pdf"]],
+    ] as const)("%s.%s is one of %j", (table, column, listed) =>
+      inTx(db, async () => {
+        const side = await organization("A");
+        await role(db, "service_role");
+
+        const write = (value: string) =>
+          insert(table, { ...validRow[table](side), [column]: value });
+
+        for (const value of listed) {
+          await expect(write(value), value).resolves.toBe("accepted 1");
+        }
+
+        await expect(write("another")).resolves.toBe(
+          `23514 ${table}_${column}_check`,
+        );
+      }),
+    );
+
+    const pointsNowhere = (table: string, column: string, parent: string) =>
+      `SELECT 1 FROM public.${table} AS child WHERE id = $1 AND ${column} IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM public.${parent} AS parent WHERE parent.id = child.${column})`;
+
+    it.each([
+      [
+        "contribution_adjustments",
+        "23503 contribution_adjustments_donation_id_fkey",
+      ],
+      [
+        "contribution_correction_requests",
+        "23503 contribution_correction_requests_donation_id_fkey",
+      ],
+      [
+        "contribution_refund_attempts",
+        "23503 contribution refund attempt donation tenant mismatch",
+      ],
+    ] as const)(
+      "%s refuses a missing donation, and never points at one that was deleted",
+      (table, refusal) =>
+        inTx(db, async () => {
+          const side = await organization("A");
+          const id = await create(table, validRow[table](side));
+
+          await expect(
+            insert(table, {
+              ...validRow[table](side),
+              donation_id: randomUUID(),
+            }),
+          ).resolves.toBe(refusal);
+
+          await outcome("DELETE FROM public.donations WHERE id = $1", [
+            side.donation,
+          ]);
+
+          await expect(
+            outcome(pointsNowhere(table, "donation_id", "donations"), [id]),
+          ).resolves.toBe("accepted 0");
+        }),
+    );
+
+    it.each([
+      [
+        "contribution_adjustments",
+        "correction_id",
+        "correction",
+        "23503 contribution_adjustments_correction_id_fkey",
+      ],
+      [
+        "contribution_refund_attempts",
+        "correction_id",
+        "correction",
+        "23503 contribution refund attempt correction tenant mismatch",
+      ],
+      [
+        "contribution_correction_requests",
+        "applied_adjustment_id",
+        "adjustment",
+        "23503 contribution_correction_requests_applied_adjustment_id_fkey",
+      ],
+      [
+        "contribution_receipt_snapshots",
+        "adjustment_id",
+        "adjustment",
+        "23503 contribution_receipt_snapshots_adjustment_id_fkey",
+      ],
+    ] as const)(
+      "%s.%s refuses a missing %s, and the row outlives a deleted one without pointing at it",
+      (table, column, parent, refusal) =>
+        inTx(db, async () => {
+          const side = await organization("A");
+          const parentTable = `contribution_${parent}s`;
+
+          const id = await create(table, {
+            ...validRow[table](side),
+            [column]: side[parent],
+          });
+
+          await expect(
+            insert(table, {
+              ...validRow[table](side),
+              [column]: randomUUID(),
+            }),
+          ).resolves.toBe(refusal);
+
+          await outcome(`DELETE FROM public.${parentTable} WHERE id = $1`, [
+            side[parent],
+          ]);
+
+          await expect(
+            outcome(`SELECT 1 FROM public.${table} WHERE id = $1`, [id]),
+          ).resolves.toBe("accepted 1");
+          await expect(
+            outcome(pointsNowhere(table, column, parentTable), [id]),
+          ).resolves.toBe("accepted 0");
         }),
     );
 
@@ -234,8 +340,10 @@ describe.skipIf(!ADMIN_URL)(
         const side = await organization("A");
         await role(db, "service_role");
 
+        const table = "contribution_refund_attempts";
+
         const claim = (amount: number) =>
-          insert("contribution_refund_attempts", refundOf(side, amount));
+          insert(table, { ...validRow[table](side), requested_amount: amount });
 
         const refusal =
           "23514 contribution_refund_attempts_requested_amount_check";
@@ -252,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const table = "contribution_refund_attempts";
         const refusal = `42501 permission denied for table ${table}`;
-        const id = await create(table, refundOf(side, 1050));
+        const id = await create(table, validRow[table](side));
 
         await expect(
           change(table, id, "idempotency_key", "refund-2"),
@@ -263,50 +371,6 @@ describe.skipIf(!ADMIN_URL)(
         await expect(outcome(`TRUNCATE public.${table}`)).resolves.toBe(
           refusal,
         );
-      }));
-
-    it("eve_audit_events lets the service role add an event, and never change or delete one", () =>
-      inTx(db, async () => {
-        const { tenant } = await seedTenant(db, "A");
-        await role(db, "service_role");
-
-        const table = "eve_audit_events";
-        const refusal = `42501 permission denied for table ${table}`;
-
-        const id = await create(table, {
-          tenant_id: tenant,
-          actor_id: "eve-service",
-          identity_mode: "service",
-          initiator_type: "system",
-          initiator_id: "nightly",
-          policy_id: "database-rules",
-          policy_status: "ready",
-          action: "audit.check",
-          result: "blocked",
-          evidence_summary: "Evidence",
-          change_summary: "Change",
-          decision_summary: "Decision",
-        });
-
-        await expect(change(table, id, "result", "succeeded")).resolves.toBe(
-          refusal,
-        );
-        await expect(
-          outcome(`DELETE FROM public.${table} WHERE id = $1`, [id]),
-        ).resolves.toBe(refusal);
-        await expect(outcome(`TRUNCATE public.${table}`)).resolves.toBe(
-          refusal,
-        );
-
-        const column = await db.query<{ updatable: boolean }>(
-          "SELECT has_any_column_privilege('service_role', $1, 'UPDATE') AS updatable",
-          [`public.${table}`],
-        );
-
-        expect(
-          readBoolean(column.rows[0]?.updatable),
-          "an UPDATE grant on any single column",
-        ).toBe(false);
       }));
 
     describe("a row cannot point at another organization's record", () => {
@@ -328,15 +392,12 @@ describe.skipIf(!ADMIN_URL)(
             const refusal = `23514 contribution notification ${name} tenant mismatch`;
 
             const id = await create(table, {
-              ...notificationOf(A),
+              ...validRow[table](A),
               [column]: A[record],
             });
 
             await expect(
-              insert(table, {
-                ...notificationOf(A),
-                [column]: B[record],
-              }),
+              insert(table, { ...validRow[table](A), [column]: B[record] }),
             ).resolves.toBe(refusal);
             await expect(change(table, id, column, B[record])).resolves.toBe(
               refusal,
@@ -354,18 +415,11 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, "service_role");
 
           const table = "email_template_system_bindings";
+          const binding = validRow[table](A);
+          const id = await create(table, binding);
 
           const refusal =
             "23514 contribution notification template tenant mismatch";
-
-          const binding = {
-            tenant_id: A.tenant,
-            template_id: A.template,
-            family_key: "contribution_correction",
-            variant_key: "refund",
-          };
-
-          const id = await create(table, binding);
 
           await expect(
             insert(table, {
@@ -382,109 +436,6 @@ describe.skipIf(!ADMIN_URL)(
           );
         }));
     });
-
-    it("eve_governance_state holds exactly the eight kill switches, each true or false", () =>
-      inTx(db, async () => {
-        await role(db, "service_role");
-
-        const set = (expression: string, name: string) =>
-          outcome(
-            `UPDATE public.eve_governance_state
-                SET kill_switch_state = kill_switch_state ${expression}
-              WHERE id = 'global' RETURNING id`,
-            [name],
-          );
-
-        const refusal = "23514 eve_governance_state_kill_switch_shape_check";
-        const turnOn = "|| jsonb_build_object($1::text, true)";
-
-        for (const name of KILL_SWITCHES) {
-          await expect(
-            set("- $1::text", name),
-            `${name} removed`,
-          ).resolves.toBe(refusal);
-          await expect(
-            set("|| jsonb_build_object($1::text, 'on'::text)", name),
-            `${name} set to text`,
-          ).resolves.toBe(refusal);
-          await expect(set(turnOn, name), `${name} turned on`).resolves.toBe(
-            "accepted 1",
-          );
-        }
-
-        await expect(set(turnOn, "another_switch")).resolves.toBe(refusal);
-      }));
-
-    it("eve_session_ownership ties an admin session to the admin who started it and a service session to no person", () =>
-      inTx(db, async () => {
-        const { tenant } = await seedTenant(db, "A");
-        const { user } = await staff(db, { tenant }, "admin");
-
-        const profile = readRowId(
-          (
-            await db.query(
-              "SELECT id FROM public.profiles WHERE user_id = $1",
-              [user],
-            )
-          ).rows[0],
-        );
-
-        await role(db, "service_role");
-
-        const admin = {
-          tenant_id: tenant,
-          identity_mode: "admin",
-          owner_actor_id: user,
-          owner_profile_id: profile,
-          initiator_type: "authenticated_admin",
-          initiator_id: user,
-        };
-
-        const service = {
-          tenant_id: tenant,
-          identity_mode: "service",
-          owner_actor_id: "eve-service",
-          owner_profile_id: null,
-          initiator_type: "schedule",
-          initiator_id: "nightly",
-        };
-
-        const own = (values: Values) =>
-          insert("eve_session_ownership", {
-            session_id: randomUUID(),
-            ...values,
-          });
-
-        await expect(own(admin)).resolves.toBe("accepted 1");
-
-        for (const initiator_type of ["admin", "schedule", "system"]) {
-          await expect(own({ ...service, initiator_type })).resolves.toBe(
-            "accepted 1",
-          );
-        }
-
-        for (const values of [
-          { ...admin, owner_profile_id: null },
-          { ...admin, initiator_id: "someone-else" },
-          { ...admin, initiator_type: "admin" },
-          { ...service, owner_profile_id: profile },
-          { ...service, initiator_type: "authenticated_admin" },
-          { ...service, initiator_type: "anonymous" },
-          { ...service, identity_mode: "github_bot" },
-        ]) {
-          await expect(own(values), JSON.stringify(values)).resolves.toBe(
-            "23514 eve_session_ownership_check",
-          );
-        }
-
-        for (const column of ["session_id", "owner_actor_id", "initiator_id"]) {
-          for (const value of ["  ", "x".repeat(201)]) {
-            await expect(own({ ...service, [column]: value })).resolves.toBe(
-              `23514 eve_session_ownership_${column}_check`,
-            );
-          }
-        }
-      }));
 
     it("support_contacts and support_tickets stamp updated_at on every update", () =>
       inTx(db, async () => {
