@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   primitiveFiles,
@@ -10,6 +10,14 @@ import {
 
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
+
+async function lint(eslint: ESLint, source: string, filePath: string) {
+  const [result] = await eslint.lintText(source, { filePath });
+  assert.isDefined(result, filePath);
+  expect(result.fatalErrorCount).toBe(0);
+
+  return result;
+}
 
 function compareRuleIds(a: string | null, b: string | null) {
   const left = String(a);
@@ -54,18 +62,21 @@ describe("Core design-system lint", () => {
     const code =
       'export const Example = () => <div className="ease-[var(--ease-out-soft)] shadow-[1px_0_0_0_var(--color-border)] shadow-[-1px_0_0_0_var(--color-border)]" />;';
 
-    const [table] = await eslint.lintText(code, {
-      filePath:
-        "packages/ui/components/shadcn/data-table/data-table-responsive-chrome.tsx",
-    });
+    const table = await lint(
+      eslint,
+      code,
+      "packages/ui/components/shadcn/data-table/data-table-responsive-chrome.tsx",
+    );
 
     expect(
       table.messages.filter((message) => message.ruleId?.startsWith("shadcn/")),
     ).toEqual([]);
 
-    const [consumer] = await eslint.lintText(code, {
-      filePath: "apps/donor/components/new-consumer.tsx",
-    });
+    const consumer = await lint(
+      eslint,
+      code,
+      "apps/donor/components/new-consumer.tsx",
+    );
 
     expect(
       consumer.messages.filter(
@@ -102,7 +113,7 @@ describe("Core design-system lint", () => {
           "languageOptions.parser.meta.name",
           expect.stringContaining("typescript-eslint"),
         );
-        const [result] = await eslint.lintText(source, { filePath });
+        const result = await lint(eslint, source, filePath);
         decisions.push(
           result.messages
             .filter((message) => message.ruleId?.startsWith("shadcn/"))
@@ -115,6 +126,7 @@ describe("Core design-system lint", () => {
         );
       }
 
+      assert.isDefined(decisions[0]);
       expect(decisions[0]).toEqual(decisions[1]);
       expect(decisions[0].length).toBeGreaterThan(0);
     },
@@ -204,7 +216,8 @@ describe("Core design-system lint", () => {
       },
     });
 
-    const [result] = await eslint.lintText(
+    const result = await lint(
+      eslint,
       `
       import { Button } from "@asym/ui/components/shadcn/button";
       import { CardContent, CardTitle } from "@asym/ui/components/shadcn/card";
@@ -217,7 +230,7 @@ describe("Core design-system lint", () => {
         <Button className="h-8 active:scale-95 focus-visible:ring-0" />
       </>;
     `,
-      { filePath: "apps/donor/app/design-system-probe.tsx" },
+      "apps/donor/app/design-system-probe.tsx",
     );
 
     const messages = result.messages.filter((m) =>
@@ -242,14 +255,15 @@ describe("Core design-system lint", () => {
       },
     });
 
-    const [result] = await eslint.lintText(
+    const result = await lint(
+      eslint,
       `
       import { Button } from "@asym/ui/components/shadcn/button";
       export const Example = () => <Button className={buttonVariants()} />;
       export const Invalid = () => <div className="bg-zinc-500 hovr:flex p-[13px]" />;
       export const Focus = () => <div className="focus-visible:ring-[3px] press-feedback" />;
     `,
-      { filePath: "packages/ui/components/shadcn/button-component.tsx" },
+      "packages/ui/components/shadcn/button-component.tsx",
     );
 
     expect(
@@ -273,7 +287,8 @@ describe("Core design-system lint", () => {
       },
     });
 
-    const [result] = await eslint.lintText(
+    const result = await lint(
+      eslint,
       `
       import { Button } from "@asym/ui/components/shadcn/button";
       const opaque = getClasses();
@@ -283,7 +298,7 @@ describe("Core design-system lint", () => {
         <div className="bg-not-a-core-token p-[13px] hovr:flex" style={{ width: 13 }} />
       </>;
     `,
-      { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
+      path.join(root, "apps/donor/app/design-system-probe.tsx"),
     );
 
     expect(
@@ -303,14 +318,15 @@ describe("Core design-system lint", () => {
       "shadcn/require-static-classes",
     ]);
 
-    const [positive] = await eslint.lintText(
+    const positive = await lint(
+      eslint,
       `
       import { Button } from "@asym/ui/components/shadcn/button";
       export const Example = () => <div className="bg-background text-muted-foreground prose press-feedback animate-accordion-down data-open:flex">
         <Button variant="outline" size="icon-xs" className="mt-4" />
       </div>;
     `,
-      { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
+      path.join(root, "apps/donor/app/design-system-probe.tsx"),
     );
 
     expect(
@@ -327,9 +343,10 @@ describe("Core design-system lint", () => {
       },
     });
 
-    const [result] = await eslint.lintText(
+    const result = await lint(
+      eslint,
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Example = () => <Button className="p-8" />;',
-      { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
+      path.join(root, "apps/donor/app/design-system-probe.tsx"),
     );
 
     expect(

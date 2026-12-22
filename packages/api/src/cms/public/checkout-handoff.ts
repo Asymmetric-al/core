@@ -1,98 +1,50 @@
-/**
- * CTA / checkout-handoff resolver types (Phase 5 (Public Website Runtime
- * Contract), ruling A8, as amended 2026-07-06 by the Phase 9 party-model
- * ruling C2).
- *
- * The handoff is a server-validated contract, never a trusted URL: checkout
- * re-resolves and validates every operational reference against the resolved
- * tenant before rendering or charging, and a preset amount is a re-validated
- * suggestion, never a trusted charge value. The resolver implementation is
- * #526; this module owns the shapes, the reserved attribution fields, the
- * opaque Phase 7 pass-through seams, and the wire parameter names.
- */
-
 import type { PublicRequestContext } from "./context";
 
-/** The reserved entry-method value for public-checkout gifts (Phase 2 vocabulary). */
 export const PUBLIC_CHECKOUT_ENTRY_METHOD = "public_checkout";
 
-/**
- * Party-kind hint for the Phase 7 credit model. Canonical default for the
- * guest public path is `person`; org routing is carried by `orgType` — never
- * by a `party_type` field, which must not exist anywhere in this package
- * (Phase 9 C2 amendment).
- */
 export const DEFAULT_CHECKOUT_PARTY_KIND = "person";
 
-/**
- * The single designation target carried by a giving CTA today. A giving-cart
- * multi-line seam is reserved, not built (ruling A8).
- */
 export type CheckoutHandoffTarget =
   | { missionaryId: string; fundId: null }
   | { missionaryId: null; fundId: string }
   | { missionaryId: null; fundId: null };
 
-/** Draft form of the exclusive single-designation target. */
 export type CheckoutHandoffTargetDraft =
   | { missionaryId: string; fundId?: null }
   | { missionaryId?: null; fundId: string }
   | { missionaryId?: null; fundId?: null };
 
-/**
- * Reserved attribution fields — plumbed now, populated by Phase 2 (Site,
- * Locale & Currency Foundation). `entryMethod` is intrinsic to the public
- * handoff and always set.
- */
 export type CheckoutHandoffAttribution = {
   siteId: string | null;
-  /** Attaches at the CTA/link level — one page may carry several codes. */
   sourceCode: string | null;
   currency: string | null;
   locale: string | null;
   entryMethod: typeof PUBLIC_CHECKOUT_ENTRY_METHOD;
 };
 
-/**
- * Opaque tribute/honor-memorial pass-through seam (Phase 7 credit model).
- * Phase 5 builds no capture UI; values stay `null` until Phase 7 populates
- * them.
- */
 export type CheckoutTributeAnnotation = {
   tributeType: string | null;
   honoree: string | null;
   notifyPartyReference: string | null;
 };
 
-/**
- * Opaque giving-intent pass-through seam (Phase 7 credit model). Values are
- * uninterpreted strings on the wire; Phase 5 never reads them.
- */
 export type CheckoutGivingIntentHints = {
   dafIntent: string | null;
   matchingIntent: string | null;
   employerIntent: string | null;
 };
 
-/**
- * The server-validated handoff a public "Give" CTA resolves to. Everything
- * here is re-validated server-side by checkout against the resolved tenant —
- * nothing is trusted from the URL.
- */
 export type CheckoutHandoff = {
   target: CheckoutHandoffTarget;
-  /** A re-validated suggestion — never a trusted charge value. */
   suggestedAmount: string | null;
   suggestedFrequency: string | null;
   attribution: CheckoutHandoffAttribution;
   tribute: CheckoutTributeAnnotation;
   intent: CheckoutGivingIntentHints;
-  /** Defaults to {@link DEFAULT_CHECKOUT_PARTY_KIND}; org routing via `orgType`. */
   partyKind: string;
   orgType: string | null;
 };
 
-/** Draft input for {@link buildCheckoutHandoff}; omitted fields get safe defaults. */
 export type CheckoutHandoffDraft = {
   target?: CheckoutHandoffTargetDraft;
   suggestedAmount?: string | null;
@@ -106,13 +58,6 @@ export type CheckoutHandoffDraft = {
   orgType?: string | null;
 };
 
-/**
- * Wire parameter names for the plain-query-parameter transport (ruling A8:
- * plain params that checkout re-validates server-side; a signed token is
- * redundant once the server re-resolves). The `missionary_id` / `fund_id` /
- * `amount` / `frequency` names are the shipped checkout contract; the rest
- * are the reserved names later phases populate.
- */
 export const CHECKOUT_HANDOFF_PARAM_NAMES = {
   missionaryId: "missionary_id",
   fundId: "fund_id",
@@ -168,10 +113,6 @@ function setParam(
   params.set(name, value);
 }
 
-/**
- * Builds a complete handoff from trusted request context and a draft, applying
- * safe defaults and rejecting ambiguous designations.
- */
 export function buildCheckoutHandoff(
   context: PublicRequestContext,
   draft: CheckoutHandoffDraft = {},
@@ -202,12 +143,6 @@ export function buildCheckoutHandoff(
   };
 }
 
-/**
- * Serializes a handoff to its wire query parameters. `null` values are
- * omitted, so until Phase 2/7 populate the reserved seams the emitted params
- * match the shipped checkout contract (target + suggestion + entry_method +
- * party_kind).
- */
 export function checkoutHandoffSearchParams(
   _context: PublicRequestContext,
   handoff: CheckoutHandoff,

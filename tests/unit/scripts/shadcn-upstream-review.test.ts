@@ -36,6 +36,13 @@ import {
 
 const temporaryDirectories: string[] = [];
 
+function entryAt<T>(entries: readonly T[], index: number) {
+  const entry = entries[index];
+  assert.isDefined(entry);
+
+  return entry;
+}
+
 function cliJson(output: unknown) {
   return z.json().parse(JSON.parse(z.string().parse(output)));
 }
@@ -267,6 +274,7 @@ function installedCliFixture() {
     root,
     cwd,
     command: process.execPath,
+    prefix: undefined,
     packageDirectory,
     installerMarker,
   };
@@ -275,6 +283,7 @@ function installedCliFixture() {
 describe("shadcn upstream review gate", () => {
   it("starts the locked public CLI concurrently without installing dependencies", async () => {
     const runCli = createCliRunner({
+      prefix: undefined,
       cwd: path.join(process.cwd(), "packages/ui"),
     });
 
@@ -881,13 +890,15 @@ describe("shadcn upstream review gate", () => {
   });
 
   it.each([
-    [],
-    ["button"],
-    ["button", "dialog", "sheet"],
-    ["button", "button", "dialog"],
+    { components: undefined },
+    { components: "button" },
+    { components: [] },
+    { components: ["button"] },
+    { components: ["button", "dialog", "sheet"] },
+    { components: ["button", "button", "dialog"] },
   ])(
     "rejects empty, missing, unknown or duplicate inventory: %j",
-    async (components) => {
+    async ({ components }) => {
       const input = fixture();
       const original = input.runCli.getMockImplementation();
       assert.isDefined(original);
@@ -1002,7 +1013,7 @@ describe("shadcn upstream review gate", () => {
 
   it("requires documented customization proof and propagates CLI errors", async () => {
     const input = fixture();
-    input.baseline.files[0].reason = "";
+    entryAt(input.baseline.files, 0).reason = "";
     await expect(runUpstreamReview(input)).rejects.toThrow(
       /Missing customization review/,
     );
@@ -1066,11 +1077,13 @@ describe("shadcn upstream review gate", () => {
       const input = fixture();
 
       if (change === "duplicate") {
-        input.baseline.proofSources.push(input.baseline.proofSources[0]);
+        input.baseline.proofSources.push(
+          entryAt(input.baseline.proofSources, 0),
+        );
       } else if (change === "reordered") {
         input.baseline.proofSources.reverse();
       } else {
-        input.baseline.proofSources[0].sha256 = "unreviewed";
+        entryAt(input.baseline.proofSources, 0).sha256 = "unreviewed";
       }
 
       await expect(runUpstreamReview(input)).rejects.toThrow(/review proof/i);
@@ -1080,10 +1093,10 @@ describe("shadcn upstream review gate", () => {
   it("accepts a source file cited as its own proof without recursive hashing", async () => {
     const input = fixture();
     const sourcePath = "packages/ui/components/shadcn/button.tsx";
-    input.baseline.files[0].proofs.push(sourcePath);
+    entryAt(input.baseline.files, 0).proofs.push(sourcePath);
     input.baseline.proofSources.push({
       path: sourcePath,
-      sha256: input.baseline.files[0].localSha256,
+      sha256: entryAt(input.baseline.files, 0).localSha256,
     });
     await expect(runUpstreamReview(input)).resolves.toMatchObject({
       components: 2,
@@ -1792,8 +1805,8 @@ function splitFixture() {
   });
 
   const review = {
-    reason: input.baseline.files[0].reason,
-    proofs: input.baseline.files[0].proofs,
+    reason: entryAt(input.baseline.files, 0).reason,
+    proofs: entryAt(input.baseline.files, 0).proofs,
   };
 
   const previews = Object.fromEntries(
@@ -1869,6 +1882,9 @@ function splitFixture() {
     }
 
     if (args[2] === "--diff") {
+      assert.isDefined(args[1]);
+      assert.isDefined(args[3]);
+
       return diff(args[1], args[3]);
     }
 
@@ -1900,7 +1916,11 @@ describe("split TypeScript public component review", () => {
     async (kind) => {
       const input = splitFixture();
       rmSync(
-        path.join(input.root, "packages/ui", input.sourceMappings[0][kind]),
+        path.join(
+          input.root,
+          "packages/ui",
+          entryAt(input.sourceMappings, 0)[kind],
+        ),
       );
       await expect(runUpstreamReview(input)).rejects.toThrow(
         /Missing split component source/,
@@ -1913,7 +1933,11 @@ describe("split TypeScript public component review", () => {
     async (kind) => {
       const input = splitFixture();
       writeFileSync(
-        path.join(input.root, "packages/ui", input.sourceMappings[0][kind]),
+        path.join(
+          input.root,
+          "packages/ui",
+          entryAt(input.sourceMappings, 0)[kind],
+        ),
         "unreviewed source\n",
       );
       await expect(runUpstreamReview(input)).rejects.toThrow(/changed/);
@@ -1930,15 +1954,19 @@ describe("split TypeScript public component review", () => {
       }
 
       if (kind === "duplicate") {
-        input.baseline.sourceMappings[0] = input.baseline.sourceMappings[1];
+        input.baseline.sourceMappings[0] = entryAt(
+          input.baseline.sourceMappings,
+          1,
+        );
       }
 
       if (kind === "unknown") {
-        input.baseline.sourceMappings[0].name = "unknown";
+        entryAt(input.baseline.sourceMappings, 0).name = "unknown";
       }
 
       if (kind === "redirected") {
-        input.baseline.sourceMappings[0].implementation = "../other.tsx";
+        entryAt(input.baseline.sourceMappings, 0).implementation =
+          "../other.tsx";
       }
 
       await expect(runUpstreamReview(input)).rejects.toThrow(
@@ -1969,7 +1997,7 @@ describe("split TypeScript public component review", () => {
       path.join(
         input.root,
         "packages/ui",
-        input.sourceMappings[0].registryPath,
+        entryAt(input.sourceMappings, 0).registryPath,
       ),
       "ambiguous\n",
     );
@@ -2081,7 +2109,7 @@ describe("split TypeScript public component review", () => {
   it("does not permit legacy baselines to redirect source hashes", async () => {
     const input = fixture();
     Reflect.set(
-      input.baseline.files[0],
+      entryAt(input.baseline.files, 0),
       "localPath",
       "components/shadcn/toolbar.tsx",
     );
@@ -2100,7 +2128,11 @@ test.skipIf(process.platform === "win32")(
     const marker = path.join(input.root, "exited.json");
     const script = path.join(input.root, "delayed-cli.cjs");
 
-    const canonical = path.join(view.cwd, input.sourceMappings[0].registryPath);
+    const canonical = path.join(
+      view.cwd,
+      entryAt(input.sourceMappings, 0).registryPath,
+    );
+
     writeFileSync(
       script,
       `const fs=require('node:fs');process.on('SIGTERM',()=>setTimeout(()=>{fs.writeFileSync(process.argv[3],JSON.stringify({readable:fs.existsSync(process.argv[2])}));process.exit(0)},50));setInterval(()=>{},1000);`,

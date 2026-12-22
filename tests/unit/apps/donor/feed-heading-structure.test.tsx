@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { Mock } from "vitest";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import {
@@ -26,10 +27,25 @@ type FeedRow = DonorFeedPost & {
   author_name?: string;
 };
 
-const feed = vi.hoisted(() => ({
+type FeedFixture = {
+  data: FeedRow[] | undefined;
+  error: Error | null;
+  isLoading: boolean;
+  isFetching: boolean;
+  isPaused: boolean;
+  hasMore: boolean;
+  isLoadingMore: boolean;
+  loadMore: Mock;
+  retry: Mock;
+  accessDenied: boolean;
+  isNextPageError: boolean;
+  realNames: boolean;
+};
+
+const feed = vi.hoisted<FeedFixture>(() => ({
   /** The loaded updates; undefined while nothing is cached. */
-  data: undefined as FeedRow[] | undefined,
-  error: null as Error | null,
+  data: undefined,
+  error: null,
   isLoading: false,
   isFetching: false,
   isPaused: false,
@@ -163,6 +179,8 @@ test.each(["error", "empty", "post"])(
     expect(headings.map((heading) => Number(heading.tagName.slice(1)))).toEqual(
       [1, 2],
     );
+    assert.isDefined(headings[0]);
+    assert.isDefined(headings[1]);
     expect(headings[0].textContent).toBe("Updates");
     expect(headings[1].textContent).toBe(
       new Map([
@@ -243,16 +261,14 @@ test("filters by the update types that exist, in sentence case", async () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
-  const all = within(group).getByRole("button", { name: "All", exact: true });
+  const all = within(group).getByRole("button", { name: "All" });
 
   const story = within(group).getByRole("button", {
     name: "Story",
-    exact: true,
   });
 
   const prayer = within(group).getByRole("button", {
     name: "Prayer request",
-    exact: true,
   });
 
   expect(all.getAttribute("aria-pressed")).toBe("true");
@@ -311,14 +327,16 @@ test("scrolls a focused chip clear of the faded edge so its focus ring shows", (
   // the keyboard (:focus-visible) or a pointer.
   const focusFrom = (chip: HTMLElement, keyboard: boolean) => {
     const matches = Element.prototype.matches.bind(chip);
-    chip.matches = (selector: string) =>
-      selector === ":focus-visible" ? keyboard : matches(selector);
+    Object.defineProperty(chip, "matches", {
+      configurable: true,
+      value: (selector: string) =>
+        selector === ":focus-visible" ? keyboard : matches(selector),
+    });
     chip.focus();
   };
 
   const story = within(group).getByRole("button", {
     name: "Story",
-    exact: true,
   });
 
   story.getBoundingClientRect = () => bounds(260, 320);
@@ -327,7 +345,7 @@ test("scrolls a focused chip clear of the faded edge so its focus ring shows", (
   expect(scrollLeft).toBe(44);
 
   scrollLeft = 100;
-  const all = within(group).getByRole("button", { name: "All", exact: true });
+  const all = within(group).getByRole("button", { name: "All" });
   all.getBoundingClientRect = () => bounds(-50, -10);
   focusFrom(all, true);
   // Back past the left edge by 50px, plus the 24px edge fade.
@@ -519,11 +537,10 @@ test("never leaves the update type filter without a choice", async () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
-  const all = within(group).getByRole("button", { name: "All", exact: true });
+  const all = within(group).getByRole("button", { name: "All" });
 
   const story = within(group).getByRole("button", {
     name: "Story",
-    exact: true,
   });
 
   fireEvent.click(all);
@@ -681,9 +698,7 @@ test("moves focus to Try again when a page fails, and on to the new update once 
 test("keeps the keyboard place when Show all updates clears the filters", async () => {
   feed.data = mixedPosts();
   const view = render(<DonorFeedPage />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Prayer request", exact: true }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Prayer request" }));
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
   // A refresh takes away the only prayer request, so nothing matches.
   feed.data = mixedPosts().filter((post) => post.post_type === "Story");
@@ -1299,7 +1314,7 @@ test("shows a refresh’s Try again as busy until it answers, and says so again 
 
 async function chooseMissionary(name: string) {
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "Missionary" }));
-  const option = await screen.findByRole("option", { name, exact: true });
+  const option = await screen.findByRole("option", { name });
   fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
   fireEvent.click(option);
 }
@@ -1331,7 +1346,7 @@ test("keeps the chosen type's chip pressed once a refresh takes its updates away
   const view = render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   fireEvent.click(
-    within(group).getByRole("button", { name: "Prayer request", exact: true }),
+    within(group).getByRole("button", { name: "Prayer request" }),
   );
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
 
@@ -1347,7 +1362,7 @@ test("keeps the chosen type's chip pressed once a refresh takes its updates away
   // The filter hiding every update stays on screen, pressed.
   const chip = within(
     screen.getByRole("group", { name: "Type of update" }),
-  ).getByRole("button", { name: "Prayer request", exact: true });
+  ).getByRole("button", { name: "Prayer request" });
 
   expect(chip.getAttribute("aria-pressed")).toBe("true");
 });
@@ -1360,7 +1375,7 @@ test("says how many updates match while a filter narrows the feed, from one regi
 
   const group = screen.getByRole("group", { name: "Type of update" });
   fireEvent.click(
-    within(group).getByRole("button", { name: "Prayer request", exact: true }),
+    within(group).getByRole("button", { name: "Prayer request" }),
   );
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
   expect(announced()).toEqual([
@@ -1378,9 +1393,7 @@ test("says how many updates match while a filter narrows the feed, from one regi
   assert.isDefined(region);
   expect(atFirstPaint).toContain(region);
 
-  fireEvent.click(
-    within(group).getByRole("button", { name: "Story", exact: true }),
-  );
+  fireEvent.click(within(group).getByRole("button", { name: "Story" }));
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
   expect(announced()).toEqual(["2 updates match: Story, out of 3 loaded"]);
 
@@ -1406,15 +1419,13 @@ test("names the filter, so two types with the same number of updates each get a 
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   fireEvent.click(
-    within(group).getByRole("button", { name: "Prayer request", exact: true }),
+    within(group).getByRole("button", { name: "Prayer request" }),
   );
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
   const first = announced();
   expect(first).toEqual(["1 update matches: Prayer request, out of 2 loaded"]);
 
-  fireEvent.click(
-    within(group).getByRole("button", { name: "Story", exact: true }),
-  );
+  fireEvent.click(within(group).getByRole("button", { name: "Story" }));
   await waitFor(() =>
     expect(screen.getByRole("article", { name: "Field update" })).toBeTruthy(),
   );
@@ -1429,7 +1440,7 @@ test("says a page loaded even when it brings no new match for the filter", async
   const view = render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   fireEvent.click(
-    within(group).getByRole("button", { name: "Prayer request", exact: true }),
+    within(group).getByRole("button", { name: "Prayer request" }),
   );
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
   const before = announced();
