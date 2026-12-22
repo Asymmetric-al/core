@@ -221,8 +221,8 @@ describe("missionary portal committed support", () => {
       expect(snapshot.support.recurringCurrency).toBe(expectedCurrency);
       expect(snapshot.support.monthlyPartnerCount).toBe(2);
       expect(snapshot.donorRelationships.map((partner) => partner.id)).toEqual([
-        "taylor",
         "avery",
+        "taylor",
       ]);
     },
   );

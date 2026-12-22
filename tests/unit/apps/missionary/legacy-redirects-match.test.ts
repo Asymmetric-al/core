@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ const { compile } = z
       }),
     }),
   })
-  .parse(await import("next/dist/compiled/path-to-regexp"));
+  .parse(createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"));
 
 type Redirect = { source: string; destination: string; permanent: boolean };
 

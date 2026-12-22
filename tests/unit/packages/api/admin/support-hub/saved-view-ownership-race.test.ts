@@ -15,10 +15,15 @@ import type { SupportHubContext } from "../../../../../../packages/api/src/admin
 
 type Row = import("@asym/database/types").JsonObject;
 
-const db = vi.hoisted(() => ({
-  tables: {} as Record<string, Row[]>,
+interface ViewDatabase {
+  tables: Record<string, Row[]>;
+  afterViewRead: null | (() => void);
+}
+
+const db = vi.hoisted((): ViewDatabase => ({
+  tables: {},
   /** Runs once, right after the next read of support_saved_views. */
-  afterViewRead: null as null | (() => void),
+  afterViewRead: null,
 }));
 
 /** Applies eq filters like PostgREST, for select, update and delete. */

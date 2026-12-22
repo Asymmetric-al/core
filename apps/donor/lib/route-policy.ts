@@ -230,13 +230,17 @@ export function normalizeDonorPath(pathname: string): string | null {
   return resolveDonorPath(pathname)?.pathname ?? null;
 }
 
+export function isCodeOwnedPath(pathname: string): boolean {
+  const segments: readonly string[] = DONOR_ROUTED_FIRST_SEGMENTS;
+
+  return segments.includes(publicPageFirstSegment(pathname));
+}
+
 export function isUnroutedReservedPath(pathname: string): boolean {
   return (
     pathname !== "/" &&
     isReservedPublicPageSlug(pathname) &&
-    !(DONOR_ROUTED_FIRST_SEGMENTS as readonly string[]).includes(
-      publicPageFirstSegment(pathname),
-    )
+    !isCodeOwnedPath(pathname)
   );
 }
 
@@ -246,21 +250,19 @@ export function isReservedPathInAnotherCase(pathname: string): boolean {
   return first !== first.toLowerCase() && isReservedPublicPageSlug(pathname);
 }
 
-export function isCodeOwnedPath(pathname: string): boolean {
-  return (DONOR_ROUTED_FIRST_SEGMENTS as readonly string[]).includes(
-    publicPageFirstSegment(pathname),
-  );
-}
-
 export function isCatchAllOnlyPath(pathname: string): boolean {
+  const paths: readonly string[] = DONOR_CODE_ROUTE_PATHS;
+
   return (
-    !(DONOR_CODE_ROUTE_PATHS as readonly string[]).includes(pathname) &&
+    !paths.includes(pathname) &&
     !DONOR_CODE_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
   );
 }
 
 export function isDonorExemptPath(normalizedPathname: string): boolean {
-  return (DONOR_EXEMPT_PATHS as readonly string[]).includes(normalizedPathname);
+  const paths: readonly string[] = DONOR_EXEMPT_PATHS;
+
+  return paths.includes(normalizedPathname);
 }
 
 export { isGuestGivingOpen } from "@asym/api/donate/guest/giving-open";

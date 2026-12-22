@@ -5,9 +5,6 @@ import type { Json, JsonObject } from "@asym/database/types";
  * payloads. Import these instead of redefining per file.
  */
 
-/** Fallback timestamp used by `timestampOrDefault` for missing/invalid input. */
-export const DEFAULT_TIMESTAMP = "1970-01-01T00:00:00.000Z";
-
 export function isObjectValue<T>(value: T): value is T & object {
   return typeof value === "object" && value !== null;
 }
@@ -77,38 +74,4 @@ export function findFirstString(
   }
 
   return null;
-}
-
-/**
- * Display name from a nested object: prefers name/displayName/fullName,
- * then falls back to joining firstName + lastName.
- */
-export function getNestedName(value: Json | undefined): string | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  return (
-    (findFirstString(value, ["name", "displayName", "fullName"]) ??
-      [coerceString(value.firstName), coerceString(value.lastName)]
-        .filter(Boolean)
-        .join(" ")
-        .trim()) ||
-    null
-  );
-}
-
-/** Normalizes to an ISO timestamp; null/unparseable -> `DEFAULT_TIMESTAMP`. */
-export function timestampOrDefault(value: string | null): string {
-  if (!value) {
-    return DEFAULT_TIMESTAMP;
-  }
-
-  const timestamp = new Date(value);
-
-  if (Number.isNaN(timestamp.getTime())) {
-    return DEFAULT_TIMESTAMP;
-  }
-
-  return timestamp.toISOString();
 }

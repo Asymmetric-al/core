@@ -825,6 +825,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
     const gateError = (appliedThrough: string) => {
       try {
         tenantRlsCatalog.runTenantRlsCatalogGate({
+          authenticatedDefiners: undefined,
           databaseUrl: "postgresql://127.0.0.1:1/acc_none",
           psqlBin: "acc-no-such-psql",
           appliedThrough,
@@ -4280,7 +4281,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         timing: "BEFORE",
         level: "ROW",
         events: ["DELETE", "UPDATE"],
-        columns: [] as string[],
+        columns: new Array<string>(),
         has_when: false,
         deferrable: false,
         definition: `CREATE TRIGGER ${t}_no_mutate BEFORE UPDATE OR DELETE ON public.${t} FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
@@ -4299,7 +4300,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         timing: "BEFORE",
         level: "STATEMENT",
         events: ["TRUNCATE"],
-        columns: [] as string[],
+        columns: new Array<string>(),
         has_when: false,
         deferrable: false,
         definition: `CREATE TRIGGER ${t}_no_truncate BEFORE TRUNCATE ON public.${t} FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,

@@ -37,11 +37,12 @@ import * as post from "../../../../../packages/api/src/posts/post";
 import { POST as withdraw } from "../../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../../packages/api/src/profile";
 
+let answer: string | null = null;
+
 const fake = {
   placed: true,
   role: "missionary",
   changed: false,
-  answer: null as string | null,
   rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
   tableReply:
     vi.fn<
@@ -50,7 +51,7 @@ const fake = {
         params: URLSearchParams,
       ) => { data: unknown; error: unknown }
     >(),
-  filters: [] as [string, string, string, unknown][],
+  filters: new Array<[string, string, string, unknown]>(),
 };
 
 const TENANT = "00000000-0000-4000-8000-0000000000c1";
@@ -352,7 +353,7 @@ beforeEach(() => {
   observed = observeSession();
   fake.placed = true;
   fake.changed = false;
-  fake.answer = ID;
+  answer = ID;
   fake.role = "missionary";
   vi.stubGlobal(
     "fetch",
@@ -437,7 +438,7 @@ beforeEach(() => {
       fn === "delete_own_ministry_update" ||
       fn === "update_missionary_partner"
     ) {
-      return query(fake.answer, null, true);
+      return query(answer, null, true);
     }
 
     if (fn === "missionary_own_workspace_record") {
@@ -798,7 +799,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   );
 
   it("a partner edit the entry answers with nothing (not the worker's, anonymous or a restricted person) is 404 (C2)", async () => {
-    fake.answer = null;
+    answer = null;
 
     const response = await patchDonor(
       request("PATCH", "/x", { tags: ["a"] }),
@@ -1000,7 +1001,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   });
 
   it("an update delete the entry answers with nothing (not the caller's under the worker's key) is 404 (C2, C3)", async () => {
-    fake.answer = null;
+    answer = null;
     const response = await post.DELETE(request("DELETE"), params);
     expect(response.status).toBe(404);
   });
