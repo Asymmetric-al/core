@@ -386,6 +386,42 @@ describe("admin/crm/detail/gift-history", () => {
     expect(row.twentyRecordId).toBe(failedStagedGift.twenty_record_id);
   });
 
+  it.each([
+    ["2027-01-01T07:30:00Z", /legal entity has no tax time zone/i],
+    [null, /no payment record says when it was paid/i],
+  ] as const)(
+    "blocks approval of an undated gift with payment time %s and shows the current receipt status",
+    (paidAt, reason) => {
+      const row = buildCrmGiftHistoryRow({
+        donation,
+        donor,
+        fund,
+        missionary,
+        stagedGift: {
+          ...stagedGift,
+          status: "needs_review",
+          crm_post_status: "pending",
+          receipt_status: "pending",
+          gift_date: null,
+          paid_at: paidAt,
+        },
+        isLineBasedGift: true,
+        currentReceipt: { receiptStatus: "not_sent", delivery: null },
+        viewerCapabilities: FULL_CAPABILITIES,
+      });
+
+      expect(row.receiptStatus).toBe("not_sent");
+      expect(
+        defined(row.inlineActions).entries.find(
+          (entry) => entry.actionType === "approve_staged_gift",
+        ),
+      ).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(reason),
+      });
+    },
+  );
+
   it("gives resend the receipt status contribution detail gives it after a bounce", () => {
     const withheld = {
       state: "withheld" as const,

@@ -3294,8 +3294,8 @@ and create triggers on `public.legal_entities`, `public.staged_gifts` and
 The pre-launch lock review assumes a small or empty table. Installing the
 triggers blocks writers on those three tables until the scan and updates
 above commit. The timeout bounds lock acquisition only. If the transaction
-rolls back with `55P03`, dispatch the release again. Check each file's header
-to determine whether it committed.
+rolls back with lock timeout `55P03` or deadlock `40P01`, check which files
+committed and retry the release once the competing work has finished.
 
 To roll back, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
 first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
