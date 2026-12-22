@@ -144,6 +144,7 @@ describe("AL-2679 WP6 rest: what the release reads of Sites and their presentati
 
 describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
   const hosted = {
+    NODE_ENV: "production" as const,
     CMS_SWEEP_ENVIRONMENT: "production",
     CMS_SWEEP_PROJECT_REF: REF,
     PAYLOAD_DATABASE_URI: `postgresql://cms_runtime.${REF}:pw@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
@@ -238,7 +239,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
       new Error(
         `connect failed postgresql://cms_runtime.${REF}:pw@aws-0-us-east-1.pooler.supabase.com:5432/postgres secret=${secret} password "hunter2hunter2"`,
       ),
-      { PAYLOAD_SECRET: secret },
+      { NODE_ENV: "test", PAYLOAD_SECRET: secret },
     );
 
     expect(text).toContain("connect failed");
@@ -256,7 +257,11 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
 
     const text = failureText(
       new Error(`auth failed with ${raw} after ${password}`),
-      { PAYLOAD_SECRET: "f".repeat(64), PAYLOAD_DATABASE_URI: uri },
+      {
+        NODE_ENV: "test",
+        PAYLOAD_SECRET: "f".repeat(64),
+        PAYLOAD_DATABASE_URI: uri,
+      },
     );
 
     expect(text).toContain("auth failed");

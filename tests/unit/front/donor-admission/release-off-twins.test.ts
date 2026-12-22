@@ -12,7 +12,7 @@ import {
   UNKNOWN,
 } from "./fixtures";
 
-import type { Answer, Init } from "./fixtures";
+import type { AdmissionState, Init } from "./fixtures";
 
 const GIVING_ENV = {
   GUEST_GIVING_ENABLED: "true",
@@ -21,18 +21,15 @@ const GIVING_ENV = {
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_51giving",
 };
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState & { admissionReads: number }>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
   admissionReads: 0,
 }));
 

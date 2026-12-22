@@ -412,12 +412,14 @@ for (const surface of ["Hub", "CRM"]) {
           .getByRole("button", { name: "Refund gift", exact: true })
           .click();
         await expect.poll(() => posts.length).toBe(1);
-        expect(posts[0].sourceSurface).toBe(
-          surface === "Hub" ? "contributions_hub" : "donor_crm_record",
+        const post = actionPostSchema.parse(posts[0]);
+
+        expect(post.sourceSurface).toBe(
+          surface === "Hub" ? "contribution_hub" : "donor_crm_record",
         );
-        expect(posts[0].expectedRevision).toBe("2026-05-26T00:00:00.000Z#0");
-        expect(posts[0].payload.amount).toBe(5000);
-        expect(posts[0].idempotencyKey).toEqual(expect.any(String));
+        expect(post.expectedRevision).toBe("2026-05-26T00:00:00.000Z#0");
+        expect(post.payload.amount).toBe(5000);
+        expect(post.idempotencyKey).toEqual(expect.any(String));
 
         await verifyRefundOutcome(
           page,

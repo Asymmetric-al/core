@@ -11,6 +11,6 @@ describe("getDataTableRowActionKey", () => {
   });
 
   it("falls back to index when id is omitted", () => {
-    expect(getDataTableRowActionKey({ label: "Open" }, 2)).toBe(2);
+    expect(getDataTableRowActionKey({ id: undefined }, 2)).toBe(2);
   });
 });

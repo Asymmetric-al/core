@@ -67,6 +67,15 @@ describe("Web Studio single chrome", () => {
     expect(styles).not.toMatch(/\.doc-controls\s*{[^}]*display:\s*none/);
   });
 
+  it("leaves one content skip link: the native shell's, or Payload's on stock screens", () => {
+    const styles = read("apps/admin/src/styles/payloadStyles.css");
+
+    expect(styles).toMatch(
+      /\.template-default:has\(\[data-web-studio-shell\]\)\s*>\s*\.skip-to-content\s*{[^}]*display:\s*none/,
+    );
+    expect(styles.match(/\.skip-to-content/g)).toHaveLength(1);
+  });
+
   it("marks the native shell so template chrome can step aside", () => {
     const layout = read(
       "apps/admin/src/cms-ui/web-studio/shell/studio-layout.tsx",
