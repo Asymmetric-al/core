@@ -63,11 +63,6 @@ export function manifestTotals() {
 export const GATE = "scripts/verify/field-policy-census.mjs";
 export const FP = "docs/security/field-policies";
 
-/** This package's migrations, found by name; the coordinator settles their order. */
-export const PRIVILEGES = "close_default_privileges_and_demo_grants";
-export const BUCKETS = "limit_email_assets_bucket";
-export const RETIRE = "retire_backup_tables_and_crm_link_writes";
-
 export function migrationFile(name: string): string {
   const found = readdirSync(path.join(ROOT, MIG)).filter((f) =>
     new RegExp(`^\\d{14}_${name}\\.sql$`).test(f),
@@ -79,8 +74,6 @@ export function migrationFile(name: string): string {
 
   return `${MIG}/${found[0]}`;
 }
-
-export const OWN_MIGRATIONS = [PRIVILEGES, BUCKETS, RETIRE];
 
 /** The 21 tables of 20260216153000_demo_readonly_rls.sql ("public read"). */
 export const DEMO_TABLES = [

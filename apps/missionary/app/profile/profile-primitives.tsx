@@ -9,12 +9,6 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent, CardHeader } from "@asym/ui/components/shadcn/card";
-import {
-  Facebook,
-  Instagram,
-  Twitter,
-  Youtube,
-} from "@asym/ui/components/shadcn/icons";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import {
   ToggleGroup,
@@ -27,7 +21,6 @@ import {
   Smartphone,
   Monitor,
   Loader2,
-  Globe,
   CheckCircle2,
   RotateCcw,
 } from "lucide-react";
@@ -125,58 +118,6 @@ export function FormField({
   );
 }
 
-function renderSocialIcon(platform: string) {
-  const iconClass =
-    "size-4 text-muted-foreground hover:text-muted-foreground transition-colors";
-
-  switch (platform) {
-    case "instagram": {
-      return <Instagram className={iconClass} />;
-    }
-
-    case "facebook": {
-      return <Facebook className={iconClass} />;
-    }
-
-    case "twitter": {
-      return <Twitter className={iconClass} />;
-    }
-
-    case "youtube": {
-      return <Youtube className={iconClass} />;
-    }
-
-    default: {
-      return <Globe className={iconClass} />;
-    }
-  }
-}
-
-export function SocialIcon({
-  platform,
-  url,
-}: {
-  platform: string;
-  url: string;
-}) {
-  if (!url) {
-    return null;
-  }
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.8 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.8 }}
-      whileHover={{ scale: 1.1, y: -1 }}
-      whileTap={{ scale: 0.98 }}
-      transition={springTransition}
-    >
-      {renderSocialIcon(platform)}
-    </motion.div>
-  );
-}
-
 // The item brings the toggle behavior; the pill behind it shows the choice,
 // so the item's own toggle colors are left out.
 const previewOption: Extract<
@@ -202,21 +143,21 @@ export function PreviewToggle({
   value: "mobile" | "desktop";
   onChange: (v: "mobile" | "desktop") => void;
 }) {
+  const indicatorStyle = {
+    "--preview-indicator-left": value === "mobile" ? "4px" : "50%",
+    width: "calc(50% - 4px)",
+  } satisfies React.CSSProperties & { "--preview-indicator-left": string };
+
   return (
     <div className="relative bg-muted border border-border p-1 rounded-lg flex">
       <motion.div
         className="absolute top-1 bottom-1 left-(--preview-indicator-left) bg-card rounded-md shadow-sm"
         layout
         transition={springTransition}
-        style={
-          {
-            "--preview-indicator-left": value === "mobile" ? "4px" : "50%",
-            width: "calc(50% - 4px)",
-          } as React.CSSProperties
-        }
+        style={indicatorStyle}
       />
       <ToggleGroup
-        aria-label="Live preview"
+        aria-label="Draft preview"
         value={[value]}
         // Pressing the shown size sends an empty list; one size stays on.
         onValueChange={(next) => {
@@ -609,11 +550,7 @@ export function ProfileHeaderActions({
         )}
       </AnimatePresence>
 
-      <motion.div
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        layout
-      >
+      <motion.div whileHover={{ scale: 1.02 }} layout>
         <Button
           ref={saveRef}
           aria-labelledby={`${pendingActionLabelId}-28`}

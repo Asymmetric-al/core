@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeAll, describe, assert, expect, it, vi } from "vitest";
 
+import { spawnFixture } from "./support/spawn-fixture";
 import {
   filesVitestRuns,
   unitRunnerVitestArgs,
@@ -22,7 +23,7 @@ describe("unit test runner", () => {
   it("uses the cross-platform Bun version guard on Windows", () => {
     const spawn = vi.fn(() => ({ status: 0 }));
 
-    expect(runBunVersionGuard(spawn)).toBe(0);
+    expect(runBunVersionGuard(spawnFixture(spawn))).toBe(0);
     expect(spawn).toHaveBeenCalledWith(
       process.execPath,
       [path.resolve("scripts/verify/bun-version.mjs")],
@@ -51,7 +52,7 @@ describe("unit test runner", () => {
   it("stops on Windows when the Bun version guard fails", () => {
     const spawn = vi.fn(() => ({ status: 7 }));
 
-    expect(runUnitTests("win32", spawn, [])).toBe(7);
+    expect(runUnitTests("win32", spawnFixture(spawn), [])).toBe(7);
     expect(spawn).toHaveBeenCalledExactlyOnceWith(
       process.execPath,
       [path.resolve("scripts/verify/bun-version.mjs")],
@@ -65,7 +66,7 @@ describe("unit test runner", () => {
   it("skips the Bun version guard on non-Windows platforms", () => {
     const spawn = vi.fn(() => ({ status: 0 }));
 
-    expect(runUnitTests("linux", spawn, [])).toBe(0);
+    expect(runUnitTests("linux", spawnFixture(spawn), [])).toBe(0);
     expect(spawn).toHaveBeenCalledExactlyOnceWith(
       process.execPath,
       [
@@ -88,7 +89,7 @@ describe("unit test runner", () => {
       .mockReturnValueOnce({ status: 0 })
       .mockReturnValueOnce({ status: 0 });
 
-    expect(runUnitTests("win32", spawn, [])).toBe(0);
+    expect(runUnitTests("win32", spawnFixture(spawn), [])).toBe(0);
     expect(spawn).toHaveBeenCalledTimes(2);
     expect(spawn).toHaveBeenNthCalledWith(
       2,
@@ -115,7 +116,7 @@ describe("unit test runner", () => {
 });
 
 describe("unit runner argument forwarding", () => {
-  it.each(["linux", "win32"])(
+  it.each(["linux", "win32"] as const)(
     "forwards explicit test filters on %s without losing coverage",
     (platform) => {
       const spawn = vi.fn(
@@ -125,7 +126,7 @@ describe("unit runner argument forwarding", () => {
       );
 
       expect(
-        runUnitTests(platform, spawn, [
+        runUnitTests(platform, spawnFixture(spawn), [
           "tests/unit/scripts/setup-verify.test.ts",
           "--maxWorkers=2",
         ]),
@@ -141,7 +142,7 @@ describe("unit runner argument forwarding", () => {
 
   it("retains unspecified defaults and repeatable exclusions on Windows", () => {
     const spawn = vi.fn((_command: string, _args: string[]) => ({ status: 0 }));
-    runUnitTests("win32", spawn, [
+    runUnitTests("win32", spawnFixture(spawn), [
       "--max-workers",
       "2",
       "--exclude",
@@ -159,13 +160,13 @@ describe("unit runner argument forwarding", () => {
 
   it("keeps default coverage when only its provider is explicit", () => {
     const spawn = vi.fn((_command: string, _args: string[]) => ({ status: 0 }));
-    runUnitTests("linux", spawn, ["--coverage.provider=v8"]);
+    runUnitTests("linux", spawnFixture(spawn), ["--coverage.provider=v8"]);
     expect(spawn.mock.calls.at(-1)?.[1]).toContain("--coverage");
   });
 
   it("does not interpret filters after the option terminator as overrides", () => {
     const spawn = vi.fn((_command: string, _args: string[]) => ({ status: 0 }));
-    runUnitTests("linux", spawn, ["--", "--coverage=false"]);
+    runUnitTests("linux", spawnFixture(spawn), ["--", "--coverage=false"]);
     expect(spawn.mock.calls.at(-1)?.[1]).toEqual([
       path.resolve("node_modules/vitest/vitest.mjs"),
       "run",
@@ -183,14 +184,14 @@ describe("acceptance tests run once", () => {
     expect(ACCEPTANCE_EXCLUDE).toBe(`${ACCEPTANCE_DIR}/**`);
   });
 
-  it.each(["linux", "win32"])(
+  it.each(["linux", "win32"] as const)(
     "leaves the acceptance directory to its own job by default on %s",
     (platform) => {
       const spawn = vi.fn((_command: string, _args: string[]) => ({
         status: 0,
       }));
 
-      runUnitTests(platform, spawn, []);
+      runUnitTests(platform, spawnFixture(spawn), []);
       const args = spawn.mock.calls.at(-1)?.[1] ?? [];
       const index = args.indexOf(ACCEPTANCE_EXCLUDE);
       expect(index).toBeGreaterThan(0);
@@ -337,7 +338,7 @@ describe("every unit test runs on every event", () => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
       try {
-        runUnitTests("linux", spawn, []);
+        runUnitTests("linux", spawnFixture(spawn), []);
       } finally {
         log.mockRestore();
       }
@@ -350,7 +351,7 @@ describe("every unit test runs on every event", () => {
 });
 
 describe("installed Vitest dispatch", () => {
-  it.each(["linux", "win32"])(
+  it.each(["linux", "win32"] as const)(
     "uses the frozen local CLI without a shell on %s",
     (platform) => {
       expect(buildVitestInvocation(["--coverage"], platform)).toEqual({
@@ -370,7 +371,7 @@ describe("installed Vitest dispatch", () => {
     ["win32", "--coverage=false"],
     ["linux", "--coverage.enabled=false"],
     ["win32", "--no-coverage"],
-  ])(
+  ] as const)(
     "lets explicit scalar options override defaults through the real parser on %s with %s",
     (platform, coverageOption) => {
       const directory = mkdtempSync(
@@ -412,7 +413,7 @@ describe("installed Vitest dispatch", () => {
           return result;
         };
 
-        const status = runUnitTests(platform, spawn, [
+        const status = runUnitTests(platform, spawnFixture(spawn), [
           "--config",
           config,
           coverageOption,
@@ -434,4 +435,29 @@ describe("installed Vitest dispatch", () => {
       }
     },
   );
+
+  it("handles null and Buffer streams in spawnFixture when forwarding inherited stdio", () => {
+    const runNull = spawnFixture(() => ({
+      status: 0,
+      stdout: null,
+      stderr: null,
+    }));
+
+    const inherited = runNull("node", ["-e", ""], { stdio: "inherit" });
+    expect(inherited.status).toBe(0);
+    expect(Buffer.isBuffer(inherited.stdout)).toBe(true);
+    expect(inherited.stdout.toString("utf-8")).toBe("");
+    expect(Buffer.isBuffer(inherited.stderr)).toBe(true);
+    expect(inherited.stderr.toString("utf-8")).toBe("");
+
+    const runBuffer = spawnFixture(() => ({
+      status: 0,
+      stdout: Buffer.from("ok"),
+      stderr: Buffer.from("warn"),
+    }));
+
+    const decoded = runBuffer("node", ["-e", ""], { encoding: "utf-8" });
+    expect(decoded.stdout).toBe("ok");
+    expect(decoded.stderr).toBe("warn");
+  });
 });

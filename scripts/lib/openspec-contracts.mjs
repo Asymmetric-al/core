@@ -39,20 +39,6 @@ function contractPath(capability) {
   return `openspec/contracts/${capability}.md`;
 }
 
-// Wrapping prose does not change a contract; fenced examples retain exact bytes.
-export function normalizeContractBody(body) {
-  const lines = body.replaceAll(/\r\n?/g, "\n").trim().split("\n");
-  const mask = buildCodeFenceMask(lines);
-
-  return lines
-    .map((line, index) =>
-      mask[index] ? `\n${line}\n` : line.trim().replaceAll(/\s+/g, " "),
-    )
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-}
-
 export function contractDigest(capability, name, body) {
   return createHash("sha256")
     .update(

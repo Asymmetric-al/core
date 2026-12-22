@@ -166,15 +166,14 @@ function giftPageRows(
   const intakesComplete = visible.length <= 250;
   const donationById = new Map(donations.map((row) => [String(row.id), row]));
 
-  const rows = new Map<
-    string,
-    {
-      gift_key: string;
-      donation: Row | null;
-      posted_lines: Row[];
-      intakes_complete: boolean;
-    }
-  >();
+  type GiftSlot = {
+    gift_key: string;
+    donation: Row | null;
+    posted_lines: Row[];
+    intakes_complete: boolean;
+  };
+
+  const rows = new Map<string, GiftSlot>();
 
   function slot(key: string) {
     const existing = rows.get(key);
@@ -183,10 +182,10 @@ function giftPageRows(
       return existing;
     }
 
-    const next = {
+    const next: GiftSlot = {
       gift_key: key,
-      donation: null as Row | null,
-      posted_lines: [] as Row[],
+      donation: null,
+      posted_lines: [],
       intakes_complete: intakesComplete,
     };
 
@@ -440,7 +439,7 @@ function racingLedger(input: {
     lifetime: 0,
     refundRead: 0,
     recent: 0,
-    refundCounts: [] as number[],
+    refundCounts: new Array<number>(),
   };
 
   const donations = [gift, ...(input.donations ?? [])];

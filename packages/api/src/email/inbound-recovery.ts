@@ -15,7 +15,6 @@ import type {
   InboundReplyClient,
 } from "../workflows/ledger-client";
 
-const MAX_MESSAGES = 25;
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const RECOVERY_PENDING = "inbound_recovery_pending";
 
@@ -77,11 +76,11 @@ export async function recoverInboundReplies(
     return "deferred";
   }
 
-  const messages = await listMessages(apiKey, MAX_MESSAGES);
   const cutoff = Date.now() - LOOKBACK_MS;
-  let incomplete = false;
+  const listing = await listMessages(apiKey, { receivedSince: cutoff });
+  let incomplete = !listing.complete;
 
-  for (const mail of messages.slice(0, MAX_MESSAGES)) {
+  for (const mail of listing.messages) {
     const received = Date.parse(mail.created_at);
 
     if (!Number.isFinite(received)) {
