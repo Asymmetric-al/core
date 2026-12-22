@@ -338,6 +338,21 @@ Not built yet, and must use the guard when they are: guest attribution and uncla
 
 `Verify tenant isolation (real stack)` is a step of the `migrate` job in `.github/workflows/ci-integration.yml`, followed by #2270's `Verify authz EXECUTE grants (real stack)` and then #2251's `Verify tenant table RLS posture (real stack)`. It sets `TENANT_GUARD_IT_ADMIN_DATABASE_URL` from `DATABASE_URL` (the job's disposable, migrated PG17 database) and runs `bun x vitest run tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts`: #2250's own real-stack file plus #2256's person-anchor real-stack file, which reads the same `TENANT_GUARD_IT_ADMIN_DATABASE_URL` (explicit paths, not a substring filter). #2269's donations-embed file left the step when AL-2677 deleted the selects it resolved; it is a static file now. With no URL, it fails only when `GITHUB_JOB` is `migrate` and skips everywhere else, including the `test-unit` and `acceptance-tests` jobs in `ci.yml` and local runs. GitHub sets `GITHUB_JOB` to the job id, so the step needs no other env. When the URL is set, the suite runs in any job. The filter cannot pass vacuously: Vitest exits 1 when no file matches. A failure fails the required `migrate` check. Other slices run their own real-stack files in their own steps.
 
+### The foreign-ID sweep
+
+Two files call the product with another organization's IDs (AL-2671, FR-62). Both seed two organizations with a row in every tenant table, and roll everything back.
+
+- `tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts` runs in this step. It reads the catalog and calls every function that `authenticated` or `anon` may execute, as staff, platform operator, donor, missionary and visitor, in both directions. It fails when an answer or an error holds anything of the other organization, or when one of its rows changed. A new function is swept without a change to the test.
+- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls real API route handlers of each surface the same way. It runs in the `migrate-program-2670-2674` job.
+
+A new function can need one line of test data. The test named "knows what to send in every argument" fails and lists what is missing. The files are beside the sweep:
+
+- An ID parameter with an unknown name: add it to `foreign-id-arguments.ts` with the table it points at.
+- A `json` or `jsonb` parameter: add it to `foreign-id-json.ts` with a value that holds foreign IDs, or with the reason why none can travel in it.
+- A tenant table the seed cannot fill: add its values to `foreign-id-organizations.ts`.
+
+`PUBLIC_BY_DESIGN` and `WRITES_BY_DESIGN` in the sweep list the only functions that may answer or write across organizations, each with its reason. Adding one is a security decision. Do not add one to make the test pass.
+
 ## Deploy note
 
 CI's `postgres` is a superuser, so it cannot prove the hosted ownership transfer. Before production, apply the migration to a preview database. If `GRANT tenant_guard TO postgres WITH INHERIT FALSE, SET TRUE` or `ALTER FUNCTION … OWNER TO tenant_guard` fails there, the migration aborts as a whole and a login-role fallback gets its own spec. On hosted Postgres a non-superuser `CREATE ROLE` also auto-grants the creator an ADMIN membership row, so `pg_auth_members` can show an extra `postgres` row for `tenant_guard`.
