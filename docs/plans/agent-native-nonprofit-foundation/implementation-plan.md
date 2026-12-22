@@ -191,8 +191,10 @@ code and the open pull requests again, because Core moves every day.
 
 **Support and mail**
 
-1. #1656 and #2677: an administrator creates an inbox and marks a staff member as an agent on a screen.
-2. #553 without care, then #554, then #897, then #1743.
+1. #553 without care, then #554, then #897, then #1743.
+2. Then #1806, #1835 and #1668: an administrator sets up addresses, named inboxes and who covers them. These wait for #1743 on
+   purpose. A setup screen before it would need the placeholder addresses the accepted text forbids, and staff could write
+   replies that never leave Core.
 3. Every sender goes through the one gateway. There is no second queue.
 
 **Files and imports**
