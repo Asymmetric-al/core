@@ -20,7 +20,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   (`bun run test:unit <filter>`) Vitest's own filter matching decides which
   files run, acceptance files included; options such as `-t` are not filters.
   On each eligible event, CI runs every non-acceptance unit test in three
-  `test-unit` shards (`bun run test:unit --shard=<i>/3`). Fork pull requests
+  `test-unit` shards (`bun run test:unit --no-coverage --shard=<i>/3`). Fork pull requests
   skip the unit job and still run the acceptance job.
 - **Unit test env defaults:** `vitest.config.mts` provides `SKIP_ENV_VALIDATION=1` plus placeholder public Supabase values so unit tests can import env-sensitive modules. Tests that validate env schema behavior must override or clear those values intentionally. These defaults do not replace integration or production env validation, and no real secrets belong in test config.
 - **Accessibility:** `@axe-core/playwright`.
@@ -382,7 +382,7 @@ already reachable from `develop`.
 
 1. Decide the test scope (unit, e2e, a11y, perf, or specific user flow).
 2. Add coverage to the appropriate Playwright specs if needed.
-3. Run the local checks sized by your change before the handback (`docs/ai/rules/general.md`, CI gate); required CI runs the whole suites.
+3. Run the local checks sized by your change before the handback (`docs/ai/rules/general.md`, CI gate); the merge queue runs the whole suites.
 4. Run the relevant Playwright command(s) before marking a PR ready.
 5. Fix failures before proceeding.
 6. For user-facing/runtime PRs targeting `develop`, apply `qa:smoke` when the

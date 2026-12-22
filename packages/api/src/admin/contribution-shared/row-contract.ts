@@ -164,7 +164,6 @@ export {
   resolveSharedDesignationLabel,
   resolveSharedFundDisplayName,
   SHARED_FEE_COVER_FUND_NAME,
-  SHARED_GENERAL_FUND_NAME,
   SHARED_UNNAMED_WORKER_NAME,
 } from "./fund-display";
 

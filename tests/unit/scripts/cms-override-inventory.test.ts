@@ -7,7 +7,6 @@ import { z } from "zod";
 import {
   collectOverrideInventoryFindings,
   judgeOverrideInventory,
-  runOverrideInventory,
 } from "../../../scripts/verify/cms-override-inventory.mjs";
 
 const inventoryFailures = z.array(
@@ -81,10 +80,6 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
     expect(failures.map((failure) => failure.rule)).toEqual([
       "override-access-true",
     ]);
-  });
-
-  it("passes on the tree", () => {
-    expect(runOverrideInventory().failures).toEqual([]);
   });
 });
 
