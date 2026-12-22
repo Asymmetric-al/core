@@ -3335,7 +3335,10 @@ that applies `20270268008000` and `20270268010000`, run
 where an earlier run printed `coverage: complete`: that earlier run neither
 filled the count nor recorded anything, and `--verify-only` alone answers
 `complete=false` until every bucket of the organization was rebuilt. Until
-this run every organization keeps the posted-line reads. Run the same full
+this run every existing organization keeps the posted-line reads; organizations
+created after `20270268010000` receive their coverage row automatically via the
+`tenants_giving_month_coverage` trigger on `public.tenants` and start on the
+kept-months path immediately. Run the same full
 command again after a Down and second apply of `20270268008000`, which adds
 the count as null again; after a Down and second apply of `20270268010000`
 alone, which drops only the recorded rows, `--verify-only` is enough. While `private.giving_month`

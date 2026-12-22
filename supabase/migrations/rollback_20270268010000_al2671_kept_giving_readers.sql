@@ -2,11 +2,12 @@
 -- public.staff_contributions_summary() returns to the definition
 -- 20270175010000 wrote, which groups the organization's posted lines by gift
 -- on every call, with its owner and grants unchanged (CREATE OR REPLACE keeps
--- them). public.staff_giving_months, public.staff_home_counts and
--- private.record_giving_month_coverage are dropped, and with them every
+-- them). public.staff_giving_months, public.staff_home_counts,
+-- private.record_giving_month_coverage, both tenants_giving_month_coverage*
+-- triggers and their trigger functions are dropped, and with them every
 -- organization's coverage row in private.giving_month_coverage, which is
 -- dropped too: after a second Up the readers keep the old path until the
--- months backfill records each organization again. private.giving_month and
+-- months backfill records each existing organization again. private.giving_month and
 -- its upkeep are not touched. Roll this file back before the rollback of
 -- 20270268008000 and any Down of 20270211010000. The application of this release reads
 -- public.staff_giving_months and public.staff_home_counts: roll the
@@ -119,6 +120,10 @@ $function$
 DROP FUNCTION public.staff_home_counts(uuid);
 DROP FUNCTION public.staff_giving_months(date, date);
 DROP FUNCTION private.record_giving_month_coverage(uuid);
+DROP TRIGGER tenants_giving_month_coverage_delete ON public.tenants;
+DROP TRIGGER tenants_giving_month_coverage ON public.tenants;
+DROP FUNCTION private.giving_month_coverage_before_tenant_delete();
+DROP FUNCTION private.giving_month_coverage_after_tenants();
 DROP TABLE private.giving_month_coverage;
 
 NOTIFY pgrst, 'reload schema';

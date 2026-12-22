@@ -968,6 +968,8 @@ describe.skipIf(!ADMIN_URL)(
     it("answers every figure of the trend and the summary as the posted-line readers did, for every staff role, in both organizations, with the kept months recorded or not", () =>
       inTx(db, async () => {
         const f = await build();
+        await forget(f.A.tenant);
+        await forget(f.B.tenant);
         await installOldSummary();
 
         async function compare(label: string, readyA: boolean) {
@@ -1142,6 +1144,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const recorded of [false, true]) {
           if (recorded) {
             await recordBoth();
+          } else {
+            await forget(w.A.tenant);
+            await forget(w.B.tenant);
           }
 
           for (const c of cases) {
@@ -1214,7 +1219,8 @@ describe.skipIf(!ADMIN_URL)(
            FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
           WHERE (n.nspname = 'private' AND p.proname IN ('compute_giving_month_bucket', 'compute_giving_month_figures',
                    'maintain_giving_month', 'rebuild_giving_month_bucket', 'rebuild_giving_month',
-                   'check_giving_month_coverage', 'record_giving_month_coverage'))
+                   'check_giving_month_coverage', 'record_giving_month_coverage',
+                   'giving_month_coverage_after_tenants', 'giving_month_coverage_before_tenant_delete'))
              OR (n.nspname = 'public' AND p.proname IN ('staff_giving_months', 'staff_contributions_summary'))
           ORDER BY p.oid::regprocedure::text COLLATE "C"`,
       );
@@ -1728,7 +1734,9 @@ describe.skipIf(!ADMIN_URL)(
                   has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_role,
                   has_function_privilege('tenant_guard', p.oid, 'EXECUTE') AS tenant_guard
              FROM pg_proc p
-            WHERE p.oid IN ('private.record_giving_month_coverage(uuid)'::regprocedure,
+            WHERE p.oid IN ('private.giving_month_coverage_after_tenants()'::regprocedure,
+                            'private.giving_month_coverage_before_tenant_delete()'::regprocedure,
+                            'private.record_giving_month_coverage(uuid)'::regprocedure,
                             'public.staff_giving_months(date,date)'::regprocedure,
                             'public.staff_home_counts(uuid)'::regprocedure,
                             'public.staff_contributions_summary()'::regprocedure)
@@ -1736,6 +1744,28 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows).toEqual([
+          {
+            signature: "private.giving_month_coverage_after_tenants()",
+            owner: "postgres",
+            definer: true,
+            volatility: "v",
+            config: ['search_path=""'],
+            authenticated: false,
+            anon: false,
+            service_role: false,
+            tenant_guard: false,
+          },
+          {
+            signature: "private.giving_month_coverage_before_tenant_delete()",
+            owner: "postgres",
+            definer: true,
+            volatility: "v",
+            config: ['search_path=""'],
+            authenticated: false,
+            anon: false,
+            service_role: false,
+            tenant_guard: false,
+          },
           {
             signature: "private.record_giving_month_coverage(uuid)",
             owner: "postgres",
@@ -1867,6 +1897,31 @@ describe.skipIf(!ADMIN_URL)(
         const finance = must(f.roles.at(-1));
         const outsider = await member(f.A, "donor", null);
 
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, is_active, system_purpose)
+           VALUES ($1, $2, 'Closed Ministry Fund', 'usd', false, NULL)`,
+          [f.A.tenant, f.A.entity],
+        );
+
+        const fundTotals = readRow(
+          (
+            await db.query(
+              `SELECT count(*)::text AS total,
+                      count(*) FILTER (WHERE system_purpose IS NOT NULL AND is_active)::text AS active_system,
+                      count(*) FILTER (WHERE system_purpose IS NULL AND NOT is_active)::text AS inactive_ordinary
+                 FROM public.funds
+                WHERE tenant_id = $1`,
+              [f.A.tenant],
+            )
+          ).rows[0],
+        );
+
+        const activeSystemFunds = Number(fundTotals.active_system);
+        const inactiveOrdinaryFunds = Number(fundTotals.inactive_ordinary);
+        expect(activeSystemFunds).toBeGreaterThan(0);
+        expect(inactiveOrdinaryFunds).toBeGreaterThan(0);
+
         const counts = await rowsAs(
           finance,
           "SELECT * FROM public.staff_home_counts($1)",
@@ -1885,6 +1940,24 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           Number(must(rowsOf(counts)[0]).crm_record_count),
         ).toBeGreaterThan(0);
+        expect(Number(must(rowsOf(counts)[0]).active_fund_count)).toBe(
+          Number(fundTotals.total) - activeSystemFunds - inactiveOrdinaryFunds,
+        );
+
+        await role(db, null);
+
+        const ownerCounts = readRow(
+          (
+            await db.query(
+              "SELECT active_fund_count::text AS active_fund_count FROM public.staff_home_counts($1)",
+              [f.A.tenant],
+            )
+          ).rows[0],
+        );
+
+        expect(Number(ownerCounts.active_fund_count)).toBe(
+          Number(fundTotals.total) - activeSystemFunds - inactiveOrdinaryFunds,
+        );
 
         const outsiderHeads = await rowsAs(
           outsider,
@@ -1899,6 +1972,180 @@ describe.skipIf(!ADMIN_URL)(
             f.A.tenant,
           ]),
         ).resolves.toEqual(outsiderHeads);
+      }));
+
+    it("records coverage automatically for an organization provisioned after the backfill and allows empty tenant deletion", () =>
+      inTx(db, async () => {
+        await role(db, null);
+
+        const operator = randomUUID();
+        await db.query("INSERT INTO auth.users (id) VALUES ($1)", [operator]);
+        await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+          operator,
+        ]);
+        await db.query(
+          "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'fr41a acceptance', 'FR-41a new org coverage operator')",
+          [operator],
+        );
+
+        const slug = `fr41a-new-${randomUUID().slice(0, 8)}`;
+
+        await db.query("SET LOCAL ROLE authenticated");
+        await db.query(
+          "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', '', true)",
+          [
+            JSON.stringify({
+              sub: operator,
+              role: "authenticated",
+              aal: "aal2",
+            }),
+          ],
+        );
+
+        const provisioned = readRow(
+          (
+            await db.query(
+              "SELECT public.provision_tenant($1, $2, $3, $4, 'development', 'FR-41a new org coverage') AS r",
+              [
+                `key-${slug}`,
+                "Fresh Kept Totals Ministry",
+                slug,
+                `admin@${slug}.test`,
+              ],
+            )
+          ).rows[0],
+        );
+
+        await role(db, null);
+
+        const payload = z
+          .looseObject({ tenant_id: z.string() })
+          .parse(provisioned.r);
+
+        const tenantId = payload.tenant_id;
+
+        expect(
+          readRows(
+            (
+              await db.query(
+                `SELECT count(*)::text AS n
+                   FROM private.giving_month_coverage
+                  WHERE tenant_id = $1
+                    AND month_table = pg_catalog.to_regclass('private.giving_month')`,
+                [tenantId],
+              )
+            ).rows,
+          ),
+        ).toEqual([{ n: "1" }]);
+
+        const entityId = String(
+          must(
+            readRows(
+              (
+                await db.query(
+                  "SELECT id::text AS id FROM public.legal_entities WHERE tenant_id = $1 LIMIT 1",
+                  [tenantId],
+                )
+              ).rows,
+            )[0],
+          ).id,
+        );
+
+        const fundId = String(
+          must(
+            readRows(
+              (
+                await db.query(
+                  "SELECT id::text AS id FROM public.funds WHERE tenant_id = $1 AND system_purpose IS NULL LIMIT 1",
+                  [tenantId],
+                )
+              ).rows,
+            )[0],
+          ).id,
+        );
+
+        const feeFundId = String(
+          must(
+            readRows(
+              (
+                await db.query(
+                  "SELECT id::text AS id FROM public.funds WHERE tenant_id = $1 AND system_purpose = 'fee_cover' LIMIT 1",
+                  [tenantId],
+                )
+              ).rows,
+            )[0],
+          ).id,
+        );
+
+        const newSide = {
+          tenant: tenantId,
+          entity: entityId,
+          otherEntity: entityId,
+          fund: fundId,
+          binding: randomUUID(),
+          account: "acct_unused",
+        } satisfies Side;
+
+        const finance = await member(newSide, "staff", "finance");
+        const donorId = await donor(newSide);
+
+        await post(
+          newSide,
+          { entity: entityId, currency: "usd", fund: fundId, fee: feeFundId },
+          donorId,
+          month(0, 5),
+          [{ amount: 4200 }, { amount: 150, fee: true }],
+        );
+
+        await expect(newTrend(finance)).resolves.toEqual([
+          {
+            month: month(0),
+            currency: "USD",
+            designated: "4200",
+            gifts: "1",
+          },
+        ]);
+
+        await role(db, null);
+
+        const emptyTenantId = String(
+          must(
+            readRows(
+              (
+                await db.query(
+                  "INSERT INTO public.tenants (name, slug) VALUES ($1, $2) RETURNING id::text AS id",
+                  ["Disposable Org", `fr41a-del-${randomUUID().slice(0, 8)}`],
+                )
+              ).rows,
+            )[0],
+          ).id,
+        );
+
+        expect(
+          readRows(
+            (
+              await db.query(
+                "SELECT count(*)::text AS n FROM private.giving_month_coverage WHERE tenant_id = $1",
+                [emptyTenantId],
+              )
+            ).rows,
+          ),
+        ).toEqual([{ n: "1" }]);
+
+        await db.query("DELETE FROM public.tenants WHERE id = $1", [
+          emptyTenantId,
+        ]);
+
+        expect(
+          readRows(
+            (
+              await db.query(
+                "SELECT count(*)::text AS n FROM private.giving_month_coverage WHERE tenant_id = $1",
+                [emptyTenantId],
+              )
+            ).rows,
+          ),
+        ).toEqual([{ n: "0" }]);
       }));
   },
 );

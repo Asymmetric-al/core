@@ -16,15 +16,25 @@
 --    table has been checked complete. private.giving_month keeps a `ready`
 --    flag per bucket only, and a missing bucket means either "no gift" or
 --    "not backfilled yet", so no reader can tell from the table alone that an
---    organization's months are whole. A row here says the bucket law
+--    organization's months are whole. A row here says either the bucket law
 --    (private.check_giving_month_coverage) answered complete for that
---    organization; after that every ledger write keeps its own bucket true
---    (20270211010000's upkeep fills a missing bucket from the ledger). The
---    row names the month table it checked by OID: a Down and second Up of
---    20270211010000 recreates private.giving_month empty under a new OID, and
---    the old row no longer counts; while the table is gone no row counts and
---    the reader answers ready = false. Owner only, forced row security, no
---    policy, no request-role privilege.
+--    organization, or the organization was created after this migration (with
+--    zero posted gifts, recorded immediately by the AFTER INSERT trigger
+--    tenants_giving_month_coverage calling
+--    private.giving_month_coverage_after_tenants()); after that every ledger
+--    write keeps its own bucket true (20270211010000's upkeep fills a missing
+--    bucket from the ledger). The row names the month table it checked by
+--    OID: a Down and second Up of 20270211010000 recreates
+--    private.giving_month empty under a new OID, and the old row no longer
+--    counts; while the table is gone no row counts and the reader answers
+--    ready = false. Owner only, forced row security, no policy, no
+--    request-role privilege. The tenant key stays ON DELETE RESTRICT per the
+--    tenant-delete catalog rule, and a BEFORE DELETE trigger
+--    (tenants_giving_month_coverage_delete calling
+--    private.giving_month_coverage_before_tenant_delete()) clears the
+--    organization's coverage row so empty tenant deletion works while
+--    private.giving_month and posted_gifts still block deletion of any
+--    organization with posted giving.
 -- 2. private.record_giving_month_coverage(uuid): the owner's check. It runs
 --    the bucket law and writes the organization's row when it answers
 --    complete, or removes it when it does not, and returns the law's counts.
@@ -79,7 +89,7 @@
 --
 -- Down: rollback_20270268010000_al2671_kept_giving_readers.sql restores
 -- public.staff_contributions_summary() as 20270175010000 wrote it and drops
--- the three new functions and the coverage table.
+-- the new trigger, functions and the coverage table.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -97,6 +107,51 @@ ALTER TABLE private.giving_month_coverage ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.giving_month_coverage FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.giving_month_coverage
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.giving_month_coverage_after_tenants()
+RETURNS trigger
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_month_table oid;
+BEGIN
+  v_month_table := pg_catalog.to_regclass('private.giving_month');
+  IF v_month_table IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  INSERT INTO private.giving_month_coverage (tenant_id, month_table, verified_at)
+  SELECT n.id, v_month_table, pg_catalog.clock_timestamp()
+    FROM new_rows AS n
+   ORDER BY n.id
+  ON CONFLICT (tenant_id) DO NOTHING;
+
+  RETURN NULL;
+END $$;
+ALTER FUNCTION private.giving_month_coverage_after_tenants() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.giving_month_coverage_after_tenants()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.giving_month_coverage_before_tenant_delete()
+RETURNS trigger
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  DELETE FROM private.giving_month_coverage AS c
+   WHERE c.tenant_id = OLD.id;
+
+  RETURN OLD;
+END $$;
+ALTER FUNCTION private.giving_month_coverage_before_tenant_delete() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.giving_month_coverage_before_tenant_delete()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER tenants_giving_month_coverage
+  AFTER INSERT ON public.tenants
+  REFERENCING NEW TABLE AS new_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION private.giving_month_coverage_after_tenants();
+
+CREATE TRIGGER tenants_giving_month_coverage_delete
+  BEFORE DELETE ON public.tenants
+  FOR EACH ROW EXECUTE FUNCTION private.giving_month_coverage_before_tenant_delete();
 
 -- Runs the bucket law for one organization and records the answer: a row when
 -- it is complete, no row when it is not. Returns the law's counts.
