@@ -17,7 +17,9 @@ const browserSpecs = [
 const enabledIn = (rules: DummyRuleMap = {}) =>
   Object.entries(rules)
     .filter(
-      ([name, value]) => name.startsWith("playwright/") && value !== "off",
+      ([name, value]) =>
+        name.startsWith("playwright/") &&
+        (Array.isArray(value) ? value[0] : value) !== "off",
     )
     .map(([name]) => name);
 

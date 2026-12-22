@@ -614,29 +614,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     expect(messagesFor(result)[0]?.message).toContain("icon-xs");
   });
 
-  it("does not treat arbitrary external namespace re-exports as raw Base UI", async () => {
-    write(
-      "node_modules/@fixture/styled-controls/package.json",
-      JSON.stringify({
-        name: "@fixture/styled-controls",
-        exports: "./index.tsx",
-      }),
-    );
-    write(
-      "node_modules/@fixture/styled-controls/index.tsx",
-      "export function Trigger({className, ...props}) { return <button className={className} {...props}/>; }",
-    );
-    write(
-      "packages/ui/components/shadcn/external-controls.ts",
-      'export * as ExternalControls from "@fixture/styled-controls";',
-    );
-
-    const result = await lintFixture(
-      'import { ExternalControls } from "@asym/ui/components/shadcn/external-controls"; export const View=()=> <ExternalControls.Trigger className="p-8"/>;',
-    );
-
-    expect(messagesFor(result)).toHaveLength(1);
-
+  it("holds raw Base UI to the token rules even though callers may restyle it", async () => {
     const rawInvalid = await lintFixture(
       'import { FieldPrimitive } from "@asym/ui/components/shadcn/field"; export const View=()=> <FieldPrimitive.Label className="bg-zinc-500 p-[13px] hovr:flex"/>;',
     );

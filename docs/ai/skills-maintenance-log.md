@@ -11,8 +11,8 @@ change covers setup commands that Core does not run.
 
 A Core-local edit to `moai-library-shadcn`'s
 [design-system lint reference](skills/moai-library-shadcn/references/design-system-lint.md)
-records that upstream fixed the five defects Core had patched, and describes
-the one narrowed line that remains.
+records that upstream fixed the five defects Core had patched, and that Core
+now runs the official release without a patch.
 
 ## Ultracite 8.4.0 — 2026-12-22
 

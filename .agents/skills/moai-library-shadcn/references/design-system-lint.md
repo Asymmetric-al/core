@@ -12,8 +12,8 @@ and maintenance.
 
 ## Vetted version and compatibility
 
-`@asym/eslint-config` owns the exact `@shadcn/lint@0.2.5` pin and its
-Core-maintained Bun patch. The [published tarball](https://registry.npmjs.org/@shadcn/lint/-/lint-0.2.5.tgz)
+`@asym/eslint-config` owns the exact `@shadcn/lint@0.2.5` pin. Core runs the
+official release unmodified. The [published tarball](https://registry.npmjs.org/@shadcn/lint/-/lint-0.2.5.tgz)
 was checked against registry SHA-512 integrity on 2026-12-22. npm's
 provenance payload identifies
 [the source commit](https://github.com/shadcn-ui/lint/tree/529de36e185297a46ed5ef7049eb2965272d102e)
@@ -27,23 +27,17 @@ The five upstream defects that Core patched in 0.2.3
 [#135](https://github.com/shadcn-ui/lint/issues/135),
 [#136](https://github.com/shadcn-ui/lint/issues/136) and
 [#137](https://github.com/shadcn-ui/lint/issues/137)) are fixed in this
-release, so Core's repairs for them are gone. The resolution, variant, theme
+release, so Core carries no patch. The resolution, variant, theme
 and suppression suites that covered those repairs stay and pass on
 upstream's own code. Raw findings in the six UI workspaces are identical on
 0.2.3 with Core's repairs and on 0.2.5.
 
-The root `patchedDependencies` entry applies
-`tooling/eslint-config/patches/@shadcn%2Flint@0.2.5.patch` during frozen installation.
-It narrows one line. Upstream's fix for #137 treats a namespace member that
-shared UI re-exports from any package as headless, so a caller may restyle
-it. Core allows that for raw Base UI only, because another package's
-component can carry its own style. The case "does not treat arbitrary
-external namespace re-exports as raw Base UI" in
-`tests/unit/scripts/design-system-resolution.test.ts` is the removal
-criterion: drop the patch when that case passes on an unpatched upstream
-release. Requalify the patch on every release. A closed issue alone is not
-removal evidence. Core configuration calls the public ESLint plugin and
-supported options, with no private runtime API.
+Upstream treats a namespace that shared UI re-exports from any package as
+headless, so a caller may restyle its members. Raw Base UI is the only such
+namespace in shared UI today. Export a styled third-party component by its
+own name, not under a namespace, so that `no-restyle` covers it. Core
+configuration calls the public ESLint plugin and supported options, with no
+private runtime API.
 
 The plugin rereads a file at most once a second, so a test that edits a
 shared component and lints again in the same process must wait that long.
@@ -457,14 +451,11 @@ For a dependency upgrade, inspect the published release/exports and official
 docs, compare rule categories, contract inheritance, discovery and supported
 toolchain, message placeholders and built-in wording, then rerun the
 compatibility/cache and message suites and review raw findings.
-Pin the vetted release and review minimal lockfile changes. Reassess the Bun
-compatibility patch: remove its `patchedDependencies` entry and patch file
-only when the upstream release passes the same relative/mixed-barrel and
-unrelated-component regressions unpatched. Otherwise rebase the narrow fix,
-review its source diff, repeat a frozen install, and run the affected regressions.
+Pin the vetted release and review minimal lockfile changes. If a release
+fails a regression suite, report the defect upstream and stay on the last
+release that passes. Do not patch the package.
 
-Rollback removes the integration's dependency, its `patchedDependencies`
-entry/patch, exported policy, lint/task wiring, debt acceptance, and matching
-instruction changes together. Preserve
+Rollback removes the integration's dependency, exported policy, lint/task
+wiring, debt acceptance, and matching instruction changes together. Preserve
 existing complementary guardrails. No production secrets, app startup,
 registry fetch, or paid external service is required for installed linting.

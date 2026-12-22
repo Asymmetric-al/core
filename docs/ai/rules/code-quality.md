@@ -130,9 +130,10 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   of the `cms:migrate` task. It sees only direct reads, not a computed name
   such as `serverEnv[name]` or an alias such as `env = process.env`.
   `tests/unit/scripts/quality-build-env.test.ts` holds the scope, the record,
-  the About page's build details, and each name a Next config reads against
-  that app's own build task. A Next config gets no run-time list, because it
-  runs only in a build. For a new variable, decide when the value is read:
+  the About page's build details, and each `process.env.NAME` in a Next config
+  against that app's own build task. A Next config gets no run-time list,
+  because it runs only in a build. For a new variable, decide when the value
+  is read:
   - **During the build** (a Next config, a prerendered page, a `NEXT_PUBLIC_*`
     name): add it to `env` of the build task, in `turbo.json` or the app's own.
   - **Only when the server runs** (a request handler, a proxy, a job): add

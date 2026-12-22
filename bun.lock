@@ -528,7 +528,6 @@
     "ultracite@8.4.1": "tooling/quality/patches/ultracite@8.4.1.patch",
     "@payloadcms/drizzle@4.0.0-beta.9": "apps/admin/patches/@payloadcms%2Fdrizzle@4.0.0-beta.9.patch",
     "@supabase-labs/tanstack-db@0.1.0": "packages/database/patches/@supabase-labs%2Ftanstack-db@0.1.0.patch",
-    "@shadcn/lint@0.2.5": "tooling/eslint-config/patches/@shadcn%2Flint@0.2.5.patch",
   },
   "overrides": {
     "@asym/docraptor-client": "file:vendor/react-pdf-packages/asym-docraptor-client-0.1.0.tgz",
