@@ -60,7 +60,7 @@ import {
   TENANT_REWRITE_HEADER,
 } from "./request-headers";
 import type { VerifiedNameFacts } from "./request-headers";
-import { isUnassignedGiver } from "./resolve-user-role";
+import { isSuspendedTenantDonor, isUnassignedGiver } from "./resolve-user-role";
 import {
   isListedRouteMatch,
   matchesListedRoute,
@@ -112,6 +112,7 @@ export interface AuthMiddlewareOptions {
   redirectAuthenticatedTo?: string;
   unauthorizedRedirectTo?: string;
   unassignedDonorRedirectTo?: string;
+  suspendedDonorRedirectTo?: string;
   allowedRoles?: readonly UserRole[];
   roleClass?: RoleClass;
   allowApi?: boolean;
@@ -887,14 +888,25 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     }
 
     const deniedRolePath = async () => {
-      if (
-        options.unassignedDonorRedirectTo &&
+      const donorEntry =
         roleClass === "donor" &&
         !nameTenantId &&
         (atRoot ||
           isAuthRoute ||
           pathname === "/donor-dashboard" ||
-          pathname.startsWith("/donor-dashboard/")) &&
+          pathname.startsWith("/donor-dashboard/"));
+
+      if (
+        options.suspendedDonorRedirectTo &&
+        donorEntry &&
+        (await isSuspendedTenantDonor(supabase))
+      ) {
+        return options.suspendedDonorRedirectTo;
+      }
+
+      if (
+        options.unassignedDonorRedirectTo &&
+        donorEntry &&
         (await isUnassignedGiver(supabase))
       ) {
         return options.unassignedDonorRedirectTo;

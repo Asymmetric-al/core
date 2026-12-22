@@ -128,7 +128,7 @@ const transport = vi.fn(
               priority: "normal",
               assigned_to_profile_id: assignment.assignedTo,
               channel: "email",
-              summary: "Address change",
+              summary: "Please update my mailing address.",
               created_by: userId,
               contact_id: null,
               contact_name_snapshot: null,
@@ -320,10 +320,35 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(router.refresh).toHaveBeenCalledOnce();
   });
 
+  it("shows a read-only request summary with routes back to tickets and the inbox", async () => {
+    assignment = { assignedTo: null, assignedToName: null };
+    render(
+      await page(() =>
+        SupportTicketDetailPage({
+          params: Promise.resolve({ id: "SUP-1" }),
+        }),
+      ),
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("View only");
+    expect(
+      screen
+        .getByRole("link", { name: "Back to tickets" })
+        .getAttribute("href"),
+    ).toBe("/support/tickets");
+    expect(
+      screen.getByRole("link", { name: "Inbox" }).getAttribute("href"),
+    ).toBe("/support");
+    expect(screen.getByText("Request summary")).toBeTruthy();
+    expect(screen.getByText("Please update my mailing address.")).toBeTruthy();
+    expect(screen.queryByText("Thread summary")).toBeNull();
+    expect(screen.queryByText("Latest activity")).toBeNull();
+  });
+
   it.each([
-    ["staff-1", "Ada", "Ada is responsible for the next response."],
+    ["staff-1", "Ada", "Assigned to Ada."],
     ["staff-1", null, "A teammate is assigned. Name unavailable."],
-    [null, null, "No one is assigned to respond."],
+    [null, null, "Unassigned."],
   ])(
     "shows the assignment for %s and %s",
     async (assignedTo, assignedToName, message) => {
@@ -335,9 +360,8 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
           }),
         ),
       );
-      expect(
-        screen.getByText("Latest activity").nextElementSibling?.textContent,
-      ).toBe(`${message} Tags: none.`);
+      expect(screen.getByText("Assignment and tags")).toBeTruthy();
+      expect(screen.getByText(`${message} Tags: none.`)).toBeTruthy();
     },
   );
 

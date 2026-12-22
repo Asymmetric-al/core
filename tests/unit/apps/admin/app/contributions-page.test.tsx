@@ -63,6 +63,8 @@ const repoRoot = new NodeURL("../../../../../", import.meta.url);
 
 type WorkspaceProps = React.ComponentProps<typeof Workspace>;
 
+const abortSignal: unknown = expect.any(AbortSignal);
+
 const contributions = vi.fn<() => WorkspaceProps["contributionsQuery"]>();
 const attention = vi.fn<() => WorkspaceProps["needsAttentionQuery"]>();
 
@@ -615,13 +617,36 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.queryByText(/couldn't check needs attention/i)).toBeNull();
   });
 
-  it("shows load failed and retry when the query is in error state", () => {
+  it.each([401, 403])(
+    "offers no Retry when contributions return %i",
+    (status) => {
+      contributions.mockReturnValue(
+        mockQuery({
+          isError: true,
+          error: Object.assign(new Error("Could not load contributions."), {
+            status,
+          }),
+        }),
+      );
+
+      const alert = renderContributionsPage().getByRole("alert");
+      expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(alert.textContent).toContain("Access required");
+      expect(alert.textContent).not.toMatch(/retry/i);
+    },
+  );
+
+  it("shows load failed and retries a server error", () => {
+    const refetch = vi.fn().mockResolvedValue({});
     contributions.mockReturnValue(
       mockQuery({
         isError: true,
         isPending: false,
         data: undefined,
-        error: new Error("Upstream unavailable"),
+        error: Object.assign(new Error("Upstream unavailable"), {
+          status: 503,
+        }),
+        refetch,
       }),
     );
 
@@ -632,7 +657,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ).toBeTruthy();
     expect(view.getByText("Upstream unavailable")).toBeTruthy();
     expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
-    expect(view.getByRole("button", { name: /retry/i })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
     expect(view.queryByText("Sarah Mitchell")).toBeNull();
   });
 
@@ -1039,6 +1065,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000123",
         {
           headers: new Headers({ accept: "application/json" }),
+          signal: abortSignal,
           credentials: "same-origin",
           cache: "no-store",
         },
@@ -1172,6 +1199,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000124",
       {
         headers: new Headers({ accept: "application/json" }),
+        signal: abortSignal,
         credentials: "same-origin",
         cache: "no-store",
       },

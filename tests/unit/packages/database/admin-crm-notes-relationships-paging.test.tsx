@@ -591,8 +591,9 @@ describe("CRM HTTP contracts", () => {
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     act(() => result.current.loadMore());
     await waitFor(() =>
-      expect(result.current.tableError).toBeInstanceOf(Error),
+      expect(result.current.refreshError).toBeInstanceOf(Error),
     );
+    expect(result.current.tableError).toBeNull();
     expect(result.current.notes).toStrictEqual([note]);
     expect(result.current.hasIncompleteRows).toBe(false);
   });

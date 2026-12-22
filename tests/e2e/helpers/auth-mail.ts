@@ -226,9 +226,16 @@ export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
   });
 }
 
+async function removeMemberships(dbUrl: string, userId: string) {
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query("delete from authz.memberships where user_id=$1", [userId]);
+  });
+}
+
 export async function deleteUser(env: AuthMailEnv, userId: string) {
   if (env.dbUrl) {
     await removeDonorPortalFixture(env.dbUrl, userId);
+    await removeMemberships(env.dbUrl, userId);
   }
 
   const response = await fetch(

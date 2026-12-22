@@ -23,7 +23,7 @@ const USER = {
 const PROFILE = {
   id: "p-1",
   user_id: USER.id,
-  email: USER.email,
+  email: "previous@example.test",
   first_name: "Ada",
   last_name: "Lovelace",
   display_name: null,
@@ -73,7 +73,7 @@ function cookieFor(userId: string) {
     access_token: token,
     refresh_token: "fixture-refresh",
     expires_at: Math.floor(Date.now() / 1000) + 3600,
-    user: { id: userId },
+    user: { id: userId, email: PROFILE.email },
   };
 
   return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;

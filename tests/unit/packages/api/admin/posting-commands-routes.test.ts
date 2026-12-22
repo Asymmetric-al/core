@@ -10,6 +10,7 @@ import {
   reviewPOST,
 } from "../../../../../packages/api/src/admin/contributions/posting-commands";
 import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
+import { PATCH as taxTimeZonePATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-time-zone";
 
 const USER = "00000000-0000-4000-9000-000000000001";
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
@@ -36,6 +37,7 @@ const staff = staffRequests(
           "approve_and_post_staged_gift",
           "set_auto_posting_enabled",
           "set_legal_entity_tax_id",
+          "set_legal_entity_tax_time_zone",
         ].includes(name)
       ) {
         throw new Error(`Unexpected posting RPC: ${name}`);
@@ -135,6 +137,104 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       p_tax_id: "12-3456789",
       p_reason: "Verified IRS determination letter",
     });
+    expect(serviceClient).not.toHaveBeenCalled();
+  });
+
+  it("PATCH /api/admin/payment-accounts/tax-time-zone enforces payments.manage_account, calls set_legal_entity_tax_time_zone on the caller's token, and answers a refused zone in plain words (AL-2671 FR-01)", async () => {
+    staff.select(makeAuth("development", false));
+
+    const body = {
+      legalEntityId: ENTITY,
+      timeZone: " America/Los_Angeles ",
+      reason: "The ministry files its taxes in California",
+    };
+
+    const denied = await callPosting(
+      taxTimeZonePATCH,
+      makeReq("PATCH", "/api/admin/payment-accounts/tax-time-zone", body),
+    );
+
+    expect(denied.status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+
+    staff.select(makeAuth("finance", true));
+    rpc.mockResolvedValueOnce({
+      data: {
+        tenant_id: TENANT,
+        legal_entity_id: ENTITY,
+        tax_time_zone: "America/Los_Angeles",
+        changed: true,
+      },
+      error: null,
+    });
+
+    const ok = await callPosting(
+      taxTimeZonePATCH,
+      makeReq("PATCH", "/api/admin/payment-accounts/tax-time-zone", body),
+    );
+
+    expect(ok.status).toBe(200);
+    await expect(ok.json()).resolves.toMatchObject({
+      result: {
+        tenant_id: TENANT,
+        legal_entity_id: ENTITY,
+        tax_time_zone: "America/Los_Angeles",
+        changed: true,
+      },
+    });
+    expect(rpc).toHaveBeenCalledWith("set_legal_entity_tax_time_zone", {
+      p_tenant_id: TENANT,
+      p_legal_entity_id: ENTITY,
+      p_time_zone: "America/Los_Angeles",
+      p_reason: "The ministry files its taxes in California",
+    });
+
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "22023",
+        message: "legal_entity_tax_time_zone_invalid",
+      },
+    });
+
+    const refused = await callPosting(
+      taxTimeZonePATCH,
+      makeReq("PATCH", "/api/admin/payment-accounts/tax-time-zone", {
+        ...body,
+        timeZone: "america/los_angeles",
+      }),
+    );
+
+    expect(refused.status).toBe(400);
+    await expect(refused.json()).resolves.toMatchObject({
+      error:
+        "That is not a time zone the database knows. Choose one from the list.",
+    });
+
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "P0002", message: "legal_entity_not_found" },
+    });
+
+    const missing = await callPosting(
+      taxTimeZonePATCH,
+      makeReq("PATCH", "/api/admin/payment-accounts/tax-time-zone", body),
+    );
+
+    expect(missing.status).toBe(404);
+
+    const callsBefore = rpc.mock.calls.length;
+
+    const blank = await callPosting(
+      taxTimeZonePATCH,
+      makeReq("PATCH", "/api/admin/payment-accounts/tax-time-zone", {
+        ...body,
+        timeZone: "   ",
+      }),
+    );
+
+    expect(blank.status).toBe(400);
+    expect(rpc).toHaveBeenCalledTimes(callsBefore);
     expect(serviceClient).not.toHaveBeenCalled();
   });
 

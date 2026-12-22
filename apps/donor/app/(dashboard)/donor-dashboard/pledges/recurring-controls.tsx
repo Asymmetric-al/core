@@ -6,8 +6,12 @@ import {
 } from "@asym/api/donate/fee-policy";
 import { DonorCommitment } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
+import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
-import type { MonthlyCardSetup as Setup } from "@asym/database/hooks";
+import type {
+  MonthlyCardSetup as Setup,
+  MonthlyGiftSource,
+} from "@asym/database/hooks";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
@@ -62,6 +66,25 @@ function money(gift: Gift, cents: number) {
     style: "currency",
     currency: gift.currency,
   }).format(cents / 100);
+}
+
+function billingTimeZone(timeZone: string, nextDate: string) {
+  if (timeZone === "UTC") {
+    return "Coordinated Universal Time (UTC)";
+  }
+
+  try {
+    const name = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "longGeneric",
+    })
+      .formatToParts(new Date(nextDate))
+      .find((part) => part.type === "timeZoneName")?.value;
+
+    return name ? `${name} (${timeZone})` : timeZone;
+  } catch {
+    return timeZone;
+  }
 }
 
 function renewals(gift: Gift) {
@@ -187,16 +210,18 @@ function CardSetup({
 
 function Controls({
   donorId,
+  source,
   gift,
   wallet,
   notify,
 }: {
   donorId: string;
+  source: MonthlyGiftSource;
   gift: Gift;
   wallet: boolean;
   notify: (kind: Notice) => void;
 }) {
-  const mutation = useMonthlyChange(donorId, gift.group_id);
+  const mutation = useMonthlyChange(donorId, gift.group_id, source);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [amount, setAmount] = useState("");
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -353,7 +378,7 @@ function Controls({
     const fees = fee ? `, including ${money(gift, fee)} for processing` : "";
 
     preview = valid
-      ? `Request ${money(gift, cents)} for ${line.label} from ${gift.next_date}. If confirmed, your monthly total would be ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
+      ? `Request ${money(gift, cents)} for ${line.label} from ${formatPledgeDate(gift.next_date, "en-US")}. If confirmed, your monthly total would be ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
       : "Enter a different positive amount with up to two decimal places.";
   }
 
@@ -481,11 +506,13 @@ function focusHeading(heading: HTMLHeadingElement | null) {
 function MonthlyGift({
   gift,
   donorId,
+  source,
   wallet,
   focus,
 }: {
   gift: Gift;
   donorId: string;
+  source: MonthlyGiftSource;
   wallet: boolean;
   focus: boolean;
 }) {
@@ -538,10 +565,11 @@ function MonthlyGift({
             </p>
           ) : null}
           <div className="grid gap-1 text-muted-foreground">
-            <p>Started {gift.anchor_date}</p>
+            <p>Started {formatPledgeDate(gift.anchor_date, "en-US")}</p>
             {gift.next_date && !parkedStop ? (
-              <p>
-                Next gifts ({gift.giving_tz}) · {renewals(gift)}
+              <p className="wrap-anywhere">
+                Next gifts in {billingTimeZone(gift.giving_tz, gift.next_date)}{" "}
+                · {renewals(gift)}
               </p>
             ) : null}
             {gift.pm_last4 ? (
@@ -563,6 +591,7 @@ function MonthlyGift({
               key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${gift.can_edit}-${gift.can_request_stop}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
               gift={gift}
               donorId={donorId}
+              source={source}
               wallet={wallet}
               notify={setNotice}
             />
@@ -589,17 +618,21 @@ function MonthlyGift({
 
 export function MonthlyGifts({
   donorId,
+  source = "portal",
   wallet = false,
   hasLegacy,
   children,
 }: {
   donorId: string;
+  source?: MonthlyGiftSource;
   wallet?: boolean;
   hasLegacy: boolean;
   children: ReactNode;
 }) {
-  const query = useDonorRecurring(donorId, (rows) =>
-    DonorCommitment.array().parse(rows),
+  const query = useDonorRecurring(
+    donorId,
+    (rows) => DonorCommitment.array().parse(rows),
+    source,
   );
 
   const [focusGift, setFocusGift] = useState<string>();
@@ -689,6 +722,7 @@ export function MonthlyGifts({
           key={gift.group_id}
           gift={gift}
           donorId={donorId}
+          source={source}
           wallet={wallet}
           focus={focusGift === gift.group_id}
         />

@@ -53,7 +53,7 @@ if [[ "$mode" == db || "$mode" == reset-db ]]; then
     pwfile=$(mktemp)
     printf '%s\n' scanner-local-only > "$pwfile"
     chown postgres:postgres "$pwfile"
-    as_postgres "$pg_bin/initdb" -D "$pg_data" --username=postgres --pwfile="$pwfile" --encoding=UTF8 --locale=C.UTF-8 --auth-host=scram-sha-256 --auth-local=trust > "$state/initdb.log"
+    as_postgres "$pg_bin/initdb" -D "$pg_data" --username=postgres --pwfile="$pwfile" --encoding=UTF8 --locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8 --auth-host=scram-sha-256 --auth-local=trust > "$state/initdb.log"
     rm "$pwfile"
   fi
   if ! as_postgres "$pg_bin/pg_ctl" -D "$pg_data" status >/dev/null 2>&1; then

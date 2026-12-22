@@ -89,7 +89,7 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
   }
 
   const name = displayNameFor(profile, user?.email ?? null);
-  const secondary = profile?.email ?? user?.email ?? roleLabel;
+  const secondary = user?.email || roleLabel;
 
   const closeOnMobile = () => {
     if (isMobile) {

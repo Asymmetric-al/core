@@ -967,6 +967,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each([
       ["revoked", "pending", false],
+      ["revoked", "submitting", false],
       ["expired", "pending", false],
       ["revoked", "failed", true],
       ["expired", "not_sent", true],
