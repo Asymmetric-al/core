@@ -224,10 +224,12 @@ describe.skipIf(!ADMIN_URL)(
           constraint: "communication_events_one_source_check",
         });
 
-        for (const source of [
+        const sources: Columns[] = [
           { email_send_log_id: A.mail },
           { support_message_id: A.message },
-        ]) {
+        ];
+
+        for (const source of sources) {
           await recorded(receipt(A, source));
           await expect(event(receipt(A, source))).resolves.toMatchObject({
             ok: false,
