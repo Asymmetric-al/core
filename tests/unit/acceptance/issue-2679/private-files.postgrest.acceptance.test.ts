@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
+import type { Database } from "@asym/database/types";
+
 const API = process.env.WP6_MEDIA_IT_URL ?? "";
 const DATABASE = process.env.WP6_MEDIA_IT_DATABASE_URL ?? "";
 const ANON = process.env.WP6_MEDIA_IT_ANON_KEY ?? "";
@@ -81,7 +83,7 @@ describe.skipIf(!READY)(
     const tokens = new Map<string, string>();
 
     function storageAs(key: string, bearer = key) {
-      return createClient(API, key, {
+      return createClient<Database>(API, key, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: { headers: { Authorization: `Bearer ${bearer}` } },
       }).storage;
@@ -101,7 +103,7 @@ describe.skipIf(!READY)(
       const email = `al3552-${randomUUID()}@example.test`;
       const password = randomUUID();
 
-      const admin = createClient(API, SERVICE, {
+      const admin = createClient<Database>(API, SERVICE, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -119,7 +121,7 @@ describe.skipIf(!READY)(
 
       people.push(id);
 
-      const session = await createClient(API, ANON, {
+      const session = await createClient<Database>(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).auth.signInWithPassword({ email, password });
 
@@ -204,7 +206,7 @@ describe.skipIf(!READY)(
         [organization, otherOrganization],
       ]);
 
-      const admin = createClient(API, SERVICE).auth.admin;
+      const admin = createClient<Database>(API, SERVICE).auth.admin;
 
       for (const id of people) {
         await admin.deleteUser(id);

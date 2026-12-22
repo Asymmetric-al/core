@@ -6191,42 +6191,42 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 84,
+    "line": 86,
     "column": 14,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 104,
+    "line": 106,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 122,
+    "line": 124,
     "column": 29,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 207,
+    "line": 209,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/anon-closed.postgrest.acceptance.test.ts",
