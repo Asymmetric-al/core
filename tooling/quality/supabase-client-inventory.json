@@ -7014,7 +7014,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 90,
+    "line": 99,
     "column": 19,
     "kind": "wrapper",
     "name": "admin",
@@ -7023,7 +7023,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 91,
+    "line": 100,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -7033,7 +7033,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 610,
+    "line": 619,
     "column": 20,
     "kind": "wrapper",
     "name": "asUser",
@@ -7042,7 +7042,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 611,
+    "line": 620,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -7052,7 +7052,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 680,
+    "line": 695,
     "column": 24,
     "kind": "call",
     "name": "asUser",
@@ -7061,7 +7061,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 733,
+    "line": 752,
+    "column": 27,
+    "kind": "call",
+    "name": "asUser",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 767,
     "column": 22,
     "kind": "call",
     "name": "admin",
@@ -7070,7 +7079,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 773,
+    "line": 807,
     "column": 9,
     "kind": "call",
     "name": "asUser",
@@ -7079,7 +7088,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 795,
+    "line": 829,
     "column": 9,
     "kind": "call",
     "name": "asUser",
@@ -7088,7 +7097,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 817,
+    "line": 851,
     "column": 57,
     "kind": "call",
     "name": "asUser",
@@ -7097,7 +7106,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1007,
+    "line": 1041,
     "column": 9,
     "kind": "call",
     "name": "admin",
@@ -7106,7 +7115,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1018,
+    "line": 1052,
     "column": 9,
     "kind": "call",
     "name": "admin",
