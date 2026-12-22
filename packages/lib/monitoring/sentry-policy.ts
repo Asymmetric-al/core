@@ -27,8 +27,18 @@ const SIGN_IN_SCREEN =
 const OPERATOR_AREA = /^\/operator(?:\/.*)?$/;
 const CARE_AREA = /^\/care(?:\/.*)?$/;
 
-const CARE_WORKER_ADDRESS_PATTERN =
-  /(care(?:\/|%(?:25)*2f)directory(?:\/|%(?:25)*2f))[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+function plainOrPercentEncoded(address: string): string {
+  return Array.from(address, (character) => {
+    const code = character.codePointAt(0)?.toString(16) ?? "";
+
+    return `(?:${character}|%(?:25)*${code})`;
+  }).join("");
+}
+
+const CARE_WORKER_ADDRESS_PATTERN = new RegExp(
+  `(${plainOrPercentEncoded("care/directory/")})[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`,
+  "gi",
+);
 
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 

@@ -253,6 +253,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     const page = `/${organization}~member_care/care/directory/${worker}`;
     const api = `/api/admin/member-care/directory/${worker}?section=goals`;
     const signIn = `/login?next=${encodeURIComponent(page)}`;
+    const typed = page.replace("/care/directory/", "/%63are/director%79/");
     window.history.replaceState({}, "", page);
     const envelopes: unknown[] = [];
     Sentry.init({
@@ -271,6 +272,10 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     Sentry.addBreadcrumb({
       category: "navigation",
       data: { from: page, to: signIn },
+    });
+    Sentry.addBreadcrumb({
+      category: "navigation",
+      data: { from: signIn, to: typed },
     });
     Sentry.addBreadcrumb({ category: "fetch", message: `GET ${api}` });
     Sentry.startSpan(
@@ -313,6 +318,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     expect(delivered).toContain('"type":"transaction"');
     expect(delivered).toContain("Couldn't load");
     expect(delivered).toContain("/care/directory/[Filtered]");
+    expect(delivered).toContain("/%63are/director%79/[Filtered]");
     expect(delivered).toContain(
       "/api/admin/member-care/directory/[Filtered]?section=goals",
     );
