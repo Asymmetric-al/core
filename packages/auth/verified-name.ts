@@ -162,7 +162,9 @@ function decide(
 ): VerifiedNameDecision {
   const rule = SURFACE_ADMISSION[surface];
 
-  if (!(rule.states as readonly string[]).includes(row.state)) {
+  const admittedStates: readonly string[] = rule.states;
+
+  if (!admittedStates.includes(row.state)) {
     return { kind: "refused", reason: "not_ready" };
   }
 

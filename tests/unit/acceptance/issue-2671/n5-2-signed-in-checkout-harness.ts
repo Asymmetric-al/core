@@ -34,7 +34,6 @@ export {
   blockedBy,
   existingDonor,
   inTx,
-  launch,
   paymentIntent,
   person,
   pidOf,
