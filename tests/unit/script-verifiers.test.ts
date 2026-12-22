@@ -4,7 +4,6 @@ import {
   access,
   cp,
   mkdir,
-  mkdtemp,
   readFile,
   rename,
   rm,
@@ -16,6 +15,8 @@ import path from "node:path";
 import { assert, afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { createScriptFixture } from "./helpers/script-fixture";
+
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
 
@@ -24,9 +25,7 @@ const isolatedGitEnv = Object.fromEntries(
 );
 
 async function createTempRepo(prefix: string) {
-  const testRoot = path.join(repoRoot, ".tmp");
-  await mkdir(testRoot, { recursive: true });
-  const tempRoot = await mkdtemp(path.join(testRoot, `${prefix}-`));
+  const tempRoot = await createScriptFixture(prefix);
   tempRoots.push(tempRoot);
 
   return tempRoot;

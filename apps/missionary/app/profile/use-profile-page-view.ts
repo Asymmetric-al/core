@@ -6,7 +6,12 @@ import {
   isWorkerRecordNotSetUpError,
 } from "@asym/database/worker-record-state";
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
-import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
+import {
+  createDraftResource,
+  useRetainedDraft,
+  useRetainedDraftSessionPending,
+  useRetainedDraftSessionReadFailed,
+} from "@asym/ui/hooks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryObserverResult } from "@tanstack/react-query";
 import {
@@ -210,6 +215,7 @@ function publicSubmitBlockReason(
 
 type ProfilePageViewModel = {
   isLoading: boolean;
+  sessionReadFailed: boolean;
   /** A request for the saved profile is in flight, including a refetch. */
   isFetching: boolean;
   /** The load failed with nothing loaded, so there is nothing to edit. */
@@ -301,6 +307,9 @@ export function useProfilePageView(): ProfilePageViewModel {
     revokeWrite,
   } = useRetainedDraft(profileDraft);
 
+  const sessionPending = useRetainedDraftSessionPending();
+  const sessionReadFailed = useRetainedDraftSessionReadFailed();
+
   const profileQuery = useQuery<ProfileData | null>({
     queryKey: ["profile"],
     enabled: canRead,
@@ -386,7 +395,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     return () => clearTimeout(timeout);
   }, [saveSuccess, setSaveSuccess]);
 
-  const isLoading = profileQuery.isPending;
+  const isLoading = canRead ? profileQuery.isPending : sessionPending;
 
   // The photo uploader calls `updateProfile(field, url); handleSave()` in one
   // event. Keep a live snapshot so save reads that pending edit instead of
@@ -974,6 +983,7 @@ export function useProfilePageView(): ProfilePageViewModel {
 
   return {
     isLoading,
+    sessionReadFailed: !canRead && sessionReadFailed,
     isFetching: profileQuery.isFetching,
     fetchError,
     notSetUp: notSetUpBySave || isWorkerRecordNotSetUpError(profileQuery.error),

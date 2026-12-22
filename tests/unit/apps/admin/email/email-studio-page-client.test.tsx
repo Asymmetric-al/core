@@ -14,6 +14,7 @@ import {
   SheetTitle,
 } from "@asym/ui/components/shadcn/sheet";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -1264,7 +1265,9 @@ describe("EmailStudio page", () => {
     await dismissDialog();
     expect(screen.queryByText("Save email template")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    });
 
     const preview = await screen.findByRole("dialog", {
       name: "Email preview",
