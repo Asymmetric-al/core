@@ -19,8 +19,8 @@ import {
 const SEES_ANONYMOUS = new Set(["finance", "admin"]);
 
 const OTHER_SORTS = [
-  { sort: "updatedAt", dir: "desc" },
-  { sort: "name", dir: "asc" },
+  { sort: "updatedAt", dir: "desc", order: "updatedAt desc" },
+  { sort: "name", dir: "asc", order: "name asc" },
 ] as const;
 
 const KEPT_INDEXES = {
@@ -119,16 +119,18 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           for (const [query, where, source, params, count] of cases) {
             const sorts = [
-              ...GIVING_SORTS.map((order) => ({
-                ...order,
+              ...GIVING_SORTS.map(({ sort, dir }) => ({
+                sort,
+                dir,
+                order: `${sort} ${dir}` as const,
                 reader: "crm_donors_by_giving",
               })),
               ...("q" in query || "hasPortal" in query ? OTHER_SORTS : []).map(
-                (order) => ({ ...order, reader: "crm_donor_rows" }),
+                (other) => ({ ...other, reader: "crm_donor_rows" }),
               ),
             ];
 
-            for (const { sort, dir, reader } of sorts) {
+            for (const { sort, dir, order, reader } of sorts) {
               const listed = await walk(
                 who,
                 { ...query, sort, dir },
@@ -137,10 +139,8 @@ describe.skipIf(!ADMIN_URL)(
               );
 
               expect(listed).toHaveLength(count);
-              expect(listed, `${JSON.stringify(query)} ${sort} ${dir}`).toEqual(
-                await postedLineList(who, `${sort} ${dir}`, where, source, [
-                  ...params,
-                ]),
+              expect(listed, `${JSON.stringify(query)} ${order}`).toEqual(
+                await postedLineList(who, order, where, source, [...params]),
               );
             }
           }
@@ -307,10 +307,7 @@ describe.skipIf(!ADMIN_URL)(
         await seedGifts(w.B, booksB, 300, 1);
         await analyze();
 
-        for (const [sort, dir] of [
-          ["updatedAt", "desc"],
-          ["name", "asc"],
-        ] as const) {
+        for (const { sort, dir, order } of OTHER_SORTS) {
           const page = await measured(finance, {
             q: "common",
             sort,
@@ -325,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
             (
               await postedLineList(
                 finance,
-                `${sort} ${dir}`,
+                order,
                 "true",
                 "public.search_crm_donors($1, $2)",
                 ["common"],
