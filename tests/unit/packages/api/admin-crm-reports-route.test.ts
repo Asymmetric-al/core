@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readCrmReport } from "../../../../packages/api/src/admin/crm/reports";
 
 import { buildAdminCrmReport } from "../../../../packages/api/src/admin/crm/reports/service";
+import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 import {
   createCallerClient,
   givingTables,
@@ -102,4 +103,58 @@ describe("GET /api/admin/crm/reports audience threading", () => {
       );
     },
   );
+});
+
+describe("GET /api/admin/crm/reports when giving changes on every read", () => {
+  it("answers 409 with words that tell staff to try again, not a 5xx whose text is replaced", async () => {
+    const auth: AuthenticatedContext = {
+      isAuthenticated: true,
+      tenantId: "tenant-1",
+      userId: "user-1",
+      profileId: "profile-1",
+      email: null,
+      role: "staff",
+      memberships: [
+        {
+          tenantId: "tenant-1",
+          role: "staff",
+          isActive: true,
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
+      ],
+      assignment: {
+        tenantId: "tenant-1",
+        userId: "user-1",
+        assignmentId: "a-2",
+        revision: "1",
+        membershipRole: "staff",
+        staffRole: "finance",
+        isTenantAdmin: false,
+      },
+    };
+
+    const response = await readCrmReport(
+      {
+        request: new NextRequest(
+          "http://localhost/api/admin/crm/reports?slice=funds",
+        ),
+        requestId: "req-1",
+        auth,
+        sessionClient: createCallerClient(givingTables(), "tenant-1"),
+      },
+      async () => {
+        throw new ApiHttpError(
+          409,
+          "Giving changed while this report was read. Try again.",
+        );
+      },
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "Giving changed while this report was read. Try again.",
+      requestId: "req-1",
+    });
+  });
 });

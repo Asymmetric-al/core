@@ -16,6 +16,11 @@ import {
   loadPostedEffectiveLinesForTenant,
 } from "../../../../packages/api/src/shared/line-based-gifts";
 
+import {
+  ApiHttpError,
+  toErrorResponse,
+} from "../../../../packages/api/src/shared/http-errors";
+
 import type { AdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
 
 const TENANT_A = "0000000a-0000-4000-8000-000000000000";
@@ -45,9 +50,26 @@ function dayOf(offset: number) {
   return new Date(Date.UTC(2026, 0, 1 + offset)).toISOString().slice(0, 10);
 }
 
+function extraLines(
+  n: number,
+  options: { twoLineEvery?: number; linesPerGift?: number },
+) {
+  if (options.linesPerGift !== undefined) {
+    return options.linesPerGift - 1;
+  }
+
+  return options.twoLineEvery !== undefined && n % options.twoLineEvery === 0
+    ? 1
+    : 0;
+}
+
 function ledgerOf(
   count: number,
-  options: { twoLineEvery?: number; firstCents?: number } = {},
+  options: {
+    twoLineEvery?: number;
+    linesPerGift?: number;
+    firstCents?: number;
+  } = {},
 ) {
   const lines: LedgerLine[] = [];
 
@@ -65,15 +87,15 @@ function ledgerOf(
       cents,
     });
 
-    if (options.twoLineEvery !== undefined && n % options.twoLineEvery === 0) {
+    for (let extra = 1; extra <= extraLines(n, options); extra += 1) {
       lines.push({
         tenant: TENANT_A,
         gift,
-        line: 2,
+        line: 1 + extra,
         date,
         fund: FUND_A,
         donor: `donor-${n % 97}`,
-        cents: cents + 1,
+        cents: cents + extra,
       });
     }
   }
@@ -194,9 +216,31 @@ const GIFT_ORDER =
 
 type Interruption = (ledger: LedgerLine[]) => void;
 
+type LegacyRow = {
+  id: string;
+  donor_id: string;
+  missionary_id: null;
+  fund_id: string;
+  amount: number;
+  refund_amount: number;
+  status: string;
+  currency: string;
+  is_anonymous: boolean;
+  gift_date: string;
+  created_at: string;
+};
+
 function ledgerServer(
   ledger: LedgerLine[],
-  options: { interruption?: Interruption } = {},
+  options: {
+    interruption?: Interruption;
+    everyPage?: Interruption;
+    beforeServing?: (route: string, ledger: LedgerLine[]) => void;
+    donorNames?: Map<string, string>;
+    legacy?: LegacyRow[];
+    holdLegacyRead?: (offset: number) => Promise<void>;
+    afterStaffPage?: (firstPage: boolean, ledger: LedgerLine[]) => void;
+  } = {},
 ) {
   let interruption = options.interruption;
   const served = { lines: 0, requests: 0 };
@@ -216,6 +260,7 @@ function ledgerServer(
     served.requests += 1;
     const body = rows.map(toRow);
     interruptOnce();
+    options.everyPage?.(ledger);
 
     return Response.json(body);
   }
@@ -254,6 +299,7 @@ function ledgerServer(
   const handler: typeof fetch = async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
+    options.beforeServing?.(route, ledger);
 
     if (route === "rpc/posted_gift_effective_lines_for_staff") {
       await parsePostgrestJsonBody(init, anyBody);
@@ -291,7 +337,10 @@ function ledgerServer(
         )
         .slice(0, body.p_take);
 
-      return answer(rows, staffPageRow);
+      const response = answer(rows, staffPageRow);
+      options.afterStaffPage?.(given.length === 0, ledger);
+
+      return response;
     }
 
     if (
@@ -307,8 +356,34 @@ function ledgerServer(
       );
     }
 
-    if (route === "donations" || route === "contribution_adjustments") {
+    if (route === "donations") {
+      const offset = Number(searchParams.get("offset") ?? "0");
+      const limit = Number(searchParams.get("limit") ?? SERVER_MAX_ROWS);
+      await options.holdLegacyRead?.(offset);
+
+      return Response.json(
+        (options.legacy ?? [])
+          .slice(offset, offset + limit)
+          .map((row) => ({ ...row })),
+      );
+    }
+
+    if (route === "contribution_adjustments") {
       return Response.json([]);
+    }
+
+    if (route === "donors") {
+      const ids = fundLookup.parse(searchParams.get("id")).slice(4, -1);
+
+      return Response.json(
+        ids.split(",").map((id) => ({
+          id,
+          name: options.donorNames?.get(id) ?? `Giver ${id}`,
+          organization: null,
+          status: "active",
+          giving_preferences: null,
+        })),
+      );
     }
 
     if (route === "funds") {
@@ -378,7 +453,204 @@ const refundNewestGift: Interruption = (ledger) => {
   newest.cents -= 300;
 };
 
+async function failureOf(read: Promise<object>): Promise<ApiHttpError> {
+  try {
+    await read;
+  } catch (error) {
+    if (error instanceof ApiHttpError) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  throw new Error("The report did not fail");
+}
+
+function searchedTotal(
+  ledger: LedgerLine[],
+  donorNames: Map<string, string>,
+  search: string,
+) {
+  return ledger
+    .filter(
+      (line) =>
+        line.tenant === TENANT_A &&
+        (donorNames.get(line.donor) ?? "").includes(search),
+    )
+    .reduce((sum, line) => sum + line.cents, 0);
+}
+
 describe("FR-03 staff money report over posted lines changing while it is read", () => {
+  it("answers 409 with words that tell staff to try again when giving changes on every read", async () => {
+    const ledger = ledgerOf(2500);
+    let late = 0;
+
+    const { client } = ledgerServer(ledger, {
+      everyPage: (lines) => {
+        late += 1;
+        lines.push({
+          tenant: TENANT_A,
+          gift: giftId("d", late),
+          line: 1,
+          date: "2026-12-31",
+          fund: FUND_A,
+          donor: "late-giver",
+          cents: 5000 + late,
+        });
+      },
+    });
+
+    const failure = await failureOf(
+      buildAdminCrmReport({
+        params: FUNDS_REPORT,
+        sessionClient: client,
+        tenantId: TENANT_A,
+      }),
+    );
+
+    const response = toErrorResponse(
+      failure,
+      "Failed to load CRM report.",
+      "req-1",
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "Giving changed while this report was read. Try again.",
+      requestId: "req-1",
+    });
+  });
+
+  it("compares the legacy read between passes: a legacy refund answered after a posted refund the same pass missed never gives a complete total the ledger never held", async () => {
+    const ledger = ledgerOf(2500);
+
+    const legacy: LegacyRow[] = [
+      {
+        id: "0000001e-0000-4000-8000-000000000001",
+        donor_id: "legacy-giver",
+        missionary_id: null,
+        fund_id: FUND_A,
+        amount: 50_000,
+        refund_amount: 0,
+        status: "completed",
+        currency: "usd",
+        is_anonymous: false,
+        gift_date: "2025-06-01",
+        created_at: "2025-06-01T00:00:00.000Z",
+      },
+    ];
+
+    const legacyTotal = () =>
+      legacy.reduce((sum, row) => sum + row.amount - row.refund_amount, 0);
+
+    const instants = [ledgerTotal(ledger) + legacyTotal()];
+    let firstPages = 0;
+    let legacyFirstReads = 0;
+    let release = () => {};
+
+    const secondPassWrites = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const { client } = ledgerServer(ledger, {
+      legacy,
+      afterStaffPage: (firstPage, lines) => {
+        firstPages += firstPage ? 1 : 0;
+
+        if (!firstPage || firstPages !== 2) {
+          return;
+        }
+
+        refundNewestGift(lines);
+        instants.push(ledgerTotal(lines) + legacyTotal());
+
+        const [row] = legacy;
+
+        if (row) {
+          row.refund_amount = 400;
+        }
+
+        instants.push(ledgerTotal(lines) + legacyTotal());
+        release();
+      },
+      holdLegacyRead: async (offset) => {
+        legacyFirstReads += offset === 0 ? 1 : 0;
+
+        if (offset === 0 && legacyFirstReads === 2) {
+          await secondPassWrites;
+        }
+      },
+    });
+
+    const report = await buildAdminCrmReport({
+      params: FUNDS_REPORT,
+      sessionClient: client,
+      tenantId: TENANT_A,
+    });
+
+    expect(instants, "both refunds landed during the second pass").toHaveLength(
+      3,
+    );
+    expect(report.completeness.complete).toBe(true);
+    expect(
+      instants,
+      "a complete total is one the posted ledger and the legacy gifts held together",
+    ).toContain(report.totals.amountCents);
+  });
+
+  it("never says complete at a searched total the ledger never held when a donor is renamed into the search after a gift of the search was refunded", async () => {
+    const ledger = ledgerOf(2500);
+
+    const donorNames = new Map([
+      ["donor-7", "Ada Lovelace"],
+      ["donor-8", "Grace Hopper"],
+    ]);
+
+    const instants = [searchedTotal(ledger, donorNames, "Ada")];
+    let fired = false;
+
+    const { client } = ledgerServer(ledger, {
+      donorNames,
+      beforeServing: (route, lines) => {
+        if (fired || route !== "donors") {
+          return;
+        }
+
+        fired = true;
+        const refunded = lines.find((line) => line.gift === giftId("a", 7));
+
+        if (!refunded) {
+          throw new Error("The ledger has no gift of donor-7");
+        }
+
+        refunded.cents -= 300;
+        instants.push(searchedTotal(lines, donorNames, "Ada"));
+        donorNames.set("donor-8", "Ada Byron");
+        instants.push(searchedTotal(lines, donorNames, "Ada"));
+      },
+    });
+
+    const report = await buildAdminCrmReport({
+      params: {
+        filters: { dateFrom: null, dateTo: null, search: "Ada" },
+        slice: "donors",
+      },
+      sessionClient: client,
+      tenantId: TENANT_A,
+      viewerAudience: "finance",
+    });
+
+    expect(fired, "the refund and the rename landed during the read").toBe(
+      true,
+    );
+    expect(report.completeness.complete).toBe(true);
+    expect(
+      instants,
+      "a complete searched total is one the ledger and the donor names held together",
+    ).toContain(report.totals.amountCents);
+  });
+
   it("reads 2,500 posted gifts over three pages as the whole period with the ledger's exact total when nothing changes", async () => {
     const ledger = ledgerOf(2500);
     const { client } = ledgerServer(ledger);
@@ -498,6 +770,32 @@ describe("FR-03 posted line loaders never count a line twice when a gift is post
 
     return counts;
   }
+
+  it.each([
+    [
+      "missionary",
+      (client: ReturnType<typeof ledgerServer>["client"]) =>
+        loadPostedEffectiveLinesForMissionary(client),
+    ],
+    [
+      "tenant",
+      (client: ReturnType<typeof ledgerServer>["client"]) =>
+        loadPostedEffectiveLinesForTenant(client, { tenantId: TENANT_A }),
+    ],
+  ])(
+    "the %s loader keeps every line of three-line gifts that straddle every page end",
+    async (_reader, load) => {
+      const ledger = ledgerOf(700, { linesPerGift: 3 });
+      const { client, served } = ledgerServer(ledger);
+      const read = linesPerGift(await load(client));
+
+      expect(served.requests, "the read crossed page ends").toBe(3);
+      expect({
+        gifts: read.size,
+        notThree: [...read.values()].filter((count) => count !== 3).length,
+      }).toEqual({ gifts: 700, notThree: 0 });
+    },
+  );
 
   it.each([
     [

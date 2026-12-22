@@ -138,6 +138,7 @@ describe("useOwnApiDownload", () => {
     [401, "Your session has ended. Sign in again, then try once more."],
     [403, "This file isn't available to your account."],
     [404, "This file couldn't be found."],
+    [409, "Something went wrong on our side. Try again in a moment."],
     [500, "Something went wrong on our side. Try again in a moment."],
   ])(
     "tells a refused download (%i) in plain words, not the route's text",

@@ -9,7 +9,15 @@
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   crmReportExportHref,
@@ -124,6 +132,37 @@ describe("useAdminCrmReport", () => {
     expect(url.searchParams.get("dateFrom")).toBe(period.dateFrom);
     expect(url.searchParams.has("dateTo")).toBe(false);
     expect(result.current.isUpdating).toBe(false);
+  });
+
+  it("carries a 409 conflict's words to the screen, so staff read that trying again will work", async () => {
+    const client = getQueryClient();
+    const defaults = client.getDefaultOptions();
+    onTestFinished(() => client.setDefaultOptions(defaults));
+    client.setDefaultOptions({
+      queries: { ...defaults.queries, retry: false },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            error: "Giving changed while this report was read. Try again.",
+            requestId: "req-1",
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useAdminCrmReport("funds"), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toBe(
+      "Giving changed while this report was read. Try again.",
+    );
+    expect(result.current.report).toBeNull();
   });
 
   it("marks the previous report as updating while a new period loads", async () => {

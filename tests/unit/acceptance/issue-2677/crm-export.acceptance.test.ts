@@ -22,6 +22,7 @@ import {
   GET,
 } from "../../../../packages/api/src/admin/crm/reports/export";
 import type { buildAdminCrmExportGroups } from "../../../../packages/api/src/admin/crm/reports/service";
+import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 import { reportGroupRevision } from "../../../../packages/api/src/admin/crm/reports/report-revision";
 
 const auditRpc = vi.fn();
@@ -544,6 +545,31 @@ describe("governed CRM report export", () => {
     expect(captureError).toHaveBeenCalledWith(expect.any(Error), {
       captureContext: { extra, tags },
     });
+  });
+
+  it("tells staff to try again, without an audit, a file or a failure report, when giving changes on every read", async () => {
+    vi.clearAllMocks();
+    policy.mockResolvedValue(
+      policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
+    );
+    read.mockRejectedValue(
+      new ApiHttpError(
+        409,
+        "Giving changed while this report was read. Try again.",
+      ),
+    );
+    const response = await run("slice=funds");
+
+    expect(response.status).toBe(409);
+    expect(response.headers.get("content-type")).not.toContain("csv");
+    const requestId: unknown = expect.any(String);
+
+    await expect(response.json()).resolves.toEqual({
+      error: "Giving changed while this report was read. Try again.",
+      requestId,
+    });
+    expect(auditRpc).not.toHaveBeenCalled();
+    expect(captureError).not.toHaveBeenCalled();
   });
 
   it("does not audit or download without exportable policy rows", async () => {
