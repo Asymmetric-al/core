@@ -77,7 +77,9 @@ describe("reviewed app font assets", () => {
     const faces = [...stylesheet.matchAll(/@font-face\s*\{([^}]+)\}/g)].map(
       (match) =>
         Object.fromEntries(
-          match[1]
+          z
+            .string()
+            .parse(match[1])
             .split(";")
             .filter((line) => line.includes(":"))
             .map((line) => {

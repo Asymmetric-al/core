@@ -31,7 +31,7 @@ const rememberedB = {
     staffRole: "development",
     isTenantAdmin: false,
   },
-} as WebStudioDecision;
+} satisfies WebStudioDecision;
 
 function entered(href: string, decision: WebStudioDecision) {
   const request = new NextRequest(`${ORIGIN}/admin${href}`, {

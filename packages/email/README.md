@@ -25,10 +25,10 @@ const result = await sendEmail("re_xxx", {
 | File           | Purpose                                                                 |
 | -------------- | ----------------------------------------------------------------------- |
 | `index.ts`     | Public exports                                                          |
-| `constants.ts` | Config, error codes, API endpoints                                      |
+| `constants.ts` | Error codes, retry settings, limits and help links                      |
 | `resend.ts`    | Barrel for `@asym/email/resend`                                         |
 | `resend/`      | Client, key validation, sending, inbound email and webhook verification |
-| `types.ts`     | Row, request and config types for the integration                       |
+| `types.ts`     | Send, validation, webhook and inbound mail types                        |
 
 ## Prerequisites
 

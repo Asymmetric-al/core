@@ -161,9 +161,8 @@ function ExpiredRecoveryLink({
           <AuthMark icon={<LinkIcon />} />
           <AuthCardTitle>This link has expired</AuthCardTitle>
           <AuthCardDescription>
-            A reset link works once, for a limited time, and only in the browser
-            that asked for it. This one has expired, was already used, or was
-            opened in a different browser.
+            A reset link works once and for a limited time. This one has expired
+            or was already used.
           </AuthCardDescription>
         </AuthCardHeader>
         <AuthCardContent>

@@ -168,7 +168,7 @@ describe("freezeRendererQualificationCharter", () => {
     );
 
     expect(() => {
-      (charter as { charter_version: string }).charter_version = "2";
+      charter.charter_version = "2";
     }).toThrow(TypeError);
     expect(() => {
       Array.prototype.push.call(charter.budgets, {});
@@ -1177,7 +1177,10 @@ describe("freezeRendererQualificationCharter", () => {
         mutated((input) => {
           input.operational_suites = {
             ...input.operational_suites,
-            concurrency_staircase: { steps: [1, 5, 10, 25] },
+            concurrency_staircase: {
+              ...input.operational_suites.concurrency_staircase,
+              steps: [1, 5, 10, 25],
+            },
           };
         }),
       ),
@@ -1412,8 +1415,7 @@ describe("verifyRendererQualificationCharter", () => {
     const mutations: ((charter: FrozenRendererQualificationCharter) => void)[] =
       [
         (charter) => {
-          (charter.roles as { final_approver: string }).final_approver =
-            "operator-prince";
+          charter.roles.final_approver = "operator-prince";
         },
         (charter) => {
           const first = charter.open_corpus[0];
@@ -1431,7 +1433,7 @@ describe("verifyRendererQualificationCharter", () => {
           budget.limit = 999_999;
         },
         (charter) => {
-          (charter as { charter_version: string }).charter_version = "1.0.1";
+          charter.charter_version = "1.0.1";
         },
       ];
 
@@ -1449,7 +1451,7 @@ describe("verifyRendererQualificationCharter", () => {
       freezeRendererQualificationCharter(buildFixtureContestInput()),
     );
 
-    (charter as { gates: unknown }).gates = charter.gates.slice(0, 11);
+    charter.gates = charter.gates.slice(0, 11);
 
     const {
       schema_version,
@@ -1458,12 +1460,11 @@ describe("verifyRendererQualificationCharter", () => {
       ...frozenFields
     } = charter;
 
-    (charter as { manifest_digest: string }).manifest_digest =
-      digestQualificationValue({
-        schema_version,
-        serializer_version,
-        charter: frozenFields,
-      });
+    charter.manifest_digest = digestQualificationValue({
+      schema_version,
+      serializer_version,
+      charter: frozenFields,
+    });
 
     const result = verifyRendererQualificationCharter(charter);
     expect(result.valid).toBe(false);
@@ -1477,9 +1478,7 @@ describe("verifyRendererQualificationCharter", () => {
       freezeRendererQualificationCharter(buildFixtureContestInput()),
     );
 
-    (
-      charter as { budgets: RendererQualificationCharterInput["budgets"] }
-    ).budgets = [...charter.budgets].reverse();
+    charter.budgets = [...charter.budgets].reverse();
 
     const {
       schema_version,
@@ -1488,12 +1487,11 @@ describe("verifyRendererQualificationCharter", () => {
       ...frozenFields
     } = charter;
 
-    (charter as { manifest_digest: string }).manifest_digest =
-      digestQualificationValue({
-        schema_version,
-        serializer_version,
-        charter: frozenFields,
-      });
+    charter.manifest_digest = digestQualificationValue({
+      schema_version,
+      serializer_version,
+      charter: frozenFields,
+    });
 
     const result = verifyRendererQualificationCharter(charter);
     expect(result.valid).toBe(false);
@@ -1504,7 +1502,7 @@ describe("verifyRendererQualificationCharter", () => {
 
   it("rejects unsupported schema versions", () => {
     const charter = tamper((draft) => {
-      (draft as { schema_version: string }).schema_version = "999";
+      draft.schema_version = "999";
     });
 
     const result = verifyRendererQualificationCharter(charter);
@@ -1599,6 +1597,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
           input.operational_suites = {
             ...input.operational_suites,
             failure_matrix: {
+              ...input.operational_suites.failure_matrix,
               injections: [
                 ...input.operational_suites.failure_matrix.injections,
                 "surprise_injection",
@@ -1633,6 +1632,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
           input.operational_suites = {
             ...input.operational_suites,
             failure_matrix: {
+              ...input.operational_suites.failure_matrix,
               injections: [
                 ...input.operational_suites.failure_matrix.injections,
                 input.operational_suites.failure_matrix.injections[0] ?? "",
@@ -1649,6 +1649,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
           input.operational_suites = {
             ...input.operational_suites,
             failure_matrix: {
+              ...input.operational_suites.failure_matrix,
               injections: [
                 ...input.operational_suites.failure_matrix.injections,
               ].reverse(),

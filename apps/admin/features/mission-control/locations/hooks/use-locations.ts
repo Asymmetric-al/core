@@ -3,8 +3,6 @@ export {
   useLinkedEntities,
   useUpsertLocation,
   useDeleteLocation,
-  type LinkedEntities,
-  type LinkedMissionary,
   type Location,
   type LocationStatus,
   type LocationType,
