@@ -640,7 +640,7 @@ async function loadOlderFormatGifts(
       (from, to) =>
         input.sessionClient
           .rpc("missionary_own_legacy_gifts")
-          .select("donor_id")
+          .select("id, donor_id")
           .eq("tenant_id", input.tenantId)
           .in("donor_id", donorIds)
           .in("status", OLDER_FORMAT_GIFT_STATUSES)

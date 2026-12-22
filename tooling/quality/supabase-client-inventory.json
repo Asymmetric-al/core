@@ -8817,7 +8817,7 @@
   {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
-    "line": 225,
+    "line": 227,
     "column": 20,
     "kind": "call",
     "name": "workspaceClient",
@@ -14702,7 +14702,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 145,
+    "line": 148,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -14711,7 +14711,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 256,
+    "line": 259,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",
@@ -14720,7 +14720,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 462,
+    "line": 465,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",

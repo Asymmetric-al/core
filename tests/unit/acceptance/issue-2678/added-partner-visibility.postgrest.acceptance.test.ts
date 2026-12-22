@@ -182,6 +182,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             email: row.email,
             phone: row.phone,
             is_anonymous: row.is_anonymous,
+            has_gift_history: row.has_gift_history,
           }
         : "absent";
     }
@@ -379,6 +380,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         email: "",
         phone: partner.phone,
         is_anonymous: false,
+        has_gift_history: false,
       });
       await expect(writes("adder")).resolves.toEqual({
         tags: 200,
@@ -551,6 +553,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           email: "",
           phone: "",
           is_anonymous: true,
+          has_gift_history: null,
         });
         await expect(writes("adder")).resolves.toEqual({
           tags: 404,

@@ -183,7 +183,9 @@ function workspaceClient({
       );
     }
 
-    const query = new StrictTableQuery(name, rows);
+    const query = new StrictTableQuery(name, rows, {
+      functionCall: name.startsWith("rpc/"),
+    });
 
     for (const [key, value] of searchParams) {
       if (key === "select") {
