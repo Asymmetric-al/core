@@ -878,9 +878,11 @@ function trackTemporarySchemaGrants(
       for (const name of schemaPrivilegeNames(privileges)) {
         const key = JSON.stringify([target, role, name]);
 
-        const held = state.held.has(key)
-          ? state.held.get(key)
-          : heldInEarlierSql(target, role, name, state.earlierSql);
+        const held =
+          state.schemaRenamed ||
+          (state.held.has(key)
+            ? state.held.get(key)
+            : heldInEarlierSql(target, role, name, state.earlierSql));
 
         if (!inTransaction) {
           if (!revoke) {
@@ -1153,6 +1155,7 @@ function findObjectChanges(statements, bodies, earlierSql) {
     temporary: new Set(),
     changedPath: false,
     changedRole: false,
+    schemaRenamed: false,
   };
 
   Object.defineProperty(state, "earlierSql", {
@@ -1220,6 +1223,11 @@ function findObjectChanges(statements, bodies, earlierSql) {
     if (/^ALTER\b[\s\S]*\b(?:RENAME|SET\s+SCHEMA)\b/i.test(text)) {
       state.fresh.clear();
 
+      if (schemaOwnerChange(text)?.renameTo) {
+        state.schemaRenamed = true;
+        state.temporary.clear();
+      }
+
       return;
     }
 
@@ -1231,7 +1239,7 @@ function findObjectChanges(statements, bodies, earlierSql) {
 
     const ownership = schemaOwnerChange(text);
 
-    if (ownership) {
+    if (ownership?.owner) {
       for (const name of SCHEMA_PRIVILEGES) {
         const key = JSON.stringify([ownership.target, ownership.owner, name]);
         state.held.set(key, true);

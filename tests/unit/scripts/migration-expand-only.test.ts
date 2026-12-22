@@ -1702,6 +1702,30 @@ describe("AL-2671 FR-27: an expand header waives findings it names, never unseen
       ],
     ],
     [
+      "the same file renamed a schema before the grant and revoke pair",
+      [
+        "ALTER SCHEMA old_private RENAME TO private;",
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+        "COMMIT;",
+      ],
+      [
+        "CREATE SCHEMA old_private; GRANT USAGE ON SCHEMA old_private TO authenticated;",
+      ],
+    ],
+    [
+      "the same transaction renamed a schema between the grant and revoke",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA old_private TO authenticated;",
+        "ALTER SCHEMA old_private RENAME TO private;",
+        "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+        "COMMIT;",
+      ],
+      ["CREATE SCHEMA old_private;"],
+    ],
+    [
       "an earlier migration made the role the schema owner",
       [
         "BEGIN;",
