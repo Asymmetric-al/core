@@ -4,17 +4,17 @@ export const PROGRAM_SHARDS = [
   {
     shard: "1",
     files:
-      "tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[0-9]/*[a-m].realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/[!w]*.realstack.acceptance.test.ts",
   },
   {
     shard: "2",
     files:
-      "tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts",
   },
   {
     shard: "3",
     files:
-      "tests/unit/acceptance/issue-268[0-9]/*[!a-m].realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-2680/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/w*.realstack.acceptance.test.ts",
   },
 ] as const;
 

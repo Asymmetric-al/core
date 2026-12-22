@@ -102,56 +102,37 @@ Check [GitHub's rerun rules](https://docs.github.com/en/actions/how-tos/manage-w
 before any authorized retry. It keeps the original revision and actor's
 permissions. A green badge on a different event cannot repair the old run.
 
-## Compare the trials
+## What the trials decided
+
+On 22 December 2026 the owner asked why finished improvements were waiting
+for more trial rounds. The hosted trial was retired. Each improvement now
+stands on evidence from the required runs, which already execute every test,
+and can be reverted by itself.
 
 ### Giving report
 
-Run **Program balance trial** manually on trusted `develop` in a quiet
-window. Choose `logging` with shuffle off. It runs the entire existing
-third group twice on separate, newly seeded databases at the same revision.
-Only the control sets `CORE_GIVING_LOG_CONTROL=1` to request LOG. Do not
-set it in ordinary jobs. Record the byte count in each job summary and
-the duration of GitHub's service cleanup step separately. The byte count
-is taken before cleanup. It does not measure GitHub's log transfer time.
-
-The two candidate test transactions send nested plans to the client at NOTICE.
-The database service must filter that level. Preserve analysis, actual
-rows, loops, buffers, forced-index controls and per-call attribution
-through role reset. In isolated local rehearsals alternate the order of
-the two versions. Observe the client to compare normalized result sets,
-statement counts and nested scans for each of the 50 calls. Test a
-missing plan deliberately. Repeat this proof if the fixture changes.
-
-Then compare five paired hosted jobs on the same image and inputs.
-The jobs can overlap. The hosted receipts compare registered cases and
-outcomes. They cannot establish per-call equivalence by themselves.
-Record log bytes and the time to stop the service separately. Keep plan
-dumps out of reports.
-Require no lost proof, at least 90% less service output and typical
-cleanup under one minute before crediting savings. Restore LOG on a
-discrepancy. Leave the production database untouched.
+The report's nested plans go to the test client at NOTICE, and the database
+service filters them. The local proof matched all 50 calls against the old
+level and rejected a deliberately missing plan. In required runs the third
+program job took a median of 531 seconds to stop its containers before the
+change (226 jobs) and 11 seconds after it, never more than 12 (28 jobs).
+Repeat the local comparison if the fixture changes. Set
+`CORE_GIVING_LOG_CONTROL=1` to send the plans to the service log again when
+diagnosing one. Leave the production database untouched.
 
 ### Program database assignment
 
-Only after logging parity, select `balance` in the same workflow.
-One manual run compares current
-and proposed assignments at the same commit, with three simultaneous
-machines at most. Each group owns a fresh disposable database. A failed
-or cancelled round must be investigated and repeated in full. Use the
-shuffle input for a separate order-dependence rehearsal. Nothing in
-the trial replaces a required migration job.
-
-Compare file and case identities, outcomes, skip counts, migrations and
-lock errors. Match registered cases against required runs as well. A case
-that never registers in either trial can escape the comparison. Review
-every intentional skip. Record the slowest serial test step and total job time for
-each layout separately. Require ten paired rounds including financial,
-permission, rollback and ordinary application work. Reject any unexplained
-difference. To propose a switch require a 25% lower median slowest step,
-no slower 90th percentile and under 10% extra total program compute.
-If the comparison fails, stop dispatching it and keep the current groups.
+The three program jobs were regrouped by measured test time. See
+[parallel database jobs](ci.md#parallel-database-jobs) for the assignment
+and the timings. Every file keeps exactly one blocking owner and a failure
+still blocks the merge. Before landing a new assignment, compare its files,
+passed and skipped cases with a recent `develop` run. If a suite fails only
+beside its new neighbors, fix the shared state or revert the assignment.
 
 ### Base UI examples
+
+This check adds coverage and machine time. It does not make delivery faster,
+so no other improvement waits for it.
 
 The advisory **Browser evidence** job is off by default. When required
 jobs start promptly and the coordinator has room for the trial, set the
@@ -188,37 +169,28 @@ compiler task explicitly alongside affected workspaces. A workspace-only
 query once missed an error in a central test when it selected zero tasks.
 Keep the explicit request even when no workspace changed.
 
-To compare results on a planned push, prefix it with
-`CORE_TYPECHECK_PILOT=1`. When the fast profile explicitly requests
-`//#typecheck:programs`, it also saves a private Turbo summary and runs
-`bun run typecheck:programs` directly. Either command can stop that push.
-Unset the variable to return to one command. Do not repeat the preflight
-to collect data. Stage reruns are diagnostic only.
+One command is the default. Required CI requests the same root task on
+every pull request, so an error the local graph misses still stops the
+merge. No further samples are needed. To diagnose a suspected gap, prefix a planned push with
+`CORE_TYPECHECK_PILOT=1`. It also runs `bun run typecheck:programs` directly
+and reports whether the graph `executed` the same task, reused a `cached`
+result or is `unverified`. Either command can stop that push.
 
-Count twenty representative successful fast pushes tagged
-`graph: "explicit-root"` separately from earlier two-command observations.
-Compare cold and warm runs, central-only and mixed changes, and separately
-verify that a deliberate central type error fails. Only `executed` confirms
-that the graph ran the same compiler task as the direct check. A cache hit
-is `cached`. Investigate `unverified`, including a missing root result.
-The reported `preflightMs` includes the trial's extra `directMs`.
-`probeMs` measures the subsequent plan comparison. Neither is a saving
-on ordinary pushes. Require equal diagnostics and at least 30 seconds or
-15% median savings in a matched comparison before proposing a further
-default change.
+## Measure the result
 
-## Decide whether to continue
+Read the times from GitHub. Nobody has to record them. For each pull request
+use the first push of its branch, the opening, the first complete set of
+required results, queue entry and the landing. A first push is a consistent
+start, not proof that the work was ready. Include unfinished and closed work,
+so that slow changes are not left out.
 
-Compare fifty similar outcomes per period by scope, risk, backlog and
-available capacity. Record first ready to merge, first direct result,
-first actionable failure, total machine-minutes including displaced jobs,
-the median and slowest tenth, blocked and unfinished work, reverts and
-seven-day corrections. Compare accepted outcomes per working week,
-counting related PRs once. Do not add overlapping waits.
+Keep three periods apart. Standard job capacity rose from about 20 to about
+60 at once on 21 December 2026, some hours before the pilot landed, so a
+comparison with earlier weeks measures both changes together. Count related
+pull requests once, and do not add overlapping waits.
 
-Target 20% less typical end-to-end time with no worsening of the slowest
-tenth or correction rate. Check whether accepted weekly output rises by
-25%. Hold on inconclusive samples. Stop the affected trial, restore its
-last proven behavior and recheck affected revisions on a lost test,
-material regression, permission or financial mismatch or unexpected
-charge. Leave post-merge checks, production and factory publication intact.
+Check each landed change for a revert or a corrective fix for seven days.
+This runs beside normal work and holds nothing back. On a lost test, a
+material regression, a permission or financial mismatch or an unexpected
+charge, revert the affected improvement and recheck the affected revisions.
+Leave post-merge checks, production and factory publication intact.

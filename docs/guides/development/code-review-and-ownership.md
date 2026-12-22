@@ -43,9 +43,9 @@ has no `main` branch; do not create or target one.
 - `e2e-smoke-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `migrate-release` (release database suites and Payload qualification)
-  - `migrate-program-1` (2670 through 2674 and the [first group of 2680 through 2689](../../ci.md#parallel-database-jobs))
-  - `migrate-program-2` (2675 through 2679)
-  - `migrate-program-3` (remaining files from 2680 through 2689)
+  - `migrate-program-1` (issues 2670 through 2674 and [part of 2681](../../ci.md#parallel-database-jobs))
+  - `migrate-program-2` (issues 2675 through 2679 and 2682 through 2689)
+  - `migrate-program-3` (issue 2680 and the rest of 2681)
   - `smoke` (app boot + health check)
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:

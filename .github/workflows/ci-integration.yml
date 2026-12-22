@@ -48,7 +48,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -137,7 +136,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -173,9 +171,9 @@ jobs:
           trap 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"' EXIT
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
 
-  # Keep the slow 267x suites on their original databases. Move part of
-  # 268x to the lightest job by the last character before .realstack.
-  # The disk inventory checks each test has exactly one blocking owner.
+  # Three databases share the program suites by issue number. Issue 2681 holds
+  # half the files, so its wp* suites run apart from the rest. The disk
+  # inventory checks each test has exactly one blocking owner.
   migrate-program-1:
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -203,7 +201,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -224,7 +221,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[0-9]/*[a-m].realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/[!w]*.realstack.acceptance.test.ts
 
   migrate-program-2:
     runs-on: ubuntu-latest
@@ -253,7 +250,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -274,7 +270,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts
 
   migrate-program-3:
     runs-on: ubuntu-latest
@@ -303,7 +299,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-          --log-driver json-file --log-opt max-size=2m --log-opt max-file=2
     steps:
       - name: Reject fork pull requests
         if: >-
@@ -324,7 +319,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-268[0-9]/*[!a-m].realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2680/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/w*.realstack.acceptance.test.ts
 
   smoke:
     needs: migrate

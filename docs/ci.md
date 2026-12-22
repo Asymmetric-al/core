@@ -1,9 +1,8 @@
 # CI Reference
 
 During the development pilot, use the [delivery runbook](delivery-pilot.md)
-to coordinate submissions, investigate cancelled checks and compare the
-database, browser and local compiler trials. Pilot results do not replace a
-required check or the independent review.
+to coordinate submissions and investigate cancelled checks. Its results do
+not replace a required check or the independent review.
 
 ## Overview
 
@@ -698,8 +697,8 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 All five jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
-- Three jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689. Issue 2681 alone had 156 of 333 files when we changed the split. `migrate-program-1` keeps issues 2670 through 2674 and takes files from 2680 through 2689 whose final character before `.realstack` is a through m. `migrate-program-2` keeps 2675 through 2679. `migrate-program-3` takes the remaining files from 2680 through 2689. This keeps the slow catalog and administrator checks on separate databases. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
-- Each of the five migration jobs rotates the Postgres service log at 2 MiB and keeps two files. The runner prints these logs when it stops the service. Earlier server messages can roll off. Vitest and psql step output is unchanged. Compare test and teardown times separately when revisiting the split.
+- Three jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689. Issue 2681 holds about half of the files, so it is divided. `migrate-program-1` runs issues 2670 through 2674 and the 2681 files that do not start with `w`. `migrate-program-2` runs 2675 through 2679 and 2682 through 2689. `migrate-program-3` runs 2680 and the 2681 files that start with `w`. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
+- The split follows measured test time. On 22 December 2026 the per-file medians of nine `develop` and queue runs came to 754, 664 and 842 seconds. The former split by issue range took 314, 631 and 1,316 seconds, and its third job was the last required result in every queue run read. When one job again takes far longer than the others, measure per file and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
 
