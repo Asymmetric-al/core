@@ -7,9 +7,14 @@ import {
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { collectEveEngineeringMonitorEvidence } from "../../packages/eve-runtime/src/monitors/collect";
-import { runEveEngineeringMonitorFollowup } from "../../packages/eve-runtime/src/monitors/github";
+import {
+  createEveMonitorGithubReader,
+  runEveEngineeringMonitorFollowup,
+} from "../../packages/eve-runtime/src/monitors/github";
 import { processMonitorSample } from "../../packages/eve-runtime/src/monitors/sample";
 import { governance } from "./packages/api/eve-notification-test-fixture";
+
+import type { GithubJsonValue } from "../../packages/eve-runtime/src/value-guards";
 
 vi.hoisted(() => {
   vi.stubEnv("EVE_GITHUB_CONNECT_UID", undefined);
@@ -35,31 +40,45 @@ const config = { ...defaults, threshold: { maxItems: 1 } };
 const root = "/repos/Asymmetric-al/core";
 
 const pull = {
+  base: { sha: "base123" },
   head: { sha: "abc123" },
   html_url: "https://github.com/Asymmetric-al/core/pull/42",
   number: 42,
 };
 
-const firstPage = Array.from({ length: 100 }, (_, i) => ({
-  filename: `docs/example-${i}.md`,
-}));
+function fileAt(filename: string, sha = pull.head.sha, status = "modified") {
+  return {
+    filename,
+    status,
+    contents_url: `https://api.github.com${root}/contents/${encodeURIComponent(filename)}?ref=${sha}`,
+  };
+}
+
+const firstPage = Array.from({ length: 100 }, (_, i) =>
+  fileAt(`docs/example-${i}.md`),
+);
 
 const currentRevision = { sha: pull.head.sha, changedFiles: 102 };
 
 function collectFiles(
   readPage: (page: number) => { filename: string | null }[],
   revision = currentRevision,
+  comparedFiles: string[] = [],
 ) {
   const requests: string[] = [];
 
   const result = collectEveEngineeringMonitorEvidence({
     config,
     now,
-    github: async (path) => {
+    github: async (path): Promise<GithubJsonValue> => {
       requests.push(path);
 
       if (path.startsWith(`${root}/pulls?`)) {
         return [pull];
+      }
+
+      if (path === `${root}/compare/base123...abc123?per_page=1`) {
+        return { files: comparedFiles.map((filename) => ({ filename })) };
       }
 
       if (path === `${root}/pulls/42`) {
@@ -81,9 +100,7 @@ function collectFiles(
 describe("Eve protected-area monitor", () => {
   it("checks file 101 of the selected PR without widening maxItems", async () => {
     const { requests, result } = collectFiles((page) =>
-      page === 1
-        ? firstPage
-        : [{ filename: "AGENTS.md" }, { filename: "docs/AGENTS.md" }],
+      page === 1 ? firstPage : [fileAt("AGENTS.md"), fileAt("docs/AGENTS.md")],
     );
 
     await expect(result).resolves.toMatchObject([
@@ -105,12 +122,8 @@ describe("Eve protected-area monitor", () => {
   it("keeps one finding with all rule classes across overlapping file pages", async () => {
     const { result } = collectFiles((page) =>
       page === 1
-        ? [{ filename: "AGENTS.md" }, ...firstPage.slice(1)]
-        : [
-            { filename: "AGENTS.md" },
-            { filename: "package.json" },
-            { filename: "bun.lock" },
-          ],
+        ? [fileAt("AGENTS.md"), ...firstPage.slice(1)]
+        : [fileAt("AGENTS.md"), fileAt("package.json"), fileAt("bun.lock")],
     );
 
     await expect(result).resolves.toMatchObject([
@@ -125,6 +138,131 @@ describe("Eve protected-area monitor", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("rechecks the head of a one-page PR before reporting it", async () => {
+    const { requests, result } = collectFiles(() => [fileAt("AGENTS.md")], {
+      sha: "abc123",
+      changedFiles: 1,
+    });
+
+    await expect(result).resolves.toMatchObject([
+      { matchedRules: ["agent_instructions"], targetRevision: "abc123" },
+    ]);
+    expect(requests).toEqual([
+      `${root}/pulls?state=open&per_page=1`,
+      `${root}/pulls/42/files?per_page=100&page=1`,
+      `${root}/pulls/42`,
+    ]);
+  });
+
+  it("rejects another head’s file when the original head and count return", async () => {
+    const { result } = collectFiles(
+      () => [fileAt("AGENTS.md", "intermediate")],
+      { sha: pull.head.sha, changedFiles: 1 },
+    );
+
+    await expect(result).rejects.toThrow(/stale|incomplete/u);
+  });
+
+  it("rejects an intermediate revision on a later page even with the same count", async () => {
+    const { result } = collectFiles(
+      (page) =>
+        page === 1 ? firstPage : [fileAt("AGENTS.md", "intermediate")],
+      { sha: pull.head.sha, changedFiles: 101 },
+    );
+
+    await expect(result).rejects.toThrow(/stale|incomplete/u);
+  });
+
+  it("withholds a protected file with no usable revision reference", async () => {
+    const { result } = collectFiles(
+      () => [{ ...fileAt("AGENTS.md"), contents_url: null }],
+      { sha: pull.head.sha, changedFiles: 1 },
+    );
+
+    await expect(result).rejects.toThrow(/incomplete/u);
+  });
+
+  it("uses head references beyond 300 files and refuses a truncated comparison", async () => {
+    const names = Array.from(
+      { length: 300 },
+      (_, index) => `docs/page-${index}.md`,
+    );
+
+    const collect = (last: ReturnType<typeof fileAt>) =>
+      collectFiles(
+        (page) =>
+          page === 4
+            ? [last]
+            : names
+                .slice((page - 1) * 100, page * 100)
+                .map((name) => fileAt(name)),
+        { sha: pull.head.sha, changedFiles: 301 },
+        names,
+      );
+
+    const verified = collect(fileAt("AGENTS.md"));
+    await expect(verified.result).resolves.toMatchObject([
+      { matchedRules: ["agent_instructions"], targetRevision: pull.head.sha },
+    ]);
+    expect(verified.requests).toHaveLength(6);
+
+    const incomplete = collect(fileAt("AGENTS.md", "merge-base", "removed"));
+    await expect(incomplete.result).rejects.toThrow(/incomplete/u);
+  });
+
+  it("checks a deletion-only page against the sampled base and head", async () => {
+    const { result, requests } = collectFiles(
+      () => [fileAt("AGENTS.md", "merge-base", "removed")],
+      { sha: pull.head.sha, changedFiles: 1 },
+      ["AGENTS.md"],
+    );
+
+    await expect(result).resolves.toMatchObject([
+      { matchedRules: ["agent_instructions"], targetRevision: pull.head.sha },
+    ]);
+    expect(requests.slice(-2)).toEqual([
+      `${root}/compare/base123...abc123?per_page=1`,
+      `${root}/pulls/42`,
+    ]);
+  });
+
+  it.each([{ files: ["README.md"] }, { files: [] }])(
+    "withholds unconfirmed deletions when the comparison has $files",
+    async ({ files }) => {
+      const { result } = collectFiles(
+        () => [fileAt("AGENTS.md", "merge-base", "removed")],
+        { sha: pull.head.sha, changedFiles: 1 },
+        files,
+      );
+
+      await expect(result).rejects.toThrow(/stale|incomplete/u);
+    },
+  );
+
+  it("accepts a deletion alongside a file at the sampled head without a comparison", async () => {
+    const { result, requests } = collectFiles(
+      () => [fileAt("AGENTS.md", "merge-base", "removed"), fileAt("README.md")],
+      { sha: pull.head.sha, changedFiles: 2 },
+    );
+
+    await expect(result).resolves.toMatchObject([
+      { matchedRules: ["agent_instructions"], targetRevision: pull.head.sha },
+    ]);
+    expect(requests).toHaveLength(3);
+  });
+
+  it.each([
+    { sha: "new-head", changedFiles: 1 },
+    { sha: pull.head.sha, changedFiles: 2 },
+  ])(
+    "withholds a stale or incomplete one-page PR ($sha, $changedFiles)",
+    async (revision) => {
+      const { result } = collectFiles(() => [fileAt("AGENTS.md")], revision);
+
+      await expect(result).rejects.toThrow(/stale|incomplete/u);
+    },
+  );
+
   it.each([
     { sha: "new-head", changedFiles: 101 },
     { sha: "abc123", changedFiles: 102 },
@@ -132,7 +270,7 @@ describe("Eve protected-area monitor", () => {
     "rejects a changed revision or incomplete file set ($sha, $changedFiles)",
     async (revision) => {
       const { result } = collectFiles(
-        (page) => (page === 1 ? firstPage : [{ filename: "AGENTS.md" }]),
+        (page) => (page === 1 ? firstPage : [fileAt("AGENTS.md")]),
         revision,
       );
 
@@ -142,7 +280,7 @@ describe("Eve protected-area monitor", () => {
 
   it("rejects partial findings if the thirtieth file page is full", async () => {
     const { requests, result } = collectFiles(() => [
-      { filename: "AGENTS.md" },
+      fileAt("AGENTS.md"),
       ...firstPage.slice(1),
     ]);
 
@@ -356,6 +494,11 @@ describe("Eve monitor comment deduplication", () => {
 
 type Sample = Parameters<typeof processMonitorSample>[0];
 
+const readProtectedPull: Sample["github"] = async (path) =>
+  path.includes("/files?")
+    ? [fileAt("AGENTS.md")]
+    : { head: pull.head, changed_files: 1 };
+
 function processPulls(readMiddle: Sample["github"], next: Sample["followup"]) {
   const saved: string[] = [];
   const notified: string[] = [];
@@ -373,11 +516,15 @@ function processPulls(readMiddle: Sample["github"], next: Sample["followup"]) {
         }));
       }
 
-      if (path.startsWith(`${root}/pulls/42/`) || path === `${root}/pulls/42`) {
+      if (
+        path.startsWith(`${root}/pulls/42/`) ||
+        path === `${root}/pulls/42` ||
+        path === `${root}/compare/base123...abc123?per_page=1`
+      ) {
         return await readMiddle(path);
       }
 
-      return [{ filename: "AGENTS.md" }];
+      return await readProtectedPull(path);
     },
     save: async (evidence) => {
       saved.push(evidence.targetId);
@@ -402,12 +549,46 @@ function processPulls(readMiddle: Sample["github"], next: Sample["followup"]) {
 }
 
 function processWithMiddleComment() {
+  return processPulls(readProtectedPull, async (item) =>
+    item.targetId === "pull-request:42"
+      ? await followup(item)
+      : { executed: false, reason: "destination_policy_suppressed" },
+  );
+}
+
+function processWithRefusal(
+  target: "comparison" | "detail" | "files",
+  response: Response,
+) {
+  vi.stubEnv("GITHUB_APP_ID", "12345");
+  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", privateKey);
+  vi.stubGlobal("fetch", async (url: string) =>
+    new URL(url).pathname === "/app/installations/42/access_tokens"
+      ? Response.json({ token: "fixture" }, { status: 201 })
+      : response,
+  );
+
+  const read = createEveMonitorGithubReader(42);
+
+  const refusedPath = {
+    comparison: `${root}/compare/base123...abc123?per_page=1`,
+    detail: `${root}/pulls/42`,
+    files: `${root}/pulls/42/files?per_page=100&page=1`,
+  }[target];
+
   return processPulls(
-    async () => [{ filename: "AGENTS.md" }],
-    async (item) =>
-      item.targetId === "pull-request:42"
-        ? await followup(item)
-        : { executed: false, reason: "destination_policy_suppressed" },
+    async (path) => {
+      if (path === refusedPath) {
+        return await read(path);
+      }
+
+      if (target === "comparison" && path.includes("/files?")) {
+        return [{ filename: "AGENTS.md", status: "removed" }];
+      }
+
+      return await readProtectedPull(path);
+    },
+    async () => ({ executed: false, reason: "destination_policy_suppressed" }),
   );
 }
 
@@ -417,9 +598,55 @@ describe("Eve monitor sweep with incomplete GitHub reads", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    ["comparison", 403, "Resource not accessible by integration"],
+    ["comparison", 404, "Not Found"],
+    ["detail", 404, "Not Found"],
+    ["detail", 410, "Gone"],
+    ["files", 404, "Not Found"],
+  ] as const)(
+    "keeps other verified PRs when the %s request returns %i",
+    async (target, status, message) => {
+      const { result, saved, notified } = processWithRefusal(
+        target,
+        Response.json({ message }, { status }),
+      );
+
+      await expect(result).rejects.toThrow(/files for #42/u);
+      expect(saved).toEqual(["pull-request:41", "pull-request:43"]);
+      expect(notified).toEqual(saved);
+    },
+  );
+
+  it.each([
+    [401, "Bad credentials", {}],
+    [403, "Forbidden", {}],
+    [403, "You have exceeded a secondary rate limit", {}],
+    [403, "Resource not accessible by integration", { "retry-after": "60" }],
+    [404, "Not Found", { "x-ratelimit-remaining": "0" }],
+    [422, "Validation failed", {}],
+    [429, "Too Many Requests", {}],
+    [503, "Service Unavailable", {}],
+  ] as const)(
+    "stops the sample for shared or ambiguous comparison errors (%i, %s)",
+    async (status, message, headers) => {
+      const { result, saved, notified } = processWithRefusal(
+        "comparison",
+        Response.json({ message }, { status, headers }),
+      );
+
+      await expect(result).rejects.toMatchObject({
+        name: "EveGithubRequestError",
+        status,
+      });
+      expect(saved).toEqual([]);
+      expect(notified).toEqual([]);
+    },
+  );
+
   it("retains valid findings on either side of an incomplete PR and fails the run", async () => {
     const { result, saved, notified } = processPulls(
-      async () => [{ filename: "AGENTS.md" }, ...firstPage.slice(1)],
+      async () => [fileAt("AGENTS.md"), ...firstPage.slice(1)],
       async () => ({
         executed: false,
         reason: "destination_policy_suppressed",
@@ -438,9 +665,7 @@ describe("Eve monitor sweep with incomplete GitHub reads", () => {
           return { head: { sha: "new-head" }, changed_files: 101 };
         }
 
-        return path.endsWith("page=1")
-          ? firstPage
-          : [{ filename: "AGENTS.md" }];
+        return path.endsWith("page=1") ? firstPage : [fileAt("AGENTS.md")];
       },
       async () => ({
         executed: false,
@@ -509,7 +734,7 @@ describe("Eve monitor sweep with incomplete GitHub reads", () => {
 
   it("keeps unexpected failures fatal", async () => {
     const { result, saved, notified } = processPulls(
-      async () => [{ filename: "AGENTS.md" }],
+      readProtectedPull,
       async () => {
         throw new Error("Audit store unavailable");
       },
