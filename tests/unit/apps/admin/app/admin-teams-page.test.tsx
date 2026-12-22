@@ -578,13 +578,17 @@ describe("Members screen", () => {
   );
 
   describe("reads the route's answer with the route's own schema (review of pull request 2993)", () => {
-    function answering(post: { ok: boolean; body: object }) {
+    function answering(post: { ok: boolean; status?: number; body: object }) {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
           url === "/api/admin/members/invitations" &&
           init?.method === "POST"
         ) {
-          return { ok: post.ok, json: async () => post.body };
+          return {
+            ok: post.ok,
+            status: post.status,
+            json: async () => post.body,
+          };
         }
 
         if (url.startsWith("/api/admin/members/invitations")) {
@@ -710,6 +714,23 @@ describe("Members screen", () => {
       ).resolves.toBeTruthy();
     });
 
+    it.each([409, 403])(
+      "explains the private link restriction only for invitation conflicts (HTTP %i)",
+      async (status) => {
+        const error = "Could not create the invitation.";
+        answering({ ok: false, status, body: { error } });
+        const view = await invite();
+        const alert = await view.findByRole("alert");
+        expect(alert.textContent).toContain(error);
+        expect(alert.textContent).toMatch(
+          status === 409
+            ? /private link.*unavailable.*pending or unconfirmed.*even after revocation.*email sender is ready/i
+            : /^Could not create the invitation\.$/,
+        );
+        expect(view.queryByLabelText("Private invitation link")).toBeNull();
+      },
+    );
+
     it("treats a pending-invitations answer that is not the route's list as a failed load", async () => {
       fetchMock.mockImplementation(async (url: string) => {
         if (url.startsWith("/api/admin/members/invitations")) {
@@ -794,9 +815,11 @@ describe("Members screen", () => {
     async (delivery, copy) => {
       const view = showPendingInvitation("email", delivery);
       await view.findByText("pending@example.org");
+      const description = await view.findByText(new RegExp(copy, "i"));
+      expect(description.textContent).toContain(copy);
       expect(
-        (await view.findByText(new RegExp(copy, "i"))).textContent,
-      ).toContain(copy);
+        description.textContent?.includes("when your email sender is ready"),
+      ).toBe(["not_sent", "uncertain"].includes(delivery));
 
       expect(
         view.queryByText(/revoke this invitation and invite again/i) !== null,
