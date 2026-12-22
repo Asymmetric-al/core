@@ -18,7 +18,7 @@
 -- account's own events, so tenant staff have no action to take on it.
 -- Small tables only, plus a trigger on public.workflow_dispatch_requests and
 -- public.payment_account_bindings. 5s bounds lock acquisition.
--- Down: rollback_20270261010000_al3339_ism31_task_attention.sql.
+-- Down: rollback_20270311030000_al3339_ism31_task_attention.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

@@ -1,4 +1,4 @@
--- Rollback of 20270261010000_al3339_ism31_task_attention.sql.
+-- Rollback of 20270311030000_al3339_ism31_task_attention.sql.
 -- Delete the projected rows before restoring the 20270170010000 policy,
 -- which would show payment account instructions to every staff member.
 -- No task, binding, gift or dispatch row is touched.

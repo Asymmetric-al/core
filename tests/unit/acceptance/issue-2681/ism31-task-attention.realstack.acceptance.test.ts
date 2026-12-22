@@ -27,7 +27,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 
 const db = new Client({ connectionString: ADMIN_URL });
 
-const migration = "20270261010000_al3339_ism31_task_attention.sql";
+const migration = "20270311030000_al3339_ism31_task_attention.sql";
 
 function migrationBody(file: string) {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
