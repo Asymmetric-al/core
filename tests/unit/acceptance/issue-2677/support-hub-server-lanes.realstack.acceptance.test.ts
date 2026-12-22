@@ -1067,6 +1067,121 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    const runMove = async (call: string) => {
+      const reply = await asKeep(
+        "authenticated",
+        { sub: "UDEV", headers: scope("TA", "mDev") },
+        `select public.${call} as res`,
+      );
+
+      expect(reply.code, reply.message).toBeNull();
+
+      return readRow(reply.rows[0]?.res);
+    };
+
+    const inboxOf = async (conversationId: string) => {
+      const row = await db.query(
+        `select inbox_id from public.support_conversations where tenant_id = $1 and id = $2`,
+        [allIds.TA, conversationId],
+      );
+
+      return readColumn(row.rows[0], "inbox_id");
+    };
+
+    it("a resolved conversation needs confirmation before a single move, a bulk move or a retry moves it", () =>
+      inTx(async () => {
+        const single = (inbox: string, confirmed: boolean) =>
+          runMove(
+            `support_move_conversation('${allIds.TA}', '${CONV_A2}', '${inbox}', 'Valid move reason', ${confirmed})`,
+          );
+
+        const bulk = (inbox: string, confirmed: boolean) =>
+          runMove(
+            `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A2}'], '${inbox}', 'Valid move reason', ${confirmed})`,
+          );
+
+        const retry = (batchId: string, confirmed: boolean) =>
+          runMove(
+            `support_retry_bulk_move('${allIds.TA}', '${batchId}', ${confirmed})`,
+          );
+
+        const loggedMoves = async () => {
+          const log = await db.query(
+            `select verb from public.support_audit_log where tenant_id = $1 and conversation_id = $2 and verb in ('conversation_moved', 'conversation_moved_out')`,
+            [allIds.TA, CONV_A2],
+          );
+
+          return log.rows.length;
+        };
+
+        const refusal = {
+          status: "failed",
+          code: "resolved_confirmation_required",
+        };
+
+        const refusedItem = { moved: 0, failed: 1, items: [refusal] };
+
+        await expect(single(INBOX_A2, false)).resolves.toMatchObject(refusal);
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A1);
+
+        const unconfirmed = await bulk(INBOX_A2, false);
+        const batchId = readText(unconfirmed.batchOperationId);
+
+        expect(unconfirmed).toMatchObject(refusedItem);
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A1);
+
+        await expect(retry(batchId, false)).resolves.toMatchObject(refusedItem);
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A1);
+
+        await expect(retry(batchId, true)).resolves.toMatchObject({ moved: 1 });
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A2);
+        await expect(loggedMoves()).resolves.toBe(2);
+
+        await expect(single(INBOX_A1, true)).resolves.toMatchObject({
+          status: "moved",
+        });
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A1);
+        await expect(loggedMoves()).resolves.toBe(4);
+
+        await expect(bulk(INBOX_A2, true)).resolves.toMatchObject({ moved: 1 });
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A2);
+        await expect(loggedMoves()).resolves.toBe(6);
+      }));
+
+    it("a bulk move retry leaves an already moved conversation where staff have put it since", () =>
+      inTx(async () => {
+        const batch = await runMove(
+          `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A1}', '${CONV_A2}', 'conv-missing'], '${INBOX_A2}', 'Valid move reason', false)`,
+        );
+
+        expect(batch).toMatchObject({ moved: 1, failed: 2 });
+        await expect(inboxOf(CONV_A1)).resolves.toBe(INBOX_A2);
+
+        for (const moved of [CONV_A1, CONV_A2]) {
+          await expect(
+            runMove(
+              `support_move_conversation('${allIds.TA}', '${moved}', '${INBOX_A1}', 'Moved on by staff', true)`,
+            ),
+          ).resolves.toMatchObject({ status: "moved" });
+
+          await expect(
+            runMove(
+              `support_retry_bulk_move('${allIds.TA}', '${readText(batch.batchOperationId)}', true)`,
+            ),
+          ).resolves.toMatchObject({
+            status: "retried",
+            moved: 2,
+            failed: 1,
+            items: [
+              { conversationId: CONV_A1, status: "moved" },
+              { conversationId: CONV_A2, status: "moved" },
+              { conversationId: "conv-missing", status: "failed" },
+            ],
+          });
+          await expect(inboxOf(moved)).resolves.toBe(INBOX_A1);
+        }
+      }));
+
     describe("two concurrent committed sessions", () => {
       const s1 = new Client({ connectionString: ADMIN_URL });
       const s2 = new Client({ connectionString: ADMIN_URL });

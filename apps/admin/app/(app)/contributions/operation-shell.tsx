@@ -571,16 +571,18 @@ function OperationBlockedSection({
           {blockedNextStep && (
             <p className="text-sm text-muted-foreground">{blockedNextStep}</p>
           )}
-          {operationBlock && onOpenFullDetail && donationId && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2 self-start"
-              onClick={() => onOpenFullDetail(donationId)}
-            >
-              View full contribution detail
-            </Button>
-          )}
+          {operationBlock &&
+            onOpenFullDetail &&
+            isContributionGiftParam(donationId) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 self-start"
+                onClick={() => onOpenFullDetail(donationId)}
+              >
+                View full contribution detail
+              </Button>
+            )}
         </div>
       </div>
     )
@@ -1415,8 +1417,10 @@ function resolveOperationLoadState(
           reason:
             detailQuery.error instanceof Error
               ? detailQuery.error.message
-              : "Current gift detail is unavailable for this row.",
-          nextStep: "Close this action, refresh the CRM row, and try again.",
+              : "Current gift detail is unavailable.",
+          nextStep: detailQueryEnabled
+            ? "Close this dialog and reopen the gift to reload its details."
+            : "Close this dialog. The link to this gift isn’t valid.",
         }
       : null;
 

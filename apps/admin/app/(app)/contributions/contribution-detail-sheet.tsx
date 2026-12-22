@@ -891,7 +891,7 @@ function ContributionDetailsGrid({
   formatDate,
   contribution,
   designations,
-  crmPostStateHasSignal,
+  showScalarCrmStatus,
   receiptFileVisible,
   hasLegacyCorrectionReceipt,
   unconfirmed,
@@ -899,7 +899,7 @@ function ContributionDetailsGrid({
   formatDate: ReturnType<typeof useLocaleFormat>["formatDate"];
   contribution: Contribution;
   designations: ContributionDetailSheetProps["designations"];
-  crmPostStateHasSignal: boolean;
+  showScalarCrmStatus: boolean;
   receiptFileVisible: boolean;
   hasLegacyCorrectionReceipt: boolean;
   receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
@@ -988,7 +988,7 @@ function ContributionDetailsGrid({
           </DetailField>
         )}
 
-        {contribution.crmPostStatus && !crmPostStateHasSignal && (
+        {contribution.crmPostStatus && showScalarCrmStatus && (
           <DetailField label="CRM post status">
             {SHARED_CRM_POST_STATUS_LABELS[contribution.crmPostStatus] ??
               contribution.crmPostStatus}
@@ -2063,7 +2063,10 @@ export function ContributionDetailSheet({
           formatDate={formatDate}
           contribution={contribution}
           designations={designations}
-          crmPostStateHasSignal={crmPostStateHasSignal}
+          showScalarCrmStatus={
+            !crmPostStateHasSignal &&
+            (!crmPostState || contribution.crmPostStatus !== "not_required")
+          }
           receiptFileVisible={receiptFileVisible}
           hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
           receiptAttempt={receiptAttempt}

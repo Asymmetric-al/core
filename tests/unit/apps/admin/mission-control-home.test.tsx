@@ -788,22 +788,36 @@ describe("Mission Control overview", () => {
     }
   });
 
-  it("presents common tasks as single named links without decorative chrome", () => {
+  it("offers each task once across shortcuts and common tasks, keeping its context", () => {
     mountHome(<MissionControlHome />);
 
-    const section = screen
-      .getByRole("heading", { name: "Common tasks" })
-      .closest("section");
+    const quick = screen.getByRole("region", { name: "Quick actions" });
+    const section = screen.getByRole("region", { name: "Common tasks" });
+    expect([...quick.querySelectorAll("a")].map(linkHref)).toEqual([
+      "/crm",
+      "/contributions",
+      "/reports",
+      "/settings",
+    ]);
+    expect([...section.querySelectorAll("a")].map(linkHref)).toEqual([
+      "/support",
+      "/mobilize/locations",
+      "/care",
+    ]);
+    expect(
+      within(quick)
+        .getByRole("link", {
+          name: "Review gifts and receipts",
+          description:
+            "Contributions: new gifts, receipts to send and corrections.",
+        })
+        .getAttribute("href"),
+    ).toBe("/contributions");
 
-    assert.isNotNull(section);
-
-    const links = [...section.querySelectorAll("a")];
-    expect(links.length).toBeGreaterThan(0);
-
-    for (const workflow of WORKFLOWS.filter((w) =>
-      links.some((link) => link.textContent?.includes(w.title)),
+    for (const workflow of WORKFLOWS.filter(
+      (entry) => entry.route !== "/contributions",
     )) {
-      const link = screen.getByRole("link", {
+      const link = within(section).getByRole("link", {
         name: new RegExp(workflow.title),
       });
 
@@ -816,10 +830,20 @@ describe("Mission Control overview", () => {
     expect(section.querySelector('[data-slot="card"]')).toBeNull();
   });
 
-  it.each(roles)("only suggests eligible workflows for %s", (role) => {
+  it.each(roles)("only suggests eligible workflows once for %s", (role) => {
     workspace.role = role;
     workspace.capabilities = role === "member_care" ? ["care.access"] : [];
     mountHome(<MissionControlHome />);
+
+    const quick = screen.getByRole("region", { name: "Quick actions" });
+    const tasks = screen.queryByRole("region", { name: "Common tasks" });
+
+    const destinations = [
+      ...quick.querySelectorAll("a"),
+      ...(tasks?.querySelectorAll("a") ?? []),
+    ].map(linkHref);
+
+    expect(new Set(destinations).size).toBe(destinations.length);
 
     const allowed = new Set(
       tiles

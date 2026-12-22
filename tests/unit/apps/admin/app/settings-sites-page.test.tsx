@@ -258,7 +258,7 @@ function rowOf(view: ReturnType<typeof show>, name: string) {
 
   const match = within(table)
     .getAllByRole("row")
-    .find((row) => row.querySelector("td")?.textContent === name);
+    .find((row) => row.querySelector("td > span")?.textContent === name);
 
   assert.isDefined(match);
 
@@ -364,6 +364,10 @@ describe("Mission Control's Sites screen (T4)", () => {
     ).toBeTruthy();
     expect(within(defaultRow).getByText("Always active")).toBeTruthy();
     expect(
+      within(defaultRow).getByText("Domain give-hope-demo.localhost"),
+    ).toBeTruthy();
+    expect(within(defaultRow).getByText("Footer credit off")).toBeTruthy();
+    expect(
       within(defaultRow).getByRole("button", { name: "Edit GiveHope" }),
     ).toBeTruthy();
     expect(
@@ -439,7 +443,7 @@ describe("Mission Control's Sites screen (T4)", () => {
       expect(view.queryByRole("dialog", { name: "Create a Site" })).toBeNull(),
     );
     await expect(
-      view.findByRole("cell", { name: "Refetched site" }),
+      view.findByText("Refetched site", { selector: "td > span" }),
     ).resolves.toBeTruthy();
     expect(view.queryByText("Answered site")).toBeNull();
     expect(view.queryByText("Typed site")).toBeNull();
