@@ -374,6 +374,7 @@ describe("Eve governance admin route", () => {
         OPERATOR_PROFILE,
       ),
       auditRow("00000000-0000-4000-8000-0000000000e3", TENANT_B, OTHER_PROFILE),
+      auditRow("00000000-0000-4000-8000-0000000000e4", TENANT_A, OTHER_PROFILE),
     ];
 
     /** `eve_audit_events` holding both tenants' rows, filtered as PostgREST would. */
@@ -421,10 +422,11 @@ describe("Eve governance admin route", () => {
         ["00000000-0000-4000-8000-0000000000e1", TENANT_A],
       ]);
       expect(JSON.stringify(body)).not.toContain(TENANT_B);
+      expect(JSON.stringify(body)).not.toContain(OTHER_PROFILE);
       expect(rpc).toHaveBeenCalledWith("platform_operator_session", {});
     });
 
-    it("PATCH by a confirmed operator returns tenant A's history and no event of tenant B", async () => {
+    it("PATCH by a confirmed operator returns tenant A's history and no event of tenant B or of another admin", async () => {
       const response = await PATCH(
         createRequest("PATCH", {
           switchKey: "github_actions",
@@ -449,6 +451,7 @@ describe("Eve governance admin route", () => {
         ["00000000-0000-4000-8000-0000000000e1", TENANT_A],
       ]);
       expect(JSON.stringify(body)).not.toContain(TENANT_B);
+      expect(JSON.stringify(body)).not.toContain(OTHER_PROFILE);
     });
   });
 

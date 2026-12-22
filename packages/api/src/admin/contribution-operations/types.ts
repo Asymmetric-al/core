@@ -212,11 +212,6 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
   actorPermissions: ContributionPermission[];
   /** Granular backend capabilities for the actor (ADR-CD-024). */
   actorCapabilities?: string[];
-  /**
-   * Tenant correction approval policy (ADR-CD-005 / ADR-CD-025). When
-   * omitted, the conservative default (separation of duties, no
-   * suppression) applies and high-risk corrections create requests.
-   */
   approvalPolicy?: CorrectionApprovalPolicy;
   sourceSurface: ContributionSourceSurface;
   contributionId: string;

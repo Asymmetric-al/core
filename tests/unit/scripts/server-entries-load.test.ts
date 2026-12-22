@@ -182,7 +182,6 @@ const POSTS_ENTRIES = [
   "@asym/api/posts",
   "@asym/api/posts/post",
   "@asym/api/posts/like",
-  "@asym/api/posts/fire",
   "@asym/api/posts/prayer",
   "@asym/api/posts/withdraw",
   "@asym/api/admin/posts",

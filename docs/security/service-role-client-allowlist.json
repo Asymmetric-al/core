@@ -15,17 +15,6 @@
       "follow_up": "none: N4 2b and 2c added their calls; another provider call needs a ruling"
     },
     {
-      "file": "packages/api/src/auth/cleanup-demo-users.ts",
-      "kind": "admin_client",
-      "count": 1,
-      "lines": [
-        217
-      ],
-      "path_ref": "P14",
-      "reason": "Demo-user cleanup (#2250 P14): GoTrue deletes cannot run inside a guarded RPC. Frozen by Q4; follow-up #2265.",
-      "follow_up": "#2265"
-    },
-    {
       "file": "packages/api/src/auth/doorway-password.ts",
       "kind": "visitor_forwarding_fetch",
       "count": 2,

@@ -213,3 +213,14 @@ absent from the directory, the pending-collision register, and open pull
 requests inspected on 2026-11-30; existing accepted identities remain unchanged.
 These founder rulings record accepted target product and architectural intent,
 not runtime implementation or activation evidence.
+
+## Accepted books-of-record decision — AL-3551
+
+- [0246: Each Legal Entity chooses where its books live, and Core can keep them](0246-native-nonprofit-fund-accounting-ledger.md) ([AL-3551](https://github.com/Asymmetric-al/core/issues/3551))
+
+The canonical directory ended at 0245 before allocation. Number 0246 was absent
+from the directory on `develop`, from the pending-collision register, and from
+the open pull requests inspected on 2026-12-22; existing accepted identities are
+unchanged. The record amends 0007, 0043, 0044, 0045, 0051, 0052, 0059, 0061, 0090,
+0099, 0100, 0102, 0103, 0109, 0110, 0112 and 0239 in the clauses it names. It records
+accepted target intent, not runtime implementation.

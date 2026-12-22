@@ -414,5 +414,3 @@ export async function runEveRetentionExpiry(input: {
     removeStorageObject: input.removeStorageObject,
   });
 }
-
-export type { EveRetentionRun, EveRetentionRunStep } from "./expiry";

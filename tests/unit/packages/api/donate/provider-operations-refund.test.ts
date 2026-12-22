@@ -110,20 +110,29 @@ describe("connected refund dispatch", () => {
     expect((await run(over)).requests).toEqual([]);
   });
 
-  it("holds an ambiguous answer for the original operation", async () => {
-    const { rpc } = await run({}, { payment_intent: "pi_other" });
+  it.each<Record<string, Json>>([
+    { payment_intent: "pi_other" },
+    { amount: 6999 },
+    { amount: 7001 },
+    { metadata: { ...metadata, asym_operation: intake } },
+    { metadata: { ...metadata, asym_intake: operation } },
+  ])(
+    "holds the ambiguous answer %j for the original operation",
+    async (response) => {
+      const { rpc } = await run({}, response);
 
-    const unknownResult: unknown = expect.objectContaining({
-      result: "unknown",
-    });
+      const unknownResult: unknown = expect.objectContaining({
+        result: "unknown",
+      });
 
-    expect(rpc).toHaveBeenLastCalledWith(
-      "record_provider_operation_result",
-      expect.objectContaining({
-        p_result: unknownResult,
-      }),
-    );
-  });
+      expect(rpc).toHaveBeenLastCalledWith(
+        "record_provider_operation_result",
+        expect.objectContaining({
+          p_result: unknownResult,
+        }),
+      );
+    },
+  );
 });
 
 describe("reading a connected payment's refunds", () => {
