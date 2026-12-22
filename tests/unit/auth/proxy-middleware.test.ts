@@ -118,6 +118,88 @@ describe("apps/donor/proxy (auth middleware)", () => {
     }
   });
 
+  it("sends the donor of a suspended organization to the one monthly-gifts page, and nobody else (AL-2671 FR-02)", async () => {
+    stubSupabasePublicEnv("https://example.supabase.co");
+    mockedGetUser.mockResolvedValue({
+      data: { user: { id: "00000000-0000-4000-8000-000000000123" } },
+    });
+
+    const suspendedDonor = {
+      id: "00000000-0000-4000-8000-000000000201",
+      user_id: "00000000-0000-4000-8000-000000000123",
+      tenant_id: "00000000-0000-4000-8000-000000000301",
+      role: "donor",
+      staff_role: null,
+      is_tenant_admin: false,
+      updated_at: "2026-12-22T09:00:00.000000+00:00",
+    };
+
+    for (const [path, suspended, history, expected] of [
+      ["/auth/monthly-gifts", [suspendedDonor], true, null],
+      ["/login", [suspendedDonor], true, "/auth/monthly-gifts"],
+      ["/donor-dashboard", [suspendedDonor], true, "/auth/monthly-gifts"],
+      [
+        "/donor-dashboard/pledges",
+        [suspendedDonor],
+        true,
+        "/auth/monthly-gifts",
+      ],
+      [
+        "/donor-dashboard/history",
+        [suspendedDonor],
+        true,
+        "/auth/monthly-gifts",
+      ],
+      ["/", [suspendedDonor], true, "/auth/monthly-gifts"],
+      ["/donor-dashboard", [], true, "/no-access"],
+      [
+        "/donor-dashboard",
+        [
+          suspendedDonor,
+          {
+            ...suspendedDonor,
+            id: "00000000-0000-4000-8000-000000000202",
+            tenant_id: "00000000-0000-4000-8000-000000000302",
+          },
+        ],
+        true,
+        "/no-access",
+      ],
+      ["/donor-dashboard", [], false, "/auth/claim"],
+      ["/donor-dashboard", null, true, "/no-access"],
+    ] as const) {
+      const rpc = vi.fn(async (name: string) => {
+        if (name === "current_user_assignments") {
+          return { data: [], error: null };
+        }
+
+        if (name === "current_user_suspended_donor_assignments") {
+          return suspended === null
+            ? { data: null, error: { message: "offline" } }
+            : { data: suspended, error: null };
+        }
+
+        return {
+          data: name === "caller_is_platform_operator" ? false : history,
+          error: null,
+        };
+      });
+
+      mockedCreateServerClient.mockReturnValue({
+        auth: { getUser: mockedGetUser, getSession: mockedGetSession },
+        rpc,
+      });
+
+      const response = await invokeDonorProxy(
+        `https://give.asymmetric.al${path}`,
+      );
+
+      expect(response.headers.get("location"), path).toBe(
+        expected === null ? null : `https://give.asymmetric.al${expected}`,
+      );
+    }
+  });
+
   it("refuses the claim page on an organization website before reading a session", async () => {
     const response = await invokeDonorProxy(
       "https://hope-mission.example/auth/claim",

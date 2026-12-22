@@ -19,6 +19,8 @@ export const ISSUE_STATUSES = [
   "stopped",
 ] as const;
 
+export const TERMINAL_STATUSES = ["PR_READY", "MERGED", "BLOCKED", "stopped"];
+
 export const ROUTES = [
   "initial",
   "repair",
@@ -872,7 +874,17 @@ export type IssueSummary = {
   > | null;
   finalDecision: string | null;
   updatedAt: string | null;
+  cleanupUnconfirmed?: true;
 };
+
+export function countsAgainstCapacity(issue: IssueSummary) {
+  return (
+    issue.admitted &&
+    (!TERMINAL_STATUSES.includes(issue.status) ||
+      issue.lease?.live === true ||
+      issue.cleanupUnconfirmed === true)
+  );
+}
 
 export type FactoryState = {
   factory: FactoryDoc | null;
