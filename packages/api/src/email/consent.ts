@@ -406,7 +406,8 @@ export interface EmailConsentRecord {
     do_not_contact: boolean;
     do_not_email: boolean;
   };
-  suppressions: { id: string | null; type: string }[];
+  suppressions: { id: string | null; type: string; group_id?: string | null }[];
+  suppression_group_id?: string | null;
   message_type: EmailMessageType;
   rule_version: string;
 }
@@ -426,6 +427,7 @@ export async function evaluateEmailConsentRecord(
   const isMarketing = input.messageType !== "transactional";
 
   const hardOnly = input.hardSuppressionsOnly === true;
+  const readsLists = isMarketing && !hardOnly;
 
   const [donorConsent, suppressions] = await Promise.all([
     hardOnly ? null : loadDonorConsentFlags(input, normalizedEmail),
@@ -448,7 +450,14 @@ export async function evaluateEmailConsentRecord(
       do_not_contact: donorConsent?.doNotContact ?? false,
       do_not_email: donorConsent?.doNotEmail ?? false,
     },
-    suppressions: suppressions.map(({ id, type }) => ({ id, type })),
+    suppressions: suppressions.map(({ id, type, groupId }) => ({
+      id,
+      type,
+      ...(readsLists && { group_id: groupId }),
+    })),
+    ...(readsLists && {
+      suppression_group_id: input.suppressionGroupId ?? null,
+    }),
     message_type: input.messageType,
     rule_version: hardOnly
       ? HARD_SUPPRESSIONS_RULE_VERSION
@@ -471,7 +480,7 @@ export async function evaluateEmailConsentRecord(
   }
 
   // 3. Marketing-only opt-outs. Transactional mail bypasses these.
-  if (isMarketing && !hardOnly) {
+  if (readsLists) {
     if (donorConsent?.doNotEmail) {
       return record("do_not_email");
     }

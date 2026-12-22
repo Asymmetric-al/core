@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { evaluateEmailConsent } from "../../../../../packages/api/src/email/consent";
+import {
+  evaluateEmailConsent,
+  evaluateEmailConsentRecord,
+} from "../../../../../packages/api/src/email/consent";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-import type { EmailConsentDecision } from "../../../../../packages/api/src/email/consent";
+import type {
+  EmailConsentDecision,
+  EvaluateEmailConsentInput,
+} from "../../../../../packages/api/src/email/consent";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const ELSEWHERE = "2f1e2d3c-4b5a-4968-8776-655443322110";
@@ -388,4 +394,117 @@ describe("AL-2350: an opt-out from one list stops that list only", () => {
     expect(receipt.decision).toEqual(SENT);
     expect(bounced.decision).toEqual(suppressed("bounce"));
   });
+});
+
+const recordOf = async (
+  stored: Stored,
+  input: Pick<EvaluateEmailConsentInput, "messageType"> &
+    Partial<EvaluateEmailConsentInput>,
+) =>
+  await evaluateEmailConsentRecord({
+    supabaseAdmin: database(stored).client,
+    tenantId: TENANT,
+    email: ADDRESS,
+    donorId: DONOR,
+    ...input,
+  });
+
+const NO_FLAGS = {
+  donor_found: true,
+  do_not_contact: false,
+  do_not_email: false,
+};
+
+const RULE = "2026-12-23";
+
+describe("AL-2350: the consent record keeps the lists that decided a marketing message", () => {
+  const sent = { allowed: true, reason: null, suppression_type: null };
+
+  const refused = {
+    allowed: false,
+    reason: "suppressed",
+    suppression_type: "unsubscribe",
+  };
+
+  it.each([
+    ["the address left another list", BUILDING_FUND, PRAYER_LETTER, sent],
+    ["the address left this list", PRAYER_LETTER, PRAYER_LETTER, refused],
+    [
+      "the message names a list not found",
+      BUILDING_FUND,
+      DELETED_LIST,
+      refused,
+    ],
+    ["the message names no list", BUILDING_FUND, null, refused],
+    ["the opt-out names no list", null, PRAYER_LETTER, refused],
+  ])("%s", async (_case, left, named, outcome) => {
+    await expect(
+      recordOf(optOuts(left), {
+        messageType: "marketing",
+        suppressionGroupId: named,
+      }),
+    ).resolves.toStrictEqual({
+      ...outcome,
+      flags: NO_FLAGS,
+      suppressions: [{ id: "row-0", type: "unsubscribe", group_id: left }],
+      suppression_group_id: named,
+      message_type: "marketing",
+      rule_version: RULE,
+    });
+  });
+
+  it("writes null when the caller leaves the list out", async () => {
+    await expect(
+      recordOf({}, { messageType: "marketing" }),
+    ).resolves.toStrictEqual({
+      ...sent,
+      flags: NO_FLAGS,
+      suppressions: [],
+      suppression_group_id: null,
+      message_type: "marketing",
+      rule_version: RULE,
+    });
+  });
+
+  it("names the list on a refusal that no list decided", async () => {
+    await expect(
+      recordOf(
+        { ...optOuts(BUILDING_FUND), flags: { do_not_contact: true } },
+        { messageType: "marketing", suppressionGroupId: PRAYER_LETTER },
+      ),
+    ).resolves.toMatchObject({
+      allowed: false,
+      reason: "do_not_contact",
+      suppressions: [{ group_id: BUILDING_FUND }],
+      suppression_group_id: PRAYER_LETTER,
+    });
+  });
+
+  it.each([
+    ["transactional", "transactional", false, RULE],
+    ["hard-suppression", "transactional", true, "2026-12-05.hard-suppressions"],
+    [
+      "hard-suppression marketing",
+      "marketing",
+      true,
+      "2026-12-05.hard-suppressions",
+    ],
+  ] as const)(
+    "leaves a %s record as it was",
+    async (_kind, messageType, hardSuppressionsOnly, rule_version) => {
+      await expect(
+        recordOf(optOuts(PRAYER_LETTER), {
+          messageType,
+          hardSuppressionsOnly,
+          suppressionGroupId: PRAYER_LETTER,
+        }),
+      ).resolves.toStrictEqual({
+        ...sent,
+        flags: { ...NO_FLAGS, donor_found: !hardSuppressionsOnly },
+        suppressions: [{ id: "row-0", type: "unsubscribe" }],
+        message_type: messageType,
+        rule_version,
+      });
+    },
+  );
 });
