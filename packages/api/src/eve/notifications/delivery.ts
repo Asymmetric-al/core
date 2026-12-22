@@ -509,14 +509,8 @@ export async function deliverEveNotificationRecord(input: {
     );
   }
 
-  const endSuppressed = async (reason: string) => {
-    await completeEveNotificationAttempt({
-      providerResponseClass: "policy_suppressed",
-      record: input.record,
-      status: reason === "notification_expired" ? "cancelled" : "suppressed",
-      supabaseAdmin: input.supabaseAdmin,
-    });
-    await auditNotification({
+  const auditSuppressed = (reason: string) =>
+    auditNotification({
       action: "notification.delivery_suppressed",
       evidence: { channel: input.record.channel, reason },
       identity: input.identity,
@@ -524,6 +518,15 @@ export async function deliverEveNotificationRecord(input: {
       result: "skipped",
       supabaseAdmin: input.supabaseAdmin,
     });
+
+  const endSuppressed = async (reason: string) => {
+    await completeEveNotificationAttempt({
+      providerResponseClass: "policy_suppressed",
+      record: input.record,
+      status: reason === "notification_expired" ? "cancelled" : "suppressed",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    await auditSuppressed(reason);
   };
 
   const deferForRecheck = async (
@@ -551,10 +554,54 @@ export async function deliverEveNotificationRecord(input: {
     });
   };
 
+  const finishAttempt = async (outcome: ProviderOutcome) => {
+    const attemptsAfter = input.record.attemptCount + 1;
+
+    const attempt = resolveEveNotificationAttemptState({
+      attemptCount: input.record.attemptCount,
+      maxAttempts: input.config.maxAttempts,
+      outcome,
+      retryBaseSeconds: input.config.retryBaseSeconds,
+    });
+
+    const complete = () =>
+      completeEveNotificationAttempt({
+        errorCode: outcome.errorCode,
+        providerMessageId: outcome.messageId,
+        providerResponseClass: outcome.responseClass,
+        record: input.record,
+        retryDelaySeconds: attempt.retryDelaySeconds,
+        status: attempt.status,
+        supabaseAdmin: input.supabaseAdmin,
+      });
+
+    const evidence: JsonObject = {
+      attempt: attemptsAfter,
+      channel: input.record.channel,
+      providerResponseClass: outcome.responseClass,
+      retryable: attempt.retryable,
+    };
+
+    if (outcome.errorCode) {
+      evidence.errorCode = outcome.errorCode;
+    }
+
+    await (outcome.success ? recordDelivered(complete) : complete());
+    await auditNotification({
+      action: outcome.success
+        ? "notification.delivery_succeeded"
+        : "notification.delivery_failed",
+      evidence,
+      identity: input.identity,
+      recordId: input.record.id,
+      result: outcome.success ? "succeeded" : "failed",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+  };
+
   const leaseTooShortForDiscord = (nowMs: number) =>
-    input.record.channel === "discord" &&
     leaseMsSurelyLeft(window, nowMs) <=
-      DISCORD_TIMEOUT_MS + LEASE_REPORT_MARGIN_MS;
+    DISCORD_TIMEOUT_MS + LEASE_REPORT_MARGIN_MS;
 
   const gateSampleMs = performance.now();
   const gateNowMs = performance.timeOrigin + gateSampleMs;
@@ -586,13 +633,20 @@ export async function deliverEveNotificationRecord(input: {
     return;
   }
 
-  if (input.record.channel === "email" && !input.recipientEligible) {
+  if (input.record.channel === "email") {
+    if (input.recipientEligible) {
+      await finishAttempt(PLATFORM_SENDER_UNAVAILABLE);
+
+      return;
+    }
+
     await completeEveNotificationAttempt({
       providerResponseClass: "recipient_ineligible",
       record: input.record,
       status: "cancelled",
       supabaseAdmin: input.supabaseAdmin,
     });
+    await auditSuppressed("recipient_ineligible");
 
     return;
   }
@@ -671,59 +725,20 @@ export async function deliverEveNotificationRecord(input: {
 
   let outcome: ProviderOutcome;
 
-  if (input.record.channel === "discord") {
-    try {
-      outcome = await sendDiscordProvider({
-        config: input.config,
-        fetchDiscord: input.dependencies?.fetchDiscord ?? fetch,
-        record: input.record,
-      });
-    } catch {
-      outcome = {
-        success: false,
-        retryable: true,
-        responseClass: "network_error",
-        errorCode: "provider_network_error",
-      };
-    }
-  } else {
-    outcome = PLATFORM_SENDER_UNAVAILABLE;
+  try {
+    outcome = await sendDiscordProvider({
+      config: input.config,
+      fetchDiscord: input.dependencies?.fetchDiscord ?? fetch,
+      record: input.record,
+    });
+  } catch {
+    outcome = {
+      success: false,
+      retryable: true,
+      responseClass: "network_error",
+      errorCode: "provider_network_error",
+    };
   }
 
-  const attemptsAfter = input.record.attemptCount + 1;
-
-  const attempt = resolveEveNotificationAttemptState({
-    attemptCount: input.record.attemptCount,
-    maxAttempts: input.config.maxAttempts,
-    outcome,
-    retryBaseSeconds: input.config.retryBaseSeconds,
-  });
-
-  const complete = () =>
-    completeEveNotificationAttempt({
-      errorCode: outcome.errorCode,
-      providerMessageId: outcome.messageId,
-      providerResponseClass: outcome.responseClass,
-      record: input.record,
-      retryDelaySeconds: attempt.retryDelaySeconds,
-      status: attempt.status,
-      supabaseAdmin: input.supabaseAdmin,
-    });
-
-  await (outcome.success ? recordDelivered(complete) : complete());
-  await auditNotification({
-    action: outcome.success
-      ? "notification.delivery_succeeded"
-      : "notification.delivery_failed",
-    evidence: {
-      attempt: attemptsAfter,
-      channel: input.record.channel,
-      providerResponseClass: outcome.responseClass,
-      retryable: attempt.retryable,
-    },
-    identity: input.identity,
-    recordId: input.record.id,
-    result: outcome.success ? "succeeded" : "failed",
-    supabaseAdmin: input.supabaseAdmin,
-  });
+  await finishAttempt(outcome);
 }

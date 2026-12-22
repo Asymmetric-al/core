@@ -312,6 +312,16 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows.map((row) => row.tenant_id);
 
+    const auditOutcomes = async (id: string) =>
+      readRows(
+        (
+          await db.query(
+            "SELECT tenant_id, action, evidence_summary::jsonb ->> 'errorCode' AS error_code, evidence_summary::jsonb ->> 'reason' AS reason FROM public.eve_audit_events WHERE target = $1",
+            [`notification:${id}`],
+          )
+        ).rows,
+      );
+
     const mailOrg = async (label: string) => {
       const made = await org(label, null);
       await laneChannel(db, made.tenant, "email");
@@ -417,7 +427,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(mailsSent()).toEqual([]);
 
-        for (const id of [aMail, bMail]) {
+        for (const [side, id] of [
+          [mailA, aMail],
+          [mailB, bMail],
+        ] as const) {
           await expect(laneRow(db, id)).resolves.toMatchObject({
             status: "terminal_failed",
             provider_response_class: "configuration_error",
@@ -425,6 +438,14 @@ describe.skipIf(!ADMIN_URL)(
             provider_message_id: null,
             lease_token: null,
           });
+          await expect(auditOutcomes(id)).resolves.toEqual([
+            {
+              tenant_id: side.tenant,
+              action: "notification.delivery_failed",
+              error_code: "platform_sender_unavailable",
+              reason: null,
+            },
+          ]);
         }
 
         for (const [side, id, status] of [
@@ -452,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("AL-2910: a notice already queued for someone who is no longer a platform operator, no longer an administrator of the organization, or has switched notices off is cancelled as ineligible before any policy is asked", async () => {
+    it("AL-2910: a notice already queued for someone who is no longer a platform operator, no longer an administrator of the organization, or has switched notices off is cancelled as ineligible before any policy is asked, and audited as suppressed in its organization", async () => {
       const left = await mailOrg("Left");
       const demoted = await mailOrg("Demoted");
       const quiet = await mailOrg("Quiet");
@@ -487,13 +508,21 @@ describe.skipIf(!ADMIN_URL)(
 
         await runEveNotificationSweep();
 
-        for (const id of ids) {
+        for (const [index, id] of ids.entries()) {
           await expect(laneRow(db, id)).resolves.toMatchObject({
             status: "cancelled",
             provider_response_class: "recipient_ineligible",
             provider_message_id: null,
             lease_token: null,
           });
+          await expect(auditOutcomes(id)).resolves.toEqual([
+            {
+              tenant_id: sides[index]?.tenant,
+              action: "notification.delivery_suppressed",
+              error_code: null,
+              reason: "recipient_ineligible",
+            },
+          ]);
         }
 
         expect(
@@ -644,7 +673,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("late item 12: the policy consult for each due record is made under that record's own organization, session and actor, and a refusal for one organization stops only that organization's record", async () => {
+    it("late item 12: the policy consult for a due record is made under that record's own organization, session and actor, an email ends before any policy is asked, and a refusal for one organization stops only that organization's record", async () => {
       const a = await org("Consult own");
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
       const b = await mailOrg("ConsultB");
@@ -658,7 +687,7 @@ describe.skipIf(!ADMIN_URL)(
           nextIn: -35,
         });
 
-        consults.refused.add(b.tenant);
+        consults.refused.add(a.tenant);
 
         await runEveNotificationSweep();
 
@@ -673,12 +702,9 @@ describe.skipIf(!ADMIN_URL)(
           return id !== undefined && owners.has(id);
         });
 
-        expect(mine.map((call) => call.targetKey).sort()).toEqual(
-          [
-            `eve_notification:${aRecord}:1`,
-            `eve_notification:${bRecord}:1`,
-          ].sort(),
-        );
+        expect(mine.map((call) => call.targetKey)).toEqual([
+          `eve_notification:${aRecord}:1`,
+        ]);
 
         for (const call of mine) {
           const id = readText(call.targetKey.split(":")[1]);
@@ -701,19 +727,20 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await expect(laneRow(db, aRecord)).resolves.toMatchObject({
-          status: "delivered",
-        });
-        await expect(laneRow(db, bRecord)).resolves.toMatchObject({
           status: "suppressed",
           last_error_code: "budget_exhausted",
           provider_response_class: "policy_denied",
           provider_message_id: null,
           lease_token: null,
         });
+        await expect(laneRow(db, bRecord)).resolves.toMatchObject({
+          status: "terminal_failed",
+          last_error_code: "platform_sender_unavailable",
+        });
         expect(mailsSent()).toEqual([]);
         expect(
           http.calls.filter((call) => call.url.startsWith(WEBHOOK)),
-        ).toHaveLength(1);
+        ).toEqual([]);
       } finally {
         await pauseLaneOrgs(db, [a, b]);
       }

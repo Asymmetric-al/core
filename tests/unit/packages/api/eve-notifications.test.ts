@@ -540,8 +540,8 @@ describe("AL-2910: an Eve notice by email while Core has no mail sender of its o
     };
   }
 
-  it("an operator's notice reads no organization's mail settings, ends for good on its first attempt with the missing platform sender as its reason, and is audited as failed", async () => {
-    const { audits, completed } = await deliverEmail(true);
+  it("an operator's notice reads no organization's mail settings, ends for good on its first attempt before any policy is asked, and names the missing platform sender in its record and in its one audit event", async () => {
+    const { audits, completed, consultPolicy } = await deliverEmail(true);
 
     expect(completed).toMatchObject({
       p_notification_id: recordId,
@@ -551,10 +551,16 @@ describe("AL-2910: an Eve notice by email while Core has no mail sender of its o
       p_provider_message_id: null,
       p_retry_delay_seconds: null,
     });
+    expect(consultPolicy).not.toHaveBeenCalled();
+
+    const namesTheReason: unknown = expect.stringContaining(
+      '"errorCode":"platform_sender_unavailable"',
+    );
+
     expect(audits).toEqual([
-      expect.objectContaining({ action: "notification.delivery_started" }),
       expect.objectContaining({
         action: "notification.delivery_failed",
+        evidence_summary: namesTheReason,
         result: "failed",
         target: `notification:${recordId}`,
       }),
@@ -562,9 +568,9 @@ describe("AL-2910: an Eve notice by email while Core has no mail sender of its o
   });
 
   it.each([false, null])(
-    "a notice whose recipient the database answers as %s is cancelled as ineligible before any policy is asked",
+    "a notice whose recipient the database answers as %s is cancelled as ineligible before any policy is asked, and audited as suppressed for that reason",
     async (recipientEligible) => {
-      const { completed, consultPolicy } =
+      const { audits, completed, consultPolicy } =
         await deliverEmail(recipientEligible);
 
       expect(completed).toMatchObject({
@@ -573,6 +579,19 @@ describe("AL-2910: an Eve notice by email while Core has no mail sender of its o
         p_provider_message_id: null,
       });
       expect(consultPolicy).not.toHaveBeenCalled();
+
+      const namesTheReason: unknown = expect.stringContaining(
+        '"reason":"recipient_ineligible"',
+      );
+
+      expect(audits).toEqual([
+        expect.objectContaining({
+          action: "notification.delivery_suppressed",
+          evidence_summary: namesTheReason,
+          result: "skipped",
+          target: `notification:${recordId}`,
+        }),
+      ]);
     },
   );
 });
