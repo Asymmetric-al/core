@@ -12074,12 +12074,12 @@
       "authorship": "Core adapter",
       "source": "haydenbleasel/ultracite",
       "importedRef": null,
-      "examinedRef": "c90eb9794b55e03ed3c37b17748bbf5abb203fdf",
+      "examinedRef": "5403bb9514e0acd001c8c760f7c96bc3a2d87ad4",
       "sourcePath": "skills/ultracite/SKILL.md",
-      "rawSkillHash": "0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3",
+      "rawSkillHash": "78e816ea89c45d284481b54e52929fe58f5a5045dc48da3f4674b8eb74169d38",
       "lockHash": null,
       "entrypointHash": "bd48af83c3b8503c646098b6f0f8e60732047d72de4285512591c42cb0478ccc",
-      "treeHash": "9ae41826667d3565d37a8e4366e9ba6d9cda5bc8c6adc5f212cbd91a9f0903dd",
+      "treeHash": "2cf5b495d1800659c7c9aed028071ca2a357c6a74efa060779ba480151cae3fd",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -12097,8 +12097,8 @@
       "reviewEvidence": [
         {
           "kind": "immutable-upstream-entrypoint",
-          "url": "https://github.com/haydenbleasel/ultracite/blob/c90eb9794b55e03ed3c37b17748bbf5abb203fdf/skills/ultracite/SKILL.md",
-          "rawSha256": "0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3",
+          "url": "https://github.com/haydenbleasel/ultracite/blob/5403bb9514e0acd001c8c760f7c96bc3a2d87ad4/skills/ultracite/SKILL.md",
+          "rawSha256": "78e816ea89c45d284481b54e52929fe58f5a5045dc48da3f4674b8eb74169d38",
           "matchesAfterRepositoryMarkdownFormatting": false,
           "acceptedDifferences": [
             "Use the pinned Ultracite presets with the Core launcher, formatter and bridges. Omit generic installation, upgrades and baseline advice."
@@ -12114,12 +12114,12 @@
             "oxfmt.config.mts",
             "tooling/quality/lint.mts"
           ],
-          "claim": "The adapter follows Core commands and records the reviewed Ultracite 8.3.2 release."
+          "claim": "The adapter follows Core commands and records the reviewed Ultracite 8.4.0 release."
         },
         {
           "kind": "exact-upstream-notice-import",
           "source": "haydenbleasel/ultracite",
-          "ref": "c90eb9794b55e03ed3c37b17748bbf5abb203fdf",
+          "ref": "5403bb9514e0acd001c8c760f7c96bc3a2d87ad4",
           "sourcePath": "license.md",
           "installedPath": "references/UPSTREAM-LICENSE",
           "sha256": "1489f7f3f3a315714a5499c0edd932102db31228dfc17eebf4c89a620988a813"
