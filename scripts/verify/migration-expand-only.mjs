@@ -583,6 +583,41 @@ function isFresh(state, kind, target) {
 
 const SCHEMA_PRIVILEGES = ["usage", "create"];
 
+const SCHEMA_TX_CONTROL =
+  /^(?:BEGIN|START\s+TRANSACTION|SAVEPOINT|RELEASE(?:\s+SAVEPOINT)?|ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?|(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?)\b/i;
+
+function pushSchemaAccessCommand(commands, text, state, possible) {
+  if (PATH_CHANGE.test(text)) {
+    state.changedPath = true;
+  }
+
+  if (
+    /^ALTER\s+DEFAULT\s+PRIVILEGES\b[\s\S]*\bGRANT\b[\s\S]*\bON\s+SCHEMAS\b/i.test(
+      text,
+    )
+  ) {
+    commands.push({ defaults: true, text: text.toLowerCase(), possible });
+
+    return;
+  }
+
+  const verb = /^(GRANT|REVOKE)\b/i.exec(text)?.[1].toLowerCase();
+
+  if (!verb) {
+    return;
+  }
+
+  const access = readAccess(
+    objectTokens(text).slice(1),
+    state,
+    verb === "revoke",
+  );
+
+  if (access?.kind === "schema" && !access.bulk) {
+    commands.push({ ...access, revoke: verb === "revoke", possible });
+  }
+}
+
 function schemaAccessCommands(sql) {
   const cached = schemaAccessCache.get(sql);
 
@@ -592,36 +627,35 @@ function schemaAccessCommands(sql) {
 
   const commands = [];
   const state = { changedPath: false };
+  const bodies = [];
+  const cleaned = stripCommentsAndLiteralsFromSql(sql, bodies);
 
-  for (const { text, possible } of priorCommands(sql)) {
-    if (PATH_CHANGE.test(text)) {
-      state.changedPath = true;
-    }
+  for (const part of splitStatementsWithLines(cleaned)) {
+    const text = part.text.trim();
+    const nested = doCommands(text, bodies);
 
-    if (
-      /^ALTER\s+DEFAULT\s+PRIVILEGES\b[\s\S]*\bGRANT\b[\s\S]*\bON\s+SCHEMAS\b/i.test(
-        text,
-      )
-    ) {
-      commands.push({ defaults: true, text: text.toLowerCase() });
+    if (!nested) {
+      if (SCHEMA_TX_CONTROL.test(text)) {
+        commands.push({ control: text });
+        continue;
+      }
+
+      pushSchemaAccessCommand(commands, text, state, false);
       continue;
     }
 
-    const verb = /^(GRANT|REVOKE)\b/i.exec(text)?.[1].toLowerCase();
+    commands.push({ doStart: true });
 
-    if (!verb) {
-      continue;
+    for (const step of nested) {
+      if (/^(?:COMMIT|ROLLBACK)\b/i.test(step.text)) {
+        commands.push({ doControl: step.text, possible: step.possible });
+        continue;
+      }
+
+      pushSchemaAccessCommand(commands, step.text, state, step.possible);
     }
 
-    const access = readAccess(
-      objectTokens(text).slice(1),
-      state,
-      verb === "revoke",
-    );
-
-    if (access?.kind === "schema" && !access.bulk) {
-      commands.push({ ...access, revoke: verb === "revoke", possible });
-    }
+    commands.push({ doEnd: true });
   }
 
   schemaAccessCache.set(sql, commands);
@@ -632,7 +666,7 @@ function schemaAccessCommands(sql) {
 const schemaAccessCache = new Map();
 
 function heldInEarlierSql(target, role, privilege, earlierSql) {
-  let held = false;
+  const txState = { held: false };
 
   for (const sql of earlierSql ?? []) {
     const lower = sql.toLowerCase();
@@ -641,9 +675,41 @@ function heldInEarlierSql(target, role, privilege, earlierSql) {
       continue;
     }
 
+    const tx = transactionTracker(txState);
+    let doStartHeld = null;
+
     for (const command of schemaAccessCommands(sql)) {
+      if (command.control) {
+        tx.consume(command.control);
+        continue;
+      }
+
+      if (command.doStart) {
+        doStartHeld = tx.active ? null : txState.held;
+        continue;
+      }
+
+      if (command.doEnd) {
+        doStartHeld = null;
+        continue;
+      }
+
+      if (command.doControl) {
+        if (doStartHeld !== null) {
+          if (/^ROLLBACK\b/i.test(command.doControl)) {
+            txState.held = command.possible
+              ? txState.held || doStartHeld
+              : doStartHeld;
+          }
+
+          doStartHeld = txState.held;
+        }
+
+        continue;
+      }
+
       if (command.defaults) {
-        held ||= new RegExp(`\\bto\\b[\\s\\S]*\\b${role}\\b`).test(
+        txState.held ||= new RegExp(`\\bto\\b[\\s\\S]*\\b${role}\\b`).test(
           command.text,
         );
         continue;
@@ -660,14 +726,20 @@ function heldInEarlierSql(target, role, privilege, earlierSql) {
       }
 
       if (!command.revoke) {
-        held = true;
+        txState.held = true;
       } else if (!command.possible && !command.optionOnly) {
-        held = false;
+        txState.held = false;
       }
+    }
+
+    if (tx.active) {
+      const beforeRollback = txState.held;
+      tx.consume("ROLLBACK");
+      txState.held ||= beforeRollback;
     }
   }
 
-  return held;
+  return txState.held;
 }
 
 function schemaPrivilegeNames(privileges) {

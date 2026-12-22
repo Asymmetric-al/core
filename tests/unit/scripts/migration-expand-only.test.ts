@@ -1587,6 +1587,59 @@ describe("AL-2671 FR-27: an expand header waives findings it names, never unseen
       ],
       [],
     ],
+    [
+      "an earlier revoke of the privilege was rolled back",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+        "COMMIT;",
+      ],
+      [
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "BEGIN; REVOKE USAGE ON SCHEMA private FROM authenticated; ROLLBACK;",
+      ],
+    ],
+    [
+      "an earlier revoke of the privilege was undone by ROLLBACK TO SAVEPOINT",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+        "COMMIT;",
+      ],
+      [
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "BEGIN; SAVEPOINT s; REVOKE USAGE ON SCHEMA private FROM authenticated; ROLLBACK TO SAVEPOINT s; COMMIT;",
+      ],
+    ],
+    [
+      "an earlier revoke of the privilege was undone by ABORT or a DO-block ROLLBACK",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+        "COMMIT;",
+      ],
+      [
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "BEGIN; REVOKE USAGE ON SCHEMA private FROM authenticated; ABORT;",
+        "DO $$ BEGIN REVOKE USAGE ON SCHEMA private FROM authenticated; ROLLBACK; END $$;",
+      ],
+    ],
+    [
+      "an earlier revoke of the privilege sits inside an unclosed transaction",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+        "COMMIT;",
+      ],
+      [
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "BEGIN; REVOKE USAGE ON SCHEMA private FROM authenticated;",
+      ],
+    ],
   ])("still reports the revoke when %s", (_case, lines, earlierSql) => {
     expect(
       findDestructiveStatements(lines.join("\n"), { earlierSql }),
