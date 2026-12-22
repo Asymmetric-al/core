@@ -1586,6 +1586,41 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("W4 (review N5): the workflow summary reader gates on the admin.dashboard.access capability", () =>
+      inTx(db, async () => {
+        const body = await db.query(
+          "SELECT prosrc FROM pg_catalog.pg_proc WHERE oid = 'public.admin_workflow_run_summaries()'::regprocedure",
+        );
+
+        const source = String(readOptionalColumn(body.rows[0], "prosrc"));
+        expect(source).toContain(
+          "authz.assignment_holds('admin.dashboard.access')",
+        );
+        expect(source).not.toContain("staff_read");
+
+        const A = await eveOrg(db, "Wave3 summaries");
+        const staff = await caller(db, A, "staff");
+        const admin = await caller(db, A, "admin");
+        const donor = await caller(db, A, "donor");
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
+           VALUES ($1, 'giving', 'giving/test', 'fixture', 'w4', $2)`,
+          [A, `wave3-${randomUUID()}`],
+        );
+
+        const summaries =
+          "SELECT subject_id FROM public.admin_workflow_run_summaries()";
+
+        for (const who of [staff, admin]) {
+          expect((await asCaller(db, who, summaries)).rows).toEqual([
+            { subject_id: "w4" },
+          ]);
+        }
+
+        expectRefused(await asCaller(db, donor, summaries), "42501");
+      }));
+
     it("never takes a run's state from another organization's saga, Stripe event, inbound email or routing review, even when the request or the review names it", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave3 run states A");
@@ -1687,41 +1722,6 @@ describe.skipIf(!ADMIN_URL)(
           "A's email held by A's review": "action_required",
           "A's email held by B's review": "processing",
         });
-      }));
-
-    it("W4 (review N5): the workflow summary reader gates on the admin.dashboard.access capability", () =>
-      inTx(db, async () => {
-        const body = await db.query(
-          "SELECT prosrc FROM pg_catalog.pg_proc WHERE oid = 'public.admin_workflow_run_summaries()'::regprocedure",
-        );
-
-        const source = String(readOptionalColumn(body.rows[0], "prosrc"));
-        expect(source).toContain(
-          "authz.assignment_holds('admin.dashboard.access')",
-        );
-        expect(source).not.toContain("staff_read");
-
-        const A = await eveOrg(db, "Wave3 summaries");
-        const staff = await caller(db, A, "staff");
-        const admin = await caller(db, A, "admin");
-        const donor = await caller(db, A, "donor");
-        await db.query(
-          `INSERT INTO public.workflow_dispatch_requests
-             (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
-           VALUES ($1, 'giving', 'giving/test', 'fixture', 'w4', $2)`,
-          [A, `wave3-${randomUUID()}`],
-        );
-
-        const summaries =
-          "SELECT subject_id FROM public.admin_workflow_run_summaries()";
-
-        for (const who of [staff, admin]) {
-          expect((await asCaller(db, who, summaries)).rows).toEqual([
-            { subject_id: "w4" },
-          ]);
-        }
-
-        expectRefused(await asCaller(db, donor, summaries), "42501");
       }));
 
     it("W3 (review N3): the comment author reader strips custody media paths from avatars, as the route does", () =>
