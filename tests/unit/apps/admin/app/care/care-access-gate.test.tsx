@@ -267,7 +267,11 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
         .getByRole("link", { name: "View care directory" })
         .getAttribute("href"),
     ).toBe("/care/directory");
-    expect(screen.queryByRole("region", { name: "Common tasks" })).toBeNull();
+    expect(
+      within(screen.getByRole("region", { name: "Common tasks" }))
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/support", "/mobilize/locations"]);
   });
 });
 
