@@ -60,12 +60,19 @@ function matches(row: Row, filters: Filter[]) {
   });
 }
 
+interface RefundDatabase {
+  attempts: Row[];
+  audits: Row[];
+  auditMode: AuditMode;
+  beforeAuditInsert: (() => Promise<void>) | undefined;
+}
+
 function fakeDatabase(row: Row) {
-  const db = {
+  const db: RefundDatabase = {
     attempts: [row],
-    audits: [] as Row[],
-    auditMode: "ok" as AuditMode,
-    beforeAuditInsert: undefined as (() => Promise<void>) | undefined,
+    audits: [],
+    auditMode: "ok",
+    beforeAuditInsert: undefined,
   };
 
   const client = createFakeSupabaseClient(async (input, init) => {
@@ -196,17 +203,11 @@ async function relisted(current: Row): Promise<ContributionRefundAttempt> {
 
   assert.isDefined(attempt);
 
+  if ("error" in attempt) {
+    throw attempt.error;
+  }
+
   return attempt;
-}
-
-function deferred() {
-  let release!: () => void;
-
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  return { promise, resolve: release };
 }
 
 describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Piece 7b)", () => {
@@ -281,11 +282,11 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
 
   it("records one handoff when a relisted finisher completes before the first insertion", async () => {
     const { db, client } = fakeDatabase(row());
-    const atInsert = deferred();
-    const release = deferred();
+    const atInsert = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
     db.beforeAuditInsert = () => {
       db.beforeAuditInsert = undefined;
-      atInsert.resolve();
+      atInsert.resolve(undefined);
 
       return release.promise;
     };
@@ -306,7 +307,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
     try {
       await finish();
     } finally {
-      release.resolve();
+      release.resolve(undefined);
     }
 
     await first;

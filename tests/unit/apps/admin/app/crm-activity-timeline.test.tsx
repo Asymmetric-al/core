@@ -138,6 +138,7 @@ function donorDetail(
         ? [giftRow(amountCents, currencyCode)]
         : [],
     giftHistoryTruncated: false,
+    timelineActivityTruncated: false,
     timeline: [
       {
         id: `gift:${DONATION_ID}`,
@@ -309,6 +310,7 @@ describe("CRM Activity timeline money display (#1990)", () => {
   });
 
   const usdExamples = [
+    { amountCents: 0, display: "$0.00" },
     { amountCents: 1, display: "$0.01" },
     { amountCents: 1234, display: "$12.34" },
     { amountCents: 7500, display: "$75.00" },
@@ -368,25 +370,13 @@ describe("CRM Activity timeline money display (#1990)", () => {
     ).resolves.toBeTruthy();
   });
 
-  it.each([0, null])(
-    "omits the activity amount when amountCents is %s",
-    async (amountCents) => {
-      const activity = await renderActivity(donorDetail(amountCents));
-      await activity.findByText("Matching native gift timeline entry", {
-        exact: true,
-      });
-      expect(activity.queryByText(/^\+(?:\$|€)/)).toBeNull();
-    },
-  );
-
-  it("keeps a zero gift visible as $0.00 in gift history", async () => {
-    const activity = await renderActivity(donorDetail(0));
-
-    const gift = await activity.findByRole("button", {
-      name: `Open gift detail for $0.00 to ${FUND_NAME}`,
+  it("omits a missing amount from the timeline", async () => {
+    const activity = await renderActivity(donorDetail(null));
+    const timeline = activity.getByRole("region", { name: "Timeline" });
+    await within(timeline).findByText("Matching native gift timeline entry", {
+      exact: true,
     });
-
-    expect(within(gift).getByText("$0.00", { exact: true })).toBeTruthy();
+    expect(timeline.textContent).not.toMatch(/[€$]/);
   });
 
   it("says plainly when a record has no activity", async () => {
@@ -396,6 +386,32 @@ describe("CRM Activity timeline money display (#1990)", () => {
     expect(
       activity.getByText("No activity recorded yet.", { exact: true }),
     ).toBeTruthy();
+  });
+
+  it("says when the timeline holds only the newest activities (FR-05, SD-07)", async () => {
+    const note =
+      "Shows the 50 most recent activities; older ones aren't listed.";
+
+    const cut = donorDetail(1234);
+
+    cut.timelineActivityTruncated = true;
+
+    const timeline = (await renderActivity(cut)).getByRole("region", {
+      name: "Timeline",
+    });
+
+    await within(timeline).findByText("Matching native gift timeline entry");
+    expect(within(timeline).getByText(note)).toBeTruthy();
+
+    cleanup();
+
+    const whole = (await renderActivity(donorDetail(1234))).getByRole(
+      "region",
+      { name: "Timeline" },
+    );
+
+    await within(whole).findByText("Matching native gift timeline entry");
+    expect(within(whole).queryByText(note)).toBeNull();
   });
 
   it("continues treating formatCurrency inputs as dollars", () => {

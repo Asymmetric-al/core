@@ -415,8 +415,6 @@ describe("requiredCheckProblems (fixtures)", () => {
     });
 
     it("event-scoped, always() and fork-reject steps are allowed", () => {
-      // The fixture's typecheck pair runs on pull requests or on pushes, and
-      // the migrate reject step runs only on fork pull requests.
       const problems = problemsAfter((w) => {
         const entry8 = jobOf(w, CII, "smoke").steps?.[0];
         assert.isDefined(entry8);

@@ -126,12 +126,6 @@ export interface SavedFilter {
   updatedAt: Date | string;
 }
 
-export interface DateRangePreset {
-  id: string;
-  label: string;
-  getValue: () => { from: Date; to: Date };
-}
-
 export const OPERATOR_LABELS: Record<FilterOperator, string> = {
   equals: "equals",
   not_equals: "does not equal",
@@ -315,17 +309,6 @@ export function createFilterCondition(
 export function createEmptyFilterState(): AdvancedFilterState {
   return {
     logic: "and",
-    conditions: [],
-    groups: [],
-  };
-}
-
-export function createFilterGroup(
-  logic: FilterLogicOperator = "and",
-): FilterGroup {
-  return {
-    id: crypto.randomUUID(),
-    logic,
     conditions: [],
     groups: [],
   };
@@ -608,10 +591,6 @@ export function parseSavedFilters(stored: string): SavedFilter[] {
   const parsed: unknown = JSON.parse(stored, reviveFilterJson);
 
   return Array.isArray(parsed) ? parsed.filter(isParsedSavedFilter) : [];
-}
-
-export function isFilterActive(filter: AdvancedFilterState): boolean {
-  return filter.conditions.length > 0 || filter.groups.length > 0;
 }
 
 function countActiveFiltersInGroup(group: FilterGroup): number {

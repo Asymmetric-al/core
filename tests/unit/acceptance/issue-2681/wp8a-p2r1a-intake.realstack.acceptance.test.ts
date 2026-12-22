@@ -439,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.claim_donation_saga_event_with_fee_quote($1, gen_random_uuid(), '{}'::jsonb)",
             [third.outbox_id],
           ],
-        ] as [string, unknown[]][]) {
+        ] satisfies [string, unknown[]][]) {
           dropped.push((await attempt(db, sql, params)).code ?? "ok");
         }
 

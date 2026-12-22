@@ -85,7 +85,6 @@ export const LOCAL_PAYLOAD_SECRET = "payload-local-dev-secret";
 
 export const DEMO_PUBLIC_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 export const DEMO_PUBLIC_TENANT_SLUG = "give-hope-demo";
-export const DEMO_PUBLIC_TENANT_NAME = "GiveHope Demo Organization";
 export const DEMO_ADMIN_USER_ID = "11111111-1111-1111-1111-111111111111";
 export const DEMO_ADMIN_EMAIL = "demo-owner@givehope.test";
 export const DEMO_ADMIN_PASSWORD = "demo-password";

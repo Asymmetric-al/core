@@ -13,7 +13,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 const script = path.resolve("scripts/verify/pdf-package-provenance.mjs");
@@ -400,6 +400,7 @@ describe("PDF package provenance gate", () => {
     (file) => {
       const root = fixture();
       reviseRecord(root, (record) => {
+        assert.isDefined(record.packages[0]);
         record.packages[0].files.push({
           path: file,
           sha256: "f".repeat(64),

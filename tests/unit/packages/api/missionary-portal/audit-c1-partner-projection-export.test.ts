@@ -145,6 +145,8 @@ function createCappedClient(tables: Record<string, Row[]>) {
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = pathname.replace("/rest/v1/", "");
+    const idFilter = searchParams.get("id");
+    const after = idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
 
     const query = name.startsWith("rpc/")
       ? rpc(
@@ -168,9 +170,11 @@ function createCappedClient(tables: Record<string, Row[]>) {
           });
         }
       } else if (key === "limit") {
-        const offset = Number(searchParams.get("offset"));
-        query.range(offset, offset + Number(value) - 1);
-      } else if (key === "offset") {
+        if (after === null) {
+          const offset = Number(searchParams.get("offset"));
+          query.range(offset, offset + Number(value) - 1);
+        }
+      } else if (key === "offset" || (key === "id" && after !== null)) {
         continue;
       } else if (value.startsWith("eq.")) {
         query.eq(key, value.slice(3));
@@ -192,9 +196,19 @@ function createCappedClient(tables: Record<string, Row[]>) {
 
     const result = await query;
 
-    return result.error
-      ? Response.json(result.error, { status: 400 })
-      : Response.json(result.data);
+    if (result.error) {
+      return Response.json(result.error, { status: 400 });
+    }
+
+    return Response.json(
+      after === null
+        ? result.data
+        : z
+            .array(z.looseObject({ id: z.string() }))
+            .parse(result.data)
+            .filter((row) => row.id > after)
+            .slice(0, Number(searchParams.get("limit"))),
+    );
   });
 }
 

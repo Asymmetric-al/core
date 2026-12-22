@@ -5,7 +5,6 @@
  * locale-aware format is needed.
  */
 const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 
 export function toDate(value: string | Date): Date {
   return value instanceof Date ? value : new Date(value);
@@ -20,19 +19,6 @@ export function isPastDue(
   }
 
   return toDate(dueAt).getTime() < toDate(now).getTime();
-}
-
-export function hoursUntil(
-  target: string | null | undefined,
-  now: Date | string = new Date(),
-): number | null {
-  if (!target) {
-    return null;
-  }
-
-  const diffMs = toDate(target).getTime() - toDate(now).getTime();
-
-  return diffMs / HOUR_MS;
 }
 
 export function minutesBetween(

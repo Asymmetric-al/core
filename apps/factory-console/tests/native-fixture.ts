@@ -35,6 +35,11 @@ const failureRequest = z
   .object({ reason: z.string().nullable().catch(null) })
   .catch({ reason: null });
 
+const issueFieldsRequest = z.object({
+  issue: z.number().int().positive(),
+  fields: z.record(z.string(), z.json()),
+});
+
 const healthRequest = z
   .object({ healthy: z.boolean().optional().catch(undefined) })
   .catch({});
@@ -328,6 +333,23 @@ async function respond(request: IncomingMessage, response: ServerResponse) {
       const failure = await readJson(request, failureRequest);
       world.state.failure = failure.reason;
       sendJson(response, 200, { failure: world.state.failure });
+
+      return;
+    }
+
+    if (path === "/fixture/issue-fields" && request.method === "POST") {
+      const { issue, fields } = await readJson(request, issueFieldsRequest);
+      const name = `core/issues/${issue}`;
+      const current = world.state.value(name);
+
+      if (current === null) {
+        sendJson(response, 404, { error: `${name} is not seeded` });
+
+        return;
+      }
+
+      world.state.set(name, { ...current, ...fields });
+      sendJson(response, 200, { issue });
 
       return;
     }

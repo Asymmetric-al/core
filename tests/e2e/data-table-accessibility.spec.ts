@@ -121,7 +121,7 @@ test.afterAll(async () => {
 async function loadTable(
   page: Page,
   theme: string,
-  mode: "table" | "grid" = "table",
+  mode: "table" | "grid" | "resize" = "table",
 ) {
   await page.route("**/*", (route) => route.abort());
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -129,10 +129,10 @@ async function loadTable(
     `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Table accessibility</title></head><body><div id="root"></div></body></html>`,
   );
 
-  if (mode === "grid") {
+  if (mode !== "table") {
     await page
       .locator("#root")
-      .evaluate((node) => node.setAttribute("data-grid", ""));
+      .evaluate((node, kind) => node.setAttribute(`data-${kind}`, ""), mode);
   }
 
   await page.addStyleTag({ content: bundleState.css });
@@ -141,6 +141,66 @@ async function loadTable(
     page.getByRole("heading", { name: "Table controls" }),
   ).toBeVisible();
 }
+
+test("the column splitter reports the rendered width while dragging and using the keyboard", async ({
+  page,
+}) => {
+  await loadTable(page, "light", "resize");
+  const name = page.getByRole("columnheader", { name: /Name/ });
+  const handle = name.getByRole("separator", { name: "Resize column" });
+
+  const fixed = page
+    .getByRole("columnheader", { name: /City/ })
+    .getByRole("separator");
+
+  const expectWidth = async (width: number) => {
+    await expect(handle).toHaveAttribute("aria-valuenow", String(width));
+    await expect(handle).toHaveAttribute("aria-valuetext", `${width} pixels`);
+    await expect(handle).toHaveAttribute("aria-valuemin", "88");
+    await expect(handle).toHaveAttribute("aria-valuemax", "255");
+    await expect(name).toHaveCSS("width", `${width}px`);
+  };
+
+  await expect(handle).toHaveAttribute("aria-orientation", "vertical");
+  await expectWidth(180);
+  await page.getByRole("button", { name: "Before table" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(handle).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expectWidth(190);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expectWidth(140);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expectWidth(88);
+
+  const origin = await handle.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+
+  await handle.hover();
+  await page.mouse.down();
+  await page.mouse.move(origin.x + 70, origin.y);
+  await expectWidth(158);
+  await page.mouse.move(origin.x + 220, origin.y);
+  await expectWidth(255);
+  await page.mouse.up();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expectWidth(255);
+  await page.keyboard.press("ArrowLeft");
+  await expectWidth(245);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "After table" })).toBeFocused();
+  await expect(fixed).not.toHaveAttribute("tabindex");
+  await expect(fixed).not.toHaveAttribute("aria-valuenow");
+  await expect(fixed).not.toHaveAttribute("aria-valuemin");
+  await expect(fixed).not.toHaveAttribute("aria-valuemax");
+  await expect(fixed).not.toHaveAttribute("aria-valuetext");
+  const results = await new AxeBuilder({ page }).include("main").analyze();
+  expect(results.violations).toEqual([]);
+});
 
 test.describe("table in a narrow details panel", () => {
   test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });

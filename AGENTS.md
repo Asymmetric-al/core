@@ -18,8 +18,9 @@ This is the always-on coding-agent entrypoint for `Asymmetric-al/core` (Codex re
 2. Read the nearest applicable `AGENTS.md` before editing that subtree.
 3. Inspect current source, tests, manifests, and configuration relevant to the requested change before choosing a workflow.
 4. For non-trivial behavior, workflow, or durable-convention changes, read `openspec/project.md`, the relevant `openspec/specs/**`, and matching active changes under `openspec/changes/**`.
-5. Load explicitly requested skills, the skills the scoped instructions and rulebooks name for the task, and any discovered skill that clearly matches. Respect explicit-only invocation settings. Read supporting references only as needed; skills do not replace repository context.
-6. Preserve user-owned changes and keep the diff focused on the requested outcome.
+5. Before every authored JavaScript or TypeScript edit, including shell writes, follow `docs/ai/rules/code-quality.md` and its Core Ultracite skill. If edit feedback is missing or incomplete, use the explicit checks there and report what they covered.
+6. Load explicitly requested skills, the skills the scoped instructions and rulebooks name for the task, and any discovered skill that clearly matches. Respect explicit-only invocation settings. Read supporting references only as needed; skills do not replace repository context.
+7. Preserve user-owned changes and keep the diff focused on the requested outcome.
 
 ## Repository map
 
@@ -116,7 +117,7 @@ For canonical skill authoring or ambiguous routing, use `docs/ai/rules/agent-ski
 
 Use Bun and the scripts declared in the current root `package.json`.
 
-- Fresh checkout or worktree: `bun install --frozen-lockfile`; `README.md` has the credential-free setup.
+- In a fresh checkout or worktree, follow the runtime checks in `README.md` before `bun install --frozen-lockfile`, then run `node scripts/agent-hooks/verify-checkout.mjs`. Verify edit-hook delivery separately.
 - Dev: `bun run dev:admin`, `bun run dev:donor`, `bun run dev:missionary`
 - Whole-suite code gate (locally only on a machine you do not share): `bun run check`
 - Individual gates: `bun run lint`, `bun run typecheck`, `bun run test:unit`, `bun run format:check`
