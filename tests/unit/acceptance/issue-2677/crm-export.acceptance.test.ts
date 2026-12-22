@@ -332,22 +332,19 @@ describe("governed CRM report export", () => {
     }
   });
 
-  it.each([
+  it.each<Record<string, string>>([
     {},
     { "sec-fetch-site": "cross-site", referer: "http://localhost/reports" },
     { referer: "https://other.example.test/reports" },
-  ] as Record<string, string>[])(
-    "rejects %j before reading or writing",
-    async (headers) => {
-      vi.clearAllMocks();
-      const response = await run("", headers);
-      expect(response.status).toBe(403);
+  ])("rejects %j before reading or writing", async (headers) => {
+    vi.clearAllMocks();
+    const response = await run("", headers);
+    expect(response.status).toBe(403);
 
-      for (const call of [read, readPolicy, policy, auditRpc]) {
-        expect(call).not.toHaveBeenCalled();
-      }
-    },
-  );
+    for (const call of [read, readPolicy, policy, auditRpc]) {
+      expect(call).not.toHaveBeenCalled();
+    }
+  });
 
   it("audits only session identity and safe metadata; withholds the CSV if audit fails (D-18: AL-2677 WP4b Wave 3: export audit goes through record_export_audit)", async () => {
     read.mockResolvedValue({

@@ -45,7 +45,7 @@ export function automationConditionIssue(
     }
 
     default: {
-      const _exhaustive: never = condition;
+      condition satisfies never;
 
       return null;
     }
@@ -84,7 +84,7 @@ export function automationActionIssue(
     }
 
     default: {
-      const _exhaustive: never = action;
+      action satisfies never;
 
       return null;
     }

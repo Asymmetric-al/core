@@ -14,28 +14,32 @@ import {
   TA,
 } from "./donor-admission/fixtures";
 
-import type { Answer } from "./donor-admission/fixtures";
+import type { AdmissionState } from "./donor-admission/fixtures";
 
 const MEMBER_BEARER = "member-bearer-token";
 const ASSET = "00000000-0000-4000-8000-000000000001";
 const ACTIVE = "active.hope-mission.org";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+type MediaAdmissionState = AdmissionState & {
+  handlingMedia: boolean;
+  handlerTokens: (string | null)[];
+  handlerAuthorization: (string | null)[];
+  mediaAdmissions: string[];
+};
+
+const state = vi.hoisted<MediaAdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: false,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
   handlingMedia: false,
-  handlerTokens: [] as (string | null)[],
-  handlerAuthorization: [] as (string | null)[],
-  mediaAdmissions: [] as string[],
+  handlerTokens: [],
+  handlerAuthorization: [],
+  mediaAdmissions: [],
 }));
 
 const mediaRpc = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -18,9 +18,14 @@ type DatabaseRow = {
   sensitivity_category: string;
 };
 
-const database = vi.hoisted(() => ({
-  rows: [] as DatabaseRow[],
-  error: null as { message: string; code: string } | null,
+interface PolicyRead {
+  rows: DatabaseRow[];
+  error: { message: string; code: string } | null;
+}
+
+const database = vi.hoisted((): PolicyRead => ({
+  rows: [],
+  error: null,
 }));
 
 const sessionClient = createFakeSupabaseClient(async (input) => {
