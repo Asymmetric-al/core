@@ -13,6 +13,7 @@ import {
   custodyImageSource,
 } from "@asym/database/media-address";
 import { ownApiFetch } from "@asym/database/own-api";
+import { useAuth } from "@asym/lib/hooks/use-auth";
 import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
@@ -386,6 +387,7 @@ function DetailsCard({
   pending: boolean;
   saveStatus: SaveStatus;
 }) {
+  const { user, loading } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const firstNameRef = useRef<HTMLInputElement>(null);
@@ -532,8 +534,8 @@ function DetailsCard({
             </Field>
             <ReadOnlyField
               label="Sign-in email"
-              value={form.email}
-              description="Receipts go here. Change it under Security."
+              value={user?.email || (loading ? "Loading…" : "Unavailable")}
+              description="Change it under Security."
             />
           </div>
         </FieldGroup>
