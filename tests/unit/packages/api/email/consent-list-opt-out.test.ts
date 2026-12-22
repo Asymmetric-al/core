@@ -305,6 +305,16 @@ describe("AL-2350: an opt-out from one list stops that list only", () => {
       ],
     ),
     [
+      "an opt-out from another list and a paused block that carries it",
+      {
+        suppressions: [
+          { suppression_type: "unsubscribe", group_id: BUILDING_FUND },
+          { suppression_type: "paused", group_id: BUILDING_FUND },
+        ],
+      },
+      suppressed("paused"),
+    ],
+    [
       "do not email and an opt-out from another list",
       { ...optOuts(BUILDING_FUND), flags: { do_not_email: true } },
       stopped("do_not_email"),
