@@ -100,6 +100,10 @@ export function readScript(relativePath: string): string {
   return readFileSync(relativePath, "utf-8");
 }
 
+export const outlastTwoProcessScans = `source '${path.resolve("scripts/github/apt-own-processes.sh")}'
+for _ in 1 2 3; do apt_record_descendants "$$"; done
+/usr/bin/sleep 1`;
+
 const fixtureRoots: string[] = [];
 
 export function lockHolderRunning(pid: number | undefined) {
@@ -284,7 +288,7 @@ status=$(sed -n "\${count}p" "$FIXTURE_STATE/$operation-statuses")
 if [ "$operation" = "install" ] && [ "$count" -eq 1 ] && [ -f "$FIXTURE_STATE/lock-holder-on-first-install" ]; then
   /usr/bin/sleep 30 > /dev/null 2>&1 < /dev/null &
   printf '%s\\n' "$!" > "$FIXTURE_STATE/holder"
-  /usr/bin/sleep 1
+  ${outlastTwoProcessScans}
 fi
 if [ "$operation" = "install" ]; then
   if [ -f "$FIXTURE_STATE/dpkg-interrupted" ]; then
