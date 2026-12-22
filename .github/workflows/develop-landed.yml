@@ -1,0 +1,49 @@
+# Runs on the commit the merge queue landed on develop. The queue already ran
+# every required check on that commit, so nothing here repeats them. Before the
+# queue is turned off, the develop push triggers go back first (docs/ci.md).
+name: Develop landed
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: develop-landed-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Only a develop push updates the Shadscan tracking issue.
+  shadscan-report:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/shadscan.yml
+
+  # If the queue is off or was bypassed, no other run tests this commit.
+  queue-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+      REQUIRED: ci-gate e2e-smoke-gate migrate smoke local-supabase local-supabase-auth-mail-a local-supabase-auth-mail-b api-contract
+    steps:
+      - name: Require a green merge queue result, or test the commit now
+        run: |
+          passed=$(for run in $(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=merge_group&per_page=50" --jq '.workflow_runs[].id'); do
+            gh api --paginate "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
+          done) || passed=''
+          missing=''
+          for check in $REQUIRED; do grep -qxF "$check" <<< "$passed" || missing="$missing $check"; done
+          [ -z "$missing" ] && exit 0
+          refused=''
+          for workflow in ci.yml local-supabase.yml api-contract.yml; do gh workflow run "$workflow" --ref develop || refused="$refused $workflow"; done
+          echo "::error::The merge queue did not prove$missing on $SHA. The full checks were started on develop${refused:+, except$refused: start them by hand}."
+          exit 1
