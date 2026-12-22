@@ -107,6 +107,36 @@ describe("Mission Control navigation search", () => {
     ).toBeNull();
   });
 
+  it("finds Tasks by its follow-up queue and skips retired team work", async () => {
+    const navigate = vi.fn<() => void>();
+
+    const view = render(
+      <MissionControlNavigationSearch role="staff" onNavigate={navigate} />,
+    );
+
+    const trigger = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(trigger);
+    fireEvent.click(trigger);
+
+    const search = await view.findByRole("combobox", {
+      name: "Search Mission Control pages",
+    });
+
+    for (const value of ["calls", "to-dos"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(view.queryByRole("option", { name: "Tasks" }), value).toBeNull();
+    }
+
+    fireEvent.change(search, { target: { value: "follow-ups" } });
+    expect(view.getByRole("option", { name: "Tasks" })).toBeTruthy();
+    fireEvent.change(search, { target: { value: "Needs attention" } });
+    fireEvent.click(view.getByRole("option", { name: "Tasks" }));
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/tasks");
+  });
+
   it("preserves another modal's keyboard ownership", async () => {
     const view = render(
       <>

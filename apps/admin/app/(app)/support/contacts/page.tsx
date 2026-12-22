@@ -1,6 +1,5 @@
 import { loadSupportContacts } from "@asym/api/admin/support/loaders";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
@@ -38,15 +37,10 @@ async function ContactsContent({ searchParams }: Props) {
     }
 
     return (
-      <PageShell
-        title="Support contacts"
-        description="Saved contacts in your organization."
-      >
-        <SupportLoadErrorState
-          title="Support contacts couldn’t be loaded"
-          description="Support contacts are temporarily unavailable. Try again in a moment."
-        />
-      </PageShell>
+      <SupportLoadErrorState
+        title="Support contacts couldn’t be loaded"
+        description="Support contacts are temporarily unavailable. Try again in a moment."
+      />
     );
   }
 
@@ -64,10 +58,7 @@ async function ContactsContent({ searchParams }: Props) {
   );
 
   return (
-    <PageShell
-      title="Support contacts"
-      description="Saved contacts in your organization."
-    >
+    <div>
       <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
         <div className="flex min-w-0 grow basis-44 flex-col gap-2 sm:max-w-sm">
           <Label htmlFor="support-contact-search">Search contacts</Label>
@@ -136,7 +127,7 @@ async function ContactsContent({ searchParams }: Props) {
           </EmptyHeader>
         </Empty>
       )}
-    </PageShell>
+    </div>
   );
 }
 

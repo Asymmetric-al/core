@@ -18,7 +18,6 @@ import {
   AuthButton,
   AuthCard,
   AuthCardContent,
-  AuthCardDescription,
   AuthCardHeader,
   AuthCardTitle,
   AuthMark,
@@ -192,29 +191,31 @@ export function InvitationDoorway({
       ? "This invitation link is incomplete. Open the full link you received to accept it."
       : errorMessage;
 
-  return (
-    <AuthShell>
-      <AuthCard>
-        <AuthCardHeader>
-          <AuthMark icon={<MailCheck />} />
-          <AuthCardTitle>Accept organization invitation</AuthCardTitle>
-          <AuthCardDescription>
-            Confirm below to join {surfaceName} with your signed-in account.
-          </AuthCardDescription>
-        </AuthCardHeader>
-        <AuthCardContent>
+  const guidance = (
+    <div className="min-h-27 sm:min-h-22">
+      {feedback ? (
+        <AuthMessage tone="error">{feedback}</AuthMessage>
+      ) : (
+        verifier && (
           <p className="text-center text-sm text-muted-foreground">
             You need an existing account with the invited email address. If you
             are not signed in yet, sign in first and reopen your full invitation
             link.
           </p>
+        )
+      )}
+    </div>
+  );
 
-          <div className="min-h-27 sm:min-h-22">
-            {feedback ? (
-              <AuthMessage tone="error">{feedback}</AuthMessage>
-            ) : null}
-          </div>
-
+  return (
+    <AuthShell>
+      <AuthCard>
+        <AuthCardHeader>
+          <AuthMark icon={<MailCheck />} />
+          <AuthCardTitle>{surfaceName} invitation</AuthCardTitle>
+        </AuthCardHeader>
+        <AuthCardContent>
+          {guidance}
           <AuthButton
             type="button"
             loading={isSubmitting}
@@ -224,19 +225,16 @@ export function InvitationDoorway({
             Accept invitation
           </AuthButton>
 
-          {needsSignIn ? (
+          {verifier && (
             <ButtonLink
-              variant="outline"
-              className="w-full"
-              render={<a href={signInTarget}>Sign in</a>}
+              variant={needsSignIn ? "outline" : "link"}
+              className={needsSignIn ? "w-full" : "self-center"}
+              render={
+                <a href={signInTarget}>
+                  {needsSignIn ? "Sign in" : "Need to sign in first?"}
+                </a>
+              }
             />
-          ) : (
-            <div className="text-center">
-              <ButtonLink
-                variant="link"
-                render={<a href={signInTarget}>Need to sign in first?</a>}
-              />
-            </div>
           )}
         </AuthCardContent>
       </AuthCard>
