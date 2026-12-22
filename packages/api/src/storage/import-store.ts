@@ -9,7 +9,10 @@ import {
   IMPORT_MAX_CHUNK_BYTES,
 } from "../admin/crm/imports/contract";
 import type { ImportStore, Upload } from "../admin/crm/imports/contract";
-import { IMPORT_READ_TIMEOUT_MS } from "../admin/crm/imports/run";
+import {
+  IMPORT_READ_TIMEOUT_MS,
+  IMPORT_REMOVE_TIMEOUT_MS,
+} from "../admin/crm/imports/run";
 
 function bucket() {
   const { client } = getAdminClient();
@@ -90,9 +93,9 @@ type SigningBucket = Pick<ReturnType<typeof bucket>, "createSignedUrl">;
 
 const storageTransport = z.object({ fetch: z.function() });
 
-function hasStorageTransport(
-  files: SigningBucket,
-): files is SigningBucket & { fetch: typeof fetch } {
+function hasStorageTransport<Files extends object>(
+  files: Files,
+): files is Files & { fetch: typeof fetch } {
   return storageTransport.safeParse(files).success;
 }
 
@@ -105,6 +108,25 @@ const missingObject = z.union([
   z.object({ statusCode: z.literal("404"), message: missingMessage }),
   z.object({ status: z.literal(404), message: missingMessage }),
 ]);
+
+const absentStatus = z.union([
+  z.object({ status: z.union([z.literal(400), z.literal(404)]) }),
+  z.object({ statusCode: z.union([z.literal(400), z.literal(404)]) }),
+  z.object({
+    originalError: z.object({
+      status: z.union([z.literal(400), z.literal(404)]),
+    }),
+  }),
+]);
+
+function confirmedAbsent(check: { data: boolean | null; error: unknown }) {
+  return (
+    check.data === false &&
+    (check.error === null ||
+      check.error === undefined ||
+      absentStatus.safeParse(check.error).success)
+  );
+}
 
 async function fetchRange(key: string, start: number, maxBytes: number) {
   const signal = AbortSignal.timeout(IMPORT_READ_TIMEOUT_MS);
@@ -205,7 +227,51 @@ export const importStore: ImportStore = {
       eof: end + 1 === total,
     };
   },
-  async remove() {
-    throw new Error("import_purge_disabled");
+  async remove(claim) {
+    const key = objectKey(claim.batch_id, claim.object_key);
+
+    if (claim.phase !== "purge") {
+      throw new Error("invalid_import_purge");
+    }
+
+    const files = bucket();
+    const limit = new AbortController();
+
+    const expired = new Promise<null>((resolve) => {
+      limit.signal.addEventListener("abort", () => {
+        resolve(null);
+      });
+    });
+
+    const timer = setTimeout(() => {
+      limit.abort();
+    }, IMPORT_REMOVE_TIMEOUT_MS);
+
+    if (hasStorageTransport(files)) {
+      const authenticatedFetch = files.fetch;
+
+      files.fetch = (input, init) =>
+        authenticatedFetch(input, { ...init, signal: limit.signal });
+    }
+
+    try {
+      const removal = await Promise.race([files.remove([key]), expired]).catch(
+        () => null,
+      );
+
+      if (!removal || removal.error) {
+        throw new Error("import_remove_failed");
+      }
+
+      const check = await Promise.race([files.exists(key), expired]).catch(
+        () => null,
+      );
+
+      if (!check || !confirmedAbsent(check)) {
+        throw new Error("import_remove_unverified");
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   },
 };
