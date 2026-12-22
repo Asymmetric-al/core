@@ -13,6 +13,17 @@ import { postgrestQuoted } from "../shared/postgrest-filter-values";
 
 import type { ModerationCommentsAnswer } from "../moderation-answers";
 
+const DATA_API_ROW_LIMIT = 1000;
+const DEFAULT_PAGE_SIZE = 50;
+
+function commentPageSize(value: string | null) {
+  const parsed = Number.parseInt(value ?? "", 10);
+
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.min(parsed, DATA_API_ROW_LIMIT - 1)
+    : DEFAULT_PAGE_SIZE;
+}
+
 const commentCursorSchema = z.object({
   createdAt: z.iso.datetime({ offset: true }).nullable(),
   id: z.guid(),
@@ -60,7 +71,7 @@ function readCommentCursor(after: string | null) {
 export const GET = withOperation(
   async ({ auth, sessionClient, request }) => {
     const { searchParams } = new URL(request.url);
-    const limit = Number.parseInt(searchParams.get("limit") || "50", 10);
+    const limit = commentPageSize(searchParams.get("limit"));
     const cursor = readCommentCursor(searchParams.get("after"));
     const postId = searchParams.get("postId");
 

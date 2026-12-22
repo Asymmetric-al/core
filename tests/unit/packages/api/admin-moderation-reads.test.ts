@@ -502,6 +502,48 @@ const commentsPageSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
+test.each([
+  ["1000", 999],
+  ["2000", 999],
+  ["0", 50],
+  ["-1", 50],
+  ["invalid", 50],
+] as const)(
+  "comment limit %s leaves room for a lookahead row within the Data API cap",
+  async (limit, size) => {
+    let requested = 0;
+
+    respond = async (url, request) => {
+      if (
+        request.method !== "GET" ||
+        url.pathname !== "/rest/v1/post_comments"
+      ) {
+        throw new Error(`Unexpected moderation request ${url.pathname}`);
+      }
+
+      requested = Number(url.searchParams.get("limit"));
+
+      return Response.json(
+        Array.from({ length: Math.min(requested, 1000) }, (_, index) => ({
+          id: `00000000-0000-4000-8000-${String(9999 - index).padStart(12, "0")}`,
+          created_at: "2026-12-20T10:00:00Z",
+          user_id: null,
+        })),
+      );
+    };
+
+    const response = await comments(
+      readRequest(`https://core.test/api/admin/comments?limit=${limit}`),
+    );
+
+    const page = commentsPageSchema.parse(await response.json());
+
+    expect(page.comments).toHaveLength(size);
+    expect(page.nextCursor).toEqual(expect.any(String));
+    expect(requested).toBe(size + 1);
+  },
+);
+
 test("FR-57 (AL-2671, plan 9.2 'keyset-paged, no unbounded read'): the comment list pages by keyset, newest first with the id breaking ties; a page asks for one row more than it shows and answers its last row as the cursor, and the next page starts at that row instead of skipping an offset", async () => {
   const comment = (id: string, createdAt: string) => ({
     id,
