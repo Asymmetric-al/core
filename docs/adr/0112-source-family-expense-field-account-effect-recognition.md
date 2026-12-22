@@ -273,7 +273,9 @@ source proof.
   constraints, and source-specific corrections increase implementation rigor
   but make the Finance-confirmed balance reproducible and repairable.
 - Phase 20 and QBO/Xero remain the sole accounting-delivery and final-books
-  authorities. D23 produces only one PII-minimized closed operational
+  authorities. _(Amended 2026-12-22 by
+  [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md): where a Legal
+  Entity's books are Native, Core's ledger is the final-books authority.)_ D23 produces only one PII-minimized closed operational
   occurrence for separately certified downstream use.
 
 ## Alternatives rejected
