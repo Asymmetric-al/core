@@ -342,16 +342,37 @@ Not built yet, and must use the guard when they are: guest attribution and uncla
 
 Two files call the product with another organization's IDs (AL-2671, FR-62). Both seed two organizations with a row in every tenant table, and roll everything back.
 
-- `tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts` runs in this step. It reads the catalog and calls every function that `authenticated` or `anon` may execute, as staff, platform operator, donor, missionary and visitor, in both directions. It fails when an answer or an error holds anything of the other organization, or when one of its rows changed. A new function is swept without a change to the test.
-- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls real API route handlers of each surface the same way. It runs in the `migrate-program-2670-2674` job.
+- `tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts` runs in this step. It reads the catalog and calls every function that `authenticated` or `anon` may execute, as staff, donor, missionary and visitor, in both directions. A platform operator calls the operator commands that act for one organization. A new function is swept without a change to the test.
+- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls twelve real API route handlers the same way. It runs in the `migrate-program-2670-2674` job.
 
-A new function can need one line of test data. The test named "knows what to send in every argument" fails and lists what is missing. The files are beside the sweep:
+The sweep fails, and names the function, when a call with the other organization's IDs:
+
+- answers with, or puts in an error, one of that organization's IDs, names or amounts that the caller did not send;
+- changes one of that organization's rows;
+- answers differently, or changes different tables, than the same call with made-up IDs that no organization has. This catches a count, a total, a status or an error that shows a row exists.
+
+It also fails when a function does not reach the caller's own rows with the caller's own IDs, because a refusal of foreign IDs then proves nothing.
+
+It calls each function with one set of plain arguments. It does not find a leak that needs another option, another state of the row, or a function that no signed-in or anonymous caller may execute.
+
+A new function can need one line of test data. The failing test lists what is missing. The files are beside the sweep:
 
 - An ID parameter with an unknown name: add it to `foreign-id-arguments.ts` with the table it points at.
 - A `json` or `jsonb` parameter: add it to `foreign-id-json.ts` with a value that holds foreign IDs, or with the reason why none can travel in it.
 - A tenant table the seed cannot fill: add its values to `foreign-id-organizations.ts`.
+- A function that does not reach the caller's own rows: seed the row or send the argument it needs.
 
-`PUBLIC_BY_DESIGN` and `WRITES_BY_DESIGN` in the sweep list the only functions that may answer or write across organizations, each with its reason. Adding one is a security decision. Do not add one to make the test pass.
+`foreign-id-allowed.ts` holds the only exceptions, each with its reason. The sweep fails when an entry, a table in an entry, or an audited answer is no longer seen, so every list can only describe what happens today.
+
+| List                   | What it allows                                                                                                                                                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_BY_DESIGN`     | A public function that answers for the web address or site it is sent                                                                                                                                                                    |
+| `WRITES_BY_DESIGN`     | A write in another organization that the product intends, per table                                                                                                                                                                      |
+| `OPEN_DEFECT_WRITES`   | A write in another organization that is a known defect, with its finding. Only FR-128 is here: `evaluate_eve_model_policy_draft_for_session` records an evaluation on another organization's model policy. Remove the entry with the fix |
+| `GHOST_DIFF_ALLOWLIST` | One audited answer that tells a foreign ID from a made-up one, per argument                                                                                                                                                              |
+| `UNREACHED_OWN_CALLS`  | A function whose own call reaches none of the caller's rows, and why. The sweep proves little about these                                                                                                                                |
+
+Adding an entry is a security decision. Do not add one to make the test pass.
 
 ## Deploy note
 
