@@ -300,7 +300,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["anon", anon, anon],
           ["administrator", anon, token],
           ["service_role", service, service],
-        ] as [string, string, string][]) {
+        ] satisfies [string, string, string][]) {
           if (
             label === "service_role" &&
             (table === "site_domains" || table === "sites")

@@ -25,7 +25,7 @@ const hooks = {
 const moves: Promise<void>[] = [];
 const renderedRows: Task[][] = [];
 const sourceRows = React.createRef<Task[]>();
-const board = vi.hoisted(() => ({ result: null as boolean | null }));
+const board = vi.hoisted<{ result: boolean | null }>(() => ({ result: null }));
 
 function MoveBoard(props: React.ComponentProps<typeof TaskKanbanBoard>) {
   const { tasks, onMoveTask } = props;
@@ -125,7 +125,6 @@ test.each([
       fireEvent.click(
         await screen.findByRole("menuitemradio", {
           name: filter === "type" ? "Call" : "High",
-          exact: true,
         }),
       );
     }

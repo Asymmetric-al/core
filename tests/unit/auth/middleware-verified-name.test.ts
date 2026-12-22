@@ -43,9 +43,15 @@ const P = [P_DEV_A, P_FIN_A, P_DEV_B, P_MISS_A, P_MISS_B];
 const Q = [row(TA, "staff", "member_care")];
 const R = [row(TA, "staff", "development"), row(TB, "staff", "development")];
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+interface MiddlewareState {
+  userId: string | null;
+  rows: unknown[];
+  sessionReads: number;
+}
+
+const state = vi.hoisted((): MiddlewareState => ({
+  userId: null,
+  rows: [],
   sessionReads: 0,
 }));
 

@@ -15,6 +15,7 @@ import {
   administrator,
   callerFetch,
   callerHeaders,
+  strictReadFetch,
 } from "../admin/organization-funds-fixture";
 import type { Caller } from "../admin/organization-funds-fixture";
 
@@ -59,6 +60,75 @@ function summaries(sessionClient: OperationContext["sessionClient"]) {
 }
 
 describe("workflow summary notification overrides", () => {
+  it("shows routing failure only on the matching unfinished dispatch in the caller's tenant", async () => {
+    const inboundId = "11111111-1111-4111-8111-111111111111";
+    const foreignId = "22222222-2222-4222-8222-222222222222";
+
+    const email = {
+      ...rows[0],
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      subject_id: inboundId,
+      state: "processing",
+      last_error_code: null,
+    };
+
+    const client = createFakeSupabaseClient(
+      strictReadFetch(
+        {
+          workflow_notification_policies: [],
+          support_inbound_routing_reviews: [],
+          email_inbound_messages: [
+            {
+              tenant_id: "tenant-1",
+              id: inboundId,
+              routing_failure_dispatch_id: "current",
+              support_message_id: null,
+            },
+            {
+              tenant_id: "tenant-2",
+              id: foreignId,
+              routing_failure_dispatch_id: "other",
+              support_message_id: null,
+            },
+          ],
+        },
+        undefined,
+        async () =>
+          Response.json([
+            { ...email, dispatch_request_id: "current" },
+            { ...email, dispatch_request_id: "earlier" },
+            { ...email, dispatch_request_id: "other", subject_id: foreignId },
+            { ...email, dispatch_request_id: "current", state: "completed" },
+            { ...email, dispatch_request_id: "current", state: "dispatching" },
+            { ...email, dispatch_request_id: "current", state: "retrying" },
+            {
+              ...email,
+              dispatch_request_id: "current",
+              state: "action_required",
+            },
+          ]),
+      ),
+    );
+
+    const response = await summaries(client);
+    const body = workflowSummariesAnswerSchema.parse(await response.json());
+    expect(body.summaries).toMatchObject([
+      {
+        state: "failed",
+        lastErrorCode: "inbound_routing_failed",
+        notification: { level: "visible" },
+      },
+      { state: "processing", lastErrorCode: null },
+      { state: "processing", lastErrorCode: null },
+      { state: "completed", lastErrorCode: null },
+      { state: "failed", lastErrorCode: "inbound_routing_failed" },
+      { state: "failed", lastErrorCode: "inbound_routing_failed" },
+      { state: "action_required", lastErrorCode: null },
+    ]);
+  });
+
   it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {
     const reads: URL[] = [];
 

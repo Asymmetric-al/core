@@ -84,9 +84,9 @@ describe("assessEnvironmentMarker", () => {
 
 describe("requireDisposableDatabase", () => {
   it("refuses with no URL, and never prints the password", () => {
-    expect(() => requireDisposableDatabase({ databaseUrl: "" })).toThrow(
-      /no database URL/,
-    );
+    expect(() =>
+      requireDisposableDatabase({ databaseUrl: "", psqlBin: undefined }),
+    ).toThrow(/no database URL/);
     expect(
       describeDatabase("postgresql://u:s3cret@db.example:6543/postgres"),
     ).toBe("db.example:6543/postgres");
