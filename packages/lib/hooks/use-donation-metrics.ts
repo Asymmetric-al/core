@@ -49,8 +49,6 @@ export interface DonationMetrics {
   retry: () => void;
 }
 
-export type DonationType = "recurring" | "one_time" | "offline";
-
 const HISTORY_MONTHS = 13;
 const COMPARISON_HISTORY_MONTHS = 25;
 

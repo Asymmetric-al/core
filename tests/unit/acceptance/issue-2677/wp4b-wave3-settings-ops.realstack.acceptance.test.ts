@@ -1621,6 +1621,109 @@ describe.skipIf(!ADMIN_URL)(
         expectRefused(await asCaller(db, donor, summaries), "42501");
       }));
 
+    it("never takes a run's state from another organization's saga, Stripe event, inbound email or routing review, even when the request or the review names it", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 run states A");
+        const B = await eveOrg(db, "Wave3 run states B");
+        const staffA = await caller(db, A, "staff");
+
+        const inserted = async (sql: string, params: unknown[]) =>
+          readRowId((await db.query(sql, params)).rows[0]);
+
+        const inboundEmail = (tenant: string, bodyStatus: string) =>
+          inserted(
+            `INSERT INTO public.email_inbound_messages
+               (tenant_id, resend_email_id, from_email, body_retrieval_status)
+             VALUES ($1, gen_random_uuid()::text, 'sender@example.test', $2)
+             RETURNING id`,
+            [tenant, bodyStatus],
+          );
+
+        const finishedRuns = async (tenant: string) => {
+          await db.query("SET LOCAL session_replication_role = replica");
+
+          const saga = await inserted(
+            `INSERT INTO public.donation_saga_outbox
+               (tenant_id, donation_id, donor_id, amount, idempotency_key, status, kind)
+             VALUES ($1, gen_random_uuid(), gen_random_uuid(), 1050, gen_random_uuid()::text, 'dead_letter', 'legacy_saga')
+             RETURNING id`,
+            [tenant],
+          );
+
+          const stripe = await inserted(
+            `INSERT INTO public.stripe_raw_events
+               (tenant_id, stripe_event_id, event_type, payload_sha256, processing_status)
+             VALUES ($1, gen_random_uuid()::text, 'charge.succeeded', repeat('a', 64), 'processed')
+             RETURNING id`,
+            [tenant],
+          );
+
+          await db.query("SET LOCAL session_replication_role = origin");
+
+          return {
+            saga,
+            stripe,
+            inbound: await inboundEmail(tenant, "failed"),
+          };
+        };
+
+        const own = await finishedRuns(A);
+        const other = await finishedRuns(B);
+        const heldByA = await inboundEmail(A, "available");
+        const heldByB = await inboundEmail(A, "available");
+
+        await db.query(
+          `INSERT INTO public.support_inbound_routing_reviews
+             (tenant_id, inbound_email_id, reason)
+           VALUES ($1, $3, 'no_route'), ($2, $4, 'no_route')`,
+          [A, B, heldByA, heldByB],
+        );
+
+        const runs = [
+          ["A's saga", "donation_saga_outbox", own.saga],
+          ["B's saga", "donation_saga_outbox", other.saga],
+          ["A's Stripe event", "stripe_raw_event", own.stripe],
+          ["B's Stripe event", "stripe_raw_event", other.stripe],
+          ["A's inbound email", "email_inbound_message", own.inbound],
+          ["B's inbound email", "email_inbound_message", other.inbound],
+          ["A's email held by A's review", "email_inbound_message", heldByA],
+          ["A's email held by B's review", "email_inbound_message", heldByB],
+        ] as const;
+
+        for (const [, subjectType, subjectId] of runs) {
+          await db.query(
+            `INSERT INTO public.workflow_dispatch_requests
+               (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status)
+             VALUES ($1, 'operations', 'operations/test', $2, $3, $3, 'dispatched')`,
+            [A, subjectType, subjectId],
+          );
+        }
+
+        const summaries = await asCaller(
+          db,
+          staffA,
+          "SELECT subject_id, state FROM public.admin_workflow_run_summaries()",
+        );
+
+        const states = new Map(
+          summaries.rows.map((row) => [row.subject_id, row.state]),
+        );
+
+        expect(
+          Object.fromEntries(runs.map(([run, , id]) => [run, states.get(id)])),
+          summaries.message,
+        ).toEqual({
+          "A's saga": "dead_letter",
+          "B's saga": "processing",
+          "A's Stripe event": "completed",
+          "B's Stripe event": "processing",
+          "A's inbound email": "failed",
+          "B's inbound email": "processing",
+          "A's email held by A's review": "action_required",
+          "A's email held by B's review": "processing",
+        });
+      }));
+
     it("W3 (review N3): the comment author reader strips custody media paths from avatars, as the route does", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave3 avatars");

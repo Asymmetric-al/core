@@ -5,12 +5,15 @@ import {
   EVE_ENGINEERING_MONITOR_TYPES,
   evaluateEveEngineeringMonitorGate,
   isEveProductOpportunityMonitor,
+  loadEveEngineeringFindingByDedupe,
   parseEveEngineeringMonitorType,
   prepareEveEngineeringFinding,
 } from "@asym/api/eve/engineering-monitors";
 import { publishEveGithubMonitorComment } from "@asym/api/eve/github-review";
 import { describe, expect, it, vi } from "vitest";
 
+import { strictReadFetch } from "./admin/organization-funds-fixture";
+import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { assertNever } from "../../../../packages/api/src/eve/value-guards";
 import { defined } from "../../../../packages/api/tests/fixtures/defined";
 
@@ -260,6 +263,58 @@ describe("Eve engineering health monitors", () => {
         runId: crypto.randomUUID(),
       }),
     ).toThrow("data boundary");
+  });
+
+  it("finds a finding only by its own organization and key", async () => {
+    const row = {
+      tenant_id: TENANT_ID,
+      id: "44444444-4444-4444-8444-444444444444",
+      monitor_id: "monitor:ci_failure",
+      run_id: "22222222-2222-4222-8222-222222222222",
+      signal_type: "ci_failure",
+      target_id: "target:42",
+      target_revision: "abc123",
+      first_observed_at: NOW,
+      last_observed_at: NOW,
+      severity: "high",
+      status: "open",
+      dedupe_key: "a".repeat(64),
+      policy_version: 7,
+      safe_evidence: {},
+      decision_summary: "CI failed.",
+      observation_count: 3,
+    };
+
+    const other = {
+      ...row,
+      tenant_id: "99999999-9999-4999-8999-999999999999",
+      id: "55555555-5555-4555-8555-555555555555",
+      observation_count: 8,
+    };
+
+    const otherKey = {
+      ...row,
+      id: "66666666-6666-4666-8666-666666666666",
+      dedupe_key: "b".repeat(64),
+      observation_count: 5,
+    };
+
+    const find = (rows: (typeof row)[]) =>
+      loadEveEngineeringFindingByDedupe({
+        dedupeKey: row.dedupe_key,
+        supabaseAdmin: createFakeSupabaseClient(
+          strictReadFetch({ eve_engineering_findings: rows }),
+        ),
+        tenantId: TENANT_ID,
+      });
+
+    await expect(find([other])).resolves.toBeUndefined();
+    await expect(find([otherKey])).resolves.toBeUndefined();
+    await expect(find([other, otherKey, row])).resolves.toMatchObject({
+      id: "44444444-4444-4444-8444-444444444444",
+      tenantId: TENANT_ID,
+      observationCount: 3,
+    });
   });
 
   it("deduplicates rolling signals and reopens resolved findings", () => {
