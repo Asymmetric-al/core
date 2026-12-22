@@ -200,12 +200,16 @@ const COLUMNS: DataGridColumnDef<DirectoryPerson>[] = [
         <span className="text-sm text-muted-foreground">None</span>
       ) : (
         <Tooltip>
-          <TooltipTrigger render={<span className="block truncate text-sm" />}>
-            {gaps[0]}
-            {gaps.length > 1 ? (
-              <span className="text-muted-foreground">{` +${gaps.length - 1}`}</span>
-            ) : null}
-          </TooltipTrigger>
+          <TooltipTrigger
+            render={
+              <span className="block truncate text-sm">
+                {gaps[0]}
+                {gaps.length > 1 ? (
+                  <span className="text-muted-foreground">{` +${gaps.length - 1}`}</span>
+                ) : null}
+              </span>
+            }
+          />
           <TooltipContent>{gaps.join(", ")}</TooltipContent>
         </Tooltip>
       );
