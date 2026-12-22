@@ -54,6 +54,8 @@ function filterRows(query: QueryBuilder, params: URLSearchParams) {
   }
 }
 
+const AWAITING_REVIEW = "staff_organization_funds_awaiting_review";
+
 export function fundRequests() {
   let read: (url: URL, request: Request) => Promise<Response>;
 
@@ -69,6 +71,7 @@ export function fundRequests() {
       tenantId = TENANT,
       tables: Record<string, JsonObject[]> = givingTables(),
       isTenantAdmin = false,
+      awaitingReview?: () => Response,
     ) {
       const rpcCalls: string[] = [];
       const fromCalls: string[] = [];
@@ -88,6 +91,17 @@ export function fundRequests() {
         ) {
           table = "posted_gift_effective_lines";
           rpcCalls.push("posted_gift_effective_lines_for_staff");
+        } else if (
+          pathname === `/rest/v1/rpc/${AWAITING_REVIEW}` &&
+          request.method === "POST"
+        ) {
+          rpcCalls.push(AWAITING_REVIEW);
+
+          if (awaitingReview) {
+            return awaitingReview();
+          }
+
+          table = AWAITING_REVIEW;
         } else if (
           request.method === "GET" &&
           pathname.startsWith("/rest/v1/") &&

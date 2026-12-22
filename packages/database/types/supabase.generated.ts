@@ -21562,6 +21562,10 @@ export type Database = {
           source: string;
         }[];
       };
+      staff_organization_funds_awaiting_review: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       staff_post_authors: {
         Args: { p_post_ids: string[] | null };
         Returns: {
@@ -21681,6 +21685,21 @@ export type Database = {
           reason: string;
           resolution_reason: string;
           resolved_at: string;
+        }[];
+      };
+      staff_workflow_run_summaries: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          attempts: number;
+          created_at: string;
+          dispatch_request_id: string;
+          dispatched_at: string;
+          last_error_code: string;
+          product_area: string;
+          state: string;
+          subject_id: string;
+          subject_type: string;
+          workflow_name: string;
         }[];
       };
       stage_import_chunk: {

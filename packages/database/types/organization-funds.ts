@@ -25,7 +25,7 @@ export interface OrganizationFundSummary {
     giftCount: number;
     amountCents: number | null;
     currencies: string[];
-  };
+  } | null;
 }
 
 export interface OrganizationFundsSummaryResponse {

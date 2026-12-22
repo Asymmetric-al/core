@@ -170,6 +170,36 @@ describe("workflow run summaries (#298)", () => {
     });
   });
 
+  it("says a dispatched run was handed off when no record tells its outcome, and keeps processing for a run still being dispatched", async () => {
+    const mock = createSummariesClientMock({
+      ledgerRows: [
+        ledgerRow({
+          id: "invitation",
+          product_area: "identity",
+          workflow_name: "membership/invitation.requested",
+          subject_type: "membership_invitation",
+        }),
+        ledgerRow({
+          id: "resend",
+          product_area: "contributions",
+          workflow_name: "contributions/receipt-resend.requested",
+          subject_type: "staged_gift",
+        }),
+        ledgerRow({ id: "recovery-without-a-record" }),
+        ledgerRow({ id: "being-dispatched", status: "processing" }),
+      ],
+    });
+
+    const summaries = await summarizeWorkflowRuns(mock.client, TENANT_ID);
+
+    expect(summaries.map((summary) => summary.state)).toEqual([
+      "handed_off",
+      "handed_off",
+      "handed_off",
+      "processing",
+    ]);
+  });
+
   it("excludes secrets, raw payloads, step logs, and provider internals", async () => {
     const mock = createSummariesClientMock({
       ledgerRows: [
@@ -370,6 +400,18 @@ describe("workflow notification policy (#298)", () => {
     });
 
     expect(decision.level).toBe("visible");
+  });
+
+  it("says of a handed-off run that no later outcome is recorded, not that it is progressing", () => {
+    expect(
+      evaluateWorkflowNotification({
+        productArea: "identity",
+        state: "handed_off",
+      }),
+    ).toEqual({
+      level: "visible",
+      reason: "Handed off; Core records no later outcome for this run.",
+    });
   });
 
   it("lets tenant overrides adjust behavior without making defaults noisy", () => {

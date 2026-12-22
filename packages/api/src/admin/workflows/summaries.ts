@@ -29,6 +29,7 @@ const summaryRowSchema = z.object({
     "processing",
     "retrying",
     "action_required",
+    "handed_off",
     "completed",
     "failed",
     "dead_letter",
@@ -71,7 +72,7 @@ async function loadSummaries(
   client: RequestSessionClient,
   tenantId: string,
 ): Promise<WorkflowRunSummary[]> {
-  const { data, error } = await client.rpc("admin_workflow_run_summaries");
+  const { data, error } = await client.rpc("staff_workflow_run_summaries");
 
   if (error) {
     throw new Error("workflow_summaries_failed: run summaries");

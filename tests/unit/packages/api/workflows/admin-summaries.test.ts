@@ -151,7 +151,7 @@ describe("workflow summary notification overrides", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("maps admin_workflow_run_summaries rows to run summaries with notification levels", async () => {
+  it("maps staff_workflow_run_summaries rows to run summaries with notification levels", async () => {
     const client = createFakeSupabaseClient(async (input) => {
       const { pathname } = postgrestRequestUrl(input);
 
@@ -159,7 +159,7 @@ describe("workflow summary notification overrides", () => {
         return Response.json([]);
       }
 
-      if (pathname !== "/rest/v1/rpc/admin_workflow_run_summaries") {
+      if (pathname !== "/rest/v1/rpc/staff_workflow_run_summaries") {
         throw new Error("unexpected summary request");
       }
 
@@ -168,7 +168,7 @@ describe("workflow summary notification overrides", () => {
 
     const rpc = vi.spyOn(client, "rpc");
     const response = await summaries(client);
-    expect(rpc).toHaveBeenCalledWith("admin_workflow_run_summaries");
+    expect(rpc).toHaveBeenCalledWith("staff_workflow_run_summaries");
 
     const body = workflowSummariesAnswerSchema.parse(await response.json());
 
@@ -194,7 +194,7 @@ async function mounted(policy: Response, caller: Caller = administrator) {
         return policy;
       }
 
-      if (url.pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
+      if (url.pathname === "/rest/v1/rpc/staff_workflow_run_summaries") {
         return Response.json(rows);
       }
 
@@ -231,7 +231,7 @@ describe("mounted workflow summaries", () => {
     expect(response.status).toBe(200);
     expect(reads).toEqual([
       policyRead,
-      "POST /rest/v1/rpc/admin_workflow_run_summaries",
+      "POST /rest/v1/rpc/staff_workflow_run_summaries",
     ]);
     const body = workflowSummariesAnswerSchema.parse(await response.json());
     expect(body.summaries).toMatchObject([

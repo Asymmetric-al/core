@@ -11,6 +11,7 @@ export type WorkflowSummaryState =
   | "processing"
   | "retrying"
   | "action_required"
+  | "handed_off"
   | "completed"
   | "failed"
   | "dead_letter";
@@ -78,7 +79,7 @@ function dispatchStateFor(row: SummaryLedgerRow): WorkflowSummaryState {
     return "dispatching";
   }
 
-  return "processing";
+  return row.status === "dispatched" ? "handed_off" : "processing";
 }
 
 type OutcomeBySubjectId = Map<string, WorkflowSummaryState>;

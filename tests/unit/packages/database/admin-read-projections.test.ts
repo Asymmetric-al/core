@@ -38,8 +38,6 @@ const reads: [
   ],
   [reports, "donation_crm_links", "updated_at", "string"],
   ["funds/gifts", "posted_gifts", "donation_id", "string | null"],
-  ["funds/summary", "staged_gifts", "currency", "string"],
-  ["funds/summary", "staged_gift_allocations", "amount", "number"],
   [contributions, "donors", "id", "string", (keys) => keys.size === 1],
   [contributions, "donors", "party_id", "string"],
   [contributions, "staged_gifts", "donation_id", "string"],
