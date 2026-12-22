@@ -1,17 +1,3 @@
-/**
- * #492 shared fixtures (spec r1, issue comment 6386501770; approved in
- * 6386521560). Owned by Acceptance. Modules are imported lazily so each test
- * fails for its own reason while the slice is missing.
- *
- * Amended by AL-2675 (WP2a; plan 5.1, 5.4; ADR-0210 amendment of
- * 2026-11-17): ten new capabilities with their default holders, one bundle
- * per staff sub-role (B05), the tenant administrator's bundle, and
- * `platform_admin` retired: its contribution-settings bundle moves to
- * `tenant_admin`, and approving a widening has no holder until Phase 12.
- *
- * Amended by AL-1041 (Phase 20, P20-01): two accounting capabilities, held by
- * finance staff and the tenant administrator.
- */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 

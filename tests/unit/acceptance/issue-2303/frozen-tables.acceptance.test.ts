@@ -19,7 +19,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import * as H from "../issue-492/harness";
 
-/** sha256 of JSON.stringify(capabilityRegistryRows()) after AL-1041 adds the two accounting capabilities (31 capabilities, 77 grants). */
 const ROWS_SHA =
   "bbc2c851bfdecd53480915cb808fcbe26fa2edcb7a68c73c9f4686b6b3023e28";
 
