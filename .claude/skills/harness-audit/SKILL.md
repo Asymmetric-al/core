@@ -14,7 +14,7 @@ The request is everything the user wrote with the invocation. Claude Code passes
 ## Workflow
 
 1. Read the `harness-audit` row of the Subcommands table in `../claude-api/SKILL.md`, then read `../claude-api/shared/harness-audit.md` immediately and execute it in order. Do not summarize it. Its rules on what it may read and run come before anything below.
-2. **Core's harnesses.** When the request names no scope, the harness is product Eve (`packages/eve-runtime/`, built on the `eve` framework; its installed docs are `node_modules/eve/docs/`). State that assumption. The Archon software factory (`scripts/archon-factory/`) is audited only when named, and its trusted gates under `pack/.shared/` are never weakened by a proposal.
+2. **Core's harnesses.** When the request names no scope, the harness is product Eve (`packages/eve-runtime/`, built on the `eve` framework; its installed docs are `node_modules/eve/docs/`). State that assumption.
 3. **Provider.** Eve calls models through the Vercel AI SDK and AI Gateway, with routes set by `packages/api/src/eve/model-policy/`. Express each finding in those terms. Never propose moving Eve onto the Anthropic SDK unless the request asks.
 4. **Boundaries.** Product Eve stays disabled by default and internal to platform operators (`packages/eve-runtime/AGENTS.md`). A proposal that changes its behavior is a product change: it needs its OpenSpec change, governance gate and Core's TDD rule before anyone applies it.
 5. **Edits.** The audit proposes. Apply edits only when the request asks for them, test-first, then run the package's checks.

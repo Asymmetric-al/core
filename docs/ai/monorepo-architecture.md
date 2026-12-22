@@ -12,8 +12,7 @@ This repository uses Bun workspaces for package management and Turborepo for tas
 |- apps/
 |  |- admin
 |  |- donor
-|  |- missionary
-|  `- factory-console (private VM 100 operator service, not deployed)
+|  `- missionary
 |- packages/
 |  |- api
 |  |- auth
@@ -92,14 +91,6 @@ Quick rules:
 - `apps/admin` -> `@asym/admin`
 - `apps/donor` -> `@asym/donor`
 - `apps/missionary` -> `@asym/missionary-app`
-- `apps/factory-console` -> `@asym/factory-console`: the private owner-only
-  operator Console for the Core software factory. It is not a product app:
-  it runs only as a loopback service on VM 100 and is never deployed to
-  Vercel. Root lint, typecheck, unit tests and the shared design-system rules
-  cover it; CI compiles it only for develop pull requests that touch it or a
-  workspace package it depends on (`OPERATOR_BUILD_APPS` in
-  `scripts/verify/ci-build-policy.mjs`), and `bun run build` builds only the
-  three product apps. See `docs/guides/architecture/runtime-map.md`.
 
 ### Packages
 

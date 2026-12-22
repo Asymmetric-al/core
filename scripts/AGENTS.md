@@ -20,7 +20,7 @@ Use this doc when editing or running:
 4. Validate project targeting before hosted writes.
 5. Provide a verification command with explicit row-count checks.
 6. Prefer Bun/Node with `node:path`, `node:fs`, argument arrays, and `shell: false` for new or changed maintenance tooling. Avoid Bash-only canonical workflows, hardcoded `/tmp`, `sed -i`, and symlink-only designs.
-   TypeScript (`.ts`, `.mts`) under `scripts/`, except the factory pack, compiles in `bun run typecheck` through `scripts/tsconfig.json`.
+   TypeScript (`.ts`, `.mts`) under `scripts/` compiles in `bun run typecheck` through `scripts/tsconfig.json`.
    A script that tests or other scripts import runs its command only under `if (invokedDirectly(import.meta.url))` from `scripts/lib/invoked-directly.mjs`, never its own comparison with `process.argv[1]` or `import.meta.main`: those exit 0 without running when started through a symlink or on a runtime without `import.meta.main`. The helper compares real paths and answers false under `node -e`; `tests/unit/scripts/invoked-directly.test.ts` holds this for `scripts/` and `tooling/` and lists the exceptions with a reason each.
 7. `bun run skills:sync` **mutates** generated mirrors. `bun run skills:verify` **must not** change the working tree.
 
@@ -43,12 +43,6 @@ One check judges every address that the shared `psql` builders take (review L2),
 - Runtime trees: `.agents/skills/` holds generated copies of the canonical skills plus ecosystem-origin skills, which are owned there. `.cursor/skills/` and `.claude/skills/` are generated mirrors of that full set. Do not hand-edit a generated copy.
 - Successful `skills:verify` leaves `git status` unchanged. Drift message: run `bun run skills:sync` and commit mirror updates.
 - Overlayfs can reject skill-directory `rename` with `EXDEV`. Both skill scripts fall back to copy then remove only into an unoccupied destination, keep a complete backup before removing a live tree, and retain that backup when restoration fails. Canonical destinations must be real directories. Scanner adaptations must preserve execution, rendered JSX, and literal payloads.
-
-## Core factory pack
-
-- `scripts/archon-factory/` is the software factory that runs on the private factory VM: the Archon workflow pack, its installer and qualification scripts. Read `scripts/archon-factory/README.md`, `scripts/archon-factory/pack/README.md` and `docs/ops/archon-vm100-factory-runbook.md` before changing it.
-- The trusted scripts under `pack/.shared/` decide admission, leases, publication and merge authority. Change them test-first (`tests/unit/scripts/archon-*.test.ts`), and never weaken a gate, hook, identity check or cleanup hold to make a run pass.
-- A changed pack is a new release: it reaches the VM only through `installation/install.mjs`, as the runbook's Updates section describes.
 
 ## Checklist
 

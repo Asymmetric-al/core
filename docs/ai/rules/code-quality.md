@@ -98,7 +98,7 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   Only the UI bridge may use the reviewed shadcn ledger.
   - `bun run lint:ui` (`tooling/quality/eslint-ui.config.mjs`) — the six
     `shadcn/*` design-system rules, theme/component discovery, health probes,
-    and native suppressions across `apps/{admin,donor,missionary,factory-console}`,
+    and native suppressions across `apps/{admin,donor,missionary}`,
     `packages/ui`, and `packages/missionary`. Use `bun run lint:ui <path> --raw`
     to see inherited findings behind the separate shadcn suppression ledger.
   - `bun run lint:query` (`tooling/quality/eslint-query.config.mjs`) — the two
@@ -135,7 +135,7 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
-uncached (`cache: false`). In the six UI workspaces the script then runs
+uncached (`cache: false`). In the five UI workspaces the script then runs
 `node ../../tooling/eslint-config/lint.mjs`, the UI bridge scoped to that
 workspace, and `bun run verify:eslint` fails when one of them leaves it out.
 Workspace `lint` scripts do not run `lint:residual` or `lint:query`; run root
@@ -186,7 +186,7 @@ from the rules below by hand rather than relying on autofix:
   comments (for narrow `shadcn/*` exceptions with a `TODO(...)` or `AL-###`
   reference); `lint:query` and `lint:residual` run with `--no-inline-config` and
   Oxlint ignores `eslint-disable` comments. An `eslint-disable` or
-  `eslint-enable` comment outside the six UI workspaces, or one that names a
+  `eslint-enable` comment outside the five UI workspaces, or one that names a
   rule other than `shadcn/*`, is read by nothing: `core/no-comments` counts it
   as a banned comment and `bun run verify:eslint` rejects it. The vendored ReUI
   grid files keep their upstream directives.

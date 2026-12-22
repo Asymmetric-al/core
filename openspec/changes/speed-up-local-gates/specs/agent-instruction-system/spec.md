@@ -124,18 +124,17 @@ literal line `==> PASS ci:preflight` SHALL be printed only when every
 full-profile stage passed. No fast-profile output MAY contain that line, and an
 unknown profile selection MUST block the push.
 
-#### Scenario: The factory publishes a candidate
+#### Scenario: The pushing environment selects the full profile
 
-- **WHEN** the factory's publish step pushes with the full profile selected
-- **THEN** the hook runs the full profile and the factory accepts the push
-  only when its output contains `==> PASS ci:preflight`
+- **WHEN** a push runs with the full profile selected
+- **THEN** the hook runs the full profile and prints
+  `==> PASS ci:preflight` only when every stage passed
 
 #### Scenario: A fast-profile pass reaches a full-profile reader
 
 - **WHEN** the fast profile passes
 - **THEN** its output names the fast profile and does not contain
   `==> PASS ci:preflight`
-- **AND** the factory's publication check does not accept it
 
 #### Scenario: The selector holds an unknown value
 

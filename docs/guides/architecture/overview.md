@@ -47,10 +47,6 @@ same spec shows a prefetched link to Home carries none of its figures. The rules
 [`docs/ai/rules/frontend.md`](../../ai/rules/frontend.md) § The tenant in the
 page address.
 
-`apps/factory-console` is the private operator console for the software
-factory (`scripts/archon-factory`). It runs only on the factory VM and is not
-a product surface.
-
 ### Serving Dashboards Under Paths (`CORE_SERVE_UNDER_PATHS`)
 
 The base-path build and signed front below document the earlier routing design and its local proofs. Production builds accept the switch. Release 11 keeps it off. The December 2 decision supersedes using that machinery to host dashboards on an organization domain. Retain the Core tenant paths, choosers and document-scope checks while removal of the dormant routing is pending.

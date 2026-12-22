@@ -91,7 +91,7 @@ without repairing it. Setup does not start an issue trial.
 - **Full profile:** `bun run ci:preflight` mirrors CI's blocking stages
   (conditional development compilation; exact stages and focused debugging
   commands are documented in `docs/ci.md`). A push to `production` and the
-  factory's publish step run it; it is not required before a pull request.
+  Samson workflow's publish step run it; it is not required before a pull request.
 - **Push gate:** `git push` runs the fast profile
   (`bun run ci:preflight -- --fast`). It checks changed files and affected
   workspaces, including full lint for shared configuration changes, and runs

@@ -221,4 +221,4 @@ tenth or correction rate. Check whether accepted weekly output rises by
 25%. Hold on inconclusive samples. Stop the affected trial, restore its
 last proven behavior and recheck affected revisions on a lost test,
 material regression, permission or financial mismatch or unexpected
-charge. Leave post-merge checks, production and factory publication intact.
+charge. Leave post-merge checks and production intact.
