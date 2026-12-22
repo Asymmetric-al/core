@@ -128,6 +128,12 @@ beforeAll(async () => {
 beforeEach(() => {
   getQueryClient().setQueryData(["donor", "portal"], snapshot());
   vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+    if (path === "/api/auth/session?profile=1" && init.method === "GET") {
+      return Promise.resolve(
+        Response.json({ user: { id: "donor", email: null } }),
+      );
+    }
+
     try {
       z.literal("/api/donor/portal").parse(path);
 

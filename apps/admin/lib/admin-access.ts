@@ -219,6 +219,7 @@ async function loadShellState(
   return createMCBootstrapState({
     userId,
     email: profile?.email ?? "",
+    signInEmail: auth.email,
     firstName: profile?.first_name,
     lastName: profile?.last_name,
     avatarUrl: profile?.avatar_url,

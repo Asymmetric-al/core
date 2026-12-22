@@ -198,9 +198,10 @@ export function InvitationDoorway({
       ) : (
         verifier && (
           <p className="text-center text-sm text-muted-foreground">
-            You need an existing account with the invited email address. If you
-            are not signed in yet, sign in first and reopen your full invitation
-            link.
+            This link works only if you’ve verified the invited email address on
+            your account. If you’re signed out, sign in and reopen your full
+            invitation link. If you need an account, ask the person who invited
+            you for a new invitation by email.
           </p>
         )
       )}
