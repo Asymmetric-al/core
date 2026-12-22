@@ -119,7 +119,7 @@ function staffContext(isTenantAdmin: boolean): AuthenticatedContext {
 
 const tenantAdministrator = staffContext(true);
 
-function verifiedOperator(context: AuthenticatedContext) {
+function verifiedOperator(context: Awaited<ReturnType<typeof getAuthContext>>) {
   mocks.getAuthContext.mockResolvedValue(context);
   mocks.rpc.mockResolvedValue({ data: { operator_id: USER_ID }, error: null });
 }
@@ -275,6 +275,57 @@ describe("Eve operations page gate", () => {
       digest: "NEXT_REDIRECT;replace;/no-access;307;",
     });
     expectScopedOperatorRead();
+  });
+
+  it.each(["donor", "missionary"] as const)(
+    "AL-2910: sends a %s of the organization to /no-access, even one the database confirms as an operator",
+    async (role) => {
+      const local = staffContext(false);
+
+      verifiedOperator({
+        ...local,
+        role,
+        assignment: {
+          assignmentId: ASSIGNMENT_ID,
+          tenantId: TENANT_ID,
+          userId: USER_ID,
+          membershipRole: role,
+          staffRole: null,
+          revision: "2026-05-26T00:00:00.000Z",
+          isTenantAdmin: false,
+        },
+        memberships: [
+          {
+            tenantId: TENANT_ID,
+            role,
+            staffRole: null,
+            isTenantAdmin: false,
+            isActive: true,
+          },
+        ],
+      });
+
+      await expect(EvePage()).rejects.toMatchObject({
+        digest: "NEXT_REDIRECT;replace;/no-access;307;",
+      });
+      expectScopedOperatorRead();
+    },
+  );
+
+  it("AL-2910: sends an operator with no assignment to /no-access", async () => {
+    verifiedOperator({
+      isAuthenticated: true,
+      userId: USER_ID,
+      email: "staff@example.test",
+      profileId: "00000000-0000-4000-8000-000000000003",
+      role: null,
+      tenantId: null,
+      memberships: [],
+    });
+
+    await expect(EvePage()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
   });
 
   it("refuses a verified operator who administers only another tenant", async () => {
