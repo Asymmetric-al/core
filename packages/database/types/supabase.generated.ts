@@ -16488,6 +16488,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      add_staff_document: {
+        Args: { p_file_id: string | null; p_title: string | null };
+        Returns: Json;
+      };
       admin_comment_authors: {
         Args: { p_user_ids: string[] | null };
         Returns: {
@@ -17361,6 +17365,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_file_removal: { Args: { p_file_id: string | null }; Returns: Json };
       claim_import_chunk: { Args: { p_phase: string | null }; Returns: Json };
       claim_media_generation_purges: {
         Args: {
@@ -18189,6 +18194,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      discard_file: {
+        Args: { p_file_id: string | null; p_reason: string | null };
+        Returns: Json;
+      };
       disconnect_tenant_email_settings: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -18368,6 +18377,13 @@ export type Database = {
       due_eve_notification_records: {
         Args: { p_limit: number | null };
         Returns: Json;
+      };
+      due_file_cleanup: {
+        Args: { p_limit: number | null };
+        Returns: {
+          file_id: string;
+          task: string;
+        }[];
       };
       duplicate_email_template: {
         Args: {
@@ -18578,6 +18594,14 @@ export type Database = {
           p_status: string | null;
         };
         Returns: boolean;
+      };
+      finish_file_removal: {
+        Args: {
+          p_attempt: number | null;
+          p_file_id: string | null;
+          p_problem: string | null;
+        };
+        Returns: Json;
       };
       finish_media_purge_run: {
         Args: {
@@ -18917,6 +18941,7 @@ export type Database = {
           public_note: string;
         }[];
       };
+      list_staff_documents: { Args: Record<PropertyKey, never>; Returns: Json };
       log_care_activity: {
         Args: {
           p_content: string | null;
@@ -19916,6 +19941,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      open_staff_document: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
       operator_handoff_target: {
         Args: {
           p_email: string | null;
@@ -19948,6 +19977,10 @@ export type Database = {
           p_id?: string | null;
           p_limit?: number | null;
         };
+        Returns: Json;
+      };
+      pending_staff_document: {
+        Args: { p_file_id: string | null };
         Returns: Json;
       };
       pin_organization_fund: {
@@ -20445,6 +20478,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_checked_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_id: string | null;
+          p_sha256: string | null;
+        };
+        Returns: Json;
+      };
       record_domain_attachment: {
         Args: {
           p_host: string | null;
@@ -20751,6 +20793,10 @@ export type Database = {
             };
             Returns: Json;
           };
+      remove_staff_document: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
       replace_staged_gift_allocations: {
         Args: {
           p_allocations: Json | null;
@@ -21771,6 +21817,14 @@ export type Database = {
           p_byte_size: number | null;
           p_mime_type: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      start_staff_document: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_name: string | null;
         };
         Returns: Json;
       };

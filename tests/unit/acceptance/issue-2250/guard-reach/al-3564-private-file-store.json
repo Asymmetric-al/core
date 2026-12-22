@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "AL-3564 under ADR-0241:23-24: every command for a private file runs through one of these postgres-owned invoker helpers, which only the guard may execute. Each checks the caller's right to the file's kind and organization before it touches private.stored_files; the tables behind them carry the guard's organization policy, so the guard gains no reach outside the entered organization."
+  ],
+  "entries": [
+    "tenant_guard.keep_file(tenant_guard.command_context,text,uuid) EXECUTE",
+    "tenant_guard.open_file(tenant_guard.command_context,text,uuid) EXECUTE",
+    "tenant_guard.pending_file(tenant_guard.command_context,text,uuid) EXECUTE",
+    "tenant_guard.remove_file(tenant_guard.command_context,text,uuid) EXECUTE",
+    "tenant_guard.require_file_right(tenant_guard.command_context,text,text) EXECUTE",
+    "tenant_guard.start_file(tenant_guard.command_context,text,text,text,bigint) EXECUTE"
+  ]
+}
