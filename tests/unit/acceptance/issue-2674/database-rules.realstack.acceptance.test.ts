@@ -312,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
               "contribution_receipt_snapshots",
               "contribution_refund_attempts",
               "email_template_system_bindings",
+              "eve_run_summaries",
               "gift_receipt_records",
               "mission_control_attention_items",
               "mission_control_queues",
