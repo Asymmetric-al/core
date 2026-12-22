@@ -782,7 +782,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     inTx(db, async () => {
       await db.query(
         migrationBody(
-          "supabase/migrations/rollback_20270274010000_al3339_ism30_confirmed_stop.sql",
+          "supabase/migrations/rollback_20270311100000_al3339_ism30_confirmed_stop.sql",
         ),
       );
       const { A, webhook } = await requestStop("donor", true);
@@ -794,7 +794,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       await expect(setStatus("closed")).resolves.toMatchObject(blocked);
       await db.query(
         migrationBody(
-          "supabase/migrations/20270274010000_al3339_ism30_confirmed_stop.sql",
+          "supabase/migrations/20270311100000_al3339_ism30_confirmed_stop.sql",
         ),
       );
       await expect(setStatus("closed")).resolves.toMatchObject({ ok: true });

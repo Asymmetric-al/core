@@ -12,7 +12,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: run rollback_20270274010000_al3339_ism30_confirmed_stop.sql
+-- Down: run rollback_20270311100000_al3339_ism30_confirmed_stop.sql
 -- as the migrating role. Completed closures and retired work stay final.
 
 BEGIN;
