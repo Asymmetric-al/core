@@ -114,7 +114,12 @@ beforeEach(() => {
         return respond(await postReply(url));
       }
 
-      return respond({ status: 200, body: { worker: current } });
+      return respond({
+        status: 200,
+        body: url.endsWith("/alias-warnings")
+          ? { warnings: [] }
+          : { worker: current },
+      });
     });
   vi.stubGlobal(
     "ResizeObserver",
