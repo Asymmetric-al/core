@@ -1013,6 +1013,26 @@ describe("the route refuses before any command", () => {
     }
   });
 
+  it("a relink without a reason, or without a confirmation token, is 400 and runs nothing", async () => {
+    for (const blank of [undefined, null, "  "]) {
+      for (const [field, message] of [
+        ["reason", "A reason is required for donor_relink."],
+        [
+          "confirmationToken",
+          "A confirmation token is required for donor_relink.",
+        ],
+      ] as const) {
+        const { calls } = sessionWith({});
+        const response = await post({ ...relinkBody, [field]: blank });
+        const answer = errorAnswer.parse(await response.json());
+
+        expect(response.status, `${field} ${blank}`).toBe(400);
+        expect(answer.error).toBe(message);
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
   it("a retired refund asks for a fresh proof on the route's own session client before its 410", async () => {
     const countClients = observeClients();
     const { proof, calls, observed } = sessionWith({});
@@ -1045,7 +1065,12 @@ describe("the route refuses before any command", () => {
     for (const actionType of [
       "refund",
       "amount_correction",
+      "designation_correction",
       "fund_correction",
+      "allocation_correction",
+      "receipt_correction",
+      "statement_correction",
+      "payment_state_correction",
     ]) {
       const { calls } = sessionWith({});
 
