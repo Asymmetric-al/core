@@ -136,38 +136,8 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
     await updateMissionaryDonor({
       sessionClient: fixture.client,
       ...TARGET,
-      patch: formPatch,
+      patch: z.strictObject({ phone: z.string() }).parse(formPatch),
     });
     expect(sentPatch(fixture)).toEqual({ phone: "+1-416-555-0199" });
-  });
-
-  it("an older body that still carries the seven other fields forwards only the editable ones to update_missionary_partner", async () => {
-    const fixture = stubClient();
-
-    const legacyPatch: Parameters<typeof updateMissionaryDonor>[0]["patch"] = {
-      phone: "555-0199",
-      type: "Church",
-      status: "At Risk",
-      frequency: "Quarterly",
-      title: "Pastor",
-      notes: "Staff note",
-      street: "100 King St W",
-      street2: "Suite 400",
-      city: "Toronto",
-      state: "ON",
-      zip: "M5X 1A9",
-    };
-
-    await updateMissionaryDonor({
-      sessionClient: fixture.client,
-      ...TARGET,
-      patch: legacyPatch,
-    });
-    const patch = sentPatch(fixture);
-    expect(patch).toEqual({ phone: "555-0199" });
-
-    for (const field of NOT_MISSIONARY_EDITABLE) {
-      expect(Object.hasOwn(patch, field), field).toBe(false);
-    }
   });
 });

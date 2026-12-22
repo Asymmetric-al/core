@@ -308,6 +308,31 @@ describe("Partners roster safety", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    ["named", false],
+    ["anonymous", true],
+  ])(
+    "says a %s partner's mailing address isn't shown, never that none is on file (AL-3535)",
+    async (_kind, anonymous) => {
+      rows = [donor(1, anonymous)];
+      await mount(
+        <QueryProvider>
+          <DonorsPageViewProvider>
+            <ActionsProbe />
+            <DonorsPageDetailContact />
+          </DonorsPageViewProvider>
+        </QueryProvider>,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select first partner" }),
+      );
+      expect(
+        screen.getByText("Mailing addresses aren’t shown here"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/address on file/i)).toBeNull();
+    },
+  );
+
   it("keeps partners after the first ten reachable without a hidden client page", async () => {
     rows = Array.from({ length: 15 }, (_, index) => donor(index + 1));
     await mount(
