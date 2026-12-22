@@ -70,6 +70,7 @@ beforeEach(() => {
     "scripts/git/check-staged.mjs",
     "oxfmt.config.mts",
     "scripts/lib/format-options.mts",
+    "scripts/lib/quality-tools.mjs",
     "package.json",
     ".prettierignore",
   ]) {
@@ -83,6 +84,23 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(root, { force: true, recursive: true });
+});
+
+test("refuses stale quality tools before lint-staged runs", () => {
+  const manifest = readFileSync(path.join(root, "package.json"), "utf-8");
+  write(
+    "package.json",
+    manifest.replace(/"ultracite": "[^"]+"/u, '"ultracite": "0.0.1"'),
+  );
+  write("original.ts", "export const value = 2;\n");
+  git("add", "original.ts");
+
+  const result = hook();
+
+  expect(result.status).toBe(1);
+  expect(result.output).toContain("ultracite");
+  expect(result.output).toContain("bun install --frozen-lockfile");
+  expect(result.output).not.toMatch(receipt);
 });
 
 test("refuses a partial addition by name before tasks see the formatted working copy", () => {

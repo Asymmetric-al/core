@@ -171,7 +171,7 @@ const settle = () =>
       }),
   );
 
-const TILES = ["Partners", "Given, all time", "Monthly partners"] as const;
+const TILES = ["Partners", "Monthly partners"] as const;
 
 /** A summary tile above the roster, found by its label. */
 function tile(label: (typeof TILES)[number] | "Need attention") {

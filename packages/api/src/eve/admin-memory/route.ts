@@ -79,18 +79,17 @@ export function createEveAdminMemoryRoutes(
 ) {
   const { readAuth } = operations;
 
-  function view(input: {
+  function view({
+    auth,
+    ...options
+  }: {
     auth: { profileId: string; tenantId: string };
-    includeDeleted?: boolean;
-    query?: string;
     sessionClient: RequestSessionClient;
-  }) {
+  } & Partial<z.output<typeof searchEveAdminMemorySchema>>) {
     return operations.loadEveAdminMemoryAdminView({
-      ownerProfileId: input.auth.profileId,
-      tenantId: input.auth.tenantId,
-      includeDeleted: input.includeDeleted,
-      query: input.query,
-      sessionClient: input.sessionClient,
+      ...options,
+      ownerProfileId: auth.profileId,
+      tenantId: auth.tenantId,
     });
   }
 
@@ -98,11 +97,16 @@ export function createEveAdminMemoryRoutes(
     async ({ auth, request, requestId, sessionClient }) => {
       try {
         await requireVerifiedMemoryTenant({ auth, sessionClient });
-        const url = new URL(request.url);
+        const { searchParams } = new URL(request.url);
+        const id = searchParams.get("afterId");
+        const updatedAt = searchParams.get("afterUpdatedAt");
 
         const search = searchEveAdminMemorySchema.parse({
-          includeDeleted: url.searchParams.get("includeDeleted") ?? undefined,
-          query: url.searchParams.get("query") ?? undefined,
+          after:
+            id === null && updatedAt === null ? undefined : { id, updatedAt },
+          includeDeleted: searchParams.get("includeDeleted") ?? undefined,
+          match: searchParams.get("match") ?? undefined,
+          query: searchParams.get("query") ?? undefined,
         });
 
         return NextResponse.json({

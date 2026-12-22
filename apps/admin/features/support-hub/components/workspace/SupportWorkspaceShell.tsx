@@ -14,7 +14,7 @@ import type { SupportSection } from "./SupportSubNav";
 import { SupportNowProvider } from "../../lib/now";
 
 interface SupportWorkspaceShellProps {
-  section: SupportSection;
+  section: SupportSection | null;
   title: string;
   description?: string;
   actions?: React.ReactNode;

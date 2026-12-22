@@ -3363,6 +3363,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "tax_time_zone": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "donations": {
@@ -8151,6 +8161,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "gift_date_time_zone": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "v--",
+        "public": "---",
+        "export": "v-x"
       }
     },
     "posted_gift_lines": {
@@ -8942,6 +8962,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "gift_date_time_zone": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "v--",
+        "missionary": "---",
+        "public": "---",
+        "export": "v-x"
       }
     },
     "publication_reach_defaults": {

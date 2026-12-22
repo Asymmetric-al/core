@@ -35,7 +35,7 @@ const OWN_SKIP =
   "test-e2e-smoke skipped by its own condition (same-repo guard)";
 
 /** Every scenario a gate runs under, incl. fork PRs and merge_group. */
-const SCENARIOS = W.EVENT_SCENARIOS;
+const SCENARIOS = W.TEST_SCENARIOS;
 const MG = SCENARIOS.find((s) => s.label.startsWith("merge_group"));
 
 assert.isDefined(MG);
@@ -212,9 +212,9 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
 describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root cause", () => {
   const gate = jobById("e2e-smoke-gate");
 
-  it("needs all five database jobs, smoke and browser smoke; stays always() on ubuntu-slim", () => {
+  it("needs all five database jobs, smoke and browser smoke; runs whenever they do, on ubuntu-slim", () => {
     expect(W.needsList(gate)).toEqual(SMOKE_NEEDS);
-    expect(W.isAlwaysExpression(W.ifExpression(gate))).toBe(true);
+    expect(W.isQueueGateExpression(W.ifExpression(gate))).toBe(true);
     expect(gate["runs-on"]).toBe("ubuntu-slim");
     expect(W.allSteps(gate).map((s) => s.name)).toEqual([
       "Fail if E2E smoke failed",
