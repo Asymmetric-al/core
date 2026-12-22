@@ -5,10 +5,10 @@
 -- A paid renewal still needs payment evidence. Never fabricate a snapshot.
 -- LOCK-REVIEWED: issue=AL-3339 The function definitions name stripe_connect_events but run no worker or data updates. Validating the page takes AccessShareLock only.
 -- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. issue=AL-3339
--- Apply after 20270264010000 and before deploying the readers. All additions
+-- Apply after 20270311050000 and before deploying the readers. All additions
 -- to JSON are optional for the previous build. No existing grants change.
 -- Check: SELECT to_regprocedure('private.provider_event_recovery(uuid,text,boolean,text,jsonb)') IS NOT NULL;
--- Down: rollback_20270264020000_al3339_parked_recurring_account_event_retry.sql
+-- Down: rollback_20270311060000_al3339_parked_recurring_account_event_retry.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
