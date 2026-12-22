@@ -966,9 +966,32 @@ describe("CRM record drawer", () => {
   });
 
   it("says when a record has no gifts yet", () => {
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          support: {
+            ...detailWith().support,
+            lifetimeGivingCents: 0,
+            lastGiftAt: null,
+          },
+        }),
+      ),
+    );
     const dialog = renderDrawer();
     const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
     expect(within(activity).getByText("No gifts recorded yet")).toBeTruthy();
+  });
+
+  it("explains an empty gift list when lifetime giving includes gifts outside it", () => {
+    const dialog = renderDrawer();
+
+    const history = within(dialog).getByRole("region", {
+      name: "Gift history",
+    });
+
+    expect(within(dialog).getByText("$2,410.00")).toBeTruthy();
+    expect(history.textContent).not.toContain("No gifts recorded yet");
+    expect(history.textContent).toMatch(/imported gifts.*lifetime giving/i);
   });
 
   it("shows loading instead of a false empty timeline while detail loads", () => {
@@ -1268,6 +1291,8 @@ describe("CRM record owner", () => {
       onFiltersChange: vi.fn<() => void>(),
       onSortingChange: vi.fn<() => void>(),
       onRefresh: vi.fn<() => Promise<void>>(),
+      onRetry: vi.fn<() => void>(),
+      refreshError: null,
       loadMore: vi.fn<() => void>(),
     };
 

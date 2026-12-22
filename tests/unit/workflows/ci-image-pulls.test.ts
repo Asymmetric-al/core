@@ -359,7 +359,6 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
       "ci-integration.yml test-e2e",
       "ci-integration.yml test-e2e-smoke",
       "local-supabase.yml local-supabase",
-      "program-balance.yml migrate",
       "qa-smoke-preview-deploy.yml preview-database",
       "release.yml database",
     ]);
@@ -527,10 +526,7 @@ describe("the image pins fail when an image comes from anywhere else", () => {
     ],
     [
       "an unpinned job container",
-      ci.replace(
-        "  migrate:\n    runs-on: ubuntu-latest\n",
-        "  migrate:\n    runs-on: ubuntu-latest\n    container: node:24\n",
-      ),
+      ci.replace("  migrate:\n", "  migrate:\n    container: node:24\n"),
     ],
     [
       "a docker:// step",

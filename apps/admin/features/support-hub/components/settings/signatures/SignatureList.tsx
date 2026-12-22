@@ -126,7 +126,7 @@ export function SignatureList() {
       </SettingsNotAppliedNote>
       <SettingsPanel
         title="Signatures"
-        description="Signatures for replies. An agent’s own default takes priority over the workspace default."
+        description="The workspace and each agent can have their own default signature."
         actions={createButton}
       >
         <SettingsListState
@@ -138,7 +138,7 @@ export function SignatureList() {
             <SupportEmptySection
               icon={<PenLine className="size-4" />}
               title="No signatures yet"
-              description="Create a workspace signature first, then override per agent."
+              description="Create a signature for the workspace or an individual agent."
             />
           ) : (
             <ItemGroup className="gap-2">

@@ -26,12 +26,13 @@ import {
 import { NEXT_APPS } from "../../../scripts/verify/ci-build.mjs";
 import {
   EVENT_SCENARIOS,
+  TEST_SCENARIOS,
   buildNeedResultsForGateJob,
   evaluateIfCondition,
   executeGateJob,
   findPrimaryShellGateStep,
   ifExpression,
-  isAlwaysExpression,
+  isQueueGateExpression,
   loadWorkflowJobs,
   needsList,
   renderStepText,
@@ -674,18 +675,18 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     const run = (overrides: Record<string, string>) => {
       assert.isDefined(job, `missing job ${gateId}`);
 
-      return runGate(job, script(), overrides, EVENT_SCENARIOS);
+      return runGate(job, script(), overrides, TEST_SCENARIOS);
     };
 
-    it("runs under if: always() and needs exactly its heavy jobs", () => {
+    it("runs whenever its heavy jobs do and needs exactly them", () => {
       expect(job, `missing job ${gateId}`).toBeDefined();
       assert.isDefined(job, `missing job ${gateId}`);
-      expect(isAlwaysExpression(ifExpression(job))).toBe(true);
+      expect(isQueueGateExpression(ifExpression(job))).toBe(true);
       expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
     });
 
     it("passes when every need succeeded, for every modeled event", () => {
-      expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
+      expect(run({})).toEqual(TEST_SCENARIOS.map(() => 0));
     });
 
     describe.each(heavyNeeds)("%s", (need) => {

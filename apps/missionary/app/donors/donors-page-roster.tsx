@@ -93,7 +93,6 @@ function DonorRosterSorting({
           >
             {[
               { value: "last_gift", label: "Last gift" },
-              { value: "total_given", label: "Total given" },
               { value: "name", label: "Name" },
               { value: "joined_date", label: "Partner since" },
             ].map((opt) => (
@@ -549,10 +548,8 @@ function DonorRosterResults({
         // The open partner's row is the selected row: a muted fill, with a
         // primary edge on its photo.
         state={tableState}
-        // The Partner cell already carries lifetime giving; the narrow list
-        // keeps Partner + Status so neither is clipped.
         initialState={{
-          columnVisibility: { total_given: false, frequency: false },
+          columnVisibility: { frequency: false },
         }}
         config={{
           enableRowSelection: false,
