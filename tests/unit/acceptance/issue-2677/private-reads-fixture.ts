@@ -246,6 +246,16 @@ async function seedParties(db: pg.Client) {
     });
   }
 
+  await db.query(
+    `with shown as (
+       update public.profiles
+          set avatar_url = 'https://files.example.test/worker-photo.png'
+        where user_id = $1
+        returning id)
+     update public.missionaries set profile_id = (select id from shown) where id = $2`,
+    [ids.worker, ids.workerRecord],
+  );
+
   for (const [record, name, worker] of [
     ["donorRecord", GIVER, "workerRecord"],
     ["otherDonorRecord", "Another Giver", "otherWorkerRecord"],

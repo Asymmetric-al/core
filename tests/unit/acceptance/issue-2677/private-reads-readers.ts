@@ -152,6 +152,8 @@ const THE_GIFT = new RegExp(
   ].join("|"),
 );
 
+const WORKER_PHOTO = /worker-photo\.png/;
+
 const YES = /true/;
 
 const NOT_ZERO = /:\s*[1-9]/;
@@ -208,6 +210,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     ["administrator", "operatorWithSecondFactor"],
     new RegExp(fixtureIds.entity),
   ),
+  read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
   read("missionary_own_follower_requests", "", ["worker"]),
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),
@@ -345,7 +348,6 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   current_user_suspended_donor_assignments: "the caller's own memberships",
   donor_own_feed_context: "the caller's own donor record id",
   feed_post_authors: "public names of the authors of updates",
-  member_care_directory_rows: "workers and their care, for Member Care staff",
   missionary_own_tasks: "a worker's own to-do list",
   organization_website_host: "the organization's public web address",
   platform_eve_retention_list_expired_artifacts: ASSISTANT,

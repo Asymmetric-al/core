@@ -12,6 +12,10 @@ const ANON = process.env.WP6_MEDIA_IT_ANON_KEY ?? "";
 const SERVICE = process.env.WP6_MEDIA_IT_SERVICE_KEY ?? "";
 const READY = Boolean(API && DATABASE && ANON && SERVICE);
 
+const isLocalStack = () =>
+  isLoopbackDatabaseUrl(DATABASE) &&
+  ["127.0.0.1", "localhost", "[::1]"].includes(new URL(API).hostname);
+
 const CONTENTS = `al3552-private-file-${randomUUID()}`;
 const organization = randomUUID();
 const otherOrganization = randomUUID();
@@ -68,6 +72,10 @@ test.runIf(process.env.GITHUB_JOB === "local-supabase" && !READY)(
 describe.skipIf(!READY)(
   "AL-3552: a private file the server stored leaves Storage only through the server (real Storage API, real sessions)",
   () => {
+    if (READY && !isLocalStack()) {
+      throw new Error("Refusing to use a Supabase stack that is not local");
+    }
+
     const db = new Client({ connectionString: DATABASE });
     const people: string[] = [];
     const tokens = new Map<string, string>();
@@ -103,18 +111,24 @@ describe.skipIf(!READY)(
         email_confirm: true,
       });
 
+      const id = created.data.user?.id;
+
+      if (!id) {
+        throw new Error(`${person} has no account`);
+      }
+
+      people.push(id);
+
       const session = await createClient(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).auth.signInWithPassword({ email, password });
 
-      const id = created.data.user?.id;
       const token = session.data.session?.access_token;
 
-      if (!id || !token) {
+      if (!token) {
         throw new Error(`${person} could not sign in`);
       }
 
-      people.push(id);
       tokens.set(person, token);
 
       return id;
@@ -137,10 +151,6 @@ describe.skipIf(!READY)(
     }
 
     beforeAll(async () => {
-      if (!isLoopbackDatabaseUrl(DATABASE)) {
-        throw new Error("Refusing to seed a database that is not local");
-      }
-
       await db.connect();
 
       const marker = await db.query<{ kind: string }>(

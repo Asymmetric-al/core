@@ -6191,7 +6191,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 76,
+    "line": 84,
     "column": 14,
     "kind": "factory",
     "name": "createClient",
@@ -6201,7 +6201,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 96,
+    "line": 104,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
@@ -6211,7 +6211,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 106,
+    "line": 122,
     "column": 29,
     "kind": "factory",
     "name": "createClient",
@@ -6221,7 +6221,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 197,
+    "line": 207,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
