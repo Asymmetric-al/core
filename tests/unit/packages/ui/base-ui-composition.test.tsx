@@ -131,12 +131,14 @@ describe("shared Base UI composition", () => {
   ] as const)(
     "%s composes a render target's refs, attributes, handlers and styles",
     (_, Component) => {
-      const ref = createRef<HTMLAnchorElement>();
+      const ref = createRef<HTMLElement>();
       const targetRef = createRef<HTMLAnchorElement>();
       const calls: string[] = [];
       render(
         <Component
-          ref={ref}
+          ref={(element: HTMLElement | null) => {
+            ref.current = element;
+          }}
           className="caller"
           style={{ color: "red", marginTop: 2 }}
           onClick={() => {

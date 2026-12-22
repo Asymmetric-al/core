@@ -63,7 +63,7 @@ describe("shadcn MCP launcher", () => {
       shadcnMcpSpawnSpec({
         env,
         execPath: "/opt/bun/bin/bun",
-        versions: { bun: "1.4.3" },
+        versions: { ...process.versions, bun: "1.4.3" },
         installedCli: entry,
       }),
     ).toEqual({ command: "node", args: [entry, "mcp"], options });
@@ -74,7 +74,7 @@ describe("shadcn MCP launcher", () => {
       shadcnMcpSpawnSpec({
         env,
         execPath: "/opt/bun/bin/bun",
-        versions: { bun: "1.4.3" },
+        versions: { ...process.versions, bun: "1.4.3" },
         installedCli: null,
       }),
     ).toEqual({
@@ -88,7 +88,7 @@ describe("shadcn MCP launcher", () => {
     const spec = shadcnMcpSpawnSpec({
       env: {},
       execPath: "/usr/bin/node",
-      versions: { node: "24.0.0" },
+      versions: { ...process.versions, bun: undefined, node: "24.0.0" },
       installedCli: null,
     });
 

@@ -17,6 +17,7 @@ const DECLARATIONS = [
   ["packages/auth/policy-pages.d.mts", "packages/auth/tsconfig.json"],
   ["packages/env/src/database-url.d.mts", "packages/env/tsconfig.json"],
   ["scripts/lib/published-passwords.d.mts", "scripts/tsconfig.json"],
+  ["scripts/verify/ci-preflight.d.mts", "scripts/tsconfig.json"],
   [
     "tests/fixtures/base-ui-compliance/styles.d.ts",
     "tests/fixtures/base-ui-compliance/tsconfig.json",
@@ -56,10 +57,20 @@ function located(file: string, config: string, text?: string): string[] {
 }
 
 describe("hand-written declaration files, which skipLibCheck leaves unchecked in every gate", () => {
-  it("lists every tracked declaration file that is not vendored or a skill copy", () => {
+  it("lists tracked and new declaration files outside vendor and skill trees", () => {
     const listed = spawnSync(
       "git",
-      ["ls-files", "-z", "*.d.ts", "*.d.mts", "*.d.cts"],
+      [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "*.d.ts",
+        "*.d.mts",
+        "*.d.cts",
+      ],
       { cwd: ROOT, encoding: "utf-8" },
     );
 
@@ -72,7 +83,8 @@ describe("hand-written declaration files, which skipLibCheck leaves unchecked in
           (file) =>
             file !== "" &&
             !NOT_HAND_WRITTEN.some((prefix) => file.startsWith(prefix)),
-        ),
+        )
+        .toSorted(),
     ).toEqual(DECLARATIONS.map(([file]) => file));
   });
 
