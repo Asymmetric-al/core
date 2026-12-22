@@ -177,6 +177,7 @@ export const UnverifiedDonorCommitment = z.strictObject({
   revision: z.int().nonnegative(),
   ctrl_state: commitment.shape.ctrl_state,
   unverified: z.literal(true),
+  can_edit: z.literal(false).optional(),
   can_request_stop: z.boolean(),
   stop_failed: z.boolean(),
 });

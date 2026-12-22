@@ -30,7 +30,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270255010000_al3339_unverified_monthly_stop.sql restores
+-- Down: rollback_20270255020000_al3339_unverified_monthly_stop.sql restores
 -- both earlier bodies, hiding gifts awaiting proof again. A stop recorded
 -- meanwhile stays recorded.
 
