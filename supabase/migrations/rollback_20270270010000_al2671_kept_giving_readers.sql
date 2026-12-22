@@ -1,4 +1,4 @@
--- Rollback of 20270268010000_al2671_kept_giving_readers.sql:
+-- Rollback of 20270270010000_al2671_kept_giving_readers.sql:
 -- public.staff_contributions_summary() returns to the definition
 -- 20270175010000 wrote, which groups the organization's posted lines by gift
 -- on every call, with its owner and grants unchanged (CREATE OR REPLACE keeps
@@ -9,7 +9,7 @@
 -- dropped too: after a second Up the readers keep the old path until the
 -- months backfill records each existing organization again. private.giving_month and
 -- its upkeep are not touched. Roll this file back before the rollback of
--- 20270268008000 and any Down of 20270211010000. The application of this release reads
+-- 20270270008000 and any Down of 20270211010000. The application of this release reads
 -- public.staff_giving_months and public.staff_home_counts: roll the
 -- application back to the previous release first.
 

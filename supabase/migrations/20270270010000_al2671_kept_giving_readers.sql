@@ -53,7 +53,7 @@
 --    currency, summed over the shards, between the two first days given
 --    (either side open when null): designated and fee cover cents and the
 --    gifts whose designated part is above zero
---    (private.giving_month.designated_gift_count, 20270268008000), the count
+--    (private.giving_month.designated_gift_count, 20270270008000), the count
 --    both screens show. Until the organization has a coverage row, and while
 --    a bucket in the range is not ready or has no designated gift count yet,
 --    it answers one row with ready = false and nothing else, and the callers
@@ -69,17 +69,17 @@
 --    from donations (old-format totals, pending, recurring) keep their
 --    meaning and are read in three bounded parts instead of one pass over
 --    every donation of the organization: old-format and processing rows
---    through donations_tenant_legacy_processing_idx (20270268005000),
+--    through donations_tenant_legacy_processing_idx (20270270005000),
 --    completed gifts waiting to post through the staged gifts' status index,
 --    and recurring line-based gifts through
---    donations_tenant_recurring_status_idx (20270268006000), index only.
+--    donations_tenant_recurring_status_idx (20270270006000), index only.
 --
 -- No figure changes. Both screens count the gifts whose designated part is
 -- above zero, the gifts they total, and keep doing so: a gift whose designated
 -- lines a staff refund returned while its covered fee was kept counts on
 -- neither, recorded or not. The readers do not read
 -- private.giving_month.gift_count, which counts that gift under G1 decision A
--- (designated plus fee above zero) and stays as it is. Apply 20270268008000
+-- (designated plus fee above zero) and stays as it is. Apply 20270270008000
 -- first: these readers read its column.
 --
 -- Locks: creating the coverage table with its key to public.tenants takes
@@ -94,9 +94,9 @@
 -- Check begins
 --   SELECT pg_catalog.to_regprocedure('public.staff_giving_months(date,date)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270268010000.
+-- Version: 20270270010000.
 --
--- Down: rollback_20270268010000_al2671_kept_giving_readers.sql restores
+-- Down: rollback_20270270010000_al2671_kept_giving_readers.sql restores
 -- public.staff_contributions_summary() as 20270175010000 wrote it and drops
 -- the new trigger, functions and the coverage table.
 

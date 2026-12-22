@@ -38,27 +38,27 @@ import {
 } from "./postgres-result";
 
 const MIGRATION =
-  "supabase/migrations/20270268010000_al2671_kept_giving_readers.sql";
+  "supabase/migrations/20270270010000_al2671_kept_giving_readers.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270268010000_al2671_kept_giving_readers.sql";
+  "supabase/migrations/rollback_20270270010000_al2671_kept_giving_readers.sql";
 
 const COUNT_MIGRATION =
-  "supabase/migrations/20270268008000_al2671_giving_month_designated_count.sql";
+  "supabase/migrations/20270270008000_al2671_giving_month_designated_count.sql";
 
 const COUNT_ROLLBACK =
-  "supabase/migrations/rollback_20270268008000_al2671_giving_month_designated_count.sql";
+  "supabase/migrations/rollback_20270270008000_al2671_giving_month_designated_count.sql";
 
 const INDEX_FILES = [
   [
-    "supabase/migrations/20270268005000_al2671_donations_legacy_processing_index.sql",
-    "supabase/migrations/rollback_20270268005000_al2671_donations_legacy_processing_index.sql",
+    "supabase/migrations/20270270005000_al2671_donations_legacy_processing_index.sql",
+    "supabase/migrations/rollback_20270270005000_al2671_donations_legacy_processing_index.sql",
     "donations_tenant_legacy_processing_idx",
     "CREATE INDEX CONCURRENTLY donations_tenant_legacy_processing_idx ON public.donations (tenant_id) WHERE intake_format <> 'line_based' OR status = 'processing'",
   ],
   [
-    "supabase/migrations/20270268006000_al2671_donations_recurring_index.sql",
-    "supabase/migrations/rollback_20270268006000_al2671_donations_recurring_index.sql",
+    "supabase/migrations/20270270006000_al2671_donations_recurring_index.sql",
+    "supabase/migrations/rollback_20270270006000_al2671_donations_recurring_index.sql",
     "donations_tenant_recurring_status_idx",
     "CREATE INDEX CONCURRENTLY donations_tenant_recurring_status_idx ON public.donations (tenant_id, status) WHERE intake_format = 'line_based' AND (COALESCE(is_recurring, false) OR donation_type = 'recurring')",
   ],
@@ -263,7 +263,7 @@ describe("AL-2671 FR-41 kept giving reader migration files", () => {
     const sql = readFileSync(MIGRATION, "utf-8");
 
     expect(sql).toContain(
-      "-- Check begins\n--   SELECT pg_catalog.to_regprocedure('public.staff_giving_months(date,date)') IS NOT NULL AS committed;\n-- Check ends\n-- Version: 20270268010000.",
+      "-- Check begins\n--   SELECT pg_catalog.to_regprocedure('public.staff_giving_months(date,date)') IS NOT NULL AS committed;\n-- Check ends\n-- Version: 20270270010000.",
     );
     expect(statements(sql).slice(0, 3)).toEqual([
       "BEGIN",
@@ -280,7 +280,7 @@ describe("AL-2671 FR-41 kept giving reader migration files", () => {
     const sql = readFileSync(COUNT_MIGRATION, "utf-8");
 
     expect(sql).toContain(
-      "-- Check begins\n--   SELECT pg_catalog.to_regprocedure('private.compute_giving_month_figures(uuid,text,date,smallint)') IS NOT NULL AS committed;\n-- Check ends\n-- Version: 20270268008000.",
+      "-- Check begins\n--   SELECT pg_catalog.to_regprocedure('private.compute_giving_month_figures(uuid,text,date,smallint)') IS NOT NULL AS committed;\n-- Check ends\n-- Version: 20270270008000.",
     );
     expect(statements(sql).slice(0, 9)).toEqual([
       "BEGIN",

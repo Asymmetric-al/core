@@ -4,12 +4,12 @@ import type { Client } from "pg";
 
 const LAYERS = [
   {
-    up: "supabase/migrations/20270268008000_al2671_giving_month_designated_count.sql",
-    down: "supabase/migrations/rollback_20270268008000_al2671_giving_month_designated_count.sql",
+    up: "supabase/migrations/20270270008000_al2671_giving_month_designated_count.sql",
+    down: "supabase/migrations/rollback_20270270008000_al2671_giving_month_designated_count.sql",
   },
   {
-    up: "supabase/migrations/20270268010000_al2671_kept_giving_readers.sql",
-    down: "supabase/migrations/rollback_20270268010000_al2671_kept_giving_readers.sql",
+    up: "supabase/migrations/20270270010000_al2671_kept_giving_readers.sql",
+    down: "supabase/migrations/rollback_20270270010000_al2671_kept_giving_readers.sql",
   },
 ] as const;
 

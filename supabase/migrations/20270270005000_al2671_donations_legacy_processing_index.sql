@@ -1,6 +1,6 @@
 -- AL-2671 (foundation review FR-41): the organization's old-format gifts and
 -- its gifts still processing, the only donation rows the Contributions summary
--- (public.staff_contributions_summary()) totals itself once 20270268010000
+-- (public.staff_contributions_summary()) totals itself once 20270270010000
 -- reads the posted totals from private.giving_month, and the old-format rows
 -- the Mission Control home's trend reads beside it. Without it both read every
 -- donation row of the organization. Old-format rows can no longer be written
@@ -12,7 +12,7 @@
 -- index with indisvalid = false: run this file again (its drop removes the
 -- invalid index concurrently, then it builds it). Never mark this version
 -- applied while the index has indisvalid = false.
--- Down: rollback_20270268005000_al2671_donations_legacy_processing_index.sql
+-- Down: rollback_20270270005000_al2671_donations_legacy_processing_index.sql
 
 DROP INDEX CONCURRENTLY IF EXISTS public.donations_tenant_legacy_processing_idx;
 CREATE INDEX CONCURRENTLY donations_tenant_legacy_processing_idx

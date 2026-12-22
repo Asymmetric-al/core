@@ -660,13 +660,13 @@ describe("the runbook's months backfill step", () => {
 
   it("says the release that adds the designated gift count needs the full months rebuild, not --verify-only, and again after its Down and second apply", () => {
     expect(section).toMatch(
-      /After\s+the\s+release\s+that\s+applies\s+`20270268008000`\s+and\s+`20270268010000`,\s+run\s+`node scripts\/db\/backfill-donor-giving\.mjs --months --all-tenants`\s+once/,
+      /After\s+the\s+release\s+that\s+applies\s+`20270270008000`\s+and\s+`20270270010000`,\s+run\s+`node scripts\/db\/backfill-donor-giving\.mjs --months --all-tenants`\s+once/,
     );
     expect(section).toMatch(
       /`--verify-only`\s+alone\s+answers\s+`complete=false`\s+until\s+every\s+bucket\s+of\s+the\s+organization\s+was\s+rebuilt/,
     );
     expect(section).toMatch(
-      /again\s+after\s+a\s+Down\s+and\s+second\s+apply\s+of\s+`20270268008000`/,
+      /again\s+after\s+a\s+Down\s+and\s+second\s+apply\s+of\s+`20270270008000`/,
     );
   });
 
