@@ -781,6 +781,30 @@ const MIXED_DONATIONS: Row[] = [
   },
 ];
 
+const HOME_COUNTS = {
+  crm_record_count: 1,
+  missionary_count: 1,
+  active_fund_count: 1,
+} satisfies Row;
+
+const KEPT_MONTHS_NOT_READY = {
+  ready: false,
+  month_start: null,
+  currency: null,
+  designated_cents: null,
+  fee_cover_cents: null,
+  gift_count: null,
+} satisfies Row;
+
+const KEPT_NOVEMBER_FROM_POSTED_LINES = {
+  ready: true,
+  month_start: "2026-11-01",
+  currency: "usd",
+  designated_cents: 20_500,
+  fee_cover_cents: 0,
+  gift_count: 3,
+} satisfies Row;
+
 function hasFilter(value: string | null | undefined) {
   return value !== undefined && value !== null && value !== "";
 }
@@ -1245,6 +1269,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         {
           posted_gift_effective_lines_for_staff: (args) =>
             filterPostedLines(POSTED_LINES_TENANT, args),
+          staff_home_counts: () => [HOME_COUNTS],
+          staff_giving_months: () => [KEPT_MONTHS_NOT_READY],
         },
       );
 
@@ -1272,6 +1298,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       ).not.toMatch(/getAdminClient|createAdminClient|supabase\/admin/);
       expect(clients).not.toHaveBeenCalled();
       expect(sessionTables).toHaveBeenCalledWith("donations");
+      expect(sessionRpc).toHaveBeenCalledWith("staff_giving_months", {
+        p_from_month: "2025-11-01",
+        p_to_month: "2026-11-01",
+      });
       expect(sessionRpc).toHaveBeenCalledWith(
         "posted_gift_effective_lines_for_staff",
         { p_date_from: "2025-11-01" },
@@ -1288,6 +1318,44 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       expect(rpc.mock.contexts.every((context) => context === client)).toBe(
         true,
       );
+      expect(unexpected).not.toHaveBeenCalled();
+      expect(stats.totalDonationsThisMonth).toBe(4);
+      expect(stats.revenueThisMonthCents).toBe(23_000);
+      expect(stats.givingTrend.months.at(-1)).toMatchObject({
+        giftCount: 4,
+        netCents: 23_000,
+      });
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it("Mission Control dashboard stats adds the ready kept months to legacy gifts once and reads no posted line", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
+    try {
+      const { client, rpcCalls } = createFakeClient(
+        {
+          donations: MIXED_DONATIONS,
+          contribution_adjustments: [],
+        },
+        {
+          staff_home_counts: () => [HOME_COUNTS],
+          staff_giving_months: () => [KEPT_NOVEMBER_FROM_POSTED_LINES],
+        },
+      );
+
+      const stats = await getDashboardStats(client, TENANT);
+
+      expect(rpcCalls).toEqual([
+        { fn: "staff_home_counts", args: { p_tenant_id: TENANT } },
+        {
+          fn: "staff_giving_months",
+          args: { p_from_month: "2025-11-01", p_to_month: "2026-11-01" },
+        },
+      ]);
       expect(unexpected).not.toHaveBeenCalled();
       expect(stats.totalDonationsThisMonth).toBe(4);
       expect(stats.revenueThisMonthCents).toBe(23_000);
