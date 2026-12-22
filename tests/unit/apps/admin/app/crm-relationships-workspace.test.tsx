@@ -329,10 +329,8 @@ describe("CRM relationships workspace", () => {
     expect(screen.getByText("Type not known")).toBeTruthy();
     expect(screen.queryByText("Person")).toBeNull();
     expect(
-      screen
-        .getByRole("region", { name: "Relationship summary" })
-        .textContent.replaceAll("\u00A0", " "),
-    ).toContain("46 people, 2 not known");
+      screen.getByRole("region", { name: "Relationship summary" }).textContent,
+    ).toContain("46\u00A0people, 2\u00A0not\u00A0known");
   });
 
   it("reports an incomplete CRM relationship and shows only the supplied summary figure", () => {

@@ -134,11 +134,6 @@ const CRM_RELATIONSHIP_EXTRA_SORT_LABELS = {
 /** The relationships list's box: the "Skip to relationships" target. */
 const CRM_RELATIONSHIPS_LIST_ID = "crm-relationships-list";
 
-/**
- * Below this panel width the toolbar cannot hold the search, every type
- * filter and the actions on one row, so Refresh and View join the search's
- * row and the types take the second (two rows, not three, at 1024).
- */
 const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1250;
 
 /**
@@ -165,7 +160,7 @@ function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
     if (count > 0) {
       const plural = value === "activity" ? "Activities" : label;
       const noun = count === 1 ? crmRelationshipDomainLabel(value) : plural;
-      parts.push(`${count}\u00A0${noun.toLowerCase()}`);
+      parts.push(`${count} ${noun.toLowerCase()}`.replaceAll(" ", "\u00A0"));
     }
   }
 
