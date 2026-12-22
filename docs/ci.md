@@ -698,7 +698,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
 - Three jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689. Issue 2681 holds about half of the files, so it is divided. `migrate-program-1` runs issues 2670 through 2674 and the 2681 files that do not start with `w`. `migrate-program-2` runs 2675 through 2679 and 2682 through 2689. `migrate-program-3` runs 2680 and the 2681 files that start with `w`. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
-- The split follows measured test time. On 22 December 2026 the per-file medians of nine `develop` and queue runs came to 754, 664 and 842 seconds. The former split by issue range took 314, 631 and 1,316 seconds, and its third job was the last required result in every queue run read. When one job again takes far longer than the others, measure per file and move a whole pattern.
+- The split follows measured test time. On 22 December 2026 the per-file medians of nine `develop` and queue runs added up to 314, 631 and 1,316 seconds for the former split by issue range, and project 754, 664 and 842 seconds for this one. The former split's third job was the last required result in every queue run read. When one job again takes far longer than the others, measure per file and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
 

@@ -172,7 +172,7 @@ jobs:
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
 
   # Three databases share the program suites by issue number. Issue 2681 holds
-  # half the files, so its wp* suites run apart from the rest. The disk
+  # half the files, so those that start with w run apart from the rest. The disk
   # inventory checks each test has exactly one blocking owner.
   migrate-program-1:
     runs-on: ubuntu-latest

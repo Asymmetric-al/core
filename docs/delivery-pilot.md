@@ -113,12 +113,13 @@ and can be reverted by itself.
 
 The report's nested plans go to the test client at NOTICE, and the database
 service filters them. The local proof matched all 50 calls against the old
-level and rejected a deliberately missing plan. In required runs the third
-program job took a median of 531 seconds to stop its containers before the
-change (226 jobs) and 11 seconds after it, never more than 12 (28 jobs).
-Repeat the local comparison if the fixture changes. Set
-`CORE_GIVING_LOG_CONTROL=1` to send the plans to the service log again when
-diagnosing one. Leave the production database untouched.
+level and rejected a deliberately missing plan. In required runs the job
+that then held issues 2680 through 2689 took a median of 531 seconds to stop
+its containers before the change (226 jobs) and 11 seconds after it, never
+more than 12 (28 jobs). The report now runs in `migrate-program-1`. Repeat
+the local comparison if the fixture changes. Set `CORE_GIVING_LOG_CONTROL=1`
+to send the plans to the service log again when diagnosing one. Leave the
+production database untouched.
 
 ### Program database assignment
 
@@ -171,18 +172,22 @@ Keep the explicit request even when no workspace changed.
 
 One command is the default. Required CI requests the same root task on
 every pull request, so an error the local graph misses still stops the
-merge. No further samples are needed. To diagnose a suspected gap, prefix a planned push with
-`CORE_TYPECHECK_PILOT=1`. It also runs `bun run typecheck:programs` directly
-and reports whether the graph `executed` the same task, reused a `cached`
-result or is `unverified`. Either command can stop that push.
+merge. No further samples are needed. To diagnose a suspected gap, run
+`bun run typecheck:programs` directly. When a planned push changes central
+TypeScript files, `CORE_TYPECHECK_PILOT=1` runs both on that push and reports
+whether the graph `executed` the same task, reused a `cached` result or is
+`unverified`. It adds nothing to a push that changes only workspaces. Either
+command can stop the push.
 
 ## Measure the result
 
-Read the times from GitHub. Nobody has to record them. For each pull request
-use the first push of its branch, the opening, the first complete set of
-required results, queue entry and the landing. A first push is a consistent
-start, not proof that the work was ready. Include unfinished and closed work,
-so that slow changes are not left out.
+Read the outcome times from GitHub, so that no agent has to record them. The
+register above still keeps the original ready time and the next action for
+work under coordination. For each pull request use the first push of its
+branch, the opening, the first complete set of required results, queue entry
+and the landing. A first push is a consistent start, not proof that the work
+was ready. Include unfinished and closed work, so that slow changes are not
+left out.
 
 Keep three periods apart. Standard job capacity rose from about 20 to about
 60 at once on 21 December 2026, some hours before the pilot landed, so a
