@@ -10,6 +10,7 @@ import {
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
+import SupportTicketLoading from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/loading";
 import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
 import NewSupportTicketPage from "../../../../../../apps/admin/app/(app)/support/tickets/new/page";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
@@ -233,6 +234,17 @@ afterEach(() => {
 });
 
 describe("Support tickets, detail, and contacts outage vs empty states", () => {
+  it("keeps ticket navigation available while the private detail loads", () => {
+    render(<SupportTicketLoading />);
+    expect(
+      screen.getByRole("status", { name: "Loading ticket" }).textContent,
+    ).toContain("Loading ticket");
+    expect(
+      screen.getByRole("link", { name: "Tickets" }).getAttribute("href"),
+    ).toContain("/support/tickets");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("returns 503 on missing-table errors across support API routes and reserves 200/404 for successful empty reads", async () => {
     const missingTable = {
       code: "PGRST205",

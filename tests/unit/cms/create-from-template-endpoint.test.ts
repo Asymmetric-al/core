@@ -20,10 +20,16 @@ const RESTRICTED_MISSIONARY = "20000000-0000-0000-0000-000000000002";
 const FUND = "21000000-0000-0000-0000-000000000001";
 const RESTRICTED_FUND = "21000000-0000-0000-0000-000000000002";
 
-const supabase = vi.hoisted(() => ({
+interface SessionFixture {
+  session: boolean;
+  rpc: { fn: string; args: unknown }[];
+  headers: Record<string, string>;
+}
+
+const supabase = vi.hoisted((): SessionFixture => ({
   session: true,
-  rpc: [] as { fn: string; args: unknown }[],
-  headers: {} as Record<string, string>,
+  rpc: [],
+  headers: {},
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Inspect tenant headers at SSR construction and vary getSession independently of the caller's subject RPCs, so missing sessions and restricted missionary and fund names can be tested without a CMS login.

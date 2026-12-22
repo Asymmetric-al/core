@@ -25,10 +25,16 @@ import {
 
 import type { AuthenticatedContext, getAuthContext } from "@asym/auth/context";
 
+interface MediaState {
+  row: ReturnType<typeof makeContainedRow> | null;
+  streamDownloads: string[];
+  objects: Record<string, Uint8Array>;
+}
+
+const media: MediaState = { row: null, streamDownloads: [], objects: {} };
+
 const state = {
-  row: null as ReturnType<typeof makeContainedRow> | null,
-  streamDownloads: [] as string[],
-  objects: {} as Record<string, Uint8Array>,
+  ...media,
   createRequestSessionClient: vi.fn(createRequestSessionClient),
   sessionGetUser: vi.fn<() => string>(),
   getAuthContext: vi.fn<typeof getAuthContext>(),
@@ -377,10 +383,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     const bytes = await narrowJpeg;
     const row = makeContainedRow(tenantA, assetId);
 
-    const variants = row.variants as Record<
-      string,
-      { key: string; width: number; byte_size: number }
-    >;
+    const { variants } = row;
 
     delete variants.w960;
     delete variants.w1600;

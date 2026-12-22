@@ -194,6 +194,16 @@ const MISSIONARY_IDS = {
   [SECOND]: "5a1e7d2f-3b4c-4d6e-9f70-8b9c0d1e2f3a",
 } as const;
 
+function pickerMissionaryId(tenant: string) {
+  const id = MISSIONARY_IDS[tenant];
+
+  if (!id) {
+    throw new Error(`Missing missionary fixture for ${tenant}`);
+  }
+
+  return id;
+}
+
 const MISSIONARY_IDS_BY_TENANT = new Map<string, string>(
   Object.entries(MISSIONARY_IDS),
 );
@@ -1137,6 +1147,16 @@ const PICKER_ROWS = {
   [SECOND]: { missionary: "Second Missionary", fund: "Second Fund" },
 } as const;
 
+function pickerRows(tenant: string) {
+  const rows = PICKER_ROWS[tenant];
+
+  if (!rows) {
+    throw new Error(`Missing picker fixture for ${tenant}`);
+  }
+
+  return rows;
+}
+
 const PICKER_ROWS_BY_TENANT = new Map<
   string,
   { readonly missionary: string; readonly fund: string }
@@ -1664,10 +1684,9 @@ test("@cms Save in a page opened for one organization, after another tab switche
           }),
         });
 
-        return {
-          status: response.status,
-          body: (await response.json()) as unknown,
-        };
+        const body: unknown = await response.json();
+
+        return { status: response.status, body };
       },
       { s: stamp, site },
     );
@@ -1791,10 +1810,12 @@ test("@cms a preferences write from a tab opened for one organization, after ano
         },
       );
 
+      const body: unknown = await response.json();
+
       return {
         status: response.status,
         refusal: response.headers.get("x-asym-web-studio-refusal"),
-        body: (await response.json()) as unknown,
+        body,
       };
     }, key);
 
@@ -1814,10 +1835,12 @@ test("@cms a preferences write from a tab opened for one organization, after ano
         },
       );
 
+      const body: unknown = await response.json();
+
       return {
         status: response.status,
         refusal: response.headers.get("x-asym-web-studio-refusal"),
-        body: (await response.json()) as unknown,
+        body,
       };
     }, key);
 
@@ -2072,10 +2095,12 @@ test("@cms two editors of one organization on a document with no versions: the s
         body: JSON.stringify({ label: "Second editor" }),
       });
 
+      const body: unknown = await response.json();
+
       return {
         status: response.status,
         refusal: response.headers.get("x-asym-web-studio-refusal"),
-        body: (await response.json()) as unknown,
+        body,
       };
     }, id);
 
@@ -2501,10 +2526,10 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
     await expect(missionary).toBeEnabled();
     await missionary.click();
     await expect(
-      page.getByRole("option", { name: PICKER_ROWS[tenant].missionary }),
+      page.getByRole("option", { name: pickerRows(tenant).missionary }),
     ).toBeVisible();
     await expect(
-      page.getByRole("option", { name: PICKER_ROWS[other].missionary }),
+      page.getByRole("option", { name: pickerRows(other).missionary }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -2515,10 +2540,10 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
     await expect(fund).toBeEnabled();
     await fund.click();
     await expect(
-      page.getByRole("option", { name: PICKER_ROWS[tenant].fund }),
+      page.getByRole("option", { name: pickerRows(tenant).fund }),
     ).toBeVisible();
     await expect(
-      page.getByRole("option", { name: PICKER_ROWS[other].fund }),
+      page.getByRole("option", { name: pickerRows(other).fund }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -2544,15 +2569,13 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
       );
 
       planted.push([tenant, id]);
-      await plantMissionary(id, MISSIONARY_IDS[tenant]);
+      await plantMissionary(id, pickerMissionaryId(tenant));
       seen.length = 0;
       await page.goto(`${base}/web-studio/collections/pages/${id}`);
       await expect(
-        page.getByText(PICKER_ROWS[tenant].missionary).first(),
+        page.getByText(pickerRows(tenant).missionary).first(),
       ).toBeVisible();
-      await expect(page.getByText(PICKER_ROWS[other].missionary)).toHaveCount(
-        0,
-      );
+      await expect(page.getByText(pickerRows(other).missionary)).toHaveCount(0);
       expect(seen.length).toBeGreaterThan(0);
       expect(
         seen.every(
