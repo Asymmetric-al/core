@@ -15092,7 +15092,7 @@
   {
     "file": "tests/unit/packages/api/reads/dashboard-stats.test.ts",
     "scope": "test",
-    "line": 158,
+    "line": 160,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15101,7 +15101,7 @@
   {
     "file": "tests/unit/packages/api/reads/dashboard-stats.test.ts",
     "scope": "test",
-    "line": 420,
+    "line": 428,
     "column": 24,
     "kind": "call",
     "name": "getAdminClient",

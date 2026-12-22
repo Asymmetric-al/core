@@ -155,8 +155,12 @@ function dashboardClient(
     ["contribution_adjustments", adjustments],
   ]);
 
+  let requests = 0;
+
   const client = createFakeSupabaseClient(
     checkedFetch(async (input, init) => {
+      requests += 1;
+
       const { pathname, searchParams } = postgrestRequestUrl(input);
 
       if (
@@ -247,7 +251,11 @@ function dashboardClient(
 
   activeClient = client;
 
-  return { from: vi.spyOn(client, "from"), rpc: vi.spyOn(client, "rpc") };
+  return {
+    from: vi.spyOn(client, "from"),
+    rpc: vi.spyOn(client, "rpc"),
+    requests: () => requests,
+  };
 }
 
 const NOW = "2026-11-11T12:00:00.000Z";
@@ -1256,13 +1264,7 @@ describe("api/reads/dashboard-stats", () => {
       );
     }
 
-    const calls = ({
-      from,
-      rpc,
-    }: {
-      from: { mock: { calls: unknown[] } };
-      rpc: { mock: { calls: unknown[] } };
-    }) => from.mock.calls.length + rpc.mock.calls.length;
+    const calls = (spies: { requests: () => number }) => spies.requests();
 
     it("answers the home in at most four Data API calls however many posted lines exist, once the organization's months are recorded", async () => {
       const spies = homeClient({
