@@ -4,27 +4,10 @@ import Image from "next/image";
 
 import { cn } from "../../lib/utils";
 
-/**
- * Public CMS media primitives (Phase 5 (Public Website Runtime Contract),
- * ruling A12; issue #529).
- *
- * The ONLY way public surfaces render CMS media: input is the allowlist
- * serializer's public media value, output is `next/image` with alt text and
- * intrinsic dimensions carried through. Anything that does not resolve to a
- * renderable image — a bare relationship id (unpopulated or
- * non-public-eligible reference), a missing URL, missing dimensions — renders
- * nothing at all. Raw Payload media objects never reach these components;
- * they accept only serialized values.
- */
-
 type PublicCmsImageProps = {
-  /** The serialized public media value (`SerializedPublicMediaValue`). */
   media: PublicCmsMediaInput;
-  /** The CMS base origin serialized relative media URLs resolve against. */
   cmsBaseUrl: string | null | undefined;
-  /** `next/image` responsive sizes hint. */
   sizes?: string;
-  /** Set for above-the-fold imagery (hero backgrounds). */
   priority?: boolean;
   className?: string;
 };
@@ -58,13 +41,8 @@ export function PublicCmsImage({
 type PublicCmsMediaFigureProps = {
   media: PublicCmsMediaInput;
   cmsBaseUrl: string | null | undefined;
-  /**
-   * Caption override (e.g. a block-level `mediaCaption`); falls back to the
-   * media document's own caption when absent.
-   */
   caption?: string | null;
   sizes?: string;
-  /** Set for above-the-fold imagery (first layout media block). */
   priority?: boolean;
   className?: string;
 };

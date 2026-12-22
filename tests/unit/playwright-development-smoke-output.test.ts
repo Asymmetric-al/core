@@ -40,6 +40,7 @@ export default { ...config, testDir: ${JSON.stringify(directory)} };`,
     path.join(directory, "admin.artifact-path.spec.ts"),
     `import playwright from ${JSON.stringify(playwrightModule)};
 import { writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
 import { once } from "node:events";
 const { test, expect } = playwright;
@@ -49,7 +50,11 @@ test("preserves a failed auth check with safe evidence", async ({ request }, inf
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   try {
-    await request.post("http://127.0.0.1:" + server.address().port + "/auth", {
+    const origin = "http://127.0.0.1:" + server.address().port;
+    const { allowUnitLoopback } = await import(pathToFileURL(${JSON.stringify(path.resolve("tests/setup/unit-network.mjs"))}).href);
+    const revoke = allowUnitLoopback(origin);
+    server.once("close", revoke);
+    await request.post(origin + "/auth", {
       data: { email: process.env.QA_TEST_EMAIL, password: process.env.QA_TEST_PASSWORD },
     });
     const raw = info.outputPath("raw-error.txt");

@@ -55,8 +55,12 @@ has_env_value() {
 log "Checking prerequisites..."
 require_cmd bun
 require_cmd node
+bun_executable="$(bun --print process.execPath)"
+readonly bun_executable
 node "$ROOT_DIR/scripts/verify/node-version.mjs"
+node "$ROOT_DIR/scripts/verify/bun-version.mjs" --runtime "$bun_executable"
 bash "$ROOT_DIR/scripts/verify/bun-version.sh"
+node "$ROOT_DIR/scripts/verify/bun-lock-drift.mjs"
 require_cmd git
 supabase_cli_guidance
 
@@ -126,15 +130,15 @@ if [[ $missing -ne 0 ]]; then
 fi
 
 log "Installing dependencies..."
-bun install
+"$bun_executable" install --frozen-lockfile
 
 log "Verifying repo skill mirrors..."
-if ! bun run skills:verify; then
+if ! "$bun_executable" run skills:verify; then
   exit 1
 fi
 
 log "Running setup verification..."
-if bun run setup:verify; then
+if "$bun_executable" run setup:verify; then
   log "Setup complete"
   exit 0
 fi

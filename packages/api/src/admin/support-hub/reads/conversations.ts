@@ -13,6 +13,10 @@ export async function listSupportConversations(
   return await supportHubAdapter.conversations.list(filter);
 }
 
+export async function countSupportConversations() {
+  return await supportHubAdapter.conversations.count();
+}
+
 export async function getSupportConversation(id: string) {
   return await supportHubAdapter.conversations.get(id);
 }

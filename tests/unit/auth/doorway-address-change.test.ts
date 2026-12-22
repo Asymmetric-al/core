@@ -37,8 +37,9 @@ vi.hoisted(() => {
 
 const { inRequest, settle: runAfter } = createAuthRequests();
 
+let signedInPerson: { id: string; email: string } | null = null;
+
 const h = vi.hoisted(() => ({
-  person: null as { id: string; email: string } | null,
   sessionDown: false,
   press: vi.fn<typeof pressProtectedLink>(),
   read: vi.fn(),
@@ -120,10 +121,10 @@ function post(
 
   const headers = new Headers({ host: HOST });
 
-  if (h.person) {
+  if (signedInPerson) {
     headers.set(
       "cookie",
-      `__Host-sb-address-auth-token=${cookieFor(h.person.id)}`,
+      `__Host-sb-address-auth-token=${cookieFor(signedInPerson.id)}`,
     );
   }
 
@@ -227,8 +228,8 @@ beforeEach(() => {
           return Response.json({}, { status: 503 });
         }
 
-        if (h.person) {
-          return Response.json(h.person);
+        if (signedInPerson) {
+          return Response.json(signedInPerson);
         }
       }
 
@@ -288,7 +289,7 @@ beforeEach(() => {
   );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  h.person = { id: USER, email: OLD };
+  signedInPerson = { id: USER, email: OLD };
   h.sessionDown = false;
 
   for (const fn of [
@@ -338,10 +339,10 @@ afterEach(async () => {
 
 describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while signed out", () => {
   it.each([
-    ["signed out", (): null => (h.person = null)],
+    ["signed out", (): null => (signedInPerson = null)],
     [
       "signed in as another login",
-      () => (h.person = { id: OTHER, email: "other@example.test" }),
+      () => (signedInPerson = { id: OTHER, email: "other@example.test" }),
     ],
   ] as const)(
     "answers a press %s with the sign-in page and seals nothing",
@@ -388,10 +389,10 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
   });
 
   it.each([
-    ["signed out", (): null => (h.person = null), 401],
+    ["signed out", (): null => (signedInPerson = null), 401],
     [
       "signed in as another login",
-      () => (h.person = { id: OTHER, email: "other@example.test" }),
+      () => (signedInPerson = { id: OTHER, email: "other@example.test" }),
       401,
     ],
     ["signed in as the link's login", (): undefined => undefined, 200],
@@ -427,7 +428,7 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
   );
 
   it("records nothing for a confirmation made while signed out, and keeps the landing", async () => {
-    h.person = null;
+    signedInPerson = null;
     const { confirm } = landed("address_change_current");
     const response = await confirm();
     expect(response.status).toBe(401);
@@ -638,7 +639,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const { confirm } = landed("address_change_new");
     const failed = await confirm();
     expect(failed.status).toBe(503);
-    h.person = { id: USER, email: NEW };
+    signedInPerson = { id: USER, email: NEW };
     const again = await confirm();
     expect(again.status).toBe(200);
     await runAfter();

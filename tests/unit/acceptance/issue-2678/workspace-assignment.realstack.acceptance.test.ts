@@ -573,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
           "select id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
           [id.TA, id.mXA, id.tXB, { title: "Taken" }],
         ],
-      ] as [string, unknown[]][]) {
+      ] satisfies [string, unknown[]][]) {
         expect(rowsOf(await asService(sql, params)), sql).toEqual([]);
       }
 
@@ -660,7 +660,7 @@ describe.skipIf(!ADMIN_URL)(
         ["mXA", "postXPred"],
         ["mXA", "postXOther"],
         ["mXA", "postY"],
-      ] as [Key, Key][]) {
+      ] satisfies [Key, Key][]) {
         expect(
           rowsOf(await remove(membership, post)),
           `${membership} ${post}`,
@@ -712,7 +712,7 @@ describe.skipIf(!ADMIN_URL)(
         ["mXA", "dXArestr"],
         ["mXA", "dY"],
         ["mXA", "dXB"],
-      ] as [Key, Key][]) {
+      ] satisfies [Key, Key][]) {
         expect(
           rowsOf(await write(membership, donor, { name: "Taken" })),
           `${membership} ${donor}`,
