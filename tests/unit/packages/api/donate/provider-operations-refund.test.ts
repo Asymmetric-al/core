@@ -1,12 +1,18 @@
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
   answer,
+  bodyHangs,
   createStripeProviderFake,
+  invalid,
+  loseAfterActing,
+  rateLimited,
+  serverError,
   succeed,
 } from "../../../../fixtures/stripe-provider-fake";
+import type { FakeBehaviour } from "../../../../fixtures/stripe-provider-fake";
 import type { Json } from "@asym/database/types";
 
 const operation = "9c26777f-cd24-4440-abc0-9aa41af32afa";
@@ -33,25 +39,26 @@ const claim = {
   livemode: false,
 };
 
+const refunded = (response: Record<string, Json> = {}) =>
+  answer({
+    status: 200,
+    body: {
+      id: refund,
+      object: "refund",
+      payment_intent: pi,
+      amount: 7000,
+      metadata,
+      status: "pending",
+      ...response,
+    },
+  });
+
 async function run(
   over: Record<string, Json | undefined> = {},
-  response: Record<string, Json> = {},
+  reply: FakeBehaviour = refunded(),
 ) {
   const fake = createStripeProviderFake();
-  fake.script(
-    answer({
-      status: 200,
-      body: {
-        id: refund,
-        object: "refund",
-        payment_intent: pi,
-        amount: 7000,
-        metadata,
-        status: "pending",
-        ...response,
-      },
-    }),
-  );
+  fake.script(reply);
 
   const rpc = vi.fn(async (name: string) => ({
     data:
@@ -110,19 +117,70 @@ describe("connected refund dispatch", () => {
     expect((await run(over)).requests).toEqual([]);
   });
 
-  it("holds an ambiguous answer for the original operation", async () => {
-    const { rpc } = await run({}, { payment_intent: "pi_other" });
-
-    const unknownResult: unknown = expect.objectContaining({
-      result: "unknown",
+  it.each<[string, "unknown" | "not_performed", string, FakeBehaviour]>([
+    [
+      "a server error after the refund was made",
+      "unknown",
+      "stripe_server_error",
+      serverError({ acted: true }),
+    ],
+    [
+      "a first request that is still running",
+      "unknown",
+      "stripe_idempotency_in_flight",
+      answer({
+        status: 409,
+        body: { error: { type: "idempotency_error", message: "In use." } },
+      }),
+    ],
+    [
+      "a connection lost after the refund was made",
+      "unknown",
+      "stripe_connection_lost",
+      loseAfterActing(),
+    ],
+    ["an answer that never arrives", "unknown", "stripe_timeout", bodyHangs()],
+    ["a rejected request", "unknown", "stripe_invalid_request", invalid()],
+    [
+      "a refund of another payment",
+      "unknown",
+      "stripe_unexpected_object",
+      refunded({ payment_intent: "pi_other" }),
+    ],
+    [
+      "a refund of another amount",
+      "unknown",
+      "stripe_unexpected_object",
+      refunded({ amount: 6999 }),
+    ],
+    [
+      "a refund for another operation",
+      "unknown",
+      "stripe_unexpected_object",
+      refunded({ metadata: { ...metadata, asym_operation: intake } }),
+    ],
+    [
+      "a request turned away by the rate limit",
+      "not_performed",
+      "stripe_rate_limited",
+      rateLimited(),
+    ],
+  ])("reports %s as %s", async (_name, result, errorCode, reply) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
     });
 
-    expect(rpc).toHaveBeenLastCalledWith(
-      "record_provider_operation_result",
-      expect.objectContaining({
-        p_result: unknownResult,
-      }),
-    );
+    const pending = run({}, reply);
+    await vi.advanceTimersByTimeAsync(45_000);
+    const { requests, rpc } = await pending;
+
+    expect(requests).toHaveLength(1);
+    expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
+      p_operation_id: operation,
+      p_attempt: 1,
+      p_result: { result, error_code: errorCode, retry_delay_seconds: 30 },
+    });
   });
 });
 
