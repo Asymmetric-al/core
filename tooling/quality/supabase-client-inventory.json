@@ -5691,7 +5691,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1186,
+    "line": 1192,
     "column": 26,
     "kind": "wrapper",
     "name": "sessionFor",
@@ -5700,7 +5700,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1187,
+    "line": 1193,
     "column": 9,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5709,7 +5709,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1193,
+    "line": 1199,
     "column": 15,
     "kind": "call",
     "name": "sessionFor",
@@ -5718,7 +5718,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1201,
+    "line": 1207,
     "column": 15,
     "kind": "call",
     "name": "sessionFor",
@@ -5727,7 +5727,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1276,
+    "line": 1282,
     "column": 29,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5736,7 +5736,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1312,
+    "line": 1318,
     "column": 29,
     "kind": "factory",
     "name": "createClient",
@@ -5746,7 +5746,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1392,
+    "line": 1398,
     "column": 34,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5755,7 +5755,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1537,
+    "line": 1543,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5764,7 +5764,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1600,
+    "line": 1606,
     "column": 46,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5773,7 +5773,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1616,
+    "line": 1622,
     "column": 48,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5782,7 +5782,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1735,
+    "line": 1741,
     "column": 32,
     "kind": "call",
     "name": "createRequestSessionClient",
