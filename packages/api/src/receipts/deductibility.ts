@@ -186,40 +186,34 @@ function factsOf(
     is_confirmed: source !== "built_in",
   };
 
-  switch (answer.deductibility_policy) {
-    case "has_goods_services": {
-      const deductible = Math.max(0, line.amount - value);
+  if (answer.deductibility_policy === "has_goods_services") {
+    const deductible = Math.max(0, line.amount - value);
 
-      return {
-        ...facts,
-        deductible_amount: deductible,
-        goods_services_fmv: value,
-        quid_pro_quo: answer.quid_pro_quo,
-        is_deductible: deductible > 0,
-      };
-    }
-
-    case "in_kind": {
-      return {
-        ...facts,
-        deductible_amount: null,
-        in_kind_description: answer.in_kind_description,
-        is_deductible: false,
-      };
-    }
-
-    case "non_deductible": {
-      return { ...facts, deductible_amount: 0, is_deductible: false };
-    }
-
-    default: {
-      return {
-        ...facts,
-        deductible_amount: line.amount,
-        is_deductible: true,
-      };
-    }
+    return {
+      ...facts,
+      deductible_amount: deductible,
+      goods_services_fmv: value,
+      quid_pro_quo: answer.quid_pro_quo,
+      is_deductible: deductible > 0,
+    };
   }
+
+  if (answer.deductibility_policy === "in_kind") {
+    return {
+      ...facts,
+      deductible_amount: null,
+      in_kind_description: answer.in_kind_description,
+      is_deductible: false,
+    };
+  }
+
+  const isDeductible = answer.deductibility_policy === "fully_deductible";
+
+  return {
+    ...facts,
+    deductible_amount: isDeductible ? line.amount : 0,
+    is_deductible: isDeductible,
+  };
 }
 
 function feeCoverFacts(
@@ -246,7 +240,7 @@ export function resolveDeductibility(
   input: DeductibilityInput,
 ): GiftDeductibility {
   const decided = input.lines
-    .filter((line) => !line.is_fee_cover || line.override)
+    .filter((line) => !line.is_fee_cover || line.override !== null)
     .map((line) => ({ line, decision: decide(line, input) }));
 
   const values = valuesByLine(decided);
