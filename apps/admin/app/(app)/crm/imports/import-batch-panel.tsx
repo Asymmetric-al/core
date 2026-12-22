@@ -457,7 +457,7 @@ export function ImportBatchPanel({ status }: { status: Status }) {
         ) : null}
         {status.discard_at ? (
           <p className="text-sm text-muted-foreground">
-            {`This draft and its file will be discarded on or after ${new Date(status.discard_at).toLocaleDateString("en-US", { dateStyle: "long" })}.`}
+            {`If nothing changes, this draft and its file can be discarded from ${new Date(status.discard_at).toLocaleDateString("en-US", { dateStyle: "long" })}.`}
           </p>
         ) : null}
         {status.problem ? (
