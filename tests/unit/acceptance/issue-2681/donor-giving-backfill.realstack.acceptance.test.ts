@@ -351,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const status = await main(
         argv,
-        {},
+        { NODE_ENV: "test" },
         {
           run: async (sql: string) => {
             const rebuilds = sql.includes("rebuild_donor_giving(");

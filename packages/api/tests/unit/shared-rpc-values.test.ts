@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { commandHttpError, runCommand } from "../../src/shared/command-rpc";
-import { coerceString, getNestedName } from "../../src/shared/json-coerce";
+import { coerceString } from "../../src/shared/json-coerce";
 import { parseRpcObject } from "../../src/shared/parse-rpc-object";
 
 describe("reaction RPC result", () => {
@@ -28,10 +28,6 @@ describe("untrusted text fields", () => {
     expect(coerceString({ value: { value: "nested" } })).toBeNull();
     expect(coerceString(1n)).toBeNull();
     expect(coerceString(Symbol("invalid"))).toBeNull();
-    expect(getNestedName({ name: false, fullName: "later" })).toBe("false");
-    expect(getNestedName({ firstName: { value: " Ada " }, lastName: 0 })).toBe(
-      "Ada 0",
-    );
   });
 });
 

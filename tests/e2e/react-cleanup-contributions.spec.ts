@@ -412,12 +412,14 @@ for (const surface of ["Hub", "CRM"]) {
           .getByRole("button", { name: "Refund gift", exact: true })
           .click();
         await expect.poll(() => posts.length).toBe(1);
-        expect(posts[0].sourceSurface).toBe(
-          surface === "Hub" ? "contributions_hub" : "donor_crm_record",
+        const post = actionPostSchema.parse(posts[0]);
+
+        expect(post.sourceSurface).toBe(
+          surface === "Hub" ? "contribution_hub" : "donor_crm_record",
         );
-        expect(posts[0].expectedRevision).toBe("2026-05-26T00:00:00.000Z#0");
-        expect(posts[0].payload.amount).toBe(5000);
-        expect(posts[0].idempotencyKey).toEqual(expect.any(String));
+        expect(post.expectedRevision).toBe("2026-05-26T00:00:00.000Z#0");
+        expect(post.payload.amount).toBe(5000);
+        expect(post.idempotencyKey).toEqual(expect.any(String));
 
         await verifyRefundOutcome(
           page,
@@ -615,7 +617,8 @@ test("applies the reviewed posted amount from the contribution detail", async ({
   await page.addScriptTag({ content: bundleState.javascript });
   await page.getByRole("button", { name: "Open Hub gift" }).click();
   const panel = page.getByRole("region", { name: "Posted gift requests" });
-  await panel.getByLabel("Amount in cents").fill("1250");
+  await panel.getByLabel("Amount (USD)").fill("12.50");
+  await expect(panel.getByText("Change amount: $12.50")).toBeVisible();
   await panel.getByLabel("Request reason").fill("Reviewed posted gift");
   await panel.getByRole("checkbox", { name: "Confirm this request" }).check();
   await panel.getByRole("button", { name: "Apply correction" }).click();

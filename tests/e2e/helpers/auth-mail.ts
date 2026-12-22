@@ -10,15 +10,6 @@ import { isLocalHostname } from "../playwright-shared";
 const createdUserSchema = z.object({ id: z.string() });
 const profileRowsSchema = z.array(z.object({ user_id: z.string() }));
 
-const mailpitSearchSchema = z.object({
-  messages: z.array(z.object({ ID: z.string(), Subject: z.string() })),
-});
-
-const mailpitMessageSchema = z.object({
-  HTML: z.string().optional(),
-  Text: z.string().optional(),
-});
-
 /**
  * Helpers for e2e journeys that need a real Supabase Auth email: a local
  * Supabase stack (`supabase start`) and its mail catcher (Mailpit).
@@ -359,90 +350,4 @@ export async function passwordSignInStatus(
   );
 
   return response.status;
-}
-
-/**
- * Sends one recovery email through the Auth API to a throwaway login. The
- * first message a freshly started local stack sends can outlast Auth's
- * 10-second request deadline while the mail connection is set up, which
- * would fail whichever journey happened to send first.
- */
-export async function warmUpAuthMailer(env: AuthMailEnv) {
-  const email = uniqueTestEmail("auth-mail-warm-up");
-
-  const userId = await createConfirmedUser(env, {
-    email,
-    password: "warm up phrase",
-    membership: { role: "donor" },
-  });
-
-  try {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const response = await fetch(`${env.supabaseUrl}/auth/v1/recover`, {
-        method: "POST",
-        headers: { apikey: env.anonKey, "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-
-      if (response.ok) {
-        return;
-      }
-    }
-
-    throw new Error("The local Auth mailer did not send a message.");
-  } finally {
-    await deleteUser(env, userId);
-  }
-}
-
-/**
- * Waits for the newest message to `to` whose subject matches, and returns
- * the Supabase Auth link in it (`…/auth/v1/verify?…`).
- */
-export async function waitForAuthEmailLink(
-  env: AuthMailEnv,
-  input: { to: string; subject: RegExp },
-): Promise<URL> {
-  let messageId: string | null = null;
-  await expect
-    .poll(
-      async () => {
-        const response = await fetch(
-          `${env.mailUrl}/api/v1/search?query=${encodeURIComponent(`to:"${input.to}"`)}`,
-        );
-
-        if (!response.ok) {
-          return null;
-        }
-
-        const { messages } = mailpitSearchSchema.parse(await response.json());
-
-        messageId =
-          messages.find((message) => input.subject.test(message.Subject))?.ID ??
-          null;
-
-        return messageId;
-      },
-      {
-        message: `an email to ${input.to} with subject ${input.subject}`,
-        timeout: 30_000,
-      },
-    )
-    .not.toBeNull();
-
-  const response = await fetch(`${env.mailUrl}/api/v1/message/${messageId}`);
-
-  const { HTML, Text } = mailpitMessageSchema.parse(await response.json());
-
-  const href = /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/.exec(
-    `${HTML ?? ""}\n${Text ?? ""}`,
-  )?.[0];
-
-  expect(href, "the email carries a Supabase Auth link").toBeTruthy();
-
-  if (!href) {
-    throw new Error("The email does not carry a Supabase Auth link.");
-  }
-
-  return new URL(href.replaceAll("&amp;", "&"));
 }

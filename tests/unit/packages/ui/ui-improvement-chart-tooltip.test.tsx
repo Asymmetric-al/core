@@ -47,7 +47,15 @@ function renderTooltip(
         active
         hideLabel
         formatter={formatter}
-        payload={[{ dataKey: "gifts", name: "gifts", value, payload: {} }]}
+        payload={[
+          {
+            graphicalItemId: "gifts",
+            dataKey: "gifts",
+            name: "gifts",
+            value,
+            payload: {},
+          },
+        ]}
       />
     </ChartContainer>,
   );

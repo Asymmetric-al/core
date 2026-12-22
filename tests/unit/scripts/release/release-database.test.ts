@@ -55,6 +55,9 @@ import {
 import { PRODUCTION_HOSTS } from "../../../../scripts/release/vercel-release.mjs";
 import { readSeedExpectations } from "../../../../scripts/verify/seed-counts.mjs";
 
+import type { CommandFixture } from "../support/spawn-fixture";
+import { spawnFixture } from "../support/spawn-fixture";
+
 const SEED_COUNTS: Record<string, number> = Object.fromEntries(
   Object.entries(readSeedExpectations()).map(([table, count]) => {
     const [schema, name] = table.split(".");
@@ -175,45 +178,47 @@ describe("release settings", () => {
 });
 
 /** A fake target database answering the queries the release steps send. */
-function fakeDatabase(state: {
-  cmsNeverAccept?: boolean;
-  defaultsOpen?: boolean;
-  cmsRefusal?: string;
+type FakeDatabase = {
+  cmsNeverAccept: boolean;
+  defaultsOpen: boolean;
+  cmsRefusal: string | undefined;
   refusedRole?: string;
-  defaultsFail?: string;
-  healthFunction?: boolean;
-  environment?: string | null;
-  supabase?: string[];
-  payload?: string[];
-  devMarker?: boolean;
-  heads?: { supabase: string | null; payload: string | null };
+  defaultsFail: string | undefined;
+  healthFunction: boolean;
+  environment: string | null;
+  supabase: string[];
+  payload: string[];
+  devMarker: boolean;
+  heads: { supabase: string | null; payload: string | null };
   /** Logins the replacement leaves with a published password. */
-  publishedLeft?: number;
+  publishedLeft: number;
   /** Logins that carry a published password now (preflight reads it). */
-  publishedLogins?: number;
+  publishedLogins: number;
   /** The replacement's query fails with this message. */
-  replacementFails?: string;
+  replacementFails: string | undefined;
   /**
    * CMS roles whose secret already logs in. By default none does, as on a
    * database the role migration has just made: the roles have no password,
    * so the step refuses the first login and sets one (WP1.6).
    */
-  cmsLogins?: string[];
-  presentationsTable?: boolean;
-  presentations?: { id: string; tenant: string }[];
-  sites?: { id: string; tenantId: string }[];
-  coreSurfaceHostsTable?: boolean;
-  coreSurfaceHosts?: { surface: string; host: string }[];
-  hostWriteLost?: boolean;
-  rescreenWithdrawn?: unknown;
-  rescreenFails?: string;
-}) {
-  const db = {
+  cmsLogins: string[];
+  presentationsTable: boolean;
+  presentations: { id: string; tenant: string }[];
+  sites: { id: string; tenantId: string }[];
+  coreSurfaceHostsTable: boolean;
+  coreSurfaceHosts: { surface: string; host: string }[];
+  hostWriteLost: boolean;
+  rescreenWithdrawn: unknown;
+  rescreenFails: string | undefined;
+};
+
+function fakeDatabase(state: Partial<FakeDatabase>) {
+  const db: FakeDatabase = {
     rescreenWithdrawn: 0,
-    rescreenFails: undefined as string | undefined,
+    rescreenFails: undefined,
     presentationsTable: true,
-    presentations: [] as { id: string; tenant: string }[],
-    sites: [] as { id: string; tenantId: string }[],
+    presentations: [],
+    sites: [],
     coreSurfaceHostsTable: true,
     coreSurfaceHosts: [
       { surface: "donor_account", host: "give.asymmetric.al" },
@@ -222,18 +227,18 @@ function fakeDatabase(state: {
     ],
     hostWriteLost: false,
     healthFunction: true,
-    environment: "disposable" as string | null,
+    environment: "disposable",
     supabase: [...source.supabase],
     payload: [...source.payload],
     devMarker: false,
     publishedLeft: 0,
     publishedLogins: 0,
-    replacementFails: undefined as string | undefined,
-    defaultsFail: undefined as string | undefined,
-    cmsLogins: [] as string[],
+    replacementFails: undefined,
+    defaultsFail: undefined,
+    cmsLogins: [],
     cmsNeverAccept: false,
     defaultsOpen: false,
-    cmsRefusal: undefined as string | undefined,
+    cmsRefusal: undefined,
     heads: {
       supabase:
         state.environment === null ? null : migrationAt(source.supabase, -1),
@@ -383,6 +388,7 @@ function fakeDatabase(state: {
       databaseUrl?: string;
       variables?: Record<string, string>;
       sql?: string;
+      label?: string;
     }) => {
       if (sql?.includes(DEFAULTS_SQL)) {
         events.push("default privileges");
@@ -454,6 +460,11 @@ const passwords = {
 };
 
 const silent = () => {};
+
+const disposable = () =>
+  vi.fn(() => Promise.resolve({ ok: true, kind: "disposable" }));
+
+const timing = { now: undefined, sleep: undefined };
 
 /**
  * A runCommand fake that answers the pinned CLI's version probe, which both
@@ -598,9 +609,15 @@ describe("release database steps", () => {
       ],
     });
 
-    const runCommand = vi.fn();
+    const runCommand = vi.fn<CommandFixture>();
     expect(() =>
-      migrate({ settings: settings(), query, runCommand, log: silent }),
+      migrate({
+        ...timing,
+        settings: settings(),
+        query,
+        runCommand: spawnFixture(runCommand),
+        log: silent,
+      }),
     ).toThrow(/out of order/);
     expect(runCommand).not.toHaveBeenCalled();
     expect(head).toMatch(/^\d{14}$/);
@@ -619,9 +636,15 @@ describe("release database steps", () => {
       payload: source.payload.filter((name) => name !== behind),
     });
 
-    const runCommand = vi.fn();
+    const runCommand = vi.fn<CommandFixture>();
     expect(() =>
-      migrate({ settings: settings(), query, runCommand, log: silent }),
+      migrate({
+        ...timing,
+        settings: settings(),
+        query,
+        runCommand: spawnFixture(runCommand),
+        log: silent,
+      }),
     ).toThrow(
       `1 payload migration(s) out of order: ${behind} precede the database head ${source.payload.at(-1)}`,
     );
@@ -670,15 +693,17 @@ describe("release database steps", () => {
       RELEASE_DATABASE_URL: databaseUrl.replace(ref, "pnmlrbgjiqzzsthsoikm"),
     });
 
-    const runCommand = vi.fn();
+    const runCommand = vi.fn<CommandFixture>();
     const requireDisposable = vi.fn();
     await expect(
       rebuild({
+        ...timing,
+        signoff: undefined,
         settings: development,
         mode: "disposable",
         confirmation: "rebuild pnmlrbgjiqzzsthsoikm",
         query: fakeDatabase({}).query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         requireDisposable,
         log: silent,
       }),
@@ -847,6 +872,7 @@ describe("release database steps", () => {
     });
 
     await rebuild({
+      ...timing,
       settings: previewProject("preview"),
       mode: "first",
       signoff,
@@ -854,7 +880,7 @@ describe("release database steps", () => {
       env: passwords,
       query: fake.query,
       run: fake.run,
-      runCommand,
+      runCommand: spawnFixture(runCommand),
       log: silent,
     });
     expect(order).toEqual(["direct reset", "payload"]);
@@ -870,6 +896,7 @@ describe("release database steps", () => {
     const refused = vi.fn();
     await expect(
       rebuild({
+        ...timing,
         settings: previewProject("production"),
         mode: "first",
         signoff,
@@ -894,11 +921,13 @@ describe("release database steps", () => {
 
     await expect(
       rebuild({
+        ...timing,
+        signoff: undefined,
         settings: settings("preview"),
         mode: "disposable",
         confirmation: `rebuild ${ref}`,
         query: fakeDatabase({ environment: "shared" }).query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         requireDisposable: refuse,
         log: silent,
       }),
@@ -909,11 +938,13 @@ describe("release database steps", () => {
     });
     await expect(
       rebuild({
+        ...timing,
+        signoff: undefined,
         settings: settings("production"),
         mode: "disposable",
         confirmation: `rebuild ${ref}`,
         query: fakeDatabase({}).query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         requireDisposable: vi.fn(),
         log: silent,
       }),
@@ -932,6 +963,8 @@ describe("release database steps", () => {
     });
 
     await rebuild({
+      ...timing,
+      signoff: undefined,
       settings: settings("preview"),
       mode: "disposable",
       confirmation: `rebuild ${ref}`,
@@ -940,8 +973,8 @@ describe("release database steps", () => {
       // The fake's run records "role password" in the same order and lets the
       // fresh role's login succeed once its password is set (WP1.6).
       run: fake.run,
-      runCommand,
-      requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+      runCommand: spawnFixture(runCommand),
+      requireDisposable: disposable(),
       log: silent,
     });
     expect(order).toEqual([
@@ -978,6 +1011,7 @@ describe("release database steps", () => {
       });
 
       await rebuild({
+        ...timing,
         settings: settings(mode === "first" ? "production" : "preview"),
         mode,
         signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -985,8 +1019,8 @@ describe("release database steps", () => {
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
-        requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+        runCommand: spawnFixture(runCommand),
+        requireDisposable: disposable(),
         log: silent,
       });
       expect(fake.events.slice(0, 2)).toEqual(["default privileges", "reset"]);
@@ -1029,6 +1063,7 @@ describe("release database steps", () => {
 
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1036,8 +1071,8 @@ describe("release database steps", () => {
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(
@@ -1063,6 +1098,7 @@ describe("release database steps", () => {
         const runCommand = vi.fn(() => ({ status: 0 }));
         await expect(
           rebuild({
+            ...timing,
             settings: settings(mode === "first" ? "production" : "preview"),
             mode,
             signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1070,8 +1106,8 @@ describe("release database steps", () => {
             env: { ...passwords, RELEASE_SEED_LOGIN_PASSWORD: seed },
             query: fake.query,
             run: fake.run,
-            runCommand,
-            requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+            runCommand: spawnFixture(runCommand),
+            requireDisposable: disposable(),
             log: silent,
           }),
         ).rejects.toThrow(/RELEASE_SEED_LOGIN_PASSWORD .*nothing was reset/);
@@ -1081,18 +1117,115 @@ describe("release database steps", () => {
     },
   );
 
+  it("clears disposable user objects in autocommit steps before supabase db reset without dropping platform", async () => {
+    const fake = fakeDatabase({});
+    const steps: string[] = [];
+
+    const run = vi.fn(
+      (call: {
+        databaseUrl?: string;
+        variables?: Record<string, string>;
+        sql?: string;
+        label?: string;
+      }) => {
+        if (call.sql?.includes(DEFAULTS_SQL)) {
+          steps.push("defaults");
+        } else if (
+          call.label === "clear disposable database objects before reset"
+        ) {
+          steps.push("clear");
+        }
+
+        return fake.run(call);
+      },
+    );
+
+    const runCommand = withPinnedCli((_command: string, args: string[]) => {
+      if (args.includes("reset")) {
+        steps.push("reset");
+      }
+
+      return { status: 0 };
+    });
+
+    await rebuild({
+      ...timing,
+      signoff: undefined,
+      settings: settings("preview"),
+      mode: "disposable",
+      confirmation: `rebuild ${ref}`,
+      env: passwords,
+      query: fake.query,
+      run,
+      runCommand: spawnFixture(runCommand),
+      requireDisposable: disposable(),
+      log: silent,
+    });
+
+    expect(steps).toEqual(["defaults", "clear", "reset"]);
+
+    const clearCall = run.mock.calls.find(
+      ([call]) =>
+        call.label === "clear disposable database objects before reset",
+    );
+
+    assert.isDefined(clearCall);
+    const clearSql = clearCall[0].sql ?? "";
+    expect(clearSql).toContain("DROP TABLE IF EXISTS public.%I CASCADE;");
+    expect(clearSql).toContain("DROP ROUTINE IF EXISTS public.%I(%s) CASCADE;");
+    expect(clearSql).toContain("DROP SCHEMA IF EXISTS cms CASCADE;");
+    expect(clearSql).toContain("DROP SCHEMA IF EXISTS private CASCADE;");
+    expect(clearSql).toContain("DROP SCHEMA IF EXISTS authz CASCADE;");
+    expect(clearSql).toContain("DROP SCHEMA IF EXISTS tenant_guard CASCADE;");
+    expect(clearSql).toContain("deptype = 'e'");
+    expect(clearSql).not.toMatch(/\bBEGIN\b/i);
+    expect(clearSql).not.toMatch(/DROP SCHEMA[^;]*\bplatform\b/i);
+    expect(clearSql).not.toMatch(/DROP SCHEMA[^;]*\bpublic\b/i);
+
+    const firstFake = fakeDatabase({ environment: null });
+    await rebuild({
+      ...timing,
+      settings: settings("production"),
+      mode: "first",
+      signoff: "https://github.com/Asymmetric-al/core/issues/1",
+      confirmation: `rebuild ${ref}`,
+      env: passwords,
+      query: firstFake.query,
+      run: firstFake.run,
+      runCommand: spawnFixture(
+        withPinnedCli((_command: string, args: string[]) => {
+          if (args.includes("reset")) {
+            firstFake.db.environment = "disposable";
+          }
+
+          return { status: 0 };
+        }),
+      ),
+      requireDisposable: disposable(),
+      log: silent,
+    });
+    expect(
+      firstFake.run.mock.calls.some(
+        ([call]) =>
+          call.label === "clear disposable database objects before reset",
+      ),
+    ).toBe(false);
+  });
+
   it("replaces every seeded login's published password right after the reset, sending only a verifier", async () => {
     const fake = fakeDatabase({});
     const logs: string[] = [];
     await rebuild({
+      ...timing,
+      signoff: undefined,
       settings: settings("preview"),
       mode: "disposable",
       confirmation: `rebuild ${ref}`,
       env: passwords,
       query: fake.query,
       run: fake.run,
-      runCommand: withPinnedCli(() => ({ status: 0 })),
-      requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+      runCommand: spawnFixture(withPinnedCli(() => ({ status: 0 }))),
+      requireDisposable: disposable(),
       log: (line: string) => {
         logs.push(line);
       },
@@ -1126,14 +1259,16 @@ describe("release database steps", () => {
     const runCommand = withPinnedCli(() => ({ status: 0 }));
     await expect(
       rebuild({
+        ...timing,
+        signoff: undefined,
         settings: settings("preview"),
         mode: "disposable",
         confirmation: `rebuild ${ref}`,
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
-        requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+        runCommand: spawnFixture(runCommand),
+        requireDisposable: disposable(),
         log: silent,
       }),
     ).rejects.toThrow(/still carry a password published in the repository/);
@@ -1141,8 +1276,10 @@ describe("release database steps", () => {
       runCommand.mock.calls.filter(([c, a]) => !isCliProbe(c, a)),
     ).toHaveLength(1);
     expect(
-      fake.run.mock.calls.map(([call]) => call.sql?.includes(DEFAULTS_SQL)),
-    ).toEqual([true]);
+      fake.run.mock.calls.map(([call]) =>
+        call.sql?.includes(DEFAULTS_SQL) ? "defaults" : call.label,
+      ),
+    ).toEqual(["defaults", "clear disposable database objects before reset"]);
   });
 
   // Council round 3, lens 2 I2: a rebuild that fails between its seed and the
@@ -1188,6 +1325,7 @@ describe("release database steps", () => {
 
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1195,8 +1333,8 @@ describe("release database steps", () => {
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           sleep: () => {},
           log: silent,
         }),
@@ -1246,6 +1384,7 @@ describe("release database steps", () => {
 
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1253,8 +1392,8 @@ describe("release database steps", () => {
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(expected);
@@ -1263,14 +1402,15 @@ describe("release database steps", () => {
 
   it("preflight refuses a database whose postgres defaults in public are open to anon or authenticated", () => {
     const fake = fakeDatabase({ defaultsOpen: true });
-    const runCommand = vi.fn();
+    const runCommand = vi.fn<CommandFixture>();
     expect(() =>
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).toThrow(
@@ -1306,6 +1446,7 @@ describe("release database steps", () => {
 
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1313,8 +1454,8 @@ describe("release database steps", () => {
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(expected);
@@ -1329,11 +1470,12 @@ describe("release database steps", () => {
 
     try {
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand: vi.fn(() => ({ status: 0 })),
+        runCommand: spawnFixture(() => ({ status: 0 })),
         log: silent,
       });
     } catch (error) {
@@ -1387,11 +1529,12 @@ describe("release database steps", () => {
 
     try {
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         sleep: () => {},
         log: silent,
       });
@@ -1430,6 +1573,7 @@ describe("release database steps", () => {
 
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1437,8 +1581,8 @@ describe("release database steps", () => {
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(
@@ -1448,8 +1592,14 @@ describe("release database steps", () => {
       expect(fake.events).toEqual(["default privileges", "seeded logins"]);
       expect(fake.db.publishedLogins).toBe(0);
       expect(
-        fake.run.mock.calls.map(([call]) => call.sql?.includes(DEFAULTS_SQL)),
-      ).toEqual([true]);
+        fake.run.mock.calls.map(([call]) =>
+          call.sql?.includes(DEFAULTS_SQL) ? "defaults" : call.label,
+        ),
+      ).toEqual(
+        mode === "disposable"
+          ? ["defaults", "clear disposable database objects before reset"]
+          : ["defaults"],
+      );
     },
   );
 
@@ -1470,14 +1620,16 @@ describe("release database steps", () => {
 
         try {
           await rebuild({
+            ...timing,
+            signoff: undefined,
             settings: settings("preview"),
             mode: "disposable",
             confirmation: `rebuild ${ref}`,
             env: passwords,
             query: fake.query,
             run: fake.run,
-            runCommand,
-            requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+            runCommand: spawnFixture(runCommand),
+            requireDisposable: disposable(),
             log: silent,
           });
         } catch (error) {
@@ -1493,22 +1645,28 @@ describe("release database steps", () => {
         );
 
         expect(
-          fake.run.mock.calls.map(([call]) => call.sql?.includes(DEFAULTS_SQL)),
-        ).toEqual([true]);
+          fake.run.mock.calls.map(([call]) =>
+            call.sql?.includes(DEFAULTS_SQL) ? "defaults" : call.label,
+          ),
+        ).toEqual([
+          "defaults",
+          "clear disposable database objects before reset",
+        ]);
       }
     },
   );
 
   it("stops a release, before it migrates anything, on a database whose logins carry a published password", () => {
     const fake = fakeDatabase({ publishedLogins: 2 });
-    const runCommand = vi.fn();
+    const runCommand = vi.fn<CommandFixture>();
     expect(() =>
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).toThrow(
@@ -1554,18 +1712,22 @@ describe("release database steps", () => {
     const fake = fakeDatabase({});
     const commands: string[][] = [];
     await rebuild({
+      ...timing,
+      signoff: undefined,
       settings: settings("preview"),
       mode: "disposable",
       confirmation: `rebuild ${ref}`,
       env: passwords,
       query: fake.query,
       run: fake.run,
-      runCommand: withPinnedCli((command: string, args: string[]) => {
-        commands.push([command, ...args.slice(0, 3)]);
+      runCommand: spawnFixture(
+        withPinnedCli((command: string, args: string[]) => {
+          commands.push([command, ...args.slice(0, 3)]);
 
-        return { status: 0 };
-      }),
-      requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          return { status: 0 };
+        }),
+      ),
+      requireDisposable: disposable(),
       log: silent,
     });
     expect(commands[0]).toEqual([
@@ -1606,6 +1768,7 @@ describe("release database steps", () => {
     });
 
     await rebuild({
+      ...timing,
       settings: settings(),
       mode: "first",
       signoff:
@@ -1614,7 +1777,7 @@ describe("release database steps", () => {
       env: passwords,
       query: fake.query,
       run: fake.run,
-      runCommand,
+      runCommand: spawnFixture(runCommand),
       requireDisposable: vi.fn(() => {
         throw new Error(
           "the first rebuild must not ask for the disposable marker",
@@ -1659,6 +1822,7 @@ describe("release database steps", () => {
 
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff:
@@ -1667,8 +1831,8 @@ describe("release database steps", () => {
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(
@@ -1688,6 +1852,7 @@ describe("release database steps", () => {
       const commands: string[] = [];
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff,
@@ -1695,7 +1860,7 @@ describe("release database steps", () => {
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand: vi.fn((command: string, args: string[]) => {
+          runCommand: spawnFixture((command: string, args: string[]) => {
             // The first rebuild checks the installed CLI's version first.
             if (args[0] === "--version") {
               return { status: 0, stdout: pinnedSupabaseCliVersion() };
@@ -1707,14 +1872,20 @@ describe("release database steps", () => {
 
             return { status: 0 };
           }),
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(/not marked disposable after the migrations/);
       expect(commands).toHaveLength(1);
       expect(
-        fake.run.mock.calls.map(([call]) => call.sql?.includes(DEFAULTS_SQL)),
-      ).toEqual([true]);
+        fake.run.mock.calls.map(([call]) =>
+          call.sql?.includes(DEFAULTS_SQL) ? "defaults" : call.label,
+        ),
+      ).toEqual(
+        mode === "disposable"
+          ? ["defaults", "clear disposable database objects before reset"]
+          : ["defaults"],
+      );
     }
   });
 
@@ -1734,6 +1905,7 @@ describe("release database steps", () => {
 
       await expect(
         rebuild({
+          ...timing,
           settings: settings("preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1744,8 +1916,8 @@ describe("release database steps", () => {
             input.sql.startsWith("SELECT count(*) FROM")
               ? 0
               : fake.query(input),
-          runCommand,
-          requireDisposable: () => ({ ok: true }),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(/seed.*before Payload/i);
@@ -1771,6 +1943,7 @@ describe("release database steps", () => {
       assert.isDefined(profileCount);
       await expect(
         rebuild({
+          ...timing,
           settings: settings("preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -1781,8 +1954,8 @@ describe("release database steps", () => {
             input.sql === `SELECT count(*) FROM ${profiles};`
               ? profileCount + 1
               : fake.query(input),
-          runCommand,
-          requireDisposable: () => ({ ok: true }),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(/seed.*before Payload/i);
@@ -1794,35 +1967,38 @@ describe("release database steps", () => {
     const marked = fakeDatabase({});
     await expect(
       rebuild({
+        ...timing,
         settings: settings(),
         mode: "first",
         signoff: "https://github.com/Asymmetric-al/core/issues/1",
         confirmation: `rebuild ${ref}`,
         query: marked.query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).rejects.toThrow(/recorded head/);
     const unmarked = fakeDatabase({ environment: null });
     await expect(
       rebuild({
+        ...timing,
         settings: settings(),
         mode: "first",
         signoff: "yes please",
         confirmation: `rebuild ${ref}`,
         query: unmarked.query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).rejects.toThrow(/census sign-off/);
     await expect(
       rebuild({
+        ...timing,
         settings: settings(),
         mode: "first",
         signoff: "https://github.com/Asymmetric-al/core/issues/1",
         confirmation: "rebuild",
         query: unmarked.query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).rejects.toThrow(/to confirm/);
@@ -1837,14 +2013,15 @@ describe("release database steps", () => {
     const withRealCa = { ...settings(), databaseCa: REAL_CA };
     const calls: string[][] = [];
 
-    const migrations: { env: Record<string, string>; source: string }[] = [];
+    const migrations: { env: NodeJS.ProcessEnv; source: string }[] = [];
 
     const runCommand = vi.fn(
       (
         command: string,
         args: string[],
-        options: { env: Record<string, string> },
+        options: Parameters<CommandFixture>[2],
       ) => {
+        assert.isDefined(options.env);
         calls.push([
           command,
           ...args.filter((a) => !a.startsWith("postgresql://")),
@@ -1868,11 +2045,12 @@ describe("release database steps", () => {
     );
 
     migrate({
+      ...timing,
       settings: withRealCa,
       env: passwords,
       query,
       run,
-      runCommand,
+      runCommand: spawnFixture(runCommand),
       log: silent,
     });
     expect(events).toEqual([
@@ -1940,11 +2118,12 @@ describe("release database steps", () => {
 
     try {
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       });
     } catch (error) {
@@ -2006,11 +2185,12 @@ describe("release database steps", () => {
 
     try {
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       });
     } catch (error) {
@@ -2046,11 +2226,12 @@ describe("release database steps", () => {
 
     try {
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       });
     } catch (error) {
@@ -2088,11 +2269,12 @@ describe("release database steps", () => {
 
     expect(() =>
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).toThrow(
@@ -2118,11 +2300,12 @@ describe("release database steps", () => {
 
     try {
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       });
     } catch (error) {
@@ -2169,11 +2352,12 @@ describe("release database steps", () => {
 
     try {
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       });
     } catch (error) {
@@ -2204,11 +2388,12 @@ describe("release database steps", () => {
     }));
 
     migrate({
+      ...timing,
       settings: settings(),
       env: passwords,
       query: fake.query,
       run: fake.run,
-      runCommand,
+      runCommand: spawnFixture(runCommand),
       log: silent,
     });
     expect(fake.events).not.toContain("default privileges");
@@ -2239,11 +2424,12 @@ describe("release database steps", () => {
 
       try {
         migrate({
+          ...timing,
           settings: settings(),
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
+          runCommand: spawnFixture(runCommand),
           log: (line: string) => {
             lines.push(line);
           },
@@ -2319,21 +2505,24 @@ describe("release database steps", () => {
       const children: {
         command: string;
         args: string[];
-        env: Record<string, string>;
+        env: NodeJS.ProcessEnv;
         ca?: string;
       }[] = [];
 
       migrate({
+        ...timing,
         settings: settings(),
         env: passwords,
         query,
         run,
-        runCommand: vi.fn(
+        runCommand: spawnFixture(
           (
             command: string,
             args: string[],
-            options: { env: Record<string, string> },
+            options: Parameters<CommandFixture>[2],
           ) => {
+            assert.isDefined(options.env);
+
             const ca = options.env.PGSSLROOTCERT
               ? readFileSync(options.env.PGSSLROOTCERT, "utf-8")
               : undefined;
@@ -2399,9 +2588,10 @@ describe("release database steps", () => {
 
     expect(() =>
       migrate({
+        ...timing,
         settings: withQueryPassword,
         query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).toThrow(/password in its query.*login part/);
@@ -2412,9 +2602,9 @@ describe("release database steps", () => {
   it("stops Payload's migration of a TLS target when the release environment holds no CA", () => {
     const runCommand = vi.fn(() => ({ status: 0 }));
     const noCa = { ...settings(), databaseCa: undefined };
-    expect(() => payloadMigrate({ settings: noCa, runCommand })).toThrow(
-      /RELEASE_DATABASE_SSL_CA is not set/,
-    );
+    expect(() =>
+      payloadMigrate({ settings: noCa, runCommand: spawnFixture(runCommand) }),
+    ).toThrow(/RELEASE_DATABASE_SSL_CA is not set/);
     expect(runCommand).not.toHaveBeenCalled();
   });
 
@@ -3142,7 +3332,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
   type Child = {
     args: string[];
-    env: Record<string, string>;
+    env: NodeJS.ProcessEnv;
     sites: { id: string; tenantId: string }[];
     stdio: unknown;
   };
@@ -3160,19 +3350,17 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       (
         command: string,
         args: string[],
-        options: {
-          env: Record<string, string>;
-          input?: string;
-          stdio?: unknown;
-        },
+        options: Parameters<CommandFixture>[2],
       ) => {
+        assert.isDefined(options.env);
+
         if (command === "supabase" && args[0] === "--version") {
           return { status: 0, stdout: `${pinnedSupabaseCliVersion()}\n` };
         }
 
         if (command === "bun" && args[0] === SWEEP) {
           fake.events.push("sweep");
-          const sites: unknown = JSON.parse(options.input ?? "null");
+          const sites: unknown = JSON.parse(z.string().parse(options.input));
           assert(
             Array.isArray(sites) && sites.every(isSweptSite),
             "the sweep's input",
@@ -3210,15 +3398,16 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
   const migrateWith = (
     fake: ReturnType<typeof fakeDatabase>,
-    runCommand: ReturnType<typeof vi.fn>,
+    runCommand: CommandFixture,
     log: (line: string) => void = silent,
   ) =>
     migrate({
+      ...timing,
       settings: settings(),
       env: passwords,
       query: fake.query,
       run: fake.run,
-      runCommand,
+      runCommand: spawnFixture(runCommand),
       log,
     });
 
@@ -3281,11 +3470,12 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
     expect(() =>
       migrate({
+        ...timing,
         settings: withoutRuntime,
         env: { ...passwords, RELEASE_CMS_RUNTIME_PASSWORD: undefined },
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: silent,
       }),
     ).toThrow(/RELEASE_CMS_RUNTIME_PASSWORD/);
@@ -3438,12 +3628,12 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       { ...base, cmsRuntimeDatabaseUrl: undefined },
     ]) {
       const query = vi.fn();
-      const runCommand = vi.fn();
+      const runCommand = vi.fn<CommandFixture>();
       expect(() =>
         sweepSitePresentations({
           settings: changed,
           query,
-          runCommand,
+          runCommand: spawnFixture(runCommand),
           log: silent,
         }),
       ).toThrow(ReleaseStopError);
@@ -3462,6 +3652,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
       const { runCommand, children } = sweeping(fake);
       await rebuild({
+        ...timing,
         settings: settings(mode === "first" ? "production" : "preview"),
         mode,
         signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -3469,8 +3660,8 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         env: passwords,
         query: fake.query,
         run: fake.run,
-        runCommand,
-        requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+        runCommand: spawnFixture(runCommand),
+        requireDisposable: disposable(),
         log: silent,
       });
       expect(fake.events.slice(-2)).toEqual(["payload", "sweep"]);
@@ -3499,6 +3690,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
       await expect(
         rebuild({
+          ...timing,
           settings: withoutRuntime,
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -3506,8 +3698,8 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
           env: { ...passwords, RELEASE_CMS_RUNTIME_PASSWORD: undefined },
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(/RELEASE_CMS_RUNTIME_PASSWORD/);
@@ -3540,11 +3732,12 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       const runCommand = vi.fn(() => ({ status: 0 }));
       expect(() =>
         migrate({
+          ...timing,
           settings: settingsFor("production"),
           env,
           query: fake.query,
           run: fake.run,
-          runCommand,
+          runCommand: spawnFixture(runCommand),
           log: silent,
         }),
       ).toThrow(refusal);
@@ -3559,6 +3752,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         const commands = vi.fn(() => ({ status: 0 }));
         await expect(
           rebuild({
+            ...timing,
             settings: settingsFor(mode === "first" ? "production" : "preview"),
             mode,
             signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -3566,8 +3760,8 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
             env,
             query: target.query,
             run: target.run,
-            runCommand: commands,
-            requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+            runCommand: spawnFixture(commands),
+            requireDisposable: disposable(),
             log: silent,
           }),
         ).rejects.toThrow(refusal);
@@ -3585,8 +3779,10 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       (
         command: string,
         args: string[],
-        options: { env: Record<string, string> },
+        options: Parameters<CommandFixture>[2],
       ) => {
+        assert.isDefined(options.env);
+
         if (command === "bun" && args[0] === SWEEP) {
           const sent = options.env.PAYLOAD_SECRET;
           assert.isDefined(sent, "PAYLOAD_SECRET");
@@ -3647,8 +3843,10 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       (
         command: string,
         args: string[],
-        options: { env: Record<string, string> },
+        options: Parameters<CommandFixture>[2],
       ) => {
+        assert.isDefined(options.env);
+
         if (command === "bun" && args[0] === SWEEP) {
           const runtimeUri = options.env.PAYLOAD_DATABASE_URI;
           assert.isDefined(runtimeUri, "PAYLOAD_DATABASE_URI");
@@ -3672,6 +3870,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
     try {
       migrate({
+        ...timing,
         settings: readReleaseSettings({
           RELEASE_ENVIRONMENT: "production",
           RELEASE_SUPABASE_PROJECT_REF: ref,
@@ -3683,7 +3882,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         env,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: (line: string) => {
           lines.push(line);
         },
@@ -3717,7 +3916,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       sweepSitePresentations({
         settings: settings(),
         query: fake.query,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: (line: string) => {
           lines.push(line);
         },
@@ -3758,6 +3957,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       const { runCommand, children } = sweeping(fake);
       await expect(
         rebuild({
+          ...timing,
           settings: settings(mode === "first" ? "production" : "preview"),
           mode,
           signoff: "https://github.com/Asymmetric-al/core/issues/1",
@@ -3765,8 +3965,8 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
           env: passwords,
           query: fake.query,
           run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+          runCommand: spawnFixture(runCommand),
+          requireDisposable: disposable(),
           log: silent,
         }),
       ).rejects.toThrow(new RegExp(`still pending[\\s\\S]*${pending}`));
@@ -3839,12 +4039,13 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
 
     try {
       const input = {
+        ...timing,
         settings: settings(options.environment ?? "production"),
         env: passwords,
         root: options.root,
         query: fake.query,
         run: fake.run,
-        runCommand,
+        runCommand: spawnFixture(runCommand),
         log: (line: string) => {
           lines.push(line);
         },

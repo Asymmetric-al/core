@@ -17,6 +17,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { verifyDesignSystemHealth } from "../../../tooling/eslint-config/health.mjs";
 
 const rootDir = fileURLToPath(new URL("../../../", import.meta.url));
+
+function workspaceHealth(root: string, workspace: string) {
+  const options = { rootDir: root, workspace };
+
+  return verifyDesignSystemHealth(options);
+}
+
 const temporaryRoots: string[] = [];
 
 afterEach(async () => {
@@ -198,9 +205,9 @@ describe("design-system health", () => {
   ])(
     "proves discovery through %s's own configuration",
     async (workspace) => {
-      const result = await verifyDesignSystemHealth({ rootDir, workspace });
+      const result = await workspaceHealth(rootDir, workspace);
       expect(result.workspaces).toHaveLength(1);
-      expect(result.workspaces[0].workspace).toBe(workspace);
+      expect(result.workspaces[0]?.workspace).toBe(workspace);
     },
     120_000,
   );
@@ -208,10 +215,7 @@ describe("design-system health", () => {
   it("uses an isolated copy of real components and the exported Core policy", async () => {
     const fixtureRoot = await createFixture();
     await expect(
-      verifyDesignSystemHealth({
-        rootDir: fixtureRoot,
-        workspace: "apps/donor",
-      }),
+      workspaceHealth(fixtureRoot, "apps/donor"),
     ).resolves.toMatchObject({
       workspaces: [{ workspace: "apps/donor" }],
     });
@@ -220,10 +224,7 @@ describe("design-system health", () => {
   it("discovers imported variants and fails closed after their helper changes", async () => {
     const fixtureRoot = await createFixture();
     await expect(
-      verifyDesignSystemHealth({
-        rootDir: fixtureRoot,
-        workspace: "apps/donor",
-      }),
+      workspaceHealth(fixtureRoot, "apps/donor"),
     ).resolves.toMatchObject({ workspaces: [{ workspace: "apps/donor" }] });
     await writeFile(
       path.join(
@@ -236,63 +237,42 @@ describe("design-system health", () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 1100);
     });
-    await expect(
-      verifyDesignSystemHealth({
-        rootDir: fixtureRoot,
-        workspace: "apps/donor",
-      }),
-    ).rejects.toThrow(/Button|definition/i);
+    await expect(workspaceHealth(fixtureRoot, "apps/donor")).rejects.toThrow(
+      /Button|definition/i,
+    );
   }, 120_000);
 
   it("rejects a missing theme import instead of accepting fallback analysis", async () => {
     const fixtureRoot = await createFixture({ brokenTheme: true });
-    await expect(
-      verifyDesignSystemHealth({
-        rootDir: fixtureRoot,
-        workspace: "apps/donor",
-      }),
-    ).rejects.toThrow(
+    await expect(workspaceHealth(fixtureRoot, "apps/donor")).rejects.toThrow(
       /design-system health.*apps\/donor.*(theme|Tailwind|semantic)/i,
     );
   }, 120_000);
 
   it("rejects unresolved primitive definitions even if the import is recognized", async () => {
     const fixtureRoot = await createFixture({ brokenButton: true });
-    await expect(
-      verifyDesignSystemHealth({
-        rootDir: fixtureRoot,
-        workspace: "apps/donor",
-      }),
-    ).rejects.toThrow(
+    await expect(workspaceHealth(fixtureRoot, "apps/donor")).rejects.toThrow(
       /design-system health.*apps\/donor.*(Button|definition)/i,
     );
   }, 120_000);
 
   it("rejects a missing primitive import instead of trusting a familiar name", async () => {
     const fixtureRoot = await createFixture({ missingButton: true });
-    await expect(
-      verifyDesignSystemHealth({
-        rootDir: fixtureRoot,
-        workspace: "apps/donor",
-      }),
-    ).rejects.toThrow(
+    await expect(workspaceHealth(fixtureRoot, "apps/donor")).rejects.toThrow(
       /design-system health.*apps\/donor.*(Button|definition)/i,
     );
   }, 120_000);
 
   it("rejects a later config entry that weakens a rule", async () => {
     const fixtureRoot = await createFixture({ disabledRule: true });
-    await expect(
-      verifyDesignSystemHealth({
-        rootDir: fixtureRoot,
-        workspace: "apps/donor",
-      }),
-    ).rejects.toThrow(/shadcn\/no-restyle.*error/i);
+    await expect(workspaceHealth(fixtureRoot, "apps/donor")).rejects.toThrow(
+      /shadcn\/no-restyle.*error/i,
+    );
   });
 
   it("rejects unsupported workspace names", async () => {
-    await expect(
-      verifyDesignSystemHealth({ rootDir, workspace: "../elsewhere" }),
-    ).rejects.toThrow(/unsupported.*workspace/i);
+    await expect(workspaceHealth(rootDir, "../elsewhere")).rejects.toThrow(
+      /unsupported.*workspace/i,
+    );
   });
 });
