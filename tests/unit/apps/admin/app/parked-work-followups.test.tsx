@@ -413,7 +413,9 @@ function sentDecisions() {
     );
 }
 
-async function openDecision(ui: ReturnType<typeof show>, name?: string) {
+type Queue = ReturnType<typeof show>;
+
+async function openDecision(ui: Queue, name?: string) {
   const item = within(await ui.findByRole("listitem"));
   fireEvent.click(item.getByRole("button", { name }));
   fireEvent.change(item.getByLabelText("Decision reason"), {
@@ -424,7 +426,7 @@ async function openDecision(ui: ReturnType<typeof show>, name?: string) {
   );
 }
 
-test("keeps Save disabled until the allocations equal the verified capture, then sends those lines", async () => {
+function holdCollection(collectedAmount: number, collectedCurrency: string) {
   request.mockImplementation(async (url, options) => {
     const path = new URL(url, "http://localhost");
 
@@ -441,8 +443,14 @@ test("keeps Save disabled until the allocations equal the verified capture, then
       });
     }
 
+    if (path.pathname === "/api/admin/missionaries") {
+      return Response.json({
+        missionaries: [{ id: "ada", profile: { full_name: "Ada Field" } }],
+      });
+    }
+
     if (path.searchParams.has("target")) {
-      return Response.json(["field", "water"]);
+      return Response.json(["field", "water", "ada"]);
     }
 
     return Response.json({
@@ -452,45 +460,60 @@ test("keeps Save disabled until the allocations equal the verified capture, then
           requiresLines: true,
           amount: 10_300,
           currency: "usd",
-          collectedAmount: 7805,
-          collectedCurrency: "usd",
+          collectedAmount,
+          collectedCurrency,
         },
       ],
       next: null,
     });
   });
+}
+
+function allocate(ui: Queue, index: number, amount: string) {
+  const field = ui.getAllByLabelText(/^Amount \(/)[index];
+  assert.isDefined(field);
+  fireEvent.change(field, { target: { value: amount } });
+}
+
+async function choose(ui: Queue, index: number, label: string, name: string) {
+  const select = ui.getAllByRole("combobox", { name: label })[index];
+  assert.isDefined(select);
+  fireEvent.click(select);
+  fireEvent.click(await ui.findByRole("option", { name }));
+}
+
+test("keeps Save disabled until the allocations equal the verified capture, then sends those lines", async () => {
+  holdCollection(7805, "usd");
   const ui = show();
   await openDecision(ui);
+  expect(ui.getByText("Verified collection $78.05")).toBeTruthy();
   const save = ui.getByRole("button", { name: "Save decision" });
-
-  const allocate = (index: number, amount: string) => {
-    const field = ui.getAllByLabelText("Amount (USD)")[index];
-    assert.isDefined(field);
-    fireEvent.change(field, { target: { value: amount } });
-  };
-
-  const choose = async (index: number, name: string) => {
-    const select = ui.getAllByRole("combobox", { name: "Fund" })[index];
-    assert.isDefined(select);
-    fireEvent.click(select);
-    fireEvent.click(await ui.findByRole("option", { name }));
-  };
-
-  await choose(0, "Field education");
+  await choose(ui, 0, "Fund", "Field education");
 
   for (const amount of ["103.00", "78.06", "78.04", "50.00"]) {
-    allocate(0, amount);
+    allocate(ui, 0, amount);
     expect(save, amount).toHaveProperty("disabled", true);
   }
 
   fireEvent.click(ui.getByRole("button", { name: "Add allocation" }));
-  allocate(1, "28.05");
+  allocate(ui, 1, "28.05");
   expect(save, "no destination").toHaveProperty("disabled", true);
-  await choose(1, "Clean water");
+  await choose(ui, 1, "Fund", "Clean water");
   expect(save).toHaveProperty("disabled", false);
-  allocate(1, "28.04");
-  expect(save, "one cent short").toHaveProperty("disabled", true);
-  allocate(1, "28.05");
+
+  for (const [first, second] of [
+    ["50.00", "28.04"],
+    ["78.05", "0.00"],
+    ["100.00", "-21.95"],
+    ["78.05", ""],
+  ] as const) {
+    allocate(ui, 0, first);
+    allocate(ui, 1, second);
+    expect(save, `${first} and "${second}"`).toHaveProperty("disabled", true);
+  }
+
+  allocate(ui, 0, "50.00");
+  allocate(ui, 1, "28.05");
   fireEvent.click(save);
   await ui.findByText("Verified outcome recorded.");
   expect(sentDecisions()).toEqual([
@@ -507,6 +530,31 @@ test("keeps Save disabled until the allocations equal the verified capture, then
         { fund_id: "water", amount: 2805 },
       ],
     },
+  ]);
+});
+
+test("reads a yen collection in whole yen and sends a missionary's line as a missionary's", async () => {
+  holdCollection(7805, "jpy");
+  const ui = show();
+  await openDecision(ui);
+  expect(ui.getByText("Verified collection ¥7,805")).toBeTruthy();
+  expect(ui.getByLabelText("Amount (JPY)")).toBeTruthy();
+  const save = ui.getByRole("button", { name: "Save decision" });
+  await choose(ui, 0, "Fund", "Field education");
+  allocate(ui, 0, "78.05");
+  expect(save, "read as dollars").toHaveProperty("disabled", true);
+  allocate(ui, 0, "7805");
+  expect(save).toHaveProperty("disabled", false);
+  await choose(ui, 0, "Destination type", "Missionary");
+  expect(save, "the fund is no longer the destination").toHaveProperty(
+    "disabled",
+    true,
+  );
+  await choose(ui, 0, "Missionary", "Ada Field");
+  fireEvent.click(save);
+  await ui.findByText("Verified outcome recorded.");
+  expect(sentDecisions()).toMatchObject([
+    { lines: [{ missionary_id: "ada", amount: 7805 }] },
   ]);
 });
 
