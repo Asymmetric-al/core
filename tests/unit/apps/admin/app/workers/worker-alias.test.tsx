@@ -538,7 +538,7 @@ describe("AL-2671: staff see which workers need a different public alias", () =>
     page.warnings = [{ assignmentId: HERON, sources: ["display_name"] }];
     const all = show(<WorkersDirectory />);
     await expect(
-      screen.findByText("1 worker needs a different public alias"),
+      screen.findByText("1 public alias to change"),
     ).resolves.toBeTruthy();
     const link = screen.getByRole("link", { name: "Show this worker" });
     expect(link.getAttribute("href")).toContain("/workers?review=alias");
@@ -576,7 +576,7 @@ describe("AL-2671: staff see which workers need a different public alias", () =>
     ];
     const two = show(<WorkersDirectory />);
     await expect(
-      screen.findByText("2 workers need a different public alias"),
+      screen.findByText("2 public aliases to change"),
     ).resolves.toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Show these workers" }),
@@ -605,7 +605,7 @@ describe("AL-2671: staff see which workers need a different public alias", () =>
     ];
     const first = show(<WorkerRecord />);
     await expect(
-      screen.findByText("This worker needs a different public alias"),
+      screen.findByText("Public alias to change"),
     ).resolves.toBeTruthy();
     expect(
       screen.getByText(
@@ -633,7 +633,7 @@ describe("AL-2671: staff see which workers need a different public alias", () =>
       expect(reads).toContain("/api/admin/workers/alias-warnings"),
     );
     await screen.findByRole("button", { name: "Restrict Worker Kestrel" });
-    expect(screen.queryByText(/different public alias/)).toBeNull();
+    expect(screen.queryByText(/public alias(es)? to change/i)).toBeNull();
     first.unmount();
     client.clear();
 
@@ -651,7 +651,7 @@ describe("AL-2671: staff see which workers need a different public alias", () =>
     page.warnings = [{ assignmentId: KESTREL, sources: ["display_name"] }];
     show(<WorkerRecord />);
     await screen.findByText(/Only staff with the Restrict publication/);
-    expect(screen.queryByText(/different public alias/)).toBeNull();
+    expect(screen.queryByText(/public alias(es)? to change/i)).toBeNull();
     expect(reads).not.toContain("/api/admin/workers/alias-warnings");
   });
 

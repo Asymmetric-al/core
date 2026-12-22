@@ -139,8 +139,8 @@ export function StoredAliasChoice({
         <Field orientation="horizontal">
           <RadioGroupItem id={`${id}-keep`} value="keep" />
           <FieldContent>
-            <FieldLabel htmlFor={`${id}-keep`} className="wrap-anywhere">
-              {`Keep ${alias}`}
+            <FieldLabel htmlFor={`${id}-keep`}>
+              <span className="wrap-anywhere">{`Keep ${alias}`}</span>
             </FieldLabel>
           </FieldContent>
         </Field>
@@ -175,10 +175,8 @@ export function AliasWarningsSummary({ count }: { count: number }) {
   return (
     <Alert variant="warning" role="status">
       <AlertTriangle aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
-        {one
-          ? "1 worker needs a different public alias"
-          : `${count} workers need a different public alias`}
+      <AlertTitle>
+        {one ? "1 public alias to change" : `${count} public aliases to change`}
       </AlertTitle>
       <AlertDescription>
         <Link
@@ -200,9 +198,7 @@ export function AliasWarningNotice({ warning }: { warning: AliasWarning }) {
   return (
     <Alert variant="warning" role="status">
       <AlertTriangle aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
-        This worker needs a different public alias
-      </AlertTitle>
+      <AlertTitle>Public alias to change</AlertTitle>
       <AlertDescription>
         <p>{`The public alias repeats ${repeated}, so people may know it.`}</p>
         <p>
