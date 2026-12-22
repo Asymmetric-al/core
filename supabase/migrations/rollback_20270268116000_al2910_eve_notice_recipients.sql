@@ -1,7 +1,7 @@
--- Rollback of 20270268060000_al2910_eve_notice_recipients.sql (AL-2910).
+-- Rollback of 20270268116000_al2910_eve_notice_recipients.sql (AL-2910).
 -- Put the previous release back first: this release's delivery worker needs the
 -- key recipient_eligible, which this file takes away. Each function returns to
--- the definition in force before 20270268060000, with its owner, marks and
+-- the definition in force before 20270268116000, with its owner, marks and
 -- grants unchanged.
 -- After it, an administrator who is no platform operator may be named as a
 -- recipient again, and a stored setting that names one works again, so pause
