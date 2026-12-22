@@ -509,6 +509,23 @@ describe("CRM records workspace", () => {
     expect(screen.queryByText("$0.00")).toBeNull();
   });
 
+  it("replaces desktop table placeholders with records when the first page arrives", async () => {
+    seed(gridState({ rows: [], isLoading: true }));
+    renderWorkspace();
+    const region = await screen.findByRole("region", { name: "CRM records" });
+    const cells = region.querySelectorAll("tbody td");
+    expect(cells.length).toBeGreaterThan(0);
+    expect(
+      region.querySelectorAll("tbody td:has([data-slot='skeleton'])"),
+    ).toHaveLength(cells.length);
+
+    pending.resolve(
+      Response.json({ rows: [makeRow(0)], hasMore: false, nextCursor: null }),
+    );
+    await within(region).findByRole("button", { name: "Record person 01" });
+    expect(region.querySelector("tbody [data-slot='skeleton']")).toBeNull();
+  });
+
   it("renders every loaded record instead of a ten-row page", async () => {
     renderWorkspace();
     await waitFor(() => expect(recordButtons()).toHaveLength(60));
