@@ -72,9 +72,7 @@ async function openDeleteConfirmation() {
 
   trigger.focus();
   fireEvent.click(trigger);
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Delete task", exact: true }),
-  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delete task" }));
 
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete task",

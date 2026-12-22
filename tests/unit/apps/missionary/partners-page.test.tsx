@@ -28,7 +28,10 @@ import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@t
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({ rows: [] as Donor[], width: 1440 }));
+const fixture = vi.hoisted<{ rows: Donor[]; width: number }>(() => ({
+  rows: [],
+  width: 1440,
+}));
 
 if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};

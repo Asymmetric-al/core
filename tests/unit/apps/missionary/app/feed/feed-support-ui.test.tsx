@@ -1,20 +1,71 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PublishedFeedPane } from "../../../../../../apps/missionary/app/feed/feed-support-ui";
+import WorkerFeedPage from "../../../../../../apps/missionary/app/feed/worker-feed-page-client";
+import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
+import { serveWorkspace } from "../../layout-shell";
+
+const loadError = "Couldn’t load published updates";
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe("PublishedFeedPane", () => {
+  it("keeps request details out of the Published alert on first load and retry", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let retry = false;
+    serveWorkspace("feed-worker", (path) => {
+      if (path.startsWith("/api/posts?status=published")) {
+        return retry
+          ? new Response("invalid JSON")
+          : Response.json({ error: "database unavailable" }, { status: 503 });
+      }
+
+      if (path.startsWith("/api/posts?status=draft")) {
+        return Response.json({ posts: [] });
+      }
+
+      if (path === "/api/follower-requests?status=pending") {
+        return Response.json({ requests: [] });
+      }
+
+      throw new Error(`Unexpected feed request ${path}`);
+    });
+    renderWithDrafts(<WorkerFeedPage />);
+
+    const panel = within(
+      await screen.findByRole("tabpanel", { name: "Published" }),
+    );
+
+    const alert = await panel.findByRole("alert");
+    expect(alert.textContent).not.toMatch(/503|database unavailable/);
+    expect(within(alert).getByRole("heading").textContent).toBe(loadError);
+
+    retry = true;
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(panel.getByRole("button", { name: "Trying again…" })).toBeTruthy();
+    await panel.findByRole("button", { name: "Try again" });
+    const retried = panel.getByRole("alert");
+    expect(retried.textContent).not.toMatch(/\/api\/posts|JSON/);
+    expect(within(retried).getByRole("heading").textContent).toBe(loadError);
+  });
+
   it("shows a load error instead of the empty-feed copy", () => {
     render(
       <PublishedFeedPane
-        feedError="Failed to load published posts (500)"
+        feedError={loadError}
         hasPosts={false}
         isLoading={false}
         onRetry={() => undefined}
@@ -23,18 +74,14 @@ describe("PublishedFeedPane", () => {
       </PublishedFeedPane>,
     );
 
-    expect(
-      screen.getByRole("heading", { name: /couldn't load your feed/i }),
-    ).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toMatch(
-      /failed to load published posts/i,
-    );
-    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
-    expect(screen.queryByText(/your feed is empty/i)).toBeNull();
+    const alert = within(screen.getByRole("alert"));
+    expect(alert.getByRole("heading", { name: loadError })).toBeTruthy();
+    expect(alert.getByRole("button", { name: /try again/i })).toBeTruthy();
+    expect(screen.queryByText(/no published updates/i)).toBeNull();
     expect(screen.queryByText("published posts")).toBeNull();
   });
 
-  it("keeps a successful empty feed distinct from a failed load", () => {
+  it("explains what belongs in Published and where to find saved drafts", () => {
     render(
       <PublishedFeedPane feedError={null} hasPosts={false} isLoading={false}>
         <div>published posts</div>
@@ -42,25 +89,25 @@ describe("PublishedFeedPane", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: /your feed is empty/i }),
+      screen.getByRole("heading", { name: /no published updates/i }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(/check drafts for updates you’ve saved for later/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/partners/i)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/couldn't load your feed/i)).toBeNull();
+    expect(screen.queryByText(loadError)).toBeNull();
   });
 
   it("keeps last-good posts visible when a later refresh fails", () => {
     render(
-      <PublishedFeedPane
-        feedError="Failed to load published posts (500)"
-        hasPosts
-        isLoading={false}
-      >
+      <PublishedFeedPane feedError={loadError} hasPosts isLoading={false}>
         <div>Hello partners</div>
       </PublishedFeedPane>,
     );
 
     expect(screen.getByText("Hello partners")).toBeTruthy();
-    expect(screen.queryByText(/your feed is empty/i)).toBeNull();
-    expect(screen.queryByText(/couldn't load your feed/i)).toBeNull();
+    expect(screen.queryByText(/no published updates/i)).toBeNull();
+    expect(screen.queryByText(loadError)).toBeNull();
   });
 });

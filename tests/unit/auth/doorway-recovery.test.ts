@@ -27,13 +27,13 @@ vi.hoisted(() => {
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  sets: [] as {
+  sets: new Array<{
     name: string;
     value: string;
     options?: Partial<
       import("next/dist/compiled/@edge-runtime/cookies").ResponseCookie
     >;
-  }[],
+  }>(),
   open: vi.fn<
     typeof import("../../../packages/api/src/identity/protected-links").openProtectedLanding
   >(),

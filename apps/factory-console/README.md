@@ -84,7 +84,8 @@ Further surfaces (all read-only, built on the server and paged there):
 2. `POST /api/console/controls {requestId, action, confirmed?}` validates the
    action (zod union), verifies the id was minted by this Console, requires
    `confirmed: true` for destructive actions (factory stop/drain, issue stop,
-   cancel a run; the UI shows a confirmation dialog), then runs exactly one
+   move an issue to the installed release, clear a provider-fault hold, cancel
+   a run; the UI shows a confirmation dialog), then runs exactly one
    `control.mjs` command.
 3. The receipt maps control.mjs's JSON to _applied_, _already applied_
    (repeated id), _requested_ (cancel accepted, run not ended yet), _started_

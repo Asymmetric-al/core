@@ -496,7 +496,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses while the gift does not yet record the refund the provider made", async () => {
       for (const unrecorded of [
-        { refundAmount: 0, refundIds: [] as string[], attempt: "re_a4_none" },
+        { refundAmount: 0, refundIds: [], attempt: "re_a4_none" },
         {
           refundAmount: 2000,
           refundIds: ["re_a4_other"],

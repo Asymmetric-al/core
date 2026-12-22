@@ -111,6 +111,8 @@ function ToggleGroup({
     }
   };
 
+  const gap: React.CSSProperties & { "--gap": number } = { "--gap": spacing };
+
   return (
     <ToggleGroupPrimitive
       key={placement}
@@ -126,9 +128,8 @@ function ToggleGroup({
       disabled={disabled}
       style={
         isCallable(style)
-          ? (state) =>
-              ({ "--gap": spacing, ...style(state) }) as React.CSSProperties
-          : ({ "--gap": spacing, ...style } as React.CSSProperties)
+          ? (state) => ({ ...gap, ...style(state) })
+          : { ...gap, ...style }
       }
       className={mergeBaseUIClassName(
         "group/toggle-group flex w-fit items-center gap-[--spacing(var(--gap))] rounded-md data-[spacing=default]:data-[variant=outline]:shadow-xs",

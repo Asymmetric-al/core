@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import { RetainedDraftProvider } from "@asym/ui/hooks";
+import { requiredItem } from "../../../../helpers/required-item";
+import {
+  RetainedDraftProvider,
+  SessionRetainedDraftProvider,
+} from "@asym/ui/hooks";
 import {
   act,
   cleanup,
@@ -464,7 +468,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 0)(jsonResponse(200, { ok: true }));
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
@@ -475,7 +479,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
     });
 
@@ -592,7 +596,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 0)(jsonResponse(200, { ok: true }));
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
@@ -605,7 +609,7 @@ describe("useProfilePageView", () => {
     expect(result.current.profile.displayName).toBe("Former name");
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
     });
 
@@ -662,7 +666,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 0)(jsonResponse(200, { ok: true }));
       await saves[0];
       await waitFor(() =>
         expect(patchResolvers.length).toBeGreaterThanOrEqual(2),
@@ -673,7 +677,7 @@ describe("useProfilePageView", () => {
     expect(patchBodies()[1]).not.toMatchObject({ avatarUrl: firstAvatar });
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
       await waitFor(() => expect(result.current.isSaving).toBe(false));
     });
@@ -736,7 +740,10 @@ describe("useProfilePageView", () => {
     expect(patchResolvers).toHaveLength(1);
 
     await act(async () => {
-      patchResolvers[0](jsonResponse(500, { error: "Save interrupted" }));
+      requiredItem(
+        patchResolvers,
+        0,
+      )(jsonResponse(500, { error: "Save interrupted" }));
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
@@ -747,7 +754,7 @@ describe("useProfilePageView", () => {
     });
 
     await act(async () => {
-      patchResolvers[1](jsonResponse(200, { ok: true }));
+      requiredItem(patchResolvers, 1)(jsonResponse(200, { ok: true }));
       await Promise.all(saves);
     });
 
@@ -905,11 +912,20 @@ describe("useProfilePageView", () => {
 
   it("tells read access revoked by a 401 apart from a session not yet loaded", async () => {
     // No session owns drafts while auth loads.
+    const session = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      input === "/api/auth/session?profile=1"
+        ? session.promise
+        : fetchMock(input, init),
+    );
+
     const signedOut = renderPlainHook(() => useProfilePageView(), {
       wrapper: ({ children }) => (
-        <RetainedDraftProvider owner={null}>
-          <QueryProvider>{children}</QueryProvider>
-        </RetainedDraftProvider>
+        <SessionRetainedDraftProvider>
+          <RetainedDraftProvider owner={null}>
+            <QueryProvider>{children}</QueryProvider>
+          </RetainedDraftProvider>
+        </SessionRetainedDraftProvider>
       ),
     });
 
@@ -917,6 +933,7 @@ describe("useProfilePageView", () => {
     expect(signedOut.result.current.readRevoked).toBe(false);
     expect(signedOut.result.current.isLoading).toBe(true);
     signedOut.unmount();
+    vi.stubGlobal("fetch", fetchMock);
 
     fetchMock.mockResolvedValueOnce(
       jsonResponse(401, { error: "Unauthorized" }),

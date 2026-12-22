@@ -11,8 +11,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 
+import { requiredItem } from "../helpers/required-item";
+
 const folder = "docs/security/function-execute-grants";
-const header = ["Function", "Security", "EXECUTE grantees (exact)"];
+const header = ["Function", "Security", "EXECUTE grantees (exact)"] as const;
 
 const cells = (line: string) =>
   line
@@ -48,7 +50,7 @@ function prose(text: string) {
 function signature(cell: string) {
   const match = /^\s*`?([\w".]+\s*\([^)]*\))`?(?:\s|$)/.exec(cell);
 
-  return match?.[1].replaceAll(/\s*([(),])\s*/g, "$1");
+  return match?.[1]?.replaceAll(/\s*([(),])\s*/g, "$1");
 }
 
 function grants(cell: string) {
@@ -89,7 +91,7 @@ function standingRecords(text: string) {
     const [fn, security, roles] = cells(line);
     const id = signature(fn ?? "");
 
-    if (id && roles && /^(DEFINER|INVOKER)$/.test(security)) {
+    if (id && roles && security && /^(DEFINER|INVOKER)$/.test(security)) {
       records.set(id, `${security}:${grants(roles)}`);
     }
   }
@@ -105,7 +107,10 @@ function problems(
   const result: string[] = [];
   const slug = /^(al-\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(name);
 
-  if (!slug || /(?:^|-)(?:\d{8,}|\d{4}-\d{2}-\d{2})(?:-|$)/.test(slug[2])) {
+  if (
+    !slug?.[2] ||
+    /(?:^|-)(?:\d{8,}|\d{4}-\d{2}-\d{2})(?:-|$)/.test(slug[2])
+  ) {
     result.push("use an issue and work-package slug");
   }
 
@@ -122,9 +127,9 @@ function problems(
 
   if (
     !heading ||
-    (slug &&
+    (slug?.[2] &&
       (!new RegExp(`\\b${slug[1]}\\b`, "i").test(heading) ||
-        !heading.toLowerCase().includes(slug[2].split("-")[0])))
+        !heading.toLowerCase().includes(requiredItem(slug[2].split("-"), 0))))
   ) {
     result.push("missing section heading");
   }
@@ -150,8 +155,8 @@ function problems(
 
   let end = table + 2;
 
-  for (; end < lines.length && lines[end].trim().includes("|"); end++) {
-    const line = lines[end];
+  for (; lines[end]?.trim().includes("|"); end++) {
+    const line = requiredItem(lines, end);
     const [fn, mode, roles, ...extra] = cells(line);
     const id = signature(fn ?? "");
 
@@ -367,7 +372,7 @@ function planted(
 
 test.each([
   ["al-2681-20261202120000-wp8d.md", example],
-  [goodName, example.split("\n\nMigration")[0]],
+  [goodName, requiredItem(example.split("\n\nMigration"), 0)],
   [
     goodName,
     example

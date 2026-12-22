@@ -14,10 +14,11 @@ PR #962 — and epic #520).
 | `reader.ts`           | `PublishedContentReader` interface, page-type config registry, result unions, updates-limit clamp                                                                                                            |
 | `serialized.ts`       | The serialized public types (page, layout blocks, media, navigation, updates, tenant summary)                                                                                                                |
 | `serializer.ts`       | The allowlist serializer — named public-safe fields only; unknown fields/blocks are excluded by default                                                                                                      |
-| `cache-tags.ts`       | The tenant/document cache-tag scheme + bounded `cacheLife` profile name; reserved site/locale dimensions                                                                                                     |
+| `cache-tags.ts`       | Site generation tag for a release and the original tenant/document tag helpers                                                                                                                               |
 | `checkout-handoff.ts` | Checkout-handoff types, reserved attribution fields, Phase 7 pass-through seams, wire parameter names                                                                                                        |
 | `release.ts`          | `readPublicRelease`: a live release's page by host, path and release ID through `read_public_release`; `use cache`, kept for good because a release is never changed, nothing kept for no answer or an error |
 | `frames.ts`           | `readPublicWorkerFrame`, `readPublicProjectFrame`: the admitted release's worker or project frame, read on every request and never cached; an update's text as plain paragraphs; nothing for a failure       |
+| `site.ts`             | Public site identity, navigation, generation and authorized host lookups                                                                                                                                     |
 
 ## Boundary rules (enforced)
 
@@ -36,14 +37,17 @@ PR #962 — and epic #520).
   reader implementation (#523) is contractually bound to read rich text at
   depth 0 or strip populated `upload`/`relationship` node values, so no
   populated Payload document rides inside the pass-through.
-- **Payload-touching implementation lives elsewhere.** The single concrete
-  `PublishedContentReader` is co-located with Payload in `apps/admin` (#523);
-  the host resolver that produces `PublicRequestContext` is #524; the cache
-  runtime is #525; the checkout resolver implementation is #526.
+- **Admission before public delivery.** The public site reads immutable
+  releases after admission. The original Payload reader and the proposed
+  cross-app publish signal are historical plans. See the amendments to
+  [ADR-0027](../../../../../docs/adr/0027-transport-agnostic-public-content-reader.md)
+  and [ADR-0030](../../../../../docs/adr/0030-function-level-tagged-caching-publish-signal.md)
+  and the [serializer and tag record](../../../docs/adr/0001-public-documents.md).
 
-## Reserved seams (plumbed now, populated later)
+## Checkout and context
 
-- `siteId` on the context, cache tags, and handoff — Phase 2 (#479/#482/#485).
+- The original `PublicRequestContext` permits a null `siteId`. A successful
+  `readPublicSite` lookup returns a site ID and generation.
 - `locale` tag dimension and handoff field — Phase 2 (#483).
 - `source_code`, `currency`, `entry_method = 'public_checkout'` — Phase 2.
 - Tribute annotation, giving-intent hints, `party_kind` (default `person`,

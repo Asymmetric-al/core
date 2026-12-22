@@ -141,8 +141,15 @@ Query and DB, Sentry, Vitest and Playwright. `package.json` files and
 - Bun `1.5.0` (`.bun-version` and `packageManager`)
 - Git
 
+Confirm `node --version` and `bun --version` in the active shell, then run
+`bun run verify:runtime` before installation.
 `bun run verify:node-version` and `bun run verify:bun-version` check the local
-toolchain. Apps run on Node through Next.js; do not use `bun --bun`.
+toolchain. Apps run on Node through Next.js. Do not use `bun --bun`.
+
+For development in a fresh checkout or linked worktree, run
+`bun install --frozen-lockfile`, `bun run verify:workspace-contract` and
+`node scripts/agent-hooks/verify-checkout.mjs`. Check the active agent's
+edit feedback separately using the [quality rulebook](docs/ai/rules/code-quality.md).
 
 ### Try Mission Control without any credentials
 
@@ -186,15 +193,17 @@ directories only for tools that require app-local env files.
 
 ## Verify changes
 
-| Command                          | Use                                                                                               |
-| -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `bun run check`                  | Run lint, typecheck, all unit tests and `verify:down-sql-ownership` on a dedicated machine only   |
-| `bun run format:check`           | Oxfmt check over the repository                                                                   |
-| `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the factory run it)              |
-| `bun run ci:preflight -- --fast` | On push, check formatting of changed files, lint the repository and typecheck affected workspaces |
-| `bun run ci:preflight -- --full` | Full QA or release checkpoint, including compilation of all apps                                  |
-| `bun run test:e2e`               | Playwright suite with CI env defaults                                                             |
-| `bun run build:<app>`            | Production build of one app (`admin`, `donor`, `missionary`, `factory-console`)                   |
+| Command                          | Use                                                                                             |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `bun run check`                  | Run lint, typecheck, all unit tests and `verify:down-sql-ownership` on a dedicated machine only |
+| `bun run format:check`           | Oxfmt check over the repository                                                                 |
+| `bun run lint:fast -- <paths>`   | Untyped Oxlint feedback for an edit                                                             |
+| `bun run lint`                   | Typed Oxlint followed by the three ESLint checks in parallel                                    |
+| `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the factory run it)            |
+| `bun run ci:preflight -- --fast` | On push, check changed files and affected workspaces, with full lint for shared policy changes  |
+| `bun run ci:preflight -- --full` | Full QA or release checkpoint, including compilation of all apps                                |
+| `bun run test:e2e`               | Playwright suite with CI env defaults                                                           |
+| `bun run build:<app>`            | Production build of one app (`admin`, `donor`, `missionary`, `factory-console`)                 |
 
 A pull request is ready when the required checks are green on its exact head:
 required CI runs the whole suites on every push to a same-repository pull
@@ -205,13 +214,15 @@ Use `bun run lint:fast -- <paths>` for untyped feedback on selected JS/TS
 files. Root `bun run lint` runs typed Oxlint with TSRS and the residual,
 Query and UI ESLint bridges. See [Core's Ultracite policy](docs/ai/rules/code-quality.md).
 
-Run `bun run format <paths>` to format selected files with Oxfmt. With no paths,
-`bun run format` writes the entire repository. Use `bun run format:check` to
-check without writing. Both commands use the root configuration.
+Run `bun run format -- <paths>` to format selected files with Oxfmt. A
+whole-repository write requires `bun run format -- .`. Use `bun run format:check`
+to check without writing. Both commands use the root configuration.
 
 Husky runs read-only checks on commit. Stage complete files or set aside
-unstaged edits to them. Run `bun run fix -- <paths>` for safe Oxlint fixes and formatting (then run
-`bun run typecheck`), review the changes and stage again. Husky runs the fast profile
+unstaged edits to them. Repair behavior-sensitive findings by hand. If you
+use `bun run fix -- <paths>` for audited mechanical fixes and formatting,
+review the diff, run `bun run typecheck` and affected tests, then stage
+again. Husky runs the fast profile
 (`bun run ci:preflight -- --fast`) on push; a push that targets `production`
 runs `bun run ci:preflight -- --full`. The agent edit hook can format eligible
 files and report untyped lint findings. It applies no lint fixes.
