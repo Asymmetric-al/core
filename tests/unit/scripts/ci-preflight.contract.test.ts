@@ -18,6 +18,7 @@ import {
   selectStages,
   stagePassLine,
 } from "../../../scripts/verify/ci-preflight.mjs";
+import { compareTypecheckPlans } from "../../../scripts/verify/ci-typecheck-pilot.mjs";
 
 const PREFLIGHT_PATH = "scripts/verify/ci-preflight.mjs";
 
@@ -50,7 +51,7 @@ const teedResultSchema = z.object({
 type Stage = z.infer<typeof stageSchema>;
 
 const EXPECTED_STAGES: { id: string; script: string }[] = [
-  { id: "runtime", script: "verify:node-version" },
+  { id: "runtime", script: "verify:runtime" },
   { id: "format", script: "format:check" },
   { id: "skills-verify", script: "skills:verify" },
   { id: "verify-phase25-spec", script: "verify:phase25-spec" },
@@ -72,6 +73,7 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
   { id: "verify-typescript-programs", script: "verify:typescript-programs" },
   { id: "lint", script: "lint" },
   { id: "verify-comments", script: "verify:comments" },
+  { id: "verify-ui-suppressions", script: "verify:ui-suppressions" },
   { id: "verify-service-role-clients", script: "verify:service-role-clients" },
   { id: "verify-data-boundary", script: "verify:data-boundary" },
   {
@@ -93,11 +95,6 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
   { id: "oracles", script: "test:oracles" },
 ];
 
-// The fast profile keeps the full profile's order. It leaves out the stages
-// that took more than a few seconds alone (skills:verify 183 s, verify:eslint
-// 54 s, verify:comments 15 s), and the unit, acceptance and build stages that
-// required CI runs on every PR. verify:shadcn-diff, which no CI job runs,
-// stays and runs only when the push changes its inputs.
 const FAST_STAGE_IDS = [
   "runtime",
   "format",
@@ -112,6 +109,7 @@ const FAST_STAGE_IDS = [
   "verify-module-mocks",
   "verify-typescript-programs",
   "lint",
+  "verify-ui-suppressions",
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
@@ -134,6 +132,7 @@ const SCOPED_STAGE_IDS = [
   "verify-oracles",
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
+  "verify-ui-suppressions",
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
@@ -201,6 +200,12 @@ const STAGE_INPUT_SAMPLES = {
     "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
   ],
+  "verify-ui-suppressions": [
+    "scripts/lib/quality-base.mjs",
+    "scripts/verify/ui-suppressions.mjs",
+    "tooling/eslint-config/lint.mjs",
+    "tooling/eslint-config/suppressions.json",
+  ],
   "verify-service-role-clients": [
     "apps/admin/lib/admin-access.ts",
     "packages/api/src/donate/guest/intake-route.ts",
@@ -265,7 +270,10 @@ const AFFECTED_FILTERS = [
 
 const everyFileExists = () => true;
 
-function fastStages(changedFiles: string[] | null, exists = everyFileExists) {
+function fastStages(
+  changedFiles: string[] | null,
+  exists: (file: string) => boolean = everyFileExists,
+) {
   return z.array(stageSchema).parse(
     getFastStages({
       changedFiles,
@@ -349,8 +357,8 @@ describe("ci-preflight contract", () => {
       branch: "feature/example",
       changedFiles: ["bun.lock"],
     })
-      .map((entry: Stage) => entry.script)
-      .filter((script: string) => script.startsWith("build"));
+      .map((entry) => entry.script)
+      .filter((script) => script.startsWith("build"));
 
     expect(builds).toEqual(["build", "build:factory-console"]);
   });
@@ -561,14 +569,14 @@ describe("ci-preflight contract", () => {
     );
 
     expect(preflightSource).not.toContain("verify:shadcn-diff");
-    const stages = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const stages = getPreflightStages(FULL_DOCS_CHANGE);
     expect(stages.map((entry: Stage) => entry.script)).not.toContain(
       "verify:shadcn-diff",
     );
   });
 
   it("applies CI Supabase placeholders to build, unit and acceptance tests", () => {
-    const stages = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const stages = getPreflightStages(FULL_DOCS_CHANGE);
     const build = stage(stages, "build");
     expect(Object.keys(build.env ?? {})).toEqual(
       expect.arrayContaining([
@@ -590,6 +598,26 @@ describe("ci-preflight contract", () => {
 });
 
 describe("fast pre-push profile", () => {
+  it("verifies the actual runtime and protects the UI ledger before pushing", () => {
+    const { scripts } = packageJsonSchema.parse(
+      JSON.parse(readFileSync("package.json", "utf-8")),
+    );
+
+    expect(scripts["verify:runtime"]).toBe(
+      "node scripts/verify/bun-version.mjs --runtime",
+    );
+    expect(scripts["verify:ui-suppressions"]).toBe(
+      "node scripts/verify/ui-suppressions.mjs --require-base",
+    );
+
+    for (const files of [null, [], ["README.md"]]) {
+      expect(stage(fastStages(files), "runtime")).toEqual({
+        id: "runtime",
+        script: "verify:runtime",
+      });
+    }
+  });
+
   it("runs the cheap deterministic stages in the full profile's order (D-18: WP6 part 2b adds the CMS override inventory)", () => {
     expect(fastStages(["apps/donor/app/page.tsx"]).map((s) => s.id)).toEqual(
       FAST_STAGE_IDS,
@@ -668,9 +696,11 @@ describe("fast pre-push profile", () => {
     expect(format.script).toBeUndefined();
     expect(format.runs).toEqual([
       {
+        command: "node",
         args: [
-          "run",
-          "format:check",
+          "tooling/quality/format.mts",
+          "--changed",
+          "--",
           "./apps/donor/app/page.tsx",
           "./README.md",
           "./--write",
@@ -692,6 +722,9 @@ describe("fast pre-push profile", () => {
 
   it.each([
     "oxfmt.config.mts",
+    "tooling/quality/format.mts",
+    "tooling/quality/targets.mts",
+    "packages/ui/.gitignore",
     "scripts/lib/format-options.mts",
     "scripts/lib/format-source.mts",
     ".prettierignore",
@@ -751,17 +784,23 @@ describe("fast pre-push profile", () => {
     "scripts/tsconfig.json",
     "tooling/typescript-config/base.json",
   ])(
-    "adds the programs outside the workspaces to typecheck when %s changed",
+    "requests the root programs in the same Turbo graph as affected workspaces when %s changed",
     (file) => {
-      expect(stage(fastStages(["docs/ci.md", file]), "typecheck").runs).toEqual(
-        [
+      for (const files of [[file], ["apps/admin/next.config.ts", file]]) {
+        expect(stage(fastStages(files), "typecheck").runs).toEqual([
           {
-            args: ["run", "turbo", "run", "typecheck", ...AFFECTED_FILTERS],
+            args: [
+              "run",
+              "turbo",
+              "run",
+              "typecheck",
+              "//#typecheck:programs",
+              ...AFFECTED_FILTERS,
+            ],
             env: { TURBO_SCM_BASE: "origin/develop" },
           },
-          { args: ["run", "typecheck:programs"] },
-        ],
-      );
+        ]);
+      }
     },
   );
 
@@ -807,18 +846,139 @@ describe("fast pre-push profile", () => {
   });
 });
 
+describe("local typecheck pilot", () => {
+  function trial(changedFiles: string[] | null) {
+    const stages = getFastStages({
+      changedFiles,
+      exists: everyFileExists,
+      typecheckPilot: true,
+    });
+
+    return stage(z.array(stageSchema).parse(stages), "typecheck");
+  }
+
+  it("compares the normal rooted graph with a direct check only on opted-in pushes", () => {
+    const central = "tests/unit/scripts/ci-preflight.contract.test.ts";
+
+    for (const files of [[central], [central, "apps/admin/next.config.ts"]]) {
+      const normal = stage(fastStages(files), "typecheck");
+      expect(normal.runs).toHaveLength(1);
+      expect(trial(files).runs).toEqual([
+        {
+          args: [
+            "run",
+            "turbo",
+            "run",
+            "typecheck",
+            "//#typecheck:programs",
+            ...AFFECTED_FILTERS,
+            "--summarize",
+          ],
+          env: { TURBO_SCM_BASE: "origin/develop" },
+        },
+        { args: ["run", "typecheck:programs"] },
+      ]);
+    }
+  });
+
+  it("does not add work for workspace-only, empty or unknown changes", () => {
+    for (const files of [["packages/api/src/index.ts"], [], null]) {
+      expect(trial(files)).toEqual(stage(fastStages(files), "typecheck"));
+    }
+  });
+
+  const command =
+    "node tooling/quality/typecheck.mts -p tests/tsconfig.node.json";
+
+  const root = {
+    taskId: "//#typecheck:programs",
+    command,
+    hash: "abc123",
+    envMode: "loose",
+    inputs: { "tests/unit/workflows/required-ci-checks.test.ts": "42" },
+    environmentVariables: {},
+    cliArguments: [],
+  };
+
+  const workspace = { ...root, taskId: "@asym/ui#typecheck", command: "check" };
+
+  const executed = {
+    ...root,
+    execution: { exitCode: 0 },
+    cache: { status: "MISS" },
+  };
+
+  const summary = {
+    turboVersion: "2.11.10",
+    execution: { exitCode: 0 },
+    tasks: [executed, { ...executed, ...workspace }],
+  };
+
+  const plan = {
+    turboVersion: summary.turboVersion,
+    tasks: [
+      workspace,
+      root,
+      { taskId: "config#typecheck", command: "<NONEXISTENT>" },
+    ],
+  };
+
+  const compare = (tasks: readonly unknown[]) =>
+    compareTypecheckPlans(summary, { ...plan, tasks }, command);
+
+  it("counts only a real second execution of the same programs", () => {
+    expect(compare(plan.tasks)).toBe("executed");
+    const cached = { ...executed, cache: { status: "HIT" } };
+    expect(
+      compareTypecheckPlans(
+        { ...summary, tasks: [cached, summary.tasks[1]] },
+        plan,
+        command,
+      ),
+    ).toBe("cached");
+  });
+
+  it("rejects a graph that omitted the explicitly requested root task", () => {
+    expect(
+      compareTypecheckPlans(
+        { ...summary, tasks: [] },
+        { ...plan, tasks: [root] },
+        command,
+      ),
+    ).toBe("unverified");
+    expect(
+      compareTypecheckPlans(
+        { ...summary, tasks: [summary.tasks[1]] },
+        plan,
+        command,
+      ),
+    ).toBe("unverified");
+  });
+
+  it("rejects a missing, repeated, changed or failed proof", () => {
+    expect(compare([root])).toBe("unverified");
+    expect(compare([workspace])).toBe("unverified");
+    expect(compare([...plan.tasks, root])).toBe("unverified");
+    expect(compare([workspace, { ...root, inputs: {} }])).toBe("unverified");
+    expect(compare([workspace, { ...root, envMode: "strict" }])).toBe(
+      "unverified",
+    );
+    expect(compareTypecheckPlans(summary, plan, "different")).toBe(
+      "unverified",
+    );
+    expect(compareTypecheckPlans(null, plan, command)).toBe("unverified");
+    expect(
+      compareTypecheckPlans(
+        { ...summary, execution: { exitCode: 1 } },
+        plan,
+        command,
+      ),
+    ).toBe("unverified");
+  });
+});
+
 describe("fast profile lint scoped to the change", () => {
-  const RESIDUAL = [
-    "node_modules/eslint/bin/eslint.js",
-    "--no-config-lookup",
-    "--config",
-    "tooling/quality/eslint-residual.config.mjs",
-    "--no-inline-config",
-    "--exit-on-fatal-error",
-    "--no-warn-ignored",
-    "--max-warnings",
-    "0",
-  ];
+  const RESIDUAL = ["tooling/quality/eslint-bridge.mjs", "residual-files"];
 
   const QUERY_AFFECTED = {
     args: [
@@ -868,6 +1028,35 @@ describe("fast profile lint scoped to the change", () => {
 
     expect(lint.runs).toEqual([QUERY_AFFECTED]);
   });
+
+  it.each(["turbo.json", "apps/donor/turbo.json"])(
+    "rechecks Next environment reads when %s changes",
+    (file) => {
+      const configs = [
+        "./apps/admin/next.config.ts",
+        "./apps/donor/next.config.ts",
+        "./apps/factory-console/next.config.ts",
+        "./apps/missionary/next.config.ts",
+      ];
+
+      expect(stage(fastStages([file]), "lint").runs).toEqual([
+        { command: "node", args: [...RESIDUAL, ...configs] },
+      ]);
+
+      const mixed = stage(
+        fastStages([file, "apps/admin/next.config.ts"]),
+        "lint",
+      );
+
+      expect(mixed.runs).toContainEqual({
+        args: ["run", "lint:fast", "--typed", "./apps/admin/next.config.ts"],
+      });
+      expect(mixed.runs).toContainEqual({
+        command: "node",
+        args: [...RESIDUAL, ...configs],
+      });
+    },
+  );
 
   it("splits a long list of changed files into several lint runs", () => {
     const changed = Array.from(
@@ -922,6 +1111,23 @@ describe("fast profile lint scoped to the change", () => {
     ]);
   });
 
+  it.each([
+    "eslint-suppressions.json",
+    "apps/donor/eslint-suppressions.json",
+    "apps/admin/.eslintignore",
+    "packages/api/oxlint-suppressions.json",
+    "packages/lib/.gitignore",
+    ".gitignore",
+  ])(
+    "checks discovery and lints the entire repository when %s changes",
+    (file) => {
+      expect(stage(fastStages([file]), "lint").runs).toEqual([
+        { args: ["run", "verify:eslint"] },
+        { args: ["run", "lint"] },
+      ]);
+    },
+  );
+
   it("lints the whole repository when lint configuration or shared tooling changes", () => {
     for (const file of [
       "oxlint.config.mts",
@@ -934,7 +1140,6 @@ describe("fast profile lint scoped to the change", () => {
       "apps/donor/eslint.config.mjs",
       "apps/admin/eslint-ui.config.mjs",
       "apps/admin/.eslintrc.cjs",
-      "apps/admin/.eslintignore",
       "apps/admin/tsconfig.json",
       "apps/admin/tsconfig.app.strict.json",
       "tsconfig.root.json",
@@ -993,9 +1198,9 @@ describe("fast profile lint scoped to the change", () => {
     expect(fastStages(["apps/admin/a.ts"]).map((s) => s.id)).not.toContain(
       "verify-comments",
     );
-    expect(
-      (getPreflightStages(FULL_DOCS_CHANGE) as Stage[]).map((s) => s.id),
-    ).toContain("verify-comments");
+    expect(getPreflightStages(FULL_DOCS_CHANGE).map((s) => s.id)).toContain(
+      "verify-comments",
+    );
     expect(
       jobSteps("lint").some((step) =>
         step.includes("run: bun run verify:comments"),
@@ -1085,6 +1290,7 @@ describe("fast profile stages scoped to their inputs", () => {
 
     const required = gated.flatMap((job) => {
       const [header, ...steps] = jobLines(job).split(/^ {6}- /m);
+      assert.isDefined(header, job);
 
       // A job that can skip itself or report success after failing does not
       // count, whatever its steps run.
@@ -1106,7 +1312,7 @@ describe("fast profile stages scoped to their inputs", () => {
     );
 
     expect(scoped.map((candidate) => candidate.id)).toEqual(SCOPED_STAGE_IDS);
-    const full = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const full = getPreflightStages(FULL_DOCS_CHANGE);
 
     for (const { id } of scoped) {
       const { script } = stage(full, id);
@@ -1165,7 +1371,7 @@ describe("preflight arguments and output", () => {
   });
 
   it("gives every failed stage a command that re-runs it alone", () => {
-    const full = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+    const full = getPreflightStages(FULL_DOCS_CHANGE);
     expect(rerunCommand(stage(full, "verify-eslint"), "full")).toBe(
       "bun run verify:eslint",
     );
@@ -1185,7 +1391,7 @@ describe("preflight arguments and output", () => {
       "bun run ci:preflight -- --fast --only typecheck",
     );
     expect(rerunCommand(stage(fast, "runtime"), "fast")).toBe(
-      "bun run verify:node-version",
+      "bun run verify:runtime",
     );
   });
 

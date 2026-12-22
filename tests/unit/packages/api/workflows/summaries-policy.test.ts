@@ -205,6 +205,70 @@ describe("workflow run summaries (#298)", () => {
     );
   });
 
+  it.each(["dispatched", "pending", "failed"])(
+    "projects routing failure for its matching %s handoff",
+    async (status) => {
+      const mock = createSummariesClientMock({
+        ledgerRows: ["current", "previous"].map((id) =>
+          ledgerRow({
+            id,
+            status: id === "current" ? status : "dispatched",
+            product_area: "email",
+            workflow_name: "email/inbound-email.process.requested",
+            subject_type: "email_inbound_message",
+            subject_id: "email-1",
+          }),
+        ),
+        inboundRows: [
+          {
+            id: "email-1",
+            body_retrieval_status: "available",
+            support_message_id: null,
+            routing_failure_dispatch_id: "current",
+          },
+        ],
+      });
+
+      await expect(
+        summarizeWorkflowRuns(mock.client, TENANT_ID),
+      ).resolves.toMatchObject([
+        { state: "failed", lastErrorCode: "inbound_routing_failed" },
+        { state: "processing", lastErrorCode: null },
+      ]);
+    },
+  );
+
+  it.each(["completed", "action_required"])(
+    "prioritizes %s over an earlier failure during handoff",
+    async (state) => {
+      const mock = createSummariesClientMock({
+        ledgerRows: [
+          ledgerRow({
+            id: "current",
+            product_area: "email",
+            workflow_name: "email/inbound-email.process.requested",
+            subject_type: "email_inbound_message",
+            subject_id: "email-1",
+            status: "pending",
+          }),
+        ],
+        inboundRows: [
+          {
+            id: "email-1",
+            body_retrieval_status: "available",
+            support_message_id: state === "completed" ? "message" : null,
+            routing_failure_dispatch_id: "current",
+          },
+        ],
+        reviewRows: [{ inbound_email_id: "email-1" }],
+      });
+
+      await expect(
+        summarizeWorkflowRuns(mock.client, TENANT_ID),
+      ).resolves.toMatchObject([{ state, lastErrorCode: null }]);
+    },
+  );
+
   it("marks review-held inbound email as action_required, not routine progress", async () => {
     const mock = createSummariesClientMock({
       ledgerRows: [

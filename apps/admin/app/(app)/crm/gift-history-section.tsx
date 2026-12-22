@@ -124,11 +124,19 @@ export function GiftHistoryView({
   } else if (isLoading) {
     body = <GiftHistoryLoading />;
   } else if (detail) {
+    const hasGiving =
+      detail.support.lifetimeGivingCents > 0 ||
+      Boolean(detail.support.lastGiftAt);
+
     body = (
       <div className="rounded-lg border border-dashed p-4">
-        <p className="text-sm font-medium">No gifts recorded yet</p>
+        <p className="text-sm font-medium">
+          {hasGiving ? "No gifts listed here" : "No gifts recorded yet"}
+        </p>
         <p className="text-sm text-muted-foreground">
-          Gifts appear here once this donor gives.
+          {hasGiving
+            ? "Imported gifts can count toward lifetime giving without appearing in this list."
+            : "Gifts appear here once this donor gives."}
         </p>
       </div>
     );

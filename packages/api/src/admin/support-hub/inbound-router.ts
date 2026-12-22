@@ -16,10 +16,9 @@ const WORKER_CLIENT_STORAGE_KEY = Symbol.for("asym.inboundWorkerClient");
 type WorkerClientProvider = () => InboundWorkerClient;
 
 function getWorkerClientStorage(): AsyncLocalStorage<WorkerClientProvider> {
-  const globalStore = globalThis as Record<
-    symbol,
-    AsyncLocalStorage<WorkerClientProvider> | undefined
-  >;
+  const globalStore: typeof globalThis & {
+    [WORKER_CLIENT_STORAGE_KEY]?: AsyncLocalStorage<WorkerClientProvider>;
+  } = globalThis;
 
   const existing = globalStore[WORKER_CLIENT_STORAGE_KEY];
 
