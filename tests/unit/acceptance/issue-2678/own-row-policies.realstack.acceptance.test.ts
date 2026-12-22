@@ -73,7 +73,6 @@ const FIXTURE_ROWS = {
   missionaries: ["mA", "mB", "m2"],
   follows: ["fA", "fC", "f2", "fB"],
   donor_feed_preferences: ["pfA", "pfC", "pf2", "pfB"],
-  parties: ["pDA", "pDAB", "pDC", "pD2", "pMA", "pMB", "pM2"],
 } satisfies Record<string, (keyof Ids)[]>;
 
 describe.skipIf(!ADMIN_URL)(
@@ -224,18 +223,6 @@ describe.skipIf(!ADMIN_URL)(
         missionary: [],
         staff: [],
         staffB: [],
-      },
-      parties: {
-        donorA: ["pDA"],
-        claimed: ["pDC"],
-        donor2: ["pD2"],
-        donorAinB: ["pDAB"],
-        donorAforgedB: [],
-        missionary: ["pMA"],
-        missionary2: ["pM2"],
-        missionaryInB: ["pMB"],
-        staff: ["pD2", "pDA", "pDC", "pM2", "pMA"],
-        staffB: ["pDAB", "pMB"],
       },
     } satisfies Record<string, Partial<Record<Who, string[]>>>;
 
