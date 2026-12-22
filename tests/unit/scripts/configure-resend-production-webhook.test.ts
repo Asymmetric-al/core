@@ -9,7 +9,7 @@ import {
   DEFAULT_RESEND_WEBHOOK_ENDPOINT,
   DEFAULT_RESEND_WEBHOOK_EVENTS,
   appendGithubEnvSecret,
-  configureResendWebhook,
+  configureResendWebhook as configure,
   mergeWebhookEvents,
   missingWebhookEvents,
   normalizeWebhook,
@@ -18,6 +18,27 @@ import {
   validateSigningSecret,
   webhooksFromListPayload,
 } from "../../../scripts/configure-resend-production-webhook.mjs";
+
+const configureResendWebhook = z
+  .function({
+    input: [
+      z.strictObject({
+        apiKey: z.string(),
+        dryRun: z.boolean().optional(),
+        events: z.array(z.string()).optional(),
+        fetchImpl: z.function(),
+        githubEnvPath: z.string().optional(),
+      }),
+    ],
+    output: z.promise(
+      z.looseObject({
+        action: z.string(),
+        webhookId: z.string().nullable(),
+        wroteGithubEnv: z.boolean(),
+      }),
+    ),
+  })
+  .parse(configure);
 
 function makeResponse(body: unknown, init: { status?: number } = {}) {
   const status = init.status ?? 200;
@@ -221,7 +242,7 @@ describe("configureResendWebhook", () => {
         "GET /webhooks",
         "POST /webhooks",
       ]);
-      expect(calls[1].body).toEqual({
+      expect(calls[1]?.body).toEqual({
         endpoint: DEFAULT_RESEND_WEBHOOK_ENDPOINT,
         events: DEFAULT_RESEND_WEBHOOK_EVENTS,
       });
@@ -279,7 +300,7 @@ describe("configureResendWebhook", () => {
       "PATCH /webhooks/hook_existing",
       "GET /webhooks/hook_existing",
     ]);
-    expect(calls[1].body).toEqual({
+    expect(calls[1]?.body).toEqual({
       endpoint: DEFAULT_RESEND_WEBHOOK_ENDPOINT,
       events: ["email.sent", "email.received"],
       status: "enabled",

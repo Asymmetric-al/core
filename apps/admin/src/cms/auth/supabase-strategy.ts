@@ -82,9 +82,11 @@ export type SupabaseStrategyDependencies = {
   readWebStudioCookie?: (value: string | null) => Promise<WebStudioCookieState>;
 };
 
-function parseCookieHeader(cookieHeader: string | null) {
+function parseCookieHeader(
+  cookieHeader: string | null,
+): { name: string; value: string }[] {
   if (!cookieHeader) {
-    return [] as { name: string; value: string }[];
+    return [];
   }
 
   return cookieHeader

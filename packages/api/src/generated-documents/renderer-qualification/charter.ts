@@ -742,11 +742,10 @@ function validateSyntheticCorpusProof(
 ): void {
   const path = "synthetic_corpus_proof";
 
-  const proof = input.synthetic_corpus_proof as
-    | Partial<SyntheticCorpusProof>
-    | undefined;
+  const proof: Partial<SyntheticCorpusProof> | undefined =
+    input.synthetic_corpus_proof;
 
-  if (!plainObjectSchema.safeParse(proof).success || !proof) {
+  if (!plainObjectSchema.safeParse(proof).success) {
     issues.push(
       issue(
         path,
@@ -758,9 +757,8 @@ function validateSyntheticCorpusProof(
     return;
   }
 
-  const procedure = proof.procedure as
-    | Partial<SyntheticCorpusProof["procedure"]>
-    | undefined;
+  const procedure: Partial<SyntheticCorpusProof["procedure"]> | undefined =
+    proof.procedure;
 
   if (
     !hasExactOwnFields(proof, SYNTHETIC_CORPUS_PROOF_FIELDS) ||

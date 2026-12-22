@@ -99,6 +99,7 @@ export function contributionsListPage(
     rows,
     nextCursor: null,
     hasMore: false,
+    searchTruncated: false,
     limit: 100,
     sort: { field: "giftDate", direction: "desc" },
     filters: {

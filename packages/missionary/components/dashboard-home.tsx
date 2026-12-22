@@ -296,6 +296,7 @@ function DashboardHomeContent({
               goalCurrency={support?.goalCurrency ?? null}
               committedCurrency={committedCurrency}
               metricsCurrency={metrics.currency}
+              metricsNoGifts={metrics.noGifts}
               thisMonthCents={metrics.thisMonth.total}
               lastMonthCents={metrics.lastMonth.total}
               yearCents={metrics.yearToDate.total}

@@ -71,8 +71,10 @@ test("offers one clear way to change the profile picture", () => {
   expect(screen.getByRole("button", { name: "Change photo" })).toBeTruthy();
 });
 
-test("asks for a first photo when there is none", () => {
+test("labels the first photo once and explains the square crop before upload", () => {
   show("");
+  expect(screen.getAllByText(/^Profile (?:photo|picture)$/i)).toHaveLength(1);
+  expect(screen.getByText(/crop it to a square/i)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Upload photo" })).toBeTruthy();
 });
 

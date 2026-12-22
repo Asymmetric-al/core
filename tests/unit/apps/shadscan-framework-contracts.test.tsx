@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { hydrateRoot } from "react-dom/client";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminError from "../../../apps/admin/app/global-error";
@@ -26,6 +27,66 @@ afterEach(() => {
   toast.dismiss();
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+
+describe("global 404 recovery without a workspace layout", () => {
+  const tenant = "00000000-0000-0000-0000-000000000002";
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it.each([
+    [
+      `/${tenant}~finance/missing?tab=1`,
+      `/${tenant}~finance`,
+      "",
+      AdminNotFound,
+    ],
+    [`/${tenant}/missing`, `/${tenant}`, "", MissionaryNotFound],
+    ["/missing", "/", "", AdminNotFound],
+    [`/${tenant}~unknown/missing`, "/", "", AdminNotFound],
+    [`/${tenant}/%2Fother.example`, "/", "", MissionaryNotFound],
+    ["/admin/~finance/missing", "/admin/~finance", "/admin", AdminNotFound],
+    [`/admin/${tenant}/missing`, "/admin", "/admin", AdminNotFound],
+    ["/admin/~finance/login", "/admin", "/admin", AdminNotFound],
+    ["/missionary/missing", "/missionary", "/missionary", MissionaryNotFound],
+    [
+      "/missionary/~finance/missing",
+      "/missionary",
+      "/missionary",
+      MissionaryNotFound,
+    ],
+  ] as const)(
+    "hydrates %s with a home link to %s",
+    async (address, expected, base, Boundary) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", base ? "1" : "0");
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      window.history.replaceState(null, "", address);
+
+      const page = new DOMParser().parseFromString(
+        renderToString(<Boundary />),
+        "text/html",
+      );
+
+      const home = page.querySelector("a");
+      expect(home?.getAttribute("href")).toBe(base || "/");
+
+      const onRecoverableError = vi.fn<() => void>();
+
+      const root = await act(() =>
+        hydrateRoot(page, <Boundary />, { onRecoverableError }),
+      );
+
+      try {
+        expect(onRecoverableError).not.toHaveBeenCalled();
+        expect(home?.getAttribute("href")).toBe(expected);
+      } finally {
+        act(() => root.unmount());
+      }
+    },
+  );
 });
 
 describe("Shadscan shared runtime and framework conventions", () => {

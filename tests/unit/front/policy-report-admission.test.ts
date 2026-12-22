@@ -12,20 +12,17 @@ import { POLICY_REPORT_MAX_BYTES } from "../../../packages/api/src/security/poli
 import { signFrontStamp } from "../../../packages/auth/front";
 import { POLICY_REPORT_PATH } from "../../../packages/auth/policy-report";
 
-import type { Answer, Init } from "./donor-admission/fixtures";
+import type { AdmissionState, Init } from "./donor-admission/fixtures";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 beforeEach(() => stubSupabasePublicEnv());
@@ -340,12 +337,14 @@ describe.each(["off", "on"] as const)(
 
     it("passes on what a browser's report carries: its own Origin, Origin null from a no-referrer page or none with Sec-Fetch-Site same-origin, or its own Referer", async () => {
       for (const entry of entries(mode)) {
-        for (const headers of [
+        const cases: Record<string, string>[] = [
           { origin: entry.own, cookie: COOKIES },
           { origin: "null", "sec-fetch-site": "same-origin", cookie: COOKIES },
           { "sec-fetch-site": "same-origin", cookie: COOKIES },
           { referer: `${entry.own}/checkout`, cookie: COOKIES },
-        ] as Record<string, string>[]) {
+        ];
+
+        for (const headers of cases) {
           state.sessionReads = 0;
           const label = `${mode} ${entry.label} ${JSON.stringify(headers)}`;
 
@@ -363,7 +362,7 @@ describe.each(["off", "on"] as const)(
 
     it("refuses with no body a report with no positive evidence of its own origin: a bearer and no cookie, nothing, Origin null alone, a foreign or cross-site one", async () => {
       for (const entry of entries(mode)) {
-        for (const headers of [
+        const cases: Record<string, string>[] = [
           { authorization: "Bearer any-token" },
           {},
           { origin: "null" },
@@ -371,7 +370,9 @@ describe.each(["off", "on"] as const)(
           { origin: "https://elsewhere.example.test", cookie: COOKIES },
           { "sec-fetch-site": "same-site", cookie: COOKIES },
           { referer: "https://elsewhere.example.test/x", cookie: COOKIES },
-        ] as Record<string, string>[]) {
+        ];
+
+        for (const headers of cases) {
           state.sessionReads = 0;
 
           const response = await entry.send(
@@ -476,13 +477,15 @@ describe.each(["off", "on"] as const)(
           expect(handed.get("content-type"), label).toBe(LEGACY.type);
           expect(handed.get("cookie"), label).toBe("consent=yes");
 
+          const init: RequestInit & { duplex: "half" } = {
+            method: "POST",
+            headers: handed,
+            body: body(),
+            duplex: "half",
+          };
+
           const answered = await routes[entry.app].POST(
-            new Request(`${entry.own}${POLICY_REPORT_PATH}`, {
-              method: "POST",
-              headers: handed,
-              body: body(),
-              duplex: "half",
-            } as RequestInit),
+            new Request(`${entry.own}${POLICY_REPORT_PATH}`, init),
           );
 
           expect(answered.status, label).toBe(status);

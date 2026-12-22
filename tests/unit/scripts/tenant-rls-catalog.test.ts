@@ -825,6 +825,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
     const gateError = (appliedThrough: string) => {
       try {
         tenantRlsCatalog.runTenantRlsCatalogGate({
+          authenticatedDefiners: undefined,
           databaseUrl: "postgresql://127.0.0.1:1/acc_none",
           psqlBin: "acc-no-such-psql",
           appliedThrough,
@@ -3511,6 +3512,30 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
   });
 });
 
+const DONOR_STOP_OPENING =
+  "tenant_guard.begin_donor_stop_command(p_tenant_id uuid)";
+
+const DONOR_STOP_OPENING_BODY =
+  /^CREATE FUNCTION tenant_guard\.begin_donor_stop_command\(p_tenant_id uuid\)[\s\S]*?^AS \$function\$([\s\S]*?)\$function\$;/m.exec(
+    readFileSync(
+      new URL(
+        "../../../supabase/migrations/20270255010000_al2671_suspended_donor_stop.sql",
+        import.meta.url,
+      ),
+      "utf-8",
+    ),
+  )?.[1] ?? "";
+
+const donorStopOpening = (over: CommandOverrides = {}) =>
+  command(DONOR_STOP_OPENING, {
+    owner: "postgres",
+    definer: false,
+    authenticated: false,
+    service_role: false,
+    body: DONOR_STOP_OPENING_BODY,
+    ...over,
+  });
+
 describe("AL-2685 recurring commands for the signed-in donor", () => {
   const signatures = [
     "tenant_guard.donor_recurring_commitments(p_tenant uuid, p_limit integer)",
@@ -3519,10 +3544,18 @@ describe("AL-2685 recurring commands for the signed-in donor", () => {
     "tenant_guard.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)",
     "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)",
     "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)",
+    "tenant_guard.donor_live_recurring_commitments(p_tenant uuid, p_limit integer)",
   ];
 
   const judge = (signature: string, body: string) =>
-    codes(evaluate([], listed(), [], [human(signature, { body })]));
+    codes(
+      evaluate(
+        [],
+        listed(),
+        [],
+        [donorStopOpening(), human(signature, { body })],
+      ),
+    );
 
   it.each(signatures)(
     "keeps the disabled schema and rollback stub of %s closed to active use",
@@ -4280,7 +4313,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         timing: "BEFORE",
         level: "ROW",
         events: ["DELETE", "UPDATE"],
-        columns: [] as string[],
+        columns: new Array<string>(),
         has_when: false,
         deferrable: false,
         definition: `CREATE TRIGGER ${t}_no_mutate BEFORE UPDATE OR DELETE ON public.${t} FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
@@ -4299,7 +4332,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
         timing: "BEFORE",
         level: "STATEMENT",
         events: ["TRUNCATE"],
-        columns: [] as string[],
+        columns: new Array<string>(),
         has_when: false,
         deferrable: false,
         definition: `CREATE TRIGGER ${t}_no_truncate BEFORE TRUNCATE ON public.${t} FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
@@ -4857,6 +4890,120 @@ END;
   it("keeps the gate's lane check for the opening: a body that names it but opens with begin_human_command and a capability is judged as before", () => {
     expect(run([opening(), human(name)])).toEqual([]);
   });
+});
+
+describe("AL-2671 FR-02 under plan 5.5: a donor's own stop, and the one read beside it, accept a suspended tenant through tenant_guard.begin_donor_stop_command(<tenant>), which only those two may call", () => {
+  const reviewed = entryBoundaries.reviewedDonorStopOpening;
+
+  const STOP =
+    "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)";
+
+  const READ =
+    "tenant_guard.donor_live_recurring_commitments(p_tenant uuid, p_limit integer)";
+
+  const callers = () => [
+    human(STOP, { body: latestBody("tenant_guard.cancel_recurring") }),
+    human(READ, {
+      body: latestBody("tenant_guard.donor_live_recurring_commitments"),
+    }),
+  ];
+
+  const run = (rows: object[]) => codes(evaluate([], listed(), [], rows));
+
+  it("pins the opening to the text of 20270255010000: begin_human_command's no-capability path for a donor row, admitting an active or suspended tenant read FOR SHARE, with a reason that names the plan and the closed tenant, and the two callers", () => {
+    expect(DONOR_STOP_OPENING_BODY).toContain(
+      "IF coalesce(private.share_lock_tenant(p_tenant_id), '') NOT IN ('active', 'suspended') THEN",
+    );
+    expect(DONOR_STOP_OPENING_BODY).toContain(
+      "IF v_ctx.role IS DISTINCT FROM 'donor' THEN",
+    );
+    expect(DONOR_STOP_OPENING_BODY).not.toContain("caller_tenant_ids");
+    expect(DONOR_STOP_OPENING_BODY).toContain(
+      "PERFORM tenant_guard.enter(v_ctx.tenant_id);",
+    );
+    const pin = reviewed[DONOR_STOP_OPENING];
+    expect(pin?.digest).toBe(
+      createHash("sha256").update(DONOR_STOP_OPENING_BODY.trim()).digest("hex"),
+    );
+    expect(pin?.reason).toMatch(/plan 5\.5/);
+    expect(pin?.reason).toMatch(/suspended/);
+    expect(pin?.reason).toMatch(/closed tenant is still refused/);
+    expect(pin?.callers).toEqual([STOP, READ]);
+    expect(Object.keys(reviewed)).toEqual([DONOR_STOP_OPENING]);
+  });
+
+  it("admits the reviewed stop and read with the opening beside them", () => {
+    expect(run([donorStopOpening(), ...callers()])).toEqual([]);
+  });
+
+  it("fails them when no opening stands beside them", () => {
+    expect(run(callers())).toContain(
+      `COMMAND_EXCEPTION_UNREVIEWED ${DONOR_STOP_OPENING}`,
+    );
+  });
+
+  it.each([
+    [
+      "it admits a closed tenant",
+      {
+        body: DONOR_STOP_OPENING_BODY.replace(
+          "('active', 'suspended')",
+          "('active', 'suspended', 'closed')",
+        ),
+      },
+    ],
+    [
+      "it admits any role",
+      {
+        body: DONOR_STOP_OPENING_BODY.replace(
+          "v_ctx.role IS DISTINCT FROM 'donor'",
+          "false",
+        ),
+      },
+    ],
+    ["it is SECURITY DEFINER", { definer: true }],
+    ["the guard owns it", { owner: "tenant_guard" }],
+    ["authenticated may execute it", { authenticated: true }],
+    ["service_role may execute it", { service_role: true }],
+    ["anon may execute it", { anon: true }],
+    ["PUBLIC may execute it", { public_execute: true }],
+    ["it is SQL", { language: "sql" }],
+  ])("fails the opening when %s", (_label, over) => {
+    expect(run([donorStopOpening(over), ...callers()])).toContain(
+      `COMMAND_EXCEPTION_UNREVIEWED ${DONOR_STOP_OPENING}`,
+    );
+  });
+
+  it("fails a second function of the opening's name", () => {
+    expect(
+      run([
+        donorStopOpening(),
+        {
+          ...donorStopOpening(),
+          function:
+            "tenant_guard.begin_donor_stop_command(p_tenant_id uuid, p_extra text)",
+        },
+        ...callers(),
+      ]),
+    ).toContain(`COMMAND_EXCEPTION_UNREVIEWED ${DONOR_STOP_OPENING}`);
+  });
+
+  it.each([
+    "tenant_guard.change_recurring_amount(p_tenant uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)",
+    "tenant_guard.read_suspended_example(p_tenant uuid, p_group uuid, p_rev integer, p_key text)",
+  ])(
+    "fails %s, which may not open with it, even with the stop's own body",
+    (other) => {
+      const failures = run([
+        donorStopOpening(),
+        ...callers(),
+        human(other, { body: latestBody("tenant_guard.cancel_recurring") }),
+      ]);
+
+      expect(failures).toContain(`COMMAND_EXCEPTION_UNREVIEWED ${other}`);
+      expect(failures).toContain(`COMMAND_CAPABILITY ${other}`);
+    },
+  );
 });
 
 describe("every-policy snapshot (AL-2671 lane A3, B1-S4)", () => {

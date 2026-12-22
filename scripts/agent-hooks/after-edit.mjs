@@ -3,6 +3,10 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  partiallyStaged,
+  partitionTargets,
+} from "../../tooling/quality/targets.mts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export function realPath(file) {
@@ -196,16 +200,34 @@ function normalizedReportPath(root, filename) {
   return cleaned.split(path.sep).join("/");
 }
 
-export function classifyEdit(root, file, exists = isFile, real = realPath) {
-  const relative = relativeName(real(root), real(file));
-
-  if (
+function outsideCheckout(relative) {
+  return (
     relative === "" ||
     relative === ".." ||
     relative.startsWith("../") ||
     path.isAbsolute(relative)
-  ) {
+  );
+}
+
+export function classifyEdit(root, file, exists = isFile, real = realPath) {
+  const checkout = real(root);
+  const target = real(file);
+  const relative = relativeName(checkout, target);
+
+  if (outsideCheckout(relative)) {
     return { action: "skip", reason: "outside the checkout" };
+  }
+
+  if (target !== file) {
+    const suffix = path.sep + relative.split("/").join(path.sep);
+
+    if (
+      !outsideCheckout(relativeName(checkout, file)) ||
+      !file.endsWith(suffix) ||
+      real(file.slice(0, -suffix.length)) !== checkout
+    ) {
+      return { action: "skip", reason: "link inside the checkout" };
+    }
   }
 
   if (
@@ -244,24 +266,59 @@ export function unavailableTools({ edits, tools, lint = true }) {
   ];
 }
 
-export function buildCommands({ root, edits, node, tools, lint = true }) {
-  const commands = tools.oxfmt
-    ? [
-        {
-          tool: "oxfmt",
-          files: edits.map((edit) => edit.file),
-          command: node,
-          args: [
-            path.join(root, "node_modules", "oxfmt", "bin", "oxfmt"),
-            "--no-error-on-unmatched-pattern",
-            "--disable-nested-config",
-            "--write",
-            ...edits.map((edit) => edit.file),
-          ],
-          cwd: root,
-        },
-      ]
-    : [];
+function writableFiles(root, files, lines) {
+  const names = files.map((file) => relativeName(root, file));
+
+  try {
+    const { included, ignored } = partitionTargets(root, names);
+    const blocked = new Set(partiallyStaged(root, included));
+
+    for (const name of ignored) {
+      lines.push(`Oxfmt skipped: ${name} (Git-ignored)`);
+    }
+
+    for (const name of blocked) {
+      lines.push(`Oxfmt skipped: ${name} (partially staged)`);
+    }
+
+    return included
+      .filter((name) => !blocked.has(name))
+      .map((name) => path.join(root, name));
+  } catch {
+    lines.push(
+      `Oxfmt skipped: ${names.join(", ")} (could not verify Git ignore and staging status)`,
+    );
+
+    return [];
+  }
+}
+
+export function buildCommands({
+  root,
+  edits,
+  node,
+  tools,
+  lint = true,
+  formatFiles = edits.map((edit) => edit.file),
+}) {
+  const commands =
+    tools.oxfmt && formatFiles.length
+      ? [
+          {
+            tool: "oxfmt",
+            files: formatFiles,
+            command: node,
+            args: [
+              path.join(root, "node_modules", "oxfmt", "bin", "oxfmt"),
+              "--no-error-on-unmatched-pattern",
+              "--disable-nested-config",
+              "--write",
+              ...formatFiles,
+            ],
+            cwd: root,
+          },
+        ]
+      : [];
 
   const linted = lintedFiles(edits, lint);
 
@@ -324,11 +381,11 @@ export function summarizeOxlint(output, root) {
     const named = file.startsWith("-") ? `./${file}` : file;
 
     const fix = UNQUOTABLE.test(file)
-      ? "bun run fix on it"
-      : `bun run fix -- '${named}'`;
+      ? "before staging"
+      : `before using bun run fix -- '${named}'`;
 
     lines.push(
-      `${file}: ${count} Oxlint problem${count === 1 ? "" : "s"} (fix or run ${fix} before staging):`,
+      `${file}: ${count} Oxlint problem${count === 1 ? "" : "s"} (review manual repairs in docs/ai/rules/code-quality.md ${fix}):`,
     );
 
     for (const problem of problems.slice(0, SUMMARY_PROBLEMS)) {
@@ -401,28 +458,42 @@ function notInstalled(root, command) {
   const check = command.tool === "oxlint" ? "lints" : "checks formatting";
 
   return [
-    `${didNot(root, command)}: ${name} is not installed in this checkout. Run bun install; CI still ${check}.`,
+    `${didNot(root, command)}: ${name} is not installed in this checkout. Run bun install --frozen-lockfile. CI still ${check}.`,
   ];
 }
 
 function oxlintReport(result, command, root) {
-  const reason = outputLines(result.stderr)[0];
+  const messages = outputLines(result.stderr);
+
+  const skipped = messages.filter((line) =>
+    line.startsWith("Oxlint skipped: "),
+  );
 
   if (result.status === 2) {
-    return notChecked(
-      root,
-      command,
-      `Oxlint failed${reason ? ` (${reason})` : ""}`,
+    const reason = messages.find(
+      (line) => !line.startsWith("Oxlint skipped: "),
     );
+
+    return [
+      ...skipped,
+      ...notChecked(
+        root,
+        command,
+        `Oxlint failed${reason ? ` (${reason})` : ""}`,
+      ),
+    ];
   }
 
   const diagnostics = oxlintResults(result.stdout);
 
   if (diagnostics === null) {
-    return notChecked(root, command, "Oxlint printed no readable results");
+    return [
+      ...skipped,
+      ...notChecked(root, command, "Oxlint printed no readable results"),
+    ];
   }
 
-  return summarizeOxlint(result.stdout, root);
+  return [...skipped, ...summarizeOxlint(result.stdout, root)];
 }
 
 export function hookResponse(harness, lines) {
@@ -477,8 +548,9 @@ export function afterEdit({
   root = HOOK_ROOT,
   exists = isFile,
   tools = installedTools,
+  writable = writableFiles,
   run = runTool,
-  read = readFileSync,
+  read = (file) => readFileSync(file),
   clock = Date.now,
   budgetMs = HOOK_BUDGET_MS,
 }) {
@@ -510,6 +582,13 @@ export function afterEdit({
     edits,
     node: process.execPath,
     tools: available,
+    formatFiles: available.oxfmt
+      ? writable(
+          root,
+          edits.map((edit) => edit.file),
+          lines,
+        )
+      : [],
     lint,
   })) {
     const before =
