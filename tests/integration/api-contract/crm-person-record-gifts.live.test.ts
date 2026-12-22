@@ -718,9 +718,10 @@ describeLive(
         expect(record.giftHistory.map((row) => row.id)).not.toContain(
           gift.oldestP7,
         );
-        expect(giftDays(record)).toEqual(
-          giftDays(record).toSorted().toReversed(),
-        );
+        const days = giftDays(record);
+
+        expect(days).not.toContain("");
+        expect(days).toEqual(days.toSorted().toReversed());
         expect(record.support.lifetimeGivingCents).toBe(101 * 100 + 5555);
         expect(record.support.unlistedGivingCents).toBe(2 * 100);
 

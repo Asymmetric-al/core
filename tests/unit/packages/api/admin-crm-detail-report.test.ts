@@ -205,6 +205,7 @@ function readRows(
 function createSupabaseFixture(
   tables: Record<string, Row[]>,
   donorError?: { code?: string; message: string },
+  embeddedTables: Record<string, Row[]> = tables,
 ) {
   const selects = new Map<string, string>();
   const from = vi.fn();
@@ -212,6 +213,10 @@ function createSupabaseFixture(
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
     if (name === "posted_gift_effective_lines_for_staff") {
       return tables.posted_gift_effective_lines ?? [];
+    }
+
+    if (name === "staff_posted_contribution_rows") {
+      return tables.staff_posted_contribution_rows ?? [];
     }
 
     if (name === "posted_gift_anonymity_for_staff") {
@@ -276,7 +281,7 @@ function createSupabaseFixture(
     const rows = readRows(
       new QueryBuilder(tables[route] ?? []),
       searchParams,
-      tables,
+      embeddedTables,
     );
 
     if (
@@ -919,6 +924,85 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(detail.giftHistory).toHaveLength(100);
     expect(detail.giftHistoryTruncated).toBe(true);
+  });
+
+  it("lists a gift once when it posts between the unposted-intake read and the posted-record read", async () => {
+    const [donationTemplate] = baseTables.donations;
+
+    assert.isDefined(donationTemplate);
+
+    const racedDonation = {
+      ...donationTemplate,
+      id: "donation-raced",
+      intake_format: "line_based",
+      gift_date: "2026-02-15",
+      created_at: "2026-02-15T12:00:00.000Z",
+      amount: 5000,
+    };
+
+    const postedGiftHeader = {
+      id: "posted-raced",
+      tenant_id: "tenant-1",
+      donor_id: "donor-1",
+      donation_id: "donation-raced",
+      amount: 5000,
+      fee_cover_amount_cents: 0,
+      posted_at: "2026-02-15T12:00:01.000Z",
+    };
+
+    const postedGiftLine = {
+      tenant_id: "tenant-1",
+      posted_gift_id: "posted-raced",
+      legal_entity_id: "le-1",
+      gift_date: "2026-02-15",
+      currency: "usd",
+      effective_amount_cents: 5000,
+      fund_id: "fund-1",
+      missionary_id: null,
+      donor_id: "donor-1",
+      recorded_outside_asym: false,
+    };
+
+    const tables = {
+      ...baseTables,
+      donation_crm_links: [],
+      donations: [racedDonation],
+      staged_gifts: [],
+      posted_gifts: [postedGiftHeader],
+      posted_gift_effective_lines: [postedGiftLine],
+      staff_posted_contribution_rows: [
+        {
+          donation_id: "donation-raced",
+          correction_state: "none",
+          line_count: 1,
+          lines: [
+            {
+              line_number: 1,
+              fund_id: "fund-1",
+              fund_name: "General Fund",
+              missionary_id: null,
+              worker_public_name: null,
+              is_fee_cover: false,
+              amount: 5000,
+            },
+          ],
+        },
+      ],
+    } satisfies Record<string, Row[]>;
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture(tables, undefined, {
+        posted_gifts: [],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toHaveLength(1);
+    expect(detail.giftHistory[0]?.id).toBe("donation-raced");
+    expect(detail.support.lifetimeGivingCents).toBe(5000);
   });
 
   it("says the timeline holds only the newest activities when the donor has more than 50 (FR-05, SD-07)", async () => {

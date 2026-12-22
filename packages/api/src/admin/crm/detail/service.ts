@@ -477,7 +477,19 @@ export async function getAdminCrmDonorDetail(input: {
 
   assertNoError(donationsResult.error, "Failed to load donor gifts.");
 
-  const donationRows: DonationRow[] = withoutPostedLink(donationsResult.data);
+  const fetchedIntakeRows: DonationRow[] = withoutPostedLink(
+    donationsResult.data,
+  );
+
+  const postedDonationIds = new Set(
+    giving.postedGifts.flatMap((gift) =>
+      gift.donationId ? [gift.donationId] : [],
+    ),
+  );
+
+  const unpostedIntakeRows = fetchedIntakeRows.filter(
+    (donation) => !postedDonationIds.has(donation.id),
+  );
 
   const candidates: HistoryCandidate[] = [
     ...giving.postedGifts.map((gift) => ({
@@ -487,7 +499,7 @@ export async function getAdminCrmDonorDetail(input: {
       sequence: gift.postedAt ?? "",
       gift,
     })),
-    ...donationRows.map((donation) => ({
+    ...unpostedIntakeRows.map((donation) => ({
       kind: "intake" as const,
       id: donation.id,
       date: dayOf(donation.gift_date ?? donation.created_at),
@@ -500,7 +512,7 @@ export async function getAdminCrmDonorDetail(input: {
   const giftHistoryTruncated = candidates.length > GIFT_HISTORY_LIMIT;
 
   const intakeById = new Map(
-    donationRows.map((donation) => [donation.id, donation]),
+    fetchedIntakeRows.map((donation) => [donation.id, donation]),
   );
 
   const missingIntakeIds = listedCandidates.flatMap((candidate) =>
