@@ -105,7 +105,10 @@ export interface Status {
   rejected: number;
   errors: ImportRowError[];
   problem: string | null;
+  purge_problem: string | null;
   reverse_until: string | null;
+  discard_at: string | null;
+  discarded: boolean;
 }
 
 export interface Upload {
@@ -132,6 +135,20 @@ export interface Parsed {
   raw_hash: string;
   row: FileRow | null;
   code: string | null;
+}
+
+export interface PurgeDue {
+  batch_id: string;
+  tenant_id: string;
+  state: ImportBatchState;
+  purge_at: string;
+  problem: string | null;
+}
+
+export interface PurgeReport {
+  deletes: boolean;
+  total: number;
+  due: PurgeDue[];
 }
 
 export interface Tick {
@@ -194,6 +211,12 @@ export interface ApplyImportChunkArgs {
 export interface ReverseImportChunkArgs {
   p_batch_id: string;
   p_attempt: number;
+}
+
+export interface PurgeImportChunkArgs {
+  p_batch_id: string;
+  p_attempt: number;
+  p_problem: string | null;
 }
 
 export interface ImportApi {
