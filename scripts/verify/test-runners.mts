@@ -1,0 +1,159 @@
+import path from "node:path";
+
+import { z } from "zod";
+
+import {
+  inRootVitest,
+  isOracleFile,
+  isTestFile,
+} from "./tests-naming-changes.mjs";
+
+export const manualTestsFile = "tooling/quality/manual-tests.json";
+
+type ReadFile = (file: string) => string;
+
+type Collector = { glob: string; tag: string | undefined };
+
+const SHARED_SPECS = "tests/e2e";
+
+const CHECKS_THAT_ONLY_NAME_TESTS = "scripts/verify/";
+
+const DEFAULT_CONFIGS = new Set(["playwright.config.ts", "vitest.config.mts"]);
+
+const JOB_BEHIND_A_REPOSITORY_VARIABLE =
+  /^ {4}if: (?:>-?\n(?: {6,}.*\n)*? {6,})?.*\bvars\./m;
+
+const RUN_STEP = /^( *)(?:- )?run: *(?:[|>][-+]?\n((?:\1 .*\n| *\n)+)|(.+))/gm;
+
+const COMMENT_LINE = /^\s*(?:#|\/\/|\/?\*).*$/gm;
+
+const PACKAGE_SCRIPT = /\bbun run ([\w:-]+)/g;
+
+const SCRIPT_FILE =
+  /\b(?:node|bun|bash)\s+(?:-\S+\s+)*((?:scripts|\.github)\/[\w./-]+)/g;
+
+const RUNNER_CONFIG =
+  /(?:[\w.-]+\/)*(?:playwright|vitest)[\w.-]*\.config\.m?ts/g;
+
+const TEST_GLOB = /[\w*{},./-]*\.(?:test|spec)\.[cm]?[jt]sx?\b/g;
+
+const TAG = /--grep[= ]["']?(@[\w-]+)/;
+
+const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
+const reasonsSchema = z.record(z.string(), z.string().min(20));
+
+const found = (text: string, pattern: RegExp) =>
+  [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
+
+function ciCollectors(files: readonly string[], read: ReadFile) {
+  const { scripts } = scriptsSchema.parse(JSON.parse(read("package.json")));
+  const collectors: Collector[] = [];
+  const visited = new Set<string>();
+
+  const visit = (source: string, text: string, inherited?: string) => {
+    if (visited.has(`${source} ${inherited}`)) {
+      return;
+    }
+
+    visited.add(`${source} ${inherited}`);
+
+    for (const command of text
+      .replaceAll("\\\n", " ")
+      .replaceAll(COMMENT_LINE, "")
+      .split(/\n|&&|;/)) {
+      const own = TAG.exec(command)?.[1];
+      const tag = own ?? inherited;
+      const globs = found(command, TEST_GLOB);
+
+      if (own && command.includes("cli.js test") && globs.length === 0) {
+        globs.push(`${SHARED_SPECS}/**`);
+      }
+
+      for (const name of found(command, PACKAGE_SCRIPT)) {
+        visit(name, scripts[name] ?? "", tag);
+      }
+
+      for (const file of [
+        ...found(command, SCRIPT_FILE),
+        ...found(command, RUNNER_CONFIG),
+      ]) {
+        if (
+          files.includes(file) &&
+          !DEFAULT_CONFIGS.has(file) &&
+          !file.startsWith(CHECKS_THAT_ONLY_NAME_TESTS)
+        ) {
+          const testDir = /\btestDir: "(.+)"/.exec(read(file))?.[1];
+          const directory = path.posix.join(file, "..", testDir ?? "");
+
+          if (testDir && directory !== SHARED_SPECS) {
+            globs.push(`${directory}/**`);
+          }
+
+          visit(file, read(file), tag);
+        }
+      }
+
+      collectors.push(...globs.map((glob) => ({ glob, tag })));
+    }
+  };
+
+  for (const file of files) {
+    const text = file.startsWith(".github/workflows/") ? read(file) : "";
+
+    if (!JOB_BEHIND_A_REPOSITORY_VARIABLE.test(text)) {
+      for (const [step, , block, line] of text.matchAll(RUN_STEP)) {
+        visit(step, block ?? line ?? "");
+      }
+    }
+  }
+
+  return collectors;
+}
+
+export function testRunnerProblems(files: readonly string[], read: ReadFile) {
+  const tests = files.filter(
+    (file) => isTestFile(file) || file.endsWith(".oracle.ts"),
+  );
+
+  const collectors = ciCollectors(files, read);
+
+  const manual = Object.keys(
+    reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
+  );
+
+  const inCi = (file: string) =>
+    inRootVitest(file) ||
+    isOracleFile(file) ||
+    collectors.some(
+      ({ glob, tag }) =>
+        path.matchesGlob(file, path.posix.join("**", glob)) &&
+        (tag === undefined || read(file).includes(tag)),
+    );
+
+  const unlisted = tests.filter(
+    (file) =>
+      !manual.some((glob) => path.matchesGlob(file, glob)) && !inCi(file),
+  );
+
+  return [
+    ...unlisted.map(
+      (file) =>
+        `${file}: no CI job runs this test. Name it in the command its CI step runs, or list it with a reason in ${manualTestsFile}`,
+    ),
+    ...manual.flatMap((glob) => {
+      const listed = tests.filter((file) => path.matchesGlob(file, glob));
+
+      if (listed.length === 0) {
+        return [
+          `${glob}: ${manualTestsFile} lists it, but no such test exists`,
+        ];
+      }
+
+      return listed.flatMap((file) =>
+        inCi(file)
+          ? [`${file}: CI runs it, so take it off ${manualTestsFile}`]
+          : [],
+      );
+    }),
+  ];
+}
