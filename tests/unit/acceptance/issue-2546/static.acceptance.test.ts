@@ -1,0 +1,286 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { runServiceRoleClientGate } from "../../../../scripts/verify/service-role-client-gate.mjs";
+import { expectRealstackStep } from "../shared/realstack-step";
+import {
+  GLOBAL_SCOPE_TABLES,
+  PHASE_30_TABLE_PREFIX,
+  denyByDefaultTables,
+  stateRuleProblems,
+} from "./harness";
+import {
+  createdTables,
+  fileProblems,
+  guardedRpcNames,
+  migrationSources,
+  phase30Files,
+  phase30Tables,
+  prefixProblems,
+  read,
+  repositorySources,
+  withoutComments,
+} from "./source-rules";
+
+const NAME = "20270268150000_al2546_imports_migration_storage_contract.sql";
+const FORWARD = `supabase/migrations/${NAME}`;
+const ROLLBACK = `supabase/migrations/rollback_${NAME}`;
+
+const REALSTACK =
+  "tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts";
+
+const DOMAIN_FILE = "packages/api/src/admin/imports-migration/fixture.ts";
+
+describe("#2546 migration text", () => {
+  const sql = readFileSync(FORWARD, "utf-8");
+  const code = withoutComments(sql);
+
+  it("states the prefix the harness discovers tables by, before the first statement", () => {
+    const header = sql.slice(0, sql.indexOf("BEGIN;"));
+
+    expect(/^-- Phase 30 table prefix: (\S+)$/m.exec(header)?.[1]).toBe(
+      PHASE_30_TABLE_PREFIX,
+    );
+    expect(header).toContain(`Down: rollback_${NAME}`);
+  });
+
+  it("revokes everything from PUBLIC, anon and authenticated on each table and function it creates", () => {
+    expect(createdTables(sql)).toEqual([
+      "public.imports_migration_deletion_log",
+    ]);
+    expect(code).toMatch(
+      /REVOKE ALL ON TABLE public\.imports_migration_deletion_log\s+FROM PUBLIC, anon, authenticated\b/,
+    );
+    expect(code).toMatch(
+      /REVOKE ALL ON FUNCTION private\.imports_migration_forward_only\(\)\s+FROM PUBLIC, anon, authenticated\b/,
+    );
+  });
+
+  it("has a paired rollback that drops what it created", () => {
+    const rollback = withoutComments(read(ROLLBACK));
+
+    expect(rollback).toContain(
+      "DROP TABLE public.imports_migration_deletion_log;",
+    );
+    expect(rollback).toContain(
+      "DROP FUNCTION private.imports_migration_forward_only();",
+    );
+    expect(rollback).toContain(
+      "DROP TYPE public.imports_migration_retention_class;",
+    );
+  });
+
+  it("names no Twenty table or column", () => {
+    expect(`${sql}${read(ROLLBACK)}`).not.toMatch(
+      /twenty|\bcrm_(?:sync|projection)_|\bcrm_record_links\b/i,
+    );
+  });
+});
+
+describe("#2546 table prefix", () => {
+  it("holds for every table a Phase 30 migration creates", () => {
+    const migrations = migrationSources();
+
+    expect(phase30Tables(migrations)).toContain(
+      "public.imports_migration_deletion_log",
+    );
+    expect(prefixProblems(migrations)).toEqual([]);
+  });
+
+  it.each([
+    ["-- Phase 30.\nCREATE TABLE public.import_runs (id uuid);", 1],
+    ["-- P30-F09\ncreate table if not exists private.sources (id uuid);", 1],
+    ["-- P30-F09\ncreate table private.imports_migration_sources ();", 1],
+    [
+      "CREATE TABLE public.runs (c public.imports_migration_retention_class);",
+      1,
+    ],
+    ["ALTER TABLE public.imports_migration_runs RENAME TO import_history;", 1],
+    ["-- Phase 30.\nCREATE TABLE public.imports_migration_runs (id uuid);", 0],
+    ["CREATE TABLE public.unrelated (id uuid);", 0],
+  ])("judges %j", (sql, count) => {
+    expect(prefixProblems(new Map([["x.sql", sql]]))).toHaveLength(count);
+  });
+});
+
+describe("#2546 guarded data path", () => {
+  const sources = repositorySources();
+
+  it("holds for every Phase 30 source file", () => {
+    expect(
+      phase30Files(sources).flatMap((file) =>
+        fileProblems(file, sources.get(file) ?? ""),
+      ),
+    ).toEqual([]);
+  });
+
+  it("leaves the frozen service-role client allowlist unchanged", () => {
+    expect(
+      z.looseObject({ ok: z.boolean() }).parse(runServiceRoleClientGate()).ok,
+    ).toBe(true);
+  });
+
+  it("lets no application or package source name a Phase 30 table", () => {
+    const tables = phase30Tables(migrationSources()).map((table) =>
+      table.replace(/^public\./, ""),
+    );
+
+    expect(tables).not.toEqual([]);
+    expect(
+      [...sources].flatMap(([file, text]) =>
+        tables.some((table) => text.includes(table)) ? [file] : [],
+      ),
+    ).toEqual([]);
+  });
+
+  it("puts no Phase 30 table on the deny-by-default list", () => {
+    expect(
+      denyByDefaultTables().filter((table) =>
+        table.startsWith(PHASE_30_TABLE_PREFIX),
+      ),
+    ).toEqual([]);
+  });
+
+  it("gives every global-scope table a prefix and a reason", () => {
+    for (const { table, reason } of GLOBAL_SCOPE_TABLES) {
+      expect(table.startsWith(PHASE_30_TABLE_PREFIX)).toBe(true);
+      expect(reason.trim()).not.toBe("");
+    }
+  });
+
+  it("finds a file by its folder and by what it imports", () => {
+    const files = new Map([
+      [DOMAIN_FILE, ""],
+      ["packages/api/src/admin/data-tools/list.ts", ""],
+      [
+        "packages/api/src/workflows/functions/run.ts",
+        'import { run } from "../../admin/imports-migration/run";',
+      ],
+      ["packages/api/src/workflows/functions/other.ts", 'import "inngest";'],
+    ]);
+
+    expect(phase30Files(files)).toEqual([...files.keys()].slice(0, 3));
+  });
+
+  it("reads GUARDED_RPCS from the guard", () => {
+    expect(guardedRpcNames()).toEqual(
+      expect.arrayContaining([
+        "acquire_workflow_work_claim",
+        "release_workflow_work_claim",
+      ]),
+    );
+  });
+
+  it.each([
+    "withOperation(async ({ requestId, audit }) => respond(requestId, audit));",
+    "withOperation(async (context) => respond(context.requestId));",
+    "withOperation(async () => respond());",
+    'withTenant(tenantId, (guarded) => guarded.rpc("known", {}));',
+    'withTenant(tenantId, async (g) => { await g.rpc("known"); });',
+  ])("accepts %s", (text) => {
+    expect(fileProblems(DOMAIN_FILE, text, ["known"])).toEqual([]);
+  });
+
+  it.each([
+    [
+      "withOperation(async ({ supabaseAdmin }) => use(supabaseAdmin));",
+      "supabaseAdmin",
+    ],
+    [
+      "withOperation(async ({ supabaseAdmin: db }) => use(db));",
+      "supabaseAdmin",
+    ],
+    [
+      "withOperation(async (context) => use(context.supabaseAdmin));",
+      "supabaseAdmin",
+    ],
+    ["withOperation(async ({ audit, ...rest }) => use(rest));", "rest"],
+    ["withOperation(async (context) => use(context));", "on whole"],
+    ["withOperation(async (context) => use({ ...context }));", "on whole"],
+    [
+      'withOperation(async (context) => use(context["supabaseAdmin"]));',
+      "on whole",
+    ],
+    ["withOperation(handler);", "cannot read"],
+    [
+      'import { requireWorkflowAdminClient } from "../../workflows/admin-client";\nrequireWorkflowAdminClient("x");',
+      "workflow_admin_wrapper",
+    ],
+    [
+      'import { getAdminClient as admin } from "@asym/database/supabase/admin";\nadmin();',
+      "admin_client",
+    ],
+    [
+      'withTenant(tenantId, (guarded) => guarded.rpc("unknown", {}));',
+      "not in GUARDED_RPCS",
+    ],
+    [
+      "withTenant(tenantId, (guarded) => guarded.rpc(name, {}));",
+      "not in GUARDED_RPCS",
+    ],
+    ['client.rpc("known", {});', "outside withTenant"],
+    [
+      'withTenant(tenantId, (guarded) => client.rpc("known", {}));',
+      "outside withTenant",
+    ],
+    [
+      'withTenant(tenantId, (guarded) => guarded.rpc("known", {}), client);',
+      "gives withTenant a client",
+    ],
+  ])("refuses %s", (text, problem) => {
+    expect(fileProblems(DOMAIN_FILE, text, ["known"]).join("\n")).toContain(
+      problem,
+    );
+  });
+});
+
+describe("#2546 state rules", () => {
+  const rule = (change: Record<string, string[]> = {}) =>
+    JSON.stringify({
+      states: ["draft", "importing", "needs_attention", "done"],
+      forward: [
+        "draft>importing",
+        "importing>needs_attention",
+        "importing>done",
+      ],
+      terminal: ["done"],
+      exceptions: ["needs_attention>importing"],
+      ...change,
+    });
+
+  it("accepts a forward rule with one exception edge", () => {
+    expect(stateRuleProblems(rule())).toEqual([]);
+  });
+
+  it.each([
+    ["a backward move declared forward", { forward: ["importing>draft"] }],
+    ["a forward move declared as an exception", { exceptions: ["draft>done"] }],
+    ["an undeclared state", { forward: ["draft>gone"] }],
+    [
+      "a terminal state with a move",
+      { exceptions: ["needs_attention>importing", "done>importing"] },
+    ],
+    ["a state left without a move and not terminal", { exceptions: [] }],
+    ["a misspelled part", { exception: [] }],
+    ["no terminal state", { terminal: [] }],
+  ])("refuses %s", (_label, change) => {
+    expect(stateRuleProblems(rule(change))).not.toEqual([]);
+  });
+
+  it("refuses text that is not JSON", () => {
+    expect(stateRuleProblems("draft>done")).toEqual([
+      "the state rule is not JSON",
+    ]);
+  });
+});
+
+describe("#2546 CI", () => {
+  it("runs the real-database suite in the integration job", () => {
+    expect.hasAssertions();
+    expectRealstackStep("Verify tenant isolation (real stack)", [REALSTACK], {
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
+    });
+  });
+});

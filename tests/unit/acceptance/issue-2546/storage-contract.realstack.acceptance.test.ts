@@ -1,0 +1,873 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import { withTenant } from "../../../../packages/api/src/identity/tenant-guard";
+import type { WorkflowClaimsClient } from "../../../../packages/api/src/workflows/ledger-client";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import {
+  PHASE_30_TABLE_PREFIX,
+  RETENTION_TYPE,
+  STATE_GUARD,
+  readPhase30Contract,
+} from "./harness";
+import type { GlobalScopeTable, Phase30Contract } from "./harness";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const NAME = "20270268150000_al2546_imports_migration_storage_contract.sql";
+const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
+
+const A = randomUUID();
+const B = randomUUID();
+
+const STATE_RULE = JSON.stringify({
+  states: ["draft", "importing", "needs_attention", "done"],
+  forward: ["draft>importing", "importing>needs_attention", "importing>done"],
+  terminal: ["done"],
+  exceptions: ["needs_attention>importing"],
+});
+
+const NO_EXCEPTION_RULE = JSON.stringify({
+  states: ["draft", "importing", "needs_attention", "done"],
+  forward: ["draft>importing", "importing>needs_attention", "importing>done"],
+  terminal: ["needs_attention", "done"],
+});
+
+const table = (name: string) => `public.${PHASE_30_TABLE_PREFIX}${name}`;
+
+const batch = (file: string) =>
+  readFileSync(`supabase/migrations/${file}`, "utf-8").replaceAll(
+    /^(?:BEGIN|COMMIT);$/gm,
+    "",
+  );
+
+const stateGuard = (name: string, rule = STATE_RULE) => `
+  create trigger state_guard after update on ${table(name)}
+    for each row execute function ${STATE_GUARD}('status', '${rule}');
+  alter table ${table(name)} enable always trigger state_guard;`;
+
+const tenantTable = (name: string, extra = "") => `
+  create table ${table(name)} (
+    tenant_id uuid not null references public.tenants (id),
+    environment text not null check (environment in ('production', 'preview')),
+    id uuid not null default gen_random_uuid(),
+    parent_id uuid,
+    status text not null default 'draft'
+      check (status in ('draft', 'importing', 'needs_attention', 'done')),
+    retention_class public.${RETENTION_TYPE} not null,
+    primary key (tenant_id, id),
+    unique (tenant_id, environment, id)
+  );
+  comment on table ${table(name)} is
+    'tenant_guard grants: SELECT, INSERT, UPDATE on ${table(name)}';
+  alter table ${table(name)} enable row level security, force row level security;
+  revoke all on ${table(name)} from public, anon, authenticated, service_role;
+  grant select, insert, update on ${table(name)} to tenant_guard;
+  create policy tenant_guard_isolation on ${table(name)} for all to tenant_guard
+    using (tenant_id = tenant_guard.current_tenant_id())
+    with check (tenant_id = tenant_guard.current_tenant_id());
+  ${stateGuard(name)}
+  ${extra}`;
+
+const globalTable = (name: string, extra = "") => `
+  create table ${table(name)} (
+    environment text not null check (environment in ('production', 'preview')),
+    revision integer not null,
+    switched_on boolean not null,
+    primary key (environment, revision)
+  );
+  alter table ${table(name)} enable row level security, force row level security;
+  revoke all on ${table(name)} from public, anon, authenticated, service_role;
+  create trigger no_change before update or delete on ${table(name)}
+    for each row execute function private.refuse_posted_fact_mutation();
+  create trigger no_truncate before truncate on ${table(name)}
+    for each statement execute function private.refuse_posted_fact_mutation();
+  alter table ${table(name)} enable always trigger no_change;
+  alter table ${table(name)} enable always trigger no_truncate;
+  ${extra}`;
+
+const guardedFunction = `
+  create function tenant_guard.acc2546_step(p_tenant_id uuid, p_action text, p_id uuid)
+  returns jsonb language plpgsql security definer set search_path = '' as $$
+  declare v_changed integer := 0; v_seen integer;
+  begin
+    perform tenant_guard.enter(p_tenant_id);
+    if p_action = 'add' then
+      insert into ${table("fx_good")} (tenant_id, environment, id, retention_class)
+      values (tenant_guard.current_tenant_id(), 'preview', p_id, 'run_evidence');
+      get diagnostics v_changed = row_count;
+    elsif p_action = 'start' then
+      update ${table("fx_good")} set status = 'importing' where id = p_id;
+      get diagnostics v_changed = row_count;
+    end if;
+    select count(*) into v_seen from ${table("fx_good")};
+    return pg_catalog.jsonb_build_object('tenant_id', tenant_guard.current_tenant_id(),
+      'changed', v_changed, 'seen', v_seen);
+  end $$;
+  revoke all on function tenant_guard.acc2546_step(uuid, text, uuid)
+    from public, anon, authenticated, service_role;
+  grant execute on function tenant_guard.acc2546_step(uuid, text, uuid) to service_role;
+  grant create on schema tenant_guard to tenant_guard;
+  alter function tenant_guard.acc2546_step(uuid, text, uuid) owner to tenant_guard;
+  revoke create on schema tenant_guard from tenant_guard;
+  create function public.acc2546_step(p_tenant_id uuid, p_action text, p_id uuid)
+  returns jsonb language sql set search_path = '' as
+    $$ select tenant_guard.acc2546_step(p_tenant_id, p_action, p_id) $$;
+  revoke all on function public.acc2546_step(uuid, text, uuid)
+    from public, anon, authenticated, service_role;
+  grant execute on function public.acc2546_step(uuid, text, uuid) to service_role;`;
+
+const GLOBAL_FIXTURES: readonly GlobalScopeTable[] = [
+  { table: "fx_global", reason: "fixture", appendOnly: true },
+  { table: "fx_global_no_force", reason: "fixture", appendOnly: true },
+  { table: "fx_global_no_rls", reason: "fixture", appendOnly: true },
+  { table: "fx_global_no_environment", reason: "fixture", appendOnly: true },
+  { table: "fx_global_open", reason: "fixture", appendOnly: true },
+  { table: "fx_global_mutable", reason: "fixture", appendOnly: true },
+  {
+    table: "fx_global_no_guard",
+    reason: "fixture",
+    appendOnly: false,
+    stateColumn: "phase",
+  },
+  { table: "fx_global_gone", reason: "fixture", appendOnly: true },
+].map((entry) => ({
+  ...entry,
+  table: `${PHASE_30_TABLE_PREFIX}${entry.table}`,
+}));
+
+const BROKEN: readonly (readonly [string, string, string])[] = [
+  [
+    "no_tenant",
+    `alter table ${table("fx_no_tenant")} drop column tenant_id cascade;`,
+    "has no required tenant and is not on the global list",
+  ],
+  [
+    "no_environment",
+    `alter table ${table("fx_no_environment")} drop column environment cascade;`,
+    "has no required environment",
+  ],
+  [
+    "optional_environment",
+    `alter table ${table("fx_optional_environment")} alter column environment drop not null;`,
+    "has no required environment",
+  ],
+  [
+    "key_order",
+    `alter table ${table("fx_key_order")} drop constraint imports_migration_fx_key_order_pkey, add primary key (id, tenant_id);`,
+    "its primary key does not start with the tenant",
+  ],
+  [
+    "unscoped_key",
+    `alter table ${table("fx_unscoped_key")} add foreign key (tenant_id, parent_id) references ${table("fx_good")} (tenant_id, id);`,
+    "does not carry its scope",
+  ],
+  [
+    "no_rls",
+    `alter table ${table("fx_no_rls")} disable row level security;`,
+    "RLS_DISABLED",
+  ],
+  [
+    "no_force",
+    `alter table ${table("fx_no_force")} no force row level security;`,
+    "FORCE_MISSING",
+  ],
+  [
+    "no_policy",
+    `drop policy tenant_guard_isolation on ${table("fx_no_policy")};`,
+    "NO_POLICY_UNLISTED",
+  ],
+  [
+    "open_policy",
+    `alter policy tenant_guard_isolation on ${table("fx_open_policy")} using (true);`,
+    "tenant_guard_isolation is not its one policy",
+  ],
+  [
+    "public_grant",
+    `grant select on ${table("fx_public_grant")} to public;`,
+    "PUBLIC holds SELECT",
+  ],
+  [
+    "anon_grant",
+    `grant insert on ${table("fx_anon_grant")} to anon;`,
+    "anon holds INSERT",
+  ],
+  [
+    "column_grant",
+    `grant select (id) on ${table("fx_column_grant")} to authenticated;`,
+    "authenticated holds SELECT",
+  ],
+  [
+    "server_grant",
+    `grant select on ${table("fx_server_grant")} to service_role;`,
+    "service_role holds SELECT without a declaration",
+  ],
+  [
+    "extra_grant",
+    `grant delete on ${table("fx_extra_grant")} to tenant_guard;`,
+    "tenant_guard does not hold exactly what is declared",
+  ],
+  [
+    "table_delete",
+    `grant delete on ${table("fx_table_delete")} to tenant_guard;
+     comment on table ${table("fx_table_delete")} is
+       'tenant_guard grants: SELECT, INSERT, UPDATE, DELETE on ${table("fx_table_delete")}';`,
+    "tenant_guard does not hold exactly what is declared",
+  ],
+  [
+    "no_retention",
+    `alter table ${table("fx_no_retention")} drop column retention_class;`,
+    "has no required retention class",
+  ],
+  [
+    "default_retention",
+    `alter table ${table("fx_default_retention")} alter column retention_class set default 'run_evidence';`,
+    "has no required retention class",
+  ],
+  [
+    "no_guard",
+    `drop trigger state_guard on ${table("fx_no_guard")};`,
+    "status has no forward-only guard",
+  ],
+  [
+    "guard_off",
+    `alter table ${table("fx_guard_off")} disable trigger state_guard;`,
+    "the guard on status does not run after every update",
+  ],
+  [
+    "guard_differs",
+    `alter table ${table("fx_guard_differs")} add constraint wider check (status <> 'held');`,
+    "the check on status and its state rule differ",
+  ],
+];
+
+const HIDDEN = `${PHASE_30_TABLE_PREFIX}fx_hidden`;
+
+const FIXTURES = [
+  tenantTable("fx_good"),
+  tenantTable(
+    "fx_child",
+    `alter table ${table("fx_child")} add foreign key (tenant_id, environment, parent_id) references ${table("fx_good")} (tenant_id, environment, id);`,
+  ),
+  ...BROKEN.map(([name, change]) => tenantTable(`fx_${name}`, change)),
+  globalTable("fx_global"),
+  globalTable(
+    "fx_global_no_force",
+    `alter table ${table("fx_global_no_force")} no force row level security;`,
+  ),
+  globalTable(
+    "fx_global_no_rls",
+    `alter table ${table("fx_global_no_rls")} disable row level security;`,
+  ),
+  globalTable(
+    "fx_global_no_environment",
+    `alter table ${table("fx_global_no_environment")} drop column environment cascade;`,
+  ),
+  globalTable(
+    "fx_global_open",
+    `grant select on ${table("fx_global_open")} to authenticated;`,
+  ),
+  globalTable(
+    "fx_global_mutable",
+    `drop trigger no_change on ${table("fx_global_mutable")};`,
+  ),
+  globalTable(
+    "fx_global_no_guard",
+    `alter table ${table("fx_global_no_guard")} add column phase text not null default 'off';`,
+  ),
+  globalTable("fx_unlisted"),
+  `create table private.${HIDDEN} (id uuid);`,
+  guardedFunction,
+  `create function tenant_guard.acc2546_open(p_tenant_id uuid) returns bigint
+     language sql security definer set search_path = '' as
+     $$ select count(*) from ${table("fx_good")} $$;
+   grant execute on function tenant_guard.acc2546_open(uuid) to authenticated;
+   create function public.acc2546_bypass() returns bigint
+     language sql security definer set search_path = '' as
+     $$ select count(*) from ${table("fx_good")} $$;`,
+].join("\n");
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2546: the migrate job supplies the admin database URL",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
+  const db = new Client({ connectionString: ADMIN_URL });
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  beforeEach(async () => {
+    await db.query("begin");
+    await db.query(
+      "insert into public.tenants (id, name, slug) values ($1, 'acc2546 A', $3), ($2, 'acc2546 B', $4)",
+      [A, B, `acc2546-${A}`, `acc2546-${B}`],
+    );
+  });
+
+  afterEach(async () => {
+    await db.query("rollback");
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  async function attempt(
+    role: string,
+    sql: string,
+    values: unknown[] = [],
+    tenant?: string,
+  ) {
+    await db.query("savepoint attempt");
+
+    try {
+      await db.query(
+        "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true), set_config('app.current_tenant_id', $3, true)",
+        [
+          JSON.stringify({
+            sub: randomUUID(),
+            role,
+            app_metadata: { tenant_id: A },
+          }),
+          JSON.stringify({ "x-asym-tenant": A }),
+          role === "tenant_guard" ? (tenant ?? "") : "",
+        ],
+      );
+      await db.query(`set local role ${role}`);
+      const result = await db.query(sql, values);
+      await db.query("reset role");
+      await db.query("release savepoint attempt");
+
+      return { code: "", count: result.rowCount };
+    } catch (error) {
+      await db.query("rollback to savepoint attempt");
+
+      return {
+        code: z.looseObject({ code: z.string() }).parse(error).code,
+        count: null,
+      };
+    }
+  }
+
+  const addRow = async (
+    tenant: string,
+    { name = "fx_good", id = randomUUID(), status = "draft" } = {},
+  ) => {
+    await db.query(
+      `insert into ${table(name)} (tenant_id, environment, id, status, retention_class) values ($1, 'production', $2, $3, 'run_staging')`,
+      [tenant, id, status],
+    );
+
+    return id;
+  };
+
+  const LOG_ROW = `insert into ${LOG}
+    (tenant_id, environment, artifact_id, artifact_retention_class, size_bytes, rule_version,
+     deleted_at, verified_at, verification_result, retention_class)
+    values ($1, 'production', $2, 'import_file', 2048, 1, now() - interval '1 minute', now(),
+      'confirmed_absent', 'run_evidence')`;
+
+  const logRows = async () =>
+    z
+      .array(z.looseObject({ artifact_id: z.string() }))
+      .parse(
+        (await db.query(`select * from ${LOG} where tenant_id = $1`, [A])).rows,
+      );
+
+  describe("catalogue", () => {
+    let contract: Phase30Contract = { tables: [], functions: [], problems: {} };
+
+    const problemsOf = (name: string) =>
+      (contract.problems[name] ?? ["not found"]).join("\n");
+
+    beforeAll(async () => {
+      await db.query("begin");
+
+      try {
+        await db.query(FIXTURES);
+        contract = await readPhase30Contract(db, GLOBAL_FIXTURES);
+      } finally {
+        await db.query("rollback");
+      }
+    }, 180_000);
+
+    it("every Phase 30 table and guarded function of this database keeps the contract", async () => {
+      const real = await readPhase30Contract(db);
+
+      expect(real.tables).toContain(`${PHASE_30_TABLE_PREFIX}deletion_log`);
+      expect(
+        Object.entries(real.problems).filter(([, found]) => found.length > 0),
+      ).toEqual([]);
+    }, 120_000);
+
+    it.each(["fx_good", "fx_child", "fx_global"])(
+      "%s passes every check",
+      (name) => {
+        expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toBe("");
+      },
+    );
+
+    it.each(BROKEN)("a table with %s fails", (name, _change, problem) => {
+      expect(problemsOf(`${PHASE_30_TABLE_PREFIX}fx_${name}`)).toContain(
+        problem,
+      );
+    });
+
+    it.each([
+      ["fx_global_no_force", "FORCE_MISSING"],
+      ["fx_global_no_rls", "RLS_DISABLED"],
+      ["fx_global_no_environment", "has no required environment"],
+      ["fx_global_open", "authenticated holds SELECT"],
+      ["fx_global_mutable", "is declared append-only and can be changed"],
+      ["fx_global_no_guard", "phase has no forward-only guard"],
+      ["fx_global_gone", "is on the global list and does not exist"],
+      ["fx_unlisted", "is not on the global list"],
+      ["fx_hidden", "is not a table in public"],
+    ])("%s fails", (name, problem) => {
+      expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toContain(problem);
+    });
+
+    it("accepts the guarded function and its wrapper, and refuses the others", () => {
+      expect(contract.functions).toEqual(
+        expect.arrayContaining([
+          "public.acc2546_step",
+          "tenant_guard.acc2546_step",
+        ]),
+      );
+      expect(problemsOf("tenant_guard.acc2546_step")).toBe("");
+      expect(problemsOf("public.acc2546_step")).toBe("");
+      expect(problemsOf("tenant_guard.acc2546_open")).toContain(
+        "is not a tenant_guard-owned definer",
+      );
+      expect(problemsOf("tenant_guard.acc2546_open")).toContain(
+        "is not executable by service_role alone",
+      );
+      expect(problemsOf("tenant_guard.acc2546_open")).toContain(
+        "does not enter the guard first",
+      );
+      expect(problemsOf("public.acc2546_bypass")).toContain(
+        "reaches a table outside the guard",
+      );
+    });
+  });
+
+  describe("another organization", () => {
+    it.each(["anon", "authenticated"])(
+      "%s cannot read, add, change or delete a row of any Phase 30 table",
+      async (role) => {
+        const { tables } = await readPhase30Contract(db);
+        await db.query(LOG_ROW, [B, randomUUID()]);
+
+        for (const name of tables) {
+          for (const sql of [
+            `select * from public.${name}`,
+            `insert into public.${name} default values`,
+            `update public.${name} set environment = environment`,
+            `delete from public.${name}`,
+          ]) {
+            await expect(attempt(role, sql), sql).resolves.toMatchObject({
+              code: "42501",
+            });
+          }
+        }
+      },
+      120_000,
+    );
+
+    it("row security still hides every row when a client role is given a grant by mistake", async () => {
+      await db.query(LOG_ROW, [A, randomUUID()]);
+      await db.query(LOG_ROW, [B, randomUUID()]);
+      await db.query(`grant select, insert on ${LOG} to anon, authenticated`);
+
+      for (const role of ["anon", "authenticated"]) {
+        await expect(attempt(role, `select * from ${LOG}`)).resolves.toEqual({
+          code: "",
+          count: 0,
+        });
+        await expect(
+          attempt(role, LOG_ROW, [B, randomUUID()]),
+        ).resolves.toMatchObject({ code: "42501" });
+      }
+    });
+
+    it("no row can point at a parent in another organization or environment", async () => {
+      await db.query(FIXTURES);
+      const parent = await addRow(B);
+
+      const child = `insert into ${table("fx_child")} (tenant_id, environment, parent_id, retention_class) values ($1, $2, $3, 'run_staging')`;
+
+      await expect(
+        attempt("postgres", child, [A, "production", parent]),
+      ).resolves.toMatchObject({ code: "23503" });
+      await expect(
+        attempt("postgres", child, [B, "preview", parent]),
+      ).resolves.toMatchObject({ code: "23503" });
+      await expect(
+        attempt("postgres", child, [B, "production", parent]),
+      ).resolves.toEqual({ code: "", count: 1 });
+    });
+  });
+
+  describe("guarded data path", () => {
+    const client: WorkflowClaimsClient = {
+      rpc: async (_name: string, args: Record<string, string | number>) => {
+        const input = z
+          .object({
+            p_tenant_id: z.string(),
+            p_subject_type: z.string(),
+            p_subject_id: z.string(),
+          })
+          .parse(args);
+
+        await db.query("set local role service_role");
+
+        const result = await db.query(
+          "select public.acc2546_step($1, $2, $3) as data",
+          [input.p_tenant_id, input.p_subject_type, input.p_subject_id],
+        );
+
+        await db.query("reset role");
+        await db.query("select set_config('app.current_tenant_id', '', true)");
+
+        return {
+          data: z.object({ data: z.json() }).parse(result.rows[0]).data,
+          error: null,
+        };
+      },
+    };
+
+    const step = (tenant: string, action: string, id: string) =>
+      withTenant(
+        tenant,
+        (guarded) =>
+          guarded.rpc("acquire_workflow_work_claim", {
+            p_subject_type: action,
+            p_subject_id: id,
+            p_claimed_by: "acc2546",
+          }),
+        client,
+      );
+
+    it("reads and writes only for the organization it was given", async () => {
+      await db.query(FIXTURES);
+      const id = randomUUID();
+
+      await expect(step(A, "add", id)).resolves.toEqual({
+        tenant_id: A,
+        changed: 1,
+        seen: 1,
+      });
+      await expect(step(B, "start", id)).resolves.toEqual({
+        tenant_id: B,
+        changed: 0,
+        seen: 0,
+      });
+      await expect(step(A, "start", id)).resolves.toEqual({
+        tenant_id: A,
+        changed: 1,
+        seen: 1,
+      });
+    });
+
+    it("sees no row with the guard unset and refuses another organization's row", async () => {
+      const read = `select * from ${LOG}`;
+      await db.query(LOG_ROW, [A, randomUUID()]);
+
+      await expect(attempt("tenant_guard", read)).resolves.toEqual({
+        code: "",
+        count: 0,
+      });
+      await expect(attempt("tenant_guard", read, [], A)).resolves.toEqual({
+        code: "",
+        count: 1,
+      });
+      await expect(attempt("tenant_guard", read, [], B)).resolves.toEqual({
+        code: "",
+        count: 0,
+      });
+      await expect(
+        attempt("tenant_guard", LOG_ROW, [B, randomUUID()], A),
+      ).resolves.toMatchObject({ code: "42501" });
+      await expect(
+        attempt("tenant_guard", LOG_ROW, [A, randomUUID()], A),
+      ).resolves.toEqual({ code: "", count: 1 });
+    });
+  });
+
+  describe("forward-only states", () => {
+    beforeEach(async () => {
+      await db.query(FIXTURES);
+      await db.query(`drop trigger state_guard on ${table("fx_no_retention")};
+        ${stateGuard("fx_no_retention", NO_EXCEPTION_RULE)}
+        alter table ${table("fx_no_retention")} add column retention_class text;
+        grant select, update on ${table("fx_good")}, ${table("fx_no_retention")} to service_role`);
+    });
+
+    const move = async (
+      from: string,
+      to: string,
+      role = "service_role",
+      name = "fx_good",
+    ) => {
+      const id = await addRow(A, { name, status: from });
+
+      return await attempt(
+        role,
+        `update ${table(name)} set status = $2 where id = $1`,
+        [id, to],
+      );
+    };
+
+    it.each([
+      ["draft", "importing"],
+      ["importing", "done"],
+      ["needs_attention", "importing"],
+      ["done", "done"],
+    ])("%s to %s is allowed", async (from, to) => {
+      await expect(move(from, to)).resolves.toEqual({ code: "", count: 1 });
+    });
+
+    it.each([
+      ["importing", "draft", "backwards"],
+      ["draft", "done", "undeclared"],
+      ["done", "importing", "out of a terminal state"],
+    ])("%s to %s is refused: %s", async (from, to) => {
+      await expect(move(from, to)).resolves.toMatchObject({ code: "23514" });
+      await expect(move(from, to, "postgres")).resolves.toMatchObject({
+        code: "23514",
+      });
+    });
+
+    it("an exception edge is refused on a table that does not declare it", async () => {
+      await expect(
+        move("needs_attention", "importing", "service_role", "fx_no_retention"),
+      ).resolves.toMatchObject({ code: "23514" });
+    });
+
+    it("the guard holds in replica mode and when a later trigger changes the state", async () => {
+      const id = await addRow(A, { status: "importing" });
+      await db.query("set local session_replication_role = replica");
+      await expect(
+        attempt(
+          "postgres",
+          `update ${table("fx_good")} set status = 'draft' where id = $1`,
+          [id],
+        ),
+      ).resolves.toMatchObject({ code: "23514" });
+      await db.query("set local session_replication_role = origin");
+      await db.query(`create function pg_temp.rewind() returns trigger language plpgsql as
+          $$ begin new.status := 'draft'; return new; end $$;
+        create trigger zz_rewind before update on ${table("fx_good")}
+          for each row execute function pg_temp.rewind()`);
+      await expect(
+        attempt(
+          "postgres",
+          `update ${table("fx_good")} set status = 'done' where id = $1`,
+          [id],
+        ),
+      ).resolves.toMatchObject({ code: "23514" });
+    });
+
+    it("a guard that names a missing column refuses every update", async () => {
+      const id = await addRow(A);
+      await db.query(
+        `create trigger misnamed after update on ${table("fx_good")} for each row execute function ${STATE_GUARD}('stage', '${STATE_RULE}')`,
+      );
+      await expect(
+        attempt(
+          "postgres",
+          `update ${table("fx_good")} set status = 'importing' where id = $1`,
+          [id],
+        ),
+      ).resolves.toMatchObject({ code: "23514" });
+    });
+  });
+
+  describe("Retention class", () => {
+    it("is the ratified list and the run-evidence class", async () => {
+      const { rows } = await db.query(
+        "select enumlabel::text as name from pg_enum where enumtypid = $1::regtype order by enumsortorder",
+        [`public.${RETENTION_TYPE}`],
+      );
+
+      expect(rows).toEqual(
+        [
+          "final_export",
+          "superseded_export",
+          "run_staging",
+          "unfinished_upload",
+          "import_draft",
+          "import_file",
+          "reversal_prior_values",
+          "plan_edit_cell_values",
+          "run_evidence",
+        ].map((name) => ({ name })),
+      );
+    });
+
+    it("an artifact without a class, or with an unknown one, is refused", async () => {
+      await db.query(FIXTURES);
+
+      const store = `insert into ${table("fx_good")} (tenant_id, environment, retention_class) values ($1, 'production', $2)`;
+
+      await expect(
+        attempt(
+          "postgres",
+          `insert into ${table("fx_good")} (tenant_id, environment) values ($1, 'production')`,
+          [A],
+        ),
+      ).resolves.toMatchObject({ code: "23502" });
+      await expect(
+        attempt("postgres", store, [A, null]),
+      ).resolves.toMatchObject({ code: "23502" });
+      await expect(
+        attempt("postgres", store, [A, "keep_forever"]),
+      ).resolves.toMatchObject({ code: "22P02" });
+      await expect(
+        attempt("postgres", store, [A, "import_file"]),
+      ).resolves.toEqual({ code: "", count: 1 });
+    });
+  });
+
+  describe("deletion log", () => {
+    it("takes an entry and keeps it as written", async () => {
+      const artifact = randomUUID();
+      await db.query(LOG_ROW, [A, artifact]);
+
+      const [entry] = await logRows();
+
+      expect(entry).toMatchObject({
+        artifact_id: artifact,
+        artifact_retention_class: "import_file",
+        size_bytes: "2048",
+        rule_version: 1,
+        verification_result: "confirmed_absent",
+        retention_class: "run_evidence",
+      });
+
+      for (const sql of [
+        `update ${LOG} set size_bytes = 1`,
+        `delete from ${LOG}`,
+        `truncate ${LOG}`,
+      ]) {
+        await expect(attempt("postgres", sql)).resolves.toMatchObject({
+          code: "23514",
+        });
+      }
+
+      await expect(logRows()).resolves.toEqual([entry]);
+    });
+
+    it("has no column that could hold a name or a value", async () => {
+      const { rows } = await db.query(
+        `select a.attname::text as name, format_type(a.atttypid, null) as type
+           from pg_attribute a
+          where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
+          order by a.attnum`,
+        [LOG],
+      );
+
+      expect(rows).toEqual([
+        { name: "tenant_id", type: "uuid" },
+        { name: "environment", type: "text" },
+        { name: "id", type: "uuid" },
+        { name: "artifact_id", type: "uuid" },
+        { name: "artifact_retention_class", type: RETENTION_TYPE },
+        { name: "size_bytes", type: "bigint" },
+        { name: "rule_version", type: "integer" },
+        { name: "deleted_at", type: "timestamp with time zone" },
+        { name: "verified_at", type: "timestamp with time zone" },
+        { name: "verification_result", type: "text" },
+        { name: "retention_class", type: RETENTION_TYPE },
+        { name: "recorded_at", type: "timestamp with time zone" },
+      ]);
+
+      for (const [column, value] of [
+        ["'production'", "'Smith family donors.csv'"],
+        ["'confirmed_absent'", "'Smith family donors.csv'"],
+        ["'run_evidence')", "'import_file')"],
+      ] as const) {
+        await expect(
+          attempt("postgres", LOG_ROW.replace(column, value), [
+            A,
+            randomUUID(),
+          ]),
+        ).resolves.toMatchObject({ code: "23514" });
+      }
+    });
+  });
+
+  describe("recovery", () => {
+    const definition = async () => {
+      const contract = await readPhase30Contract(db);
+
+      const { rows } = await db.query(
+        `select pg_get_functiondef('${STATE_GUARD}()'::regprocedure) as body,
+          (select jsonb_agg(p.field_key || p.surface order by p.field_key, p.surface)
+             from public.field_policies p where p.record_type = $1) as fields,
+          (select jsonb_agg(pg_get_triggerdef(t.oid) || t.tgenabled::text order by t.tgname)
+             from pg_trigger t where t.tgrelid = $2::regclass and not t.tgisinternal) as triggers`,
+        [`${PHASE_30_TABLE_PREFIX}deletion_log`, LOG],
+      );
+
+      return { contract, rows };
+    };
+
+    it("applying the migration again changes nothing and keeps the rows", async () => {
+      await db.query(LOG_ROW, [A, randomUUID()]);
+      const before = { ...(await definition()), log: await logRows() };
+      await db.query(batch(NAME));
+      await db.query("reset search_path");
+
+      expect({ ...(await definition()), log: await logRows() }).toEqual(before);
+    }, 120_000);
+
+    it("the rollback removes the contract, and the migration restores it", async () => {
+      const before = await definition();
+      await db.query(batch(`rollback_${NAME}`));
+
+      const gone = await db.query(
+        `select to_regclass($1) as log, to_regtype($2) as class, to_regprocedure($3) as guard,
+          (select count(*)::int from public.field_policies where record_type = $4) as fields`,
+        [
+          LOG,
+          `public.${RETENTION_TYPE}`,
+          `${STATE_GUARD}()`,
+          `${PHASE_30_TABLE_PREFIX}deletion_log`,
+        ],
+      );
+
+      expect(gone.rows).toEqual([
+        { log: null, class: null, guard: null, fields: 0 },
+      ]);
+      await db.query(batch(NAME));
+      await db.query("reset search_path");
+      await expect(definition()).resolves.toEqual(before);
+    }, 120_000);
+
+    it("the rollback refuses while the log holds a row", async () => {
+      await db.query(LOG_ROW, [A, randomUUID()]);
+      await expect(
+        attempt("postgres", batch(`rollback_${NAME}`)),
+      ).resolves.toMatchObject({ code: "P0001" });
+      await expect(logRows()).resolves.toHaveLength(1);
+    });
+  });
+});
