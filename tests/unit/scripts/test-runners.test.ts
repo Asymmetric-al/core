@@ -40,7 +40,7 @@ const workflow = (run: string, gate = "") =>
   `jobs:\n  browser:\n${gate}    steps:\n      - run: ${run}\n`;
 
 const SPEC = "tests/e2e/checkout.spec.ts";
-const UNRUN = `${SPEC}: no CI job runs this test. Name the file in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`;
+const UNRUN = `${SPEC}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`;
 
 describe("every test file runs in CI or is a listed manual tool (AL-3537)", () => {
   it("holds for this repository", () => {
@@ -50,6 +50,7 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
   it.each([
     "tests/e2e/stray.spec.ts",
     "tests/e2e/development-smoke/stray.spec.ts",
+    "tests/e2e/stray.smoke.spec.ts",
     "packages/ui/stray.test.tsx",
     "tests/integration/stray.test.ts",
     "packages/api/stray.oracle.ts",
@@ -102,19 +103,29 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     ).toEqual([]);
   });
 
-  it("counts only the specs that carry the tag a CI step asks for", () => {
+  it("counts only the specs with a test that carries the tag a CI step asks for and none it leaves out", () => {
     const tree = (spec: string) => ({
       "package.json": JSON.stringify({
         scripts: { "test:shop": `node cli.js test ${SPEC}` },
       }),
       ".github/workflows/ci.yml": workflow(
-        'bun run test:shop --grep "@layout"',
+        String.raw`bun run test:shop --grep "@layout" --grep-invert "@manual|@layout-local|refund\.spec"`,
       ),
       [SPEC]: spec,
     });
 
     expect(problemsOf(tree('test("@layout fits")'))).toEqual([]);
-    expect(problemsOf(tree('test("pays")'))).toEqual([UNRUN]);
+    expect(
+      problemsOf(tree('test("@layout fits")\ntest("@layout @manual prints")')),
+    ).toEqual([]);
+
+    for (const spec of [
+      'test("pays")',
+      'test("@layout @manual prints")',
+      'test("@layout-local fits")',
+    ]) {
+      expect(problemsOf(tree(spec)), spec).toEqual([UNRUN]);
+    }
   });
 
   it.each([

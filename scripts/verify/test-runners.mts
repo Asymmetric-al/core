@@ -12,7 +12,9 @@ export const manualTestsFile = "tooling/quality/manual-tests.json";
 
 type ReadFile = (file: string) => string;
 
-type Collector = { glob: string; tag: string | undefined };
+type Filter = { tag?: string | undefined; leftOut?: string | undefined };
+
+type Collector = Filter & { glob: string };
 
 const SHARED_SPECS = "tests/e2e";
 
@@ -43,6 +45,8 @@ const TEMPLATE_VALUE = /\$\{\w+\}/g;
 
 const TAG = /--grep[= ]["']?(@[\w-]+)/;
 
+const LEFT_OUT = /--grep-invert[= ]["']([^"']+)/;
+
 const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
 
 const reasonsSchema = z.record(
@@ -58,19 +62,26 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
   const collectors: Collector[] = [];
   const visited = new Set<string>();
 
-  const visit = (source: string, text: string, inherited?: string) => {
-    if (visited.has(`${source} ${inherited}`)) {
+  const visit = (source: string, text: string, inherited: Filter = {}) => {
+    const visitKey = JSON.stringify([source, inherited]);
+
+    if (visited.has(visitKey)) {
       return;
     }
 
-    visited.add(`${source} ${inherited}`);
+    visited.add(visitKey);
 
     for (const command of text
       .replaceAll("\\\n", " ")
       .replaceAll(COMMENT_LINE, "")
       .split(/\n|&&|;/)) {
       const own = TAG.exec(command)?.[1];
-      const tag = own ?? inherited;
+
+      const filter = {
+        tag: own ?? inherited.tag,
+        leftOut: LEFT_OUT.exec(command)?.[1] ?? inherited.leftOut,
+      };
+
       const globs = found(command, TEST_GLOB);
 
       if (own && command.includes("cli.js test") && globs.length === 0) {
@@ -78,7 +89,7 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
       }
 
       for (const name of found(command, PACKAGE_SCRIPT)) {
-        visit(name, scripts[name] ?? "", tag);
+        visit(name, scripts[name] ?? "", filter);
       }
 
       for (const file of [
@@ -90,7 +101,7 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
           !DEFAULT_CONFIGS.has(file) &&
           !file.startsWith(CHECKS_THAT_ONLY_NAME_TESTS)
         ) {
-          const config = read(file);
+          const config = read(file).replaceAll(COMMENT_LINE, "");
           const testDir = /\btestDir: "(.+)"/.exec(config)?.[1];
           const directory = path.posix.join(file, "..", testDir ?? "");
 
@@ -105,13 +116,14 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
                 path.posix.join(directory, glob),
               ),
             );
+            visit(file, config.replaceAll(TEST_GLOB, ""), filter);
+          } else {
+            visit(file, config, filter);
           }
-
-          visit(file, config, tag);
         }
       }
 
-      collectors.push(...globs.map((glob) => ({ glob, tag })));
+      collectors.push(...globs.map((glob) => ({ glob, ...filter })));
     }
   };
 
@@ -141,13 +153,23 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
     reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
   );
 
+  const selects = (file: string, { tag, leftOut }: Filter) =>
+    tag === undefined ||
+    read(file)
+      .split("\n")
+      .some(
+        (line) =>
+          line.includes(tag) &&
+          !(leftOut && new RegExp(leftOut).test(`${file} ${line}`)),
+      );
+
   const inCi = (file: string) =>
     inRootVitest(file) ||
     isOracleFile(file) ||
     collectors.some(
-      ({ glob, tag }) =>
+      ({ glob, ...filter }) =>
         path.matchesGlob(file, path.posix.join("**", glob)) &&
-        (tag === undefined || read(file).includes(tag)),
+        selects(file, filter),
     );
 
   const unlisted = tests.filter(
@@ -158,7 +180,7 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
   return [
     ...unlisted.map(
       (file) =>
-        `${file}: no CI job runs this test. Name the file in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
+        `${file}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
     ),
     ...manual.flatMap((glob) => {
       const listed = tests.filter((file) => path.matchesGlob(file, glob));
