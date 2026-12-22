@@ -14,7 +14,7 @@ import {
   usePagePublication,
 } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- ISM-03: the hook reads only the API route and locale from Payload's config providers, which need a running admin to mount.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-3339: the hook reads only the API route and locale from Payload's config providers, which need a running admin to mount.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
