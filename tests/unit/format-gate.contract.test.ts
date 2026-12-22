@@ -85,8 +85,12 @@ describe("format gate contract", () => {
   });
 
   it("keeps the full-profile and CI format check repo-wide", () => {
-    expect(packageJson.scripts["format:check"]).toBe(`${FORMAT} --check`);
-    expect(packageJson.scripts.format).toBe(`${FORMAT} --write`);
+    expect(packageJson.scripts["format:check"]).toBe(
+      "node tooling/quality/format.mts --check",
+    );
+    expect(packageJson.scripts.format).toBe(
+      "node tooling/quality/format.mts --write",
+    );
   });
 
   // Both globs match code under apps/, packages/, and tooling/, and lint-staged

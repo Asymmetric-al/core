@@ -40,7 +40,6 @@ import {
   PROFILE_REVIEW_LABELS,
   BIO_MAX_CHARS,
   BIO_MAX_WORDS,
-  BIO_MIN_WORDS,
   TAGLINE_MAX_LENGTH,
 } from "./profile-model";
 import { staggerContainer, fadeInUp } from "./profile-motion";
@@ -143,13 +142,8 @@ export function ProfileFormColumn({
     );
   }
 
-  let bioWordCountClass = "text-success";
-
-  if (bioWordCount < BIO_MIN_WORDS) {
-    bioWordCountClass = "text-muted-foreground";
-  } else if (bioWordCount > BIO_MAX_WORDS) {
-    bioWordCountClass = "text-warning";
-  }
+  const bioWordCountClass =
+    bioWordCount > BIO_MAX_WORDS ? "text-warning" : "text-muted-foreground";
 
   return (
     <motion.form
@@ -297,9 +291,7 @@ export function ProfileFormColumn({
                       bioWordCountClass,
                     )}
                   >
-                    {bioWordCount < BIO_MIN_WORDS
-                      ? `${bioWordCount} words · aim for ${BIO_MIN_WORDS} or more`
-                      : `${bioWordCount} of ${BIO_MAX_WORDS} words`}
+                    {`${bioWordCount} of ${BIO_MAX_WORDS} words`}
                   </p>
                 </div>
               }
@@ -341,9 +333,6 @@ export function ProfileFormColumn({
               <AvatarFallback>{initials || "?"}</AvatarFallback>
             </Avatar>
             <div className="space-y-2 text-center sm:text-left">
-              <p className="text-sm font-medium text-foreground">
-                Profile picture
-              </p>
               <p className="text-xs text-muted-foreground max-w-55">
                 Choose a photo and crop it to a square before uploading.
               </p>

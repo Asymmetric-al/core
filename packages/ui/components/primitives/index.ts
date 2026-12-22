@@ -12,10 +12,6 @@ export * from "./motion-preset";
 
 export * from "./page-shell";
 
-export * from "./responsive-container";
-
-export * from "./ripple-button";
-
 export * from "./RichTextEditor";
 
 export * from "./tanstack-form";

@@ -10,6 +10,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { Mock } from "vitest";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
@@ -18,10 +19,14 @@ import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@t
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({
-  rows: [] as Donor[],
+const fixture = vi.hoisted<{
+  rows: Donor[];
+  error: Error | null;
+  reload: Mock<() => Promise<Response>>;
+}>(() => ({
+  rows: [],
 
-  error: null as Error | null,
+  error: null,
   reload: vi.fn<() => Promise<Response>>(),
 }));
 

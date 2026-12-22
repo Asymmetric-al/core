@@ -200,18 +200,25 @@ describe("donor overview", () => {
     ]);
   });
 
-  it.each(["linked", "not_linked"] as const)(
-    "AL-2681 part C-3 fix round B3: a wallet that answered %s keeps the way to update the payment method",
-    (status) => {
+  it.each([
+    ["linked", "Update payment method"],
+    ["not_linked", "Go to payment methods"],
+  ] as const)(
+    "keeps the failed gift link for a %s wallet without promising an unavailable update",
+    (status, action) => {
       const alerts = overviewAlerts({
-        snapshot: snapshot(),
+        snapshot: snapshot({
+          donations: [donation({ status: "Failed", type: "One-Time" })],
+          recurringGifts: [],
+        }),
         wallet: { status, methods: [] },
         now: NOW,
       });
 
       expect(alerts[0]).toMatchObject({
+        title: "A gift didn’t go through",
         href: "/donor-dashboard/wallet",
-        action: "Update payment method",
+        action,
       });
     },
   );

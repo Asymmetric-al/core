@@ -1,5 +1,4 @@
 import { coreHostText, isCoreDevelopmentHost } from "@asym/auth/core-names";
-import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { INVITATION_MAIL_REASONS } from "../../auth/invitation-delivery";
@@ -91,16 +90,6 @@ function parseCreatedMembershipInvitation(
   }
 
   return reason.data === undefined ? base : { ...base, reason: reason.data };
-}
-
-export function readCreatedMembershipInvitation(
-  payload: Json | undefined,
-): ReadMembershipInvitation | null {
-  const envelope = rawCreatedEnvelope.safeParse(payload);
-
-  return envelope.success
-    ? parseCreatedMembershipInvitation(envelope.data)
-    : null;
 }
 
 const legacyCreatedInvitation = rawCreatedEnvelope.transform(
