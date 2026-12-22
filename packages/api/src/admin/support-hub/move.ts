@@ -89,10 +89,6 @@ function assertMoveCommand(error: { code?: string; message?: string } | null) {
   throw new ApiHttpError(500, "Support move command failed.");
 }
 
-/**
- * Explicit audited Support Hub conversation move. Tenant scoping, reason
- * validation, retention rules, markers, and audit live in the database command.
- */
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
     const parsed = moveSchema.safeParse(await ensureJsonBody(request));
