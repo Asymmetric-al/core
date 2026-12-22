@@ -720,6 +720,57 @@ test.each([
   },
 );
 
+test.each(["Change amount for General fund", "Change card"])(
+  "distinguishes Stop monthly gift from %s and keeps the edit notice",
+  (action) => {
+    monthlyRead = { data: [gift] };
+    show(false);
+    const stop = screen.getByRole("button", { name: "Stop monthly gift" });
+    const edit = screen.getByRole("button", { name: action });
+    expect(stop.dataset.variant).not.toBe(edit.dataset.variant);
+    fireEvent.click(edit);
+    expect(screen.getByText(/no charge today.*missed payments/i)).toBeTruthy();
+    expect(screen.queryByText(/payment already in progress/i)).toBeNull();
+  },
+);
+
+test.each([
+  { row: gift, action: "Stop monthly gift" },
+  { row: { ...gift, status: "past_due" }, action: "Stop monthly gift" },
+  { row: failedStop, action: "Retry stop" },
+])(
+  "explains payments in progress before $action ($row.status)",
+  ({ row, action }) => {
+    monthlyRead = { data: [row] };
+    show(false);
+    const stop = screen.getByRole("button", { name: action });
+    stop.focus();
+    fireEvent.click(stop);
+    expect(screen.queryByText(/no charge today|missed payments/i)).toBeNull();
+
+    const confirm = screen.getByRole("button", {
+      name: "Confirm stop",
+      description:
+        /all destinations.*payments may continue until the provider confirms/i,
+    });
+
+    expect(confirm.dataset.variant).toBe("destructive");
+    expect(document.activeElement?.id).toBe(
+      confirm.getAttribute("aria-describedby"),
+    );
+    expect(document.activeElement?.textContent).toMatch(
+      /request won’t charge your card.*payment already in progress may still go through/i,
+    );
+    const back = screen.getByRole("button", { name: "Back" });
+    back.focus();
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: action }),
+    );
+    expect(apiFetch).not.toHaveBeenCalled();
+  },
+);
+
 test("lets the donor confirm another stop request without promising the gift has stopped", async () => {
   monthlyRead = { data: [failedStop] };
   const { change, expectPost } = observeChange();
