@@ -516,7 +516,8 @@ function OverviewTab({
                   {value === null || matchesDefault ? null : (
                     <Meter
                       value={value}
-                      aria-label={`${label} health ${value} out of 100`}
+                      aria-label={`${label} health`}
+                      getAriaValueText={() => `${value} out of 100`}
                     />
                   )}
                 </li>

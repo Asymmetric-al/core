@@ -379,8 +379,10 @@ test("keeps a 50 alongside other scores and missing signals", () => {
   expect(signals.queryByText(/match the default/i)).toBeNull();
   expect(signals.getAllByRole("meter")).toHaveLength(3);
   expect(
-    signals.getByRole("meter", { name: "Emotional health 50 out of 100" }),
-  ).toBeTruthy();
+    signals
+      .getByRole("meter", { name: "Emotional health" })
+      .getAttribute("aria-valuetext"),
+  ).toBe("50 out of 100");
   expect(signals.getByText("Not assessed")).toBeTruthy();
 });
 
