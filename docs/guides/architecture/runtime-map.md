@@ -226,6 +226,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/sites/brand`                                       | Node.js (no `runtime` segment export) | Caller-token donor account name (`withOperation`)                       |
 | admin      | `/api/admin/sites/identity`                                    | Node.js (no `runtime` segment export) | Caller-token Site identity and footer credit (`withOperation`)          |
 | admin      | `/api/admin/sites/status`                                      | Node.js (no `runtime` segment export) | Caller-token Site status (`withOperation`)                              |
+| admin      | `/api/admin/staff-documents`                                   | Node.js (no `runtime` segment export) | Caller-token staff document list and upload start (`withOperation`)     |
+| admin      | `/api/admin/staff-documents/[fileId]`                          | Node.js (no `runtime` segment export) | Caller-token download, add and removal, with Storage by the server role |
 | admin      | `/api/admin/staff-session/password`                            | Node.js (no `runtime` segment export) | Current-password proof for a live staff session in its organization     |
 | admin      | `/api/admin/source-codes`                                      | Node.js (no `runtime` segment export) | Caller-token giving source codes (`withOperation`)                      |
 | admin      | `/api/admin/support`                                           | Node.js (no `runtime` segment export) | Admin client                                                            |
