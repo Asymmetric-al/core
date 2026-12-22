@@ -194,7 +194,7 @@ const PSQL_NAMERS = {
       "function query(databaseUrl, sql, psqlBin) {",
       'import { isLoopbackDatabaseUrl, runPsqlQuery } from "./psql.mjs";',
       'psqlBin = process.env.PSQL_BIN?.trim() || "psql",',
-      "psqlBin,",
+      'psqlBin = process.env.PSQL_BIN?.trim() || "psql",',
       "psqlBin,",
       "psqlBin,",
       "readKind: () => readEnvironmentMarker({ databaseUrl, psqlBin }),",
@@ -1299,7 +1299,7 @@ describe("the outliers' operator documents (review N2)", () => {
         "ROLLBACK_PROCEDURE",
         "docs/ops/document-cutover/rollback-before-first-canonical-write.md",
       ],
-    ]) {
+    ] as const) {
       const block = gate.slice(
         gate.indexOf(`const ${name} = {`),
         gate.indexOf("};", gate.indexOf(`const ${name} = {`)),

@@ -62,7 +62,7 @@ test.each([
       <PostComposerActions {...baseProps} handlePost={handlePost} />,
     );
 
-    const button = screen.getByRole("button", { name, exact: true });
+    const button = screen.getByRole("button", { name });
     button.focus();
     fireEvent.click(button);
     view.rerender(
@@ -76,10 +76,9 @@ test.each([
 
     const pendingButton = screen.getByRole("button", {
       name: pendingName,
-      exact: true,
     });
 
-    const peer = screen.getByRole("button", { name: peerName, exact: true });
+    const peer = screen.getByRole("button", { name: peerName });
     expect(document.activeElement).toBe(pendingButton);
     expect(pendingButton.getAttribute("aria-disabled")).toBe("true");
     expect(pendingButton).toHaveProperty("disabled", false);
@@ -93,7 +92,7 @@ test.each([
     view.rerender(
       <PostComposerActions {...baseProps} handlePost={handlePost} />,
     );
-    expect(screen.getByRole("button", { name, exact: true })).toHaveProperty(
+    expect(screen.getByRole("button", { name })).toHaveProperty(
       "disabled",
       false,
     );
@@ -111,7 +110,7 @@ test("keeps both actions natively disabled during background saving without anno
     />,
   );
   const draft = screen.getByRole("button", { name: "Save draft" });
-  const publish = screen.getByRole("button", { name: "Publish", exact: true });
+  const publish = screen.getByRole("button", { name: "Publish" });
   expect(draft).toHaveProperty("disabled", true);
   expect(publish).toHaveProperty("disabled", true);
   fireEvent.click(draft);
@@ -131,9 +130,10 @@ test("keeps prerequisite-disabled actions out of the tab order", () => {
     "disabled",
     true,
   );
-  expect(
-    screen.getByRole("button", { name: "Publish", exact: true }),
-  ).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty(
+    "disabled",
+    true,
+  );
 });
 
 test("names the attached-media removal action and preserves the remaining order", () => {

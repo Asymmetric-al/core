@@ -154,7 +154,7 @@ The five prototype `/api/cms/public/*` routes (`pages`, `navigation`, `updates`,
 
 ### Feature flags (fallback)
 
-`apps/admin/src/cms-ui/web-studio/feature-flags.ts` — `CMS_WEB_STUDIO_NATIVE_*` per collection; unset = enabled.
+`apps/admin/src/cms-ui/web-studio/feature-flags.ts` reads `CMS_WEB_STUDIO_NATIVE_PAGES`, `CMS_WEB_STUDIO_NATIVE_NAVIGATION`, and `CMS_WEB_STUDIO_NATIVE_MEDIA`. Each defaults to enabled. Set the corresponding variable to `false` or `0` to disable a collection’s native interface.
 
 ---
 

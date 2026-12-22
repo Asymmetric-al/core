@@ -861,11 +861,20 @@ describe("the three next.config.ts files in off and on modes", () => {
 
     expect(donorTurbo.tasks.build.env).toEqual([
       "$TURBO_EXTENDS$",
+      "EXPOSE_TESTING_API",
+      "VERCEL_GIT_COMMIT_SHA",
+      "GIT_SHA",
+      "GITHUB_SHA",
+      "CMS_BASE_URL",
       "FRONT_ADMIN_ORIGIN",
       "FRONT_MISSIONARY_ORIGIN",
     ]);
     expect(donorTurbo.tasks.build.inputs).toEqual([
       "$TURBO_EXTENDS$",
+      "$TURBO_ROOT$/scripts/cms/public-media-remote-pattern.mjs",
+      "$TURBO_ROOT$/scripts/copy-maplibre-worker-assets.mjs",
+      "$TURBO_ROOT$/scripts/resolve-monorepo-root.mjs",
+      "$TURBO_ROOT$/scripts/sentry/next-config.mjs",
       "$TURBO_ROOT$/supabase/migrations/*.sql",
       "$TURBO_ROOT$/apps/admin/src/migrations/*.ts",
       "$TURBO_ROOT$/scripts/release/migration-heads.mjs",
