@@ -293,13 +293,17 @@ function CrmRelationshipsSourceBadges({
     <Collapsible>
       <div className="flex flex-wrap items-center gap-x-2">
         <CrmDataSources mode={mode} configured={configured} />
-        <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
-          About this report
-          <ChevronDown
-            aria-hidden="true"
-            className="in-data-panel-open:rotate-180"
-          />
-        </CollapsibleTrigger>
+        <CollapsibleTrigger
+          render={
+            <Button variant="ghost" size="sm">
+              About this report
+              <ChevronDown
+                aria-hidden="true"
+                className="in-data-panel-open:rotate-180"
+              />
+            </Button>
+          }
+        />
       </div>
       <CollapsibleContent>
         <div className="flex flex-col gap-1 pt-2 text-xs text-muted-foreground">
