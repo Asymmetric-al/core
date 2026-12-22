@@ -5,6 +5,7 @@ import { Client } from "pg";
 import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -24,7 +25,6 @@ import {
   readRow,
   readRowId,
 } from "./postgres-result";
-import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
