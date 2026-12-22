@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
 const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -403,3 +404,180 @@ test.each(["adopted", "failed"] as const)(
     }
   },
 );
+
+function sentDecisions() {
+  return request.mock.calls
+    .filter(([, options]) => options?.method === "POST")
+    .map(([, options]) =>
+      z.json().parse(JSON.parse(z.string().parse(options?.body))),
+    );
+}
+
+async function openDecision(ui: ReturnType<typeof show>, name?: string) {
+  const item = within(await ui.findByRole("listitem"));
+  fireEvent.click(item.getByRole("button", { name }));
+  fireEvent.change(item.getByLabelText("Decision reason"), {
+    target: { value: "Reviewed the signed evidence" },
+  });
+  fireEvent.click(
+    item.getByRole("checkbox", { name: "Confirm this decision" }),
+  );
+}
+
+test("keeps Save disabled until the allocations equal the verified capture, then sends those lines", async () => {
+  request.mockImplementation(async (url, options) => {
+    const path = new URL(url, "http://localhost");
+
+    if (options?.method === "POST") {
+      return Response.json({ outcome: "adopted" });
+    }
+
+    if (path.pathname === "/api/admin/funds") {
+      return Response.json({
+        funds: [
+          { id: "field", name: "Field education" },
+          { id: "water", name: "Clean water" },
+        ],
+      });
+    }
+
+    if (path.searchParams.has("target")) {
+      return Response.json(["field", "water"]);
+    }
+
+    return Response.json({
+      items: [
+        {
+          ...operation,
+          requiresLines: true,
+          amount: 10_300,
+          currency: "usd",
+          collectedAmount: 7805,
+          collectedCurrency: "usd",
+        },
+      ],
+      next: null,
+    });
+  });
+  const ui = show();
+  await openDecision(ui);
+  const save = ui.getByRole("button", { name: "Save decision" });
+
+  const allocate = (index: number, amount: string) => {
+    const field = ui.getAllByLabelText("Amount (USD)")[index];
+    assert.isDefined(field);
+    fireEvent.change(field, { target: { value: amount } });
+  };
+
+  const choose = async (index: number, name: string) => {
+    const select = ui.getAllByRole("combobox", { name: "Fund" })[index];
+    assert.isDefined(select);
+    fireEvent.click(select);
+    fireEvent.click(await ui.findByRole("option", { name }));
+  };
+
+  await choose(0, "Field education");
+
+  for (const amount of ["103.00", "78.06", "78.04", "50.00"]) {
+    allocate(0, amount);
+    expect(save, amount).toHaveProperty("disabled", true);
+  }
+
+  fireEvent.click(ui.getByRole("button", { name: "Add allocation" }));
+  allocate(1, "28.05");
+  expect(save, "no destination").toHaveProperty("disabled", true);
+  await choose(1, "Clean water");
+  expect(save).toHaveProperty("disabled", false);
+  allocate(1, "28.04");
+  expect(save, "one cent short").toHaveProperty("disabled", true);
+  allocate(1, "28.05");
+  fireEvent.click(save);
+  await ui.findByText("Verified outcome recorded.");
+  expect(sentDecisions()).toEqual([
+    {
+      kind: "operation",
+      id: "create",
+      generation: 1,
+      action: "adopt",
+      reason: "Reviewed the signed evidence",
+      confirmed: true,
+      eventId: "event",
+      lines: [
+        { fund_id: "field", amount: 5000 },
+        { fund_id: "water", amount: 2805 },
+      ],
+    },
+  ]);
+});
+
+test("sends the same reviewed retry again after a refusal", async () => {
+  request.mockImplementation(async (_url, options) => {
+    if (options?.method === "POST") {
+      return sentDecisions().length === 1
+        ? Response.json({ error: "Review the evidence." }, { status: 409 })
+        : Response.json({ outcome: "retried" });
+    }
+
+    return Response.json({
+      items: [
+        {
+          ...operation,
+          state: "dead_letter",
+          generation: 3,
+          evidenceStatus: undefined,
+          evidenceEventId: undefined,
+        },
+      ],
+      next: null,
+    });
+  });
+  const ui = show();
+  await openDecision(ui, "Retry operation");
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+  await ui.findByText("Review the evidence.");
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+  await ui.findByText("Operation queued for retry.");
+
+  const decision = {
+    kind: "operation",
+    id: "create",
+    generation: 3,
+    action: "retry",
+    reason: "Reviewed the signed evidence",
+    confirmed: true,
+  };
+
+  expect(sentDecisions()).toEqual([decision, decision]);
+});
+
+test("abandons a cancellation with the signed payment that overtook it", async () => {
+  request.mockImplementation(async (_url, options) =>
+    options?.method === "POST"
+      ? Response.json({ outcome: "abandoned" })
+      : Response.json({
+          items: [
+            {
+              ...operation,
+              state: "dead_letter",
+              requestKind: "cancel_payment",
+            },
+          ],
+          next: null,
+        }),
+  );
+  const ui = show();
+  await openDecision(ui);
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+  await ui.findByText("Operation abandoned.");
+  expect(sentDecisions()).toEqual([
+    {
+      kind: "operation",
+      id: "create",
+      generation: 1,
+      action: "abandon",
+      reason: "Reviewed the signed evidence",
+      confirmed: true,
+      eventId: "event",
+    },
+  ]);
+});
