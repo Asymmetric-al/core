@@ -354,7 +354,7 @@ closes.
 
 ### D9. Lint
 
-The shared ESLint base gains the plugin's `recommended` preset with its file
+The residual ESLint bridge uses the plugin's `recommended` preset with its file
 pattern narrowed to `**/tests/oracles/**/*.oracle.ts`, so the three existing
 files named `oracle` are untouched. Inline directives have no effect in oracle
 files; the bulk-suppression file must hold no `oracle/*` entry, and a test

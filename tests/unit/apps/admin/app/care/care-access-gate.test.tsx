@@ -160,36 +160,23 @@ afterEach(() => {
 
 describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
   it("hides Care from development admin without care.access and shows Care to non-admin member_care worker", () => {
-    const adminIds = (
-      getNavItemsByRole as (
-        role: "admin" | "staff",
-        capabilities?: readonly string[],
-      ) => ReturnType<typeof getNavItemsByRole>
-    )("admin", ["admin.dashboard.access"]).map((item) => item.id);
+    const adminIds = getNavItemsByRole("admin", ["admin.dashboard.access"]).map(
+      (item) => item.id,
+    );
 
     expect(adminIds).not.toContain("care");
 
-    const careWorkerIds = (
-      getNavSectionsByRole as (
-        role: "admin" | "staff",
-        capabilities?: readonly string[],
-      ) => ReturnType<typeof getNavSectionsByRole>
-    )("staff", ["admin.dashboard.access", "care.access"]).flatMap((group) =>
-      group.items.map((item) => item.id),
-    );
+    const careWorkerIds = getNavSectionsByRole("staff", [
+      "admin.dashboard.access",
+      "care.access",
+    ]).flatMap((group) => group.items.map((item) => item.id));
 
     expect(careWorkerIds).toContain("care");
   });
 
   it("gates navigation search results on care.access", async () => {
-    const Search = MissionControlNavigationSearch as React.ComponentType<{
-      role: "admin" | "staff";
-      capabilities?: readonly string[];
-      onNavigate: (href: string) => void;
-    }>;
-
     const adminView = render(
-      <Search
+      <MissionControlNavigationSearch
         role="admin"
         capabilities={["admin.dashboard.access"]}
         onNavigate={vi.fn<() => void>()}
@@ -212,7 +199,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     cleanup();
 
     const careView = render(
-      <Search
+      <MissionControlNavigationSearch
         role="staff"
         capabilities={["admin.dashboard.access", "care.access"]}
         onNavigate={vi.fn<() => void>()}

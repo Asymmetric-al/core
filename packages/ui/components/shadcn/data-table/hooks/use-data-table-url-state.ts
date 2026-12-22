@@ -283,24 +283,3 @@ export function useDataTableUrlState(
     isPending,
   };
 }
-
-export function createDataTableSearchParams(
-  options: DataTableUrlStateOptions = {},
-) {
-  const pageIndexKey = options.pageIndexKey ?? "page";
-  const pageSizeKey = options.pageSizeKey ?? "perPage";
-  const sortKey = options.sortKey ?? "sort";
-  const filterKey = options.filterKey ?? "filter";
-  const searchKey = options.searchKey ?? "q";
-  const visibilityKey = options.visibilityKey ?? "cols";
-  const defaultPageSize = options.defaultPageSize ?? 10;
-
-  return {
-    [pageIndexKey]: parseAsInteger.withDefault(0),
-    [pageSizeKey]: parseAsInteger.withDefault(defaultPageSize),
-    [sortKey]: parseAsString.withDefault(""),
-    [filterKey]: parseAsString.withDefault(""),
-    [searchKey]: parseAsString.withDefault(""),
-    [visibilityKey]: parseAsString.withDefault(""),
-  };
-}

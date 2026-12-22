@@ -22,7 +22,6 @@ describe("missionary portal model", () => {
       missionary: {
         id: "missionary-1",
         tenant_id: "tenant-1",
-        profile_id: "profile-1",
         worker_public_profile: {
           story: "Reviewed story",
           tagline: "Reviewed tagline",
@@ -152,7 +151,6 @@ describe("missionary portal model", () => {
           sort_key: 10,
           due_date: "2026-05-20T00:00:00.000Z",
           completed_at: null,
-          is_auto_generated: false,
           created_at: "2026-05-01T00:00:00.000Z",
           updated_at: "2026-05-01T00:00:00.000Z",
           donor: {

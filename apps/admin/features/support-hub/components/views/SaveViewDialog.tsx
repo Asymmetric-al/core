@@ -141,7 +141,7 @@ function SaveViewForm({
               }}
               placeholder="Mine - Open"
               maxLength={80}
-              autoFocus
+              autoFocus={Boolean(editingView)}
             />
             <FieldError id="support-save-view-name-error">
               {nameError}

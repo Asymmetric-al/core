@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-  "buildCommand": "cd ../.. && bun run build:missionary",
+  "buildCommand": "cd ../.. && bunx bun@1.5.0 run build:missionary",
   "ignoreCommand": "node ../../scripts/vercel/should-ignore-build.mjs missionary",
   "git": {
     "deploymentEnabled": {
