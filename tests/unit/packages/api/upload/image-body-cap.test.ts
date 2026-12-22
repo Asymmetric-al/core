@@ -96,7 +96,7 @@ function trackedStream(totalBytes: number, chunkBytes = MiB) {
 }
 
 function upload(body: BodyInit, headers: Record<string, string> = {}) {
-  return new Request(UPLOAD_URL, {
+  const init = {
     method: "POST",
     headers: {
       authorization: "Bearer cap-test",
@@ -105,7 +105,9 @@ function upload(body: BodyInit, headers: Record<string, string> = {}) {
     },
     body,
     duplex: "half",
-  } as RequestInit);
+  } satisfies RequestInit & { duplex: "half" };
+
+  return new Request(UPLOAD_URL, init);
 }
 
 async function expect413(response: Response) {

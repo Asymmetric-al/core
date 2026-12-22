@@ -948,7 +948,7 @@ describe.skipIf(!ADMIN_URL)(
           [{ email: "re-run@example.org x" }, BAD_EMAIL],
           [{ staffRole: "bogus" }, BAD_STAFF_ROLE],
           [{ staffRole: "development\t" }, BAD_STAFF_ROLE],
-        ] as [Partial<Request>, string][]) {
+        ] satisfies [Partial<Request>, string][]) {
           await refused(OPERATOR, { ...r, ...bad }, "22023", message);
         }
 

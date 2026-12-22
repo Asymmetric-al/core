@@ -8,6 +8,11 @@ import {
   evaluateWorkflowNotification,
 } from "../../workflows/notification-policy";
 import type { WorkflowNotificationOverrides } from "../../workflows/notification-policy";
+import {
+  canProjectInboundRouting,
+  loadInboundEmailOutcomes,
+  projectInboundRoutingFailure,
+} from "../../workflows/summaries";
 
 import type { WorkflowSummariesAnswer } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -64,6 +69,7 @@ async function loadOverrides(
 
 async function loadSummaries(
   client: RequestSessionClient,
+  tenantId: string,
 ): Promise<WorkflowRunSummary[]> {
   const { data, error } = await client.rpc("admin_workflow_run_summaries");
 
@@ -71,7 +77,7 @@ async function loadSummaries(
     throw new Error("workflow_summaries_failed: run summaries");
   }
 
-  return z
+  const summaries = z
     .array(summaryRowSchema)
     .parse(data ?? [])
     .map((row) => ({
@@ -86,6 +92,18 @@ async function loadSummaries(
       createdAt: row.created_at,
       dispatchedAt: row.dispatched_at,
     }));
+
+  const ids = summaries
+    .filter(
+      (row) =>
+        canProjectInboundRouting(row) &&
+        z.guid().safeParse(row.subjectId).success,
+    )
+    .map((row) => row.subjectId);
+
+  const inbound = await loadInboundEmailOutcomes(client, tenantId, ids);
+
+  return summaries.map((row) => projectInboundRoutingFailure(row, inbound));
 }
 
 /**
@@ -98,7 +116,7 @@ export async function readWorkflowSummaries({
   auth,
 }: OperationContext) {
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
-  const summaries = await loadSummaries(sessionClient);
+  const summaries = await loadSummaries(sessionClient, auth.tenantId);
 
   const withNotifications = summaries.map((summary) => ({
     ...summary,

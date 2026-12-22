@@ -179,7 +179,7 @@ describe("root lint policy reasons", () => {
     );
 
     expect(undone).toEqual([]);
-    expect(config.rules).toBeUndefined();
+    expect(config).not.toHaveProperty("rules");
   });
 
   it("grounds every scoped override in a cited source and never reuses a reason outside one series", () => {

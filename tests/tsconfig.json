@@ -20,7 +20,24 @@
       "@supabase/ssr": ["../packages/auth/node_modules/@supabase/ssr"],
       "@tanstack/react-query": [
         "../packages/database/node_modules/@tanstack/react-query/build/modern/index.d.ts"
-      ]
+      ],
+      "@/features/mission-control/*": [
+        "../apps/admin/features/mission-control/*"
+      ],
+      "@/src/cms/*": ["../apps/admin/src/cms/*"],
+      "@/components/openpolicy/*": ["../apps/donor/components/openpolicy/*"],
+      "@/lib/*": ["../apps/donor/lib/*", "../apps/admin/lib/*"],
+      "@/openpolicy": ["../apps/donor/openpolicy"],
+      "@/app/(public)/*": ["../apps/donor/app/(public)/*"],
+      "@payload-config": ["../apps/admin/payload.config.ts"],
+      "@/src/cms-ui/*": ["../apps/admin/src/cms-ui/*"],
+      "@/components/studio/*": ["../apps/admin/components/studio/*"],
+      "@/components/application-not-found": [
+        "../apps/donor/components/application-not-found"
+      ],
+      "@/components/*": ["../apps/missionary/components/*"],
+      "@/app/*": ["../apps/missionary/app/*"],
+      "@/lib/route-policy": ["../apps/missionary/lib/route-policy"]
     }
   },
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],

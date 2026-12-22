@@ -18,21 +18,8 @@ export const supabaseTableQueryKeys = {
 } as const;
 
 export const adminSurfaceQueryKeys = {
-  contributions: ["admin", "contributions"] as const,
-  crmContacts: ["admin", "crm", "contacts"] as const,
-  crmRecords: ["admin", "crm", "records", "infinite"] as const,
-  crmRecordsInfinite: ["admin", "crm", "records", "infinite"] as const,
-  tasks: ["admin", "tasks"] as const,
-  taskStaff: ["admin", "tasks", "staff"] as const,
-  taskLinkedEntities: ["admin", "tasks", "linked-entities"] as const,
-  // No current reader: the mock care collections these keyed are gone. Member
-  // care reads use memberCareDashboard / memberCareDetail.
-  carePersonnel: ["admin", "care", "personnel"] as const,
-  careActivity: ["admin", "care", "activity"] as const,
   memberCareDashboard: ["admin", "member-care", "dashboard"] as const,
   memberCareDetail: ["admin", "member-care", "detail"] as const,
-  eventAttendees: ["admin", "events", "attendees"] as const,
-  mobilizeCandidates: ["admin", "mobilize", "candidates"] as const,
   locations: ["admin", "locations"] as const,
   emailTemplates: ["admin", "email-templates"] as const,
   locationLinkedEntities: ["admin", "locations", "linked-entities"] as const,
@@ -68,8 +55,6 @@ export const supportHubQueryKeys = {
     "support",
     "notification-preferences",
   ] as const,
-  stats: (inboxId: string | null) =>
-    ["admin", "support", "stats", inboxId ?? "all"] as const,
   reports: (slice: string, inboxId: string | null) =>
     ["admin", "support", "reports", slice, inboxId ?? "all"] as const,
 } as const;
