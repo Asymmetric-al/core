@@ -17,6 +17,7 @@
  * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
+import https from "node:https";
 import { expectUnusedAdminClient } from "../../../fixtures/expect-unused-admin-client";
 import { createAuthRequests } from "../../auth/next-auth-request";
 import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
@@ -30,6 +31,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
@@ -1068,16 +1070,19 @@ const REFUSALS: Refusal[] = [
   ],
 ];
 
-describe("AL-3537: an action the approved plan gives to one right refuses a signed-in caller who holds others", () => {
+describe("AL-3537: an action guarded by one right refuses a signed-in caller who holds others", () => {
   it.each(REFUSALS)(
     "%s: refused with 403 naming the right (%s), before any data access",
     async (_action, right, call, without) => {
+      const httpsRequest = vi.spyOn(https, "request");
+      onTestFinished(() => httpsRequest.mockRestore());
       session = without;
       const response = await inSession(call);
       expect(response.status).toBe(403);
       expect(JSON.stringify(await response.json())).toContain(right);
       expect(h.touched).toEqual([]);
       expect(h.getAdminClient).not.toHaveBeenCalled();
+      expect(httpsRequest).not.toHaveBeenCalled();
     },
   );
 });
