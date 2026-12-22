@@ -4,16 +4,15 @@
 -- Six tables keep what happened to a gift after it was given: its corrections,
 -- the adjustments its effective value is worked out from, the requests that
 -- were approved, the receipts issued, the receipt snapshots and the operation
--- audit. Each was granted ALL to service_role when it was created.
+-- audit. Each was granted ALL to service_role by an earlier migration.
 -- 20261126190000 already took TRUNCATE, REFERENCES, TRIGGER and MAINTAIN from
 -- service_role on every relation in public; DELETE stayed. This file takes
 -- DELETE, and names TRUNCATE too so that these tables do not depend on that
--- sweep. service_role keeps SELECT, INSERT and UPDATE, as on
--- public.contribution_refund_attempts (20260710170000).
+-- sweep. service_role keeps SELECT, INSERT and UPDATE.
 --
 -- This narrows decision D-111 (service_role keeps the platform's default
--- privileges until WP4's exit) for DELETE on these six tables only. Every other
--- table, public.donations included, stays as D-111 ruled.
+-- privileges until WP4's exit) for DELETE on these six tables only. No other
+-- table changes, public.donations included.
 --
 -- Unchanged: the tables' owner, the cascade from public.donations, which runs
 -- as the owner of the table it deletes from and not as the caller, and every
