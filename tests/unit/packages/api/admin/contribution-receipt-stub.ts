@@ -32,12 +32,6 @@ export const X = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0a03";
 export const GONE = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0a04";
 export const OTHER_WORKER = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0a05";
 export const FUND_W = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f01";
-export const FUND_OTHER = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f02";
-export const FUND_X = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f03";
-export const FUND_V = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f04";
-
-export const FORBIDDEN =
-  /Profile Rowan|Profile Vale|Profile Xu|Profile Gone|Party Xu|Legal Rowan/;
 
 export const profile = (first: string, last: string) => ({
   display_name: `${first} ${last}`,
@@ -103,20 +97,6 @@ export const PARTY_ROWS: Row[] = [
     do_not_publish: false,
   },
 ];
-
-export const fundRow = (
-  id: string,
-  tenantId: string,
-  missionaryId: string,
-) => ({
-  id,
-  tenant_id: tenantId,
-  name: `Fund of ${missionaryId.slice(-4)}`,
-  missionary_id: missionaryId,
-  goal_amount: null,
-  start_date: null,
-  end_date: null,
-});
 
 export const ACCOUNT_LINK_ROWS: Row[] = [
   { tenant_id: TENANT_ID, party_id: "party-w", user_id: "login-w" },
@@ -1618,23 +1598,3 @@ export function freshState(split: boolean): State {
     stagedGift: { ...STAGED_GIFT },
   };
 }
-
-export const workerNameLookups = (state: State) =>
-  state.selects.filter(
-    ([table, columns]) =>
-      table === "missionaries" && /\bworker_public_name\b/.test(columns),
-  ).length;
-
-const designationContent = z.object({
-  designationLines: z.array(
-    z.object({
-      missionaryId: text.nullable(),
-      missionaryName: text.nullable(),
-    }),
-  ),
-});
-
-export const namesOf = (content: unknown) =>
-  designationContent
-    .parse(content)
-    .designationLines.map((line) => [line.missionaryId, line.missionaryName]);

@@ -9,6 +9,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import type { Mock } from "vitest";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   DonorDashboardMainBody as Dashboard,
@@ -21,14 +22,21 @@ import {
   QueryClientProvider,
 } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const feed = vi.hoisted(() => ({
+const feed = vi.hoisted<{
+  isLoading: boolean;
+  isPending: boolean;
+  isPaused: boolean;
+  error: Error | null;
+  data: DonorFeedPost[];
+  refetch: Mock;
+}>(() => ({
   isLoading: false,
   // Nothing has loaded or failed yet.
   isPending: false,
   // Offline, a load waits for the connection without fetching.
   isPaused: false,
-  error: null as Error | null,
-  data: new Array<DonorFeedPost>(),
+  error: null,
+  data: [],
   refetch: vi.fn(),
 }));
 

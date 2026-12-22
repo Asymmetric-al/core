@@ -253,6 +253,24 @@ describe("admin contributions search: donors linked to a matching login, read th
     expect(found.every((id) => id.startsWith("donor-p-"))).toBe(true);
   });
 
+  it("reads up to the room the caller gives, so the search can tell that more than 200 donors matched", async () => {
+    const mock = client(
+      Array.from({ length: 250 }, (_, i) =>
+        person("tenant-1", `p-${pad(i)}`, `Pat ${i}`),
+      ),
+    );
+
+    const found = await donorIdsLinkedToMatchingLogins(
+      mock.session,
+      "tenant-1",
+      "pat",
+      201,
+    );
+
+    expect(found).toHaveLength(201);
+    expect(new Set(found).size).toBe(201);
+  });
+
   it("counts donors, not Parties: 200 matching logins whose Parties hold no donor do not hide a later matching donor", async () => {
     const mock = client([
       ...Array.from({ length: 200 }, (_, i) =>

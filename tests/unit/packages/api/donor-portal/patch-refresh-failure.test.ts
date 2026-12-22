@@ -4,15 +4,22 @@ import type { getDonorPortalSnapshot as readSnapshot } from "../../../../../pack
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
+import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDonorPortalPatchHandler } from "../../../../../packages/api/src/donor-portal";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
 type Row = Record<string, Json>;
 
-const m = vi.hoisted(() => ({
-  writes: [] as { table: string; values: Row }[],
-  updateError: null as null | { message: string },
+interface ProfileState {
+  writes: { table: string; values: Row }[];
+  updateError: null | { message: string };
+  refresh: Mock<typeof readSnapshot>;
+}
+
+const m = vi.hoisted((): ProfileState => ({
+  writes: [],
+  updateError: null,
   refresh: vi.fn<typeof readSnapshot>(),
 }));
 

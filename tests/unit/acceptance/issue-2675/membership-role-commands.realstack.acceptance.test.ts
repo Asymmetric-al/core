@@ -286,7 +286,7 @@ describe.skipIf(!ADMIN_URL)(
             "UDEV",
             `insert into public.audit_logs (tenant_id,user_id,action,resource_type,resource_id,details)
           values ('${id.TA}','${id.UDEV}','${action}','membership','${id.mDev}','{}')`,
-            { "x-asym-assignment": id.mDev },
+            { "x-asym-assignment": readText(id.mDev) },
           );
 
           expect(direct.code, direct.message).toBe("42501");
@@ -352,7 +352,7 @@ describe.skipIf(!ADMIN_URL)(
           const granted = String(r.membership_id);
           expect(granted).not.toBe(id.mDev);
           expect(granted).not.toBe(id.mDevFin);
-          await expect(membership(id.mDev)).resolves.toMatchObject({
+          await expect(membership(readText(id.mDev))).resolves.toMatchObject({
             is_active: false,
             revoked: true,
             staff_role: "development",
@@ -410,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
             previous_membership_id: id.mDev,
             is_tenant_admin: true,
           });
-          await expect(membership(id.mDev)).resolves.toMatchObject({
+          await expect(membership(readText(id.mDev))).resolves.toMatchObject({
             is_tenant_admin: true,
             is_active: true,
           });
@@ -423,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(down.code, down.message).toBeNull();
-          await expect(membership(id.mDev)).resolves.toMatchObject({
+          await expect(membership(readText(id.mDev))).resolves.toMatchObject({
             is_tenant_admin: false,
             is_active: true,
           });
@@ -453,7 +453,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(out.code, out.message).toBeNull();
-          await expect(membership(id.mAdm2)).resolves.toMatchObject({
+          await expect(membership(readText(id.mAdm2))).resolves.toMatchObject({
             is_tenant_admin: false,
             is_active: true,
           });
@@ -514,12 +514,14 @@ describe.skipIf(!ADMIN_URL)(
             membership_id: id.mDevFin,
             previous_membership_id: id.mDev,
           });
-          await expect(membership(id.mDevFin)).resolves.toMatchObject({
-            is_active: true,
-            revoked: false,
-            granted_by: id.UADM,
-          });
-          await expect(membership(id.mDev)).resolves.toMatchObject({
+          await expect(membership(readText(id.mDevFin))).resolves.toMatchObject(
+            {
+              is_active: true,
+              revoked: false,
+              granted_by: id.UADM,
+            },
+          );
+          await expect(membership(readText(id.mDev))).resolves.toMatchObject({
             is_active: false,
             revoked: true,
           });
@@ -554,7 +556,7 @@ describe.skipIf(!ADMIN_URL)(
             membership_id: id.mAdm2,
             user_id: id.ADM2,
           });
-          await expect(membership(id.mAdm2)).resolves.toMatchObject({
+          await expect(membership(readText(id.mAdm2))).resolves.toMatchObject({
             is_active: false,
             revoked: true,
             is_tenant_admin: false,
@@ -616,10 +618,10 @@ describe.skipIf(!ADMIN_URL)(
         tx(async () => {
           const out = await revoke("UADM", "mDonA");
           expect(out.code, out.message).toBeNull();
-          await expect(membership(id.mDonA)).resolves.toMatchObject({
+          await expect(membership(readText(id.mDonA))).resolves.toMatchObject({
             is_active: false,
           });
-          await expect(membership(id.mDonB)).resolves.toMatchObject({
+          await expect(membership(readText(id.mDonB))).resolves.toMatchObject({
             is_active: true,
           });
         }));
@@ -629,15 +631,15 @@ describe.skipIf(!ADMIN_URL)(
       async function unchanged() {
         await expect(audits()).resolves.toEqual([]);
         await expect(audits("TB")).resolves.toEqual([]);
-        await expect(membership(id.mD1)).resolves.toMatchObject({
+        await expect(membership(readText(id.mD1))).resolves.toMatchObject({
           role: "donor",
           is_active: true,
         });
-        await expect(membership(id.mDev)).resolves.toMatchObject({
+        await expect(membership(readText(id.mDev))).resolves.toMatchObject({
           is_tenant_admin: false,
           is_active: true,
         });
-        await expect(membership(id.mAdm)).resolves.toMatchObject({
+        await expect(membership(readText(id.mAdm))).resolves.toMatchObject({
           is_tenant_admin: true,
           is_active: true,
         });
@@ -694,7 +696,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([a.code, a.message]).toEqual(["42501", PROTECTED]);
           const b = await revoke("UADM", "mOpr");
           expect([b.code, b.message]).toEqual(["42501", PROTECTED]);
-          await expect(membership(id.mOpr)).resolves.toMatchObject({
+          await expect(membership(readText(id.mOpr))).resolves.toMatchObject({
             is_active: true,
             is_tenant_admin: false,
           });
@@ -734,7 +736,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(c.code).toBe("42501");
           const d = await revoke("UADM", "mB", { tenant: "TB" });
           expect(d.code).toBe("42501");
-          await expect(membership(id.mB)).resolves.toMatchObject({
+          await expect(membership(readText(id.mB))).resolves.toMatchObject({
             role: "staff",
             is_active: true,
           });
@@ -754,10 +756,12 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(out.code, out.message).toBeNull();
-          await expect(membership(id.mDevFin)).resolves.toMatchObject({
-            is_active: true,
-            staff_role: "finance",
-          });
+          await expect(membership(readText(id.mDevFin))).resolves.toMatchObject(
+            {
+              is_active: true,
+              staff_role: "finance",
+            },
+          );
           await expect(
             membership(readRowId(other.rows[0])),
           ).resolves.toMatchObject({
@@ -823,10 +827,10 @@ describe.skipIf(!ADMIN_URL)(
             expect([out.code, out.message]).toEqual(["23505", ALREADY_HELD]);
           }
 
-          await expect(membership(id.mCare)).resolves.toMatchObject({
+          await expect(membership(readText(id.mCare))).resolves.toMatchObject({
             is_active: true,
           });
-          await expect(membership(id.mFin)).resolves.toMatchObject({
+          await expect(membership(readText(id.mFin))).resolves.toMatchObject({
             is_active: true,
             is_tenant_admin: false,
           });
@@ -977,7 +981,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([out.code, out.message]).toEqual(["42501", LAST_ADMIN]);
         }
 
-        await expect(membership(id.mAdm)).resolves.toMatchObject({
+        await expect(membership(readText(id.mAdm))).resolves.toMatchObject({
           is_tenant_admin: true,
           is_active: true,
         });

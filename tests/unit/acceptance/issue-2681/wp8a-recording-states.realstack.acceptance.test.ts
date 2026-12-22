@@ -433,7 +433,12 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 item 61: clear locks and reads only this login's gifts begun in the last 24 hours, so the seven-day sweep and any writer on an older gift never make it wait (D-18, AL-2681 lane T-B2: beside the static migration-text pins C4 and B6 of repeat-gift.static, which stay; two sessions, committed fixtures; tests/docs/adr/0010)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const made = { tenants: [] as string[], users: [] as string[] };
+
+    const made: Parameters<typeof removeTenantsAndLogins>[1] = {
+      tenants: [],
+      users: [],
+    };
+
     beforeAll(() => db.connect());
 
     afterAll(async () => {

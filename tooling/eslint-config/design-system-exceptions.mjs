@@ -31,7 +31,6 @@ const runtimeProperties = [
     "components/shadcn/rich-text-editor/image-node-view.tsx",
     ["width"],
   ],
-  ["packages/ui", "components/primitives/ripple-button.tsx", ["top", "left"]],
   // @dnd-kit useSortable owns these style values during drag and drop.
   [
     "packages/missionary",
