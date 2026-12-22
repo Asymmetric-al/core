@@ -26,6 +26,7 @@ import {
   administrator,
   callerFetch,
   callerHeaders,
+  contributionListRows,
 } from "./organization-funds-fixture";
 
 vi.hoisted(() => {
@@ -139,6 +140,13 @@ function stubContributionSession(options: {
   }
 
   function rpc(name: string, args: Payload) {
+    if (name === "staff_contribution_list") {
+      return {
+        data: contributionListRows([donationRow], args)[0],
+        error: null,
+      };
+    }
+
     if (name === "staff_staged_gift_holds") {
       expect(args).toEqual({ p_staged_gift_id: STAGED_GIFT_ID });
 

@@ -16,6 +16,11 @@ import {
   likeContainsPattern,
   postgrestQuoted,
 } from "../shared/postgrest-filter-values";
+import {
+  CONTRIBUTION_GIVER_COLUMNS,
+  contributionGiverFromColumns,
+} from "../contribution-shared/giver-visibility";
+import type { ContributionGiverColumns } from "../contribution-shared/giver-visibility";
 import { loadStaffReceiptDeliveryStates } from "../contribution-shared/receipt-delivery-state";
 import type { StaffReceiptDeliveryAnswer } from "../contribution-shared/receipt-delivery-state";
 import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
@@ -66,7 +71,7 @@ function withCurrentReceipt(
   };
 }
 
-type DonationRow = {
+type DonationRow = ContributionGiverColumns & {
   id: string;
   tenant_id: string | null;
   donor_id: string | null;
@@ -221,14 +226,15 @@ async function resolveMatchingDonorIds(
   };
 }
 
-const CONTRIBUTION_SELECT_COLUMNS =
-  "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at";
+const CONTRIBUTION_SELECT_COLUMNS = `id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at, ${CONTRIBUTION_GIVER_COLUMNS}`;
 
 const UUID_FILTER_PATTERN =
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
-export type StaffFilteredContributionsArgs =
-  Database["public"]["Functions"]["staff_filtered_contributions"]["Args"];
+export type StaffFilteredContributionsArgs = Pick<
+  Database["public"]["Functions"]["staff_contribution_list"]["Args"],
+  "p_fund_ids" | "p_missionary_ids" | "p_receipt_statuses"
+>;
 
 export function buildStaffFilteredContributionsArgs(
   filters: Pick<
@@ -284,7 +290,7 @@ interface ContributionQueryBuilder<TSelf> {
   ) => TSelf;
   gte: (column: "gift_date" | "amount", value: string | number) => TSelf;
   lte: (column: "gift_date" | "amount", value: string | number) => TSelf;
-  is: (column: "donor_id", value: null) => TSelf;
+  is: (column: "is_anonymous", value: boolean) => TSelf;
   or: (filters: string) => TSelf;
   order: (
     column: DonationColumn | "id",
@@ -301,16 +307,8 @@ function createBaseContributionQuery(
   tenantId: string,
   filteredArgs: StaffFilteredContributionsArgs | null,
 ) {
-  if (filteredArgs) {
-    return sessionClient
-      .rpc("staff_filtered_contributions", filteredArgs)
-      .select(CONTRIBUTION_SELECT_COLUMNS)
-      .eq("tenant_id", tenantId)
-      .or(COUNTED_INTAKE_FILTER);
-  }
-
   return sessionClient
-    .from("donations")
+    .rpc("staff_contribution_list", filteredArgs ?? {})
     .select(CONTRIBUTION_SELECT_COLUMNS)
     .eq("tenant_id", tenantId)
     .or(COUNTED_INTAKE_FILTER);
@@ -363,7 +361,7 @@ function applyBaseFilters<TQuery extends ContributionQueryBuilder<TQuery>>(
   }
 
   if (filters.anonymousOnly) {
-    filteredQuery = filteredQuery.is("donor_id", null);
+    filteredQuery = filteredQuery.is("is_anonymous", true);
   }
 
   if (search) {
@@ -660,6 +658,7 @@ export async function listAdminContributions(
         amountNetOfRefunds: isPosted,
         donor,
         profile: donorProfile,
+        giver: contributionGiverFromColumns(donationRow),
         fund,
         missionary,
         stagedGift: stagedGift ?? null,

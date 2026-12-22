@@ -7,6 +7,7 @@ import {
 import { assert, describe, expect, it } from "vitest";
 
 import { memberRow } from "../../../../fixtures/fake-service-client";
+import { contributionListRows } from "./organization-funds-fixture";
 
 import {
   createContributionCorrectionRecord,
@@ -84,6 +85,20 @@ function createSupabaseStub(
 
     if (pathname.startsWith("/rest/v1/rpc/")) {
       const fn = pathname.slice("/rest/v1/rpc/".length);
+      const donations = resultsByTable.donations;
+
+      if (fn === "staff_contribution_list" && donations) {
+        const { data } =
+          "data" in donations
+            ? donations
+            : donations(
+                queryState("rpc/staff_contribution_list", searchParams),
+              );
+
+        const row = z.record(z.string(), z.json()).parse(data);
+
+        return Response.json(contributionListRows([row])[0]);
+      }
 
       if (fn !== "tenant_member_profiles") {
         throw new Error(`Unexpected Supabase rpc: ${fn}`);

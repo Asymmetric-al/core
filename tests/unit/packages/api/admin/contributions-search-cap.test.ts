@@ -37,7 +37,7 @@ function database(matching: number) {
       return Response.json([]);
     }
 
-    if (pathname === "/rest/v1/donations") {
+    if (pathname === "/rest/v1/rpc/staff_contribution_list") {
       giftReads.push(searchParams);
 
       return Response.json([]);

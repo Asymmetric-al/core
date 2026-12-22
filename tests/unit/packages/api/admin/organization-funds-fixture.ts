@@ -417,6 +417,30 @@ export function createCallerClient(
   return Object.assign(client, { rpcCalls, fromCalls });
 }
 
+export function contributionListRows(
+  donations: readonly Row[],
+  params: Row = {},
+): Row[] {
+  const ids = z.array(z.string()).nullish().parse(params.p_donation_ids);
+
+  return donations.flatMap((row) =>
+    !ids || ids.includes(z.string().parse(row.id))
+      ? [
+          {
+            ...row,
+            is_anonymous: row.is_anonymous ?? false,
+            giver_withheld: row.giver_withheld ?? false,
+            pledge_linked:
+              row.pledge_linked ?? (row.pledge_id ?? null) !== null,
+            intake_first_name: row.intake_first_name ?? null,
+            intake_last_name: row.intake_last_name ?? null,
+            intake_email: row.intake_email ?? null,
+          },
+        ]
+      : [],
+  );
+}
+
 export function strictReadFetch(
   tables: Record<string, Row[]>,
   onSelect?: (name: string, columns: string) => void,
@@ -425,6 +449,30 @@ export function strictReadFetch(
   return async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const table = z.string().parse(pathname.split("/").at(-1));
+
+    if (table === "staff_contribution_list" && tables.donations) {
+      const params = z
+        .record(z.string(), z.json())
+        .parse(await new Request(input, init).json());
+
+      const columns = z.string().parse(searchParams.get("select"));
+      onSelect?.(table, columns);
+
+      const query = new StrictTableQuery(
+        table,
+        contributionListRows(tables.donations, params),
+      ).select(columns);
+
+      applyReadFilters(query, searchParams);
+
+      const single =
+        new Headers(init?.headers).get("accept") ===
+        "application/vnd.pgrst.object+json";
+
+      const { error, data } = single ? await query.single() : await query;
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
 
     if (pathname.includes("/rpc/") && rpc) {
       return await rpc(

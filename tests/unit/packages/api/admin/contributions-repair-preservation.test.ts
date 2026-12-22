@@ -28,6 +28,7 @@ import {
   toContributionCents,
 } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import {
   decodeContributionCursor,
   encodeContributionCursor,
@@ -665,6 +666,7 @@ describe("contributions lint repair preservation contracts", () => {
       ]);
 
       const gridBase = {
+        giver: shownGiver(),
         donation: {
           ...baseInput.donation,
           donation_type: "one_time",

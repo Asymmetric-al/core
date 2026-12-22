@@ -1,6 +1,10 @@
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
-import { administrator, callerFetch } from "./organization-funds-fixture";
+import {
+  administrator,
+  callerFetch,
+  contributionListRows,
+} from "./organization-funds-fixture";
 import type { Json } from "@asym/database/types";
 import {
   createFakeSupabaseClient,
@@ -129,6 +133,10 @@ function tableTransport(options: {
 
     if (table === "donations") {
       return Response.json(donationRow);
+    }
+
+    if (table === "rpc/staff_contribution_list") {
+      return Response.json(contributionListRows([donationRow])[0]);
     }
 
     if (table === "staged_gifts") {
@@ -361,7 +369,8 @@ function useSession(
         async ({ pathname }, request) => {
           if (
             !pathname.startsWith("/rest/v1/rpc/") ||
-            pathname === "/rest/v1/rpc/line_based_gift_lines"
+            pathname === "/rest/v1/rpc/line_based_gift_lines" ||
+            pathname === "/rest/v1/rpc/staff_contribution_list"
           ) {
             return await tables(request, {
               method: request.method,

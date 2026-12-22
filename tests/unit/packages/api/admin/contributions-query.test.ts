@@ -1,7 +1,11 @@
 import { AuthClient } from "@supabase/supabase-js";
 import { createAuthRequests } from "../../../auth/next-auth-request";
 import type { JsonObject } from "@asym/database/types";
-import { administrator, callerFetch } from "./organization-funds-fixture";
+import {
+  administrator,
+  callerFetch,
+  contributionListRows,
+} from "./organization-funds-fixture";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
@@ -809,19 +813,30 @@ function sessionOf(
     { pathname, searchParams }: URL,
     request: Request,
   ) {
-    if (pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") {
+    const listed =
+      pathname === "/rest/v1/rpc/staff_contribution_list" &&
+      request.method === "POST";
+
+    if (
+      !listed &&
+      pathname.startsWith("/rest/v1/rpc/") &&
+      request.method === "POST"
+    ) {
       const args = z.record(z.string(), z.json()).parse(await request.json());
       const { data, error } = await rpc(pathname.slice(13), args);
 
       return Response.json(error ?? data, { status: error ? 400 : 200 });
     }
 
-    if (!pathname.startsWith("/rest/v1/") || request.method !== "GET") {
+    if (
+      !listed &&
+      (!pathname.startsWith("/rest/v1/") || request.method !== "GET")
+    ) {
       throw new Error(`Unexpected contribution request ${pathname}`);
     }
 
-    const table = pathname.slice(9);
-    read.push(table);
+    const table = listed ? "donations" : pathname.slice(9);
+    read.push(listed ? "rpc/staff_contribution_list" : table);
     const donorSearch = table === "donors" && searchParams.has("or");
 
     const after =
@@ -829,7 +844,14 @@ function sessionOf(
 
     let query = strict.from(table);
 
-    if (donorSearch) {
+    if (listed) {
+      query = strictTableClient({
+        donations: contributionListRows(
+          tables.donations ?? [],
+          z.record(z.string(), z.json()).parse(await request.json()),
+        ),
+      }).from(table);
+    } else if (donorSearch) {
       query = strictTableClient({
         donors: (tables.donors ?? []).filter((row) =>
           donorMatches.includes(z.string().parse(row.id)),
@@ -1014,7 +1036,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
         },
       },
     ]);
-    expect(text).not.toContain("held");
+    expect(text.replaceAll('"giverWithheld":', "")).not.toContain("held");
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
@@ -1521,16 +1543,20 @@ function filteredSessionOf(tenantId: string) {
       const args = z.record(z.string(), z.json()).parse(await request.json());
       rpcCalls.push({ fn, args });
 
-      if (fn === "staff_filtered_contributions") {
+      if (fn === "staff_contribution_list") {
         const fundIds = ids.nullish().parse(args.p_fund_ids);
         const missionaryIds = ids.nullish().parse(args.p_missionary_ids);
         const receiptStatuses = ids.nullish().parse(args.p_receipt_statuses);
+
+        const filtering = [fundIds, missionaryIds, receiptStatuses].some(
+          (values) => (values?.length ?? 0) > 0,
+        );
 
         const matching = (tables.donations ?? []).filter((row) => {
           const target = FILTER_EFFECTIVE_TARGETS.get(z.string().parse(row.id));
 
           if (!target) {
-            return false;
+            return !filtering;
           }
 
           if (
@@ -1563,7 +1589,11 @@ function filteredSessionOf(tenantId: string) {
           return true;
         });
 
-        return await readFilteredRows("donations", matching, searchParams);
+        return await readFilteredRows(
+          "donations",
+          contributionListRows(matching, args),
+          searchParams,
+        );
       }
 
       if (fn === "staff_posted_contribution_rows") {
