@@ -1766,7 +1766,7 @@
   "tests/unit/helpers/coarse-touch-target.ts": 2,
   "tests/unit/helpers/github-expression.test.ts": 5,
   "tests/unit/helpers/github-expression.ts": 13,
-  "tests/unit/helpers/required-ci-checks.ts": 29,
+  "tests/unit/helpers/required-ci-checks.ts": 28,
   "tests/unit/helpers/self-hosted-runner-guard.ts": 13,
   "tests/unit/helpers/workflow-yaml.ts": 124,
   "tests/unit/missionary-analytics/analytics-page.test.tsx": 15,

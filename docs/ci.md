@@ -64,7 +64,7 @@ Current workflow semantics:
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
 - `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
 - `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
-- `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
+- `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. The required migration and smoke checks are long tests, so a same-repository pull request into `develop` leaves them to the merge queue.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
@@ -87,8 +87,8 @@ Current workflow semantics:
   the one end-to-end run that does (the disposable `preview` project), and it
   never runs for a `production` pull request or push.
 - `test-e2e` remains informational on `develop` and is summarized by
-  `e2e-gate` on `production`. Its job-level `if:` skips it in merge-queue
-  (`merge_group`) runs; it still runs on the `develop` push that follows the
+  `e2e-gate` on `production`. Its job-level `if:` skips it on pull requests
+  that do not target `production` and in merge-queue (`merge_group`) runs; it still runs on the `develop` push that follows the
   merge. `e2e-gate` also skips in `merge_group` runs, but because its own
   `if:` event and branch predicates (production PR or production push) are
   false there, independently of `test-e2e`: with `always()`, a skipped
@@ -798,7 +798,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   job still runs; `migrate` and `smoke` are required checks in their own right
   on `develop` and on `production`, so a failed migration still blocks the
   merge and the release.
-- _Branch behavior:_ On `develop`, this job is informational (`continue-on-error: true`). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
+- _Branch behavior:_ On `develop`, this job runs only on pushes and is informational (`continue-on-error: true`). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
 - _Donor-only default projects:_ When a local or CI caller sets
   `PLAYWRIGHT_INCLUDE_ADMIN=0`, `playwright.config.ts` omits the admin web
   server and the default `chromium`/`mobile-chrome` projects ignore specs that
@@ -1169,7 +1169,12 @@ Verified through the GitHub branch-protection API on 2026-12-19:
 - `release-source-gate` is defined in `release-source.yml` for production PRs.
   It runs from the trusted default branch with a read-only token and verifies
   that the PR head is already reachable from `develop` through GitHub's compare
-  API, without checking out PR code.
+  API, without checking out PR code. It does not run when a pull request is
+  edited: one moved onto `production` from another base has skipped its long
+  tests, so it stays blocked until it is closed and reopened (or gets a new
+  commit), which starts those tests too. Checks belong to the commit, so never
+  open a second pull request from a release commit into another branch: its
+  skipped tests would replace the release's results.
 - The canonical repository has no `main` branch. Legacy `main: false`
   deployment configuration is a deny-only compatibility rule, not evidence of
   a live protected branch.

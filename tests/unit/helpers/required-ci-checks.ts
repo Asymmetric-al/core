@@ -9,6 +9,7 @@ import {
   ifExpression,
   isAlwaysExpression,
   isQueueGateExpression,
+  isQueueTestExpression,
   leavesTestsToQueue,
   isPinnedForkRejectIf,
   jobCallsReusableWorkflow,
@@ -46,6 +47,12 @@ export const REQUIRED_CHECKS = {
     "local-supabase-auth-mail-b",
   ],
 } as const;
+
+const LEFT_TO_THE_QUEUE: ReadonlySet<string> = new Set([
+  "migrate",
+  ...REQUIRED_CHECKS[API_CONTRACT],
+  ...REQUIRED_CHECKS[LOCAL_SUPABASE],
+]);
 
 type EventAlternatives = Readonly<
   Record<string, Readonly<Record<string, readonly (readonly string[])[]>>>
@@ -252,17 +259,15 @@ function unprovable(error: unknown): string {
   return member === undefined ? reason : `reads ${member}`;
 }
 
-/**
- * A skipped job reports success to branch protection, so a required job's
- * own `if` must hold on every develop event once every job it needs has
- * succeeded. A condition the event model cannot evaluate fails closed.
- */
 function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
-  if (job.if === undefined) {
+  if (
+    job.if === undefined ||
+    (LEFT_TO_THE_QUEUE.has(id) && isQueueTestExpression(ifExpression(job)))
+  ) {
     return [];
   }
 
-  for (const scenario of DEVELOP_TEST_EVENTS) {
+  for (const scenario of DEVELOP_EVENTS) {
     let runs: boolean;
 
     try {

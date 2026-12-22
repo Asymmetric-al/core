@@ -23,6 +23,7 @@ import {
   FORK_FAIL_MESSAGE,
   FORK_REJECT_IF,
   QUEUE_GATE_IF,
+  QUEUE_TEST_GUARD,
   loadWorkflowDocument,
   loadWorkflowJobs,
   parseWorkflowSource,
@@ -436,6 +437,49 @@ describe("requiredCheckProblems (fixtures)", () => {
       });
 
       expect(problems).toEqual([expect.stringMatching(/migrate.*job if/)]);
+    });
+
+    const DEFERRED = [
+      [CII, "migrate"],
+      [API_CONTRACT, "api-contract"],
+      [LOCAL_SUPABASE, "local-supabase"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
+    ] as const;
+
+    it.each(DEFERRED)("%s %s may leave its work to the queue", (file, id) => {
+      expect(
+        problemsAfter((w) => {
+          jobOf(w, file, id).if = QUEUE_TEST_GUARD;
+        }),
+      ).toEqual([]);
+    });
+
+    it.each(
+      DEFERRED.flatMap(([file, id]) =>
+        [
+          "github.event_name != 'pull_request'",
+          "github.event_name != 'pull_request' || github.base_ref == 'production'",
+          "github.event_name != 'pull_request' || vars.BYPASS == 'true'",
+        ].map((condition) => [id, condition, file] as const),
+      ),
+    )(
+      "%s skipped by a looser rule than the queue's: %s",
+      (id, condition, file) => {
+        expect(
+          problemsAfter((w) => {
+            jobOf(w, file, id).if = condition;
+          }),
+        ).toEqual([expect.stringMatching(new RegExp(`${id}: job if`))]);
+      },
+    );
+
+    it("the queue rule on a required job that is not one of the long tests", () => {
+      expect(
+        problemsAfter((w) => {
+          jobOf(w, CII, "smoke").if = QUEUE_TEST_GUARD;
+        }),
+      ).toEqual([expect.stringMatching(/smoke: job if skips/)]);
     });
 
     it("a job-level condition that skips smoke on pushes", () => {

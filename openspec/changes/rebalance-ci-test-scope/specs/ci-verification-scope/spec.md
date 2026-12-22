@@ -49,9 +49,9 @@ files included, and options SHALL NOT bring the acceptance directory back.
 ### Requirement: Each change runs the long tests once before it merges
 
 A same-repository pull request that does not target `production` SHALL run
-only the fast checks and the build its change calls for. The merge queue SHALL
-run every long test job on the commit that lands, and a failure there SHALL
-stop the merge. The owner decided this on 2026-12-22 (AL-3450).
+only the fast checks, the build its change calls for and the non-required
+reports. The merge queue SHALL run every long test that a required check
+stands for on the commit that lands, and a failure there SHALL stop the merge. The owner decided this on 2026-12-22 (AL-3450).
 
 #### Scenario: A same-repository pull request into develop
 
@@ -67,7 +67,7 @@ stop the merge. The owner decided this on 2026-12-22 (AL-3450).
 - **THEN** every required check runs its work, and a skipped test job fails
   `ci-gate`
 
-### Requirement: Only a queued pull request defers the long tests
+### Requirement: Only same-repository pull requests outside production defer the long tests
 
 The deferral SHALL be a job condition, never a trigger filter, so every
 required check still reports. Pushes, manual runs, pull requests into
@@ -77,6 +77,12 @@ required check still reports. Pushes, manual runs, pull requests into
 
 - **WHEN** CI runs for the pull request
 - **THEN** every long test job runs, because `production` has no merge queue
+
+#### Scenario: A pull request is moved onto production from another base
+
+- **WHEN** its base changes to `production` with no new commit
+- **THEN** `release-source-gate` does not report, so the pull request stays
+  blocked until it is reopened or updated and its long tests run
 
 ### Requirement: Every unit test runs before every merge, in shards
 

@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { assert, describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +17,7 @@ import {
   executeGateJob,
   ifExpression,
   leavesTestsToQueue,
+  loadWorkflowDocument,
   loadWorkflowJobs,
   needsList,
   scenarioContext,
@@ -215,4 +221,91 @@ describe("the plan and the job conditions agree on which events defer", () => {
       ).toBe(expected);
     },
   );
+});
+
+describe("ci.yml carries the plan's answer to the gate", () => {
+  const jobs = loadWorkflowJobs(CI);
+
+  it("passes the head repository in and the answer out", () => {
+    const plan = jobs["compilation-plan"];
+    const step = plan?.steps?.find((entry) => entry.id === "plan");
+
+    expect(step?.env).toMatchObject({
+      CI_HEAD_REPOSITORY: `\${{ github.event.pull_request.head.repo.full_name }}`,
+    });
+    expect(plan?.outputs).toMatchObject({
+      "tests-deferred": `\${{ steps.plan.outputs.tests-deferred }}`,
+    });
+  });
+
+  it("the policy script writes the answer the gate accepts", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "ci-plan-"));
+
+    const policy = (args: string[], env: Record<string, string>) =>
+      spawnSync(
+        process.execPath,
+        ["scripts/verify/ci-build-policy.mjs", ...args],
+        { encoding: "utf-8", env: { PATH: process.env.PATH ?? "", ...env } },
+      );
+
+    const answer = (headRepository: string) => {
+      const output = path.join(directory, `${headRepository.length}.txt`);
+
+      const run = policy([], {
+        CI_HEAD_REPOSITORY: headRepository,
+        GITHUB_BASE_REF: "develop",
+        GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_OUTPUT: output,
+        GITHUB_REPOSITORY: "Asymmetric-al/core",
+      });
+
+      expect(run.status, run.stderr).toBe(0);
+
+      return /^tests-deferred=(.*)$/m.exec(readFileSync(output, "utf-8"))?.[1];
+    };
+
+    const gate = (deferredAnswer: string) =>
+      policy(["--gate"], {
+        CI_BUILD_REQUESTED: "false",
+        CI_RESULTS: JSON.stringify({
+          plan: "success",
+          format: "success",
+          integrity: "success",
+          lint: "success",
+          typecheck: "success",
+          unit: "skipped",
+          acceptance: "skipped",
+          build: "skipped",
+        }),
+        CI_TESTS_DEFERRED: deferredAnswer,
+      }).status;
+
+    try {
+      expect(answer("Asymmetric-al/core")).toBe("true");
+      expect(answer("outside-contributor/core")).toBe("false");
+      expect([gate("true"), gate("false"), gate("")]).toEqual([0, 1, 1]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a pull request moved onto production cannot reuse its skipped tests", () => {
+  it("the production source check waits for an event that also starts CI", () => {
+    const { on } = loadWorkflowDocument(".github/workflows/release-source.yml");
+
+    expect(on).toEqual({
+      pull_request_target: {
+        types: ["opened", "synchronize", "reopened"],
+        branches: ["production"],
+      },
+    });
+
+    for (const file of [CI, ".github/workflows/ci-integration.yml"]) {
+      expect(loadWorkflowDocument(file).on, file).toHaveProperty(
+        "pull_request",
+        null,
+      );
+    }
+  });
 });

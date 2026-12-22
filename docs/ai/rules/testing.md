@@ -512,10 +512,12 @@ npx playwright show-report
   swallows failure such as `|| true`, `|| echo`, `; true` or `set +e`, a step
   that never runs, or a call to a reusable workflow), when a required job
   other than a gate has a job `if` that can skip it on a `develop` pull
-  request, push or merge-queue run, when a step of a required job or of a job
+  request, push or merge-queue run (the long tests may skip a pull request,
+  and only by the exact merge-queue rule in `docs/ci.md`), when a step of a required job or of a job
   it needs is skipped on one of those events although every job it needs
   succeeded and no step before it failed, when a gate stops needing or reading a job
-  it gates or is not `if: always()`, when `e2e-smoke-gate`'s script, run once
+  it gates or is not `if: always()` (`e2e-smoke-gate`: `always()` and the
+  merge-queue rule), when `e2e-smoke-gate`'s script, run once
   per outcome, passes although a job it gates did not succeed, when a required
   job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
   list in `docs/ci.md` differ. A step reads, for each earlier step id, the

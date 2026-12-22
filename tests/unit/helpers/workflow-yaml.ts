@@ -1601,11 +1601,19 @@ export function isAlwaysExpression(expression: unknown): boolean {
   );
 }
 
-export function isQueueGateExpression(expression: unknown): boolean {
+function isExpression(expression: unknown, expected: string): boolean {
   const ast =
     isString(expression) && expression ? tryParse(expression) : undefined;
 
-  return ast !== undefined && exprEquals(ast, parseExpression(QUEUE_GATE_IF));
+  return ast !== undefined && exprEquals(ast, parseExpression(expected));
+}
+
+export function isQueueGateExpression(expression: unknown): boolean {
+  return isExpression(expression, QUEUE_GATE_IF);
+}
+
+export function isQueueTestExpression(expression: unknown): boolean {
+  return isExpression(expression, QUEUE_TEST_GUARD);
 }
 
 // ---------------------------------------------------------------------------
