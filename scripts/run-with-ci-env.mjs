@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { isProtectedDeployment } from "../packages/env/src/target-env.ts";
+import { appServerEnv } from "./e2e/server-env.mjs";
 import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const DEFAULT_ENV = {
@@ -33,6 +34,18 @@ function getCommandParts(args = process.argv.slice(2)) {
 
 const STOPPABLE_APPS = new Set(["donor", "admin", "missionary"]);
 
+function appServerNames(option) {
+  const names = option.split("=")[1]?.split(",") ?? [];
+
+  for (const name of names) {
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) {
+      throw new Error(`Unknown variable name "${name}" in ${option}`);
+    }
+  }
+
+  return names;
+}
+
 export function getWrapperOptions(args = process.argv.slice(2)) {
   const separatorIndex = args.indexOf("--");
   const options = { stopApps: [], memoryReport: false };
@@ -44,6 +57,8 @@ export function getWrapperOptions(args = process.argv.slice(2)) {
   for (const option of args.slice(0, separatorIndex)) {
     if (option === "--memory-report") {
       options.memoryReport = true;
+    } else if (/^--app-server(?:=|$)/.test(option)) {
+      options.appServerNames = appServerNames(option);
     } else if (option.startsWith("--stop-e2e-apps=")) {
       for (const app of option.slice("--stop-e2e-apps=".length).split(",")) {
         if (!STOPPABLE_APPS.has(app)) {
@@ -277,7 +292,7 @@ const isDirectExecution = invokedDirectly(import.meta.url);
 if (isDirectExecution) {
   if (commandParts.length === 0) {
     console.error(
-      "Usage: node scripts/run-with-ci-env.mjs [--stop-e2e-apps=<app,...>] [--memory-report] -- <command> [args...]",
+      "Usage: node scripts/run-with-ci-env.mjs [--stop-e2e-apps=<app,...>] [--memory-report] [--app-server[=<NAME,...>]] -- <command> [args...]",
     );
     process.exit(1);
   }
@@ -299,9 +314,13 @@ if (isDirectExecution) {
   const [command, ...commandArgs] = commandParts;
   const spawnCommand = getSpawnCommand(command, commandArgs);
 
+  const env = applyStoppedAppsEnv(getEnv(commandParts), options.stopApps);
+
   const result = spawnSync(spawnCommand.command, spawnCommand.args, {
     stdio: "inherit",
-    env: applyStoppedAppsEnv(getEnv(commandParts), options.stopApps),
+    env: options.appServerNames
+      ? appServerEnv(options.appServerNames, env)
+      : env,
   });
 
   if (options.memoryReport) {

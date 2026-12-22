@@ -1,4 +1,8 @@
-export { evaluateEveGovernance, runGovernedEveAction } from "./kernel";
+export {
+  evaluateEveGovernance,
+  recordEveRunOutcome,
+  runGovernedEveAction,
+} from "./kernel";
 
 export { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
 

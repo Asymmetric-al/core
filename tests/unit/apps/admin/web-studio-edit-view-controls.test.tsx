@@ -52,6 +52,8 @@ function documentInfo() {
 const fixture = {
   info: documentInfo(),
   user: { id: ME },
+  previewURL: "/web-studio/preview/pages/42",
+  setPreviewURL: vi.fn<(url: string) => void>(),
 };
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload supplies lock ownership, publish permissions and form controls from its live document store. These cases hold those inputs fixed for the Studio refusal checks.
@@ -97,8 +99,8 @@ vi.mock(
     useFormSubmitted: () => false,
     useLivePreviewContext: () => ({
       isLivePreviewEnabled: false,
-      previewURL: "/web-studio/preview/pages/42",
-      setPreviewURL: vi.fn(),
+      previewURL: fixture.previewURL,
+      setPreviewURL: fixture.setPreviewURL,
     }),
     usePreferences: () => ({
       getPreference: vi.fn(async () => undefined),
@@ -130,6 +132,7 @@ beforeEach(() => {
   });
   fixture.user = { id: ME };
   fixture.info = documentInfo();
+  fixture.previewURL = "/web-studio/preview/pages/42";
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (
       (init?.method ?? "GET") === "GET" &&
@@ -180,6 +183,25 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
     editor();
     expect(screen.queryAllByRole("button", { name: /publish/i })).toEqual([]);
     expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
+  });
+
+  it("tells only a person without save permission that they can view but not save", () => {
+    const view = editor();
+    expect(screen.queryByText("View only")).toBeNull();
+    expect(screen.queryByText("You can view but not save changes.")).toBeNull();
+    view.unmount();
+    fixture.info.hasSavePermission = false;
+    editor();
+    expect(screen.getByText("View only")).toBeTruthy();
+    expect(screen.getByText("You can view but not save changes.")).toBeTruthy();
+  });
+
+  it("points the preview at the open document when it still holds another document's address", () => {
+    fixture.previewURL = "/web-studio/preview/pages/41";
+    editor();
+    expect(fixture.setPreviewURL).toHaveBeenCalledExactlyOnceWith(
+      "/web-studio/preview/pages/42",
+    );
   });
 
   it("never says another editor is active on the person's own lock", () => {
