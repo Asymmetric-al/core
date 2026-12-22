@@ -68,6 +68,42 @@ function run(cwd: string, command: string, ...args: string[]) {
 }
 
 test.each([
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+  [2, 1, 0],
+  [1, 2, 0],
+])(
+  "runs all bridges and preserves the first nonzero exit for %i, %i, %i",
+  { timeout },
+  (residual, query, ui) => {
+    const names = ["lint:residual", "lint:query", "lint:ui"];
+    const statuses = [residual, query, ui];
+
+    const scripts = Object.fromEntries(
+      names.map((name, index) => [
+        name,
+        `node -e "console.log('checked ${name}'); process.exitCode = ${statuses[index]}"`,
+      ]),
+    );
+
+    writeFileSync(
+      path.join(directory, "package.json"),
+      JSON.stringify({ scripts }),
+    );
+    const script = path.join(directory, "tooling/quality/eslint-bridge.mjs");
+    const result = invoke(["all"], directory, script);
+    expect(result.status, result.output).toBe(residual || query || ui);
+
+    for (const name of names) {
+      expect(result.output).toContain(`checked ${name}`);
+    }
+
+    expect(invoke(["all", "--fix"], directory, script).status).toBe(2);
+  },
+);
+
+test.each([
   {
     command: "lint:query",
     scope: fixture,

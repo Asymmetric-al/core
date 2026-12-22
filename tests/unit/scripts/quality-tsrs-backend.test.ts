@@ -344,7 +344,7 @@ test(
 );
 
 test(
-  "keeps JS rules and the bundled plugin active without TS rules or ESLint suppressions",
+  "checks inferred JS promises alongside syntax and plugin rules despite ESLint suppressions",
   { timeout },
   () => {
     const result = invoke([
@@ -359,9 +359,9 @@ test(
       expect.arrayContaining([
         expect.objectContaining({ code: "eslint(no-debugger)" }),
         expect.objectContaining({ code: "anti-slop(no-reflect-get)" }),
+        expect.objectContaining({ code: rule }),
       ]),
     );
-    expect(result.stdout).not.toContain(rule);
   },
 );
 

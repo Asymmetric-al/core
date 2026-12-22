@@ -126,6 +126,8 @@ function createFakeClient(
     const url = postgrestRequestUrl(request);
     const name = defined(url.pathname.split("/").at(-1));
     const params = url.searchParams;
+    const idFilter = params.get("id");
+    const after = idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
 
     const args =
       name === "missionary_own_legacy_adjustments"
@@ -150,10 +152,12 @@ function createFakeClient(
             ...(nulls !== undefined && { nullsFirst: nulls === "nullsfirst" }),
           });
         }
-      } else if (column === "limit") {
-        const offset = Number(params.get("offset"));
+      } else if (column === "limit" || (column === "id" && after !== null)) {
+        if (after === null) {
+          const offset = Number(params.get("offset"));
 
-        query.range(offset, offset + Number(filter) - 1);
+          query.range(offset, offset + Number(filter) - 1);
+        }
       } else if (filter.startsWith("eq.")) {
         query.eq(column, filter.slice(3));
       } else if (filter.startsWith("neq.")) {
@@ -178,7 +182,19 @@ function createFakeClient(
 
     const { data, error } = await query;
 
-    return error ? Response.json(error, { status: 406 }) : Response.json(data);
+    if (error) {
+      return Response.json(error, { status: 406 });
+    }
+
+    return Response.json(
+      after !== null && Array.isArray(data)
+        ? z
+            .array(z.looseObject({ id: z.string() }))
+            .parse(data)
+            .filter((row) => row.id > after)
+            .slice(0, Number(params.get("limit")))
+        : data,
+    );
   });
 }
 

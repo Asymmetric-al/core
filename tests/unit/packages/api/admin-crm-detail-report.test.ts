@@ -839,6 +839,48 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.giftHistoryTruncated).toBe(true);
   });
 
+  it("says the timeline holds only the newest activities when the donor has more than 50 (FR-05, SD-07)", async () => {
+    const [activityTemplate] = baseTables.donor_activities.slice(1);
+
+    assert.isDefined(activityTemplate);
+
+    const activities = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        ...activityTemplate,
+        date: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+        id: `activity-${String(index + 1).padStart(3, "0")}`,
+      }));
+
+    const read = async (count: number) =>
+      await getAdminCrmDonorDetail({
+        crmWritesEnabled: false,
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_activities: activities(count),
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+    const over = await read(51);
+
+    expect(
+      over.timeline.filter((entry) => entry.kind === "activity"),
+    ).toHaveLength(50);
+    expect(
+      over.timeline.some((entry) => entry.id === "activity:activity-001"),
+    ).toBe(false);
+    expect(over.timelineActivityTruncated).toBe(true);
+
+    const at = await read(50);
+
+    expect(
+      at.timeline.filter((entry) => entry.kind === "activity"),
+    ).toHaveLength(50);
+    expect(at.timelineActivityTruncated).toBe(false);
+  });
+
   it("builds auditable report slices and CSV exports", async () => {
     const report = await buildAdminCrmReport({
       params: {
