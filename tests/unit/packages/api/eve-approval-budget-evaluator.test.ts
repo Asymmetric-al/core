@@ -34,6 +34,7 @@ const budget: EveBudgetRecord = {
   additionalUsdMicros: 0,
   additionalInputTokens: 0,
   additionalOutputTokens: 0,
+  overrideIds: [],
 };
 
 describe("Eve approval and budget policy", () => {

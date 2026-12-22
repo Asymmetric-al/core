@@ -298,6 +298,7 @@ const crmDonorDetail: CrmDonorDetailResponse & {
     },
   ],
   giftHistoryTruncated: false,
+  timelineActivityTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {
@@ -452,7 +453,7 @@ function mockQuery<T>(partial: {
     dataUpdatedAt: 0,
     isLoading: false,
     isFetching: false,
-    error: null as Error | null,
+    error: null,
     refetch: vi.fn().mockResolvedValue({ isError: false }),
     ...partial,
   };

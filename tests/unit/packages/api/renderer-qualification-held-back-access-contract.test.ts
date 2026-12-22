@@ -318,13 +318,8 @@ describe("post-seal held-back evaluation access", () => {
       }),
     ).rejects.toMatchObject({ code: "evidence_append_conflict" });
 
-    const mutableOriginal = original as {
-      accessed_by: string;
-      initial_submission_ids: Record<RendererCandidateId, string>;
-    };
-
-    mutableOriginal.accessed_by = "mutated";
-    mutableOriginal.initial_submission_ids["P18-R-P"] = "mutated";
+    original.accessed_by = "mutated";
+    Object.assign(original.initial_submission_ids, { "P18-R-P": "mutated" });
     const listed = await store.listHeldBackEvaluationAccesses();
     const listed1 = listed[0];
     assert.isDefined(listed1);
