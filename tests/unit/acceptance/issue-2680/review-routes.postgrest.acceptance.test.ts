@@ -575,7 +575,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await expect(seenBy("donor", donor, post.id)).resolves.toBe(false);
       await follow("approved");
 
-      const staffB = {
+      const staffB: AuthContext = {
         userId: user.staffB,
         email: null,
         tenantId: TB,
@@ -593,7 +593,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           assignmentId: ids.mStaffB,
         },
         assignmentDenial: null,
-      } as AuthContext;
+      };
 
       await expect(seenBy("staffB", staffB, post.id)).resolves.toBe(false);
 
@@ -727,7 +727,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const donor = member(user.donor, readText(ids.mDonor), "donor");
         const giver = member(user.giver, readText(ids.mGiver), "donor");
 
-        const staffB = {
+        const staffB: AuthContext = {
           userId: user.staffB,
           email: null,
           tenantId: TB,
@@ -745,7 +745,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             assignmentId: ids.mStaffB,
           },
           assignmentDenial: null,
-        } as AuthContext;
+        };
 
         const approvedPublic = await create("public", true);
         const approvedPartners = await create("partners", true);

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
+import type { QueryConfig } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
@@ -289,13 +290,132 @@ const planNode: z.ZodType<PlanNode> = z.lazy(() =>
 function loggedPlan(message: string) {
   const logged = readRow(JSON.parse(message.slice(message.indexOf("{"))));
 
-  return planNode.parse(logged.Plan);
+  return {
+    text: readText(logged["Query Text"]),
+    plan: planNode.parse(logged.Plan),
+  };
 }
 
 const flattenPlan = (node: PlanNode): PlanNode[] => [
   node,
   ...(node.Plans ?? []).flatMap(flattenPlan),
 ];
+
+function reportPlanLevel(control: string | undefined) {
+  return control === "1" ? "log" : "notice";
+}
+
+const planLevel = reportPlanLevel(process.env.CORE_GIVING_LOG_CONTROL);
+
+function reportPlanCapture(
+  query: QueryConfig<(string | null)[]>,
+  expectedPostedGifts: number,
+) {
+  const statements: PlanNode[] = [];
+  const layers: string[] = [];
+  let outerPlans = 0;
+  let populationPlans = 0;
+  let giftDetails = 0;
+  let malformed = false;
+
+  const collect = ({ message }: { message?: string }) => {
+    if (
+      message &&
+      !message.includes('"Query Text"') &&
+      !message.includes("plan:")
+    ) {
+      return;
+    }
+
+    try {
+      const { text, plan } = loggedPlan(message ?? "");
+
+      const layer =
+        /\bprivate\.(giving_report_(?:request|population|rows))\s*\(/.exec(
+          text,
+        )?.[1];
+
+      if (text === query.text) {
+        outerPlans += 1;
+      } else if (layer) {
+        layers.push(layer);
+      } else if (
+        text.includes("public.posted_gift_entries") &&
+        text.includes("public.posted_gift_lines")
+      ) {
+        const scans = flattenPlan(plan);
+
+        if (
+          scans.some(
+            (node) => node["Relation Name"] === "posted_gift_entries",
+          ) &&
+          scans.some((node) => node["Relation Name"] === "posted_gift_lines")
+        ) {
+          giftDetails += 1;
+        }
+      } else if (
+        text.includes("public.donations") &&
+        text.includes("public.posted_gifts")
+      ) {
+        const scans = flattenPlan(plan);
+
+        if (
+          scans.some((node) => node["Relation Name"] === "donations") &&
+          scans.some((node) => node["Relation Name"] === "posted_gifts")
+        ) {
+          populationPlans += 1;
+        }
+      }
+
+      statements.push(plan);
+    } catch {
+      malformed = true;
+    }
+  };
+
+  const finish = () => {
+    expect(malformed, `${query.name} malformed plan message`).toBe(false);
+    expect(outerPlans, `${query.name} outer plans through role reset`).toBe(1);
+    expect(populationPlans, `${query.name} nested gift population plans`).toBe(
+      1,
+    );
+    expect(layers.sort(), `${query.name} report layers`).toEqual([
+      "giving_report_population",
+      "giving_report_request",
+      "giving_report_rows",
+    ]);
+    expect(giftDetails, `${query.name} posted gift detail plans`).toBe(
+      expectedPostedGifts,
+    );
+
+    return statements;
+  };
+
+  return { collect, finish };
+}
+
+async function preparedReportCall(
+  db: Client,
+  query: QueryConfig<(string | null)[]>,
+  expectedPostedGifts: number,
+) {
+  const { collect, finish } = reportPlanCapture(query, expectedPostedGifts);
+
+  await role(db, "authenticated");
+  db.on("notice", collect);
+
+  try {
+    const { rows } = await db.query<
+      { e: Envelope } | Pick<Member, "source" | "gift_id" | "amount_cents">
+    >(query);
+
+    await role(db, null);
+
+    return { rows, statements: finish() };
+  } finally {
+    db.off("notice", collect);
+  }
+}
 
 const indexNodes = (node: PlanNode): PlanNode[] => {
   if (
@@ -512,6 +632,113 @@ function planProblems(
 
   return problems;
 }
+
+test("only the explicit logging control duplicates report plans in the service log", () => {
+  expect(reportPlanLevel(undefined)).toBe("notice");
+  expect(reportPlanLevel("0")).toBe("notice");
+  expect(reportPlanLevel("1")).toBe("log");
+});
+
+test("a previous report cannot supply missing or duplicated gift plans for this call", () => {
+  const query = { name: "report", text: "SELECT public.staff_giving_report()" };
+  const node = { "Node Type": "Result", "Actual Rows": 1, "Actual Loops": 1 };
+
+  const notice = (text: string, plan: PlanNode) => ({
+    message: JSON.stringify({ "Query Text": text, Plan: plan }),
+  });
+
+  const outer = notice(query.text, node);
+
+  const population = notice(
+    "SELECT * FROM public.donations, public.posted_gifts",
+    {
+      ...node,
+      Plans: ["donations", "posted_gifts"].map((relation) => ({
+        ...node,
+        "Relation Name": relation,
+      })),
+    },
+  );
+
+  const layers = [
+    notice("SELECT * FROM private.giving_report_request()", node),
+    notice("SELECT * FROM private.giving_report_population()", node),
+    notice("SELECT * FROM private.giving_report_rows()", node),
+  ];
+
+  const detail = notice(
+    "SELECT * FROM public.posted_gift_lines, public.posted_gift_entries",
+    {
+      ...node,
+      Plans: ["posted_gift_lines", "posted_gift_entries"].map((relation) => ({
+        ...node,
+        "Relation Name": relation,
+      })),
+    },
+  );
+
+  const previous = reportPlanCapture(query, 2);
+  [detail, detail, population, ...layers, outer].forEach(previous.collect);
+  expect(previous.finish()).toHaveLength(7);
+
+  const current = reportPlanCapture(query, 2);
+  current.collect(notice("SELECT 1", node));
+  current.collect(outer);
+  expect(() => current.finish()).toThrow("nested gift population");
+
+  const repeated = reportPlanCapture(query, 2);
+  repeated.collect(population);
+  repeated.collect(population);
+  repeated.collect(outer);
+  expect(() => repeated.finish()).toThrow("nested gift population");
+
+  const incomplete = reportPlanCapture(query, 2);
+  [population, outer].forEach(incomplete.collect);
+  expect(() => incomplete.finish()).toThrow("report layers");
+
+  for (const omitted of layers) {
+    const missing = reportPlanCapture(query, 2);
+    const retained = layers.filter((layer) => layer !== omitted);
+    [detail, detail, population, ...retained, outer].forEach(missing.collect);
+    expect(() => missing.finish()).toThrow("report layers");
+  }
+
+  const partial = reportPlanCapture(query, 2);
+  [detail, population, ...layers, outer].forEach(partial.collect);
+  expect(() => partial.finish()).toThrow("posted gift");
+
+  const missingScans = reportPlanCapture(query, 1);
+
+  const emptyDetail = notice(
+    "SELECT * FROM public.posted_gift_lines, public.posted_gift_entries",
+    node,
+  );
+
+  [emptyDetail, population, ...layers, outer].forEach(missingScans.collect);
+  expect(() => missingScans.finish()).toThrow("posted gift");
+});
+
+test.each([
+  ["", SyntaxError],
+  ['duration: 1 ms plan: {"Query Text":', SyntaxError],
+  [
+    '{"Plan":{"Node Type":"Result","Actual Rows":1,"Actual Loops":1}}',
+    TypeError,
+  ],
+  [
+    '{"Query Text":"SELECT 1","Plan":{"Node Type":"Result","Actual Loops":1}}',
+    z.ZodError,
+  ],
+  [
+    '{"Query Text":"SELECT 1","Plan":{"Node Type":"Result","Actual Rows":1}}',
+    z.ZodError,
+  ],
+] as const)(
+  "rejects an incomplete report plan message %#",
+  (message, error) => {
+    expect(() => loggedPlan(message)).toThrow(error);
+  },
+);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -4281,6 +4508,8 @@ describe.skipIf(!ADMIN_URL)(
         await entry(A, gift.id, gift.lines[0], -500);
         await legacy(A, giver, 900, { date: "2026-03-10" });
 
+        let tenantPostedGifts = 1;
+
         async function seedOthers(count: number) {
           await role(db, null);
 
@@ -4317,6 +4546,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "ANALYZE public.posted_gifts, public.posted_gift_lines, public.posted_gift_entries, public.donations, public.contribution_adjustments, public.posted_gift_successors, public.funds",
           );
+          tenantPostedGifts += count;
         }
 
         async function preparedCalls(
@@ -4326,13 +4556,6 @@ describe.skipIf(!ADMIN_URL)(
           callCount = 8,
         ) {
           const plans: PlanNode[][] = [];
-          let current: PlanNode[] = [];
-
-          const collect = ({ message }: { message?: string }) => {
-            if (message?.includes('"Query Text"')) {
-              current.push(loggedPlan(message));
-            }
-          };
 
           await role(db, null);
 
@@ -4341,6 +4564,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await db.query(`LOAD 'auto_explain';
+            SET LOCAL auto_explain.log_level = '${planLevel}';
             SET LOCAL auto_explain.log_analyze=on; SET LOCAL auto_explain.log_timing=off;
             SET LOCAL auto_explain.log_nested_statements=on; SET LOCAL auto_explain.log_format='json';
             SET LOCAL auto_explain.log_buffers=on;
@@ -4374,28 +4598,26 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          db.on("notice", collect);
-
           try {
             for (let n = 0; n < callCount; n += 1) {
-              current = [];
-
               const period: (string | null)[] =
                 n % 2 === 0 ? ["2026-03-10", "2026-03-11"] : [null, null];
 
-              await role(db, "authenticated");
+              const { rows, statements } = await preparedReportCall(
+                db,
+                {
+                  name,
+                  text: "SELECT public.staff_giving_report($3, $1::date, $2::date) AS e",
+                  values: [...period, slice],
+                },
+                period[0] === null ? tenantPostedGifts : 1,
+              );
 
-              const { rows } = await db.query<{ e: { rows: unknown[] } }>({
-                name,
-                text: "SELECT public.staff_giving_report($3, $1::date, $2::date) AS e",
-                values: [...period, slice],
-              });
-
-              expect(must(rows[0]).e.rows.length).toBeGreaterThan(0);
-              plans.push(current);
+              const result = reportEnvelope.parse(readRow(rows[0]).e);
+              expect(result.rows.length).toBeGreaterThan(0);
+              plans.push(statements);
             }
           } finally {
-            db.off("notice", collect);
             await role(db, null);
             await db.query("DEALLOCATE ALL");
             await db.query("SET LOCAL auto_explain.log_min_duration=-1");
@@ -4554,6 +4776,8 @@ describe.skipIf(!ADMIN_URL)(
         await entry(A, gift.id, gift.lines[0], -500);
         await legacy(A, giver, 900, { date: "2026-03-10" });
 
+        let tenantPostedGifts = 1;
+
         async function seedOthers(count: number) {
           await role(db, null);
 
@@ -4590,6 +4814,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "ANALYZE public.posted_gifts, public.posted_gift_lines, public.posted_gift_entries, public.donations, public.contribution_adjustments, public.posted_gift_successors, public.funds",
           );
+          tenantPostedGifts += count;
         }
 
         async function preparedMemberCalls(
@@ -4598,16 +4823,10 @@ describe.skipIf(!ADMIN_URL)(
           groupId: string,
         ) {
           const plans: PlanNode[][] = [];
-          let current: PlanNode[] = [];
-
-          const collect = ({ message }: { message?: string }) => {
-            if (message?.includes('"Query Text"')) {
-              current.push(loggedPlan(message));
-            }
-          };
 
           await role(db, null);
           await db.query(`LOAD 'auto_explain';
+            SET LOCAL auto_explain.log_level = '${planLevel}';
             SET LOCAL auto_explain.log_analyze=on; SET LOCAL auto_explain.log_timing=off;
             SET LOCAL auto_explain.log_nested_statements=on; SET LOCAL auto_explain.log_format='json';
             SET LOCAL auto_explain.log_buffers=on;
@@ -4637,29 +4856,26 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          db.on("notice", collect);
-
           try {
             for (let n = 0; n < 8; n += 1) {
-              current = [];
-
               const period: (string | null)[] =
                 n % 2 === 0 ? ["2026-03-10", "2026-03-11"] : [null, null];
 
-              await role(db, "authenticated");
-
-              const { rows } = await db.query<{ e: { rows: unknown[] } }>({
-                name,
-                text: `SELECT m.source, m.gift_id, m.amount_cents::integer AS amount_cents
+              const { rows, statements } = await preparedReportCall(
+                db,
+                {
+                  name,
+                  text: `SELECT m.source, m.gift_id, m.amount_cents::integer AS amount_cents
                          FROM public.staff_giving_report_members($3, $4, 'usd', $1::date, $2::date) AS m`,
-                values: [...period, slice, groupId],
-              });
+                  values: [...period, slice, groupId],
+                },
+                period[0] === null ? tenantPostedGifts : 1,
+              );
 
               expect(rows.length, `${slice} call ${n + 1}`).toBeGreaterThan(0);
-              plans.push(current);
+              plans.push(statements);
             }
           } finally {
-            db.off("notice", collect);
             await role(db, null);
             await db.query("DEALLOCATE ALL");
             await db.query("SET LOCAL auto_explain.log_min_duration=-1");

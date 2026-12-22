@@ -22,6 +22,8 @@ import type { Workflows } from "../helpers/required-ci-checks";
 import {
   FORK_FAIL_MESSAGE,
   FORK_REJECT_IF,
+  QUEUE_GATE_IF,
+  QUEUE_TEST_GUARD,
   loadWorkflowDocument,
   loadWorkflowJobs,
   parseWorkflowSource,
@@ -108,25 +110,25 @@ jobs:
   migrate-release:
     steps:
       - run: bun run test
-  migrate-program-2670-2674:
+  migrate-program-1:
     steps:
       - run: bun run test
-  migrate-program-2675-2679:
+  migrate-program-2:
     steps:
       - run: bun run test
-  migrate-program-2680-2689:
+  migrate-program-3:
     steps:
       - run: bun run test
   e2e-smoke-gate:
-    if: always()
-    needs: [migrate, migrate-release, migrate-program-2670-2674, migrate-program-2675-2679, migrate-program-2680-2689, smoke, test-e2e-smoke]
+    if: ${QUEUE_GATE_IF}
+    needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, smoke, test-e2e-smoke]
     steps:
       - run: |
           [ "\${{ needs.migrate.result }}" = success ] || exit 1
           [ "\${{ needs['migrate-release'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2670-2674'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2675-2679'].result }}" = success ] || exit 1
-          [ "\${{ needs['migrate-program-2680-2689'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-1'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-2'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-3'].result }}" = success ] || exit 1
           [ "\${{ needs.smoke.result }}" = success ] || exit 1
           [ "\${{ needs['test-e2e-smoke'].result }}" = success ] || exit 1
 `;
@@ -415,8 +417,6 @@ describe("requiredCheckProblems (fixtures)", () => {
     });
 
     it("event-scoped, always() and fork-reject steps are allowed", () => {
-      // The fixture's typecheck pair runs on pull requests or on pushes, and
-      // the migrate reject step runs only on fork pull requests.
       const problems = problemsAfter((w) => {
         const entry8 = jobOf(w, CII, "smoke").steps?.[0];
         assert.isDefined(entry8);
@@ -437,6 +437,49 @@ describe("requiredCheckProblems (fixtures)", () => {
       });
 
       expect(problems).toEqual([expect.stringMatching(/migrate.*job if/)]);
+    });
+
+    const DEFERRED = [
+      [CII, "migrate"],
+      [API_CONTRACT, "api-contract"],
+      [LOCAL_SUPABASE, "local-supabase"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
+    ] as const;
+
+    it.each(DEFERRED)("%s %s may leave its work to the queue", (file, id) => {
+      expect(
+        problemsAfter((w) => {
+          jobOf(w, file, id).if = QUEUE_TEST_GUARD;
+        }),
+      ).toEqual([]);
+    });
+
+    it.each(
+      DEFERRED.flatMap(([file, id]) =>
+        [
+          "github.event_name != 'pull_request'",
+          "github.event_name != 'pull_request' || github.base_ref == 'production'",
+          "github.event_name != 'pull_request' || vars.BYPASS == 'true'",
+        ].map((condition) => [id, condition, file] as const),
+      ),
+    )(
+      "%s skipped by a looser rule than the queue's: %s",
+      (id, condition, file) => {
+        expect(
+          problemsAfter((w) => {
+            jobOf(w, file, id).if = condition;
+          }),
+        ).toEqual([expect.stringMatching(new RegExp(`${id}: job if`))]);
+      },
+    );
+
+    it("the queue rule on a required job that is not one of the long tests", () => {
+      expect(
+        problemsAfter((w) => {
+          jobOf(w, CII, "smoke").if = QUEUE_TEST_GUARD;
+        }),
+      ).toEqual([expect.stringMatching(/smoke: job if skips/)]);
     });
 
     it("a job-level condition that skips smoke on pushes", () => {
@@ -1076,13 +1119,23 @@ describe("requiredCheckProblems (fixtures)", () => {
       );
     });
 
-    it("a gate that can be skipped (no always())", () => {
+    it("a gate whose condition is not the merge-queue rule", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "e2e-smoke-gate").if = "success()";
       });
 
       expect(problems).toEqual([
-        expect.stringMatching(/e2e-smoke-gate.*always\(\)/),
+        expect.stringMatching(/e2e-smoke-gate.*not the merge-queue rule/),
+      ]);
+    });
+
+    it("ci-gate skipped with the long tests, so a pull request has no blocking check", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CI, "ci-gate").if = QUEUE_GATE_IF;
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(/ci-gate.*not always\(\)/),
       ]);
     });
   });

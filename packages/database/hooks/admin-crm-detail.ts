@@ -1,11 +1,11 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
+import { readErrorStatus, readRefusalKind } from "../load-failure";
 
 import { crmRecordDetailSchema } from "./crm-record-detail-schema";
 import { useCrmNoteSubmission } from "./crm-note-submission";
@@ -54,20 +54,19 @@ async function fetchCrmRecordDetail({
 }
 
 /** Statuses no retry can change: no such record, or no access to it. */
-const FINAL_DETAIL_STATUSES = new Set([400, 401, 403, 404]);
-
-const failureStatusSchema = z.object({ status: z.number() });
-
-function errorStatus(error: Error): number | null {
-  const parsed = failureStatusSchema.safeParse(error);
-
-  return parsed.success ? parsed.data.status : null;
+function isFinalDetailError(error: Error): boolean {
+  return readRefusalKind(error) !== null || readErrorStatus(error) === 400;
 }
 
 export function useAdminCrmRecordDetail(recordId: string | null) {
+  const { queryHash } = useQueryClient().defaultQueryOptions({
+    queryKey: CRM_RECORDS_QUERY_KEY,
+  });
+
   return useQuery({
+    meta: { withdrawWithList: queryHash },
     retry: (failureCount, error) =>
-      !FINAL_DETAIL_STATUSES.has(errorStatus(error) ?? 0) && failureCount < 3,
+      !isFinalDetailError(error) && failureCount < 3,
     enabled: Boolean(recordId),
     gcTime: 5 * 60 * 1000,
     queryFn: ({ signal }) =>

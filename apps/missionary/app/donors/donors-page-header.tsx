@@ -11,7 +11,10 @@ import { Download, Plus } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import * as React from "react";
 
-import { downloadPartnersCsv } from "./partners-export";
+import {
+  downloadPartnersCsv,
+  partnersHaveExportValues,
+} from "./partners-export";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 /**
@@ -58,8 +61,8 @@ export function DonorsPageHeader() {
   // Exports the partners shown (search and filters apply). When more pages
   // exist, the label says only the loaded ones are included.
   const exportLabel = hasMore
-    ? `Export the ${filtered.length} loaded`
-    : "Export CSV";
+    ? `Export avatar URLs of the ${filtered.length} loaded`
+    : "Export avatar URLs";
 
   const addPartnerTrigger = (
     <Button size="sm" disabled={!profile?.id}>
@@ -76,7 +79,7 @@ export function DonorsPageHeader() {
       <Button
         variant="outline"
         size="sm"
-        disabled={filtered.length === 0}
+        disabled={!partnersHaveExportValues(filtered)}
         onClick={() => downloadPartnersCsv(filtered)}
       >
         <Download data-icon="inline-start" aria-hidden />

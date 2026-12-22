@@ -20,7 +20,6 @@ import type {
   ProfileRevisionsAnswer,
   PublicationPoliciesAnswer,
   moderationAuthorSchema,
-  moderationCommentSchema,
   moderationPostSchema,
   moderationProfileSchema,
   publicationPolicySchema,
@@ -35,8 +34,6 @@ import {
 export type ModerationAuthor = z.infer<typeof moderationAuthorSchema>;
 
 export type ModerationPost = z.infer<typeof moderationPostSchema>;
-
-export type ModerationComment = z.infer<typeof moderationCommentSchema>;
 
 export type ModerationPostsResponse = ModerationPostsAnswer;
 
@@ -152,8 +149,6 @@ export function useModerationFeed() {
 }
 
 export type ModerationProfile = z.infer<typeof moderationProfileSchema>;
-
-export type ModerationProfileWorker = NonNullable<ModerationProfile["worker"]>;
 
 type ModerationScope = ReturnType<typeof useModerationScope>;
 

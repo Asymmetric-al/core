@@ -20,7 +20,7 @@ function getSingleCronTrigger(
       typeof trigger === "object" &&
       trigger !== null &&
       "cron" in trigger &&
-      typeof (trigger as { cron?: unknown }).cron === "string",
+      typeof trigger.cron === "string",
   );
 
   expect(crons).toHaveLength(1);

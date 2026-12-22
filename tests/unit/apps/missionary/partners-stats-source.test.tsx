@@ -44,7 +44,6 @@ function Stats() {
         summary: {
           ...view.summary,
           monthlyPledgeTotal: 68_167,
-          totalGiven: 2_487_700,
         },
       }}
     />
@@ -95,7 +94,14 @@ describe("Partners summary", () => {
       screen.getByRole("button", { name: /Monthly partners/ }).textContent,
     ).toContain("unavailable");
     expect(screen.queryByText(/\$/)).toBeNull();
-    expect(screen.getByText(/Lifetime giving is unavailable/)).toBeTruthy();
+  });
+
+  it("has no lifetime giving tile, even when a roster row carries a scalar total", async () => {
+    await renderStats();
+    expect(screen.queryByText("Given, all time")).toBeNull();
+    expect(screen.queryByText(/Lifetime giving/i)).toBeNull();
+    expect(screen.queryByText("Unavailable")).toBeNull();
+    expect(screen.queryByText(/\$24,877/)).toBeNull();
   });
 
   it("uses the snapshot currency for monthly commitments", async () => {

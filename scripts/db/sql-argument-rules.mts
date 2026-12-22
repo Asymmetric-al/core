@@ -3,9 +3,6 @@ import type { SqlArgumentRules } from "./sql-null-arguments.mts";
 const PLATFORM_MODEL_POLICY =
   "The model policy is platform-wide (scope platform, tenant_id IS NULL) and the tenant is written only to the audit event, so a null tenant records the action with no organization.";
 
-const ADMIN_MEMORY_OWNER =
-  "Null looks unintended: assert_eve_admin_memory_owner matches m.tenant_id = p_tenant_id, which a null tenant never satisfies, so the call always fails with eve_admin_memory_owner_tenant_mismatch.";
-
 export const sqlArgumentRules: SqlArgumentRules = {
   tenantIds: {
     reason:
@@ -60,22 +57,10 @@ export const sqlArgumentRules: SqlArgumentRules = {
         "A null disposable tenant claims staging sweeps in every organization, which is the scheduled sweep; a tenant restricts the claim to that organization.",
     },
     {
-      function: "create_eve_admin_memory",
-      argument: "p_tenant_id",
-      nullTenant: "unintended",
-      meaning: ADMIN_MEMORY_OWNER,
-    },
-    {
       function: "create_eve_model_policy_draft",
       argument: "p_tenant_id",
       nullTenant: "intended",
       meaning: PLATFORM_MODEL_POLICY,
-    },
-    {
-      function: "delete_eve_admin_memory",
-      argument: "p_tenant_id",
-      nullTenant: "unintended",
-      meaning: ADMIN_MEMORY_OWNER,
     },
     {
       function: "evaluate_eve_model_policy_draft",
@@ -97,30 +82,11 @@ export const sqlArgumentRules: SqlArgumentRules = {
       meaning: PLATFORM_MODEL_POLICY,
     },
     {
-      function: "set_eve_admin_memory_auto_save",
-      argument: "p_tenant_id",
-      nullTenant: "unintended",
-      meaning: ADMIN_MEMORY_OWNER,
-    },
-    {
       function: "set_eve_kill_switch",
       argument: "p_tenant_id",
       nullTenant: "intended",
       meaning:
         "The kill switch is the one global row and the tenant is written only to the audit event, whose tenant_id may be null, so a null tenant records the switch with no organization.",
-    },
-    {
-      function: "set_eve_kill_switch_for_operator",
-      argument: "p_tenant_id",
-      nullTenant: "unintended",
-      meaning:
-        "Null looks unintended: platform.set_eve_kill_switch resolves the operator through private.eve_operator_active_member_profile, which raises 42501 (platform: tenant context is required) for a null tenant, so the call always fails.",
-    },
-    {
-      function: "update_eve_admin_memory",
-      argument: "p_tenant_id",
-      nullTenant: "unintended",
-      meaning: ADMIN_MEMORY_OWNER,
     },
   ],
   bigintArgumentsAcceptingDecimalText: [

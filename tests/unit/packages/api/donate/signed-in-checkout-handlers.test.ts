@@ -124,7 +124,7 @@ function intake(
     resolveActor,
     sendFirst,
     clientSecret,
-  } as GuestIntakeDeps;
+  } satisfies GuestIntakeDeps;
 
   return {
     handler: createGuestIntakeHandler(deps),
@@ -148,7 +148,7 @@ function config(
     publishableKey: () => "pk_test_abc123",
     rpc: () => rpc,
     resolveActor,
-  } as GivingConfigDeps;
+  } satisfies GivingConfigDeps;
 
   return { handler: createGivingConfigHandler(deps), rpc, calls, resolveActor };
 }

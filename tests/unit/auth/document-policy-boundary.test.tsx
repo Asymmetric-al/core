@@ -20,6 +20,8 @@ import {
   vi,
 } from "vitest";
 
+import { mockNavigationEntry } from "./navigation-entry";
+
 import { POLICY_PAGES } from "../../../scripts/security/headers.mjs";
 
 import type { ReactNode } from "react";
@@ -83,21 +85,9 @@ function observeNavigation() {
 
 async function documentLoadedAt(pathname: string, timed = true) {
   vi.resetModules();
-  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation" && timed
-      ? [
-          {
-            name: `http://localhost:3000${pathname}`,
-            type: "navigate",
-            entryType: "navigation",
-            startTime: 0,
-            duration: 0,
-            toJSON() {
-              return { name: this.name, type: "navigate" };
-            },
-          },
-        ]
-      : [],
+  mockNavigationEntry(
+    timed ? `http://localhost:3000${pathname}` : null,
+    "navigate",
   );
   const [route] = pathname.split("?");
   assert.isDefined(route);
