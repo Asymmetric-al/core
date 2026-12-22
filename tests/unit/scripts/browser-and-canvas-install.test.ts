@@ -126,8 +126,11 @@ test.each([
 
 const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
 
-function expectInstallCommands(installSteps: WorkflowStep[]) {
+function expectInstallCommands(installSteps: WorkflowStep[], job: string) {
   expect(installSteps.flatMap((step) => step.run?.trim().split("\n"))).toEqual([
+    ...(job === "migrate"
+      ? ["node scripts/verify/bun-version.mjs --runtime"]
+      : []),
     "bun ci --no-cache --backend=copyfile",
     verifyCommand,
   ]);
@@ -171,7 +174,7 @@ test.each([
     assert.isDefined(steps);
     const install = steps.find((step) => step.name === "Install dependencies");
     assert.isDefined(install);
-    expect(() => expectInstallCommands([install])).toThrow(
+    expect(() => expectInstallCommands([install], "smoke")).toThrow(
       "combined install shell",
     );
   },
@@ -209,7 +212,7 @@ test.each(installerJobs)(
 
     assert.isDefined(stage);
     expect(steps.indexOf(stage)).toBeLessThan(index);
-    expectInstallCommands(installSteps);
+    expectInstallCommands(installSteps, name);
 
     for (const step of [stage, ...installSteps]) {
       expect(step.if).toBe(install.if);

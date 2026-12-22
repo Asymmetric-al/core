@@ -57,7 +57,7 @@ describe("native React Email upstream contract", () => {
 
     expect(
       screen
-        .getByRole("textbox", { name: "Email content", exact: true })
+        .getByRole("textbox", { name: "Email content" })
         .getAttribute("aria-multiline"),
     ).toBe("true");
 

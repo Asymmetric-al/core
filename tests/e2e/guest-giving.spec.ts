@@ -535,8 +535,10 @@ async function answerIntake(
   });
 }
 
-async function planStripe(page: Page, plan: JsonObject, thisPageOnly = false) {
-  const install = (value: JsonObject) => {
+type StripePlan = { confirms: (typeof DECLINED | typeof LOST)[] };
+
+async function planStripe(page: Page, plan: StripePlan, thisPageOnly = false) {
+  const install = (value: StripePlan) => {
     window.__stripeStubPlan = value;
   };
 
@@ -2143,10 +2145,9 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
             body: "{}",
           });
 
-          return {
-            status: response.status,
-            body: (await response.json()) as unknown,
-          };
+          const body: unknown = await response.json();
+
+          return { status: response.status, body };
         });
 
         expect({

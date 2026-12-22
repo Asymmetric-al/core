@@ -18,15 +18,12 @@ import type {
   JSONReportTestResult,
   TestError,
 } from "@playwright/test/reporter";
-import { afterAll, it } from "vitest";
+import { afterAll } from "vitest";
 import { z } from "zod";
 
 export const ROOT = process.cwd();
 export const WRAPPER = path.join(ROOT, "scripts/verify-e2e.mjs");
 export const LOOP = path.join(ROOT, "scripts/verify-e2e-loop.mjs");
-
-/** OQ-8: PATH-shim subprocess cases are POSIX-only (bun-version.test.ts:109). */
-export const itPosix = process.platform === "win32" ? it.skip : it;
 
 /** One fake-bun invocation: write a report, print, then exit or self-signal. */
 export type Step = {

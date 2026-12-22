@@ -32,7 +32,7 @@ const fixture = (name: string) =>
   readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf-8");
 
 function sources(dir = path.join(repoRoot, PRINCIPAL_DIR)): [string, string][] {
-  return readdirSync(dir).flatMap((name) => {
+  return readdirSync(dir).flatMap((name): [string, string][] => {
     const p = path.join(dir, name);
 
     if (statSync(p).isDirectory()) {
@@ -44,7 +44,7 @@ function sources(dir = path.join(repoRoot, PRINCIPAL_DIR)): [string, string][] {
           [
             path.relative(repoRoot, p).split(path.sep).join("/"),
             readFileSync(p, "utf-8"),
-          ] as [string, string],
+          ],
         ]
       : [];
   });

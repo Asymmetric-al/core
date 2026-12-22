@@ -1,15 +1,3 @@
-/**
- * Reads one stored layout block into the shape its section renders.
- *
- * Stored blocks are untrusted: a draft can be half filled and a stored value
- * can have any shape. Each reader keeps what is usable and drops the rest, so
- * an incomplete draft still previews. Text stays text: nothing here is ever
- * rendered as markup. A link is kept only when `readPublicLinkAddress`
- * accepts it (a site path, an anchor, or http, https, mailto or tel), so no
- * surface is handed a script or protocol-relative link, and it is written as
- * the address the publish step's parse judged.
- */
-
 import { readReleaseImage } from "@asym/lib/cms/release-image";
 import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
@@ -104,7 +92,6 @@ export interface TestimonialBlockData {
   role: string | null;
 }
 
-/** Label used when a call to action has a destination but no label. */
 const DEFAULT_ACTION_LABEL = "Open";
 
 export function isRawBlock(value: unknown): value is RawBlock {
@@ -117,7 +104,6 @@ function readString(raw: RawBlock, field: TextField): string | null {
   return isText(value) ? value : null;
 }
 
-/** A non-blank string, or null. */
 function readText(raw: RawBlock, field: TextField): string | null {
   const value = readString(raw, field);
 
@@ -143,7 +129,6 @@ export function parseHeroBlock(raw: RawBlock): HeroBlockData {
       isText(raw.backgroundImageId) ? raw.backgroundImageId : null,
       readString(raw, "backgroundImageAlt"),
     ),
-    // The hero offers its button only when both halves are filled in.
     primaryAction: label && href ? { label, href } : null,
   };
 }

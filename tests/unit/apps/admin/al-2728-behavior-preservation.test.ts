@@ -153,7 +153,7 @@ describe("AL-2728 behavior preservation guards", () => {
         WebStudioServerFunctionUnavailableError,
       );
 
-      const refusal = new WebStudioServerFunctionRefusal("tenant_mismatch");
+      const refusal = new WebStudioServerFunctionRefusal("scope_mismatch");
       const outage = new WebStudioServerFunctionUnavailable();
 
       expect(refusal).toBeInstanceOf(WebStudioServerFunctionRefusalError);

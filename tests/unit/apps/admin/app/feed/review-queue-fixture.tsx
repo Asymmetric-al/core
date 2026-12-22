@@ -36,7 +36,7 @@ const publicationPolicy = z.object({
 
 const WAITING = {
   id: "waiting",
-  title: "Clinic opens" as string | null,
+  title: "Clinic opens",
   content: "<p>Waiting update</p>",
   status: "published",
   review_state: "submitted",
@@ -49,6 +49,8 @@ const WAITING = {
   created_at: "2026-11-10T12:00:00Z",
   author: { first_name: "Lee", last_name: null, avatar_url: null },
 };
+
+type WaitingPost = Omit<typeof WAITING, "title"> & { title: string | null };
 
 const LIVE = {
   ...WAITING,
@@ -96,8 +98,10 @@ export function stubServer(
 ) {
   const sent: Sent[] = [];
 
+  const waitingPost: WaitingPost = { ...WAITING };
+
   const queue = {
-    waiting: { ...WAITING },
+    waiting: waitingPost,
     live: { ...LIVE },
     held: { ...HELD },
   };

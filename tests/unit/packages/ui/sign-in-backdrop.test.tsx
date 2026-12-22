@@ -33,14 +33,19 @@ function deferred<T>() {
   return Promise.withResolvers<T>();
 }
 
+interface Readback {
+  pixel: number[];
+  held: ReturnType<typeof deferred<undefined>> | null;
+}
+
 function createFakeGpu() {
   const lost = deferred<{ reason: string; message: string }>();
   const errorListeners = new Set<(event: unknown) => void>();
   const uniforms: number[][] = [];
 
-  const readback = {
+  const readback: Readback = {
     pixel: [244, 236, 250, 255],
-    held: null as ReturnType<typeof deferred<undefined>> | null,
+    held: null,
   };
 
   let destroyed = false;

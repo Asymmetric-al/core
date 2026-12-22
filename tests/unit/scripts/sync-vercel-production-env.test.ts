@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { spawnFixture } from "./support/spawn-fixture";
 import {
   addVercelEnv,
   allInputRequirements,
@@ -280,8 +281,8 @@ describe("Vercel CLI credential transport", () => {
       stdout: "synthetic-provider-value",
     });
 
-    expect(() => runVercelCommand(["env", "add"], {}, execute)).toThrow(
-      /^vercel failed with exit code 1\.$/,
-    );
+    expect(() =>
+      runVercelCommand(["env", "add"], {}, spawnFixture(execute)),
+    ).toThrow(/^vercel failed with exit code 1\.$/);
   });
 });
