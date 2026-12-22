@@ -501,7 +501,7 @@ describe("CRM record drawer", () => {
     expect(within(properties).getByText("Assigned missionary")).toBeTruthy();
   });
 
-  it("says when no gift has gone to a missionary, and when the list is partial", async () => {
+  it("says when no gift has gone to a missionary, and names supported missionaries from all giving even when the gift list is cut", async () => {
     hooks.detail.mockReturnValue(query(detailWith()));
     const dialog = renderDrawer();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
@@ -535,8 +535,11 @@ describe("CRM record drawer", () => {
     const truncated = renderDrawer();
     fireEvent.click(within(truncated).getByRole("tab", { name: "Properties" }));
     await expect(
-      within(truncated).findByText("From the most recent 100 gifts"),
+      within(truncated).findByText("Ruth Okafor"),
     ).resolves.toBeTruthy();
+    expect(
+      within(truncated).queryByText("From the most recent 100 gifts"),
+    ).toBeNull();
   });
 
   it("says how much lifetime giving comes from outside the gift list", () => {
@@ -576,6 +579,7 @@ describe("CRM record drawer", () => {
             listedGift("g-2", 30_000, "completed", 10_000),
             listedGift("g-3", 50_000, "pending"),
           ],
+          support: { ...detailWith().support, unlistedGivingCents: 141_000 },
         }),
       ),
     );
@@ -585,6 +589,118 @@ describe("CRM record drawer", () => {
     expect(stat.textContent).toContain(
       "Includes $1,410.00 not in the gift list",
     );
+  });
+
+  it("takes the amount outside the gift list from the server, whatever the listed gifts add up to (G3-12)", () => {
+    const imported: CrmGiftHistoryRow = {
+      ...fullGiftRow("posted-import", "2024-03-15"),
+      amountCents: 10_000,
+      receiptStatus: "not_sent",
+      crmPostStatus: null,
+      postedOnly: true,
+      recordedOutsideAsym: true,
+      inlineActions: { nextBestActionType: null, entries: [] },
+    };
+
+    imported.shared = {
+      ...imported.shared,
+      amountCents: 10_000,
+      amountNetOfRefunds: true,
+      receiptStatus: "not_sent",
+      receiptSuppressed: true,
+      crmPostStatus: null,
+    };
+
+    const awaitingReview: CrmGiftHistoryRow = {
+      ...fullGiftRow("in-review", "2026-12-01"),
+      amountCents: 1000,
+      stagedGiftId: "staged-in-review",
+      receiptStatus: "pending",
+      crmPostStatus: null,
+    };
+
+    awaitingReview.shared = {
+      ...awaitingReview.shared,
+      amountCents: 1000,
+      receiptStatus: "pending",
+      crmPostStatus: null,
+    };
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          giftHistory: [awaitingReview, imported],
+          giftHistoryTruncated: true,
+          support: {
+            ...detailWith().support,
+            lifetimeGivingCents: 12_000,
+            unlistedGivingCents: 2000,
+          },
+        }),
+      ),
+    );
+
+    const dialog = renderDrawer();
+    const stat = within(dialog).getByText("Lifetime giving").parentElement;
+    assert.isNotNull(stat);
+    expect(stat.textContent).toContain("$120.00");
+    expect(stat.textContent).toContain("Includes $20.00 not in the gift list");
+    cleanup();
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          giftHistory: [awaitingReview, imported],
+          support: {
+            ...detailWith().support,
+            lifetimeGivingCents: 10_000,
+            unlistedGivingCents: 0,
+          },
+        }),
+      ),
+    );
+
+    const again = renderDrawer();
+    const quiet = within(again).getByText("Lifetime giving").parentElement;
+    assert.isNotNull(quiet);
+    expect(quiet.textContent).not.toContain("Includes");
+  });
+
+  it("lists a person's imported gifts instead of reading 'No gifts recorded yet'", () => {
+    const imported: CrmGiftHistoryRow = {
+      ...fullGiftRow("posted-import", "2023-06-01"),
+      amountCents: 100_000,
+      receiptStatus: "not_sent",
+      crmPostStatus: null,
+      postedOnly: true,
+      recordedOutsideAsym: true,
+    };
+
+    imported.shared = {
+      ...imported.shared,
+      amountCents: 100_000,
+      amountNetOfRefunds: true,
+      receiptStatus: "not_sent",
+      receiptSuppressed: true,
+      crmPostStatus: null,
+    };
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          giftHistory: [imported],
+          support: { ...detailWith().support, lifetimeGivingCents: 100_000 },
+        }),
+      ),
+    );
+
+    const dialog = renderDrawer();
+    const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
+    expect(within(activity).queryByText("No gifts recorded yet")).toBeNull();
+    const [row] = within(activity).getAllByRole("listitem");
+    assert.isDefined(row);
+    expect(row.textContent).toContain("$1,000.00");
+    expect(row.textContent).toContain("Recorded outside Asym");
   });
 
   it("adds no lifetime note when the gift list accounts for it all", () => {
@@ -1776,6 +1892,59 @@ describe("CRM gift history rows", () => {
     });
 
     expect(descriptionOf(open)).toContain("Failed");
+  });
+
+  it("labels an imported gift and a voided one, and opens no contribution detail for either", () => {
+    const imported = {
+      ...withShared(giftRow("posted-import", "not_sent", null), {
+        amountNetOfRefunds: true,
+        receiptSuppressed: true,
+      }),
+      postedOnly: true as const,
+      recordedOutsideAsym: true as const,
+    };
+
+    const voided = {
+      ...withShared(giftRow("posted-void", "not_sent", null), {
+        paymentStatus: "reversed",
+        amountNetOfRefunds: true,
+        receiptSuppressed: true,
+      }),
+      postedOnly: true as const,
+      recordedOutsideAsym: true as const,
+      voided: true as const,
+    };
+
+    const view = renderRows([
+      imported,
+      voided,
+      giftRow("gift-asym", "sent", null),
+    ]);
+
+    const rows = view.getAllByRole("listitem");
+
+    const importedRow = rows.find(
+      (row) =>
+        !row.textContent?.includes("Voided") &&
+        row.textContent?.includes("Recorded outside Asym"),
+    );
+
+    const voidedRow = rows.find((row) => row.textContent?.includes("Voided"));
+
+    assert.isDefined(importedRow);
+    assert.isDefined(voidedRow);
+
+    expect(importedRow.textContent).toContain("Recorded outside Asym");
+    expect(importedRow.textContent).toContain("No receipt from Asym");
+    expect(importedRow.textContent).not.toContain("Receipt not sent");
+    expect(voidedRow.textContent).toContain("Recorded outside Asym");
+    expect(voidedRow.textContent).not.toContain("Reversed");
+
+    expect(
+      view.getAllByRole("button", { name: /^Open gift detail/ }),
+    ).toHaveLength(1);
+    expect(within(importedRow).queryByRole("button")).toBeNull();
+    expect(within(voidedRow).queryByRole("button")).toBeNull();
   });
 
   it("flags a partly refunded gift", () => {

@@ -171,44 +171,13 @@ function DetailDrawerStat({
   );
 }
 
-/**
- * Lifetime giving is the donor record's stored total, which can include
- * giving from before the tracked gifts (an import's baseline). Says how much
- * of it the gift list below does not show, so the two never seem to
- * disagree. Null when the list accounts for it, or can't be compared.
- */
 function lifetimeGivingNote(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  if (!detail) {
-    return null;
-  }
+  const unlistedCents = detail?.support.unlistedGivingCents ?? 0;
 
-  if (detail.giftHistoryTruncated) {
-    return "Includes gifts beyond the 100 listed";
-  }
-
-  let listedCents = 0;
-
-  for (const gift of detail.giftHistory) {
-    // Lifetime giving is shown in USD; another currency can't be compared.
-    if (gift.shared.currencyCode.toUpperCase() !== "USD") {
-      return null;
-    }
-
-    if (gift.shared.paymentStatus !== "completed") {
-      continue;
-    }
-
-    listedCents += gift.shared.amountNetOfRefunds
-      ? gift.shared.amountCents
-      : gift.shared.amountCents - gift.shared.refundedAmountCents;
-  }
-
-  const beyondCents = detail.support.lifetimeGivingCents - listedCents;
-
-  return beyondCents > 0
-    ? `Includes ${formatCrmMoneyCents(beyondCents)} not in the gift list`
+  return unlistedCents > 0
+    ? `Includes ${formatCrmMoneyCents(unlistedCents)} not in the gift list`
     : null;
 }
 
@@ -687,11 +656,6 @@ function DetailDrawerSupportedMissionaries({
           <li key={row.missionaryId}>{row.missionaryName}</li>
         ))}
       </ul>
-      {detail.giftHistoryTruncated ? (
-        <span className="text-xs text-muted-foreground">
-          From the most recent 100 gifts
-        </span>
-      ) : null}
     </span>
   );
 }
