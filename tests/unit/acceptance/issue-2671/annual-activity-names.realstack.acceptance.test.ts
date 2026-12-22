@@ -42,7 +42,7 @@ const ADJUSTMENTS =
   "supabase/migrations/20270171010000_al2681_annual_activity_adjustments.sql";
 
 const LATER_DOWN =
-  "supabase/migrations/rollback_20270268030000_al695_void_order_line_names.sql";
+  "supabase/migrations/rollback_20270268052000_al695_void_order_line_names.sql";
 
 const FUNCTION = "public.donor_annual_activity(integer)";
 

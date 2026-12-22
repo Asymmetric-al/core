@@ -68,7 +68,7 @@
 -- attrelid = 'public.posted_gift_entries'::regclass AND attname =
 -- 'entry_number' AND NOT attisdropped). Then follow the steps of
 -- docs/ops/release-job.md, "If the migration committed but its ledger row is
--- missing", with this check and this file's version, 20270268030000, in place
+-- missing", with this check and this file's version, 20270268052000, in place
 -- of the section's own.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -24,7 +24,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
 
-const MIGRATION = "20270268030000_al695_void_order_line_names.sql";
+const MIGRATION = "20270268052000_al695_void_order_line_names.sql";
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
