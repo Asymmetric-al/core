@@ -318,6 +318,8 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
       "public.account_links",
       "authz.memberships",
       "private.giving_month",
+      "private.crm_donor_giving_pending",
+      "private.crm_donor_giving",
       "private.donor_giving",
       "public.donors",
       "public.missionaries",
