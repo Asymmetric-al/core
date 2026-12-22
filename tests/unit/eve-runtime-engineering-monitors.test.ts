@@ -262,17 +262,31 @@ describe("Eve engineering monitor collectors", () => {
   it("reports only PRs that touch the protected-area registry", async () => {
     const findings = await collectEveEngineeringMonitorEvidence({
       config: config("protected_area_pull_request"),
-      github: async (path) =>
-        path.includes("/files")
-          ? [{ filename: ".env.production" }]
-          : [
-              {
-                head: { sha: "abc123" },
-                html_url: "https://github.com/Asymmetric-al/core/pull/42",
-                number: 42,
-                requested_reviewers: [{}],
-              },
-            ],
+      github: async (path) => {
+        if (path.includes("/files")) {
+          return [
+            {
+              filename: ".env.production",
+              status: "added",
+              contents_url:
+                "https://api.github.com/repos/Asymmetric-al/core/contents/.env.production?ref=abc123",
+            },
+          ];
+        }
+
+        if (path.endsWith("/pulls/42")) {
+          return { changed_files: 1, head: { sha: "abc123" } };
+        }
+
+        return [
+          {
+            head: { sha: "abc123" },
+            html_url: "https://github.com/Asymmetric-al/core/pull/42",
+            number: 42,
+            requested_reviewers: [{}],
+          },
+        ];
+      },
       now: NOW,
     });
 
