@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 import { z } from "zod";
 
 import {
@@ -9,6 +17,7 @@ import {
   resolveCorrectionApprovalPolicy,
 } from "../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { CONTRIBUTION_ACTION_TYPES } from "../../../../packages/api/src/admin/contribution-operations/types";
+import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -23,6 +32,7 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Attempt, Fixture, Staff } from "./wp8a-rest1-harness";
+import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 import {
   readBoolean,
   readInteger,
@@ -41,6 +51,8 @@ const ACTIONS = [
 ] as const;
 
 type Action = (typeof ACTIONS)[number];
+
+type CommittedFixtures = Parameters<typeof removeTenantsAndLogins>[1];
 
 const RETIRED_ACTION = "stripe_replay";
 
@@ -136,6 +148,35 @@ const POLICIES: PolicyCase[] = [
   },
 ];
 
+const SAVE_POLICY =
+  "SELECT public.set_contribution_approval_policy($1,'{}','{}','Reviewed the policy',true) AS answer";
+
+const DIRECT_COMMANDS = [
+  {
+    command: "a refund through apply_posted_gift_item",
+    sql: "SELECT public.apply_posted_gift_item($1,$2,'refund',$3,0,'Donor asked for a refund',true) AS answer",
+    proposal: { amountCents: 1000 },
+    done: "queued",
+    stopped: "pending",
+    written: { applied: 0, refunds: 1, pending: 0 },
+    held: { applied: 0, refunds: 0, pending: 1 },
+  },
+  {
+    command: "a correction through correct_posted_gift",
+    sql: "SELECT public.correct_posted_gift($1,0,$2,'amount_correction',$3,'The bank slip says 90.00',true) AS answer",
+    proposal: { amountCents: 9000 },
+    done: "applied",
+    stopped: "approval_required",
+    written: { applied: 1, refunds: 0, pending: 0 },
+    held: { applied: 0, refunds: 0, pending: 0 },
+  },
+];
+
+const POLICY_RACES = DIRECT_COMMANDS.flatMap((direct) => [
+  { ...direct, name: "no saved policy", saved: null },
+  { ...direct, name: "one approver", saved: { mode: "one_approver" } },
+]);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the real approval database",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -144,9 +185,18 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
   const db = new Client({ connectionString: ADMIN_URL });
 
+  const committed: CommittedFixtures = { tenants: [], users: [] };
+
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(async () => {
+    try {
+      await removeTenantsAndLogins(db, committed);
+      assert.deepEqual(await leftovers(db, committed), {});
+    } finally {
+      await db.end();
+    }
+  });
 
   function answer(result: Attempt) {
     expect(result.ok, result.message).toBe(true);
@@ -312,14 +362,14 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
   }
 
   async function fixture() {
-    const { A } = await seedTwoTenants(db);
+    const { A, B } = await seedTwoTenants(db);
 
     const approver = await staff(db, A, "admin");
     const other = await staff(db, A, "admin");
     const preparer = await staff(db, A, "finance");
     const gift = await postedGift(A, approver);
 
-    return { A, approver, other, preparer, gift };
+    return { A, B, approver, other, preparer, gift };
   }
 
   type Posted = Awaited<ReturnType<typeof fixture>>;
@@ -360,6 +410,25 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
         { amountCents: 9000, reviewedRevision: 0 },
         "The bank slip says 90.00",
         randomUUID(),
+      ],
+    );
+  }
+
+  function applyItem(
+    f: Posted,
+    who: Staff,
+    { amountCents, revision }: { amountCents: number; revision: number },
+  ) {
+    return asCaller(
+      db,
+      who,
+      "SELECT public.apply_posted_gift_item($1,$2,'amount_correction',$3,$4,$5,true) AS answer",
+      [
+        f.gift,
+        randomUUID(),
+        { amountCents },
+        revision,
+        "The bank slip says otherwise",
       ],
     );
   }
@@ -481,7 +550,9 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
         );
         expect((await writes(f)).applied).toBe(0);
 
-        const request = answer(await ask(f, f.preparer));
+        const request = answer(
+          await applyItem(f, f.preparer, { amountCents: 9000, revision: 0 }),
+        );
 
         expect(request.status).toBe("pending");
         await expect(writes(f)).resolves.toMatchObject({
@@ -501,7 +572,123 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
           applied: 1,
           pending: 0,
         });
+
+        const direct = await applyItem(f, f.approver, {
+          amountCents: 8500,
+          revision: 1,
+        });
+
+        expect(answer(direct).status).toBe("applied");
+        await expect(writes(f)).resolves.toMatchObject({
+          applied: 2,
+          pending: 0,
+        });
       }),
+  );
+
+  async function committedFixture(saved: PolicyCase["saved"]) {
+    await db.query("BEGIN");
+
+    try {
+      const f = await fixture();
+      await savePolicy(f.A.tenant, saved);
+      await db.query(
+        "INSERT INTO private.staff_refund_activation(tenant_id) VALUES ($1)",
+        [f.A.tenant],
+      );
+      await db.query("COMMIT");
+      committed.tenants.push(f.A.tenant, f.B.tenant);
+      committed.users.push(f.approver.user, f.other.user, f.preparer.user);
+
+      return f;
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+  }
+
+  async function settled(f: Posted) {
+    const { applied, pending } = await writes(f);
+
+    const { rows } = await db.query(
+      "SELECT count(*)::int AS refunds FROM private.posted_refund_reservations WHERE tenant_id=$1 AND posted_gift_id=$2",
+      [f.A.tenant, f.gift],
+    );
+
+    return {
+      mode: (await savedRow(f.A.tenant))?.ownership_mode,
+      writes: {
+        applied,
+        refunds: readInteger(readRow(rows[0]).refunds),
+        pending,
+      },
+    };
+  }
+
+  async function inTurn(
+    first: (session: Client) => Promise<Attempt>,
+    second: (session: Client) => Promise<Attempt>,
+  ) {
+    const rival = new Client({ connectionString: ADMIN_URL });
+    await rival.connect();
+
+    try {
+      await db.query("BEGIN");
+      const earlier = await first(db);
+      await rival.query("BEGIN");
+      const pid = await pidOf(rival);
+      const running = second(rival);
+      const waited = await blockedBy(db, pid);
+      await db.query("COMMIT");
+      const later = await running;
+      await rival.query("COMMIT");
+
+      return { earlier: answer(earlier), later: answer(later), waited };
+    } finally {
+      await db.query("ROLLBACK");
+      await rival.end();
+    }
+  }
+
+  describe.each(POLICY_RACES)(
+    "$command while another administrator saves separation of duties, starting from $name",
+    ({ sql, proposal, saved, done, stopped, written, held }) => {
+      const act = (f: Posted) => (session: Client) =>
+        asCaller(session, f.approver, sql, [f.gift, randomUUID(), proposal]);
+
+      const tighten = (f: Posted) => (session: Client) =>
+        asCaller(session, f.other, SAVE_POLICY, ["separation_of_duties"]);
+
+      it("makes the policy wait for the change that already started", async () => {
+        const f = await committedFixture(saved);
+        const { earlier, later, waited } = await inTurn(act(f), tighten(f));
+
+        expect({ status: earlier.status, waited }).toEqual({
+          status: done,
+          waited: true,
+        });
+        expect(later.ownershipMode).toBe("separation_of_duties");
+        await expect(settled(f)).resolves.toEqual({
+          mode: "separation_of_duties",
+          writes: written,
+        });
+      });
+
+      it("makes the change wait for the policy and then ask for approval", async () => {
+        const f = await committedFixture(saved);
+        const { earlier, later, waited } = await inTurn(tighten(f), act(f));
+
+        expect(earlier.ownershipMode).toBe("separation_of_duties");
+        expect({ status: later.status, waited }).toEqual({
+          status: stopped,
+          waited: true,
+        });
+        await expect(settled(f)).resolves.toEqual({
+          mode: "separation_of_duties",
+          writes: held,
+        });
+      });
+    },
   );
 
   it("keeps separation of duties for an organization that chose it", () =>
@@ -525,12 +712,9 @@ describe.skipIf(!ADMIN_URL)("one approver is the default policy", () => {
       await savePolicy(f.A.tenant, { mode: "separation_of_duties" });
       expect(answer(await ask(f, f.approver)).status).toBe("pending");
 
-      const changed = await asCaller(
-        db,
-        f.other,
-        "SELECT public.set_contribution_approval_policy('one_approver','{}','{}',$1,true) AS answer",
-        ["Reviewed the policy"],
-      );
+      const changed = await asCaller(db, f.other, SAVE_POLICY, [
+        "one_approver",
+      ]);
 
       expect(answer(changed).ownershipMode).toBe("one_approver");
       await expect(writes(f)).resolves.toEqual({
