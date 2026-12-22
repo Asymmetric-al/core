@@ -45,7 +45,10 @@ import {
   selectAssignment,
 } from "./principal/assignment";
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
-import { createRpcAssignmentReader } from "./principal/reader";
+import {
+  createRpcAssignmentReader,
+  createRpcSuspendedDonorAssignmentReader,
+} from "./principal/reader";
 import {
   cannotBeAToken,
   providerDidNotAnswer,
@@ -116,6 +119,7 @@ export interface AuthContextOptions {
   expectedTenantId?: string;
   nameTenant?: "ignore";
   allowAbsentScopeGeneration?: true;
+  tenantStatus?: "suspended";
 }
 
 export interface RequestCookieJar {
@@ -147,6 +151,7 @@ export interface AuthSession {
   readonly getUser: (jwt?: string) => Promise<AuthUserAnswer>;
   readonly readProfile: (userId: string) => PromiseLike<AuthProfileRead>;
   readonly assignments: AssignmentReader;
+  readonly suspendedDonorAssignments?: AssignmentReader;
   readonly readOrganizationNames: () => Promise<ReadonlyMap<string, string>>;
 }
 
@@ -201,6 +206,7 @@ export function authSessionOf(client: SupabaseClient<Database>): AuthSession {
     readProfile: async (userId) =>
       await client.from("profiles").select("id").eq("user_id", userId).single(),
     assignments: createRpcAssignmentReader(client),
+    suspendedDonorAssignments: createRpcSuspendedDonorAssignmentReader(client),
     readOrganizationNames: async () => await readOrganizationNames(client),
   };
 }
@@ -723,16 +729,22 @@ async function readAuthContext(
   const bearerToken = getBearerToken(request);
   const narrowing = await readAssignmentNarrowing(ports, request, options);
   const { roleClass } = narrowing;
+  const suspended = options.tenantStatus === "suspended";
+
+  const unauthenticated = async () =>
+    suspended
+      ? createUnauthenticatedContext()
+      : await resolveUnauthenticatedOrE2EContext(
+          ports,
+          bearerToken,
+          request,
+          narrowing,
+        );
 
   const session = await createAuthContextClient(ports, request);
 
   if (!session) {
-    return await resolveUnauthenticatedOrE2EContext(
-      ports,
-      bearerToken,
-      request,
-      narrowing,
-    );
+    return await unauthenticated();
   }
 
   const answer = await session
@@ -755,12 +767,7 @@ async function readAuthContext(
       return createUnauthenticatedContext();
     }
 
-    return await resolveUnauthenticatedOrE2EContext(
-      ports,
-      bearerToken,
-      request,
-      narrowing,
-    );
+    return await unauthenticated();
   }
 
   const email = isText(user.email) ? user.email : null;
@@ -800,9 +807,21 @@ async function readAuthContext(
     return { ...denied(profile.id, "generation_mismatch"), scopeRefused: true };
   }
 
+  if (suspended && roleClass !== "donor") {
+    return denied(profile.id, "role_class_mismatch");
+  }
+
+  const reader = suspended
+    ? session.suspendedDonorAssignments
+    : session.assignments;
+
+  if (!reader) {
+    return denied(profile.id, "no_assignment");
+  }
+
   const result = await resolveActiveAssignment(
     { ...selection(narrowing, roleClass), userId: user.id },
-    session.assignments,
+    reader,
   );
 
   if (!result.ok) {

@@ -14,8 +14,8 @@ const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
 function Fixture() {
   const [surface, setSurface] = React.useState<
-    "contributions_hub" | "donor_crm_record"
-  >("contributions_hub");
+    "contribution_hub" | "donor_crm_record"
+  >("contribution_hub");
 
   const [open, setOpen] = React.useState(false);
   const [correctionOpen, setCorrectionOpen] = React.useState(false);
@@ -46,7 +46,7 @@ function Fixture() {
       <Header />
       <Nav />
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={() => handleOpen("contributions_hub")}>
+        <Button onClick={() => handleOpen("contribution_hub")}>
           Open Hub gift
         </Button>
         <Button onClick={() => handleOpen("donor_crm_record")}>

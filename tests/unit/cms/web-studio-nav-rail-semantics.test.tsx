@@ -39,48 +39,60 @@ type ActivityItem = {
   title: string;
 };
 
-const fixture = vi.hoisted(() => ({
-  items: [] as ActivityItem[],
-  collections: undefined as { slug: string }[] | undefined,
-  serverFunctionMissing: false,
-  getPreference: vi.fn(async (key: string) => {
-    if (key === "web-studio.navCollapsed") {
-      return { collapsed: false };
-    }
+interface RailData {
+  items: ActivityItem[];
+  collections: { slug: string }[] | undefined;
+  permissions: unknown;
+}
 
-    if (key === "web-studio.pages.recent") {
-      return [
-        {
-          id: "doc-9",
-          title: "Stored title from another organization",
-          href: "/web-studio/collections/pages/doc-9",
-          updatedAt: "2026-11-25T00:00:00.000Z",
-        },
-      ];
-    }
+const fixture = vi.hoisted(() => {
+  const data: RailData = {
+    items: [],
+    collections: undefined,
+    permissions: undefined,
+  };
 
-    return null;
-  }),
-  setPreference: vi.fn(),
-  serverFunction: vi.fn(
-    async (_call: {
-      name: string;
-      args: {
-        type: string;
-        limit: number;
+  return {
+    ...data,
+    serverFunctionMissing: false,
+    getPreference: vi.fn(async (key: string) => {
+      if (key === "web-studio.navCollapsed") {
+        return { collapsed: false };
+      }
+
+      if (key === "web-studio.pages.recent") {
+        return [
+          {
+            id: "doc-9",
+            title: "Stored title from another organization",
+            href: "/web-studio/collections/pages/doc-9",
+            updatedAt: "2026-11-25T00:00:00.000Z",
+          },
+        ];
+      }
+
+      return null;
+    }),
+    setPreference: vi.fn(),
+    serverFunction: vi.fn(
+      async (_call: {
+        name: string;
+        args: {
+          type: string;
+          limit: number;
+          page: number;
+          excludedCollections: string[];
+        };
+      }): Promise<{
+        items: ActivityItem[];
         page: number;
-        excludedCollections: string[];
-      };
-    }): Promise<{
-      items: ActivityItem[];
-      page: number;
-      totalDocs: number;
-    } | null> => null,
-  ),
-  permissions: undefined as unknown,
-  push: vi.fn<RouterAdapterRouter["push"]>(),
-  replace: vi.fn(),
-}));
+        totalDocs: number;
+      } | null> => null,
+    ),
+    push: vi.fn<RouterAdapterRouter["push"]>(),
+    replace: vi.fn(),
+  };
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The rail must reconcile stale cross-organization preferences with a separate recent-document response, including a missing server function, without starting Payload.
 vi.mock(
@@ -159,8 +171,6 @@ function renderRail(pathname: string) {
             replace: fixture.replace,
             refresh: vi.fn<() => void>(),
             back: vi.fn<() => void>(),
-            forward: vi.fn(),
-            prefetch: vi.fn(),
           },
         }}
       >
@@ -208,20 +218,17 @@ test("offers the same enabled sections on mobile and closes after Payload naviga
 
   const pageLink = within(navigation).getByRole("link", {
     name: "Pages",
-    exact: true,
   });
 
   expect(pageLink.getAttribute("aria-current")).toBe("page");
   expect(
     within(navigation).getByRole("link", {
       name: "Template gallery",
-      exact: true,
     }),
   ).toBeTruthy();
   expect(
     within(navigation).queryByRole("link", {
       name: "Missionaries",
-      exact: true,
     }),
   ).toBeNull();
   fireEvent.click(pageLink);
@@ -385,14 +392,12 @@ test("keeps collapsed section controls as named links with one navigation and st
   fireEvent.click(
     screen.getByRole("button", { name: "Collapse studio navigation" }),
   );
-  const pageLink = screen.getByRole("link", { name: "Pages", exact: true });
+  const pageLink = screen.getByRole("link", { name: "Pages" });
   expect(pageLink.tagName).toBe("A");
   expect(pageLink.getAttribute("href")).toBe("/web-studio/collections/pages");
   expect(pageLink.getAttribute("aria-current")).toBe("page");
   expect(pageLink.querySelector("button")).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "Pages", exact: true }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pages" })).toBeNull();
   pageLink.focus();
   expect(document.activeElement).toBe(pageLink);
   fireEvent.click(pageLink);

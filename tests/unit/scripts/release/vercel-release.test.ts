@@ -10,7 +10,6 @@ import {
   assertStagingEnabled,
   checkDeploymentHealth,
   deployRelease,
-  runCli,
   selectReleaseApps,
   stageDeployment,
 } from "../../../../scripts/release/vercel-release.mjs";
@@ -24,6 +23,7 @@ import {
   healthy,
   noSleep,
   oneRoute,
+  runCli,
   silent,
   urlOf,
 } from "./support/vercel-release-fixtures";
@@ -203,6 +203,7 @@ describe("release job: Vercel steps", () => {
   it("stops, and does not promote, when a health route answers without its detail", async () => {
     await expect(
       checkDeploymentHealth({
+        deploymentId: undefined,
         url: "https://x.vercel.app",
         bypassSecret: "bypass",
         sha,
@@ -219,7 +220,9 @@ describe("release job: Vercel steps", () => {
     "offers no %s step",
     async (step) => {
       await expect(
-        runCli([step, "--app", "admin"], { VERCEL_TOKEN: "token-fixture" }),
+        runCli([step, "--app", "admin"], {
+          VERCEL_TOKEN: "token-fixture",
+        }),
       ).rejects.toThrow(
         "Usage: vercel-release.mjs plan|preflight|deploy|check|probe|register-jobs",
       );
@@ -229,6 +232,8 @@ describe("release job: Vercel steps", () => {
   it("rejects a staged deployment that reads another Supabase project or another commit", async () => {
     await expect(
       checkDeploymentHealth({
+        bypassSecret: undefined,
+        deploymentId: undefined,
         url: "https://x.vercel.app",
         sha,
         projectRef: ref,
@@ -242,6 +247,8 @@ describe("release job: Vercel steps", () => {
     ).rejects.toThrow(/reads Supabase project btewedpsxwsjczvmegby/);
     await expect(
       checkDeploymentHealth({
+        bypassSecret: undefined,
+        deploymentId: undefined,
         url: "https://x.vercel.app",
         sha,
         projectRef: ref,
@@ -263,6 +270,8 @@ describe("release job: Vercel steps", () => {
 
     await expect(
       checkDeploymentHealth({
+        bypassSecret: undefined,
+        deploymentId: undefined,
         url: "https://x.vercel.app",
         sha,
         projectRef: ref,
@@ -278,6 +287,7 @@ describe("release job: Vercel steps", () => {
     const live = "b".repeat(40);
 
     const plan = selectReleaseApps({
+      isAncestor: undefined,
       liveCommits: { admin: live, donor: live, missionary: null },
       listChangedFiles: () => [
         "apps/admin/app/page.tsx",
@@ -319,6 +329,7 @@ describe("release job: Vercel steps", () => {
 
     for (const testCase of cases) {
       const plan = selectReleaseApps({
+        isAncestor: undefined,
         liveCommits: testCase.liveCommits,
         listChangedFiles: testCase.listChangedFiles,
         buildAll: true,
@@ -348,6 +359,7 @@ describe("release job: Vercel steps", () => {
     const live = "b".repeat(40);
 
     const args = {
+      isAncestor: undefined,
       liveCommits: { admin: sha, donor: live, missionary: null },
       listChangedFiles: (commit: string) =>
         commit === sha ? [] : ["docs/ops/release-job.md"],
@@ -562,6 +574,7 @@ describe("release job: Vercel steps", () => {
     const live = "b".repeat(40);
 
     const nonAncestor = selectReleaseApps({
+      isAncestor: undefined,
       liveCommits: { admin: live, donor: live, missionary: live },
       listChangedFiles: () => {
         throw new Error("not an ancestor");
@@ -579,6 +592,7 @@ describe("release job: Vercel steps", () => {
     ]);
 
     const sharedInput = selectReleaseApps({
+      isAncestor: undefined,
       liveCommits: { admin: live, donor: live, missionary: live },
       listChangedFiles: () => ["packages/api/src/index.ts"],
     });
@@ -1121,6 +1135,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
     ).rejects.toThrow(/only over https/);
     await expect(
       checkDeploymentHealth({
+        deploymentId: undefined,
+        projectRef: undefined,
+        sha: undefined,
         url: "http://donor-dev.vercel.app",
         bypassSecret: "bypass",
         request,

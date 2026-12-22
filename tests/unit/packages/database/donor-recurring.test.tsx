@@ -190,3 +190,66 @@ test("keeps the last confirmed gift when the amount response has no revision", a
   });
   expect(invalidated()).toBe(false);
 });
+
+function SuspendedGifts() {
+  const query = useDonorRecurring(
+    "assignment",
+    (rows) => monthlyStops.parse(rows),
+    "suspended",
+  );
+
+  return <p>{query.data?.[0]?.status}</p>;
+}
+
+test("reads and stops a suspended organization's gifts on the one page's own routes and cache (AL-2671 FR-02)", async () => {
+  const gift = {
+    group_id: group,
+    status: "active",
+    ctrl_state: "managed",
+    stop_failed: false,
+  };
+
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ commitments: [gift], nextCursor: null }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ revision: 5, status: "stop_pending" }, { status: 202 }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        commitments: [{ ...gift, status: "stop_pending" }],
+        nextCursor: null,
+      }),
+    );
+
+  vi.stubGlobal("fetch", send);
+  const client = getQueryClient();
+  client.clear();
+  const portalList = ["donor", "recurring", "assignment"];
+  client.setQueryData(portalList, []);
+
+  render(<SuspendedGifts />, { wrapper: QueryProvider });
+  await expect(screen.findByText("active")).resolves.toBeTruthy();
+
+  const { result } = renderHook(
+    () => useMonthlyChange("assignment", group, "suspended"),
+    { wrapper: QueryProvider },
+  );
+
+  await act(async () => {
+    await result.current.mutateAsync({
+      action: "cancel",
+      body: { key, revision: 4 },
+    });
+  });
+
+  await expect(screen.findByText("stop_pending")).resolves.toBeTruthy();
+  expect(send.mock.calls.map(([path]) => z.string().parse(path))).toEqual([
+    "/api/donor/suspended/recurring",
+    `/api/donor/suspended/recurring/${group}/cancel`,
+    "/api/donor/suspended/recurring",
+  ]);
+  expect(client.getQueryState(portalList)?.isInvalidated).toBe(false);
+});

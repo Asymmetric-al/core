@@ -402,7 +402,7 @@ describe("PDF Studio controls", () => {
     expect(result.current.isFullscreen).toBe(false);
   });
 
-  it("pauses the studio shortcuts while any of its five dialogs holds focus", async () => {
+  it("pauses shortcuts in all five dialogs and warns what archiving will discard before confirmation", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
@@ -481,11 +481,16 @@ describe("PDF Studio controls", () => {
       await within(picker).findByRole("button", { name: /Receipt template/ }),
     );
 
+    updateDesign();
     await chooseMoreAction(/Archive template/);
     const archive = await expectPaused("alertdialog", /Archive template/);
+    expect(archive.textContent).toContain("Receipt template");
+    expect(archive.textContent).toContain(
+      "can’t reopen or restore it in PDF Studio",
+    );
+    expect(archive.textContent).toContain("discards any unsaved changes");
     await leave(archive, buttonIn(archive, "Cancel"));
 
-    updateDesign();
     await chooseMoreAction(/New document/);
 
     const discard = await expectPaused(

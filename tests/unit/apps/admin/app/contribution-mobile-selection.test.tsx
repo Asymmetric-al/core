@@ -67,7 +67,10 @@ afterEach(() => {
 });
 
 function checkboxLabel(index: number) {
-  return `Select contribution ${rows[index].id} from ${rows[index].donorName}`;
+  const row = rows[index];
+  assert.isDefined(row);
+
+  return `Select contribution ${row.id} from ${row.donorName}`;
 }
 
 describe("Contribution mobile card selection", () => {
@@ -83,12 +86,10 @@ describe("Contribution mobile card selection", () => {
 
     const first = await screen.findByRole("checkbox", {
       name: checkboxLabel(0),
-      exact: true,
     });
 
     const second = screen.getByRole("checkbox", {
       name: checkboxLabel(1),
-      exact: true,
     });
 
     expect(first.closest("button")).toBeNull();
@@ -102,13 +103,11 @@ describe("Contribution mobile card selection", () => {
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Send receipts…",
-        exact: true,
       }),
     );
 
     const dialog = await screen.findByRole("alertdialog", {
       name: "Send receipts?",
-      exact: true,
     });
 
     expect(within(dialog).getByText(/2 selected contributions/)).toBeTruthy();
@@ -116,7 +115,6 @@ describe("Contribution mobile card selection", () => {
     fireEvent.click(
       within(dialog).getByRole("button", {
         name: "Send receipts",
-        exact: true,
       }),
     );
     await waitFor(() => expect(fetchBatch).toHaveBeenCalledOnce());
@@ -148,7 +146,6 @@ describe("Contribution mobile card selection", () => {
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: checkboxLabel(0),
-        exact: true,
       }),
     );
     view.rerender(
@@ -161,13 +158,12 @@ describe("Contribution mobile card selection", () => {
 
     const first = screen.getByRole("checkbox", {
       name: checkboxLabel(0),
-      exact: true,
     });
 
     expect(first.getAttribute("aria-checked")).toBe("true");
     expect(
       screen
-        .getByRole("checkbox", { name: checkboxLabel(1), exact: true })
+        .getByRole("checkbox", { name: checkboxLabel(1) })
         .getAttribute("aria-checked"),
     ).toBe("false");
     fireEvent.click(

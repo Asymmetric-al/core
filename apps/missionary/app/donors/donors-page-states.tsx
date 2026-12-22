@@ -72,7 +72,7 @@ export function ErrorState({
         <AlertTitle>Something went wrong</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
       </Alert>
-      <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+      <motion.div whileHover={{ scale: 1.02 }}>
         <Button
           ref={retryRef}
           variant="outline"

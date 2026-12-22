@@ -526,10 +526,7 @@ describe("the image pins fail when an image comes from anywhere else", () => {
     ],
     [
       "an unpinned job container",
-      ci.replace(
-        "  migrate:\n    runs-on: ubuntu-latest\n",
-        "  migrate:\n    runs-on: ubuntu-latest\n    container: node:24\n",
-      ),
+      ci.replace("  migrate:\n", "  migrate:\n    container: node:24\n"),
     ],
     [
       "a docker:// step",

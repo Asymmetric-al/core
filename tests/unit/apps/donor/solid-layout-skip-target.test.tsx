@@ -2,7 +2,7 @@
 import "next/dist/server/node-environment-baseline";
 import { webcrypto } from "node:crypto";
 import { siteConfig } from "@asym/config/site-client";
-import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream } from "react-dom/server";
 import { assert, afterEach, expect, test, vi } from "vitest";
 
 import PublicLayout from "../../../../apps/donor/app/(public)/layout";
@@ -24,10 +24,13 @@ const host = "harbor.example.org";
 const siteId = "00000000-0000-4000-8000-0000000000a1";
 
 afterEach(async () => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-  await requests.settle();
-  assert.deepEqual(unexpected.splice(0), []);
+  try {
+    await requests.settle();
+    assert.deepEqual(unexpected.splice(0), []);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
 
 async function renderLayout(streamed: boolean) {
@@ -93,19 +96,27 @@ async function renderLayout(streamed: boolean) {
   const container = document.createElement("div");
 
   const response = await requests.inRequest(request, async () => {
-    if (!streamed) {
-      return new Response(renderToStaticMarkup(layout));
-    }
+    const stream = await renderToReadableStream(
+      <html lang="en">
+        <body>
+          <div id="layout-shell">{layout}</div>
+        </body>
+      </html>,
+    );
 
-    const stream = await renderToReadableStream(layout);
-    await stream.allReady;
+    if (streamed) {
+      await stream.allReady;
+    }
 
     return new Response(stream);
   });
 
   container.innerHTML = await response.text();
 
-  return container;
+  const shell = container.querySelector("#layout-shell");
+  assert.isNotNull(shell);
+
+  return shell;
 }
 
 async function renderAndCheckMain(streamed: boolean) {

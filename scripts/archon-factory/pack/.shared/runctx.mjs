@@ -41,12 +41,3 @@ export function readRunContext(runId, root = runsRoot()) {
     throw new Error("Run context does not belong to this run");
   return context;
 }
-
-// Update one node's entry (for example, after reviewer views exist).
-export function updateRunContext(runId, update, root = runsRoot()) {
-  const context = readRunContext(runId, root);
-  const next = update(structuredClone(context));
-  if (next.runId !== runId) throw new Error("Run context identity changed");
-  writeRunContext(next, root);
-  return next;
-}
