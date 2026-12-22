@@ -180,6 +180,7 @@ async function findPayloadDoc(
 
   const response = await request.get(
     `${adminBaseURL}/web-studio/api/${collection}?${params.toString()}`,
+    { headers: NO_IDLE_CONNECTION },
   );
 
   expect(response.ok()).toBe(true);
@@ -620,7 +621,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       const createResponse = await page.request.post(
         `${adminBaseURL}/web-studio/api/web-studio/create-from-template`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: {
             starterKey: "standard",
             site,
@@ -689,6 +693,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     const thumbnailRead = await page.request.get(
       `${adminBaseURL}/api/media/${id}?variant=w320`,
+      { headers: NO_IDLE_CONNECTION },
     );
 
     expect(thumbnailRead.status()).toBe(200);
