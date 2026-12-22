@@ -21,7 +21,7 @@ incorrectly: contribution versus exchange activity, conditional versus
 unconditional support, donor restriction versus internal designation, and
 natural versus functional expense. Asym must enforce exact mechanics and
 evidence without making a blanket GAAP-compliance claim. For a Legal Entity
-whose books are External it also never represents itself as the general ledger.
+whose books are not Native it also never represents itself as the general ledger.
 
 ## Decision
 
@@ -82,7 +82,7 @@ always identified as unsent until delivery evidence exists.
 - Ordinary releases do not require repeated accountant approval once their
   policy version is confirmed.
 - Asym does not become an accounting-rule language, consolidation system, or
-  bidirectional provider editor. For a Legal Entity whose books are External it
+  bidirectional provider editor. For a Legal Entity whose books are not Native it
   also does not become a shadow general ledger, arbitrary journal editor, or
   net-asset accounting engine. _(Amended 2026-12-22 by
   [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md); before, the whole

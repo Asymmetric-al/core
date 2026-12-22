@@ -29,17 +29,18 @@ idempotency key, resolves unknown outcomes before retry, reads the exact
 provider resource back, compares its accepted effect, detects later drift, and
 retains the artifact lane when direct delivery is unavailable. Asym never
 changes provider lock settings, stores a close password, or determines GAAP
-materiality. For External books it also never prepares financial-statement
+materiality. Unless the books are Native it also never prepares financial-statement
 restatements or becomes the general ledger.
 
 **Amendment, 2026-12-22 ([ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md)).**
 For a Legal Entity whose books are Native, Core's ledger holds the period locks
-and the close. An error in an earlier year of the current Native book is
+and the close. The organization's accountant or finance authority judges whether an
+error is material. A material error in an earlier year of the current Native book is
 corrected in that year's own period. That year's statements, and those of later
-years it changes, are issued again as restated. An error from before the current book, former Native books included,
-adjusts its opening net assets. A person approves either one,
-and the accountant judges whether it is material. A correction posts to the
-ledger and is not delivered to a provider.
+years it changes, are issued again as restated. A material error from before the
+current book, former Native books included, adjusts its opening net assets. An
+immaterial error is booked openly in the current period. A person approves each of
+these. A correction posts to the ledger and is not delivered to a provider.
 
 **Phase 21 D25 precision amendment (2026-08-02).** A D25 Expense Claim
 Resolution Case may request and observe a Phase 20 correction only after an

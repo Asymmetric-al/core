@@ -58,7 +58,7 @@ Settlement and bank evidence is not books. Processor payout evidence, bank state
 
 ### Requirement: External Books Keep Their Authority Outside Core
 
-For External books, QuickBooks Online or Xero MUST remain the authority for the general ledger, periods and locks, the close and the final bank reconciliation. Connecting, delivering to, reconnecting and replacing a company or organization MUST follow Phase 20 as accepted, and this capability MUST NOT add a condition to any of them. Phase 20's rules on connections, carrier plans, delivery, import packages and provider currency MUST apply to External books only.
+For External books, QuickBooks Online or Xero MUST remain the authority for the general ledger, periods and locks, the close and the final bank reconciliation. Connecting, delivering to, reconnecting and replacing a company or organization MUST follow Phase 20 as accepted, and this capability MUST NOT add a condition to them. Phase 20's rules on QuickBooks and Xero connections and currency treatment, Posting Profiles, Carrier Plans, delivery and import packages MUST apply to External books only.
 
 #### Scenario: A provider closes a period
 
@@ -149,7 +149,7 @@ External and Native books MUST use the same kind of accounting release: Core's f
 
 ### Requirement: A Native Release Needs No Provider
 
-A Native release MUST pass the same release fence as an External one and MUST be posted as a balanced entry. It MUST NOT need or wait for a provider connection, a Carrier Plan, a Provider Delivery Plan, a delivery lane or a network call. An External release still needs all that Phase 20 asks for.
+A Native release MUST pass the same release fence as an External one and MUST be posted as a balanced entry. It MUST NOT need or wait for a provider connection, a Posting Profile, a Carrier Plan, a Provider Delivery Plan, a delivery lane or a network call. An External release still needs all that Phase 20 asks for.
 
 #### Scenario: No provider is connected
 
@@ -175,22 +175,22 @@ Phase 20's release cadence MUST decide when a Native release posts, and there MU
 #### Scenario: The period is closed
 
 - **WHEN** a gift dated in a hard-closed period reaches the Native books
-- **THEN** it is a late fact and posts only as the correction policy allows
+- **THEN** it is a late fact and posts only as the Correction Posting Policy allows
 - **AND** Finance sees it, with the reason, until then
 
 ### Requirement: A Fact From Before The Opening Never Posts Silently
 
-A fact dated before the opening of Native books MUST follow the recorded correction policy. It MUST NOT post silently as current activity.
+A fact dated before the opening of Native books MUST follow Phase 20's Correction Posting Policy (D11). Native books add to that policy only the period in which a late first booking is made, and MUST NOT keep a second one. The fact MUST NOT post silently as current activity.
 
 #### Scenario: A fact from before the opening
 
 - **WHEN** Giving posts a correction dated before the opening of the Native books
-- **THEN** it is booked as the recorded correction policy says, with its true date
+- **THEN** it is booked as the Correction Posting Policy says, with its true date
 - **AND** it never appears silently as activity of the current period
 
 ### Requirement: Each Amount Is Booked At Most Once
 
-Each real-world amount MUST be booked at most once across all the real books an entity has ever had. A correction MUST join the one chain of corrections of what it corrects, and that chain MUST NOT fork.
+Each real-world amount MUST be booked at most once across all the real books an entity has ever had. In Native books a correction MUST join the one chain of corrections of what it corrects, and that chain MUST NOT fork.
 
 #### Scenario: One fact arrives twice
 
@@ -199,7 +199,7 @@ Each real-world amount MUST be booked at most once across all the real books an 
 
 #### Scenario: Two corrections race
 
-- **WHEN** two people correct the same release at the same moment
+- **WHEN** two people correct the same release in Native books at the same moment
 - **THEN** one correction is accepted
 - **AND** the other is refused and shown the first one
 
@@ -222,7 +222,7 @@ For each kind of source fact, exactly one posting owner MUST post to an entity's
 
 ### Requirement: A Booking By Hand Names Its Fact
 
-In Native books, a manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift for which Giving records an amount is the exception: it reaches Native books only through its release, never by hand or by import. A gift in kind has no dollar value in Giving, so Finance books it once, by an entry that names the gift, at the value the entity's policy gives.
+In Native books, a manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift for which Giving records an amount is the exception: it reaches Native books only through its release, never by hand or by import. A gift in kind has its own rule.
 
 #### Scenario: A manual entry has already booked a payout
 
@@ -240,16 +240,26 @@ In Native books, a manual entry or an import that books a source fact MUST name 
 - **WHEN** an import into Native books names a gift that Giving has posted
 - **THEN** Core refuses that line and points to the gift's own release
 
+#### Scenario: A trip payment is refunded
+
+- **WHEN** Finance books the refund of a trip payment
+- **THEN** the entry names Giving's record of that refund
+
+### Requirement: A Gift In Kind Is Booked Once By Hand
+
+Giving keeps at most a private internal value for a gift in kind, and that value MUST NOT be released to the books. So Finance MUST book the gift once, by an entry that names it, at the value the entity's policy gives.
+
 #### Scenario: Finance books a gift in kind
 
 - **WHEN** Finance books a gift in kind by an entry that names the gift
 - **THEN** that entry is the one booking of the gift
 - **AND** a second entry for it is refused
 
-#### Scenario: A trip payment is refunded
+#### Scenario: Giving holds an internal value
 
-- **WHEN** Finance books the refund of a trip payment
-- **THEN** the entry names Giving's record of that refund
+- **WHEN** Giving keeps an internal value for a gift in kind
+- **THEN** no release is made for it
+- **AND** the books take the value that Finance enters under the entity's policy
 
 ### Requirement: Only An Approved Record Moves An Entity To Or From Native Books
 
@@ -295,7 +305,7 @@ When an entity moves to or from Native books, an open item MAY move to the new b
 
 ### Requirement: Later Facts Go To The Current Books
 
-A fact that is released after a change of books MUST go to the current books and keep its true economic date. Existing records MUST NOT change, and past periods stay with the books of their time. Former books MUST stay readable and MUST NOT take new work. A payout that spans the opening, a refund of an earlier gift, a gift staged before and approved after, and a correction of something the former books booked MUST each be booked once and never split by date.
+After an entity moves to or from Native books, a fact that is released MUST go to the current books and keep its true economic date. In such a move existing records MUST NOT change, past periods stay with the books of their time, and former books MUST stay readable and take no new work. A payout that spans the opening, a refund of an earlier gift, a gift staged before and approved after, and a correction of something the former books booked MUST each be booked once and never split by date.
 
 #### Scenario: A payout spans the opening
 
@@ -313,7 +323,7 @@ A fact that is released after a change of books MUST go to the current books and
 
 - **WHEN** a gift was staged before the opening and staff approve it afterwards
 - **THEN** it is booked once, in the current books, with its true date
-- **AND** it follows the correction policy if that date is before the opening
+- **AND** it follows the Correction Posting Policy if that date is before the opening
 
 #### Scenario: The former books booked something wrongly
 
@@ -405,14 +415,14 @@ An opening MUST balance from evidence. Core MUST NOT add an amount to make it ba
 
 ### Requirement: Leaving Native Books Is Orderly
 
-Leaving Native books MUST need a final close and a closing package that another installation can check. When an entity moves to External books, each open item MUST be carried once, and Native books stay current until all of them can be. Core MUST NOT post an opening into an outside company: the entity's accountant enters it there and attests that it ties before the change is approved. Coming back later MUST be a new opening and a new book.
+Leaving Native books MUST need a final close and a closing package that another installation can check. When an entity moves to External books, each open item MUST be carried once, and Native books stay current until all of them can be. Core MUST NOT post an opening into an outside company: the organization's authorized accountant or finance authority enters it there and attests that it ties before the change is approved. Coming back later MUST be a new opening and a new book.
 
 #### Scenario: An entity moves to Xero
 
 - **WHEN** an entity leaves Native books for Xero
 - **THEN** each open item is carried exactly once
-- **AND** the change is refused until the accountant attests that the opening in
-  Xero ties to the closing package
+- **AND** the change is refused until that person attests that the opening in Xero
+  ties to the closing package
 
 ### Requirement: Nothing Here Deletes Books
 

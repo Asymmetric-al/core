@@ -43,19 +43,25 @@ is [Phase 49](../../../docs/prds/sitestacker-parity/roadmap.md#phase-49).
 Native books are built on what Phases 13, 20 and 21 already own. This change adds
 only the ledger and what needs one.
 
-| Needed                                                        | Owner, used as it is                                        |
-| ------------------------------------------------------------- | ----------------------------------------------------------- |
-| The accounting root of a Legal Entity, and its finance screen | #1041                                                       |
-| Which books an entity uses, and replacing them                | #1047, #1048, #1051                                         |
-| Who posts each kind of fact, changing that, and backfill      | #1094 to #1096 and ADR-0058                                 |
-| Accounting policy versions and who confirmed them             | #1052                                                       |
-| The accounting meaning of a gift, refund, dispute or fee      | #1053, and #1081 for payouts                                |
-| The release fence                                             | #1063, with no Carrier Plan, delivery plan or lane          |
-| When a release goes out                                       | #1092                                                       |
-| Bank statement files and rows                                 | #1086. Bank Match (#1088) keeps its own meaning             |
-| Organization card files and rows                              | #1193 to #1195 and #1199                                    |
-| The terms a donor accepted                                    | Phase 13's Accepted Source Purpose Authority Snapshot, #695 |
-| The approval policy                                           | #2896                                                       |
+| Needed                                                          | Owner, used as it is unless this says otherwise                                                                                                                                                       |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The accounting root of a Legal Entity, and its finance screen   | #1041                                                                                                                                                                                                 |
+| Which books an entity uses, and replacing them                  | #1051, and the Accounting Destination record. Whichever of #1047, #1048 and this change comes first adds that record to #1041's root                                                                  |
+| Who posts each kind of fact, changing that, and backfill        | #1094 to #1096 and ADR-0058                                                                                                                                                                           |
+| Accounting policy versions and who confirmed them               | #1052: the same version, confirmation and effective dates. Task 2.1 adds the choices that only Native books read                                                                                      |
+| The accounting meaning of a gift, refund, dispute or fee        | #1053; #1081 and #1082 for payouts; #1099 and #1100 for who bears a fee (ADR-0060)                                                                                                                    |
+| The program Fund a missionary's gift posts to                   | The Designation Mapping of #1055 (ADR-0047), with no provider binding. Every other gift keeps Giving's own Fund                                                                                       |
+| The release fence                                               | #1063, with no Posting Profile, Carrier Plan, delivery plan or lane                                                                                                                                   |
+| When a release goes out                                         | #1092                                                                                                                                                                                                 |
+| How a refund, correction or late fact is booked                 | The Correction Posting Policy (#1090) and the compensating release of #1091, without provider delivery. This change adds to that policy version only the period for a first booking that arrives late |
+| Work that is held, and why                                      | Accounting Exception Cases (#1045), shown in the Release Horizon (#1093)                                                                                                                              |
+| Bank statement files and rows                                   | #1086. Bank Match (#1088) keeps its own meaning                                                                                                                                                       |
+| An entity's bank accounts                                       | Phase 15's `tenant_bank_accounts` (#780), created once by whichever ticket comes first                                                                                                                |
+| Organization card files and rows                                | #1193 to #1195                                                                                                                                                                                        |
+| Approved expenses, reimbursement obligations and their payments | The Accounting-Ready Expense Handoff, #1097 and #1098 (ADR-0059)                                                                                                                                      |
+| The terms a donor accepted                                      | Phase 13's Accepted Source Purpose Authority Snapshot, #695                                                                                                                                           |
+| Private files, such as uploaded bills and workpapers            | Phase 29's custody                                                                                                                                                                                    |
+| The approval policy                                             | #2896                                                                                                                                                                                                 |
 
 ## Capability Deltas
 
@@ -72,8 +78,8 @@ decision.
 ## Dependencies
 
 - **Phase 20** (`add-accounting-exports-reconciliation`) owns the accounting root,
-  the destination, the policy, the release and the bank evidence that Native books
-  use. Native books need no QuickBooks or Xero connection.
+  the destination, the policy, the designation mapping, the release and the bank
+  evidence that Native books use. Native books need no QuickBooks or Xero connection.
 - **Phase 13** owns the gift, its Funds and the snapshot of what the donor accepted.
 - **Phase 7** owns the Legal Entity, and **Phase 12** supplies finance permissions
   for one Legal Entity at a time.

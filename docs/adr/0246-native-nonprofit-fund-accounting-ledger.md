@@ -44,7 +44,7 @@ Accounting Destination says which.
 
 | State                   | Accounting Destination                                            | What Core does                                                       |
 | ----------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------- |
-| **Not managed in Core** | None. The books are somewhere Core does not know about            | Keeps no chart, period, release or entry for the entity              |
+| **Not managed in Core** | None. Core does not know whether or where the entity keeps books  | Keeps no chart, period, release or entry for the entity              |
 | **External**            | One QuickBooks Online company or one Xero organization            | Prepares accounting releases and delivers them                       |
 | **Native**              | Core's own double-entry ledger, from a stated opening date onward | Keeps the books: posts, reconciles, closes and reports in the ledger |
 
@@ -89,11 +89,13 @@ It does not take over what others own:
 - The CRM owns people. The books name a person only by Party key.
 
 A posted entry never changes. A mistake is corrected by a reversal or by a
-further entry that names the first one. An error in an earlier year of the
-current Native book is corrected in that year's own period. That year's statements,
-and those of later years it changes, are issued again as restated, with the
-originals kept. An error from before the current book, former Native books
-included, adjusts its opening net assets.
+further entry that names the first one. The organization's accountant or finance
+authority judges whether an error is material. A material error in an earlier year
+of the current Native book is corrected in that year's own period. That year's
+statements, and those of later years it changes, are issued again as restated, with
+the originals kept. A material error from before the current book, former Native
+books included, adjusts its opening net assets. An immaterial error is booked openly
+in the current period.
 
 ### 4. Books never block giving
 
@@ -117,7 +119,9 @@ Native books extend Phase 20. They do not stand beside it.
   release fence (#1063).
 - **External** releases are delivered in one way only, as ADR-0043 says.
 - **Native** releases are posted as balanced journal entries. There is no
-  connection, Carrier Plan, Provider Delivery Plan, delivery lane or network call.
+  connection, Posting Profile, Carrier Plan, Provider Delivery Plan, delivery lane
+  or network call. Phase 20's Designation Mapping (#1055) gives the program Fund that
+  a missionary's gift posts to. Every other gift keeps Giving's own Fund.
 - **One schedule.** Phase 20's release cadence (D12) decides when a release goes
   out. For Native books Core suggests its first choice, automatic release, and the
   person who approves the opening confirms or changes that. A rule of the books can
@@ -127,16 +131,17 @@ Native books extend Phase 20. They do not stand beside it.
   External release balances for the entity. A Native entry balances for the
   entity and within every Fund.
 - Each real-world amount is booked at most once across all of an entity's real
-  books. Corrections of it form one chain that cannot fork.
+  books. In Native books, corrections of it form one chain that cannot fork.
 - A release never falls back to another destination.
 - An entry that starts in the books, such as an accrual, is a journal entry and
   not a release.
-- A fact dated before the opening follows the recorded correction policy and never
-  posts silently as current activity.
+- A fact dated before the opening follows Phase 20's Correction Posting Policy
+  (D11, #1090) and never posts silently as current activity. Native books add to
+  that policy only the period in which a late first booking is made.
 
 Native books also read what Phase 20 and Phase 21 already collect. Bank
 reconciliation reads the bank statement rows of #1086, and card clearing reads the
-typed card rows of #1193 to #1195 and #1199. The terms a donor accepted come from
+typed card rows of #1193 to #1195. The terms a donor accepted come from
 Phase 13's Accepted Source Purpose Authority Snapshot on the posted gift (#695).
 The ledger adds no second import, card register or copy of those terms.
 
@@ -150,8 +155,9 @@ every kind of destination.
 In Native books, a manual entry or an import that books a source fact names that
 fact, and not only the file it came in. It then counts as the one booking, and a
 second arrival is refused. A gift for which Giving records an amount is the
-exception: it reaches Native books only through its release. A gift in kind has no
-dollar value in Giving, so Finance books it once, by an entry that names it.
+exception: it reaches Native books only through its release. Giving keeps at most a
+private internal value for a gift in kind, and that value is never released. So
+Finance books the gift once, by an entry that names it.
 
 ### 7. Changing books is a recorded decision
 
@@ -181,8 +187,9 @@ follows.
   all. They are labelled as a rehearsal. They never issue a statement, deliver
   anything, feed a balance or count as the booking of a gift.
 - Leaving Native books needs a final close and a closing package that can be
-  checked elsewhere. Unpaid platform fees never stop recording or an orderly
-  exit.
+  checked elsewhere. When the new books are External, the organization's authorized
+  accountant or finance authority also confirms that the opening there ties. Unpaid
+  platform fees never stop recording or an orderly exit.
 
 Entries that exist only in Native books cannot be rebuilt from Giving after a
 restore. When the platform has its record outside the database (#2683), Native
@@ -217,7 +224,8 @@ dollars under U.S. GAAP.
 - **Waiting for their owner.** A kind of activity whose source has not shipped is
   refused. Until Phase 15 ships (#762, #780), cash and check gifts are one of them.
   An entity that banks them cannot close a year in Native books before then, and it
-  is told so before it starts.
+  is told so before it starts. Spending is not refused: until its part of the ledger
+  ships, Finance books what was paid or owed by hand or by import.
 - **Never.** Core does not calculate or file payroll, issue cards, move money,
   file taxes, give tax or legal advice, keep consolidated books, import old
   desktop formats, show batches of personal card transactions, score donors'
@@ -307,7 +315,7 @@ Each clause below is edited in its own file. The rest of each record stands.
 | [ADR-0007](./0007-undeposited-funds-deposit-model.md)                             | The general ledger and final reconciliation belong to the entity's books of record, not always to QuickBooks Online or Xero                         |
 | [ADR-0043](./0043-immutable-accounting-releases-and-exclusive-delivery-lanes.md)  | One delivery lane per release is the rule for External books. A release for Native books is posted and not delivered                                |
 | [ADR-0044](./0044-canonical-legal-entity-financial-boundary.md)                   | An Accounting Destination may also be Core's own ledger                                                                                             |
-| [ADR-0045](./0045-typed-posting-intents-and-canonical-accounting-effects.md)      | "Not a shadow general ledger" and "not a net-asset accounting engine" describe External books. Each destination derives its own effect              |
+| [ADR-0045](./0045-typed-posting-intents-and-canonical-accounting-effects.md)      | "Not a shadow general ledger" and "not a net-asset accounting engine" describe books that are not Native. Each destination derives its own effect   |
 | [ADR-0051](./0051-bounded-bank-match-with-accounting-owned-reconciliation.md)     | Final reconciliation and close belong to QuickBooks Online or Xero for External books, and to Core's ledger for Native books. Bank Match is unmoved |
 | [ADR-0052](./0052-policy-bounded-compensating-accounting-releases.md)             | Period locks and restatement: for Native books Core's ledger holds both                                                                             |
 | [ADR-0059](./0059-accounting-ready-expense-handoff.md)                            | The books of record, not always QuickBooks Online or Xero, stay authoritative for the books                                                         |
@@ -323,15 +331,17 @@ Each clause below is edited in its own file. The rest of each record stands.
 | [ADR-0239](./0239-tenant-erasure-is-distinct-from-account-closure.md)             | Erasure also leaves posted journal entries in place. They name people only by Party key                                                             |
 
 ADR-0046 to 0050 and 0053 to 0060 otherwise stay as they are. What they say about
-connections, provider authorization, carrier plans, delivery and import packages
-applies to External books, because only those have a provider. What they say about
-destinations, accounting policy, posting ownership, release timing, source facts,
-settlement evidence and exception cases holds for both kinds of books. So does
-ADR-0060's rule on who bears processor costs. In Native books the organization's
-policy also names the Fund. ADR-0240 is not amended.
+connections, provider authorization, Posting Profiles, carrier plans, delivery and
+import packages applies to External books, because only those have a provider. What
+they say about destinations, accounting policy, designation mapping, posting
+ownership, release timing, source facts, settlement evidence and exception cases
+holds for both kinds of books. So does ADR-0060's rule on who bears processor costs.
+In Native books the organization's policy also names the Fund. ADR-0240 is not
+amended.
 
-The decision logs and PRDs of Phases 20 and 21 keep their dated prose. One dated
-founder amendment at the top of each log says how to read it.
+The decision logs of Phases 20 and 21 keep their dated prose. The Phase 20 PRD was
+amended in place, and a dated section there says so. One dated founder amendment at
+the top of each log says how to read it.
 
 Phase 20's Bank Match stays a different feature from bank reconciliation in the
 ledger.
@@ -350,7 +360,8 @@ stands for every state, because none of those is ever the books.
   in Core in the first release. Later parts add paying bills and leaving with its
   books.
 - Native books do not wait for a QuickBooks or Xero connection. They need the
-  accounting root, the accounting policy, the Posting Intent and the release fence.
+  accounting root, the accounting policy, the Posting Intent, the designation mapping
+  and the release fence.
 - Core takes on the duties of keeping books: closed periods that stay closed,
   issued statements that can be reproduced, and restored books that are checked
   before they accept a new posting.

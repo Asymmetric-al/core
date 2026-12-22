@@ -123,7 +123,7 @@ Nothing MAY be added to, edited in or removed from a posted entry, and Core MUST
 
 ### Requirement: A Gift Reaches The Books Only Through Its Release
 
-A gift with an amount in Giving MUST be booked only from its accounting release, line for line, with Giving's own Fund, gross amount and fee cover. The processor's fee MUST be its own cost, without donor restrictions, in the Fund that bears it. A gift MUST be revenue when Giving posts it, but one dated before the opening or in a closed period MUST follow the correction policy. Banking it later MUST create no revenue. An entry that starts in the books MUST be a journal entry, not a release.
+A gift with an amount in Giving MUST be booked only from its accounting release, line for line, with Giving's own Fund (for a missionary's gift, the program Fund it maps to), gross amount and fee cover. The processor's fee MUST be its own cost, without donor restrictions, in the Fund that bears it. An entry that starts in the books MUST be a journal entry, not a release.
 
 #### Scenario: Someone enters a gift by hand
 
@@ -131,10 +131,26 @@ A gift with an amount in Giving MUST be booked only from its accounting release,
   Giving has posted
 - **THEN** Core refuses a second booking of that gift
 
+### Requirement: A Gift Is Revenue When Giving Posts It
+
+A gift MUST be revenue when Giving posts it, unless it was given with a condition or the organization holds it only as an agent. Then it MUST be a liability, as the confirmed policy or the person who settled its terms decides. A gift dated before the opening or in a hard-closed period MUST follow the Correction Posting Policy. Banking a gift later MUST create no revenue.
+
 #### Scenario: A payout arrives
 
 - **WHEN** the processor pays out gifts that were already recorded
 - **THEN** cash moves and revenue does not change
+
+#### Scenario: A gift with a condition
+
+- **WHEN** Giving posts a gift that was given with a condition
+- **THEN** its release books a liability and no revenue
+- **AND** once the condition is met or waived, one entry that names the gift moves it
+  from the liability to revenue
+
+#### Scenario: Money held only as an agent
+
+- **WHEN** Giving posts money that the organization holds only as an agent
+- **THEN** its release books a liability and no revenue
 
 ### Requirement: Every Subledger Ties To Its Control Account
 
@@ -156,7 +172,7 @@ Payroll and other journals MUST be imported from a balanced file. This covers ho
 
 ### Requirement: Activity Waits For Its Owner
 
-A kind of activity whose source, or whose part of this ledger, has not shipped MUST be refused in Native books. Until Phase 15 ships, this covers cash and check gifts with their deposits. It also covers donor-advised fund grants, pledge and recurring feeds, and paid events until their owners ship them. Core MUST NOT offer another way to post the same cash meanwhile.
+A kind of activity whose source has not shipped MUST be refused in Native books. Until Phase 15 ships, this covers cash and check gifts with their deposits. It also covers donor-advised fund grants, pledge feeds, and paid events until their owners ship them. A monthly gift that Giving has posted is an ordinary gift. Core MUST NOT offer another way to post the cash of a refused activity meanwhile.
 
 #### Scenario: A check deposit before Phase 15
 
@@ -168,6 +184,21 @@ A kind of activity whose source, or whose part of this ledger, has not shipped M
 - **WHEN** such an entity prepares to start Native books
 - **THEN** Core tells it, before it starts, that it cannot close a year until Phase 15
   ships, because its deposits would stay unexplained
+
+#### Scenario: A monthly card gift
+
+- **WHEN** Giving posts the next gift of a monthly card giver
+- **THEN** it reaches the books through its release like any other gift
+
+### Requirement: Spending Is Booked By Hand Until Its Part Ships
+
+Spending is not refused. Until payables, card clearing, reimbursements and outgoing grants ship, Finance MUST be able to book what was paid or owed for them by manual or imported entry to ordinary accounts, and their control accounts stay unused.
+
+#### Scenario: Rent is paid before payables ship
+
+- **WHEN** Finance books the rent it paid and payables have not shipped
+- **THEN** the entry posts to ordinary expense and cash accounts
+- **AND** the payables control account stays unused
 
 ### Requirement: Core Waits Where The Organization Has Confirmed No Policy
 
@@ -197,7 +228,8 @@ The books MUST use Giving's Funds and add only what accounting needs. There MUST
 #### Scenario: A gift toward a missionary
 
 - **WHEN** a gift toward a missionary's support posts
-- **THEN** it posts to the program Fund that Finance has mapped for that missionary
+- **THEN** it posts to the program Fund that Phase 20's Designation Mapping gives for
+  that missionary
 - **AND** the line names the support assignment
 
 ### Requirement: Donor Terms Come From Giving And Are Never Invented
@@ -245,7 +277,7 @@ Restricted money MUST be used first when an expense meets a purpose that both ki
 
 ### Requirement: Releases From Restriction Follow The Evidence
 
-A release MUST NOT exceed what is left of its expense, across every restriction that claims it. It moves no cash and is not income. Where terms combine a purpose and a time, the last of them MUST decide. Money to be kept for ever MUST NOT be released. Every release MUST use one account role for releases, with the net-asset class on each line. A person MUST post every release that needs judgment, and an agent MAY prepare only one that rests on time alone.
+A release MUST NOT exceed what is left of its expense, or of the cost of its asset, across every restriction that claims it. It moves no cash and is not income. Where terms combine a purpose and a time, the last of them MUST decide. Money to be kept for ever MUST NOT be released. Every release MUST use one account role for releases, with the net-asset class on each line. A person MUST post every release that needs judgment, and an agent MAY prepare only one that rests on time alone.
 
 #### Scenario: The expense is corrected downward
 
@@ -309,7 +341,7 @@ Whether a gift toward a worker is the organization's own revenue, and whether it
 
 ### Requirement: A Payout That Names No Gifts Is Shared By Balance
 
-A payout that names no gifts MUST be shared in proportion over the Funds with a positive available balance at the processor. When Core can prove that a payout swept everything, it MUST move the exact signed shares that remain. A debit from the processor that Core cannot tie to gifts MUST be held unless a confirmed rule covers it.
+A payout that names no gifts MUST be shared in proportion over the Funds with a positive available balance at the processor. When Core can prove that a payout swept everything, it MUST move the exact signed shares that remain. A payout that fails, is cancelled or is reversed MUST return the same Fund shares to the processor balance. A debit from the processor that Core cannot tie to gifts MUST be held unless a confirmed rule covers it.
 
 #### Scenario: A partial and then a final payout
 
@@ -317,6 +349,12 @@ A payout that names no gifts MUST be shared in proportion over the Funds with a 
   Operating, and pays out 150.00 and then the remaining 141.30
 - **THEN** the first payout moves 50.00, 100.00 and 0.00
 - **AND** the second moves 50.00, 100.00 and -8.70
+
+#### Scenario: The bank sends a payout back
+
+- **WHEN** a payout that moved 50.00 for Ministry and 100.00 for Relief fails
+- **THEN** 50.00 and 100.00 return to the processor balance of the same two Funds
+- **AND** revenue does not change
 
 ### Requirement: An Open Dispute Is A Receivable From The Processor
 
@@ -357,6 +395,23 @@ While a card dispute is open, the money the processor took MUST be a receivable 
 - **WHEN** the processor takes more than what is left of the gift
 - **THEN** the excess belongs to no line of the gift and is held for Finance unless a
   confirmed rule covers it
+
+### Requirement: An Open Dispute Follows An Opening And A Corrected Fund
+
+An opening of Native books MUST carry each open dispute as a receivable by gift and Fund, and the decision MUST clear it in the current books. When a gift is corrected to another Fund while its dispute is open, the receivable MUST move with the disputed part, and cash MUST move only for the rest.
+
+#### Scenario: A dispute from before the opening is lost
+
+- **WHEN** a dispute that was open at the opening is lost afterwards
+- **THEN** the loss is booked once, in the Native books, and clears the receivable that
+  the opening carried
+
+#### Scenario: A disputed gift moves to another Fund
+
+- **WHEN** 40.00 of a 100.00 gift to Relief is disputed, and staff then correct the gift
+  to Ministry
+- **THEN** the receivable of 40.00 and cash of 60.00 move from Relief to Ministry
+- **AND** the decision brings the receivable to zero in Ministry
 
 ### Requirement: Expenses Say What They Were For
 
@@ -519,7 +574,8 @@ A foreign amount MUST be kept beside the entry as evidence, in its own unit. An 
   kept as evidence
 - **AND** the 65.79 counts in dollars and is booked as the entity's policy says
 - **AND** an amount missing between what was sent, received and returned stays
-  unclassified until the agreement or the entity's accountant says who bore it
+  unclassified until the agreement, or the organization's accountant or finance
+  authority, says who bore it
 
 ### Requirement: Foreign Items Are Attested Before Statements Are Issued
 
@@ -554,7 +610,13 @@ The bank reconciliation of Native books MUST read the statement rows that Phase 
 
 ### Requirement: Soft And Hard Close Mean Different Things
 
-A soft-closed period MUST take only reconciling and adjusting entries, each with a reason, from people with that specific permission, and it issues nothing final. A hard-closed period MUST take nothing. Periods MUST hard close in order. The end of a year needs no closing entries: it follows once every period of the year is hard closed and up to date, the last one under the year's own rule.
+A soft-closed period MUST take only reconciling and adjusting entries, each with a reason, from people with that specific permission, and the releases of source facts dated in it that such a person lets post. Until then such a release waits and Finance sees it. A soft close issues nothing final. A hard-closed period MUST take nothing. Periods MUST hard close in order.
+
+#### Scenario: A gift arrives during the month-end review
+
+- **WHEN** a gift dated in a soft-closed period reaches the books
+- **THEN** its release waits, and Finance sees it
+- **AND** it posts into that period once a person with that permission lets it
 
 #### Scenario: An entry into a hard-closed period
 
@@ -566,15 +628,28 @@ A soft-closed period MUST take only reconciling and adjusting entries, each with
 - **WHEN** Finance tries to hard close March while February is open
 - **THEN** Core refuses
 
+### Requirement: A Year Ends Without Closing Entries
+
+The end of a year MUST NOT need closing entries. It follows once every period of the year is hard closed and up to date, the last one under the year's own rule.
+
+#### Scenario: The last period closes
+
+- **WHEN** the last period of a year hard closes and every earlier one is up to date
+- **THEN** the year is closed and nobody writes a closing entry
+
 ### Requirement: A Hard Close Accounts For Every Source Fact
 
-A hard close MUST account for every source fact dated in the period or earlier. Each one MUST be posted, moved to a named later period under the recorded correction policy, or excluded on evidence. Every release from restriction that is due MUST be posted in this period or an earlier one, or a named person MUST have recorded why not. A release is due once an expense in the period qualifies for it, or its time has passed and nothing else is unmet. Core MUST refuse the close otherwise and say why.
+A hard close MUST account for every source fact dated in the period or earlier. Each one MUST be posted, moved to a named later period under the Correction Posting Policy, or excluded on evidence. Core MUST refuse the close otherwise and say why.
 
 #### Scenario: A late gift races the close
 
 - **WHEN** a gift dated in the period commits while the period is being closed
 - **THEN** either the close counts it or the gift is a late fact
 - **AND** it is never lost or counted twice, whichever commits first
+
+### Requirement: A Hard Close Needs Every Due Release From Restriction
+
+A hard close MUST be refused until every release from restriction that is due has been posted in this period or an earlier one, or a named person has recorded why not. A release is due once an expense in the period qualifies for it, an asset bought with the restricted money was placed in service, or its time has passed and nothing else is unmet.
 
 #### Scenario: A due release was forgotten
 
@@ -587,9 +662,15 @@ A hard close MUST account for every source fact dated in the period or earlier. 
   its release was not posted
 - **THEN** the close is refused in the same way
 
+#### Scenario: A vehicle bought with a restricted gift
+
+- **WHEN** a vehicle that a restricted gift paid for was placed in service in the period
+  and its release was not posted
+- **THEN** the close is refused in the same way
+
 ### Requirement: A Hard Close Refuses Unfinished Work
 
-A hard close MUST be refused, with the reason, while an earlier period is open or out of date, a subledger does not tie, an expense is unclassified, a cost pool is open, a restriction is overspent, an expense has more released against it than its amount, an ended dispute or card clearing has a balance, a bank or card account is neither reconciled nor under an accepted exception, a board designation is untested, or a named person has not attested to what Core cannot count.
+A hard close MUST be refused, with the reason, while an earlier period is open or out of date, a subledger does not tie, an expense is unclassified, a cost pool is open, a restriction is overspent, an expense or asset has more released against it than its amount, an ended dispute or card clearing has a balance, a bank or card account is neither reconciled nor under an accepted exception, a board designation is untested, or a named person has not attested to what Core cannot count.
 
 #### Scenario: Card clearing is not zero
 
@@ -606,8 +687,8 @@ A hard close MUST be refused, with the reason, while an earlier period is open o
 #### Scenario: What Core cannot count
 
 - **WHEN** Finance closes a period
-- **THEN** a named person attests that pay runs, statements, what an outside writer
-  keeps and payments on promises are complete
+- **THEN** a named person attests that pay runs, statements, assets placed in service,
+  what an outside writer keeps and payments on promises are complete
 
 ### Requirement: What Exists Only In The Books Is Also Recorded Outside
 
@@ -670,22 +751,34 @@ Only a person with finance authority, giving a reason, MAY reopen a hard-closed 
 
 ### Requirement: Late Facts Are Booked Openly
 
-A fact that arrives after the close is a late fact, even if it was recorded earlier and only committed later. It MUST post only as the recorded correction policy allows, and never silently across a closed year. It MUST keep its true date, the date it was found and the date it was booked.
+A fact that arrives after the hard close is a late fact, even if it was recorded earlier and only committed later. It MUST post only as the Correction Posting Policy allows, and never silently across a closed year. It MUST keep its true date, the date it was found and the date it was booked.
 
 #### Scenario: A gift commits after the close
 
 - **WHEN** a gift was recorded before the close and commits after it
-- **THEN** it is a late fact and posts as the recorded policy says
+- **THEN** it is a late fact and posts as the Correction Posting Policy says
 - **AND** the entry shows its true date, when it was found and when it was booked
 
-### Requirement: Errors In Earlier Years Are Restated Or Adjust The Opening
+### Requirement: Immaterial Errors Are Booked In The Current Period
 
-An error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements, and those of later years it changes, issued again as restated, with the originals kept. An error from before the current book, former Native books included, MUST adjust the current opening balance on its own line, as neither activity nor cash flow. A person MUST approve either one, and the accountant judges materiality. Where neither fits, statements MUST wait for a decision.
+An error that the organization's accountant or finance authority judges immaterial to every year it touches MUST be booked openly in the current open period, linked to what it corrects, with the judgment and its reason recorded. A person MUST approve it. Core MUST NOT judge whether an error is material.
+
+#### Scenario: A small error from last year
+
+- **WHEN** a small error is found in a closed year, and the organization's finance
+  authority judges it immaterial to every year it touches
+- **THEN** it is booked in the current open period, names what it corrects and shows the
+  judgment and its reason
+- **AND** the closed year is not reopened and its statements are not issued again
+
+### Requirement: Material Errors In Earlier Years Are Restated Or Adjust The Opening
+
+A material error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements, and those of later years it changes, issued again as restated, with the originals kept. A material error from before the current book, former Native books included, MUST adjust the current opening balance on its own line, as neither activity nor cash flow. A person MUST approve either one. Where neither fits, statements MUST wait for a decision.
 
 #### Scenario: Last year was wrong
 
-- **WHEN** an error is found in a closed year of the current book whose statements
-  were issued
+- **WHEN** a material error is found in a closed year of the current book whose
+  statements were issued
 - **THEN** a person reopens that year, corrects it there and closes it again
 - **AND** the statements are issued again as restated and the originals stay
 
@@ -697,23 +790,24 @@ An error in an earlier year of the current Native book MUST be corrected in its 
 
 #### Scenario: The error is older than the books
 
-- **WHEN** an error comes from before the Native books
+- **WHEN** a material error comes from before the Native books
 - **THEN** it adjusts opening net assets and is neither activity nor cash flow
 - **AND** where it changes cash, the cash flow statement starts from the adjusted
   opening cash, so that the statements still tie
 
 #### Scenario: The error is in a former Native book
 
-- **WHEN** an entity left Native books, came back with a new book, and finds an error
-  in the former one
+- **WHEN** an entity left Native books, came back with a new book, and finds a material
+  error in the former one
 - **THEN** the error adjusts the opening net assets of the current book
 - **AND** the former book is neither reopened nor written
 
 #### Scenario: Neither way fits
 
-- **WHEN** an error can be placed neither in a year of the current book nor before
-  its opening
-- **THEN** no statement it affects is issued until the entity's accountant has decided
+- **WHEN** a material error can be placed neither in a year of the current book nor
+  before its opening
+- **THEN** no statement it affects is issued until the organization's accountant or
+  finance authority has decided
 
 ### Requirement: The Statements Tie To Each Other
 

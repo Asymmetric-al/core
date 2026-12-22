@@ -1067,11 +1067,11 @@ Delivery MUST retain provider identities, exact readback, and later drift.
 
 <!-- prettier-ignore-start -->
 
-<a id="contract-20f6160ff6db5dd3b862"></a>
+<a id="contract-6df1f9a96855810aca1d"></a>
 
 ## D11 Released Accounting Is Corrected Only With Policy-permitted Compensating Releases
 
-<!-- BEGIN CONTRACT {"id":"20f6160ff6db5dd3b862","name":"D11 Released Accounting Is Corrected Only With Policy-permitted Compensating Releases"} -->
+<!-- BEGIN CONTRACT {"id":"6df1f9a96855810aca1d","name":"D11 Released Accounting Is Corrected Only With Policy-permitted Compensating Releases"} -->
 
 An Accounting Release that has crossed its release fence MUST never reopen or
 mutate. A later source-owned correction MUST create a new signed source effect
@@ -1085,8 +1085,10 @@ preserved independently. Staff MAY choose only a currently permitted
 treatment; Asym MUST NOT silently backdate, choose a period, change provider
 locks, store a close password, or determine materiality. For External books it
 also MUST NOT prepare a restatement. For Native books an earlier-year error
-follows the `fund-accounting-ledger` capability, where a person approves the
-correction and the statements are issued again as restated.
+follows the `fund-accounting-ledger` capability instead: the organization's
+accountant or finance authority judges whether it is material, a person approves
+the correction, and after a material error the statements are issued again as
+restated.
 
 The closed **Correction Cause** catalog MUST contain exactly: subsequent
 economic event; source fact correction; accounting policy or mapping
@@ -1344,6 +1346,104 @@ accounting, the recommended setup and release path MUST omit redundant
 selectors, keep advanced controls behind progressive disclosure, present the
 one exception-owned next action when intervention is required, and avoid
 needless confirmation steps for reversible or non-destructive actions.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-67e81dda11559087397d"></a>
+
+## D4 Each Release Couples Typed Posting Intent To One Balanced Canonical Effect
+
+<!-- BEGIN CONTRACT {"id":"67e81dda11559087397d","name":"D4 Each Release Couples Typed Posting Intent To One Balanced Canonical Effect"} -->
+
+Every Accounting Release MUST combine one typed **Accounting Posting Intent**
+with one exact provider-neutral **Canonical Accounting Effect**. They MUST be
+inseparable views of one release authority.
+
+The Posting Intent MUST freeze exact source identity and version, tenant, Legal
+Entity, source family, economic purpose, currency and amount scale, civil and
+accounting date basis, economic-event date, resolved accounting date and
+period, source eligibility and exclusion evidence, semantic accounting-policy
+identity, version, and digest, posting-owner interval, source-set digest,
+deterministic input ordering, and correction lineage. The release MUST also pin
+the exact builder, mapping, and allocation-algorithm versions and, for a
+QuickBooks Online company or Xero organization, the Posting Profile, compiler,
+and adapter versions used at their respective boundaries.
+
+The Canonical Accounting Effect MUST contain integer-minor-unit or declared-
+scale lines in exactly one currency. Every line MUST have a stable identifier
+and ordinal, one closed account role, bounded semantic dimensions, and either
+one positive debit or one positive credit but never both. Debits MUST equal
+credits exactly. The effect MUST have deterministic canonical serialization
+and a digest that is byte-equivalent for identical frozen inputs and governing
+versions.
+
+Contribution versus exchange activity, conditional versus unconditional
+support, donor restriction versus internal Designation, and natural versus
+functional expense MUST remain separate semantic concepts. No policy, profile,
+mapping, carrier, compiler, or provider adapter may silently collapse one into
+another.
+
+An authorized accountant or finance authority MUST confirm prospective
+semantic accounting-policy versions. Phase 20 MAY enforce mechanics and
+source coverage but MUST NOT claim GAAP certification, determine materiality,
+or replace accountant judgment. Provider compilers MUST prove effect
+equivalence and MUST NOT invent accounting treatment.
+
+Staff review MUST use one progressive surface in this order: **What
+happened**, **How it will be recorded**, and an explicitly unsent
+**QuickBooks/Xero preview**. For Core's own ledger the review has no provider
+preview. Clean proved rows MAY remain collapsed; grouped exceptions MUST retain
+their exact cause and owning authority.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-87b1f995c01fb5642eee"></a>
+
+## D5 Posting Profiles Are Bounded Goal-led Provider-native And Prospective
+
+<!-- BEGIN CONTRACT {"id":"87b1f995c01fb5642eee","name":"D5 Posting Profiles Are Bounded Goal-led Provider-native And Prospective"} -->
+
+Each configured Legal Entity and QuickBooks Online or Xero destination MUST have
+exactly one active, prospective, versioned **Posting Profile bundle** before
+source-purpose work can be admitted. An unconfigured pair MAY have no active
+bundle, but it MUST admit no work. A release for Core's own ledger has no Posting
+Profile and MUST NOT wait for one. The bundle MUST contain exactly one certified
+provider-native recipe and permitted grain for each supported source-purpose
+family:
+
+- online processor settlement;
+- offline Deposit Group;
+- cleared paid expense;
+- genuine unpaid obligation;
+- correction or reversal derived from the original recipe; and
+- exceptional accountant adjustment.
+
+The guided defaults MUST be fund summary for online processor settlement, gift
+detail for offline Deposit Groups, and approved-line detail for approved
+expenses. Staff MAY select another certified grain only when the exact
+destination capability and current Certified Execution Envelope prove it safe.
+An exceptional accountant adjustment MAY use QBO `JournalEntry` or Xero
+`ManualJournal`; those resources MUST NOT be a fallback for another unsupported
+or failed source-purpose recipe.
+
+Posting Profiles MUST control provider representation and detail only. They
+MUST NOT change source facts, accounting recognition, Canonical Accounting
+Effects, mapping truth, dates, currencies, restrictions, or delivery evidence.
+Asym MUST own and certify the bounded provider-native recipes; tenants MUST NOT
+author executable accounting code or arbitrary field rules.
+
+Activation MUST validate destination capabilities, mappings, Carrier Plans,
+volume shape, report visibility, and posting ownership. Profile versions MUST
+be immutable and prospective, and released work MUST remain pinned to its
+effective version.
 
 <!-- END CONTRACT -->
 

@@ -323,7 +323,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-acf32ebb65
 
 Every Accounting Release MUST combine one typed **Accounting Posting Intent** with one exact provider-neutral **Canonical Accounting Effect**.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-d1d7d5cfc4ec137441db` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-67e81dda11559087397d` MUST apply without exception.
 
 #### Scenario: A complete balanced intent is released
 
@@ -374,6 +374,14 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-d1d7d5cfc4
 - AND the provider preview remains labelled unsent until delivery evidence
   exists
 
+#### Scenario: Staff review a release for Core's own ledger
+
+- GIVEN the Legal Entity's current Accounting Destination is Core's own ledger
+- WHEN authorized staff open an eligible release review
+- THEN the product presents What happened and How it will be recorded in that
+  order
+- AND there is no provider preview
+
 #### Scenario: Accounting policy changes after a release
 
 - GIVEN a release pins an active semantic policy version
@@ -383,9 +391,9 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-d1d7d5cfc4
 
 ### Requirement: D5 Posting Profiles Are Bounded Goal-led Provider-native And Prospective
 
-Each configured Legal Entity and Accounting Destination MUST have exactly one active, prospective, versioned **Posting Profile bundle** before source-purpose work can be admitted.
+Each configured Legal Entity and QuickBooks Online or Xero destination MUST have exactly one active, prospective, versioned **Posting Profile bundle** before source-purpose work can be admitted. A release for Core's own ledger has no Posting Profile.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-60d2a74b38849ea795b1` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-87b1f995c01fb5642eee` MUST apply without exception.
 
 #### Scenario: Staff choose a goal-led posting grain
 
@@ -676,7 +684,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-6c46d02714
 
 An Accounting Release that has crossed its release fence MUST never reopen or mutate.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-20f6160ff6db5dd3b862` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-6df1f9a96855810aca1d` MUST apply without exception.
 
 #### Scenario: A current-period correction is permitted
 
@@ -733,6 +741,14 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-20f6160ff6
 - THEN Phase 20 shows the exact original and proposed effects and escalates to
   the tenant's accountant
 - AND it makes no GAAP, materiality, or restatement decision
+
+#### Scenario: The books are Core's own ledger
+
+- GIVEN the Legal Entity's books are Native
+- WHEN an error in an earlier year is found
+- THEN it follows the `fund-accounting-ledger` capability, where the organization's
+  accountant or finance authority judges whether it is material
+- AND Asym makes no materiality decision
 
 ### Requirement: D12 Tenants Control Release Cadence Through One Atomic Readiness Fence
 

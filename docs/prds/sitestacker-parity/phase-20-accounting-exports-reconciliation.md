@@ -192,7 +192,7 @@ The ordinary experience is deliberately quiet:
    artifact, and adapter boundary.
 10. Asym assists accounting handoff and tie-out without becoming the general
     ledger, bank ledger, AP system, or final reconciliation authority of a Legal
-    Entity whose books are External, and without becoming anyone's tax engine.
+    Entity whose books are not Native, and without becoming anyone's tax engine.
 
 ## User Stories
 
@@ -2906,7 +2906,8 @@ Legal Entity choose where its books live: Not managed in Core (where every entit
 starts), External (one QBO company or Xero organization), or Native (Core's own
 ledger). This document was written for External books, and every sentence about
 QBO or Xero as the authority for the books holds for them. The sentences that
-stated it for every Legal Entity were amended in place on that date.
+stated it for every Legal Entity were amended in place on that date. That this phase
+is no general ledger holds for every Legal Entity whose books are not Native.
 
 Core's own ledger is a third kind of Accounting Destination on this phase's
 accounting root, beside a QBO company and a Xero organization. Connecting,
@@ -2916,8 +2917,9 @@ ADR-0246 adds no condition to them. All three kinds share the accounting policy
 
 - An External release uses one delivery lane, as this document says. A Native
   release passes the same fence and is posted to Core's ledger. It has no
-  connection, Carrier Plan, Provider Delivery Plan, delivery lane or provider
-  operation, and does not wait for them.
+  connection, Posting Profile, Carrier Plan, Provider Delivery Plan, delivery lane
+  or provider operation, and does not wait for them. The Designation Mapping (D6)
+  gives it the program Fund of a missionary's gift, with no provider binding.
 - For Native books Core suggests D12's automatic release. A rule of the books, such
   as a closed period, can still hold a release, and Finance sees why.
 - Each destination derives its own balanced effect from the same source fact. A

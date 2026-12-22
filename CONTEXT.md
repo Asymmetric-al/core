@@ -6993,7 +6993,7 @@ fallback, unmodeled provider defaults
 The prospective, versioned selection of an approved posting grain and
 product-owned provider-native recipes for one Legal Entity and Accounting
 Destination. It controls representation, not source truth or accounting
-policy.
+policy. A release for Native books has none (ADR-0246).
 _Avoid_: an arbitrary recipe builder, per-release selection, a mutable active
 profile, provider representation changing economic meaning
 
@@ -7142,7 +7142,8 @@ source facts and governing D4 policy/effect, D5 Posting Profile/recipe, D6
 Designation Mapping, provider Carrier Plan, compiler, adapter, and
 provider-contract versions. It is neither an external provider record nor proof
 that delivery or reconciliation succeeded. A release for Native books is posted to
-Core's ledger and has no Carrier Plan, adapter or delivery lane (ADR-0246).
+Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane
+(ADR-0246).
 _Avoid_: a mutable export batch, editing a release after provider delivery, one
 release spanning incompatible destinations
 

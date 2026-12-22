@@ -9,7 +9,7 @@ OpenSpec and this proposed capability delta follow the repository source-of-
 truth order.
 
 Phase 20 is an accounting handoff and operations product. It does not become
-the general ledger of a Legal Entity whose books are External. For Native books
+the general ledger of a Legal Entity whose books are not Native. For Native books
 it supplies the release, and Core's ledger posts it
 ([ADR-0246](../../../docs/adr/0246-native-nonprofit-fund-accounting-ledger.md)). Source domains continue to own gifts, allocations,
 offline batches, corrections, expenses, reimbursements, and Field Accounts.

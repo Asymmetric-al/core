@@ -8,9 +8,10 @@ stored and enforced is left to the build. Nothing here is built yet.
 [ADR-0246](../../../docs/adr/0246-native-nonprofit-fund-accounting-ledger.md)
 holds the decision. The deltas in `specs/` hold the requirements. The Phase 20
 change `add-accounting-exports-reconciliation` holds the accounting root, the
-destinations, the policy, the release path, the bank evidence and the delivery to
-outside companies. Native books extend those and do not repeat them. Where Phase 20 text describes QuickBooks Online or
-Xero as the books, it describes External books.
+destinations, the policy, the designation mapping, the correction policy, the
+release path, the bank evidence and the delivery to outside companies. Native books
+extend those and do not repeat them. Where Phase 20 text describes QuickBooks Online
+or Xero as the books, it describes External books.
 
 ## What is affected
 
@@ -52,20 +53,23 @@ posting owner for each kind of fact. A separate register of books and writers wo
 state the same facts twice, and the two could disagree. So the state of an entity's
 books is read from its current destination: none, a QuickBooks company or Xero
 organization, or Core's ledger. A release for Core's ledger goes through the same
-fence (#1063) with no connection, Carrier Plan, delivery plan or lane. It must not
-wait for work that only a provider needs.
+fence (#1063) with no connection, Posting Profile, Carrier Plan, delivery plan or
+lane. It must not wait for work that only a provider needs.
 
 **3. One release, two effects.** External and Native derive their own balanced
 effect from the same source fact. A test compares the two on amounts, Funds and
 fees. They need not be the same bytes, because a Native entry also balances in
-every Fund.
+every Fund. Both come from the one compiler of #1053. For Core's ledger it also puts
+the Fund on every line and refuses an effect that does not balance within each Fund.
+It adds no balancing line, and there is no second compiler.
 
-**4. A late fact goes to the current books.** Choosing the books by the date of
-the fact would write to books that are closed or gone. The entry keeps its true
-date. A Native release follows Phase 20's cadence policy, for which Core suggests
-automatic release, and a rule of the books can still hold it. Finance sees what is
-held and why. A fact dated before the opening follows the recorded correction
-policy, so that it never passes silently for current activity.
+**4. A late fact goes to the current books after a move to or from Native books.**
+Choosing the books by the date of the fact would write to books that are closed or
+gone. The entry keeps its true date. A Native release follows Phase 20's cadence
+policy, for which Core suggests automatic release, and a rule of the books can still
+hold it. Finance sees what is held and why. A fact dated before the opening follows
+Phase 20's Correction Posting Policy (#1090), so that it never passes silently for
+current activity.
 
 **5. The database refuses what the rules forbid.** An unbalanced entry, a changed
 entry or a posting into a hard-closed period is refused by the database itself and
@@ -159,7 +163,9 @@ later parts, groups 10 to 17, belong to the same change and add the rest.
 
 - It opens on the first day of a fiscal year. Mid-year openings come later, and so
   does moving between Native books and a connected QuickBooks company or Xero
-  organization.
+  organization. Leaving Native books comes with group 16, and Core says so before
+  the entity starts. Until then the entity can export its trial balance and the
+  auditor's export, and its books stay in Core.
 - Payroll and ordinary expenses come in as imported or manual entries. Bills,
   reimbursements and card clearing come later.
 - Promises to give are journal entries with a workpaper.
@@ -181,22 +187,15 @@ with it starts. Until then nothing here may be read as an answer.
   holds new releases while the change is under way. The final close needs the facts
   dated before the boundary, and the old books must not get those dated after it.
   Which facts wait, and which still go to the old books? (Tasks 16.3 and 16.4)
-- **A dispute that crosses an opening or an exit.** The processor took the money
-  before the entity changed books, and the dispute is decided afterwards. Which
-  books hold the receivable, and what does the decision clear? (Tasks 5.3, 6.2 and
-  16.4)
-- **A Fund corrected during a dispute.** Staff correct a gift to another Fund
-  while its dispute is open. How does the receivable follow, so that it still
-  ends at zero in each Fund? (Task 5.3)
+- **A dispute that crosses an exit.** The processor took the money before the entity
+  left Native books, and the dispute is decided afterwards. Which books hold the
+  receivable, and what does the decision clear? (Task 16.4)
 - **An unpaid bill from before the opening.** It is found after the start. Payables
-  take postings only from bills, and the correction belongs in opening net assets.
-  How does the bill reach the payables control account? (Task 10.1)
+  take postings only from bills, and if the error is material its correction belongs
+  in opening net assets. How does the bill reach the payables control account? (Task 10.1)
 - **A correction, after leaving, of something Native books booked.** The outside
   company that is current now holds no entry to correct. How is the correction
   delivered there? (Task 16.4)
-- **An immaterial error in an earlier Native year.** The accountant judges
-  whether an error is material. If it is not, is the year still reopened and
-  restated, or is the error booked in the current period? (Task 3.5)
 
 ## Rollback
 

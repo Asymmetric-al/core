@@ -89,10 +89,6 @@
       provider-credential, and expense-handoff writer. Record one source-family
       posting owner and keep only that source family dark until its cutover
       proof exists; other certified families may proceed independently.
-- [ ] 1.4 When the Accounting Destination is Core's own ledger (ADR-0246), freeze the
-      release at the same fence with no connection, Carrier Plan, Provider Delivery
-      Plan or delivery lane, and do not wait for them. A release for QBO or Xero is
-      unchanged.
 
 ## 2. Public Service And Canonical Persistence
 

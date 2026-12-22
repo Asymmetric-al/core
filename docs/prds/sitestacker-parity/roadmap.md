@@ -1281,9 +1281,9 @@ fee-cover-first uncovered-cost attribution mode. Local settlement currency
 matching the QBO home or Xero base currency is the default; retained foreign
 settlement lanes require explicit end-to-end proof. Phase 21 later owns expense
 reports and supplies only an immutable Approved Expense Snapshot plus
-PII-minimized Accounting-Ready Expense Handoff. For External books Asym never
-becomes the GL: QBO/Xero owns accepted records, books, periods,
-translation/revaluation, and final bank reconciliation.
+PII-minimized Accounting-Ready Expense Handoff. Unless the books are Native, Asym
+never becomes the GL. For External books QBO/Xero owns accepted records, books,
+periods, translation/revaluation, and final bank reconciliation.
 
 Phase 21 D5 identifies one future source root, but the current Phase 20
 generation keeps the entire support-reallocation source family unsupported and
@@ -6119,7 +6119,7 @@ The **post-launch international compliance phase** extending Phase 18/19 jurisdi
 
 #### What this phase is
 
-Complete, built-in fund accounting in Core, as a **third choice of books** beside QuickBooks Online and Xero ([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), [AL-3551](https://github.com/Asymmetric-al/core/issues/3551)). Each Legal Entity chooses for itself, and one that chooses nothing keeps its books outside Core. QuickBooks Online and Xero keep every function and condition that Phase 20 gives them, and gain none.
+Complete, built-in fund accounting in Core, as a **third choice of books** beside QuickBooks Online and Xero ([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), [AL-3551](https://github.com/Asymmetric-al/core/issues/3551)). Each Legal Entity chooses for itself, and one that chooses nothing has no books managed in Core. QuickBooks Online and Xero keep every function and condition that Phase 20 gives them, and gain none.
 
 **Primary surface:** Mission Control Finance. **Stable slug:** `native-fund-accounting`. **Specification:** [`add-native-fund-accounting-ledger`](../../../openspec/changes/add-native-fund-accounting-ledger/proposal.md).
 
@@ -6127,7 +6127,7 @@ Complete, built-in fund accounting in Core, as a **third choice of books** besid
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 7, 12, 13 and 20. Core's ledger is a third kind of Accounting Destination on Phase 20's accounting root, so it needs that root, the accounting policy, the typed Posting Intent, the release fence and the bank evidence. It does not need a QuickBooks or Xero connection. It has its own entry because Phase 20's scope is closed under D1–D20 and holds no general ledger.
+**Starting dependencies:** Phases 7, 12, 13 and 20. Core's ledger is a third kind of Accounting Destination on Phase 20's accounting root, so it needs that root, the accounting policy, the typed Posting Intent, the designation mapping, the release fence and the bank evidence. It does not need a QuickBooks or Xero connection. It has its own entry because Phase 20's scope is closed under D1–D20 and holds no general ledger.
 
 Phases 15, 16 and 21 feed it when they ship, with cash and check deposits, promises to give, and expenses and card evidence. Phase 31 is the ground for agents. None of them holds up the first release.
 

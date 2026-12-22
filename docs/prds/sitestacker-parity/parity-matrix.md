@@ -322,8 +322,8 @@ questions**. Benchmark source root: `https://sitestacker.training`.
   bounded source-labelled Bank Match, immutable balanced Accounting Releases,
   mutually exclusive direct-QBO/direct-Xero or artifact delivery lanes, exact
   provider readback, drift detection, append-only compensation, and an
-  accounting-ready Phase 21 expense seam. For External books Asym assists finance
-  but does not become the GL or own final bank reconciliation. (v)
+  accounting-ready Phase 21 expense seam. Unless the books are Native, Asym
+  assists finance but does not become the GL or own final bank reconciliation. (v)
 - **Depends on:** Phases 2, 3, 4, 7, 12, 13, 14, and 15; Phase 21 supplies
   approved expense facts later without blocking the contribution/payout
   accounting spine.
