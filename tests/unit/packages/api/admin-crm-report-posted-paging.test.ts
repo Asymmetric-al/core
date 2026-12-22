@@ -599,57 +599,73 @@ describe("FR-03 staff money report over posted lines changing while it is read",
     ).toContain(report.totals.amountCents);
   });
 
-  it("never says complete at a searched total the ledger never held when a donor is renamed into the search after a gift of the search was refunded", async () => {
-    const ledger = ledgerOf(2500);
+  it.each([
+    { pass: 1, read: "pass 1's donor read" },
+    {
+      pass: 2,
+      read: "pass 2's donor read, after both passes read the same posted lines",
+    },
+  ])(
+    "never says complete at a searched total the ledger never held when a donor is renamed into the search after a gift of the search was refunded, at $read",
+    async ({ pass }) => {
+      const ledger = ledgerOf(2500);
 
-    const donorNames = new Map([
-      ["donor-7", "Ada Lovelace"],
-      ["donor-8", "Grace Hopper"],
-    ]);
+      const donorNames = new Map([
+        ["donor-7", "Ada Lovelace"],
+        ["donor-8", "Grace Hopper"],
+      ]);
 
-    const instants = [searchedTotal(ledger, donorNames, "Ada")];
-    let fired = false;
+      const instants = [searchedTotal(ledger, donorNames, "Ada")];
+      let donorReads = 0;
+      let fired = false;
 
-    const { client } = ledgerServer(ledger, {
-      donorNames,
-      beforeServing: (route, lines) => {
-        if (fired || route !== "donors") {
-          return;
-        }
+      const { client } = ledgerServer(ledger, {
+        donorNames,
+        beforeServing: (route, lines) => {
+          if (route !== "donors") {
+            return;
+          }
 
-        fired = true;
-        const refunded = lines.find((line) => line.gift === giftId("a", 7));
+          donorReads += 1;
 
-        if (!refunded) {
-          throw new Error("The ledger has no gift of donor-7");
-        }
+          if (donorReads !== pass) {
+            return;
+          }
 
-        refunded.cents -= 300;
-        instants.push(searchedTotal(lines, donorNames, "Ada"));
-        donorNames.set("donor-8", "Ada Byron");
-        instants.push(searchedTotal(lines, donorNames, "Ada"));
-      },
-    });
+          fired = true;
+          const refunded = lines.find((line) => line.gift === giftId("a", 7));
 
-    const report = await buildAdminCrmReport({
-      params: {
-        filters: { dateFrom: null, dateTo: null, search: "Ada" },
-        slice: "donors",
-      },
-      sessionClient: client,
-      tenantId: TENANT_A,
-      viewerAudience: "finance",
-    });
+          if (!refunded) {
+            throw new Error("The ledger has no gift of donor-7");
+          }
 
-    expect(fired, "the refund and the rename landed during the read").toBe(
-      true,
-    );
-    expect(report.completeness.complete).toBe(true);
-    expect(
-      instants,
-      "a complete searched total is one the ledger and the donor names held together",
-    ).toContain(report.totals.amountCents);
-  });
+          refunded.cents -= 300;
+          instants.push(searchedTotal(lines, donorNames, "Ada"));
+          donorNames.set("donor-8", "Ada Byron");
+          instants.push(searchedTotal(lines, donorNames, "Ada"));
+        },
+      });
+
+      const report = await buildAdminCrmReport({
+        params: {
+          filters: { dateFrom: null, dateTo: null, search: "Ada" },
+          slice: "donors",
+        },
+        sessionClient: client,
+        tenantId: TENANT_A,
+        viewerAudience: "finance",
+      });
+
+      expect(fired, "the refund and the rename landed during the read").toBe(
+        true,
+      );
+      expect(report.completeness.complete).toBe(true);
+      expect(
+        instants,
+        "a complete searched total is one the ledger and the donor names held together",
+      ).toContain(report.totals.amountCents);
+    },
+  );
 
   it("reads 2,500 posted gifts over three pages as the whole period with the ledger's exact total when nothing changes", async () => {
     const ledger = ledgerOf(2500);
