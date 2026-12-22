@@ -905,6 +905,14 @@ describe("CRM relationships workspace", () => {
   });
 
   describe("below the md breakpoint", () => {
+    function openSummary() {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Relationship summary" }),
+      );
+
+      return screen.getByRole("region", { name: "Relationship summary" });
+    }
+
     const innerWidth = window.innerWidth;
     beforeEach(() => {
       window.innerWidth = 390;
@@ -916,9 +924,7 @@ describe("CRM relationships workspace", () => {
     it("keeps the four summary figures compact in the shared metric cards", () => {
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
-      const summary = screen.getByRole("region", {
-        name: "Relationship summary",
-      });
+      const summary = openSummary();
 
       // The shared MetricCard, so the totals read like every other module's.
       const cards = summary.querySelectorAll('[data-slot="metric-card"]');
@@ -961,9 +967,7 @@ describe("CRM relationships workspace", () => {
     it("gives every summary card a line from the data, compact on phones", () => {
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
-      const summary = screen.getByRole("region", {
-        name: "Relationship summary",
-      });
+      const summary = openSummary();
 
       const cards = [
         ...summary.querySelectorAll<HTMLElement>('[data-slot="metric-card"]'),
@@ -993,9 +997,7 @@ describe("CRM relationships workspace", () => {
       );
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
-      const summary = screen.getByRole("region", {
-        name: "Relationship summary",
-      });
+      const summary = openSummary();
 
       expect(within(summary).getByText("From Member Care")).toBeTruthy();
     });
@@ -1344,14 +1346,30 @@ describe("CRM relationships workspace", () => {
     expect(screen.getByText("No CRM relationships")).toBeTruthy();
     const sources = screen.getByRole("group", { name: "Data sources" });
     expect(within(sources).getByText("Mission Control")).toBeTruthy();
+
+    const details = screen.getByRole("button", {
+      name: "About this report",
+      expanded: false,
+    });
+
+    expect(screen.queryByText(/read-only summary/)).toBeNull();
+    fireEvent.click(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/filters only affect the list/i)).toBeTruthy();
     // Plain-language boundary notes, not the API's engineering copy.
     expect(
       screen.getByText(/Commitments are a read-only summary/),
     ).toBeTruthy();
+    expect(screen.getByText(/Contributions.*gift records/i)).toBeTruthy();
+    expect(
+      screen.getByText(/only active pledges.*monthly.*currency/i),
+    ).toBeTruthy();
     expect(screen.queryByText(/local read-only overlay/)).toBeNull();
     // Everyday care activity is listed; only sensitive entries are left out.
     expect(
-      screen.getByText(/sensitive care entries are always left out/),
+      screen.getByText(
+        /Member Care.*sensitive care entries are always left out/i,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/unless you have care access/)).toBeNull();
   });
