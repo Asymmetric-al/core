@@ -341,7 +341,9 @@ for (const viewport of [
           page.getByText(/giving activity for Avery Donor/i),
         ).toBeVisible();
         await expect(
-          page.getByText(/checks and bank transfers.*import/i),
+          page.getByText(
+            /^Checks and bank transfers .*import aren’t shown yet/u,
+          ),
         ).toBeVisible();
         const yearText = yearSelect.getByText(String(year), { exact: true });
         await expect(yearText).toBeVisible();
