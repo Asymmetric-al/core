@@ -1455,10 +1455,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         timeout: 60_000,
       });
       await expect(retry).toHaveText("Try again");
-      await expect(more).toContainText("Updates couldn’t load right now.");
+      await expect(more).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+        1,
+      );
       await expect(
-        more.getByRole("button", { name: "Try again" }),
-      ).toBeVisible();
+        latest.getByRole("link", { name: "Go to Updates" }),
+      ).toHaveAttribute("href", "/donor-dashboard/feed");
       const failedLoads = feedRequests.length;
       expect(failedLoads).toBe(4);
       await snap(
@@ -1470,8 +1473,6 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         await axeViolations(page, testInfo, "donor-overview-updates-error"),
       ).toEqual([]);
 
-      // Try again from the keyboard: it keeps focus while the retry runs,
-      // and both cards show the one shared retry.
       await heading.click();
       await tabTo(page, retry);
       feedLoads = true;
@@ -1480,9 +1481,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(retry).toHaveText("Trying again…");
       await expect(retry).toBeFocused();
       await expect(retry).toHaveAttribute("aria-disabled", "true");
+      await expect(more).toHaveCount(0);
       await expect(
-        more.getByRole("button", { name: "Trying again…" }),
-      ).toBeVisible();
+        page.getByRole("button", { name: "Trying again…" }),
+      ).toHaveCount(1);
       await expect.poll(() => feedRequests.length).toBe(failedLoads + 1);
       // Pressing it again while it retries sends nothing more.
       await page.keyboard.press("Enter");
@@ -2923,6 +2925,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     }, testInfo) => {
       await signIn(page, MISSIONARY_APP, viewport);
       const draftRequests: string[] = [];
+      const publishedQueries = new Set<string>();
       // Drafts fail to load until the test lets them through.
       let draftsLoad = false;
       let hold: ReturnType<typeof deferred> | null = null;
@@ -2937,9 +2940,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             return;
           }
 
-          const status = new URL(request.url()).searchParams.get("status");
+          const { searchParams } = new URL(request.url());
 
-          if (status !== "draft") {
+          if (searchParams.get("status") !== "draft") {
+            publishedQueries.add(searchParams.toString());
             await json(route, { posts: [PUBLISHED_UPDATE] });
 
             return;
@@ -2980,6 +2984,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(
         page.getByRole("heading", { name: PUBLISHED_UPDATE.title }),
       ).toBeVisible();
+      expect([...publishedQueries]).toEqual(["status=published&scope=own"]);
 
       // To the Drafts tab from the keyboard.
       await publishedTab.click();
@@ -3046,7 +3051,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       expect(draftRequests).toHaveLength(initialLoads + 2);
 
       for (const url of draftRequests) {
-        expect(new URL(url).searchParams.toString()).toBe("status=draft");
+        expect(new URL(url).searchParams.toString()).toBe(
+          "status=draft&scope=own",
+        );
       }
 
       await attachJson(testInfo, "draft-requests", draftRequests);
