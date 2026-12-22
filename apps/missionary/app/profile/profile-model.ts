@@ -1,7 +1,6 @@
 import { custodyImagePath } from "@asym/database/media-address";
 
 export const TAGLINE_MAX_LENGTH = 100;
-export const BIO_MIN_WORDS = 200;
 export const BIO_MAX_WORDS = 600;
 export const BIO_MAX_CHARS = 3500;
 

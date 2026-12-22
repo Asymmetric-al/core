@@ -478,9 +478,11 @@ function DetailDrawerNoteComposer({
 }
 
 function DetailDrawerTimeline({
+  activityTruncated = false,
   state,
   timeline,
 }: {
+  activityTruncated?: boolean;
   state: Exclude<DetailState, "error">;
   timeline: DrawerTimelineEntry[];
 }) {
@@ -555,6 +557,11 @@ function DetailDrawerTimeline({
       <h3 id={headingId} className="text-sm font-semibold text-foreground">
         Timeline
       </h3>
+      {activityTruncated && state === "ready" ? (
+        <p className="text-xs text-muted-foreground">
+          Shows the 50 most recent activities; older ones aren&apos;t listed.
+        </p>
+      ) : null}
       {content}
     </section>
   );
@@ -809,7 +816,11 @@ function DetailDrawerActivityTab({
 
   if (timeline.length > 0) {
     timelineSection = (
-      <DetailDrawerTimeline state="ready" timeline={timeline} />
+      <DetailDrawerTimeline
+        activityTruncated={detail?.timelineActivityTruncated}
+        state="ready"
+        timeline={timeline}
+      />
     );
   } else if (detailState !== "error") {
     timelineSection = (
