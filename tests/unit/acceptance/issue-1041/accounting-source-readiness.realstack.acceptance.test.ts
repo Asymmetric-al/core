@@ -42,7 +42,10 @@ import {
   tryDeclare,
   withCommittedReadyFamily,
 } from "./accounting-source-readiness-harness";
-import type { Declaration, Family } from "./accounting-source-readiness-harness";
+import type {
+  Declaration,
+  Family,
+} from "./accounting-source-readiness-harness";
 
 const TRAIL = "private.accounting_source_readiness_changes";
 
@@ -277,6 +280,7 @@ describe.skipIf(!ADMIN_URL)(
           expectedRevision: 0,
           commandId: randomUUID(),
         });
+
         const second = {
           tenant: org.tenant,
           entity: await addEntity(db, org.tenant),
@@ -301,11 +305,13 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           admissions(db, { tenant: other.tenant, entity: second.entity }),
         ).resolves.toEqual(allDarkBut());
+
         const crossed = await tryDeclare(
           db,
           { tenant: other.tenant, entity: second.entity },
           "deposit_groups",
         );
+
         expect(crossed.code).toBe("23503");
       });
     });
@@ -320,10 +326,12 @@ describe.skipIf(!ADMIN_URL)(
           org.tenant,
         ]);
         await role(db, "tenant_guard");
+
         const { rows } = await db.query(
           "SELECT private.accounting_source_admission($1, $2, 'deposit_groups', 1, 'frozen_deposit_group') AS r",
           [other.tenant, other.entity],
         );
+
         expect(rows).toEqual([{ r: "not_recorded" }]);
         expect((await db.query(`SELECT 1 FROM ${TRAIL}`)).rowCount).toBe(0);
       });
@@ -474,6 +482,7 @@ describe.skipIf(!ADMIN_URL)(
             {},
             name,
           );
+
           expect(declared.code, name).toBe("42501");
 
           for (const sql of name === "tenant_guard"
@@ -497,6 +506,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await role(db, null);
+
         const exposed = readRows(
           (
             await db.query(
@@ -506,6 +516,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         );
+
         expect(exposed).toEqual([]);
         await expect(trailOf(db, org)).resolves.toHaveLength(1);
       });
@@ -518,11 +529,13 @@ describe.skipIf(!ADMIN_URL)(
 
         signedIn = org.finance;
         caller.select(callerOf(org.finance, "finance"));
+
         const response = await GET(
           new NextRequest("https://admin.example.test/api/admin/accounting", {
             headers: caller.headers(),
           }),
         );
+
         expect(response.status).toBe(200);
         await expect(response.json()).resolves.toMatchObject({
           doorway: {
@@ -541,6 +554,7 @@ describe.skipIf(!ADMIN_URL)(
           "read_accounting_doorway",
           { p_tenant_id: org.tenant, p_legal_entity_id: null },
         );
+
         expect(JSON.stringify(data)).not.toMatch(
           /sha256|version|recorded_by|environment|phase|a{64}/u,
         );
@@ -573,11 +587,13 @@ describe.skipIf(!ADMIN_URL)(
         family,
         async ({ org, s1, s2, pids }) => {
           await expect(admissionOf(s2, org, { family })).resolves.toBe("ready");
+
           const waiting = declare(s1, org, family, {
             expectedRevision: 1,
             enabled: false,
             reason: "fault_found",
           });
+
           await expect(blockedBy(db, pids.s1)).resolves.toBe(true);
           await launch(s2, "COMMIT");
           await expect(waiting).resolves.toEqual({

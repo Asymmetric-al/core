@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-1042: the Accounting doorway reads each source family's readiness, and the command that admits source work (#1053) will ask for one, through postgres-owned private functions. The guard may read its own organization's readiness changes and may write none; the writer is not granted to it."
+  ],
+  "entries": [
+    "private.accounting_environment() EXECUTE",
+    "private.accounting_source_admission(uuid,uuid,text,integer,text) EXECUTE",
+    "private.accounting_source_contracts() EXECUTE",
+    "private.accounting_source_readiness(uuid,uuid) EXECUTE",
+    "private.accounting_source_readiness_changes SELECT"
+  ]
+}

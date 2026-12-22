@@ -185,6 +185,24 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(
       main.getByRole("listitem", { name: "Books: Not set up yet" }),
     ).toBeVisible();
+
+    const sources = main.getByRole("list", {
+      name: "What accounting can use",
+    });
+
+    for (const source of [
+      "Gifts and refunds",
+      "Donor credit changes",
+      "Check and cash deposits",
+      "Expenses and reimbursements",
+    ]) {
+      await expect(
+        sources.getByRole("listitem", { name: `${source}: Not ready` }),
+      ).toBeVisible();
+    }
+
+    await expect(sources.getByRole("listitem")).toHaveCount(4);
+    await expect(sources.getByRole("button")).toHaveCount(0);
     await expect(
       main.getByRole("link", { name: "Contributions" }),
     ).toHaveAttribute("href", new RegExp(`${DEMO}/contributions$`));

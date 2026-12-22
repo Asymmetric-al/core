@@ -113,11 +113,13 @@ export async function tryDeclare(
   as: string | null = null,
 ) {
   await role(db, as);
+
   const answer = await attempt(
     db,
     DECLARE,
     declareArguments(scope, family, given),
   );
+
   await role(db, null);
 
   return answer;
