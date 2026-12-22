@@ -2451,7 +2451,7 @@ Each core decision carries a required combinatorial grid; these are PRD acceptan
 
 - `tests/unit/packages/api/admin/contribution-effective-values.test.ts` — the effective-value / append-only-fold assertion pattern the posting + correction tests extend.
 - `tests/unit/packages/api/admin/contribution-operations-permissions.test.ts` — the capability-gating + SoD assertion pattern for the D5 money-OUT surviving-SoD and the D7 `finance:manage_batch_templates` gate.
-- `tests/unit/packages/api/admin/support-hub/tenant-isolation.test.ts` — the cross-tenant negative pattern; every new P15 table gets an isolation test in this shape (composite-FK + RLS).
+- `tests/unit/packages/api/admin/support-hub/in-memory-tenant-isolation.test.ts` — the cross-tenant negative pattern; every new P15 table gets an isolation test in this shape (composite-FK + RLS).
 
 ---
 

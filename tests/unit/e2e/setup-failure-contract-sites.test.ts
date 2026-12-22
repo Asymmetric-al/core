@@ -197,19 +197,19 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
   });
 });
 
-describe("CMS tenant isolation: a 5xx on the missing-page route", () => {
+describe("CMS unknown address: a 5xx on the missing-page route", () => {
   const serverError = () => ({
     goto: vi.fn(async () => ({ status: () => 503 })),
     content: async () => "<html><body></body></html>",
     locator: () => ({ innerText: async () => "" }),
   });
 
-  it("skips without the CMS flag, even under CI, and fails with the flag before any isolation assertion", async () => {
-    await import("../../e2e/cms-tenant-isolation.spec");
-    const isolation = caseTitled(/unknown tenant page paths/);
+  it("skips without the CMS flag, even under CI, and fails with the flag before any page assertion", async () => {
+    await import("../../e2e/cms-unknown-address.spec");
+    const address = caseTitled(/an unknown address answers 404/);
 
     vi.stubEnv("CI", "1");
-    const optional = await outcome(() => isolation({ page: serverError() }));
+    const optional = await outcome(() => address({ page: serverError() }));
     expect(optional).toEqual(
       expect.schemaMatching(
         skippedSetup(
@@ -220,7 +220,7 @@ describe("CMS tenant isolation: a 5xx on the missing-page route", () => {
 
     pw.skip.mockClear();
     vi.stubEnv(CMS_FLAG, "1");
-    const promised = await outcome(() => isolation({ page: serverError() }));
+    const promised = await outcome(() => address({ page: serverError() }));
     expect(promised.kind, promised.message).toBe("failed");
     expect(promised.message).toMatch(
       /^Required E2E setup unavailable: Payload public CMS route is unavailable/,
