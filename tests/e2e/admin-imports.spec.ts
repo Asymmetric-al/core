@@ -318,8 +318,17 @@ test("The file goes straight to storage and its rejected rows block the import",
     ),
   ).toBeVisible();
 
+  const file = page.getByLabel("Import file");
+  await expect(file).toHaveAccessibleDescription(
+    /UTF-8.*\.ndjson.*\.jsonl.*one JSON record per line/i,
+  );
+  await expect(file).toHaveAccessibleDescription(
+    /16,384 bytes, excluding the line break/i,
+  );
+  await expect(page.getByText(/last record.*line break/i)).toBeVisible();
+
   await page.getByLabel("Source system").fill("old-crm");
-  await page.getByLabel("Import file").setInputFiles({
+  await file.setInputFiles({
     name: "history.ndjson",
     mimeType: "application/x-ndjson",
     buffer: Buffer.from(
