@@ -17,7 +17,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 COPY .oss-scanner/debian.sources /etc/apt/sources.list.d/debian.sources
 
 # PostgreSQL 17 matches CI's disposable migration database. The six canvas
-# development libraries match scripts/github/install-canvas-deps.sh.
+# development libraries let npm build canvas from source when no prebuild loads.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl git sudo procps iproute2 tini \
     build-essential python3 python3-venv python3-yaml pkg-config \

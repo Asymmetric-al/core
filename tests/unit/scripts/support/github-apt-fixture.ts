@@ -25,7 +25,6 @@ export const POSITIVE_UPDATE_TIMEOUT_PATTERN =
 
 export const aptScripts = [
   "prepare-apt.sh",
-  "install-canvas-deps.sh",
   "install-postgresql-client.sh",
 ] as const;
 
@@ -37,10 +36,6 @@ export const updateCalls = [
 ];
 
 export const installCases = [
-  [
-    "install-canvas-deps.sh",
-    "libpixman-1-dev libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev",
-  ],
   ["install-postgresql-client.sh", "postgresql-client"],
 ] as const;
 
