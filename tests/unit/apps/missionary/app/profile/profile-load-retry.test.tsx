@@ -3,7 +3,10 @@
 import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
 import pagesRouter from "next/router";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { RetainedDraftProvider } from "@asym/ui/hooks";
+import {
+  RetainedDraftProvider,
+  SessionRetainedDraftProvider,
+} from "@asym/ui/hooks";
 import {
   act,
   cleanup,
@@ -307,15 +310,23 @@ test("announces the unavailable notice when focus left Try again before a 401 an
 
 test("shows the skeleton, not the unavailable notice, while the session is still loading", async () => {
   fetchMock.mockImplementationOnce(async () => json(200, apiProfile));
+  const session = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    input === "/api/auth/session?profile=1"
+      ? session.promise
+      : fetchMock(input, init),
+  );
 
   const tree = (owner: typeof draftTestOwner | null) => (
-    <RetainedDraftProvider owner={owner}>
-      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
-        <QueryProvider>
-          <ProfilePageClient />
-        </QueryProvider>
-      </AppRouterContext>
-    </RetainedDraftProvider>
+    <SessionRetainedDraftProvider>
+      <RetainedDraftProvider owner={owner}>
+        <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+          <QueryProvider>
+            <ProfilePageClient />
+          </QueryProvider>
+        </AppRouterContext>
+      </RetainedDraftProvider>
+    </SessionRetainedDraftProvider>
   );
 
   // No session owns drafts until auth has loaded, as on a hard load.

@@ -128,9 +128,9 @@ affected apps.
 
 The same `vercel.json` files also pin Vercel builds to root Turbo scripts:
 
-- `apps/admin/vercel.json`: `cd ../.. && bun run build:admin`
-- `apps/donor/vercel.json`: `cd ../.. && bun run build:donor`
-- `apps/missionary/vercel.json`: `cd ../.. && bun run build:missionary`
+- `apps/admin/vercel.json`: `cd ../.. && bunx bun@1.5.0 run build:admin`
+- `apps/donor/vercel.json`: `cd ../.. && bunx bun@1.5.0 run build:donor`
+- `apps/missionary/vercel.json`: `cd ../.. && bunx bun@1.5.0 run build:missionary`
 
 Those commands keep each project app-scoped while letting Turbo reuse the
 monorepo task graph and Vercel Remote Cache.

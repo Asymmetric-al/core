@@ -33,6 +33,13 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 
 ### CI gate
 
+- During a coordinated `develop` intake trial, record when a revision is
+  ready **before** waiting for a place. Check with the delivery coordinator
+  before opening a PR (including a draft), pushing an update to an open PR
+  or restarting checks. Use the [delivery runbook](../../delivery-pilot.md).
+  Continue independent review and local work while waiting. A snapshot
+  never grants authority to enqueue, cancel or retry work.
+
 - **Required CI is the whole-suite gate.** Every push to a same-repository
   pull request runs the whole unit suite, the whole acceptance suite, the
   `migrate` job, the browser smoke and the API contract check on clean
@@ -83,8 +90,9 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   repository when lint configuration or shared lint tooling changes),
   typecheck of the affected workspaces, and the verifiers whose inputs the
   push changed (it prints a skip line for the others). It runs no unit, acceptance or build stage and
-  skips `skills:verify`, `verify:eslint`, `verify:comments` and
-  `verify:supabase-client-inventory`. Required CI runs the suites, the
+  skips `skills:verify`, `verify:comments` and `verify:supabase-client-inventory`.
+  For changes to `.gitignore`, `.eslintignore` or lint suppression files it runs
+  `verify:eslint` inside the lint stage before full lint. Required CI runs the suites, the
   whole-repository lint and those verifiers on every pull request,
   and the build when the change calls for one. The shadcn upstream review
   is a separate manual check. A release to `production` runs
@@ -94,7 +102,7 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   then rerun the whole profile.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live
   GitHub required-context inventory.
-- Run focused commands while iterating. Fix formatting with `bun run format <paths>`,
+- Run focused commands while iterating. Fix formatting with `bun run format -- <paths>`,
   then run the local checks above; required CI proves the whole suites.
 - Documentation-only changes iterate on structural checks:
   `bun run format:check <files>`, plus `bunx vitest run tests/unit/docs` when
@@ -167,6 +175,13 @@ classifier, [protected paths and terms](review-risk.json), and workflow and pack
 scripts used to identify dependencies. Workflow edits, unknown changes, and other
 base branches receive High. The rule above decides the class and may assign a
 lower class than the classifier recommends.
+
+During the pilot, record the classifier's reason separately from the
+independent reader's risk decision. Identify the protected effect or mark
+the impact unknown. Keep unknown impact High pending review. Combine
+accepted feedback and actionable test failures into one repair when
+practical. Confirm the repair against the new head. The review depth,
+base refresh and discussion requirements above still apply.
 
 ### File hygiene
 

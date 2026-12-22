@@ -79,11 +79,11 @@ const h = vi.hoisted(() => {
       vi.fn<
         (name: string, args: unknown) => { data: unknown; error: unknown }
       >(),
-    calls: [] as {
+    calls: new Array<{
       name: string;
       args: unknown;
       headers: Record<string, string>;
-    }[],
+    }>(),
   };
 
   return state;

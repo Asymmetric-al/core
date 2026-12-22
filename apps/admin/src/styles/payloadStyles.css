@@ -297,6 +297,12 @@ html[data-theme="dark"] {
   display: none;
 }
 
+/* Native screens bring their own content skip link ahead of the Studio top
+   bar; Payload's would be a second. Stock screens keep Payload's. */
+.template-default:has([data-web-studio-shell]) > .skip-to-content {
+  display: none;
+}
+
 /* The native document workspace owns the title and Edit/Versions/API links;
    Payload's document header above it would repeat both. */
 .template-default__wrap:has([data-web-studio-native-document]) .doc-header {

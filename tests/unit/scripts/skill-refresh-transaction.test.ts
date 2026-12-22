@@ -4,7 +4,6 @@ import {
   cp,
   lstat,
   mkdir,
-  mkdtemp,
   readFile,
   readdir,
   readlink,
@@ -18,6 +17,8 @@ import path from "node:path";
 
 import { afterEach, assert, describe, expect, it, test } from "vitest";
 import { z } from "zod";
+
+import { createScriptFixture } from "../helpers/script-fixture";
 
 const repoRoot = process.cwd();
 const roots: string[] = [];
@@ -72,8 +73,7 @@ const emilSkills = [
 ];
 
 async function createFixture(emil = false) {
-  await mkdir(path.join(repoRoot, ".tmp"), { recursive: true });
-  const root = await mkdtemp(path.join(repoRoot, ".tmp", "skill-transaction-"));
+  const root = await createScriptFixture("skill-transaction");
   roots.push(root);
   await mkdir(path.join(root, "scripts"), { recursive: true });
   await cp(
@@ -191,7 +191,9 @@ async function instrumentFilesystem(root: string) {
     source = source.replace(needle, `  ${name} as real_${name},\n`);
   }
 
-  source += `
+  source = source.replace(
+    "await runCli();",
+    `
 async function rename(from, to) {
   if (process.env.TEST_FAULT === "occupied" && String(from).includes(".refresh-staging-")) {
     await mkdir(to, { recursive: true });
@@ -244,7 +246,9 @@ async function writeFile(target, content, ...options) {
   }
   return real_writeFile(target, content, ...options);
 }
-`;
+await runCli();
+`,
+  );
 
   return { file, source };
 }
@@ -733,6 +737,7 @@ ${copy}`,
     );
 
     expect(backups).toHaveLength(1);
+    assert.isDefined(backups[0]);
     await expect(
       readFile(
         path.join(root, "docs/ai/skills", backups[0], "SKILL.md"),
@@ -857,6 +862,7 @@ ${copy}`,
     );
 
     expect(backups).toHaveLength(1);
+    assert.isDefined(backups[0]);
     await expect(
       readFile(path.join(folder, backups[0]), "utf-8"),
     ).resolves.toBe("old ci-watcher.md\n");

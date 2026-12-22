@@ -124,8 +124,6 @@ let boneyardContributionsFixture: ContributionsDataModule["boneyardContributions
 
 const { serveGift, verifyRequests } = contributionRequests();
 
-let loadMockAdminContributions: UseAdminContributionsModule["loadMockAdminContributions"];
-let mockContributions: ContributionsDataModule["mockContributions"];
 let windowConfirmDescriptor: PropertyDescriptor | undefined;
 let invalidateContributionOperationQueries: InvalidateContributionOperationQueries;
 
@@ -488,9 +486,6 @@ async function loadEnvSensitiveModules() {
     await import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-query")
   ).invalidateContributionOperationQueries;
   boneyardContributionsFixture = dataModule.boneyardContributionsFixture;
-  mockContributions = dataModule.mockContributions;
-  loadMockAdminContributions =
-    useAdminContributionsModule.loadMockAdminContributions;
   ADMIN_CONTRIBUTIONS_QUERY_KEY =
     useAdminContributionsModule.ADMIN_CONTRIBUTIONS_QUERY_KEY;
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY =
@@ -1714,15 +1709,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         '[data-boneyard="admin-contributions-content"]',
       ),
     ).toBeTruthy();
-  });
-
-  it("loadMockAdminContributions returns shallow-cloned rows from mockContributions", () => {
-    const data = loadMockAdminContributions();
-    expect(data).toEqual(mockContributions);
-
-    for (let i = 0; i < data.length; i++) {
-      expect(data[i]).not.toBe(mockContributions[i]);
-    }
   });
 
   describe("shared contribution filter chips (issue #274)", () => {

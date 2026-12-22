@@ -243,11 +243,9 @@ export function fixtureProcedureReader(
   contents: Record<string, string | null> = {},
 ): (reference: string) => Promise<string | null> {
   return async (reference) => {
-    if (reference in contents) {
-      return contents[reference];
-    }
+    const body = contents[reference];
 
-    return `procedure body for ${reference}`;
+    return body === undefined ? `procedure body for ${reference}` : body;
   };
 }
 

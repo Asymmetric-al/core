@@ -21,16 +21,24 @@ type QueryResult = {
   count?: number | null;
 };
 
-const supabase = vi.hoisted(() => ({
-  anonProbe: { data: [], error: null } as QueryResult,
-  serviceHead: { error: null, count: 3 } as QueryResult,
-  clients: [] as { key: string; selects: unknown[][] }[],
+type ClientCalls = { key: string; selects: unknown[][] };
+
+type SupabaseFixture = {
+  anonProbe: QueryResult;
+  serviceHead: QueryResult;
+  clients: ClientCalls[];
+};
+
+const supabase = vi.hoisted((): SupabaseFixture => ({
+  anonProbe: { data: [], error: null },
+  serviceHead: { error: null, count: 3 },
+  clients: [],
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe which key constructs each client and whether campaigns receives a limited ID probe or an exact head count, including the unused anonymous client in service mode.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (_url: string, key: string) => {
-    const client = { key, selects: [] as unknown[][] };
+    const client: ClientCalls = { key, selects: [] };
     supabase.clients.push(client);
 
     return {
