@@ -1170,6 +1170,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).resolves.toMatchObject({
             status: "retried",
+            moved: 2,
+            failed: 1,
             items: [
               { conversationId: CONV_A1, status: "moved" },
               { conversationId: CONV_A2, status: "moved" },
