@@ -47,6 +47,10 @@ const TAG = /--grep[= ]["']?(@[\w-]+)/;
 
 const LEFT_OUT = /--grep-invert[= ]["']([^"']+)/;
 
+const CASE = /^\s*(?:test|it)\(/;
+
+const SUITE = /\bdescribe\(/;
+
 const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
 
 const reasonsSchema = z.record(
@@ -153,35 +157,70 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
     reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
   );
 
-  const selects = (file: string, { tag, leftOut }: Filter) =>
-    tag === undefined ||
-    read(file)
+  const selected = (file: string, { tag, leftOut }: Filter) => {
+    if (tag === undefined && leftOut === undefined) {
+      return "all";
+    }
+
+    const lines = read(file)
       .split("\n")
-      .some(
-        (line) =>
-          line.includes(tag) &&
-          !(leftOut && new RegExp(leftOut).test(`${file} ${line}`)),
+      .filter(
+        (line) => !(leftOut && new RegExp(leftOut).test(`${file} ${line}`)),
       );
 
-  const inCi = (file: string) =>
-    inRootVitest(file) ||
-    isOracleFile(file) ||
-    collectors.some(
-      ({ glob, ...filter }) =>
-        path.matchesGlob(file, path.posix.join("**", glob)) &&
-        selects(file, filter),
+    const cases = lines.filter((line) => CASE.test(line));
+
+    const chosen =
+      tag === undefined ? cases : lines.filter((line) => line.includes(tag));
+
+    if (chosen.length === 0) {
+      return "none";
+    }
+
+    return chosen.length >= cases.length ||
+      chosen.some((line) => SUITE.test(line))
+      ? "all"
+      : "some";
+  };
+
+  const inCi = (file: string) => {
+    if (inRootVitest(file) || isOracleFile(file)) {
+      return "all";
+    }
+
+    const answers = new Set(
+      collectors
+        .filter(({ glob }) =>
+          path.matchesGlob(file, path.posix.join("**", glob)),
+        )
+        .map((collector) => selected(file, collector)),
     );
 
+    if (answers.has("all")) {
+      return "all";
+    }
+
+    return answers.has("some") ? "some" : "none";
+  };
+
   const unlisted = tests.filter(
-    (file) =>
-      !manual.some((glob) => path.matchesGlob(file, glob)) && !inCi(file),
+    (file) => !manual.some((glob) => path.matchesGlob(file, glob)),
   );
 
   return [
-    ...unlisted.map(
-      (file) =>
-        `${file}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
-    ),
+    ...unlisted.flatMap((file) => {
+      const answer = inCi(file);
+
+      if (answer === "all") {
+        return [];
+      }
+
+      return [
+        answer === "some"
+          ? `${file}: CI runs only the tests with the tag its step asks for. Tag the others too, or list the file in ${manualTestsFile} and say how to run them`
+          : `${file}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
+      ];
+    }),
     ...manual.flatMap((glob) => {
       const listed = tests.filter((file) => path.matchesGlob(file, glob));
 
@@ -192,7 +231,7 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
       }
 
       return listed.flatMap((file) =>
-        inCi(file)
+        inCi(file) === "all"
           ? [`${file}: CI runs it, so take it off ${manualTestsFile}`]
           : [],
       );

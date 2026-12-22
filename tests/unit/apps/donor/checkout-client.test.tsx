@@ -5033,6 +5033,8 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
       screen.queryByRole("link", { name: "Sign in to give from your account" }),
     ).toBeNull();
     expect(screen.queryByTestId("payment-element")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(donates()).toEqual([]);
   });
 });
 

@@ -128,6 +128,46 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     }
   });
 
+  it("asks who runs the rest when a CI step picks only some tests of a file by their tag", () => {
+    const tree = {
+      ".github/workflows/ci.yml": workflow(
+        `node cli.js test ${SPEC} --grep "@layout"`,
+      ),
+      [SPEC]: 'test("fits", { tag: "@layout" })\ntest("pays")',
+    };
+
+    expect(problemsOf(tree)).toEqual([
+      `${SPEC}: CI runs only the tests with the tag its step asks for. Tag the others too, or list the file in ${manualTestsFile} and say how to run them`,
+    ]);
+    expect(
+      problemsOf({
+        ...tree,
+        [manualTestsFile]: JSON.stringify({
+          [SPEC]: "Run it by path when checkout changes",
+        }),
+      }),
+    ).toEqual([]);
+    expect(
+      problemsOf({
+        ...tree,
+        [SPEC]:
+          'test.describe("@layout checkout", () => {\ntest("fits")\ntest("pays")',
+      }),
+    ).toEqual([]);
+  });
+
+  it("does not count a file whose every test the CI step leaves out", () => {
+    const tree = (spec: string) => ({
+      ".github/workflows/ci.yml": workflow(
+        `node cli.js test ${SPEC} --grep-invert "@manual"`,
+      ),
+      [SPEC]: spec,
+    });
+
+    expect(problemsOf(tree('test("@manual pays")'))).toEqual([UNRUN]);
+    expect(problemsOf(tree('test("@manual pays")\ntest("fits")'))).toEqual([]);
+  });
+
   it.each([
     ["a comment", workflow(`|\n          # ${SPEC}\n          true`)],
     [
