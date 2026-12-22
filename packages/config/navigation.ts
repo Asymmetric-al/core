@@ -4,6 +4,7 @@ import {
   CheckSquare,
   DollarSign,
   FileText,
+  FolderLock,
   Globe,
   Heart,
   House,
@@ -301,6 +302,15 @@ export const navigation: NavItem[] = [
     roles: EVERY_ROLE,
     section: "tools",
     keywords: ["follow-ups", "needs attention"],
+  },
+  {
+    id: "staff-documents",
+    title: "Staff documents",
+    href: "/staff-documents",
+    icon: FolderLock,
+    roles: EVERY_ROLE,
+    section: "tools",
+    keywords: ["handbook", "policies", "forms"],
   },
   {
     id: "support",

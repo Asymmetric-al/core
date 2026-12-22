@@ -43,7 +43,7 @@ describe("Mission Control navigation", () => {
     expect(new Set(titles).size).toBe(titles.length);
   });
 
-  it("groups an administrator's destinations into the sidebar sections (D-18, AL-2678 r2b1: Workers joins the modules after CRM, for every staff role)", () => {
+  it("groups an administrator's destinations into the sidebar sections (D-18, AL-2678 r2b1: Workers joins the modules after CRM, for every staff role; AL-3564: Staff documents joins the tools after Tasks)", () => {
     const sections = getNavSectionsByRole("admin").map((group) => ({
       label: group.label,
       ids: group.items.map((item) => item.id),
@@ -62,6 +62,7 @@ describe("Mission Control navigation", () => {
           "email",
           "pdf",
           "tasks",
+          "staff-documents",
           "support",
           "events",
           "automations",
