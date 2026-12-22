@@ -126,6 +126,7 @@ export const CRM_RELATIONSHIP_FILL_COLUMN_ID = "displayName";
 /** Singular row labels; the filter buttons keep the plural domain names. */
 const DOMAIN_ROW_LABELS = new Map<string, string>([
   ["people", "Person"],
+  ["unknown", "Type not known"],
   ["organizations", "Organization"],
   ["churches", "Church"],
   ["households", "Household"],

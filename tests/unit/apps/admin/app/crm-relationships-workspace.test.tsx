@@ -307,6 +307,34 @@ describe("CRM relationships workspace", () => {
     }
   });
 
+  it("says in plain words that a relationship's type is not known, and counts it apart from people (AL-3544)", () => {
+    seed(
+      relationshipsState({
+        relationships: [
+          makeRow(0, {
+            displayName: "Imported Giver",
+            domain: "unknown",
+            recordKind: "unknown",
+          }),
+        ],
+        report: {
+          ...report,
+          domainCounts: { ...emptyDomainCounts, people: 46, unknown: 2 },
+        },
+      }),
+    );
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    expect(screen.getByText("Imported Giver")).toBeTruthy();
+    expect(screen.getByText("Type not known")).toBeTruthy();
+    expect(screen.queryByText("Person")).toBeNull();
+    expect(
+      screen
+        .getByRole("region", { name: "Relationship summary" })
+        .textContent.replaceAll("\u00A0", " "),
+    ).toContain("46 people, 2 not known");
+  });
+
   it("reports an incomplete CRM relationship and shows only the supplied summary figure", () => {
     seed({
       ...relationshipsState(),
@@ -1005,7 +1033,7 @@ describe("CRM relationships workspace", () => {
       const group = screen.getByRole("group", { name: "Relationship types" });
       expect(group.className).toContain("flex-wrap");
       expect(group.className).not.toContain("overflow-x-auto");
-      expect(within(group).getAllByRole("button")).toHaveLength(7);
+      expect(within(group).getAllByRole("button")).toHaveLength(8);
     });
 
     it("shows each card's useful detail instead of a repeated source line", () => {

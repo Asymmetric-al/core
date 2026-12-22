@@ -21,6 +21,7 @@ import type { SortingState } from "@tanstack/react-table";
 
 const domainSchema = z.enum([
   "people",
+  "unknown",
   "churches",
   "organizations",
   "households",
@@ -32,6 +33,7 @@ const relationshipSchema = z.looseObject({
   id: z.string(),
   recordKind: z.enum([
     "person",
+    "unknown",
     "missionary",
     "church",
     "organization",
@@ -82,6 +84,7 @@ const summarySchema = z.looseObject({
   totalRows: z.number(),
   domainCounts: z.looseObject({
     people: z.number(),
+    unknown: z.number().optional(),
     churches: z.number(),
     organizations: z.number(),
     households: z.number(),
@@ -147,6 +150,7 @@ export const CRM_RELATIONSHIP_DOMAIN_OPTIONS = [
   { label: "People", value: "people" },
   { label: "Organizations", value: "organizations" },
   { label: "Churches", value: "churches" },
+  { label: "Not known", value: "unknown" },
   { label: "Households", value: "households" },
   { label: "Pledges", value: "pledges" },
   { label: "Activity", value: "activity" },

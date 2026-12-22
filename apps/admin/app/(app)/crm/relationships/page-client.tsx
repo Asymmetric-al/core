@@ -160,7 +160,7 @@ function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
   const parts: string[] = [];
 
   for (const { value, label } of CRM_RELATIONSHIP_DOMAIN_OPTIONS) {
-    const count = counts[value];
+    const count = counts[value] ?? 0;
 
     if (count > 0) {
       const plural = value === "activity" ? "Activities" : label;

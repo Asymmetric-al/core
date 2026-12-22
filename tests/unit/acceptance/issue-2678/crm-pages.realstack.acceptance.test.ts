@@ -196,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
     const donor = (
       name: string | null,
       fields: {
-        type?: string;
+        type?: string | null;
         organization?: string;
         spouse?: string | null;
         status?: string | null;
@@ -215,7 +215,7 @@ describe.skipIf(!ADMIN_URL)(
             row,
             tenant,
             name,
-            fields.type ?? "individual",
+            fields.type === undefined ? "individual" : fields.type,
             fields.organization ?? null,
             fields.spouse ?? null,
             fields.status ?? null,
@@ -375,6 +375,7 @@ describe.skipIf(!ADMIN_URL)(
           sourceSystem: "Asym CRM",
           status: null,
           tenantId: id.T,
+          typeKnown: true,
           updatedAt: "2026-08-18T12:00:00+00:00",
         });
         expect(byId[`household:${pat}`]).toMatchObject({
@@ -435,6 +436,52 @@ describe.skipIf(!ADMIN_URL)(
             activity: 0,
           },
         });
+      }));
+
+    it("counts and lists a donor whose type is not known apart from people, a foundation as an organization, and keeps the words the running release reads (AL-3544; red: both are people)", () =>
+      tx(async () => {
+        const person = await donor("Jordan Lee");
+        const missing = await donor("Jordan Lee", { type: null });
+        const blank = await donor("Casey Park", { type: " " });
+        const named = await donor("Grace Church", { type: null });
+        const trust = await donor("Hope Trust", { type: "foundation" });
+        const page = await relationships("staff");
+
+        const seen = Object.fromEntries(
+          page.rows.map((row) => [
+            String(row.recordId),
+            [row.domain, row.recordKind, row.typeKnown],
+          ]),
+        );
+
+        expect(seen).toEqual({
+          [person]: ["people", "person", true],
+          [missing]: ["people", "person", false],
+          [blank]: ["people", "person", false],
+          [named]: ["churches", "church", true],
+          [trust]: ["organizations", "organization", true],
+        });
+        expect(page.report).toMatchObject({
+          totalRows: 5,
+          domainCounts: {
+            people: 1,
+            unknown: 2,
+            churches: 1,
+            organizations: 1,
+          },
+          duplicatePersonCandidates: 0,
+        });
+
+        const ids = async (options: Parameters<typeof relationships>[1]) =>
+          (await relationships("staff", options)).rows
+            .map((row) => String(row.recordId))
+            .sort();
+
+        await expect(ids({ domains: ["people"] })).resolves.toEqual([person]);
+        await expect(ids({ domains: ["unknown"] })).resolves.toEqual(
+          [missing, blank].sort(),
+        );
+        await expect(ids({ search: "person" })).resolves.toEqual([person]);
       }));
 
     it("names a worker with no profile 'Missionary' and one whose profile is no member 'Former member'; links a pledge only to a donor of this tenant; leaks no finance identifier (D-18, AL-2678 WP5-Expand: a worker's profile is its Party's account-linked login)", () =>

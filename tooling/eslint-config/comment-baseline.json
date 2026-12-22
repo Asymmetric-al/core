@@ -1481,7 +1481,7 @@
   "tests/unit/apps/admin/app/pdf/pdf-studio-header-export.test.tsx": 5,
   "tests/unit/apps/admin/app/receipt-delivery-model-labels.test.ts": 2,
   "tests/unit/apps/admin/app/record-action-menu-groups.test.tsx": 4,
-  "tests/unit/apps/admin/app/relationship-filter-selection.test.tsx": 5,
+  "tests/unit/apps/admin/app/relationship-filter-selection.test.tsx": 4,
   "tests/unit/apps/admin/app/reports-giving-trend-card.test.tsx": 1,
   "tests/unit/apps/admin/app/reports-page.test.tsx": 13,
   "tests/unit/apps/admin/app/route-detail-selection.test.tsx": 7,

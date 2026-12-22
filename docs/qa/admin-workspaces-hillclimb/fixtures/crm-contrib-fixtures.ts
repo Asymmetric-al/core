@@ -3908,7 +3908,7 @@ const RELATIONSHIP_ROWS: Relationship[] = [
 ].sort(compareCrmDefault);
 
 function relationshipReport(rows: Relationship[]): CrmRelationshipReport {
-  const domainCounts = {people: 0, churches: 0, organizations: 0, households: 0, pledges: 0, activity: 0};
+  const domainCounts = {people: 0, churches: 0, organizations: 0, households: 0, pledges: 0, activity: 0, unknown: 0};
   for (const row of rows) domainCounts[row.domain]++;
   const active = rows.filter((row) => row.domain === "pledges" && row.status === "active");
   const monthlyCents = Math.round(active.reduce((sum, row) => {

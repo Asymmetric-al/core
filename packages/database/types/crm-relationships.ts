@@ -1,5 +1,6 @@
 export type CrmRelationshipDomain =
   | "people"
+  | "unknown"
   | "churches"
   | "organizations"
   | "households"
@@ -19,6 +20,7 @@ export type CrmRelationshipSortDirection = "asc" | "desc";
 
 export type CrmRelationshipRecordKind =
   | "person"
+  | "unknown"
   | "missionary"
   | "church"
   | "organization"
@@ -95,7 +97,9 @@ export type CrmRelationshipReport = {
     care: string;
   };
   totalRows: number;
-  domainCounts: Record<CrmRelationshipDomain, number>;
+  domainCounts: Record<Exclude<CrmRelationshipDomain, "unknown">, number> & {
+    unknown?: number;
+  };
   activeCommitments: CrmRelationshipActiveCommitments;
   householdCount: number;
   recentActivityCount: number;
