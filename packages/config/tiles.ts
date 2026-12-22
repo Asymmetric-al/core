@@ -244,8 +244,7 @@ export const tiles: Tile[] = [
     route: "/tasks",
     icon: "CheckSquare",
     // The Tasks page is Mission Control's follow-up queue.
-    purpose:
-      "Follow-ups Mission Control raised, each linked to its gift or donor.",
+    purpose: "Review follow-ups flagged by Mission Control.",
     inside: "Open follow-ups · Urgency · Linked gifts and donors",
     quickActions: [
       { label: "View follow-ups", href: "/tasks", icon: "CheckSquare" },
