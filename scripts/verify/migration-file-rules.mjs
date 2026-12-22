@@ -52,10 +52,10 @@ const PROSE_CTE_RE =
   /\bWITH\s+(?:RECURSIVE\s+)?(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+")\s*(?:\([^)]*\)\s*)?AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\(/gi;
 
 const PROSE_SELECT_QUERY_RE =
-  /^SELECT\s+(?:(?:NOT\s+)?EXISTS\s*\(|\(|(?:DISTINCT\s+)?(?:[A-Za-z_][\w$]*\s*\.\s*)*[A-Za-z_][\w$]*\s*\()/i;
+  /^SELECT\s+(?:NOT\s+|DISTINCT\s+|\(\s*)*(?:EXISTS\s*\(\s*SELECT\b|(?:[\w$"]+\s*\.\s*)*[\w$"]+\()|^SELECT\s+''\s*::\s*(?:pg_catalog\s*\.\s*)?reg\w+\b/i;
 
 const PROSE_SELECT_FROM_RE =
-  /^SELECT\s+(?:(?:ALL|DISTINCT(?:\s+ON\s*\([^)]*\))?)\s+)?(?!(?:ON|INTO|FROM|WHERE|POLICY|PRIVILEGE|PRIVILEGES|GRANTS?|RIGHTS?|ACCESS|STATEMENT|STATEMENTS|THE|A|AN)\b)(?:\*|\d+|''|true\b|false\b|(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+")(?:\s*\.\s*(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+"|\*))?(?:\s*::\s*[A-Za-z_][\w$]*(?:\s*\.\s*[A-Za-z_][\w$]*)?)?(?:\s+(?:AS\s+)?(?!(?:ON|POLICY|PRIVILEGE|PRIVILEGES|GRANTS?|RIGHTS?|ACCESS|STATEMENT|STATEMENTS|TO|FOR|IN|THE|A|AN)\b)(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+"))?(?:\s*,\s*[^;]+?)?)\s+FROM\b/i;
+  /^SELECT\s+(?!(?:ON|TO)\b)[\s\S]*?\bFROM\s+(?:ONLY\s+)?(?:pg_\w+|"?\w+"?\s*\.\s*"?\w+"?)/i;
 
 const DO_LOCK_TIMEOUT_RE =
   /\block_timeout\b|\bRESET\s+ALL\b|\bDISCARD\s+ALL\b/i;
@@ -259,11 +259,18 @@ function stripSqlCommentsOnly(sql) {
     }
 
     if (ch === "'") {
+      const escapes =
+        /[eE]/.test(sql[i - 1] ?? "") &&
+        !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
+
       out += ch;
       i += 1;
 
       while (i < n) {
-        if (sql[i] === "'" && sql[i + 1] === "'") {
+        if (escapes && sql[i] === "\\" && i + 1 < n) {
+          out += sql.slice(i, i + 2);
+          i += 2;
+        } else if (sql[i] === "'" && sql[i + 1] === "'") {
           out += "''";
           i += 2;
         } else if (sql[i] === "'") {
@@ -647,13 +654,15 @@ function isNotifyOnly(statementText) {
 
   const inner = statementText.slice(openIndex + 1, closeIndex);
 
-  return !/[A-Za-z_]\s*\(/.test(inner);
+  return !/[\w$"]\s*\(|\bSELECT\b/i.test(inner);
 }
 
 function setConfigLockTimeoutEffect(statementText, literals) {
   let effect = null;
 
-  for (const match of statementText.matchAll(/\bset_config\s*\(/gi)) {
+  for (const match of statementText.matchAll(
+    /(?:^|[^\w$"])(?:set_config|"set_config")\s*\(/gi,
+  )) {
     const openIndex = match.index + match[0].length - 1;
     const closeIndex = findMatchingParen(statementText, openIndex);
 
@@ -684,16 +693,25 @@ function setConfigLockTimeoutEffect(statementText, literals) {
   return effect;
 }
 
-function doBlockLockTimeoutEffect(statementText, bodies) {
+function doBlockLockTimeoutEffect(statementText, bodies, literals) {
   if (!/^DO\b/i.test(statementText)) {
     return null;
   }
 
   let effect = null;
 
-  for (const match of statementText.matchAll(/\$(\d+)\$/g)) {
-    const rawBody = bodies[Number(match[1])];
+  const rawBodies = [
+    ...Array.from(
+      statementText.matchAll(/\$(\d+)\$/g),
+      (match) => bodies[Number(match[1])],
+    ),
+    ...Array.from(
+      statementText.matchAll(/'(\d+)'/g),
+      (match) => literals[Number(match[1])],
+    ),
+  ];
 
+  for (const rawBody of rawBodies) {
     if (rawBody === undefined) {
       continue;
     }
@@ -862,7 +880,7 @@ export function lockTimeoutProblems(sql) {
       local = false;
     }
 
-    const doEffect = doBlockLockTimeoutEffect(text, bodies);
+    const doEffect = doBlockLockTimeoutEffect(text, bodies, literals);
 
     if (doEffect === "inside") {
       return [lockTimeoutProblem(line)];

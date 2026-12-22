@@ -127,6 +127,22 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
         `-- with this file's version, ${VERSION}.`,
       ],
     ],
+    [
+      "a prose SELECT NOT function check",
+      [
+        "-- Recovery. A second run stops at REVOKE SELECT (42501).",
+        "-- Committed when: SELECT NOT has_table_privilege('anon', 'public.gifts', 'SELECT').",
+        `-- Follow docs/ops/release-job.md with version ${VERSION}.`,
+      ],
+    ],
+    [
+      "a prose SELECT ... FROM pg_class boolean expression check",
+      [
+        "-- Recovery. A second run stops at ALTER TABLE (42710).",
+        "-- Committed when: SELECT relrowsecurity AND relforcerowsecurity FROM pg_class",
+        `-- WHERE oid = 'public.gifts'::regclass. Version ${VERSION}.`,
+      ],
+    ],
   ])("accepts %s", (_case, header) => {
     expect(
       recovery(file(["-- A migration.", "--"], header, [""], BODY)),
@@ -219,6 +235,43 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
     expect(only(recovery(file(proseWordSelectOnly, BODY))).detail).toContain(
       "read-only check",
     );
+
+    const proseSelectPolicyCode = [
+      "-- Recovery. A second run stops at the staff SELECT policy (42710). Follow",
+      `-- docs/ops/release-job.md with this file's version, ${VERSION}.`,
+    ];
+
+    expect(only(recovery(file(proseSelectPolicyCode, BODY))).detail).toContain(
+      "read-only check",
+    );
+
+    const proseGrantSelectColumns = [
+      "-- Recovery. A second run runs again: GRANT SELECT (id, tenant_id) ON public.gifts",
+      `-- is idempotent. Follow docs/ops/release-job.md with version ${VERSION}.`,
+    ];
+
+    expect(
+      only(recovery(file(proseGrantSelectColumns, BODY))).detail,
+    ).toContain("read-only check");
+
+    const proseSelectFromEnglish = [
+      '-- Recovery. A second run stops at ALTER TABLE. Select "Development" from the',
+      `-- project list first, and tenants select rows from their own organization. ${VERSION}.`,
+    ];
+
+    expect(only(recovery(file(proseSelectFromEnglish, BODY))).detail).toContain(
+      "read-only check",
+    );
+
+    const proseWriteAfterSemicolon = [
+      "-- Recovery. A second run stops at ALTER TABLE (42701).",
+      "-- Committed when: SELECT 1 FROM public.gifts; DELETE FROM public.gifts;",
+      `-- Follow docs/ops/release-job.md with version ${VERSION}.`,
+    ];
+
+    expect(
+      only(recovery(file(proseWriteAfterSemicolon, BODY))).detail,
+    ).toContain("writes or locks");
 
     const proseRevokeSelectFrom = [
       "-- Recovery. A second run stops at REVOKE SELECT ON public.gifts FROM",
@@ -465,6 +518,21 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
       4,
     ],
     [
+      "set_config('lock_timeout', '0', false) clearing a session SET lock_timeout",
+      "SET lock_timeout = '5s';\nSELECT set_config('lock_timeout', '0', false);\nALTER TABLE public.gifts ADD COLUMN note text;\n",
+      3,
+    ],
+    [
+      "pg_catalog.\"set_config\"('lock_timeout', '0', true) after a bounded SET LOCAL",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT pg_catalog.\"set_config\"('lock_timeout', '0', true);\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+    [
+      "a DO block with a quoted body that lifts lock_timeout before later DDL",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nDO 'BEGIN SET LOCAL lock_timeout = 0; END';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+    [
       "a DO block that lifts lock_timeout before later DDL",
       "BEGIN;\nSET LOCAL lock_timeout = '5s';\nDO $$ BEGIN SET LOCAL lock_timeout = 0; END $$;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
       4,
@@ -482,6 +550,11 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
     [
       "a pg_notify paired with another function call in the same SELECT",
       "SELECT pg_notify('pgrst', 'reload schema'), public.some_function();\n",
+      1,
+    ],
+    [
+      "a pg_notify whose argument calls another function",
+      "SELECT pg_notify('pgrst', public.fn_2());\n",
       1,
     ],
   ])("refuses %s", (_case, sql, line) => {

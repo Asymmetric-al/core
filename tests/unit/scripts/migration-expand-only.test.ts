@@ -1689,6 +1689,17 @@ describe("AL-2671 FR-27: an expand header waives findings it names, never unseen
       ],
       ["CREATE SCHEMA custom_app;"],
     ],
+    [
+      "the same transaction granted the privilege, transferred schema ownership to the role, and then revoked it",
+      [
+        "BEGIN;",
+        "GRANT CREATE ON SCHEMA custom_app TO tenant_guard;",
+        "ALTER SCHEMA custom_app OWNER TO tenant_guard;",
+        "REVOKE CREATE ON SCHEMA custom_app FROM tenant_guard;",
+        "COMMIT;",
+      ],
+      ["CREATE SCHEMA custom_app;"],
+    ],
   ])("still reports the revoke when %s", (_case, lines, earlierSql) => {
     expect(
       findDestructiveStatements(lines.join("\n"), { earlierSql }),

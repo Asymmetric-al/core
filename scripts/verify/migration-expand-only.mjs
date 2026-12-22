@@ -593,6 +593,8 @@ const PLATFORM_SCHEMAS = new Set([
   "realtime",
   "vault",
   "supabase_migrations",
+  "net",
+  "supabase_functions",
 ]);
 
 function schemaOwnerChange(text) {
