@@ -16,6 +16,7 @@ import { useId, useState } from "react";
 
 import {
   DeductibilityDialog,
+  NOT_ON_RECEIPTS_YET,
   deductibilityText,
 } from "@/features/mission-control/deductibility-dialog";
 import {
@@ -34,6 +35,7 @@ const SOURCE_TEXT = {
   legal_entity: "From the legal entity’s default",
   tenant: "From the organization’s default",
   built_in: "Counted as fully deductible for now",
+  fee_cover: "Follows the rest of the gift",
 } satisfies Record<GiftLine["facts"]["source"], string>;
 
 function lineName(line: GiftLine): string {
@@ -41,6 +43,18 @@ function lineName(line: GiftLine): string {
     line.designation_name ??
     (line.is_fee_cover ? "Processing fee" : `Line ${line.line_number}`)
   );
+}
+
+function answerText({ facts }: GiftLine, currency: string): string {
+  if (facts.source === "fee_cover") {
+    return facts.is_deductible
+      ? "Counted as deductible with the gift."
+      : "Not deductible, because nothing else in this gift is.";
+  }
+
+  return facts.is_confirmed
+    ? deductibilityText(facts, currency)
+    : "Nobody has said what the donor received.";
 }
 
 function LineItem({
@@ -66,9 +80,7 @@ function LineItem({
           </span>
         </p>
         <p className="text-sm wrap-anywhere text-foreground">
-          {facts.is_confirmed
-            ? deductibilityText(facts, currency)
-            : "Nobody has said what the donor received."}
+          {answerText(line, currency)}
         </p>
         <p className="text-xs text-muted-foreground">
           {SOURCE_TEXT[facts.source]}.{" "}
@@ -134,8 +146,10 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
       <h3 id={headingId} className="text-sm font-medium text-foreground">
         What the donor received
       </h3>
+      <p className="text-sm text-muted-foreground">{NOT_ON_RECEIPTS_YET}</p>
       <p className="text-sm text-muted-foreground">
-        Kept for later receipts. A receipt already issued does not change.
+        These amounts are for the gift as first given. Refunds and corrections
+        are not counted.
       </p>
       {query.isPending ? (
         <div role="status" aria-label="Loading what the donor received">
@@ -171,7 +185,7 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
           </ul>
           {gift.lines.length > 1 ? (
             <p className="flex justify-between gap-3 text-sm font-medium text-foreground">
-              <span>Deductible total</span>
+              <span>Deductible total of the original gift</span>
               <span className="tabular-nums">
                 {formatMoney(gift.deductible_total, gift.currency, "en-US")}
               </span>

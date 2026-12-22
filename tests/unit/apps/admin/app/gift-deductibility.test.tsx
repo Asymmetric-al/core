@@ -42,7 +42,7 @@ function view(override: DeductibilityAnswer | null): GiftDeductibilityView {
   return {
     currency: "usd",
     deductible_total: override ? 12_050 : 17_050,
-    is_confirmed: false,
+    is_confirmed: override !== null,
     lines: [
       {
         line_id: LINE_ONE,
@@ -81,8 +81,8 @@ function view(override: DeductibilityAnswer | null): GiftDeductibilityView {
           line_id: LINE_TWO,
           deductibility_policy: "fully_deductible",
           deductible_amount: 2000,
-          source: "tenant",
-          is_confirmed: true,
+          source: "fee_cover",
+          is_confirmed: override !== null,
         },
       },
     ],
@@ -169,11 +169,101 @@ describe("AL-575: what the donor received, on a gift", () => {
     expect(first.textContent).not.toContain("Nothing in return");
     expect(first.textContent).toContain("$150.50");
     expect(second.textContent).toContain("Processing fee");
-    expect(second.textContent).toContain("From the organization’s default");
-    expect(second.textContent).not.toContain("Not confirmed");
+    expect(second.textContent).toContain("Follows the rest of the gift.");
+    expect(second.textContent).toContain("Not confirmed");
+  });
+
+  it("says that receipts do not use the answers yet, and that refunds and corrections are not counted", async () => {
+    stub({ read: () => Response.json(view(null)) });
+    const panel = within(await region());
+    await panel.findByText("Banquet");
     expect(
-      panel.getByText(/A receipt already issued does not change/),
+      panel.getByText(
+        "Receipts don’t use these answers yet. They still show the full amount as tax-deductible.",
+      ),
     ).toBeTruthy();
+    expect(
+      panel.getByText(
+        "These amounts are for the gift as first given. Refunds and corrections are not counted.",
+      ),
+    ).toBeTruthy();
+    expect(
+      panel.getByText("Deductible total of the original gift").parentElement
+        ?.textContent,
+    ).toContain("$170.50");
+    expect(panel.queryByText("Deductible total")).toBeNull();
+    expect(panel.queryByText(/Kept for later receipts/)).toBeNull();
+  });
+
+  it("explains a covered fee by the gift it follows, and never as something received", async () => {
+    const answered = view(DINNER);
+    stub({ read: () => Response.json(answered) });
+    const panel = within(await region());
+    const [, fee] = await panel.findAllByRole("listitem");
+    expect(fee?.textContent).toContain("Counted as deductible with the gift.");
+    expect(fee?.textContent).toContain("Deductible: $20.00.");
+    expect(fee?.textContent).not.toContain("Nothing in return");
+    expect(fee?.textContent).not.toContain("Not confirmed");
+  });
+
+  it("says that a covered fee is not deductible when nothing else in the gift is", async () => {
+    const answered = view(DINNER);
+
+    stub({
+      read: () =>
+        Response.json({
+          ...answered,
+          lines: answered.lines.map((line) =>
+            line.is_fee_cover
+              ? {
+                  ...line,
+                  facts: {
+                    ...line.facts,
+                    deductibility_policy: "non_deductible",
+                    deductible_amount: 0,
+                    is_deductible: false,
+                  },
+                }
+              : line,
+          ),
+        }),
+    });
+    const panel = within(await region());
+    const [, fee] = await panel.findAllByRole("listitem");
+    expect(fee?.textContent).toContain(
+      "Not deductible, because nothing else in this gift is.",
+    );
+  });
+
+  it("says where the value is counted when a second line goes to the same fund", async () => {
+    const answered = view(DINNER);
+    const [line] = answered.lines;
+    assert.isDefined(line);
+    const facts = { ...line.facts, source: "fund" as const };
+
+    stub({
+      read: () =>
+        Response.json({
+          ...answered,
+          lines: [
+            { ...line, override: null, facts },
+            {
+              ...line,
+              line_id: LINE_TWO,
+              line_number: 2,
+              override: null,
+              facts: { ...facts, line_id: LINE_TWO, goods_services_fmv: 0 },
+            },
+          ],
+        }),
+    });
+    const panel = within(await region());
+    const [first, second] = await panel.findAllByRole("listitem");
+    expect(first?.textContent).toContain("A dinner, worth $50.00");
+    expect(second?.textContent).toContain(
+      "A dinner. Its value is counted on another line of this gift.",
+    );
+    expect(second?.textContent).not.toContain("$0.00");
   });
 
   it("records goods or services for one line in whole cents with a reason, then shows what is stored", async () => {

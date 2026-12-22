@@ -28,6 +28,7 @@ import type { OrganizationFund } from "./funds-api";
 import {
   DEDUCTIBILITY_DEFAULT_CHOICES,
   DeductibilityDialog,
+  NOT_ON_RECEIPTS_YET,
   deductibilityText,
 } from "@/features/mission-control/deductibility-dialog";
 
@@ -60,7 +61,7 @@ export function FundDeductibilityDialog({
   return (
     <DeductibilityDialog
       title={`What donors receive: ${fund.name}`}
-      description="Core uses this answer for every gift to this fund, unless a gift has its own. A receipt already issued does not change."
+      description="This answer is for every gift to this fund, unless a gift has its own."
       legend="In return for a gift, donors receive"
       noneLabel="No answer for this fund"
       current={fundAnswer(fund)}
@@ -109,10 +110,11 @@ export function DeductibilityDefaultsSection({
           When a fund has no answer
         </h2>
         <p className="text-sm text-muted-foreground">
-          Core uses the default of the legal entity that issues the receipt,
-          then your organization&apos;s. With no default, a gift counts as fully
+          The default of the gift&apos;s legal entity comes first, then your
+          organization&apos;s. With no default, a gift counts as fully
           deductible and is marked as not confirmed.
         </p>
+        <p className="text-sm text-muted-foreground">{NOT_ON_RECEIPTS_YET}</p>
       </div>
       {query.isPending ? (
         <div role="status" aria-label="Loading defaults">

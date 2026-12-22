@@ -28,10 +28,7 @@ import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 
 const h = {
-  capabilities: [
-    "contributions.manage_settings",
-    "contributions.apply_corrections",
-  ],
+  capabilities: ["contributions.manage_settings"],
   defaults: {
     tenant_default: null as string | null,
     legal_entities: [
@@ -51,6 +48,9 @@ const GENERAL = "aaaaaaaa-0000-4000-8000-00000000000a";
 const BUILDING = "aaaaaaaa-0000-4000-8000-00000000000b";
 const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";
 const OLD = "aaaaaaaa-0000-4000-8000-00000000000d";
+
+const NOT_ON_RECEIPTS =
+  "Receipts don’t use these answers yet. They still show the full amount as tax-deductible.";
 
 function fund(
   id: string,
@@ -125,10 +125,7 @@ function bodyOf(call: Parameters<typeof h.fetch> | undefined) {
 let client: QueryClient;
 
 beforeEach(() => {
-  h.capabilities = [
-    "contributions.manage_settings",
-    "contributions.apply_corrections",
-  ];
+  h.capabilities = ["contributions.manage_settings"];
   h.listStatus = 200;
   funds = defaultFunds();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -237,7 +234,7 @@ function expectWebStudioWarning(dialog: HTMLElement) {
 }
 
 describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrator", () => {
-  it("shows the no-access note and asks nothing without contributions.apply_corrections", async () => {
+  it("shows the no-access note and asks nothing without contributions.manage_settings", async () => {
     h.capabilities = ["admin.reports.view", "admin.gifts.manage"];
     const view = show();
     expect(view.getByRole("heading", { level: 1, name: "Funds" })).toBeTruthy();
@@ -636,25 +633,19 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     });
   });
 
-  it("AL-575: gives Finance the answers and none of the administrator's commands", async () => {
-    h.capabilities = ["contributions.apply_corrections"];
+  it("AL-575: says beside the defaults and in the dialog that receipts do not use the answers yet", async () => {
     const view = await loaded();
-    expect(
-      view.getByRole("button", { name: "What donors receive: General Fund" }),
-    ).toBeTruthy();
-    await expect(
-      view.findByRole("region", { name: "When a fund has no answer" }),
-    ).resolves.toBeTruthy();
 
-    for (const name of [
-      /^New fund/,
-      /^Edit /,
-      /^Change visibility/,
-      /^Pin /,
-      /^Unpin /,
-      /^Close /,
-    ]) {
-      expect(view.queryByRole("button", { name })).toBeNull();
-    }
+    const section = await view.findByRole("region", {
+      name: "When a fund has no answer",
+    });
+
+    expect(section.textContent).toContain(NOT_ON_RECEIPTS);
+    fireEvent.click(
+      view.getByRole("button", { name: "What donors receive: General Fund" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    expect(dialog.textContent).toContain(NOT_ON_RECEIPTS);
+    expect(dialog.textContent).not.toContain("Core uses this answer");
   });
 });

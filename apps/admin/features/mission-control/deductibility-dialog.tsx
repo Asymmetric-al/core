@@ -41,6 +41,9 @@ import { toast } from "sonner";
 
 type Policy = DeductibilityAnswer["deductibility_policy"];
 
+export const NOT_ON_RECEIPTS_YET =
+  "Receipts don’t use these answers yet. They still show the full amount as tax-deductible.";
+
 type Choice = Policy | "none" | "";
 
 const CHOICES = {
@@ -84,6 +87,10 @@ export function deductibilityText(
   currency: string,
 ): string {
   if (answer.deductibility_policy === "has_goods_services") {
+    if (answer.goods_services_fmv === 0) {
+      return `${answer.quid_pro_quo ?? ""}. Its value is counted on another line of this gift.`;
+    }
+
     return `${answer.quid_pro_quo ?? ""}, worth ${formatMoney(answer.goods_services_fmv ?? 0, currency, "en-US")}`;
   }
 
@@ -372,7 +379,9 @@ export function DeductibilityDialog({
       <DialogContent scrollable>
         <DialogHeader>
           <DialogTitle className="pr-6 wrap-anywhere">{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription>
+            {description} {NOT_ON_RECEIPTS_YET}
+          </DialogDescription>
         </DialogHeader>
         <form
           noValidate
