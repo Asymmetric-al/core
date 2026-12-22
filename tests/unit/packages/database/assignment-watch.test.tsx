@@ -85,6 +85,24 @@ describe("the assignment watch (AL-2671, FR-108)", () => {
     expect(asked()).toHaveLength(2);
   });
 
+  it("goes on asking when every answer takes longer than a read may take unconfirmed", async () => {
+    server.assignment = () =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve(live()), 3000);
+      });
+    await openPage();
+
+    await elapse(3500);
+    expect(asked()).toHaveLength(2);
+    await elapse(3500);
+    expect(asked()).toHaveLength(3);
+
+    server.assignment = ended;
+    await elapse(3500);
+    expect(asked()).toHaveLength(4);
+    expectRetired();
+  });
+
   it("is silent while the page is hidden, drops the question in flight, and asks at once when the page is visible again", async () => {
     server.assignment = (request) =>
       abortable(request, new Promise<Response>(() => {}));
