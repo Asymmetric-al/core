@@ -43,9 +43,6 @@
     "unit/packages/api/principal/**",
     "unit/packages/api/projection/**",
     "fixtures/base-ui-compliance/**",
-    "fixtures/capability-registry/**",
-    "unit/apps/factory-console/**",
-    "unit/scripts/archon-*.ts",
-    "unit/scripts/factory-*.ts"
+    "fixtures/capability-registry/**"
   ]
 }

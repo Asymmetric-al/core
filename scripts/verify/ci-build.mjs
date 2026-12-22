@@ -33,16 +33,6 @@ export const NEXT_APPS = Object.freeze([
     cwd: "apps/missionary",
     nextDir: "apps/missionary/.next",
   },
-  // Private VM 100 operator Console: built only on request
-  // (`--app factory-console`), never by the product `bun run build`. See
-  // OPERATOR_BUILD_APPS in ./ci-build-policy.mjs.
-  {
-    id: "factory-console",
-    filter: "@asym/factory-console",
-    cwd: "apps/factory-console",
-    nextDir: "apps/factory-console/.next",
-    defaultBuild: false,
-  },
 ]);
 
 const SHARED_PACKAGES = Object.freeze([
@@ -132,7 +122,7 @@ export function getRequestedApps(args = [], apps = NEXT_APPS) {
   const appFlagIndex = args.indexOf("--app");
 
   if (appFlagIndex === -1) {
-    return apps.filter((app) => app.defaultBuild !== false);
+    return apps;
   }
 
   const requestedId = args.at(appFlagIndex + 1);
@@ -147,12 +137,6 @@ export function getRequestedApps(args = [], apps = NEXT_APPS) {
     const validIds = apps.map((app) => app.id).join(", ");
     throw new Error(
       `Unknown app "${requestedId}". Expected one of: ${validIds}.`,
-    );
-  }
-
-  if (requestedId === "factory-console" && args.includes("--analyze")) {
-    throw new Error(
-      "--analyze requires Turbopack; factory-console uses webpack.",
     );
   }
 

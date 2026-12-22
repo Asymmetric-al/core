@@ -257,8 +257,6 @@ const SHARED_INPUT_SAMPLES = [
   "scripts/verify/ci-preflight.mjs",
 ];
 
-// Full compilation of the product apps for a documentation change, so the
-// operator Console (compiled only for its own inputs) adds no stage.
 const FULL_DOCS_CHANGE = { full: true, changedFiles: ["docs/ci.md"] };
 
 const AFFECTED_FILTERS = [
@@ -339,20 +337,19 @@ describe("ci-preflight contract", () => {
     }
   });
 
-  it("compiles only the operator Console for its own change", () => {
+  it("compiles only the app whose build configuration changed", () => {
     const scripts = getPreflightStages({
       branch: "feature/example",
-      changedFiles: ["apps/factory-console/src/app/page.tsx"],
+      changedFiles: ["apps/donor/next.config.ts"],
     }).map((entry: Stage) => entry.script);
 
-    expect(scripts).toContain("build:factory-console");
     expect(scripts).not.toContain("build");
-    expect(scripts.indexOf("build:factory-console")).toBe(
+    expect(scripts.indexOf("build:donor")).toBe(
       scripts.indexOf("typecheck") + 1,
     );
   });
 
-  it("keeps the product build whole and adds the Console for shared inputs", () => {
+  it("compiles the whole product in one build for shared inputs", () => {
     const builds = getPreflightStages({
       branch: "feature/example",
       changedFiles: ["bun.lock"],
@@ -360,7 +357,7 @@ describe("ci-preflight contract", () => {
       .map((entry) => entry.script)
       .filter((script) => script.startsWith("build"));
 
-    expect(builds).toEqual(["build", "build:factory-console"]);
+    expect(builds).toEqual(["build"]);
   });
 
   it("mirrors blocking ci.yml stage order documented in docs/ci.md (D-18: WP6 part 2b adds the CMS override inventory after the sole-entry check)", () => {
@@ -1035,7 +1032,6 @@ describe("fast profile lint scoped to the change", () => {
       const configs = [
         "./apps/admin/next.config.ts",
         "./apps/donor/next.config.ts",
-        "./apps/factory-console/next.config.ts",
         "./apps/missionary/next.config.ts",
       ];
 
@@ -1103,7 +1099,6 @@ describe("fast profile lint scoped to the change", () => {
           "apps/admin",
           "apps/donor",
           "apps/missionary",
-          "apps/factory-console",
           "packages/ui",
           "packages/missionary",
         ],
@@ -1170,7 +1165,6 @@ describe("fast profile lint scoped to the change", () => {
           "apps/admin",
           "apps/donor",
           "apps/missionary",
-          "apps/factory-console",
           "packages/ui",
           "packages/missionary",
         ],
@@ -1418,7 +1412,7 @@ describe("preflight arguments and output", () => {
     expect(stagePassLine("runtime", 40)).toBe("==> PASS runtime (0.0s)");
   });
 
-  it("prints the factory's full-preflight line only for a complete full profile", () => {
+  it("prints the full-preflight pass line only for a complete full profile", () => {
     expect(FULL_PASS_LINE).toBe("==> PASS ci:preflight");
     const full = completionLines({ profile: "full", ran: 20, seconds: 9 });
     expect(full.at(-1)).toBe(FULL_PASS_LINE);

@@ -17,15 +17,12 @@ import parity from "./tooling/quality/parity-rules.json" with { type: "json" };
 const source = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 const typescript = "**/*.{ts,tsx,mts,cts}";
 
-const apps = ["admin", "donor", "factory-console", "missionary"].map(
-  (app) => `apps/${app}`,
-);
+const apps = ["admin", "donor", "missionary"].map((app) => `apps/${app}`);
 
 const e2e = [
   "tests/e2e",
   "tests/perf",
   "tests/fixtures/base-ui-compliance/specs",
-  "apps/factory-console/tests/e2e",
 ].map((dir) => `${dir}/**/*.{spec,test}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`);
 
 const tests = ["**/tests/**", "**/__tests__/**", "**/*.{test,spec}.*"];
@@ -299,7 +296,7 @@ const crossApp = {
       "../../../apps/*",
       "../../../../apps/*",
     ),
-    ...["admin", "donor", "missionary", "factory-console"].map((app) =>
+    ...["admin", "donor", "missionary"].map((app) =>
       banned(
         `Cannot import from apps/${app}. Use @asym/* packages instead.`,
         `**/apps/${app}/**`,
@@ -417,7 +414,7 @@ const uiLayer = [
   "packages/ui",
 ];
 
-const routeHandlers = ["apps/*/app/api", "apps/*/src/app/api"];
+const routeHandlers = ["apps/*/app/api"];
 
 const tableBoundary = [
   "packages/ui/components/shadcn/data-table/tanstack.ts",
@@ -751,11 +748,6 @@ const ignores: { patterns: string[]; reason: string }[] = [
       "The negative compiler suite asserts the unmodified native diagnostics of these files.",
   },
   {
-    patterns: ["scripts/archon-factory/pack/**"],
-    reason:
-      "The released factory pack: a change is a new pack release under its own review.",
-  },
-  {
     patterns: ["vendor/react-pdf-packages/**"],
     reason: "Unpacked third-party PDF distributions.",
   },
@@ -793,7 +785,7 @@ const scoped: Reasoned[] = [
     },
   },
   {
-    reason: "Design 4.2: the Next preset applies to the four apps.",
+    reason: "Design 4.2: the Next preset applies to the three apps.",
     override: {
       files: apps.map((dir) => `${dir}/${source}`),
       rules: next.rules,
@@ -807,7 +799,6 @@ const scoped: Reasoned[] = [
         "tests/unit/**/*.test.{ts,tsx}",
         "packages/api/tests/unit/**/*.test.{ts,tsx}",
         "packages/auth/**/*.test.ts",
-        "apps/factory-console/tests/**/*.test.ts",
         "tests/integration/api-contract/**/*.test.ts",
         "packages/{api,auth}/tests/oracles/**/*.oracle.ts",
         "tests/unit/acceptance/issue-2206/probe/*.probe.ts",
@@ -1011,7 +1002,7 @@ const sources = {
   "Decision 6.1":
     "The owner's decision turns anti-slop/require-safety-comment-for-type-assertion off as a Core adaptation, because it only demands a SAFETY comment that the comment ban forbids, while typescript/no-unsafe-type-assertion, no-chained-type-assertions and no-widen-then-assert still catch unsafe casts and a necessary one carries a disable directive that states its invariant and a tracking reference.",
   "Decision 6.7":
-    "typescript/no-deprecated, which upstream names as the successor of react/no-deprecated, is cleared in the four app workspaces so that it covers the apps, and react/no-deprecated stays on the ESLint bridge in its app scopes because native lifecycle checks alone miss legacy APIs (design L10).",
+    "typescript/no-deprecated, which upstream names as the successor of react/no-deprecated, is cleared in the three app workspaces so that it covers the apps, and react/no-deprecated stays on the ESLint bridge in its app scopes because native lifecycle checks alone miss legacy APIs (design L10).",
   "Decision 6.8":
     "react/hook-use-state joins the group that preserves Core's conventions, because Core's useState naming does not follow it, the useSyncExternalStore clock avoids it anyway, and keeping it would mean repairing two accepted sites again.",
   "Decision 6.13":

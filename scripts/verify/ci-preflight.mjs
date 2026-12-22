@@ -24,8 +24,6 @@ const ciSupabasePublicEnv = {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? CI_FALLBACK_SUPABASE_ANON_KEY,
 };
 
-// The Core factory accepts a published push only when its hook output
-// contains this exact line (scripts/archon-factory/pack/.shared/publication.mjs).
 // Only a complete full-profile run may print it.
 export const FULL_PASS_LINE = "==> PASS ci:preflight";
 
@@ -319,7 +317,7 @@ const STAGE_INPUTS = {
   // Workspace manifests are shared inputs; the App Router trees are where it
   // finds route handlers, segment config and private capture routes.
   "verify-workspace-contract": [
-    /^apps\/[^/]+\/(?:src\/)?app\//,
+    /^apps\/[^/]+\/app\//,
     /^apps\/[^/]+\/(?:tsconfig(?:\.[^/]+)?\.json|next\.config\.[cm]?[jt]s)$/,
     "tooling/typescript-config/",
     "docs/guides/architecture/runtime-map.md",
@@ -596,27 +594,16 @@ export function getPreflightStages({
     full,
   });
 
-  // `bun run build` compiles exactly the product apps; any other selected app
-  // (or a partial product selection) runs its own `build:<app>` stage.
-  const wholeProduct = BUILD_APPS.every((app) => apps.includes(app));
-
-  const separate = wholeProduct
-    ? apps.filter((app) => !BUILD_APPS.includes(app))
-    : apps;
-
   return stages.flatMap((stage) => {
-    if (stage.id !== "build") {
+    if (stage.id !== "build" || apps.length === BUILD_APPS.length) {
       return [stage];
     }
 
-    return [
-      ...(wholeProduct ? [stage] : []),
-      ...separate.map((app) => ({
-        ...stage,
-        id: `build-${app}`,
-        script: `build:${app}`,
-      })),
-    ];
+    return apps.map((app) => ({
+      ...stage,
+      id: `build-${app}`,
+      script: `build:${app}`,
+    }));
   });
 }
 
