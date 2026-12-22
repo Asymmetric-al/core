@@ -12,18 +12,14 @@ import {
   test,
 } from "vitest";
 
-import {
-  leftovers,
-  postingPathTables,
-  removeTenantsAndLogins,
-  tenantTables,
-} from "./money-proofs-lane-harness";
+import { postingPathTables, tenantTables } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   giftIntake,
   giftOf,
   inTx,
@@ -552,23 +548,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    afterAll(async () => {
-      try {
-        if (fx !== undefined) {
-          const made = {
-            tenants: [fx.A.tenant, fx.B.tenant],
-            users: [finance, admin].flatMap((person) =>
-              person === undefined ? [] : [person.user],
-            ),
-          };
-
-          await removeTenantsAndLogins(db, made);
-          assert.deepEqual(await leftovers(db, made), {});
-        }
-      } finally {
-        await db.end();
-      }
-    });
+    afterAll(() => endClean(db));
 
     it("reports both unstaged payments, counts the staged and the posted gift, records that one run, and leaves every other row of the organization in every schema byte-for-byte as it was, private posted commands and refund reservations included", () =>
       inTx(db, async () => {

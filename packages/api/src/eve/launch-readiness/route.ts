@@ -83,6 +83,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
 ]);
 
 async function adminView(input: {
+  manifestPage?: number;
   profileId: string;
   sessionClient: RequestSessionClient;
   tenantId: string;
@@ -107,6 +108,7 @@ async function adminView(input: {
   return {
     governance,
     ...(await loadEveLaunchAdminView({
+      manifestPage: input.manifestPage,
       profileId: input.profileId,
       runtimeTarget,
       sessionClient: input.sessionClient,
@@ -116,10 +118,23 @@ async function adminView(input: {
 }
 
 export const GET = withOperation(
-  async ({ auth, requestId, sessionClient }) => {
+  async ({ auth, request, requestId, sessionClient }) => {
+    const page = z
+      .string()
+      .regex(/^\d{1,8}$/u)
+      .safeParse(request.nextUrl.searchParams.get("manifestPage") ?? "0");
+
+    if (!page.success) {
+      return NextResponse.json(
+        { error: "Invalid launch manifest page.", requestId },
+        { status: 400 },
+      );
+    }
+
     try {
       return NextResponse.json({
         ...(await adminView({
+          manifestPage: Number(page.data),
           profileId: auth.profileId,
           sessionClient,
           tenantId: auth.tenantId,

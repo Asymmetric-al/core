@@ -308,6 +308,7 @@ async function withDonorLogin(
     await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
       login,
     ]);
+    await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [login]);
   } catch (error: unknown) {
     cleanupErrors.push(toError(error));
   }
@@ -2065,6 +2066,13 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await expect(
         page.getByRole("heading", { name: "Add your giving history" }),
       ).toBeVisible();
+
+      const submission = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === url.pathname,
+      );
+
       await page
         .getByRole("button", { name: "Add your giving history" })
         .click();
@@ -2072,6 +2080,18 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         (landed) =>
           landed.origin === core() && landed.pathname === "/donor-dashboard",
         { timeout: 120_000 },
+      );
+
+      const submitted = await submission;
+
+      const retry = await page.request.fetch(submitted, {
+        headers: await submitted.allHeaders(),
+        maxRedirects: 0,
+      });
+
+      expect(retry.status()).toBe(410);
+      expect(await retry.text()).toContain(
+        'href="/auth/claim">Check your request</a>',
       );
 
       const linked = await db.query<{ claims: string[]; donor: boolean }>(

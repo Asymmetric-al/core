@@ -6,6 +6,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  endClean,
   giftIntake,
   giftOf,
   inTx,
@@ -134,9 +135,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    afterAll(async () => {
-      await db.end();
-    });
+    afterAll(() => endClean(db));
 
     function request(
       who: Staff,

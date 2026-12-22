@@ -4,7 +4,7 @@ import {
   createEveEngineeringMonitorDefaults,
   prepareEveEngineeringFinding,
 } from "@asym/api/eve/engineering-monitors";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { collectEveEngineeringMonitorEvidence } from "../../packages/eve-runtime/src/monitors/collect";
 import { auditMonitor } from "../../packages/eve-runtime/src/monitors/sweep";
@@ -257,6 +257,12 @@ describe("Eve engineering monitor collectors", () => {
       expect.objectContaining({ id: runId, status: "started" }),
     );
     expect(auditEvent).toEqual(expect.objectContaining({ run_id: runId }));
+    expect(
+      z.object({ decision_summary: z.string() }).parse(auditEvent)
+        .decision_summary,
+    ).toContain(
+      "Follow-up: Engage the Active runs kill switch in the Eve operations workspace.",
+    );
   });
 
   it("reports only PRs that touch the protected-area registry", async () => {
@@ -386,4 +392,90 @@ describe("Eve engineering monitor collectors", () => {
       }),
     ]);
   });
+
+  function monitorWriteOutage(fail: "summary" | "audit" | "both") {
+    const writes: unknown[] = [];
+
+    const client = createClient<Database>(
+      "https://example.supabase.co",
+      "fixture",
+      {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          async fetch(input, init) {
+            const request = new Request(input, init);
+
+            const kind = request.url.endsWith("/eve_audit_events")
+              ? "audit"
+              : "summary";
+
+            writes.push(await request.json());
+
+            return fail === kind || fail === "both"
+              ? Response.json({ message: "write unavailable" }, { status: 500 })
+              : Response.json(true);
+          },
+        },
+      },
+    );
+
+    return { client, writes };
+  }
+
+  it.each([
+    { result: "succeeded", status: "completed", fail: "summary" },
+    { result: "failed", status: "failed", fail: "summary" },
+    { result: "succeeded", status: "completed", fail: "both" },
+  ] as const)(
+    "preserves a $result collection and attempts its audit when $fail writes fail",
+    async ({ result, status, fail }) => {
+      const runId = crypto.randomUUID();
+      const { client, writes } = monitorWriteOutage(fail);
+      const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+      onTestFinished(() => warn.mockRestore());
+      await auditMonitor({
+        action:
+          result === "succeeded"
+            ? "engineering_monitor.collection_completed"
+            : "engineering_monitor.collection_failed",
+        config: config("ci_failure"),
+        evidence: { findingCount: 1 },
+        result,
+        runId,
+        supabaseAdmin: client,
+      });
+
+      expect(writes).toMatchObject([
+        { p_record: { id: runId, status } },
+        { p_record: { id: runId, status } },
+        { run_id: runId, result },
+      ]);
+      expect(warn.mock.calls).toEqual([
+        ["Eve run summary update unconfirmed", { runId, status }],
+        ...(fail === "both"
+          ? [["Eve monitor audit unconfirmed", { runId, result }]]
+          : []),
+      ]);
+    },
+  );
+
+  it.each(["summary", "audit"] as const)(
+    "still blocks collection if the starting %s fails",
+    async (fail) => {
+      const { client, writes } = monitorWriteOutage(fail);
+
+      await expect(
+        auditMonitor({
+          action: "engineering_monitor.collection_started",
+          config: config("ci_failure"),
+          evidence: { policyVersion: 7 },
+          result: "started",
+          runId: crypto.randomUUID(),
+          supabaseAdmin: client,
+        }),
+      ).rejects.toThrow("write unavailable");
+      expect(writes).toHaveLength(fail === "summary" ? 1 : 2);
+    },
+  );
 });

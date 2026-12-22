@@ -591,6 +591,8 @@ export function refusesEveRun(error: { message: string; code?: string }) {
 
 const STALE_LEASE_SQLSTATE = "55000";
 
+const CLAIM_LEASE_SECONDS = 120;
+
 async function askOnceMore(
   ask: () => PromiseLike<RpcAnswer>,
   mayRepeat: () => boolean = () => true,
@@ -608,7 +610,7 @@ function askClaim(
 ): PromiseLike<RpcAnswer> {
   return supabaseAdmin.rpc("claim_eve_notification_record", {
     p_notification_id: notificationId,
-    p_lease_seconds: 120,
+    p_lease_seconds: CLAIM_LEASE_SECONDS,
   });
 }
 
@@ -660,6 +662,7 @@ function readClaim(
       secondsLeft: answer.delivery_seconds_left,
       measuredFromMs: timing.askedAtMs,
       answeredAtMs: timing.answeredAtMs,
+      leaseSeconds: CLAIM_LEASE_SECONDS,
     };
   }
 
