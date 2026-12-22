@@ -630,6 +630,12 @@ function schemaOwnerChange(text) {
 
       return OBJECT_ROLES.has(owner) ? { target, owner } : null;
     }
+
+    if (target && take(tokens, "rename", "to")) {
+      const renameTo = normalizeQualifiedName(tokens.shift() ?? "");
+
+      return renameTo ? { renameFrom: target, renameTo } : null;
+    }
   }
 
   return null;
@@ -725,22 +731,36 @@ function schemaAccessCommands(sql) {
 
 const schemaAccessCache = new Map();
 
+function mergeSchemaHeldState(target, source) {
+  for (const schema of source.heldSchemas) {
+    target.heldSchemas.add(schema);
+  }
+
+  target.defaultHeld ||= source.defaultHeld;
+}
+
 function heldInEarlierSql(target, role, privilege, earlierSql) {
   if (role === "postgres" || PLATFORM_SCHEMAS.has(target)) {
     return true;
   }
 
-  const txState = { held: false };
+  const txState = {
+    heldSchemas: new Set(PLATFORM_SCHEMAS),
+    defaultHeld: false,
+  };
 
   for (const sql of earlierSql ?? []) {
     const lower = sql.toLowerCase();
 
-    if (!lower.includes(role) || !/\bschema/.test(lower)) {
+    if (
+      !/\bschema/.test(lower) ||
+      (!lower.includes(role) && !/\brename\b/.test(lower))
+    ) {
       continue;
     }
 
     const tx = transactionTracker(txState);
-    let doStartHeld = null;
+    let doStartState = null;
 
     for (const command of schemaAccessCommands(sql)) {
       if (command.control) {
@@ -749,47 +769,60 @@ function heldInEarlierSql(target, role, privilege, earlierSql) {
       }
 
       if (command.doStart) {
-        doStartHeld = tx.active ? null : txState.held;
+        doStartState = tx.active ? null : structuredClone(txState);
         continue;
       }
 
       if (command.doEnd) {
-        doStartHeld = null;
+        doStartState = null;
         continue;
       }
 
       if (command.doControl) {
-        if (doStartHeld !== null) {
+        if (doStartState !== null) {
           if (/^ROLLBACK\b/i.test(command.doControl)) {
-            txState.held = command.possible
-              ? txState.held || doStartHeld
-              : doStartHeld;
+            if (command.possible) {
+              mergeSchemaHeldState(txState, doStartState);
+            } else {
+              Object.assign(txState, structuredClone(doStartState));
+            }
           }
 
-          doStartHeld = txState.held;
+          doStartState = structuredClone(txState);
+        }
+
+        continue;
+      }
+
+      if (command.renameFrom && command.renameTo) {
+        if (txState.heldSchemas.has(command.renameFrom)) {
+          txState.heldSchemas.add(command.renameTo);
+
+          if (!command.possible) {
+            txState.heldSchemas.delete(command.renameFrom);
+          }
         }
 
         continue;
       }
 
       if (command.owner) {
-        if (command.owner === role && command.target === target) {
-          txState.held = true;
+        if (command.owner === role) {
+          txState.heldSchemas.add(command.target);
         }
 
         continue;
       }
 
       if (command.defaults) {
-        txState.held ||= new RegExp(`\\bto\\b[\\s\\S]*\\b${role}\\b`).test(
-          command.text,
-        );
+        txState.defaultHeld ||= new RegExp(
+          `\\bto\\b[\\s\\S]*\\b${role}\\b`,
+        ).test(command.text);
         continue;
       }
 
       if (
         !command.roles.includes(role) ||
-        !command.objects.some((object) => object.target === target) ||
         !command.privileges.some(
           ({ name }) => name === privilege || name === "all",
         )
@@ -797,21 +830,23 @@ function heldInEarlierSql(target, role, privilege, earlierSql) {
         continue;
       }
 
-      if (!command.revoke) {
-        txState.held = true;
-      } else if (!command.possible && !command.optionOnly) {
-        txState.held = false;
+      for (const object of command.objects) {
+        if (!command.revoke) {
+          txState.heldSchemas.add(object.target);
+        } else if (!command.possible && !command.optionOnly) {
+          txState.heldSchemas.delete(object.target);
+        }
       }
     }
 
     if (tx.active) {
-      const beforeRollback = txState.held;
+      const beforeRollback = structuredClone(txState);
       tx.consume("ROLLBACK");
-      txState.held ||= beforeRollback;
+      mergeSchemaHeldState(txState, beforeRollback);
     }
   }
 
-  return txState.held;
+  return txState.defaultHeld || txState.heldSchemas.has(target);
 }
 
 function schemaPrivilegeNames(privileges) {

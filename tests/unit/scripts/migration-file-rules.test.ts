@@ -143,6 +143,14 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
         `-- WHERE oid = 'public.gifts'::regclass. Version ${VERSION}.`,
       ],
     ],
+    [
+      "a prose SELECT regclass literal check",
+      [
+        "-- Recovery. A second run stops at CREATE TABLE (42P07).",
+        "-- Committed when: SELECT 'public.gifts'::regclass IS NOT NULL.",
+        `-- Follow docs/ops/release-job.md with version ${VERSION}.`,
+      ],
+    ],
   ])("accepts %s", (_case, header) => {
     expect(
       recovery(file(["-- A migration.", "--"], header, [""], BODY)),
@@ -244,6 +252,33 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
     expect(only(recovery(file(proseSelectPolicyCode, BODY))).detail).toContain(
       "read-only check",
     );
+
+    const proseSelectPolicyFromTable = [
+      "-- Recovery. A second run stops at dropping the staff SELECT policy from public.gifts (42704).",
+      `-- Follow docs/ops/release-job.md with this file's version, ${VERSION}.`,
+    ];
+
+    expect(
+      only(recovery(file(proseSelectPolicyFromTable, BODY))).detail,
+    ).toContain("read-only check");
+
+    const proseSelectPrivilegeFromTable = [
+      "-- Recovery. A second run stops at REVOKE (42501) after taking the SELECT privilege from public.gifts.",
+      `-- Follow docs/ops/release-job.md with version ${VERSION}.`,
+    ];
+
+    expect(
+      only(recovery(file(proseSelectPrivilegeFromTable, BODY))).detail,
+    ).toContain("read-only check");
+
+    const proseLowerSelectFromTable = [
+      "-- Recovery. Tenants select rows from public.gifts under row security; a second run stops at CREATE POLICY (42710).",
+      `-- Follow docs/ops/release-job.md with version ${VERSION}.`,
+    ];
+
+    expect(
+      only(recovery(file(proseLowerSelectFromTable, BODY))).detail,
+    ).toContain("read-only check");
 
     const proseGrantSelectColumns = [
       "-- Recovery. A second run runs again: GRANT SELECT (id, tenant_id) ON public.gifts",
@@ -553,8 +588,18 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
       1,
     ],
     [
+      "a DO block with an E-string escape before lifting lock_timeout",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nDO $$ BEGIN PERFORM E'a\\' -- b'; SET LOCAL lock_timeout = 0; END $$;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+    [
       "a pg_notify whose argument calls another function",
       "SELECT pg_notify('pgrst', public.fn_2());\n",
+      1,
+    ],
+    [
+      "a pg_notify whose argument contains a SELECT subquery",
+      "SELECT pg_notify('pgrst', (SELECT 'reload schema'));\n",
       1,
     ],
   ])("refuses %s", (_case, sql, line) => {

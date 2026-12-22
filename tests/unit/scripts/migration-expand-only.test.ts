@@ -1669,6 +1669,39 @@ describe("AL-2671 FR-27: an expand header waives findings it names, never unseen
       [],
     ],
     [
+      "the schema is net, which is platform-managed",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA net TO authenticated;",
+        "REVOKE USAGE ON SCHEMA net FROM authenticated;",
+        "COMMIT;",
+      ],
+      [],
+    ],
+    [
+      "the schema is supabase_functions, which is platform-managed",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA supabase_functions TO authenticated;",
+        "REVOKE USAGE ON SCHEMA supabase_functions FROM authenticated;",
+        "COMMIT;",
+      ],
+      [],
+    ],
+    [
+      "an earlier migration granted the privilege on a schema later renamed to the target",
+      [
+        "BEGIN;",
+        "GRANT USAGE ON SCHEMA private TO authenticated;",
+        "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+        "COMMIT;",
+      ],
+      [
+        "CREATE SCHEMA old_private; GRANT USAGE ON SCHEMA old_private TO authenticated;",
+        "ALTER SCHEMA old_private RENAME TO private;",
+      ],
+    ],
+    [
       "an earlier migration made the role the schema owner",
       [
         "BEGIN;",
@@ -1704,6 +1737,25 @@ describe("AL-2671 FR-27: an expand header waives findings it names, never unseen
     expect(
       findDestructiveStatements(lines.join("\n"), { earlierSql }),
     ).toMatchObject([{ kind: "REVOKE_SCHEMA" }]);
+  });
+
+  it("still waives a temporary schema grant and revoke when an earlier migration renamed an ungranted schema to the target", () => {
+    expect(
+      findDestructiveStatements(
+        [
+          "BEGIN;",
+          "GRANT USAGE ON SCHEMA private TO authenticated;",
+          "REVOKE USAGE ON SCHEMA private FROM authenticated;",
+          "COMMIT;",
+        ].join("\n"),
+        {
+          earlierSql: [
+            "CREATE SCHEMA old_private;",
+            "ALTER SCHEMA old_private RENAME TO private;",
+          ],
+        },
+      ),
+    ).toEqual([]);
   });
 
   it("still reports a table privilege granted and revoked in one transaction, since default privileges the migrations do not show may have held it", () => {

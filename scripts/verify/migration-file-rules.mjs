@@ -55,7 +55,7 @@ const PROSE_SELECT_QUERY_RE =
   /^SELECT\s+(?:NOT\s+|DISTINCT\s+|\(\s*)*(?:EXISTS\s*\(\s*SELECT\b|(?:[\w$"]+\s*\.\s*)*[\w$"]+\()|^SELECT\s+''\s*::\s*(?:pg_catalog\s*\.\s*)?reg\w+\b/i;
 
 const PROSE_SELECT_FROM_RE =
-  /^SELECT\s+(?!(?:ON|TO)\b)[\s\S]*?\bFROM\s+(?:ONLY\s+)?(?:pg_\w+|"?\w+"?\s*\.\s*"?\w+"?)/i;
+  /^SELECT\s+(?!(?:ON|TO)\b)[\s\S]*?\bFROM\s+(?:ONLY\s+)?(?:pg_\w+|"?\w+"?\s*\.\s*"?\w+"?)/;
 
 const DO_LOCK_TIMEOUT_RE =
   /\block_timeout\b|\bRESET\s+ALL\b|\bDISCARD\s+ALL\b/i;
@@ -217,7 +217,7 @@ function stripCommentsAndCaptureLiterals(sql) {
   return { text: out, literals, bodies };
 }
 
-function stripSqlCommentsOnly(sql) {
+function withoutSqlComments(sql) {
   let out = "";
   let i = 0;
   const n = sql.length;
@@ -716,7 +716,7 @@ function doBlockLockTimeoutEffect(statementText, bodies, literals) {
       continue;
     }
 
-    const stripped = stripSqlCommentsOnly(rawBody);
+    const stripped = withoutSqlComments(rawBody);
     const hit = DO_LOCK_TIMEOUT_RE.exec(stripped);
 
     if (!hit) {
