@@ -13,12 +13,8 @@ import {
   test,
 } from "vitest";
 
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  mailSide,
-  removeMailSides,
-} from "./wp8b-3-p3-harness";
+import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, mailSide } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
 import {
   readRow,
@@ -26,6 +22,7 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 
 type Request = Record<string, Json | undefined>;
 
@@ -505,6 +502,7 @@ describe.skipIf(!ADMIN_URL)(
     it("still opens the mail when the last membership ends at the same moment", async () => {
       const user = await login();
       await join(user, a);
+      const committed = { tenants: [a.tenant, b.tenant], users: [user] };
       await db.query("COMMIT");
       const other = new Client({ connectionString: ADMIN_URL });
       await other.connect();
@@ -543,14 +541,14 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await other.query("ROLLBACK");
         await db.query("ROLLBACK");
-        await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
-          user,
-        ]);
-        await removeMailSides(db, [a, b]);
-        await db.query("DELETE FROM public.profiles WHERE id = $1", [user]);
-        await db.query("DELETE FROM auth.users WHERE id = $1", [user]);
+        await removeTenantsAndLogins(db, committed);
         await other.end();
       }
+
+      await expect(leftovers(db, committed)).resolves.toEqual({});
+      await expect(foreignKeyOrphans(db)).resolves.toMatchObject({
+        orphans: [],
+      });
     });
 
     it("matches mail records one to one for the recorded purposes and holds no address", async () => {
