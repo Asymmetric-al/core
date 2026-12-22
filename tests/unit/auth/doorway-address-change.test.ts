@@ -514,7 +514,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     const { confirm, selector } = landed("address_change_new");
     const applied = await confirm();
     expect(applied.status).toBe(200);
-    h.person = { id: USER, email: NEW };
+    signedInPerson = { id: USER, email: NEW };
     h.read.mockResolvedValue({ status: "refused" });
 
     const retry = await confirm();
