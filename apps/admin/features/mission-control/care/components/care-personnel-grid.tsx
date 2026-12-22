@@ -42,6 +42,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@asym/ui/components/shadcn/tooltip";
 import { cn } from "@asym/ui/lib/utils";
 import { Flag, SearchX, Users } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -194,12 +199,15 @@ const COLUMNS: DataGridColumnDef<DirectoryPerson>[] = [
       return gaps.length === 0 ? (
         <span className="text-sm text-muted-foreground">None</span>
       ) : (
-        <span className="block truncate text-sm" title={gaps.join(", ")}>
-          {gaps[0]}
-          {gaps.length > 1 ? (
-            <span className="text-muted-foreground">{` +${gaps.length - 1}`}</span>
-          ) : null}
-        </span>
+        <Tooltip>
+          <TooltipTrigger render={<span className="block truncate text-sm" />}>
+            {gaps[0]}
+            {gaps.length > 1 ? (
+              <span className="text-muted-foreground">{` +${gaps.length - 1}`}</span>
+            ) : null}
+          </TooltipTrigger>
+          <TooltipContent>{gaps.join(", ")}</TooltipContent>
+        </Tooltip>
       );
     },
     size: 240,
