@@ -308,6 +308,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await db.connect();
+      await db.query(`VACUUM public.${EVENTS}`);
       await db.query("BEGIN");
 
       const { A, B } = await seedTwoTenants(db);
