@@ -790,6 +790,7 @@ describe.skipIf(!ADMIN_URL)(
       // `-c+role` literally and fails to connect), and the marker URL can.
       const { databaseUrl: migrationUrl, markerUrl } =
         resolveCmsMigrationDatabaseUrl({
+          NODE_ENV: "test",
           PAYLOAD_DATABASE_URI: ADMIN_URL,
         });
 

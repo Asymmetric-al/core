@@ -35,22 +35,36 @@ type ProfileCommand = {
 let revision: ProfileRevision | null = null;
 let missionaryPatches: MissionaryPatch[] = [];
 
-const state = vi.hoisted(() => ({
-  auth: null as AuthContext.AuthContext | null,
-  sessionRpc: vi.fn<
-    (
-      name: string,
-      args?: ProfileCommand,
-    ) => Promise<{
-      data: null;
-      error: { code: string; message: string; hint?: string } | null;
-    }>
-  >(),
-  profileSelects: [] as string[],
-  missionarySelects: [] as string[],
-  profileRow: {} as Record<string, Json>,
-  missionaryRow: null as Record<string, Json> | null,
-}));
+interface ProfileState {
+  auth: AuthContext.AuthContext | null;
+  profileSelects: string[];
+  missionarySelects: string[];
+  profileRow: Record<string, Json>;
+  missionaryRow: Record<string, Json> | null;
+}
+
+const state = vi.hoisted(() => {
+  const data: ProfileState = {
+    auth: null,
+    profileSelects: [],
+    missionarySelects: [],
+    profileRow: {},
+    missionaryRow: null,
+  };
+
+  return {
+    ...data,
+    sessionRpc: vi.fn<
+      (
+        name: string,
+        args?: ProfileCommand,
+      ) => Promise<{
+        data: null;
+        error: { code: string; message: string; hint?: string } | null;
+      }>
+    >(),
+  };
+});
 
 function profileFieldPoliciesQuery() {
   const filters: Record<string, string> = {};

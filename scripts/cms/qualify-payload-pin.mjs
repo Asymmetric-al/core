@@ -595,11 +595,14 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
     rmSync(addDir, { recursive: true, force: true });
     const owner = new Client({ connectionString: ownerUrl });
     await owner.connect();
-    await owner
-      .query(
+
+    try {
+      await owner.query(
         "ALTER TABLE cms.pages DROP COLUMN IF EXISTS qualification_probe; ALTER TABLE cms._pages_v DROP COLUMN IF EXISTS version_qualification_probe; DELETE FROM cms.payload_migrations WHERE name LIKE '%qualification_probe';",
-      )
-      .finally(() => owner.end());
+      );
+    } finally {
+      await owner.end();
+    }
   }
 
   const baseline = await runtimeMode("baseline", devEnv);

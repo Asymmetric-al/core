@@ -6,6 +6,6 @@ status=0
 bunx --no-install lint-staged --config "$PWD/package.json" --diff=--cached --concurrent false --no-stash --fail-on-changes --no-hide-partially-staged || status=$?
 node scripts/git/check-staged.mjs
 if [ "$status" -ne 0 ]; then
-  echo 'For formatting run bun run format <paths>. For fixable lint errors run bun run fix -- <paths>. Review and stage your changes again.' >&2
+  echo 'For formatting run bun run format <paths>. Review manual repairs in docs/ai/rules/code-quality.md before using bun run fix -- <paths>. Review the diff, typecheck, run affected tests and stage again.' >&2
   exit "$status"
 fi

@@ -173,7 +173,8 @@ class ComposerApi {
 async function recordKeys(page: Page) {
   await page.evaluate(() => {
     const log: KeyRecord[] = [];
-    (window as SpecWindow).__keyLog = log;
+    const spec: SpecWindow = window;
+    spec.__keyLog = log;
     window.addEventListener("keydown", (event) => {
       log.push({
         key: event.key,
@@ -186,7 +187,11 @@ async function recordKeys(page: Page) {
 }
 
 const lastKey = (page: Page) =>
-  page.evaluate(() => (window as SpecWindow).__keyLog?.at(-1));
+  page.evaluate(() => {
+    const spec: SpecWindow = window;
+
+    return spec.__keyLog?.at(-1);
+  });
 
 /**
  * Records every moment focus falls to the page: focus leaving an element for
@@ -196,7 +201,7 @@ const lastKey = (page: Page) =>
 async function watchFocusLoss(page: Page) {
   await page.evaluate(() => {
     const losses: FocusLoss[] = [];
-    const spec = window as SpecWindow;
+    const spec: SpecWindow = window;
     spec.__focusLosses = losses;
     const pending = () => spec.__sendPending === true;
 
@@ -246,11 +251,16 @@ const bodyHasFocus = (page: Page) =>
 
 const markPending = (page: Page, pending: boolean) =>
   page.evaluate((value) => {
-    (window as SpecWindow).__sendPending = value;
+    const spec: SpecWindow = window;
+    spec.__sendPending = value;
   }, pending);
 
 const focusLosses = (page: Page) =>
-  page.evaluate(() => [...((window as SpecWindow).__focusLosses ?? [])]);
+  page.evaluate(() => {
+    const spec: SpecWindow = window;
+
+    return [...(spec.__focusLosses ?? [])];
+  });
 
 const nextFrames = (page: Page) =>
   page.evaluate(

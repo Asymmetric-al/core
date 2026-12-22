@@ -25,9 +25,6 @@ export const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 export const ALLOWLIST = "docs/security/service-role-client-allowlist.json";
 export const DOC = "docs/security/donor-feed-preferences-rls.md";
 
-export const REALSTACK =
-  "tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts";
-
 /** In 1.4: exactly these three policies, each TO authenticated. */
 export const POLICIES = {
   donor_feed_preferences_own_insert: "INSERT",

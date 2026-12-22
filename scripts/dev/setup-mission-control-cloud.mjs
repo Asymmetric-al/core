@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { checkRuntime } from "../verify/bun-version.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
@@ -200,19 +201,24 @@ function run(command, args) {
 }
 
 export async function main(args = process.argv.slice(2)) {
+  const bun = checkRuntime(repoRoot);
   const options = parseArgs(args);
+
+  if (!options.skipInstall) {
+    run(process.execPath, ["scripts/verify/bun-lock-drift.mjs"]);
+  }
 
   log("Preparing Mission Control Cloud Agent environment...");
   await ensureEnvFile(options);
 
   if (!options.skipInstall) {
     log("Installing dependencies with Bun using the frozen lockfile...");
-    run("bun", ["install", "--frozen-lockfile"]);
+    run(bun, ["install", "--frozen-lockfile"]);
   }
 
   if (!options.skipSkillsVerify) {
     log("Verifying agent skill mirrors...");
-    run("bun", ["run", "skills:verify"]);
+    run(bun, ["run", "skills:verify"]);
   }
 
   log("Mission Control Cloud Agent environment is ready.");
