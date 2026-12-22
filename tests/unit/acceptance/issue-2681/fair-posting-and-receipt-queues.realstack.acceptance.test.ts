@@ -27,17 +27,20 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
+  blockedBy,
   giftIntake,
   giftOf,
   inTx,
   outcomeOf,
   pay,
+  pidOf,
   replica,
   role,
   seedTwoTenants,
   staff,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { readRow, readRowId, readStagedGift } from "./postgres-result";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -126,6 +129,16 @@ const CLONE_EVENTS = `
    CROSS JOIN generate_series(1, $2::integer) AS n
    WHERE e.id = (SELECT id FROM public.stripe_connect_events WHERE tenant_id = $1 LIMIT 1)`;
 
+const slowAdmission = (lock: string) => `
+  CREATE OR REPLACE FUNCTION private.process_receipt_reissues(p_limit integer) RETURNS void
+  LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN END $$;
+  CREATE OR REPLACE FUNCTION private.receipt_file_admitted(r public.gift_receipt_files) RETURNS boolean
+  LANGUAGE plpgsql SET search_path = '' AS $$
+  BEGIN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('${lock}', 0));
+    RETURN true;
+  END $$`;
+
 const isPosting = (fn: string) => fn === "auto_post_staged_gift";
 
 describe.skipIf(!ADMIN_URL)(
@@ -164,11 +177,15 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function world() {
-      await emptyQueues();
-      const { A, B } = await seedTwoTenants(db);
+    async function organizations(count: number) {
+      const sides: Side[] = [];
 
-      for (const side of [A, B]) {
+      while (sides.length < count) {
+        const { A, B } = await seedTwoTenants(db);
+        sides.push(A, B);
+      }
+
+      for (const side of sides) {
         const admin = await staff(db, side, "admin");
         await role(db, null);
         await db.query(
@@ -185,7 +202,23 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
+      return sides.slice(0, count);
+    }
+
+    async function twoOrganizations() {
+      const [A, B] = await organizations(2);
+
+      if (!A || !B) {
+        throw new Error("two organizations are seeded");
+      }
+
       return { A, B };
+    }
+
+    async function world() {
+      await emptyQueues();
+
+      return await twoOrganizations();
     }
 
     async function dueGifts(side: Side, count: number, minutes: number) {
@@ -246,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function postingRun(postMs: number, onPost?: (id: string) => void) {
+    async function postingRun(postMs: number, limit?: number) {
       let now = 0;
       const attempted: string[] = [];
 
@@ -279,7 +312,6 @@ describe.skipIf(!ADMIN_URL)(
 
         const id = z.string().parse(Object.values(args)[0]);
         attempted.push(id);
-        onPost?.(id);
         now += postMs;
 
         return answer.error ? answer : { data: read[0], error: null };
@@ -295,6 +327,7 @@ describe.skipIf(!ADMIN_URL)(
         accountReader: refuse,
         clock: () => now,
         postingBudgetMs: AUTO_POSTING_BUDGET_MS,
+        limit,
       });
 
       return {
@@ -497,34 +530,95 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it(
-      "posting: gifts a run has tried are listed after every other one and take no turn from their organization, and each row says how many are due in all",
+      "posting: with one organization more than the first page holds, the last organization's only gift is posted 26th, before any other organization's second one",
+      () =>
+        inTx(db, async () => {
+          await emptyQueues();
+          const sides = await organizations(26);
+          const firsts: string[] = [];
+          const seconds: string[] = [];
+
+          for (const [n, side] of sides.entries()) {
+            const [first = "", ...second] =
+              n < 25
+                ? await dueGifts(side, 2, n * 10)
+                : await dueGifts(side, 1, 10_000);
+
+            firsts.push(first);
+            seconds.push(...second);
+          }
+
+          const run = await postingRun(4000);
+
+          expect(run.attempted.indexOf(firsts[25] ?? "")).toBe(25);
+          expect(run.attempted).toEqual([...firsts, ...seconds].slice(0, 44));
+          await expect(postedOf(firsts)).resolves.toEqual(firsts);
+        }),
+      120_000,
+    );
+
+    it(
+      "posting: a run that reads many short pages posts in the same strict turns as one long list, so no organization gets a second turn at a page's end while another waits for its first",
+      () =>
+        inTx(db, async () => {
+          await emptyQueues();
+          const counts = [6, 5, 4, 4, 3, 2, 1, 1];
+          const turns: { id: string; turn: number }[] = [];
+
+          for (const [n, side] of (
+            await organizations(counts.length)
+          ).entries()) {
+            const ids = await dueGifts(side, counts[n] ?? 0, n * 100);
+            turns.push(...ids.map((id, turn) => ({ id, turn })));
+          }
+
+          const inTurns = turns
+            .toSorted((a, b) => a.turn - b.turn)
+            .map((gift) => gift.id);
+
+          const run = await postingRun(100, 3);
+
+          expect(run.attempted).toEqual(inTurns);
+          await expect(postedOf(inTurns)).resolves.toEqual(inTurns);
+          expect(run.posting).toMatchObject({ handled: 26, due: 0 });
+        }),
+      120_000,
+    );
+
+    it(
+      "posting: gifts a run has tried are listed after every other one and count as turns their organization has had, posted or not, and each row says how many are due in all",
       () =>
         inTx(db, async () => {
           const { A, B } = await world();
           const [a1 = "", a2 = "", a3 = ""] = await dueGifts(A, 3, 0);
           const [b1 = "", b2 = ""] = await dueGifts(B, 2, 10_000);
 
-          const listed = async (limit: number, tried: string[]) => {
+          const listed = async (limit: number, tried: string[], due = 5) => {
             const answer = await asService(
               "SELECT w.id, w.due::integer AS due FROM public.auto_post_due_work($1, $2) AS w",
               [limit, tried],
             );
 
             return z
-              .array(z.object({ id: z.string(), due: z.literal(5) }))
+              .array(z.object({ id: z.string(), due: z.literal(due) }))
               .parse(answer.data)
               .map((row) => row.id);
           };
 
           await expect(listed(10, [])).resolves.toEqual([a1, b1, a2, b2, a3]);
+          await expect(listed(10, [a1])).resolves.toEqual([b1, a2, b2, a3, a1]);
           await expect(listed(10, [a1, a2])).resolves.toEqual([
-            a3,
             b1,
             b2,
+            a3,
             a1,
             a2,
           ]);
-          await expect(listed(2, [a1, a2])).resolves.toEqual([a3, b1]);
+          await expect(listed(2, [a1, a2])).resolves.toEqual([b1, b2]);
+
+          await post([a1, a2]);
+          await expect(listed(10, [a1, a2], 3)).resolves.toEqual([b1, b2, a3]);
+          await expect(listed(10, [], 3)).resolves.toEqual([a3, b1, b2]);
         }),
       120_000,
     );
@@ -705,6 +799,101 @@ describe.skipIf(!ADMIN_URL)(
         }),
       120_000,
     );
+
+    it("receipt files: a file that a second connection claims while the first is still working through its candidates is claimed once, by the second", async () => {
+      const slow = new Client({ connectionString: ADMIN_URL });
+      const quick = new Client({ connectionString: ADMIN_URL });
+      const lock = randomUUID();
+      const longAgo = -100 * 365 * 24 * 60;
+      let tenants: string[] = [];
+
+      const { rows: rollout } = await db.query<{ finished: boolean }>(
+        "SELECT finished FROM private.receipt_reissue_rollout",
+      );
+
+      const claim = async (client: Client, files: number) => {
+        const { rows } = await client.query(
+          "SELECT public.gift_receipt_file_claim($1, 2, $2) AS r",
+          [files, [randomUUID()]],
+        );
+
+        return z
+          .object({
+            rows: z.array(
+              z.object({ id: z.string(), claim_token: z.string() }),
+            ),
+          })
+          .parse(readRow(rows[0]).r).rows;
+      };
+
+      try {
+        await db.query("BEGIN");
+        const { A, B } = await twoOrganizations();
+        await post(await dueGifts(A, 1, 0));
+        await post(await dueGifts(B, 1, 1));
+        const [older = ""] = await filesOf(A, longAgo);
+        const [newer = ""] = await filesOf(B, longAgo);
+        await db.query(
+          "UPDATE private.receipt_reissue_rollout SET finished = true",
+        );
+        await db.query("COMMIT");
+        tenants = [A.tenant, B.tenant];
+
+        await db.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [
+          lock,
+        ]);
+        await Promise.all([slow.connect(), quick.connect()]);
+        await slow.query("BEGIN");
+        await slow.query(slowAdmission(lock));
+        await slow.query("SET LOCAL ROLE service_role");
+        await quick.query("SET ROLE service_role");
+        const slowPid = await pidOf(slow);
+
+        const working = claim(slow, 2);
+        await expect(blockedBy(db, slowPid)).resolves.toBe(true);
+        const quickly = await claim(quick, 1);
+        await db.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
+          lock,
+        ]);
+
+        const slowly = (await working).filter((file) =>
+          [older, newer].includes(file.id),
+        );
+
+        expect(quickly.map((file) => file.id)).toEqual([newer]);
+        expect(slowly.map((file) => file.id)).toEqual([older]);
+
+        await slow.query("RESET ROLE");
+
+        const { rows: stored } = await slow.query(
+          `SELECT id, attempts, claim_token FROM public.gift_receipt_files
+              WHERE id = ANY($1::uuid[]) ORDER BY created_at`,
+          [[older, newer]],
+        );
+
+        expect(stored).toEqual(
+          [...slowly, ...quickly].map((file) => ({ ...file, attempts: 1 })),
+        );
+      } finally {
+        await db.query("ROLLBACK");
+        await db.query("SELECT pg_advisory_unlock_all()");
+        await Promise.all([slow.end(), quick.end()]);
+        await db.query(
+          "UPDATE private.receipt_reissue_rollout SET finished = $1",
+          [rollout[0]?.finished],
+        );
+
+        const { rows: users } = await db.query<{ id: string }>(
+          "SELECT DISTINCT user_id AS id FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
+          [tenants],
+        );
+
+        await removeTenantsAndLogins(db, {
+          tenants,
+          users: users.map((user) => user.id),
+        });
+      }
+    }, 120_000);
 
     it(
       "receipt files: a receipt that has no file row gets one from the first claim of a run, and later claims of the run do not search again",

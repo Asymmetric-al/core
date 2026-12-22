@@ -1265,12 +1265,12 @@ async function runDueRows(
 
   async function postDueGifts(): Promise<PartResult> {
     const result = emptyPart("posting");
-    const limit = deps.limit ?? DEFAULT_LIMIT;
+    const pageSize = deps.limit ?? POSTING_PAGE;
     let page = rows.filter((row) => row.kind === "auto_post");
-    let more = page.length >= limit;
+    let more = page.length >= (deps.limit ?? DEFAULT_LIMIT);
 
     if (page.length === 0) {
-      return result;
+      return { ...result, due: 0, oldestDueSeconds: null };
     }
 
     result.status = "done";
@@ -1279,7 +1279,7 @@ async function runDueRows(
 
     const postingStarted = clock();
     const seen = new Set<string>();
-    const left: string[] = [];
+    let left = 0;
     const lostTenants = new Set<string | undefined>();
     let failuresInARow = 0;
 
@@ -1296,7 +1296,7 @@ async function runDueRows(
     const readQueue = async (count: number) => {
       const reply = await call("auto_post_due_work", {
         p_limit: count,
-        p_tried: left,
+        p_tried: [...seen],
       });
 
       const queue = postingQueue.safeParse(reply.data);
@@ -1321,7 +1321,7 @@ async function runDueRows(
           : "failed";
 
       if (!POSTING_DEQUEUED.has(outcome)) {
-        left.push(row.id);
+        left += 1;
       }
 
       let failed = failedPost.safeParse(posted.data).success;
@@ -1350,7 +1350,7 @@ async function runDueRows(
           seen.add(row.id);
 
           if (!canPost() || lostTenants.has(row.tenantId)) {
-            left.push(row.id);
+            left += 1;
             result.deferred += 1;
             continue;
           }
@@ -1362,7 +1362,7 @@ async function runDueRows(
           } catch (error) {
             const lost = error instanceof CallUnfinishedError;
 
-            left.push(row.id);
+            left += 1;
             failuresInARow += 1;
 
             if (lost) {
@@ -1377,11 +1377,11 @@ async function runDueRows(
           break;
         }
 
-        page = await readQueue(POSTING_PAGE);
-        more = page.length >= POSTING_PAGE;
+        page = await readQueue(pageSize);
+        more = page.length >= pageSize;
       }
 
-      if (!more && left.length === 0) {
+      if (!more && left === 0) {
         result.due = 0;
       } else if (!tickEnded) {
         const [oldest] = await readQueue(1);

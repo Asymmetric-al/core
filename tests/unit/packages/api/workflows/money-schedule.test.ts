@@ -2525,16 +2525,35 @@ describe("AL-2671 FR-33: one run posts due gifts page after page within its own 
   const posting = (result: Awaited<ReturnType<typeof runMoneySchedule>>) =>
     result.parts.find((p) => p.part === "posting");
 
+  it("a run with nothing to post still says so: none due and no oldest one, and the queue is not read again", async () => {
+    const queue = queueRpc([]);
+    const result = await runMoneySchedule(deps({}, queue.rpc));
+
+    expect(posting(result)).toEqual({
+      part: "posting",
+      status: "idle",
+      handled: 0,
+      failures: 0,
+      deferred: 0,
+      unfinished: 0,
+      due: 0,
+      oldestDueSeconds: null,
+    });
+    expect(queue.reads).toEqual([]);
+  });
+
   it("reads the next page only while the last one was full, and tries each gift once", async () => {
     const due = gifts(560);
     const queue = queueRpc(due);
     const result = await runMoneySchedule(deps({}, queue.rpc));
 
     expect(queue.posts).toEqual(due.map((gift) => gift.id));
-    expect(queue.reads).toEqual([
-      { p_limit: 500, p_tried: [] },
-      { p_limit: 500, p_tried: [] },
-    ]);
+    expect(queue.reads).toEqual(
+      [25, 525].map((tried) => ({
+        p_limit: 500,
+        p_tried: due.slice(0, tried).map((gift) => gift.id),
+      })),
+    );
     expect(posting(result)).toMatchObject({
       handled: 560,
       due: 0,
@@ -2542,8 +2561,10 @@ describe("AL-2671 FR-33: one run posts due gifts page after page within its own 
     });
   });
 
-  it("names the gifts it tried and left, so they come last on the next page and are not tried again", async () => {
-    const queue = queueRpc(gifts(40), (id) =>
+  it("names every gift it has tried, posted or not, so each organization's turns go on from one page to the next and none is tried again", async () => {
+    const due = gifts(40);
+
+    const queue = queueRpc(due, (id) =>
       id === giftId(0)
         ? {
             data: { outcome: "failed", failed_sqlstate: "40001" },
@@ -2556,8 +2577,8 @@ describe("AL-2671 FR-33: one run posts due gifts page after page within its own 
 
     expect(queue.posts.filter((id) => id === giftId(0))).toHaveLength(1);
     expect(queue.reads).toEqual([
-      { p_limit: 500, p_tried: [giftId(0)] },
-      { p_limit: 1, p_tried: [giftId(0)] },
+      { p_limit: 500, p_tried: due.slice(0, 25).map((gift) => gift.id) },
+      { p_limit: 1, p_tried: due.map((gift) => gift.id) },
     ]);
     expect(posting(result)).toMatchObject({
       handled: 39,

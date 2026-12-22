@@ -19,12 +19,15 @@
 --    staged gift and by donation, each on its own unique index, in place of
 --    one that joined them with OR. The function turns just-in-time compilation
 --    off for itself: compiling this query took several times longer than
---    running it. Each organization's due gifts are numbered by age; every
---    first gift comes before any second one, and gifts with the same number
---    come oldest first. Gifts named in p_tried come after all others and are
---    numbered apart, so a gift that a run tried and could not post takes no
---    turn from the rest of its organization. Every row also carries how many
---    gifts are due in all and the age in seconds of the oldest.
+--    running it. p_tried names the gifts this run has tried so far, posted or
+--    not. Each organization's due gifts are numbered by age, from the count
+--    of its own gifts among those, so turns go on from one page of a run to
+--    the next: every organization's first gift comes before any second one,
+--    whatever page they are on, and gifts with the same number come oldest
+--    first. A gift that was tried and is still due comes after all others. As
+--    for the claim in item 3, no caller names an organization. Every row also
+--    carries how many gifts are due in all and the age in seconds of the
+--    oldest.
 -- 2. public.money_due_work: only its auto_post part changes. It takes its rows
 --    from item 1, in that order, with the same columns. Its other parts are
 --    character for character those of 20270257020000.
@@ -88,13 +91,18 @@ BEGIN ATOMIC
              g.tenant_id,
              g.created_at,
              seen.tried,
-             row_number() OVER (PARTITION BY g.tenant_id, seen.tried ORDER BY g.created_at, g.id) AS turn,
+             COALESCE(taken.turns, (0)::bigint) + row_number() OVER (PARTITION BY g.tenant_id, seen.tried ORDER BY g.created_at, g.id) AS turn,
              count(*) OVER () AS due,
              floor(EXTRACT(epoch FROM statement_timestamp() - min(g.created_at) OVER ()))::bigint AS oldest_due_seconds
         FROM ((public.staged_gifts g
           JOIN public.contribution_approval_policies cp ON (((cp.tenant_id = g.tenant_id) AND cp.auto_posting_enabled)))
           JOIN public.donations d ON (((d.tenant_id = g.tenant_id) AND (d.id = g.donation_id))))
-             CROSS JOIN LATERAL ( SELECT COALESCE(g.id = ANY (auto_post_due_work.p_tried), false) AS tried) seen
+             LEFT JOIN ( SELECT t.tenant_id, count(*) AS turns
+                FROM public.staged_gifts t
+               WHERE (t.id = ANY (auto_post_due_work.p_tried))
+               GROUP BY t.tenant_id) taken ON ((taken.tenant_id = g.tenant_id))
+             CROSS JOIN LATERAL ( SELECT COALESCE((g.id IN ( SELECT t.id
+                FROM unnest(auto_post_due_work.p_tried) t(id))), false) AS tried) seen
        WHERE ((NOT (EXISTS ( SELECT 1
                 FROM public.gift_disputes c
                WHERE ((c.tenant_id = g.tenant_id) AND (c.donation_id = g.donation_id) AND (c.status = 'open'::text))))) AND (g.intake_format = 'line_based'::text) AND (g.status <> ALL (ARRAY['posted'::text, 'refunded'::text, 'voided'::text, 'failed'::text])) AND (g.donor_id IS NOT NULL) AND (g.gift_date IS NOT NULL) AND (d.status = 'completed'::text) AND ((COALESCE(d.refund_amount, (0)::bigint) = 0) OR private.preposted_refund_matches(d.tenant_id, d.id)) AND (EXISTS ( SELECT 1
