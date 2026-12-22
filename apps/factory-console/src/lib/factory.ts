@@ -60,10 +60,6 @@ const list = <Item extends z.ZodType>(
 const stringList = (max = 200) => list(text(4000), max);
 const count = z.number().int().nonnegative();
 
-export const leaseSchema = z
-  .object({ runId: text(200), live: z.boolean().optional() })
-  .nullish();
-
 export const factoryDocSchema = z.object({
   v: z.literal(1),
   intake: z.enum(["open", "paused"]),
@@ -625,8 +621,6 @@ export type AnalysisReport = z.infer<typeof analysisReportSchema>;
 
 export type AttentionItem = z.infer<typeof attentionDocSchema>["items"][number];
 
-export type Lease = z.infer<typeof leaseSchema>;
-
 // ---------------------------------------------------------------------------
 // Operator controls. One validated union shared by the browser (types only)
 // and the server (runtime validation before any process is spawned).
@@ -710,6 +704,7 @@ export const DESTRUCTIVE: ReadonlySet<string> = new Set([
   "factory:stop",
   "factory:drain",
   "issue:stop",
+  "issue:adopt-policy",
   // It ends the held run when the engine reports it paused or failed.
   "issue:recover-native",
   "cancel-run",
@@ -879,7 +874,17 @@ export type IssueSummary = {
   > | null;
   finalDecision: string | null;
   updatedAt: string | null;
+  cleanupUnconfirmed?: true;
 };
+
+export function countsAgainstCapacity(issue: IssueSummary) {
+  return (
+    issue.admitted &&
+    (!TERMINAL_STATUSES.includes(issue.status) ||
+      issue.lease?.live === true ||
+      issue.cleanupUnconfirmed === true)
+  );
+}
 
 export type FactoryState = {
   factory: FactoryDoc | null;

@@ -8,7 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   buildMarkdownReport,
@@ -53,6 +53,7 @@ AssertionError: expected 'import PageClient from "./page-client";' to match /use
       category: "server/client boundary",
       nextAction: "fix now",
     });
+    assert.isDefined(failures[0]);
     expect(failures[0].recommendedAction).toContain("page-client");
   });
 

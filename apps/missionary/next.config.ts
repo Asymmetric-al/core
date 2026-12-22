@@ -37,12 +37,12 @@ function isUnderPathsConfig(value: unknown): value is UnderPathsConfig {
     return false;
   }
 
-  const candidate = value as { basePath?: unknown; env?: unknown };
-
   return (
-    (candidate.basePath === undefined ||
-      typeof candidate.basePath === "string") &&
-    isStringRecord(candidate.env)
+    (!("basePath" in value) ||
+      value.basePath === undefined ||
+      typeof value.basePath === "string") &&
+    "env" in value &&
+    isStringRecord(value.env)
   );
 }
 

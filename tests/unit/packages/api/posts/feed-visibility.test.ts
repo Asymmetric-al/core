@@ -30,11 +30,18 @@ vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-service-key");
 });
 
-const s = {
-  sessionRows: [] as Record<string, Json>[],
-  authorRows: [] as Record<string, Json>[],
-  sessionCalls: [] as [string, ...unknown[]][],
-  authorError: null as { message: string } | null,
+interface FeedState {
+  sessionRows: Record<string, Json>[];
+  authorRows: Record<string, Json>[];
+  sessionCalls: [string, ...unknown[]][];
+  authorError: { message: string } | null;
+}
+
+const s: FeedState = {
+  sessionRows: [],
+  authorRows: [],
+  sessionCalls: [],
+  authorError: null,
 };
 
 const caller: Caller = {

@@ -1115,7 +1115,7 @@ describe.skipIf(!ADMIN_URL)(
           ["donor", donorA],
           ["org B admin with org A tenant", adminB],
           ["ungranted platform operator", operatorNoMembership],
-        ] as [string, Staff][]) {
+        ] satisfies [string, Staff][]) {
           for (const [sql, params] of commandCalls) {
             const res = await asCaller(db, caller, sql, params);
             expect(res.ok, `${label} -> ${sql}`).toBe(false);
@@ -1138,7 +1138,7 @@ describe.skipIf(!ADMIN_URL)(
           ["donor", donorA],
           ["org B admin", adminB],
           ["ungranted platform operator", operatorNoMembership],
-        ] as [string, Staff][]) {
+        ] satisfies [string, Staff][]) {
           const readA = await asCaller(
             db,
             caller,

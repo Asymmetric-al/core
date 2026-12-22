@@ -2,6 +2,7 @@ import typescript from "@typescript-eslint/eslint-plugin";
 import parser from "@typescript-eslint/parser";
 import next from "eslint-config-next/core-web-vitals";
 import hooks from "eslint-plugin-react-hooks";
+import turbo from "ultracite/eslint/turborepo";
 
 import oxlint from "../../oxlint.config.mts";
 import {
@@ -32,6 +33,11 @@ export default [
     ],
   },
   ...oraclesConfig.map((block) => ({ ...block, languageOptions: { parser } })),
+  ...turbo.map((block) => ({
+    ...block,
+    files: ["apps/*/next.config.{js,mjs,ts,mts}"],
+    languageOptions: { parser },
+  })),
   {
     files: ["**/*.{js,jsx,mjs,cjs}"],
     languageOptions: { parser },

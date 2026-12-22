@@ -55,13 +55,7 @@ function toError(failure: FetchFailure): Error {
   return new Error(failure.message);
 }
 
-function publishedFeedErrorMessage(failure: FetchFailure): string {
-  if (failure.kind === "http") {
-    return `Failed to load published posts (${failure.status})`;
-  }
-
-  return failure.message;
-}
+const PUBLISHED_FEED_ERROR = "Couldn’t load published updates";
 
 function fetchFollowerRequests() {
   return fetchDecodedJsonResult(
@@ -677,7 +671,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         console.error("Failed to fetch posts:", toError(result.error));
 
         if (status === "published") {
-          setFeedError(publishedFeedErrorMessage(result.error));
+          setFeedError(PUBLISHED_FEED_ERROR);
         } else {
           if (refusedAsNotSetUp(result.error)) {
             markNotSetUp(takesFocus);
@@ -1038,7 +1032,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         console.error("Failed to fetch posts:", toError(result.error));
 
         if (status === "published") {
-          setFeedError(publishedFeedErrorMessage(result.error));
+          setFeedError(PUBLISHED_FEED_ERROR);
         } else {
           if (refusedAsNotSetUp(result.error)) {
             markNotSetUp(false);

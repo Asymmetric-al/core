@@ -8,6 +8,7 @@ import {
   PausableDropdownMenu,
   PausedOverlays,
 } from "@asym/missionary/components/paused-overlays";
+import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
 import { TaskRow } from "@asym/missionary/components/task-row";
@@ -92,7 +93,7 @@ import type {
 
 const smoothTransition = {
   duration: 0.25,
-  ease: [0.25, 0.1, 0.25, 1] as [number, number, number, number],
+  ease: [0.25, 0.1, 0.25, 1] satisfies [number, number, number, number],
 };
 
 const TASK_TYPE_CONFIG: Record<
@@ -281,6 +282,7 @@ function TasksPageActions({
         variant="outline"
         size="icon"
         aria-label="Refresh tasks"
+        disabled={paused}
         onClick={() => {
           Promise.resolve(refresh()).catch(() => undefined);
         }}
@@ -304,7 +306,7 @@ function TasksPageActions({
         }}
         onNotSetUp={onNotSetUp}
         trigger={
-          <Button ref={addTaskRef}>
+          <Button ref={addTaskRef} disabled={paused}>
             <Plus aria-hidden data-icon="inline-start" />
             Add task
           </Button>
@@ -1044,7 +1046,12 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
   };
 
   const handleDeleteConfirm = async () => {
-    if (taskToDelete && !deletionInFlight.current) {
+    if (
+      !notSetUp &&
+      !source.unavailable &&
+      taskToDelete &&
+      !deletionInFlight.current
+    ) {
       deletionInFlight.current = true;
       setDeletePending(true);
       setDeleteError(null);
@@ -1249,11 +1256,19 @@ export function TasksPageView({
     markNotSetUp,
   } = useTasksPageController(source);
 
+  const sessionFailure = useSessionReadFailure(
+    source.sessionReadFailed,
+    "your tasks",
+  );
+
+  const unavailable = !notSetUp && source.unavailable;
+  const hidesPage = notSetUp || unavailable;
+
   const [rendered, setRendered] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [inUse, setInUse] = useState(false);
 
-  if (!rendered && !notSetUp) {
+  if (!rendered && !hidesPage) {
     setRendered(true);
   }
 
@@ -1275,16 +1290,24 @@ export function TasksPageView({
           <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
       ) : null}
+      {unavailable ? (
+        <div className="flex flex-col gap-6 pb-20">
+          <PageHeader title="Tasks" />
+          {sessionFailure ?? (
+            <p role="status">Your tasks are unavailable in this account.</p>
+          )}
+        </div>
+      ) : null}
       {rendered ? (
         <div
-          hidden={notSetUp}
+          hidden={hidesPage}
           onFocusCapture={() => {
             if (!inUse) {
               setInUse(true);
             }
           }}
         >
-          <PausedOverlays value={notSetUp}>
+          <PausedOverlays value={hidesPage}>
             <div className="flex flex-col gap-6 pb-20">
               <PageHeader
                 title="Tasks"
@@ -1304,7 +1327,7 @@ export function TasksPageView({
                   setEditingTask={setEditingTask}
                   setInitialStatus={setInitialStatus}
                   onNotSetUp={markNotSetUp}
-                  paused={notSetUp}
+                  paused={hidesPage || source.sessionPending}
                 />
               </PageHeader>
               <div className="flex flex-col gap-6">
@@ -1357,7 +1380,7 @@ export function TasksPageView({
                 />
 
                 <DeleteTaskDialog
-                  deleteDialogOpen={deleteDialogOpen && !notSetUp}
+                  deleteDialogOpen={deleteDialogOpen && !hidesPage}
                   taskToDelete={taskToDelete}
                   deleteError={deleteError}
                   deletePending={deletePending}

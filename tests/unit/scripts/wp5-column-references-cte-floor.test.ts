@@ -55,14 +55,13 @@ const relation = (schema: string, name: string): Relation => ({
   qualified: `${schema}.${name}`,
 });
 
-const RETIRED: readonly Pair[] = Object.entries(
-  LEGACY_COLUMNS as Record<string, readonly string[]>,
-).flatMap(([table, columns]) =>
-  columns.map((column) => ({
-    column,
-    retired: true,
-    table: relation("public", table),
-  })),
+const RETIRED: readonly Pair[] = Object.entries(LEGACY_COLUMNS).flatMap(
+  ([table, columns]) =>
+    columns.map((column) => ({
+      column,
+      retired: true,
+      table: relation("public", table),
+    })),
 );
 
 const KEPT_WITH_COLUMN = {

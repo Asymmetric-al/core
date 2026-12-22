@@ -116,7 +116,7 @@ const PASSWORD_SAVE_PATH = /\/auth\/v1\/user(?:[?#]|$)/;
 function passwordSaveWitness() {
   const witness = {
     sent: false,
-    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       let request: Request | null = null;
       let url: string;
 
@@ -136,7 +136,7 @@ function passwordSaveWitness() {
       }
 
       return await fetch(input, init);
-    }) as typeof fetch,
+    },
   };
 
   return witness;

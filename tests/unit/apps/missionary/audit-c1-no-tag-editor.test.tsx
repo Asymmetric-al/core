@@ -24,9 +24,9 @@ import {
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const mocks = vi.hoisted(() => ({
-  rows: [] as Donor[],
-  viewKeys: [] as string[],
+const mocks = vi.hoisted<{ rows: Donor[]; viewKeys: string[] }>(() => ({
+  rows: [],
+  viewKeys: [],
 }));
 
 function partner(anonymous: boolean): Donor {

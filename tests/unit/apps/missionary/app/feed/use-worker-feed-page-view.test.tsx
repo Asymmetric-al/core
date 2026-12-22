@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { requiredItem } from "../../../../helpers/required-item";
 import { readFileSync } from "node:fs";
 
 import {
@@ -264,7 +265,7 @@ describe("useWorkerFeedPageView initial loads", () => {
       }),
     );
     expect(result.current.posts).toEqual([]);
-    expect(result.current.feedError).toMatch(/failed to load published posts/i);
+    expect(result.current.feedError).toBe("Couldn’t load published updates");
   });
 
   it("treats a successful empty feed as empty without feedError", async () => {
@@ -321,7 +322,7 @@ describe("useWorkerFeedPageView initial loads", () => {
     });
 
     expect(result.current.posts).toEqual([publishedPost]);
-    expect(result.current.feedError).toMatch(/failed to load published posts/i);
+    expect(result.current.feedError).toBe("Couldn’t load published updates");
     expect(toast.error).toHaveBeenCalledWith("Could not load feed", {
       id: "worker-feed-load-error",
     });
@@ -459,7 +460,7 @@ describe("useWorkerFeedPageView initial loads", () => {
     const { result } = renderHook(() => useWorkerFeedPageView());
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.feedError).toMatch(/failed to load published posts/i);
+    expect(result.current.feedError).toBe("Couldn’t load published updates");
 
     let reloadPromise: Promise<void> | undefined;
     await act(async () => {
@@ -774,11 +775,11 @@ describe("composer autosave", () => {
       publishing = result.current.handlePost("published");
     });
     await act(async () => {
-      finish[0](jsonResponse(200, { post: draft }));
+      requiredItem(finish, 0)(jsonResponse(200, { post: draft }));
       await publishing;
     });
     expect(patchCalls()).toHaveLength(2);
-    expect(readPost(patchCalls()[1][1])).toMatchObject({
+    expect(readPost(requiredItem(patchCalls(), 1)[1])).toMatchObject({
       status: "published",
       content: "<p>Latest edit</p>",
     });
@@ -842,7 +843,7 @@ describe("composer autosave", () => {
       await publishing;
     });
     expect(patchCalls()).toHaveLength(2);
-    expect(readPost(patchCalls()[1][1])).toMatchObject({
+    expect(readPost(requiredItem(patchCalls(), 1)[1])).toMatchObject({
       status: "published",
       content: "<p>Latest editor</p>",
       expected_updated_at: "2026-11-11T12:01:00.000Z",

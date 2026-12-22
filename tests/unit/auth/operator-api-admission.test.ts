@@ -11,8 +11,13 @@ import {
 import { admitOperatorArea } from "../../../packages/auth/operator-area";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const state = vi.hoisted(() => ({
-  user: null as { id: string } | null,
+interface OperatorState {
+  user: { id: string } | null;
+  operator: boolean;
+}
+
+const state = vi.hoisted((): OperatorState => ({
+  user: null,
   operator: true,
 }));
 

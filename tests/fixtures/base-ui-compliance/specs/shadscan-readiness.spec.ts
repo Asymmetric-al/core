@@ -89,13 +89,13 @@ test("mobile public navigation traps focus, dismisses on Escape and restores its
   const dialog = page.getByRole("dialog", { name: "Main navigation" });
   await expect(dialog).toBeVisible();
 
-  for (let i = 0; i < 5; i++) {
+  const workers = dialog.getByRole("link", { name: "Workers", exact: true });
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  await expect(workers).toBeFocused();
+
+  for (const next of [close, workers, close, workers, close]) {
     await page.keyboard.press("Tab");
-    expect(
-      await dialog.evaluate((element) =>
-        element.contains(document.activeElement),
-      ),
-    ).toBe(true);
+    await expect(next).toBeFocused();
   }
 
   expect(
