@@ -150,6 +150,7 @@ export function runPsql({
     env[key] = value;
   }
 
+  /** @type {import("node:child_process").SpawnSyncReturns<string>} */
   const result = run(
     psqlBin,
     [

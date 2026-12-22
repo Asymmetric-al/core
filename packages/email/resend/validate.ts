@@ -22,6 +22,7 @@ import {
   isJsonRecord,
 } from "./json";
 import type { JsonRecord } from "./json";
+import { collectResendPages } from "./pagination";
 import { createResendClientInstance } from "./sdk";
 
 import type {
@@ -36,11 +37,7 @@ import type {
   ResendValidationOptions,
   ResendValidationResult,
 } from "./types";
-import type {
-  GetDomainResponse,
-  ListDomainsResponseSuccess,
-  Resend,
-} from "resend";
+import type { GetDomainResponse, Resend } from "resend";
 
 type ResendErrorResponse = NonNullable<GetDomainResponse["error"]>;
 
@@ -429,12 +426,6 @@ export function isResendValidationSendReady(
   );
 }
 
-function listHasMore(
-  payload: ListDomainsResponseSuccess | EmailJsonValue | null | undefined,
-): boolean {
-  return isJsonRecord(payload) && asBoolean(payload.has_more) === true;
-}
-
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -467,35 +458,16 @@ async function listAllDomainPages(resend: Resend): Promise<{
   rows: JsonRecord[];
   truncated: boolean;
 }> {
-  const rows: JsonRecord[] = [];
-  let after: string | undefined;
+  const listed = await collectResendPages({
+    fetchPage: (cursor) => resend.domains.list(cursor),
+    rowsOf: (data) => extractRows(data),
+    idOf: (row) => asIdString(row.id),
+    maxPages: RESEND_LIMITS.maxDomainListPages,
+  });
 
-  for (let page = 0; page < RESEND_LIMITS.maxDomainListPages; page++) {
-    const response = after
-      ? await resend.domains.list({ limit: 100, after })
-      : await resend.domains.list({ limit: 100 });
-
-    if (response.error) {
-      return { error: response.error, rows, truncated: false };
-    }
-
-    const pageRows = extractRows(response.data);
-    rows.push(...pageRows);
-
-    if (!listHasMore(response.data)) {
-      return { error: null, rows, truncated: false };
-    }
-
-    const lastId = asIdString(pageRows.at(-1)?.id);
-
-    if (!lastId) {
-      return { error: null, rows, truncated: true };
-    }
-
-    after = lastId;
-  }
-
-  return { error: null, rows, truncated: true };
+  return listed.error
+    ? { error: listed.error, rows: listed.rows, truncated: false }
+    : { error: null, rows: listed.rows, truncated: !listed.complete };
 }
 
 async function getDomainWithRetry(

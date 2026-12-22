@@ -238,7 +238,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
       sites.a = await placeSite(id.TA, "Hope A", hosts.a);
-      sites.a2 = await placeSite(id.TA, "A second", hosts.a2, sites.a2);
+      await placeSite(id.TA, "A second", hosts.a2, sites.a2);
       sites.b = await placeSite(id.TB, "Mission B", hosts.b);
 
       await db.query(
@@ -937,7 +937,7 @@ describe.skipIf(!ADMIN_URL)(
           return {
             away: await status(away),
             own: await status(own),
-            secondMenu: await status(releases["a2 menu"]),
+            secondMenu: await status(readText(releases["a2 menu"])),
             counted,
             gone: before - (await live()),
           };

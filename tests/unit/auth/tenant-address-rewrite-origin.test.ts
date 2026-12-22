@@ -18,9 +18,14 @@ const USER = "00000000-0000-4000-8000-0000000000d1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const ORIGIN = "http://localhost:3330";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+interface MiddlewareState {
+  userId: string | null;
+  rows: unknown[];
+}
+
+const state = vi.hoisted((): MiddlewareState => ({
+  userId: null,
+  rows: [],
 }));
 
 beforeEach(() => stubSupabasePublicEnv());

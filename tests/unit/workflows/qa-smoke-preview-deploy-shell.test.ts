@@ -152,7 +152,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         FINGERPRINT_REPLAY_OUTCOME: "success",
         REBUILD_OUTCOME: "success",
         GATES_OUTCOME: "success",
-        RECORD_HEADS_OUTCOME: "success",
         DEPLOY_OUTCOME: "skipped",
         SMOKE_OUTCOME: "skipped",
         SMOKE_RESULT: "",

@@ -28,10 +28,11 @@ function jobBlock(workflow: string, jobId: string): string {
   const index = headers.findIndex((match) => match[1] === jobId);
   expect(index).toBeGreaterThanOrEqual(0);
 
-  const blockStart = headers[index].index;
+  const header = headers[index];
+  assert.isDefined(header);
 
-  const blockEnd =
-    index + 1 < headers.length ? headers[index + 1].index : jobsYaml.length;
+  const blockStart = header.index;
+  const blockEnd = headers[index + 1]?.index ?? jobsYaml.length;
 
   return jobsYaml.slice(blockStart, blockEnd);
 }
