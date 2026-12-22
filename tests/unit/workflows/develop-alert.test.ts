@@ -59,11 +59,11 @@ case "$method $route" in
     | select(.head_branch == $q.branch and ($q.status == null or .conclusion == $q.status))
     | select(.created_at >= ($q.created | ltrimstr("%3E%3D")))][:$page] }' "$STATE") ;;
   "GET issues?"*) answer=$(jq --argjson q "$query" '[.issues[]
-    | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == $q.creator))]' "$STATE") ;;
+    | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == ($q.creator | sub("%5B"; "[") | sub("%5D"; "]"))))]' "$STATE") ;;
   "GET issues/"*"/comments?"*) answer=$(jq --argjson number "$number" --argjson page "$page" '[.issues[]
     | select(.number == $number) | .comments[] | { user: { login: .author }, body }][:$page]' "$STATE") ;;
   "POST issues")
-    change '.issues = [{ number: ${NEW_ISSUE}, state: "open", creator: "app/github-actions", comments: [] } + $fields] + .issues'
+    change '.issues = [{ number: ${NEW_ISSUE}, state: "open", creator: "github-actions[bot]", comments: [] } + $fields] + .issues'
     answer='{"number":${NEW_ISSUE}}' ;;
   "POST issues/"*"/comments") change '(.issues[] | select(.number == $number) | .comments) += [{ author: "github-actions[bot]", body: $fields.body }]' ;;
   "PATCH issues/"*) change '(.issues[] | select(.number == $number)) += $fields' ;;
@@ -128,7 +128,7 @@ const comment = (...ids: number[]) => ({
 const alertIssue = (change: Partial<Issue> = {}): Issue => ({
   number: 3900,
   state: "open",
-  creator: "app/github-actions",
+  creator: "github-actions[bot]",
   title: "AL-3900: Checks failing on develop",
   body: `${MARKER}\nEach comment lists runs`,
   comments: [],
