@@ -28,6 +28,14 @@ import {
 import { FieldError } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
+import {
+  Select,
+  SelectContent,
+  SelectControlLabel,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@asym/ui/components/shadcn/select";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,10 +84,13 @@ const FAILED_CANARY_RESULTS = Object.fromEntries(
 
 const READINESS_PATH = "/api/admin/eve/launch-readiness";
 
-function loadReadiness(): Promise<LaunchReadinessResponse> {
+function loadReadiness(page = 0): Promise<LaunchReadinessResponse> {
+  const path =
+    page === 0 ? READINESS_PATH : `${READINESS_PATH}?manifestPage=${page}`;
+
   return readRoute(
     () =>
-      ownApiFetch(READINESS_PATH, {
+      ownApiFetch(path, {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),
@@ -285,6 +296,84 @@ function LaunchManifestImportSection({
   );
 }
 
+function LaunchManifestPicker({
+  disabled,
+  hasOlder,
+  manifests,
+  onPageChange,
+  onSelect,
+  page,
+  selected,
+}: {
+  disabled: boolean;
+  hasOlder: boolean;
+  manifests: LaunchManifest[];
+  onPageChange: (page: number) => void;
+  onSelect: (id: string) => void;
+  page: number;
+  selected: LaunchManifest | undefined;
+}) {
+  const { formatDateTime } = useLocaleFormat();
+
+  const items = manifests.map(
+    ({ contentHash, createdAt, document, id, status }) => ({
+      label: `${formatLaunchStatus(status)} · ${document.target.environment} · ${document.target.deploymentId} · ${formatDateTime(createdAt)} · ${contentHash.slice(0, 12)}`,
+      value: id,
+    }),
+  );
+
+  return (
+    <div className="space-y-2">
+      <Select
+        wrapLabels
+        disabled={disabled || items.length === 0}
+        items={items}
+        value={selected?.id ?? null}
+        onValueChange={(id) => {
+          if (id !== null) {
+            onSelect(id);
+          }
+        }}
+      >
+        <SelectControlLabel>Launch manifest</SelectControlLabel>
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder="Choose a manifest" />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map(({ label, value }) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {page > 0 || hasOlder ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled || page === 0}
+            onClick={() => onPageChange(page - 1)}
+          >
+            Newer manifests
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled || !hasOlder}
+            onClick={() => onPageChange(page + 1)}
+          >
+            Older manifests
+          </Button>
+          <span className="text-xs text-muted-foreground" role="status">
+            Page {page + 1}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function LaunchReasonSection({
   reason,
   onReasonChange,
@@ -332,6 +421,10 @@ function LaunchIndependentReviewSection({
     reviewerRole: "release" | "security";
   }) => void;
 }) {
+  const reviewable =
+    manifest.evaluation.ready &&
+    (manifest.status === "evidence_passed" || manifest.status === "ready");
+
   return (
     <section className="space-y-3" aria-labelledby="eve-launch-review-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -367,7 +460,12 @@ function LaunchIndependentReviewSection({
               size="sm"
               variant={decision === "approved" ? "outline" : "destructive"}
               focusableWhenDisabled={isPending}
-              disabled={isPending || !canReview || explanation.length === 0}
+              disabled={
+                isPending ||
+                !canReview ||
+                !reviewable ||
+                explanation.length === 0
+              }
               onClick={() => onReview({ decision, reviewerRole })}
             >
               {decision === "approved" ? "Approve" : "Reject"} as {reviewerRole}
@@ -472,12 +570,18 @@ function LaunchReleaseControlsSection({
   stopPending: boolean;
   unconfirmed: boolean;
 }) {
+  const matchesTarget =
+    runtimeTarget &&
+    manifest &&
+    JSON.stringify(runtimeTarget) === JSON.stringify(manifest.document.target);
+
   const activateUnavailable =
     isPending ||
     !manifest ||
     manifest.status !== "ready" ||
+    !manifest.evaluation.ready ||
     !canActivate ||
-    !runtimeTarget ||
+    !matchesTarget ||
     !governance ||
     explanation.length === 0;
 
@@ -497,7 +601,9 @@ function LaunchReleaseControlsSection({
         Switch Eve on or off
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        Activation needs approved evidence that matches this deployment.
+        {runtimeTarget && manifest && !matchesTarget
+          ? "The selected evidence does not match this deployment."
+          : "Activation needs approved evidence that matches this deployment."}{" "}
         Emergency off stops Eve at once.
       </p>
       {unconfirmed ? (
@@ -530,10 +636,16 @@ function LaunchReleaseControlsSection({
                 deployment, both reviews are approved, the policy is ready and
                 every kill switch is clear. Then a 15-minute trial run starts.
               </AlertDialogDescription>
+              <p className="break-all text-sm">
+                {manifest
+                  ? `Manifest SHA-256: ${manifest.contentHash}`
+                  : "The selected manifest is no longer on this page."}
+              </p>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <AlertDialogAction
+                disabled={activateUnavailable}
                 onClick={() =>
                   onMutate({
                     kind: "activate",
@@ -683,6 +795,8 @@ export function EveLaunchReadinessPanel() {
   const queryClient = useQueryClient();
   const { formatDateTime } = useLocaleFormat();
   const [manifestJson, setManifestJson] = useState("");
+  const [manifestPage, setManifestPage] = useState(0);
+  const [selectedManifestId, setSelectedManifestId] = useState<string | null>();
   const [profileId, setProfileId] = useState("");
   const [reason, setReason] = useState("");
   const [manifestError, setManifestError] = useState<string>();
@@ -690,7 +804,16 @@ export function EveLaunchReadinessPanel() {
 
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: loadReadiness,
+    queryFn: () => loadReadiness(),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+
+  const older = useQuery({
+    queryKey: [...QUERY_KEY, manifestPage],
+    queryFn: () => loadReadiness(manifestPage),
+    enabled: manifestPage > 0,
+    gcTime: 0,
     refetchInterval: 15_000,
     retry: false,
   });
@@ -699,6 +822,14 @@ export function EveLaunchReadinessPanel() {
 
   const mutation = useMutation({
     mutationFn: mutateReadiness,
+    onSettled(_data, _error, body) {
+      if (
+        manifestPage > 0 &&
+        (body.kind === "review" || body.kind === "activate")
+      ) {
+        runDetached(older.refetch());
+      }
+    },
     async onSuccess(data) {
       queryClient.setQueryData(QUERY_KEY, data);
       // Activation, safety controls, and canary failures all write
@@ -724,9 +855,24 @@ export function EveLaunchReadinessPanel() {
   const busy = mutation.isPending || reread.unavailable;
   const refused = reread.settledError(mutation.error);
   const governance = query.data?.governance;
-  const manifest = query.data?.manifests[0];
+  const page = manifestPage === 0 ? query : older;
+  const pageConfirmed = page.isSuccess && !reread.unavailable;
+  const manifests = pageConfirmed ? page.data.manifests : [];
+  const latestManifest = query.data?.manifests[0];
+  const manifest = manifests.find((item) => item.id === selectedManifestId);
+
+  const manifestBusy =
+    busy ||
+    page.isError ||
+    query.isError ||
+    (manifestPage > 0 && older.isFetching);
+
   const launch = query.data?.latestLaunch;
   const explanation = reason.trim();
+
+  if (selectedManifestId === undefined && query.data) {
+    setSelectedManifestId(latestManifest?.id ?? null);
+  }
 
   const rejectManifest = (message: string) => {
     setManifestError(message);
@@ -805,7 +951,7 @@ export function EveLaunchReadinessPanel() {
         ) : null}
         <LaunchReadinessStatusGrid
           isLoading={query.isLoading}
-          manifest={manifest}
+          manifest={latestManifest}
           runtimeTarget={query.data?.runtimeTarget}
           unconfirmed={reread.unavailable}
         />
@@ -822,13 +968,48 @@ export function EveLaunchReadinessPanel() {
           onSubmit={submitManifest}
         />
 
+        {manifestPage > 0 && older.isLoading ? (
+          <p role="status">Loading older manifests…</p>
+        ) : null}
+        {manifestPage > 0 && older.isError ? (
+          <Alert variant="destructive">
+            <AlertDescription>{older.error.message}</AlertDescription>
+          </Alert>
+        ) : null}
+        {manifests.length > 0 || manifestPage > 0 ? (
+          <LaunchManifestPicker
+            disabled={busy || page.isLoading}
+            page={manifestPage}
+            hasOlder={Boolean(page.data?.hasOlderManifests)}
+            onPageChange={(next) => {
+              setManifestPage(next);
+              setSelectedManifestId(null);
+              setReason("");
+            }}
+            manifests={manifests}
+            selected={manifest}
+            onSelect={(id) => {
+              setSelectedManifestId(id);
+              setReason("");
+            }}
+          />
+        ) : null}
+
+        {selectedManifestId && !manifest && pageConfirmed ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            The selected manifest is no longer on this page. Choose a manifest
+            to continue.
+          </p>
+        ) : null}
+
         <LaunchReasonSection reason={reason} onReasonChange={setReason} />
 
         {manifest ? (
           <LaunchIndependentReviewSection
+            key={manifest.id}
             canReview={Boolean(query.data?.canReview)}
             explanation={explanation}
-            isPending={busy}
+            isPending={manifestBusy}
             manifest={manifest}
             onReview={({ decision, reviewerRole }) =>
               mutation.mutate({
@@ -852,7 +1033,7 @@ export function EveLaunchReadinessPanel() {
 
         <LaunchReleaseControlsSection
           governance={governance}
-          canActivate={Boolean(query.data?.canActivate)}
+          canActivate={Boolean(query.data?.canActivate) && !manifestBusy}
           explanation={explanation}
           isPending={busy}
           manifest={manifest}

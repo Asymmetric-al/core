@@ -218,6 +218,63 @@ describe("Members screen", () => {
     expect(view.getByRole("button", { name: /give up admin/i })).toBeTruthy();
   });
 
+  it.each([
+    [
+      "an administrator",
+      { role: "admin", canManageMembers: true, currentMembershipId: "m-self" },
+      ["Change role", "Revoke"],
+    ],
+    [
+      "a finance member",
+      {
+        role: "finance",
+        canManageMembers: false,
+        currentMembershipId: "m-fin",
+      },
+      [],
+    ],
+  ])(
+    "on a phone, offers %s only the member controls they may use",
+    async (_who, viewer, controls) => {
+      vi.stubGlobal("innerWidth", 390);
+      Object.assign(workspace, viewer);
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/admin/members/invitations")) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+
+        return {
+          ok: true,
+          json: async () => ({
+            users: [
+              {
+                id: "u-1",
+                membership_id: "m-1",
+                user_id: "u-1",
+                tenant_id: "t-1",
+                display_name: "Zoe Staff",
+                email: "zoe@example.org",
+                role: "staff",
+                staff_role: "development",
+                is_tenant_admin: false,
+                updated_at: "2026-11-23T09:00:00.000Z",
+              },
+            ],
+          }),
+        };
+      });
+
+      const view = show();
+      await expect(view.findByText("Zoe Staff")).resolves.toBeTruthy();
+      expect(view.getByRole("combobox", { name: "Sort people" })).toBeTruthy();
+      expect(
+        view
+          .queryAllByRole("button", { name: /change role|revoke/i })
+          .map((button) => button.textContent),
+      ).toEqual(controls);
+    },
+  );
+
   it("R3: lets a non-administrator staff member view the Members list read-only with zero management controls and zero invitation fetches", async () => {
     workspace.role = "finance";
     workspace.canManageMembers = false;
@@ -578,13 +635,17 @@ describe("Members screen", () => {
   );
 
   describe("reads the route's answer with the route's own schema (review of pull request 2993)", () => {
-    function answering(post: { ok: boolean; body: object }) {
+    function answering(post: { ok: boolean; status?: number; body: object }) {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
           url === "/api/admin/members/invitations" &&
           init?.method === "POST"
         ) {
-          return { ok: post.ok, json: async () => post.body };
+          return {
+            ok: post.ok,
+            status: post.status,
+            json: async () => post.body,
+          };
         }
 
         if (url.startsWith("/api/admin/members/invitations")) {
@@ -635,6 +696,15 @@ describe("Members screen", () => {
       const field = await view.findByLabelText("Private invitation link");
       assert.instanceOf(field, HTMLInputElement);
 
+      expect(
+        view.getByRole("dialog", {
+          name: /existing account/i,
+          description:
+            /sign in with the invited email address.*share.*privately/i,
+        }).textContent,
+      ).toMatch(
+        /revoke this invitation and invite them again once .*sender is ready/i,
+      );
       expect(field.value === handoffUrl && field.readOnly).toBe(true);
       expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
       expect(
@@ -701,6 +771,23 @@ describe("Members screen", () => {
       ).resolves.toBeTruthy();
     });
 
+    it.each([409, 403])(
+      "explains the private link restriction only for invitation conflicts (HTTP %i)",
+      async (status) => {
+        const error = "Could not create the invitation.";
+        answering({ ok: false, status, body: { error } });
+        const view = await invite();
+        const alert = await view.findByRole("alert");
+        expect(alert.textContent).toContain(error);
+        expect(alert.textContent).toMatch(
+          status === 409
+            ? /private link.*unavailable.*pending or unconfirmed.*even after revocation.*email sender is ready/i
+            : /^Could not create the invitation\.$/,
+        );
+        expect(view.queryByLabelText("Private invitation link")).toBeNull();
+      },
+    );
+
     it("treats a pending-invitations answer that is not the route's list as a failed load", async () => {
       fetchMock.mockImplementation(async (url: string) => {
         if (url.startsWith("/api/admin/members/invitations")) {
@@ -738,6 +825,38 @@ describe("Members screen", () => {
     },
   );
 
+  function showPendingInvitation(
+    deliveryMode: string,
+    mailDelivery: string | null,
+  ) {
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("/invitations")
+          ? {
+              invitations: [
+                {
+                  id: "inv-status",
+                  tenant_id: "t-1",
+                  email: "pending@example.org",
+                  role: "missionary",
+                  staff_role: null,
+                  is_tenant_admin: false,
+                  purpose: "member_invite",
+                  delivery_mode: deliveryMode,
+                  status: "issued",
+                  created_at: "2026-12-01",
+                  expires_at: "2099-01-01",
+                  mail_delivery: mailDelivery,
+                },
+              ],
+            }
+          : { users: [] },
+    }));
+
+    return show();
+  }
+
   it.each([
     ["waiting", "Waiting to send"],
     ["sent", "Email sent"],
@@ -751,41 +870,30 @@ describe("Members screen", () => {
   ])(
     "shows %s from the pending invitation and how to reissue when needed",
     async (delivery, copy) => {
-      fetchMock.mockImplementation(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("/invitations")
-            ? {
-                invitations: [
-                  {
-                    id: "inv-status",
-                    tenant_id: "t-1",
-                    email: "pending@example.org",
-                    role: "missionary",
-                    staff_role: null,
-                    is_tenant_admin: false,
-                    purpose: "member_invite",
-                    delivery_mode: "email",
-                    status: "issued",
-                    created_at: "2026-12-01",
-                    expires_at: "2099-01-01",
-                    mail_delivery: delivery,
-                  },
-                ],
-              }
-            : { users: [] },
-      }));
-      const view = show();
+      const view = showPendingInvitation("email", delivery);
       await view.findByText("pending@example.org");
+      const description = await view.findByText(new RegExp(copy, "i"));
+      expect(description.textContent).toContain(copy);
       expect(
-        (await view.findByText(new RegExp(copy, "i"))).textContent,
-      ).toContain(copy);
+        description.textContent?.includes("when your email sender is ready"),
+      ).toBe(["not_sent", "uncertain"].includes(delivery));
 
       expect(
         view.queryByText(/revoke this invitation and invite again/i) !== null,
       ).toBe(!["sent", "waiting"].includes(delivery));
     },
   );
+
+  it("keeps the new-account instructions on a pending handoff without showing the private link again", async () => {
+    const view = showPendingInvitation("member_handoff", null);
+    await view.findByText("pending@example.org");
+    expect(
+      view.getByText(/private link.*existing account/i).textContent,
+    ).toMatch(
+      /revoke this invitation and invite them again once .*sender is ready/i,
+    );
+    expect(view.queryByLabelText("Private invitation link")).toBeNull();
+  });
 
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
     const calls: { url: string; method: string; body: unknown }[] = [];

@@ -24,6 +24,7 @@ import { z } from "zod";
 import type {
   CrmDonorDetailResponse,
   CrmGiftHistoryRow,
+  CrmTablePreferencesResponse,
 } from "@asym/database/types";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
@@ -45,7 +46,10 @@ import {
   vi,
 } from "vitest";
 
-import { LEGACY_CORRECTION_RETIRED_REASON } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
+import {
+  LEGACY_CORRECTION_RETIRED_NEXT_STEP,
+  LEGACY_CORRECTION_RETIRED_REASON,
+} from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -205,6 +209,8 @@ function CrmProviders({ children }: { children: React.ReactNode }) {
 
 const DONOR_RECORD_ID = "record-donor-1";
 const DONATION_ID = "00000000-0000-4000-8000-00000000d001";
+
+const abortSignal: unknown = expect.any(AbortSignal);
 
 const crmGridRow = {
   id: DONOR_RECORD_ID,
@@ -726,6 +732,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         {
           credentials: "same-origin",
           headers: new Headers({ accept: "application/json" }),
+          signal: abortSignal,
           cache: "no-store",
         },
       );
@@ -1199,7 +1206,15 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   it("blocks retired legacy inline corrections in the menu without opening the operation shell", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00c";
-    const legacy: GiftScenario = { intakeFormat: "legacy_header" };
+
+    const legacy: GiftScenario = {
+      intakeFormat: "legacy_header",
+      viewerCapabilities: [
+        ...VIEWER_CAPABILITIES,
+        "contributions.apply_corrections",
+      ],
+    };
+
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId, legacy) }),
@@ -1222,16 +1237,29 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       await view.findByRole("button", { name: /^More actions for / }),
     );
 
-    const amountOption = await view.findByRole("menuitem", {
-      name: /correct gift amount/i,
-    });
-
-    expect(amountOption.getAttribute("aria-disabled")).toBe("true");
-    expect(amountOption.textContent).toContain(
-      LEGACY_CORRECTION_RETIRED_REASON,
+    const menu = within(await view.findByRole("menu"));
+    expect(menu.getAllByText(LEGACY_CORRECTION_RETIRED_REASON)).toHaveLength(1);
+    expect(menu.getAllByText(LEGACY_CORRECTION_RETIRED_NEXT_STEP)).toHaveLength(
+      1,
     );
 
-    fireEvent.click(amountOption);
+    for (const name of ["Correct gift amount", "Correct fund designation"]) {
+      const option = menu.getByRole("menuitem", {
+        name,
+        description: `${LEGACY_CORRECTION_RETIRED_REASON} ${LEGACY_CORRECTION_RETIRED_NEXT_STEP}`,
+      });
+
+      expect(option.getAttribute("aria-disabled")).toBe("true");
+      expect(within(option).getByText("Blocked")).toBeTruthy();
+      fireEvent.click(option);
+    }
+
+    expect(
+      menu.getByRole("menuitem", {
+        name: "Approve and post gift",
+        description: /not awaiting finance review.*Approval is only needed/,
+      }),
+    ).toBeTruthy();
     expect(view.queryByTestId("contribution-operation-shell")).toBeNull();
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
@@ -1730,6 +1758,49 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     expect(view.queryByText("Clean Water Initiative")).toBeNull();
   });
 
+  it("shows no matches in a saved Needs attention view when only retired CRM posting was blocked", async () => {
+    mockSearch = `donor=${DONOR_RECORD_ID}`;
+    readDetail.mockReturnValue(
+      mockQuery<CrmDonorDetailResponse>({
+        data: {
+          ...crmDonorDetail,
+          giftHistory: [
+            {
+              ...crmDonorDetail.giftHistory[0],
+              crmPostStatus: "blocked",
+              shared: { ...sharedGiftFields, crmPostStatus: "blocked" },
+            },
+          ],
+        },
+      }),
+    );
+    tablePreferencesQuery.mockReturnValue(
+      mockQuery<CrmTablePreferencesResponse>({
+        data: {
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: {
+            actionId: null,
+            schemaVersion: 1,
+            settings: { filtersSort: { issue: "needs_attention" } },
+          },
+          tenantDefault: null,
+        },
+      }),
+    );
+
+    const view = render(
+      <CrmProviders>
+        <CrmPage />
+      </CrmProviders>,
+    );
+
+    const history = await view.findByRole("region", { name: "Gift history" });
+    expect(within(history).getByRole("status").textContent).toMatch(
+      /no gifts match/i,
+    );
+  });
+
   it("previews a scoped reset before applying it", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d009";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
@@ -1966,6 +2037,35 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       </CrmProviders>,
     );
   }
+
+  it("lets staff toggle the gift row's receipt status independently of designation", async () => {
+    const save = vi.fn<() => void>();
+    saveViewSettingsMutation.mockReturnValue({
+      isPending: false,
+      mutate: save,
+    });
+    const view = renderWithStoredPins(null, null);
+
+    const history = within(
+      await view.findByRole("region", { name: "Gift history" }),
+    );
+
+    expect(history.getByText("Receipt sent")).toBeTruthy();
+    fireEvent.click(
+      history.getByRole("button", { name: "Gift history view settings" }),
+    );
+    fireEvent.click(
+      await view.findByRole("menuitemcheckbox", {
+        name: "Receipt status",
+        checked: true,
+      }),
+    );
+
+    expect(save).toHaveBeenCalledWith(
+      { columns: { designation: true, statusLine: false } },
+      expect.anything(),
+    );
+  });
 
   it.each([
     ["retry_crm_posting", null],

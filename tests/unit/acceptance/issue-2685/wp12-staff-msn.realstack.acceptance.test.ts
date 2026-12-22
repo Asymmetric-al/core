@@ -8,6 +8,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  endClean,
   existingDonor,
   inTx,
   person,
@@ -241,9 +242,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
     await db.connect();
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   it("reports whether a pending commitment has a subscription without sharing provider IDs", () =>
     inTx(db, async () => {

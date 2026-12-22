@@ -137,8 +137,8 @@ function serveFeed(read: (url: string) => Promise<Response>) {
 
       if (
         [
-          "/api/admin/posts?limit=100",
-          "/api/admin/posts?reviewState=submitted&status=published&limit=100",
+          "/api/admin/posts?limit=100&offset=0",
+          "/api/admin/posts?reviewState=submitted&status=published&limit=100&offset=0",
           "/api/admin/comments?limit=20",
           "/api/admin/publication-policies",
         ].includes(url)
@@ -166,6 +166,24 @@ test("loads server-authorized posts even when the shell identity is unresolved, 
   await expect(screen.findByText("Real update")).resolves.toBeTruthy();
   expect(screen.queryByText("Organization unavailable")).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+test("shows recent comments without claiming a total when another page exists", async () => {
+  serveFeed(
+    vi.fn(async (url: string) => {
+      const data = response(url);
+
+      return Response.json(
+        url.includes("comments")
+          ? { ...data, total: null, nextCursor: "more-comments" }
+          : data,
+      );
+    }),
+  );
+  mount();
+
+  await expect(screen.findByText("Real comment")).resolves.toBeTruthy();
+  expect(screen.getByText(/recent comments.*total unavailable/i)).toBeTruthy();
 });
 
 test("uses staff labels, semantic badges and the shared date formatter", async () => {
@@ -213,7 +231,7 @@ test("uses staff labels, semantic badges and the shared date formatter", async (
   ).toBeNull();
 });
 
-test("shows the review queue (AL-2680) and comments with capped-list disclosures, and offers no hiding, deleting or export", async () => {
+test("shows the review queue (AL-2680) and comments with list ranges, and offers no hiding, deleting or export", async () => {
   const fetcher = vi.fn(async (url: string) => Response.json(response(url)));
   serveFeed(fetcher);
   mount();
@@ -234,7 +252,7 @@ test("shows the review queue (AL-2680) and comments with capped-list disclosures
     postsMetric && within(postsMetric).queryByText("200"),
     "The Posts metric must show the feed's organization-wide total of 200",
   ).toBeTruthy();
-  expect(screen.getByText("Showing the latest 1 of 150 updates.")).toBeTruthy();
+  expect(screen.getByText("Showing update 1 of 150.")).toBeTruthy();
   expect(screen.getByText("Showing the latest 1 of 50 comments.")).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: /approve|hide|delete|export/i }),

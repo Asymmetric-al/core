@@ -44,8 +44,8 @@ beforeEach(() => {
 
     if (
       [
-        "GET /api/posts?status=published",
-        "GET /api/posts?status=draft",
+        "GET /api/posts?status=published&scope=own",
+        "GET /api/posts?status=draft&scope=own",
         "GET /api/follower-requests?status=pending",
         "POST /api/posts",
         "DELETE /api/posts/post-1",

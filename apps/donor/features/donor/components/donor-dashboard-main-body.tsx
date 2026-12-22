@@ -29,6 +29,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useLoadRetry, useOwnApiDownload } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
@@ -190,6 +195,43 @@ function StatCard({
   );
 }
 
+function SupportedList({
+  people,
+}: {
+  people: ReturnType<typeof supportedMissionaries>;
+}) {
+  return (
+    <ul className="flex flex-col gap-3 pointer-coarse:gap-1.5">
+      {people.map((person) => (
+        <li
+          key={person.id}
+          className="flex items-center gap-3 md:max-lg:flex-col md:max-lg:items-start md:max-lg:gap-1"
+        >
+          <Avatar size="sm" className="md:max-lg:hidden">
+            {person.avatarUrl ? (
+              <AvatarImage src={person.avatarUrl} alt="" />
+            ) : null}
+            <AvatarFallback>{initials(person.name)}</AvatarFallback>
+          </Avatar>
+          <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground md:max-lg:flex-none">
+            {person.name}
+          </span>
+          <Link
+            href={giveHref(person.id)}
+            aria-label={`Give to ${person.name}`}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "md:max-lg:-ml-2",
+            )}
+          >
+            Give
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function SupportedCard({
   snapshot,
   today,
@@ -227,39 +269,23 @@ function SupportedCard({
     );
   } else {
     supportedContent = (
-      <ul className="flex flex-col gap-3">
-        {people.slice(0, 3).map((person) => (
-          <li
-            key={person.id}
-            className="flex items-center gap-3 md:max-lg:flex-col md:max-lg:items-start md:max-lg:gap-1"
-          >
-            <Avatar size="sm" className="md:max-lg:hidden">
-              {person.avatarUrl ? (
-                <AvatarImage src={person.avatarUrl} alt="" />
-              ) : null}
-              <AvatarFallback>{initials(person.name)}</AvatarFallback>
-            </Avatar>
-            <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground md:max-lg:flex-none">
-              {person.name}
-            </span>
-            <Link
-              href={giveHref(person.id)}
-              aria-label={`Give to ${person.name}`}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "sm" }),
-                "md:max-lg:-ml-2",
-              )}
-            >
-              Give
-            </Link>
-          </li>
-        ))}
+      <>
+        <SupportedList people={people.slice(0, 3)} />
         {people.length > 3 ? (
-          <li className="text-sm tabular-nums text-muted-foreground">
-            and {people.length - 3} more
-          </li>
+          <Collapsible>
+            <CollapsibleTrigger
+              render={(props, { open }) => (
+                <Button {...props} variant="link" size="sm">
+                  {open ? "Show fewer" : `Show ${people.length - 3} more`}
+                </Button>
+              )}
+            />
+            <CollapsibleContent>
+              <SupportedList people={people.slice(3)} />
+            </CollapsibleContent>
+          </Collapsible>
         ) : null}
-      </ul>
+      </>
     );
   }
 
@@ -293,57 +319,27 @@ function SupportedCard({
 }
 
 function RecentUpdatesCard({
-  feedQuery,
+  posts,
   loading,
   showAllLink,
-  retry,
-  errorView,
 }: {
-  feedQuery: Updates;
+  posts: Updates["data"];
   loading: boolean;
   showAllLink: boolean;
-  retry: Omit<ReturnType<typeof useLoadRetry>, "failureView">;
-  errorView: React.Ref<HTMLDivElement>;
 }) {
   const titleId = React.useId();
 
   // The newest update is the featured one; the list shows the next few.
-  const updates = feedQuery.data
-    .slice(1, 5)
-    .map((post) => mapToRecentUpdate(post));
+  const updates = posts.slice(1, 5).map((post) => mapToRecentUpdate(post));
 
   let updatesContent: React.ReactNode;
 
-  if (loading && !retry.retrying) {
+  if (loading) {
     updatesContent = (
       <div className="flex flex-col gap-4" aria-busy="true">
         {[0, 1, 2].map((row) => (
           <Skeleton key={row} className="h-12 w-full" />
         ))}
-      </div>
-    );
-  } else if (feedQuery.error || retry.retrying) {
-    // The featured update's alert announces the failure for both. The
-    // key stops the skeleton reusing this view, so a recovery removes
-    // it and the focus hand-off sees focus leave.
-    updatesContent = (
-      <div
-        key="failed"
-        ref={errorView}
-        className="flex flex-col items-start gap-3"
-      >
-        <p className="text-sm text-muted-foreground">
-          Updates couldn’t load right now.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={retry.retrying}
-          focusableWhenDisabled
-          onClick={retry.retry}
-        >
-          {retry.retrying ? "Trying again…" : "Try again"}
-        </Button>
       </div>
     );
   } else if (updates.length === 0) {
@@ -519,6 +515,11 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
     landing: heading,
   });
 
+  const updatesLoading = feedLoading || attentionPending;
+
+  const updatesFailed =
+    feedRetry.retrying || (!updatesLoading && Boolean(feedQuery.error));
+
   const givingHref = organizationGivingHref(portal?.organizationWebsiteHost);
 
   let primaryAction: React.ReactNode = null;
@@ -691,25 +692,31 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
         key={attentionPending ? "updates-placeholder" : "updates"}
         className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12"
       >
-        <section aria-label="Latest update" className="min-w-0 lg:col-span-8">
+        <section
+          aria-label="Latest update"
+          className={cn(
+            "min-w-0",
+            updatesFailed ? "lg:col-span-12" : "lg:col-span-8",
+          )}
+        >
           <FeaturedUpdateHero
             key={feedQuery.data[0]?.id ?? "none"}
             post={feedQuery.data[0] ?? null}
-            isLoading={feedLoading || attentionPending}
+            isLoading={updatesLoading}
             error={feedQuery.error}
             retry={feedRetry}
             retryRef={feedView}
           />
         </section>
-        <div className="min-w-0 lg:col-span-4">
-          <RecentUpdatesCard
-            feedQuery={feedQuery}
-            loading={feedLoading || attentionPending}
-            showAllLink={!attentionPending}
-            retry={feedRetry}
-            errorView={feedView}
-          />
-        </div>
+        {updatesFailed ? null : (
+          <div ref={feedView} className="min-w-0 lg:col-span-4">
+            <RecentUpdatesCard
+              posts={feedQuery.data}
+              loading={updatesLoading}
+              showAllLink={!attentionPending}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

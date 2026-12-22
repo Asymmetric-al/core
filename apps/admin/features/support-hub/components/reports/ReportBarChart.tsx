@@ -10,6 +10,7 @@ interface ReportBarChartProps {
   series: SupportReportSeries;
   title: string;
   description?: string;
+  emptyMessage?: string;
   isLoading?: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -118,6 +119,7 @@ export function ReportBarChart({
   series,
   title,
   description,
+  emptyMessage = "No activity in this range",
   isLoading = false,
   isError = false,
   onRetry,
@@ -139,7 +141,7 @@ export function ReportBarChart({
       isLoading={isLoading && !isError}
       isError={isError}
       isEmpty={series.buckets.every((bucket) => bucket.value === 0)}
-      emptyMessage="No activity in this range"
+      emptyMessage={emptyMessage}
       onRetry={onRetry}
     >
       <BarChartContent
