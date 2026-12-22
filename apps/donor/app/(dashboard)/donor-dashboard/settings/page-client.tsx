@@ -920,10 +920,7 @@ function EmailPrivacyTab() {
           checked={showName}
           onCheckedChange={(checked) => {
             save("showName", checked, {
-              givingPreferences: {
-                ...givingPreferences,
-                defaultAnonymousToRecipient: !checked,
-              },
+              givingPreferences: { defaultAnonymousToRecipient: !checked },
             }).catch(() => undefined);
           }}
         />

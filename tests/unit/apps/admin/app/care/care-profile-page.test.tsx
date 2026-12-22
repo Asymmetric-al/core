@@ -41,6 +41,8 @@ const PERSON: MemberCarePersonnel = {
 
 const detail: MemberCareDetailResponse = {
   personnel: PERSON,
+  openGoalCount: 0,
+  next: {},
   activities: [],
   privateNotes: [],
   goals: [],
@@ -49,6 +51,7 @@ const detail: MemberCareDetailResponse = {
 
 async function renderProfile(
   answer: MemberCareDetailResponse | Error = detail,
+  nextPage?: (params: URLSearchParams) => Response,
 ) {
   const user = { id: "user-1", email: "staff@example.test" };
 
@@ -73,6 +76,10 @@ async function renderProfile(
 
     if (url === "/api/admin/member-care/directory/p-1") {
       return await read();
+    }
+
+    if (nextPage && url.startsWith("/api/admin/member-care/directory/p-1?")) {
+      return nextPage(new URL(url, "https://example.test").searchParams);
     }
 
     throw new Error(`Unexpected request ${url}`);
@@ -135,6 +142,7 @@ const precedes = (a: Node, b: Node) =>
 describe("Care profile page", () => {
   it("shows the manual flag, saved cadence and open goals in the care summary", async () => {
     await renderProfile({
+      ...detail,
       personnel: {
         ...PERSON,
         manualAttention: true,
@@ -142,6 +150,7 @@ describe("Care profile page", () => {
       },
       activities: [],
       privateNotes: [],
+      openGoalCount: 1,
       goals: [
         {
           id: "g1",
@@ -174,8 +183,158 @@ describe("Care profile page", () => {
     ).toBe("1");
   });
 
+  it("uses the full open-goal count and loads older care plan rows independently before editing schedules", async () => {
+    const cursor = {
+      before: "2026-04-12T10:00:00.123456+00:00",
+      id: "55555555-5555-4555-8555-555555555555",
+    };
+
+    const oldGoal = {
+      id: "old",
+      personnelId: PERSON.id,
+      title: "Weekly call",
+      status: "active",
+    };
+
+    const schedule = {
+      id: "s",
+      personnelId: PERSON.id,
+      activityType: "Check-in",
+      intervalDays: 9,
+    };
+
+    const requests: URLSearchParams[] = [];
+    await renderProfile(
+      {
+        ...detail,
+        personnel: { ...PERSON, careGaps: [] },
+        openGoalCount: 1,
+        goals: [
+          {
+            id: "new",
+            personnelId: PERSON.id,
+            title: "Plan visit",
+            status: "completed",
+          },
+        ],
+        requirements: [
+          {
+            ...schedule,
+            id: "r",
+            activityType: "Video Call",
+            intervalDays: 12,
+          },
+        ],
+        next: { goals: cursor, requirements: cursor },
+      },
+      (params) => {
+        requests.push(params);
+
+        return Response.json({
+          items: [params.get("section") === "goals" ? oldGoal : schedule],
+          nextCursor: null,
+        });
+      },
+    );
+    expect(requests).toHaveLength(0);
+    expect(screen.getByText("Open goals").nextElementSibling?.textContent).toBe(
+      "1",
+    );
+    expect(screen.queryByText("No open care needs.")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
+    expect(screen.queryByLabelText("Every (days)")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Load more goals" }));
+    await expect(screen.findByText("Weekly call")).resolves.toBeTruthy();
+    expect(screen.getByText("Plan visit")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Load more goals" }),
+    ).toBeNull();
+    expect(screen.getByText("Open goals").nextElementSibling?.textContent).toBe(
+      "1",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Load more schedules" }),
+    );
+    await expect(screen.findByDisplayValue("9")).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Update schedule" }),
+    ).toBeTruthy();
+    expect(requests.map((params) => Object.fromEntries(params))).toEqual([
+      { section: "goals", ...cursor },
+      { section: "requirements", ...cursor },
+    ]);
+  });
+
+  it("keeps older activity retryable and withdraws the profile on a later access refusal", async () => {
+    const cursor = {
+      before: "2026-04-12T10:00:00Z",
+      id: "55555555-5555-4555-8555-555555555555",
+    };
+
+    const current = {
+      id: "new",
+      personnelId: PERSON.id,
+      kind: "activity",
+      content: "Latest call",
+      type: "Video Call",
+      date: cursor.before,
+      authorId: "staff",
+      authorName: "Staff",
+      isPrivate: false,
+    } as const;
+
+    let requests = 0;
+    await renderProfile(
+      {
+        ...detail,
+        activities: [current],
+        next: { activities: cursor },
+      },
+      () => {
+        requests++;
+
+        if (requests === 1) {
+          return Response.json({ error: "Unavailable" }, { status: 500 });
+        }
+
+        if (requests === 2) {
+          return Response.json({
+            items: [{ ...current, id: "older", content: "Earlier call" }],
+            nextCursor: {
+              ...cursor,
+              id: "66666666-6666-4666-8666-666666666666",
+            },
+          });
+        }
+
+        return Response.json({ error: "Denied" }, { status: 403 });
+      },
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    const timeline = within(screen.getByRole("region", { name: "Activity" }));
+
+    const load = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Load more activity" }),
+      );
+
+    load();
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+    expect(timeline.getByText("Latest call")).toBeTruthy();
+    load();
+    await expect(timeline.findByText("Earlier call")).resolves.toBeTruthy();
+    expect(timeline.getByText("Latest call")).toBeTruthy();
+    load();
+    await expect(
+      screen.findByText("No access to Member Care"),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("Earlier call")).toBeNull();
+    expect(screen.queryByText("Latest call")).toBeNull();
+  });
+
   it("keeps a missing name in the muted description instead of presenting it as a worker name", async () => {
     await renderProfile({
+      ...detail,
       personnel: {
         ...PERSON,
         name: "Name not set",
@@ -207,6 +366,7 @@ describe("Care profile page", () => {
 
   it("keeps true missing profiles distinct from errors", async () => {
     await renderProfile({
+      ...detail,
       personnel: null,
       activities: [],
       privateNotes: [],

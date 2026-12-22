@@ -5,6 +5,7 @@ import { instant } from "@next/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { emptyCareHistory } from "./helpers/member-care";
 import {
   documentScope,
   fixturePerson,
@@ -121,10 +122,7 @@ async function serveMemberCareFixtures(page: Page) {
       status: personnel ? 200 : 404,
       json: {
         personnel,
-        activities: [],
-        privateNotes: [],
-        goals: [],
-        requirements: [],
+        ...emptyCareHistory,
       },
     });
   });

@@ -1,6 +1,7 @@
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Page, Request, Response, Route } from "@playwright/test";
 
+import { emptyCareHistory } from "./helpers/member-care";
 import {
   documentScope,
   fixturePerson,
@@ -173,10 +174,7 @@ async function serveScopedMemberCare(
       status: person ? 200 : 404,
       json: {
         personnel: person,
-        activities: [],
-        privateNotes: [],
-        goals: [],
-        requirements: [],
+        ...emptyCareHistory,
       },
     });
   };

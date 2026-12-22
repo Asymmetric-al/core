@@ -36,6 +36,7 @@ import {
   seedTwoTenants,
   staff,
   uniqueEmail,
+  unwindGiftDateAtPayment,
   worker,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
@@ -1044,12 +1045,13 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ amount: 10_000 }],
         });
 
-        await pay(db, postedA);
-        await role(db, null);
-        await db.query(
-          "UPDATE public.donations SET gift_date = DATE '2026-11-20' WHERE id = $1",
-          [postedA.donationId],
+        await pay(
+          db,
+          postedA,
+          undefined,
+          Date.parse("2026-11-20T17:00:00Z") / 1000,
         );
+        await role(db, null);
         const sgA = readStagedGift(await giftOf(db, postedA.donationId));
         const revA = await stagedUpdatedAt(sgA.id);
         expect(
@@ -1068,12 +1070,13 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ amount: 3500 }],
         });
 
-        await pay(db, postedC);
-        await role(db, null);
-        await db.query(
-          "UPDATE public.donations SET gift_date = DATE '2026-11-18' WHERE id = $1",
-          [postedC.donationId],
+        await pay(
+          db,
+          postedC,
+          undefined,
+          Date.parse("2026-11-18T17:00:00Z") / 1000,
         );
+        await role(db, null);
         const sgC = readStagedGift(await giftOf(db, postedC.donationId));
         const revC = await stagedUpdatedAt(sgC.id);
         expect(
@@ -4674,6 +4677,7 @@ describe.skipIf(!ADMIN_URL)(
     it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${EFFECTIVE_READERS_D18} ${NET_INITIAL_POSTING_D18} ${STAFF_LEDGER_PAGES_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
+        await unwindGiftDateAtPayment(db);
 
         const fnState = async (sig: string) =>
           (
