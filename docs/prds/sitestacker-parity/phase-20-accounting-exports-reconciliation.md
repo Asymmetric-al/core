@@ -116,8 +116,9 @@ The permanent flow is:
 5. The single atomic **Accounting Release fence** revalidates every authority
    and freezes one immutable **Accounting Release**, one
    **Accounting Evidence Artifact**, and one **Provider Delivery Plan**.
-6. The release uses exactly one lane: direct QBO/Xero API delivery or a
-   capability-certified staff-mediated **Accounting Delivery Package**.
+6. A release for External books uses exactly one lane: direct QBO/Xero API
+   delivery or a capability-certified staff-mediated **Accounting Delivery
+   Package**. A release for Native books is posted to Core's ledger and has none.
 7. Delivery is tracked per provider operation. Any possible write without
    proof becomes **Outcome unknown**, is quarantined, and is read before retry.
 8. Exact provider readback and later drift checks produce a separately
@@ -777,7 +778,7 @@ disposal. Immutability means retained evidence cannot be rewritten; it does not
 mean every protected byte is kept forever. The artifact is evidence of Asym
 intent, not proof of provider acceptance.
 
-Each release selects exactly one delivery lane:
+Each release for External books selects exactly one delivery lane:
 
 - direct provider API; or
 - staff-mediated provider import.
@@ -2525,7 +2526,7 @@ Build the smallest complete implementation of the contracts above:
 - one provider-neutral accounting effect;
 - one exact QBO adapter and one exact Xero adapter;
 - one evidence-always release model;
-- one exclusive delivery lane per release;
+- one exclusive delivery lane per release for External books;
 - one source-labelled settlement model;
 - one bounded Bank Match;
 - one quiet exception-first workspace.
@@ -2717,9 +2718,10 @@ A later Phase 20 change may admit a D20 economic occurrence only after separate
 approval of its exact source schema, accountant-confirmed semantics,
 close-covered occurrence contract, compatible Posting Profile recipe, positive
 unposted or differential proof, and exact D17 posting owner. Existing provider
-posting references retain their original provenance. QBO/Xero remains
-authoritative for posted books, period controls, and final reconciliation. This
-boundary adds no Phase 20 implementation lane and does not reopen D1-D20.
+posting references retain their original provenance. The Legal Entity's books of
+record remain authoritative for posted books, period controls, and final
+reconciliation. This boundary adds no Phase 20 implementation lane and does not
+reopen D1-D20.
 
 ## Dated Phase 21 D21 noncash-realization accounting boundary (2026-08-01)
 
@@ -2910,11 +2912,14 @@ This phase owns one release path that External and Native books share:
 
 - An External release uses one delivery lane, as this document says. A Native
   release is posted to Core's ledger and has no lane, no Provider Delivery Plan
-  and no provider operation.
+  and no provider operation. It posts straight away unless a rule of the books
+  holds it.
 - Each destination derives its own balanced effect from the same source fact. A
   Native entry also balances within every Fund.
 - Every release names the books and the writer it belongs to. That record exists
-  before the first delivery to QBO or Xero.
+  before the first delivery to QBO or Xero. The first live connection also waits
+  for the record kept outside the database, and for proof in production that money
+  records survive a restore.
 - A Legal Entity whose books are Not managed in Core has no release.
 - A late fact goes to the current books with its true economic date. It never goes
   back to former books.

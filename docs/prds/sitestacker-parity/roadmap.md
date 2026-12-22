@@ -1267,8 +1267,9 @@ source-coverage fences and immutable balanced Accounting Releases. It supports
 exact, mode-honest Stripe settlement/payout evidence; bounded source-labelled
 Bank Match; prospective Legal-Entity-scoped Posting Profiles, designation
 mapping, QBO/Xero carrier plans, destination connections, and Posting Ownership
-Cutovers; and exactly one delivery lane per release: direct QBO, direct Xero, or
-an evidence-always staff-mediated artifact. Provider authorization, capacity,
+Cutovers; and, for External books, exactly one delivery lane per release: direct
+QBO, direct Xero, or an evidence-always staff-mediated artifact. Provider
+authorization, capacity,
 operation-level ambiguity recovery, exact readback, drift detection, and
 cause-linked compensating releases remain independently truthful.
 
@@ -1679,7 +1680,8 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   remain Phase 20 accounting concerns, not Phase 21 adapter shortcuts.
 - **Independent compensation result and effect truth**: the External
   Compensation Result, External Payment Occurrence, Compensation Field Account
-  Effect, and QBO/Xero accounting remain independently authoritative. Each
+  Effect, and the Legal Entity's books of record remain independently
+  authoritative. Each
   Legal Entity pins one prospective recognition policy: the guided default
   recognizes a finalized external result; the bounded alternative recognizes
   exact external payment evidence only when that occurrence carries an exact

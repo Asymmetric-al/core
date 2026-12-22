@@ -27,8 +27,9 @@ plus an artifact-always recovery and audit path.
   Accounting Posting Intent with one balanced provider-neutral Canonical
   Accounting Effect.
 - Always retain a machine-verifiable Accounting Evidence Artifact and require
-  each release to use exactly one delivery lane: direct provider delivery or a
-  staff-mediated Accounting Delivery Package.
+  each release for External books to use exactly one delivery lane: direct
+  provider delivery or a staff-mediated Accounting Delivery Package. A release for
+  Native books is posted to Core's ledger and has none.
 - Add prospective, tenant-owned Posting Profiles, Designation Mapping
   Versions, Accounting Reporting Targets, and capability-certified QBO and
   Xero Carrier Plans.
@@ -67,7 +68,9 @@ or accounting-provider authority.
   2026-12-22) decides which books a Legal Entity uses. This change owns the
   release path that External and Native books share, and delivery to QBO and Xero.
   The record of an entity's books and writers must exist before the first
-  delivery, so that every release names both from the start.
+  delivery, so that every release names both from the start. The first live
+  connection also waits for the record kept outside the database, and for proof in
+  production that money records survive a restore.
 - Phase 7 and Phase 13 supply immutable legal-issuer, contribution,
   allocation, correction, currency, and ledger facts, including the original
   noncash Contribution, legal donor, accepted purpose, gift date, valuation,

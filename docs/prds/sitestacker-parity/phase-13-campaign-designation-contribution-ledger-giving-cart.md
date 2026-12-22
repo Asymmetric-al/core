@@ -2240,7 +2240,7 @@ A **counsel-review checklist** ships as a PRD appendix / evidence artifact, comp
 
 ## OpenSpec & Docs Updates
 
-Congruence work owed at authoring (Phase 13 introduces the contribution ledger, so it touches the shared program docs and the ownership matrix):
+Congruence work owed at authoring (Phase 13 introduces the contribution ledger, so it touches the shared program docs and the ownership matrix). Amended 2026-12-22 by [ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md): where an item below names QBO/Xero as the owner of the books, read the Legal Entity's books of record. QBO/Xero still owns the provider records it has accepted.
 
 - **`docs/prds/sitestacker-parity/roadmap.md`** — flip Phase 13's status from `future (needs PRD)` to the PRD-authored state; confirm the deps row (`1, 2, 3, 4, 5, 7`) and the "what later phases take from it" note (every contribution stamped with site / `entry_method` / `source_code` / designation; the alias-vs-fund-code publication decision made **with** Phase 13); reflect the D1 topology + D2 delete-and-replace as the ledger's canonical shape.
 - **`docs/prds/sitestacker-parity/phase-map.md`** — confirm Phase 13 precedes offline batch (15), pledges (16), and the cultivation/ask records that tie to Phase 13 campaigns/designations.

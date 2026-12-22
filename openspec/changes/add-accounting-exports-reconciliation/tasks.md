@@ -94,6 +94,9 @@
       `add-native-fund-accounting-ledger`. Prove that a Legal Entity whose books are
       Not managed in Core gets no release, and that a release for Native books has
       no delivery lane.
+- [ ] 1.5 Keep the first live connection to QBO or Xero off until that record and the
+      record kept outside the database work in production, and a restore there has
+      been proved to keep money records.
 
 ## 2. Public Service And Canonical Persistence
 

@@ -452,7 +452,8 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   classification-gated minimum-data egress, immutable invocation evidence,
   suggestion-only OCR/matching, explicit human confirmation, and complete
   manual continuity. Report, policy, obligation, Field Account funding,
-  external payment, Phase 20 accounting, and QBO/Xero truth remain independent.
+  external payment, Phase 20 accounting, and the truth of the Legal Entity's
+  books of record remain independent.
   See
   [ADR-0099](../../adr/0099-claim-level-expense-truth-and-purpose-routed-tenant-ai.md).
   D11 makes Field Account integrity a layered product-owned guarantee: exact
@@ -521,7 +522,8 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   reusing compensation truth. Unknown outcomes stay quarantined; only proved
   non-handoff residual may enter a successor. Handoff, provider readback,
   External Payment Occurrence evidence strength, Phase 20 posting ownership,
-  QBO/Xero Accounting, and final reconciliation remain independent. Staff
+  the Legal Entity's books of record, and final reconciliation remain
+  independent. Staff
   evidence says **Payment recorded by finance** and is never silently upgraded.
   See
   [ADR-0104](../../adr/0104-artifact-always-reimbursement-handoff.md).
@@ -638,8 +640,9 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   Basis, non-overlapping per-currency Effect Coverage, and append-only Funding
   Coverage Disposition conserve each slice so a reservation and debit never
   both consume capacity. D4, D16, D20, and D21 remain exclusive effect owners;
-  D1/D11 owns close; and Phase 20/QBO/Xero accounting remains independent and
-  cannot qualify or rewrite D23. Clean work needs no staff action, while the UI
+  D1/D11 owns close; and Phase 20 accounting and the Legal Entity's books of
+  record remain independent and cannot qualify or rewrite D23. Clean work needs
+  no staff action, while the UI
   separates approval, support-balance inclusion, reimbursement/payment, and
   accounting and makes no availability, payment, or GAAP claim. See
   [ADR-0112](../../adr/0112-source-family-expense-field-account-effect-recognition.md).
