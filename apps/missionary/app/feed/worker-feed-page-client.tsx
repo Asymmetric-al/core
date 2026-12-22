@@ -67,6 +67,7 @@ import {
   postTypeLabel,
   VISIBILITY_LABELS,
   isStringValue,
+  normalizeVisibility,
 } from "./feed-model";
 import type { Post, PostStatus, Visibility } from "./feed-model";
 import { DraftPostCard, PublishedPostCard } from "./feed-post-card";
@@ -235,10 +236,10 @@ export function PostComposerActions({
                 }}
               >
                 <DropdownMenuRadioItem value="public">
-                  Public · shown in supporters’ Updates feeds
+                  Public · supporters
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="partners">
-                  Partners only · only you can see it for now
+                  Partners only · approved followers
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
@@ -321,13 +322,10 @@ function PostComposerCard({
     !vm.canWrite ||
     vm.saveHold !== null;
 
-  let composerDescription = "Supporters see it in their Updates feed.";
-
-  if (editing) {
-    composerDescription = "Your changes show once you publish.";
-  } else if (vm.postPrivacy === "partners") {
-    composerDescription = "Only you can see partners-only updates for now.";
-  }
+  const composerDescription =
+    vm.postPrivacy === "partners"
+      ? "Only approved followers may see this in their Updates feed after publication and approval."
+      : "Supporters may see this in their Updates feed after publication and approval.";
 
   return (
     <Card role="region" aria-labelledby={titleId}>
@@ -670,6 +668,19 @@ function useDeleteFocusReturn(vm: ReturnType<typeof useWorkerFeedPageView>) {
   };
 }
 
+function deleteDescription(pending: Post | null) {
+  if (pending?.status === "draft") {
+    return "The draft will be gone for good.";
+  }
+
+  const readers =
+    pending && normalizeVisibility(pending.visibility) === "partners"
+      ? "Approved followers"
+      : "Supporters";
+
+  return `${readers} will no longer see it, and its reactions and comments will be lost.`;
+}
+
 function DeleteUpdateDialog({
   vm,
   finalFocus,
@@ -701,9 +712,7 @@ function DeleteUpdateDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {pending?.status === "draft"
-              ? "The draft will be gone for good."
-              : "Partners will no longer see it, and its reactions and comments will be lost."}
+            {deleteDescription(pending)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <p role="status" aria-atomic="true" className="sr-only">

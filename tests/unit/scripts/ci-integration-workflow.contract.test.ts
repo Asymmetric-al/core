@@ -52,16 +52,21 @@ function jobBlock(workflow: string, jobId: string): string {
   const index = headers.findIndex((match) => match[1] === jobId);
   expect(index).toBeGreaterThanOrEqual(0);
 
-  const blockStart = headers[index].index;
+  const header = headers[index];
+  assert.isDefined(header);
 
-  const blockEnd =
-    index + 1 < headers.length ? headers[index + 1].index : jobsYaml.length;
+  const blockStart = header.index;
+  const blockEnd = headers[index + 1]?.index ?? jobsYaml.length;
 
   return jobsYaml.slice(blockStart, blockEnd);
 }
 
 function stepNames(jobYaml: string): string[] {
-  return [...jobYaml.matchAll(/^ {6}- name: (.+)$/gm)].map((match) => match[1]);
+  return [...jobYaml.matchAll(/^ {6}- name: (.+)$/gm)].map((match) => {
+    assert.isDefined(match[1]);
+
+    return match[1];
+  });
 }
 
 function stepBlockOf(jobYaml: string, name: string): string {
@@ -264,7 +269,7 @@ describe("ci-integration workflow contract", () => {
     expect(testE2e).not.toContain("next start");
 
     expect(testE2e).toContain(
-      `continue-on-error: \${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}`,
+      `continue-on-error: \${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}`,
     );
     expect(testE2e).toContain(
       "NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co",
@@ -314,7 +319,7 @@ describe("ci-integration workflow contract", () => {
     const labels = runningScenarios.map((scenario) => scenario.label);
     expect(labels).toContain("pull_request same-repo -> production");
     expect(labels).toContain("push production");
-    expect(labels).toContain("pull_request same-repo -> develop");
+    expect(labels).not.toContain("pull_request same-repo -> develop");
     expect(labels).toContain("push develop");
     expect(labels).toContain("workflow_dispatch production");
 

@@ -336,7 +336,7 @@ the daemon for a gate.
   job runs `bun run test:oracles`. The full preflight profile gains the same
   stage. It is plain Vitest with fixed seeds and takes seconds.
 - **Advisory now.** A new workflow, `oracles.yml`, runs `bun run oracles:gaps`
-  on every pull request, merge-queue entry and `develop` push. Weekly it also
+  on same-repository pull requests and `develop` pushes. The merge queue keeps the required laws and omits the advisory gap run (AL-3450). Weekly it also
   runs `bun run test:oracles --explore` and writes the seeds to the job
   summary. It follows the API contract check's path: advisory first. It
   becomes required when the owner rules so; the proposed condition is 30
@@ -354,7 +354,7 @@ closes.
 
 ### D9. Lint
 
-The shared ESLint base gains the plugin's `recommended` preset with its file
+The residual ESLint bridge uses the plugin's `recommended` preset with its file
 pattern narrowed to `**/tests/oracles/**/*.oracle.ts`, so the three existing
 files named `oracle` are untouched. Inline directives have no effect in oracle
 files; the bulk-suppression file must hold no `oracle/*` entry, and a test

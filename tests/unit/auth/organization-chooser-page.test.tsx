@@ -22,7 +22,9 @@ import {
   vi,
 } from "vitest";
 
+import { isValidElement } from "react";
 import type { ReactElement } from "react";
+import { resolveAsyncElement } from "../helpers/resolve-async-element";
 
 /**
  * The organization chooser's page in Mission Control and the missionary
@@ -57,18 +59,11 @@ async function streamedPart(
   Page: (typeof PAGES)[number][1],
   params: Params,
 ): Promise<ReactElement> {
-  const element = Page({ searchParams: Promise.resolve(params) }) as {
-    props: {
-      children: {
-        type: (p: unknown) => Promise<ReactElement>;
-        props: unknown;
-      };
-    };
-  };
+  const element = Page({ searchParams: Promise.resolve(params) });
+  const choices = await resolveAsyncElement(element);
+  assert(isValidElement(choices));
 
-  const choices = element.props.children;
-
-  return await choices.type(choices.props);
+  return choices;
 }
 
 const session = Buffer.from(

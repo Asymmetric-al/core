@@ -221,13 +221,6 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   type SignedProbe =
     DomainOnboardingPorts["probeTransport"]["fetchSignedProbe"];
 
-  type ProbeFixture = (
-    input: Parameters<SignedProbe>[0],
-  ) => Promise<
-    | Awaited<ReturnType<SignedProbe>>
-    | { ok: false; code: "TLS_ERROR"; message: "Certificate mismatch" }
-  >;
-
   let probeKey = "";
   let ports: DomainOnboardingPorts;
   let dnsResolveTxt: Mock<DomainOnboardingPorts["dns"]["resolveTxt"]>;
@@ -240,7 +233,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     DomainOnboardingPorts["projectReadback"]["readAttachment"]
   >;
 
-  let fetchSignedProbe: ReturnType<typeof vi.fn<ProbeFixture>>;
+  let fetchSignedProbe: Mock<SignedProbe>;
 
   let probeRefusal: Mock<
     DomainOnboardingPorts["probeTransport"]["probeRefusal"]
@@ -269,7 +262,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     readAttachment = vi.fn<
       DomainOnboardingPorts["projectReadback"]["readAttachment"]
     >(async () => ({ kind: "not_attached" }));
-    fetchSignedProbe = vi.fn<ProbeFixture>(
+    fetchSignedProbe = vi.fn<SignedProbe>(
       async ({
         url,
         host,
@@ -1418,8 +1411,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     });
     fetchSignedProbe.mockResolvedValue({
       ok: false,
-      code: "TLS_ERROR",
-      message: "Certificate mismatch",
+      reason: "TLS certificate is not valid for this host.",
     });
 
     const failHttpsRes = await handlers.checkPOST(

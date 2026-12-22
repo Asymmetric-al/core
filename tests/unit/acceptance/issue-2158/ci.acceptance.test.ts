@@ -9,6 +9,7 @@
 import { assert, describe, expect, it } from "vitest";
 
 import {
+  QUEUE_SAME_REPO_GUARD,
   SAME_REPO_GUARD,
   SELF_HOSTED_LABELS,
   analyzeSelfHostedForkSafety,
@@ -169,12 +170,12 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
       expect(containsSameRepoGuard(expr)).toBe(true);
     });
 
-    it("test-unit if is exactly guard G", () => {
+    it("test-unit keeps guard G and leaves same-repository pull requests to the merge queue", () => {
       const expr = stripExpressionWrapper(
         ifExpression(requiredJob("test-unit")),
       );
 
-      expect(expr).toBe(SAME_REPO_GUARD);
+      expect(normalizeWorkflowExpression(expr)).toBe(QUEUE_SAME_REPO_GUARD);
       expect(containsSameRepoGuard(expr)).toBe(true);
     });
   });

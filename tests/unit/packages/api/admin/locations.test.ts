@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => ({
       error: { code: string; message: string } | null;
     }>
   >(),
-  eqCalls: [] as [string, unknown][],
+  eqCalls: new Array<[string, unknown]>(),
 }));
 
 aroundEach(async (run) => {
