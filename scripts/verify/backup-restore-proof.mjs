@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 import {
   POSTGRES_IMAGE as CI_POSTGRES_IMAGE,
   postgresRunArgs,
@@ -14,6 +15,7 @@ import { isLoopbackDatabaseUrl, psqlConnection } from "../lib/psql.mjs";
 import { readAppliedMigrations } from "../release/lib/ledgers.mjs";
 import { queryJson } from "../release/lib/postgres.mjs";
 import {
+  EXCLUDED_SCHEMA_PATTERN,
   buildFingerprint,
   captureFingerprint,
   diffFingerprints,
@@ -26,6 +28,8 @@ const POSTGRES_IMAGE =
 const DATABASE_NAME = "asym_phase11_restore";
 const CONTAINER_DUMP_PATH = "/tmp/phase11-restore.dump";
 
+const POSTGRES_SCHEMA_PATTERN = "^(pg_|information_schema$)";
+
 const ROW_COUNTS_SQL = `
 SET row_security = off;
 SELECT coalesce(json_object_agg(name, held ORDER BY name), '{}'::json)::text
@@ -35,7 +39,7 @@ FROM (
       format('SELECT count(*) AS held FROM %I.%I', n.nspname, c.relname),
       false, true, '')))[1]::text::bigint AS held
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind IN ('r', 'p') AND n.nspname !~ '^(pg_|information_schema$)'
+  WHERE c.relkind IN ('r', 'p') AND n.nspname !~ '${POSTGRES_SCHEMA_PATTERN}'
 ) AS counted;`;
 
 const OWNER_ONLY_ACCESS_SQL = `
@@ -49,6 +53,41 @@ FROM (
   WHERE c.relacl =
     acldefault((CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END)::"char", c.relowner)
 ) AS spelled_out;`;
+
+const SERVER_SQL = `
+WITH this AS (SELECT * FROM pg_database WHERE datname = current_database())
+SELECT json_agg(json_build_array(key, def))::text
+FROM (
+  SELECT 'extension ' || extname, json_build_object(
+    'version', extversion, 'schema', extnamespace::regnamespace)::text
+  FROM pg_extension
+  UNION ALL
+  SELECT 'event trigger ' || evtname, json_build_object(
+    'event', evtevent, 'function', evtfoid::regprocedure,
+    'enabled', evtenabled, 'tags', evttags)::text
+  FROM pg_event_trigger
+  UNION ALL
+  SELECT 'role ' || rolname,
+    (to_jsonb(r) - ARRAY['oid', 'rolpassword', 'rolconfig'])::text
+  FROM pg_roles r WHERE rolname !~ '^pg_'
+  UNION ALL
+  SELECT format('membership of %s in %s, granted by %s',
+      member::regrole, roleid::regrole, grantor::regrole),
+    json_build_object('admin', admin_option, 'inherit', inherit_option,
+      'set', set_option)::text
+  FROM pg_auth_members
+  UNION ALL
+  SELECT format('settings of %s in %s',
+      CASE setrole WHEN 0 THEN 'every role' ELSE setrole::regrole::text END,
+      CASE setdatabase WHEN 0 THEN 'every database' ELSE 'this database' END),
+    setconfig::text
+  FROM pg_db_role_setting
+  WHERE setdatabase = 0 OR setdatabase = (SELECT oid FROM this)
+  UNION ALL
+  SELECT 'database', json_build_object('owner', datdba::regrole,
+    'acl', nullif(datacl, acldefault('d', datdba)))::text
+  FROM this
+) AS items(key, def);`;
 
 const ROLES_WITHOUT_PASSWORD_SQL = `
 SELECT coalesce(json_agg(rolname ORDER BY rolname), '[]'::json)::text
@@ -96,6 +135,11 @@ function waitForPostgres(container) {
   }
 
   throw new Error(`Timed out waiting for ${container}`);
+}
+
+async function stopIfInterrupted(signal) {
+  await setImmediate();
+  signal?.throwIfAborted();
 }
 
 function withFile(file, flags, work) {
@@ -165,25 +209,29 @@ export function dumpDatabase(databaseUrl) {
   }
 }
 
-export function restoreIntoNewServer({ file, roles, database }) {
+export async function restoreIntoNewServer(
+  { file, roles, database },
+  { signal } = {},
+) {
   const container = safeName("asym-rehearsal-target");
   const password = randomBytes(24).toString("hex");
   const stop = () => run("docker", ["rm", "-f", "-v", container]);
   const login = ["-U", "postgres", "-d", DATABASE_NAME];
 
-  run(
-    "docker",
-    postgresRunArgs({
-      name: container,
-      network: "bridge",
-      pgPort: 0,
-      database: DATABASE_NAME,
-    }),
-    { env: { ...process.env, POSTGRES_PASSWORD: password } },
-  );
-
   try {
+    run(
+      "docker",
+      postgresRunArgs({
+        name: container,
+        network: "bridge",
+        pgPort: 0,
+        database: DATABASE_NAME,
+      }),
+      { env: { ...process.env, POSTGRES_PASSWORD: password } },
+    );
+    await stopIfInterrupted(signal);
     waitForPostgres(container);
+    await stopIfInterrupted(signal);
     run(
       "docker",
       [
@@ -220,6 +268,8 @@ export function restoreIntoNewServer({ file, roles, database }) {
       );
     });
 
+    await stopIfInterrupted(signal);
+
     const address = run("docker", ["port", container, "5432/tcp"]).trim();
 
     return {
@@ -232,13 +282,63 @@ export function restoreIntoNewServer({ file, roles, database }) {
   }
 }
 
+const EXPRESSION_TOKEN = /'(?:[^']|'')*'|"(?:[^"]|"")*"|\w+|\s+|[^]/g;
+
+const isOperator = (item) => item === "AND" || item === "OR";
+
+function writeGroup(group) {
+  const solid = group.filter(
+    (item) => typeof item !== "string" || item.trim() !== "",
+  );
+
+  return group
+    .map((item) => {
+      if (typeof item === "string") {
+        return item;
+      }
+
+      const [operator, ...others] = new Set(item.filter(isOperator));
+      const at = solid.indexOf(item);
+
+      const beside = [solid[at - 1], solid[at + 1]].filter(
+        (neighbour) => neighbour !== undefined,
+      );
+
+      const sameRun =
+        operator !== undefined &&
+        others.length === 0 &&
+        beside.length > 0 &&
+        beside.every((neighbour) => neighbour === operator);
+
+      return sameRun ? writeGroup(item) : `(${writeGroup(item)})`;
+    })
+    .join("");
+}
+
+export function flattenBracketedRuns(expression) {
+  const open = [[]];
+
+  for (const [token] of expression.matchAll(EXPRESSION_TOKEN)) {
+    if (token === "(") {
+      open.push([]);
+    } else if (token === ")" && open.length > 1) {
+      const group = open.pop();
+      open.at(-1).push(group);
+    } else {
+      open.at(-1).push(token);
+    }
+  }
+
+  return open.length === 1 ? writeGroup(open[0]) : expression;
+}
+
 function comparableDefinition(key, definition, ownerOnly) {
   if (key.startsWith("function ")) {
     return definition;
   }
 
-  if (!/^(?:schema|relation|policy) /.test(key)) {
-    return definition.replaceAll(/[()]/g, "");
+  if (!definition.startsWith("{")) {
+    return flattenBracketedRuns(definition);
   }
 
   const parsed = JSON.parse(definition);
@@ -249,7 +349,9 @@ function comparableDefinition(key, definition, ownerOnly) {
 
   parsed.roles?.sort();
 
-  return JSON.stringify(parsed).replaceAll(/[()]/g, "");
+  return JSON.stringify(parsed, (_name, value) =>
+    typeof value === "string" ? flattenBracketedRuns(value) : value,
+  );
 }
 
 function readDatabase(databaseUrl) {
@@ -259,15 +361,23 @@ function readDatabase(databaseUrl) {
     read("read the access lists", OWNER_ONLY_ACCESS_SQL),
   );
 
-  const { entries } = captureFingerprint({ databaseUrl });
+  const { entries } = captureFingerprint({
+    databaseUrl,
+    query: ({ sql, ...rest }) =>
+      queryJson({
+        ...rest,
+        sql: sql.replaceAll(EXCLUDED_SCHEMA_PATTERN, POSTGRES_SCHEMA_PATTERN),
+      }),
+  });
 
   return {
-    schema: buildFingerprint(
-      entries.map(([key, definition]) => [
+    schema: buildFingerprint([
+      ...entries.map(([key, definition]) => [
         key,
         comparableDefinition(key, definition, ownerOnly),
       ]),
-    ),
+      ...read("read the roles and the extensions", SERVER_SQL),
+    ]),
     migrations: readAppliedMigrations({ databaseUrl }),
     rows: new Map(
       Object.entries(read("count the rows of each table", ROW_COUNTS_SQL)),
@@ -353,11 +463,12 @@ export function compareRestoredDatabase({ source, restored }) {
   };
 }
 
-export function rehearseRestore(databaseUrl) {
+export async function rehearseRestore(databaseUrl, { signal } = {}) {
   const dump = dumpDatabase(databaseUrl);
 
   try {
-    const server = restoreIntoNewServer(dump);
+    await stopIfInterrupted(signal);
+    const server = await restoreIntoNewServer(dump, { signal });
 
     try {
       return compareRestoredDatabase({
@@ -382,7 +493,8 @@ export function formatRestoreRehearsal(outcome) {
     `Status: ${outcome.status.toUpperCase()}`,
     `Postgres image: ${CI_POSTGRES_IMAGE}`,
     "Scope: a dump of a database on this machine, restored into a new container. This is not the hosted rehearsal: it says nothing about a hosted project, its backups, its stored files or its Auth settings.",
-    `Schema objects compared: ${outcome.schemaObjects}`,
+    "Not compared: the values in the rows, sequence positions, passwords, comments, the options of publications and collations, and rarer kinds of object such as rules, extended statistics and foreign servers.",
+    `Schema objects, roles and extensions compared: ${outcome.schemaObjects}`,
     `Supabase migration head: ${formatHead(outcome.heads.supabase)}`,
     `Payload migration head: ${formatHead(outcome.heads.payload)}`,
     `Tables compared: ${outcome.tables} (${outcome.rows} rows)`,
@@ -562,9 +674,14 @@ export function runBackupRestoreProof() {
   }
 }
 
-export function runCli(
+export async function runCli(
   argv,
-  { env = process.env, log = console.log, rehearse = rehearseRestore } = {},
+  {
+    env = process.env,
+    log = console.log,
+    rehearse = rehearseRestore,
+    signal,
+  } = {},
 ) {
   if (argv.length === 0) {
     const summary = runBackupRestoreProof();
@@ -582,17 +699,35 @@ export function runCli(
     );
   }
 
-  const outcome = rehearse(databaseUrl);
+  const outcome = await rehearse(databaseUrl, { signal });
   log(formatRestoreRehearsal(outcome));
 
   return outcome.status === "passed" ? 0 : 1;
 }
 
 if (invokedDirectly(import.meta.url)) {
+  const interruption = new AbortController();
+
+  for (const name of ["SIGINT", "SIGTERM"]) {
+    process.on(name, () => {
+      interruption.abort(
+        Object.assign(new Error(`Interrupted by ${name}.`), {
+          exitCode: 128 + os.constants.signals[name],
+        }),
+      );
+    });
+  }
+
+  let exitCode = 1;
+
   try {
-    process.exitCode = runCli(process.argv.slice(2));
+    exitCode = await runCli(process.argv.slice(2), {
+      signal: interruption.signal,
+    });
   } catch (error) {
     console.error(`backup-restore-proof: ${error.message}`);
-    process.exitCode = 1;
   }
+
+  await setImmediate();
+  process.exitCode = interruption.signal.reason?.exitCode ?? exitCode;
 }

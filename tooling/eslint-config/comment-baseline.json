@@ -1054,7 +1054,7 @@
   "scripts/lib/mcp-http-headers.mjs": 1,
   "scripts/lib/mcp-session.mjs": 9,
   "scripts/lib/postgres-upgrade-preflight.mjs": 1,
-  "scripts/lib/psql.mjs": 47,
+  "scripts/lib/psql.mjs": 46,
   "scripts/lib/published-passwords.mjs": 6,
   "scripts/lib/skill-file-modes.mjs": 3,
   "scripts/lib/skill-scanner-annotations.mjs": 12,

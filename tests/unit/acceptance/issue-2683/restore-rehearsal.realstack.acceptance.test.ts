@@ -1,5 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Client } from "pg";
@@ -11,6 +14,7 @@ import {
   expect,
   it,
   test,
+  vi,
 } from "vitest";
 
 import { readColumn, readInteger } from "../../../fixtures/pg-results";
@@ -61,6 +65,15 @@ async function copyOf(url: string) {
   return databaseOn(url, name);
 }
 
+const rehearsalContainers = () =>
+  execFileSync(
+    "docker",
+    ["ps", "-a", "--filter", "name=asym-rehearsal-", "--format", "{{.Names}}"],
+    { encoding: "utf-8" },
+  )
+    .split("\n")
+    .filter(Boolean);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migration database",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -71,7 +84,7 @@ describe.skipIf(!ADMIN_URL)(
   { timeout: LONG },
   () => {
     let source = "";
-    let restored: ReturnType<typeof restoreIntoNewServer> | undefined;
+    let restored: Awaited<ReturnType<typeof restoreIntoNewServer>> | undefined;
 
     const damaged = async (sql: string) => {
       assert.isDefined(restored);
@@ -89,11 +102,17 @@ describe.skipIf(!ADMIN_URL)(
          SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`,
         [`{${supabaseMigrations.join(",")}}`],
       );
+      await run(
+        source,
+        `CREATE POLICY al2683_grouped ON public.crm_notes FOR SELECT USING (
+           author_profile_id IS NOT NULL
+           AND (visibility = 'standard' OR linked_record_id IS NULL))`,
+      );
 
       const dump = dumpDatabase(source);
 
       try {
-        restored = restoreIntoNewServer(dump);
+        restored = await restoreIntoNewServer(dump);
       } finally {
         dump.remove();
       }
@@ -182,6 +201,108 @@ describe.skipIf(!ADMIN_URL)(
       expect(outcome.problems).toContain(
         `Supabase migrations only in the source: ${supabaseMigrations.at(-1)}`,
       );
+    });
+
+    it("fails when a rule is grouped in another way", async () => {
+      const outcome = await damaged(
+        `ALTER POLICY al2683_grouped ON public.crm_notes USING (
+           (author_profile_id IS NOT NULL AND visibility = 'standard')
+           OR linked_record_id IS NULL)`,
+      );
+
+      expect(outcome.problems).toEqual([
+        expect.stringContaining("policy public.crm_notes.al2683_grouped"),
+      ]);
+    });
+
+    it("fails when a table of auth or storage lost its trigger or its row security", async () => {
+      const [trigger, rowSecurity] = await Promise.all([
+        damaged("DROP TRIGGER on_auth_user_created ON auth.users"),
+        damaged("ALTER TABLE storage.objects DISABLE ROW LEVEL SECURITY"),
+      ]);
+
+      expect(trigger.problems).toEqual([
+        expect.stringContaining("trigger auth.users.on_auth_user_created"),
+      ]);
+      expect(rowSecurity.problems).toEqual([
+        expect.stringContaining("relation storage.objects"),
+      ]);
+    });
+
+    it("fails when an extension is missing, and when a role lost an attribute or a membership", async () => {
+      assert.isDefined(restored);
+
+      try {
+        const outcome = await damaged(
+          `DROP EXTENSION "uuid-ossp";
+           ALTER ROLE service_role NOBYPASSRLS;
+           REVOKE tenant_guard FROM postgres`,
+        );
+
+        expect(outcome.status).toBe("failed");
+        expect(outcome.problems.join("\n")).toContain("extension uuid-ossp");
+        expect(outcome.problems.join("\n")).toContain("role service_role");
+        expect(outcome.problems.join("\n")).toContain(
+          "membership of postgres in tenant_guard",
+        );
+      } finally {
+        await run(
+          restored.url,
+          `ALTER ROLE service_role BYPASSRLS;
+           GRANT tenant_guard TO postgres WITH INHERIT FALSE, SET TRUE`,
+        );
+      }
+    });
+
+    it("leaves no container and no dump, and reports no result, when it is interrupted", async () => {
+      const folder = await mkdtemp(path.join(tmpdir(), "al2683-"));
+      const before = new Set(rehearsalContainers());
+      let started: string[] = [];
+      let report = "";
+
+      try {
+        const child = spawn(
+          process.execPath,
+          [SCRIPT, "--database-url-env", "REHEARSAL_SOURCE_URL"],
+          {
+            cwd: ROOT,
+            detached: true,
+            stdio: ["ignore", "pipe", "ignore"],
+            env: {
+              ...process.env,
+              REHEARSAL_SOURCE_URL: source,
+              TMPDIR: folder,
+            },
+          },
+        );
+
+        child.stdout.on("data", (chunk: Buffer) => {
+          report += chunk.toString();
+        });
+
+        const closed = once(child, "close");
+        await vi.waitFor(
+          () => {
+            started = rehearsalContainers().filter((name) => !before.has(name));
+            expect(started).not.toEqual([]);
+          },
+          { timeout: 120_000, interval: 200 },
+        );
+        assert.isDefined(child.pid);
+        process.kill(-child.pid, "SIGINT");
+
+        await closed;
+        expect(child.exitCode).toBe(130);
+        expect(report).toBe("");
+        expect(rehearsalContainers()).not.toContain(started[0]);
+        await expect(readdir(folder)).resolves.toEqual([]);
+      } finally {
+        for (const name of started) {
+          execFileSync("docker", ["rm", "-f", "-v", name]);
+        }
+
+        await rm(folder, { recursive: true, force: true });
+      }
     });
 
     it("fails when the restored copy lost a grant or part of a rule", async () => {

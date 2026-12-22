@@ -24,7 +24,6 @@
 // runs psql --version through requirePsqlHonoursRequireAuth here, and stops
 // below version 16 (reviews M3 and N6); the release job also calls that at
 // the start of every hosted step.
-// The other is outside this seam:
 // - scripts/verify/backup-restore-proof.mjs runs psql, pg_dump and pg_restore
 // scripts/document-cutover/assess-document-cutover.ts starts no psql: it
 // judges its address with a check of its own and connects through
