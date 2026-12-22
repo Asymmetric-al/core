@@ -155,6 +155,27 @@ test("a sub-role suffix is never kept in the missionary workspace", async ({
   );
 });
 
+test("a missing page returns home in the selected organization", async ({
+  page,
+}) => {
+  await signInAs(page, "missionary", "twoTenantMissionary", baseURL());
+  const inSecond = requireMembership("twoTenantMissionary", 1);
+  const response = await page.goto(tenantPath(SECOND, "/missing-page"));
+  expect(response?.status()).toBe(404);
+  await expect(page.locator("[data-tenant-scope]")).toHaveCount(0);
+
+  const home = page.getByRole("link", { name: "Return home" });
+  await expect(home).toHaveAttribute("href", `/${SECOND}`);
+  const documents = trackDocumentLoads(page);
+  await home.click();
+  await expect(page).toHaveURL(`/${SECOND}`);
+  expect(documents).toEqual([`/${SECOND}`]);
+  expect(await documentScope(page)).toEqual({
+    prefix: `/${SECOND}`,
+    assignment: inSecond.id,
+  });
+});
+
 test("a missionary in both fixture organizations reaches each only under its own address", async ({
   page,
 }) => {

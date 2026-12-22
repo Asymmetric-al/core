@@ -14,7 +14,12 @@ import {
   stepsWithTheWrongCondition,
 } from "../helpers/local-supabase-steps";
 import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
-import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import {
+  QUEUE_TEST_GUARD,
+  ifExpression,
+  loadWorkflowJobs,
+  normalizeWorkflowExpression,
+} from "../helpers/workflow-yaml";
 import type { WorkflowStep } from "../helpers/workflow-yaml";
 import mailConfig from "../../../playwright.auth-mail.config";
 
@@ -276,7 +281,9 @@ test("assigns every configured mail spec once to two independent jobs", () => {
     expect(job, id).toBeDefined();
     assert.isDefined(job, id);
     expect(job.needs).toBeUndefined();
-    expect(job.if).toBeUndefined();
+    expect(normalizeWorkflowExpression(ifExpression(job))).toBe(
+      QUEUE_TEST_GUARD,
+    );
 
     const step = requireStepByName(job.steps ?? [], mailStep);
     assert.isDefined(step.run, mailStep);
