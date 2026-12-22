@@ -5,8 +5,6 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import type { CssVariableStyle } from "../../lib/css-variables";
-import { isNumeric } from "../../lib/guards";
 import { isEmptyNode } from "../../lib/react-node";
 import { Badge } from "../shadcn/badge";
 import { Button } from "../shadcn/button";
@@ -185,118 +183,6 @@ export function ChartCard({
         <CardFooter className="border-t bg-muted/5 py-3">{footer}</CardFooter>
       )}
     </Card>
-  );
-}
-
-// --- ChartLegend ---
-
-interface LegendItem {
-  label: string;
-  color: string;
-  value?: string | number;
-}
-
-interface ChartLegendProps {
-  items: LegendItem[];
-  className?: string;
-}
-
-interface ChartTooltipItem {
-  color?: string;
-  fill?: string;
-  name?: string;
-  value?: string | number | null;
-}
-
-interface ChartTooltipProps {
-  active?: boolean;
-  payload?: ChartTooltipItem[];
-  label?: string | number;
-  /** Formats numeric values; defaults to whole dollars for older charts. */
-  formatValue?: (value: number) => string;
-}
-
-export function ChartLegend({ items, className }: ChartLegendProps) {
-  return (
-    <div
-      className={cn("flex flex-wrap items-center gap-x-6 gap-y-2", className)}
-    >
-      {items.map((item) => {
-        const swatchStyle: CssVariableStyle = { "--legend-color": item.color };
-
-        return (
-          <div
-            key={`${item.label}-${item.color}-${item.value ?? "novalue"}`}
-            className="flex items-center gap-2 group"
-          >
-            <div
-              className="size-2 rounded-full shrink-0 bg-(--legend-color)"
-              style={swatchStyle}
-            />
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors">
-                {item.label}
-              </span>
-              {item.value !== undefined && (
-                <span className="text-xs font-semibold">{item.value}</span>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// --- ChartTooltip ---
-
-function formatDollars(value: number) {
-  return `$${value.toLocaleString()}`;
-}
-
-export function ChartTooltip({
-  active,
-  payload,
-  label,
-  formatValue = formatDollars,
-}: ChartTooltipProps) {
-  if (!active || payload === undefined || payload.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="bg-popover text-popover-foreground border-border/70 min-w-30 rounded-lg border p-3 shadow-sm animate-in fade-in zoom-in-95 duration-200">
-      <p className="text-muted-foreground border-border/50 mb-2 border-b pb-1.5 text-xs font-semibold uppercase tracking-wider">
-        {label}
-      </p>
-      <div className="space-y-1.5">
-        {payload.map((item) => {
-          const swatchStyle: CssVariableStyle = {
-            "--legend-color": item.color || item.fill,
-          };
-
-          return (
-            <div
-              key={`${item.name ?? "item"}-${item.color ?? item.fill ?? "nofill"}`}
-              className="flex items-center justify-between gap-4"
-            >
-              <div className="flex items-center gap-1.5">
-                <div
-                  className="size-1.5 rounded-full bg-(--legend-color)"
-                  style={swatchStyle}
-                />
-                <span className="text-muted-foreground text-xs font-semibold uppercase tracking-tight">
-                  {item.name}
-                </span>
-              </div>
-              <span className="text-foreground tabular-nums text-xs font-semibold">
-                {isNumeric(item.value) ? formatValue(item.value) : item.value}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 

@@ -3409,6 +3409,7 @@ function buildCrmDetailBody(
       lifetimeGivingCents: donor.total_given,
     },
     timeline,
+    timelineActivityTruncated: false,
   } satisfies CrmDonorDetailResponse;
 
   return detail;
@@ -4170,6 +4171,7 @@ export function buildPopulatedBodies() {
       amountMin: null,
       amountMax: null,
     },
+    searchTruncated: false,
   } satisfies AdminContributionsListResponse;
 
   // The store drops retired issue kinds (CRM posting) before grouping, so
@@ -4306,6 +4308,7 @@ export function buildEmptyBodies() {
         amountMin: null,
         amountMax: null,
       },
+      searchTruncated: false,
     } satisfies AdminContributionsListResponse,
     "GET /api/admin/mission-control/needs-attention": {
       groups: [],
