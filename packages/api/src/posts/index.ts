@@ -74,20 +74,21 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
   const ctx = auth;
   const { searchParams } = new URL(request.url);
 
-  const { limit, offset, status, id } = postsQuerySchema.parse({
+  const { limit, offset, status, scope, id } = postsQuerySchema.parse({
     limit: searchParams.get("limit") ?? "10",
     offset: searchParams.get("offset") ?? "0",
     status: searchParams.get("status") ?? "published",
+    scope: searchParams.get("scope") ?? "feed",
     id: searchParams.get("id"),
   });
 
-  const ownDrafts = status !== "published";
+  const ownUpdates = status !== "published" || scope === "own";
 
-  if (ownDrafts && !hasContextRoleClass(ctx, "missionary")) {
+  if (ownUpdates && !hasContextRoleClass(ctx, "missionary")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const workerId = ownDrafts
+  const workerId = ownUpdates
     ? await resolveWorkspaceWorker(sessionClient, missionaryScope(ctx))
     : null;
 
