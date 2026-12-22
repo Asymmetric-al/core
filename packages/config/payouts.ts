@@ -59,8 +59,14 @@ const providerConfig = ({
   };
 };
 
+function payoutEnvironment(): PayoutFeatureEnv {
+  const env: Record<string, string | undefined> = process.env;
+
+  return env;
+}
+
 export function resolvePayoutFeatureConfig(
-  env: PayoutFeatureEnv = process.env,
+  env: PayoutFeatureEnv = payoutEnvironment(),
 ): PayoutFeatureConfig {
   const enabled = isEnabled(env.PAYOUTS_ENABLED);
   const executionEnabled = enabled && isEnabled(env.PAYOUTS_EXECUTION_ENABLED);
@@ -107,7 +113,7 @@ export function resolvePayoutFeatureConfig(
 }
 
 export function getClientSafePayoutFeatureConfig(
-  env: PayoutFeatureEnv = process.env,
+  env: PayoutFeatureEnv = payoutEnvironment(),
 ): ClientSafePayoutFeatureConfig {
   const config = resolvePayoutFeatureConfig(env);
 

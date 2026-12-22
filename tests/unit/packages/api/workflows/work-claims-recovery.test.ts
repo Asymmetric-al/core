@@ -480,7 +480,11 @@ describe("dispatch recovery scan (#289)", () => {
 
     const decrypt = vi.fn(() => "");
     const active = vi.fn(async () => true);
-    const list = vi.fn(async () => [recoveredMail]);
+
+    const list = vi.fn(async () => ({
+      messages: [recoveredMail],
+      complete: true,
+    }));
 
     const store = vi
       .fn()
@@ -587,7 +591,11 @@ describe("dispatch recovery scan (#289)", () => {
 
     const decrypt = vi.fn(() => "");
     const active = vi.fn(async () => true);
-    const list = vi.fn(async () => [recoveredMail]);
+
+    const list = vi.fn(async () => ({
+      messages: [recoveredMail],
+      complete: true,
+    }));
 
     const store = vi
       .fn()
@@ -639,7 +647,11 @@ describe("dispatch recovery scan (#289)", () => {
 
     const decrypt = vi.fn(() => "");
     const active = vi.fn(async () => true);
-    const list = vi.fn(async () => [recoveredMail]);
+
+    const list = vi.fn(async () => ({
+      messages: [recoveredMail],
+      complete: true,
+    }));
 
     const store = vi
       .fn()

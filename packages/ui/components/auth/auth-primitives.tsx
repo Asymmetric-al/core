@@ -1,9 +1,5 @@
 "use client";
 
-// Auth screens compose Core's base-maia owners (Card, Input, Label, Button,
-// Checkbox, Alert) so sign-in looks like the rest of the product. The
-// exported names stay stable for the donor, missionary and admin screens.
-
 import { Loader2, LockKeyhole } from "lucide-react";
 import * as React from "react";
 
@@ -11,10 +7,8 @@ import { cn } from "../../lib/utils";
 import { Alert, AlertDescription } from "../shadcn/alert";
 import { Button } from "../shadcn/button";
 import { Card } from "../shadcn/card";
-import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
-import { Separator } from "../shadcn/separator";
 
 /** The auth names for the shared Button variants. */
 const AUTH_BUTTON_VARIANT = {
@@ -204,10 +198,6 @@ export function AuthLabel({
   );
 }
 
-export function AuthSeparator({ className }: { className?: string }) {
-  return <Separator className={className} />;
-}
-
 const AUTH_MESSAGE_VARIANT = {
   error: "destructive",
   success: "success",
@@ -235,34 +225,5 @@ export function AuthMessage({
     >
       <AlertDescription>{children}</AlertDescription>
     </Alert>
-  );
-}
-
-export function AuthCheckbox({
-  id,
-  checked,
-  defaultChecked,
-  onCheckedChange,
-  label,
-  disabled,
-}: {
-  id: string;
-  checked?: boolean;
-  defaultChecked?: boolean;
-  onCheckedChange?: (value: boolean) => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <Checkbox
-        id={id}
-        checked={checked}
-        defaultChecked={defaultChecked}
-        onCheckedChange={(value) => onCheckedChange?.(value)}
-        disabled={disabled}
-      />
-      <Label htmlFor={id}>{label}</Label>
-    </div>
   );
 }

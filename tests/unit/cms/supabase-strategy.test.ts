@@ -43,8 +43,18 @@ beforeEach(() => {
   delete process.env.E2E_AUTH_BYPASS;
 });
 
+interface SupabaseCalls {
+  getUser: number;
+  rpc: string[];
+  from: string[];
+}
+
 function supabaseFakes(email = "staff@example.org", userId = USER) {
-  const calls = { getUser: 0, rpc: [] as string[], from: [] as string[] };
+  const calls: SupabaseCalls = {
+    getUser: 0,
+    rpc: [],
+    from: [],
+  };
 
   const client = createClient<Database>(
     "https://example.supabase.co",

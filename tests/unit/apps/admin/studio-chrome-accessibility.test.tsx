@@ -55,7 +55,7 @@ test("keeps preview and save actions explicitly named when visible labels collap
   expect(mobile.getAttribute("aria-label")).toBe("Mobile preview");
   fireEvent.click(mobile);
   expect(onChange).toHaveBeenCalledExactlyOnceWith("mobile");
-  const save = screen.getByRole("button", { name: "Save", exact: true });
+  const save = screen.getByRole("button", { name: "Save" });
   expect(save.getAttribute("aria-label")).toBe("Save");
   save.focus();
   view.rerender(
@@ -92,7 +92,7 @@ test("advertises the Save shortcut it is given", () => {
   );
   expect(
     screen
-      .getByRole("button", { name: "Save", exact: true })
+      .getByRole("button", { name: "Save" })
       .getAttribute("aria-keyshortcuts"),
   ).toBe("Control+S");
 });
