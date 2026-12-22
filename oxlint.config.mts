@@ -1,9 +1,10 @@
-import playwright from "eslint-plugin-playwright";
+import turbo from "eslint-plugin-turbo";
 import { defineConfig } from "oxlint";
 import type { DummyRuleMap, OxlintOverride, RuleCategories } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import next from "ultracite/oxlint/next";
+import { scopePlaywright } from "ultracite/oxlint/playwright/js-plugins";
 import react from "ultracite/oxlint/react";
 import vitest from "ultracite/oxlint/vitest";
 
@@ -158,6 +159,42 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
       "vitest/require-top-level-describe",
       "vitest/prefer-import-in-mock",
       "vitest/prefer-describe-function-title",
+    ]),
+  },
+  {
+    reason:
+      "AL-3582: these are the Playwright twins of the Vitest rules Core and Ultracite leave off, so a browser spec keeps exact matchers, one long journey per test, its own title case and typed state above its hooks.",
+    rules: off([
+      "playwright/max-expects",
+      "playwright/prefer-lowercase-title",
+      "playwright/prefer-strict-equal",
+      "playwright/require-hook",
+      "playwright/require-top-level-describe",
+    ]),
+  },
+  {
+    reason:
+      "AL-3582: browser specs measure layout, repeated rows, clipped labels and data-slot parts, which have no accessible role of their own to select.",
+    rules: off([
+      "playwright/no-get-by-title",
+      "playwright/no-nth-methods",
+      "playwright/no-raw-locators",
+    ]),
+  },
+  {
+    reason:
+      "AL-3582: a slow compile, a payment frame or one attempt of a retry loop needs its own limit, stated at the wait it bounds.",
+    rules: off([
+      "playwright/no-action-timeout",
+      "playwright/no-magic-timeouts",
+    ]),
+  },
+  {
+    reason:
+      "AL-3582: a case built from a table needs its values in its title, and a named assertion helper is a sound last step.",
+    rules: off([
+      "playwright/no-template-literal-title",
+      "playwright/prefer-ending-with-an-expect",
     ]),
   },
   {
@@ -557,21 +594,94 @@ const queryRules: DummyRuleMap = Object.fromEntries(
   ].map((rule) => [`query/${rule}`, "error"]),
 );
 
+const playwright = scopePlaywright({ files: e2e });
+
 const playwrightRules: DummyRuleMap = {
-  ...Object.fromEntries(
-    Object.entries(playwright.configs["flat/recommended"].rules ?? {})
-      .filter(
-        ([name, value]) => name.startsWith("playwright/") && value !== "off",
-      )
-      .map(([name]) => [name, "error"]),
-  ),
+  ...playwright.overrides[0]?.rules,
   "playwright/missing-playwright-await": [
     "error",
     { includePageLocatorMethods: true },
   ],
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
-  "playwright/no-test-return-statement": "error",
 };
+
+const turboRules: DummyRuleMap = Object.fromEntries(
+  Object.keys(turbo.rules).map((rule) => [`turbo/${rule}`, "error"]),
+);
+
+const runtimeEnv: { reason: string; names: string[] }[] = [
+  {
+    reason:
+      "AL-3582: Next.js sets this itself for each server entry, so it is never a setting of the build.",
+    names: ["NEXT_RUNTIME"],
+  },
+  {
+    reason:
+      "AL-3582: each app's Next config writes these into its build from files and settings its Turbo task already declares.",
+    names: ["CORE_APP_BASE_PATH", "CORE_BUILD_MIGRATION_HEADS"],
+  },
+  {
+    reason:
+      "AL-3582: a shared package is compiled inside an app, and the build task of each app that needs these declares them.",
+    names: [
+      "FRONT_ADMIN_ORIGIN",
+      "FRONT_MISSIONARY_ORIGIN",
+      "GITHUB_SHA",
+      "GIT_SHA",
+      "VERCEL_GIT_COMMIT_SHA",
+    ],
+  },
+  {
+    reason:
+      "AL-3582: request handlers, proxies and background jobs read these secrets, switches and addresses when they run, so a change needs a restart and no new build.",
+    names: [
+      "CORE_LOCAL_NAME_PORT",
+      "CRON_SECRET",
+      "DOCRAPTOR_API_KEY",
+      "FRONT_STAMP_KEY",
+      "FRONT_STAMP_KEY_ADMIN",
+      "FRONT_STAMP_KEY_MISSIONARY",
+      "FRONT_STAMP_KEY_PREVIOUS",
+      "GUEST_GIVING_ENABLED",
+      "INNGEST_*",
+      "OPERATIONS_NAMES",
+      "PAYOUTS_*",
+      "PDF_STUDIO_*",
+      "RECEIPT_FILE_RENDERING_ENABLED",
+      "STRIPE_*",
+      "TURNSTILE_SECRET_KEY",
+      "VERCEL_AUTOMATION_BYPASS_SECRET",
+      "VERCEL_DEPLOYMENT_ID",
+    ],
+  },
+  {
+    reason:
+      "AL-3582: the Eve service and its notifications read these when they run, and Turbo never caches the Eve build.",
+    names: ["EVE_*", "GITHUB_APP_*"],
+  },
+  {
+    reason:
+      "AL-3582: only the browser suites, the demo seed and the sign-in seam that serves them read these.",
+    names: [
+      "ASYM_E2E_*",
+      "DEMO_ADMIN_EMAIL",
+      "DEMO_DELIVERY_EMAIL",
+      "DEMO_DONOR_EMAIL",
+      "DEMO_MACHINERY_EMAIL",
+      "DEMO_MISSIONARY_EMAIL",
+      "DEMO_PASSWORD",
+      "DEMO_TICKETING_EMAIL",
+      "E2E_AUTH_*",
+      "PLAYWRIGHT_BASE_URL",
+      "PLAYWRIGHT_PORT",
+      "VERIFY_E2E_PROJECTS",
+    ],
+  },
+];
+
+const allowList = runtimeEnv.flatMap((group) =>
+  group.names.map((name) => `^${name.replace("*", "[A-Z0-9_]+")}$`),
+);
 
 const vitestRules: DummyRuleMap = {
   ...vitest.overrides[0]?.rules,
@@ -607,6 +717,7 @@ const profiles: DummyRuleMap[] = [
   mockEvasionRules,
   queryRules,
   playwrightRules,
+  turboRules,
 ];
 
 const enabled = (rules: DummyRuleMap) =>
@@ -830,8 +941,27 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "AL-3506: only browser specs and tests use the recommended Playwright rules and reject explicit returns from tests.",
+      "AL-3582: browser specs alone run Ultracite's Playwright preset, because its rules misread the tests of any other runner.",
     override: { files: e2e, rules: playwrightRules },
+  },
+  {
+    reason:
+      "AL-3582: app and package source reads an environment variable only if its Turbo task declares it or the run-time record names it, so a cached build cannot hide a changed setting.",
+    override: {
+      files: ["apps", "packages"].map((area) => `${area}/${source}`),
+      excludeFiles: tests,
+      rules: Object.fromEntries(
+        Object.keys(turboRules).map((name) => [name, ["error", { allowList }]]),
+      ),
+    },
+  },
+  {
+    reason:
+      "AL-3582: a Next config runs only during a build, so every variable it reads is a build input and the run-time record does not apply.",
+    override: {
+      files: ["apps/*/next.config.{js,mjs,ts,mts}"],
+      rules: turboRules,
+    },
   },
   {
     reason:
@@ -1024,6 +1154,8 @@ const category = {
 const sources = {
   "AL-3506":
     "Use inferred promise types in JavaScript, check Next build variables and returned Playwright test values, and retain Core's existing spacing conventions on Ultracite 8.4.",
+  "AL-3582":
+    "Start from Ultracite's whole Playwright preset and record each rule left off, and check every environment variable app and package source reads against the Turborepo task graph, because a build input Turbo does not know can be served stale from its cache.",
   "Design 4.1":
     "Anti-slop rules: each anti-slop rule has a scope and a repair, its scope is a starting proposal rather than an exemption, and a rule stays on in the test and script profiles unless a recorded reason would hold for a new, clean file of that kind (L6).",
   "Design 4.2":
@@ -1137,6 +1269,7 @@ export const reasons = {
   ignores,
   category,
   adaptations: adaptationGroups,
+  runtimeEnv,
   overrides: scoped,
 };
 
@@ -1157,7 +1290,8 @@ export default defineConfig({
       specifier: "./tooling/quality/no-mock-evasion.mjs",
     },
     { name: "query", specifier: "@tanstack/eslint-plugin-query" },
-    { name: "playwright", specifier: "eslint-plugin-playwright" },
+    ...playwright.jsPlugins,
+    { name: "turbo", specifier: "eslint-plugin-turbo" },
   ],
   settings: {
     next: { rootDir: apps },

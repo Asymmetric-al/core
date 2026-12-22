@@ -284,7 +284,7 @@ async function recoverOnName(
     (await pressing.cookies(link)).find(
       (cookie) => cookie.name === "asym_landing",
     ),
-  ).toBe(undefined);
+  ).toBeUndefined();
   expect(
     sessionEmail(await pressing.cookies()),
     "the browser that pressed holds a session for the person",

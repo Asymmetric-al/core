@@ -5,13 +5,13 @@ import {
   mkdtempSync,
   realpathSync,
   readFileSync,
-  utimesSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import parser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
@@ -29,6 +29,9 @@ function compareRuleIds(a: string | null, b: string | null) {
 
   return left < right ? -1 : 1;
 }
+
+const PLUGIN_FILE_CACHE_MS = 1000;
+const outliveFileCache = () => delay(PLUGIN_FILE_CACHE_MS + 100);
 
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
@@ -512,15 +515,13 @@ describe("Core component resolution through actual ESLint configurations", () =>
           'data-slot="dialog-trigger" className="p-2" {...props}',
         ),
       );
-      const changed = new Date(Date.now() + 2000);
-      utimesSync(file, changed, changed);
+      await outliveFileCache();
       const result = await lintFixture(probe);
       expect(messagesFor(result)).toHaveLength(1);
       expect(messagesFor(result)[0]?.message).toContain("<DialogTrigger>");
     } finally {
       writeFileSync(file, source);
-      const restored = new Date(Date.now() + 4000);
-      utimesSync(file, restored, restored);
+      await outliveFileCache();
     }
   });
 
@@ -544,6 +545,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
           'const DialogTrigger = decorate(({ ...props }: DialogPrimitive.Trigger.Props) => { return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />; });',
         ),
       );
+      await outliveFileCache();
 
       const result = await lintFixture(
         'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<button className="p-8"/>}/>;',
@@ -552,6 +554,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       expect(messagesFor(result)).toHaveLength(1);
     } finally {
       writeFileSync(file, source);
+      await outliveFileCache();
     }
   });
 

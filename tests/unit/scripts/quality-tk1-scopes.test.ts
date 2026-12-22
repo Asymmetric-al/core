@@ -201,6 +201,7 @@ beforeAll(() => {
     path.join(directory, "node_modules"),
     "junction",
   );
+  writeFileSync(path.join(directory, "package.json"), '{ "private": true }\n');
   writeFileSync(
     path.join(directory, "tsconfig.json"),
     JSON.stringify({
