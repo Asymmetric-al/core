@@ -38,7 +38,6 @@ export const profile = (first: string, last: string) => ({
   full_name: `${first} ${last}`,
   first_name: first,
   last_name: last,
-  email: `${last.toLowerCase()}@example.test`,
 });
 
 export const WORKER_ROWS = {
@@ -113,6 +112,14 @@ export const PROFILE_ROWS: Row[] = [
   { id: "login-gone", ...profile("Profile", "Gone") },
   { id: "login-other", ...profile("Other", "Worker") },
 ];
+
+const LOGIN_EMAILS = new Map([
+  ["login-w", "rowan@example.test"],
+  ["login-v", "vale@example.test"],
+  ["login-x", "xu@example.test"],
+  ["login-gone", "gone@example.test"],
+  ["login-other", "worker@example.test"],
+]);
 
 export const EMBEDDED = new Set(["profile"]);
 
@@ -1343,6 +1350,21 @@ export function stub(state: State): AdminSupabaseClient {
 
     if (mail) {
       return mail;
+    }
+
+    if (name === "tenant_login_emails") {
+      const asked = z.array(text).parse(args.p_user_ids);
+
+      return {
+        data: ACCOUNT_LINK_ROWS.flatMap((link) => {
+          const login = text.parse(link.user_id);
+
+          return link.tenant_id === args.p_tenant_id && asked.includes(login)
+            ? [{ user_id: login, email: LOGIN_EMAILS.get(login) ?? null }]
+            : [];
+        }),
+        error: null,
+      };
     }
 
     if (name === "apply_contribution_adjustment_locked") {

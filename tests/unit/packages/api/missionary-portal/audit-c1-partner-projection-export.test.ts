@@ -343,6 +343,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
         staffRole: null,
         isTenantAdmin: false,
       },
+      loginEmail: null,
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);

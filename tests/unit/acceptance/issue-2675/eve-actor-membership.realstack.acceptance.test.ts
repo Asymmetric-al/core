@@ -644,10 +644,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("refuses as a notification recipient a super_admin profile, an operator, a member without the flag, a revoked row, another tenant's administrator, and one with no email", () =>
       tx(async () => {
         await onList("platformOwner");
-        await db.query(
-          "update public.profiles set email = null where id = $1",
-          [people.staffProfileFlagged],
-        );
+        await db.query("update auth.users set email = null where id = $1", [
+          people.staffProfileFlagged,
+        ]);
 
         for (const person of [
           "platformOwner",
@@ -696,10 +695,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
 
     it("requires a nonblank recipient email", () =>
       tx(async () => {
-        await db.query(
-          "update public.profiles set email = '   ' where id = $1",
-          [people.staffProfileFlagged],
-        );
+        await db.query("update auth.users set email = '   ' where id = $1", [
+          people.staffProfileFlagged,
+        ]);
         await expect(recipient("staffProfileFlagged")).resolves.toMatch(
           /eve_notification_platform_owner_required/,
         );

@@ -21964,6 +21964,13 @@ export type Database = {
         Args: { p_account: string | null; p_address: string | null };
         Returns: string;
       };
+      tenant_login_emails: {
+        Args: { p_tenant_id: string; p_user_ids: string[] | null };
+        Returns: {
+          email: string;
+          user_id: string;
+        }[];
+      };
       tenant_member_directory:
         | {
             Args: { p_tenant_id: string };

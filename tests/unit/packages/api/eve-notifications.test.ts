@@ -768,7 +768,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         () => [
           {
             id: profileId,
-            email: "admin@example.test",
+            email: "admin.before@example.test",
             display_name: "Administrator",
             full_name: null,
           },
@@ -825,6 +825,18 @@ describe("Eve operator notifications by email wait out the mail claim's window",
                   is_live: true,
                 },
               ]
+            : [],
+        );
+      }
+
+      if (name === "tenant_login_emails") {
+        const asksForAdministrator =
+          args.p_tenant_id === TENANT_ID &&
+          JSON.stringify(args.p_user_ids) === '["user-1"]';
+
+        return Response.json(
+          asksForAdministrator
+            ? [{ user_id: "user-1", email: "admin@example.test" }]
             : [],
         );
       }

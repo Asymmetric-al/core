@@ -1,5 +1,6 @@
 import type { JsonObject } from "@asym/database/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   findWorkspaceRecord,
@@ -10,6 +11,7 @@ import {
 } from "../../../../../packages/api/src/shared/queries";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
@@ -403,7 +405,7 @@ describe("api/shared/queries missionariesWithLoginProfiles", () => {
     full_name: `${name} Worker`,
     first_name: name,
     last_name: "Worker",
-    email: `${id}@example.test`,
+    email: `${id}.before@example.test`,
   });
 
   const tables = new Map<string, Row[]>([
@@ -476,8 +478,33 @@ describe("api/shared/queries missionariesWithLoginProfiles", () => {
       .includes(row[column] ?? "");
   }
 
-  function answer(url: URL, failing: string | undefined): Response {
+  const loginEmailsArgs = z.strictObject({
+    p_tenant_id: z.string(),
+    p_user_ids: z.array(z.string()),
+  });
+
+  function answer(
+    url: URL,
+    failing: string | undefined,
+    args: z.infer<typeof loginEmailsArgs>,
+  ): Response {
     const table = url.pathname.slice("/rest/v1/".length);
+
+    if (table === "rpc/tenant_login_emails" && table !== failing) {
+      return Response.json(
+        (tables.get("account_links") ?? [])
+          .filter(
+            (link) =>
+              link.tenant_id === args.p_tenant_id &&
+              args.p_user_ids.includes(link.user_id ?? ""),
+          )
+          .map(({ user_id }) => ({
+            user_id,
+            email: `${user_id}@example.test`,
+          })),
+      );
+    }
+
     const rows = tables.get(table);
 
     const filters = [...url.searchParams].filter(
@@ -518,21 +545,28 @@ describe("api/shared/queries missionariesWithLoginProfiles", () => {
   }
 
   function labelsClient(failing?: string) {
-    const requests: URL[] = [];
+    const requests: { url: URL; args: z.infer<typeof loginEmailsArgs> }[] = [];
 
-    const client = createFakeSupabaseClient((input) => {
+    const client = createFakeSupabaseClient(async (input, init) => {
       const url = postgrestRequestUrl(input);
-      requests.push(url);
 
-      return Promise.resolve(answer(url, failing));
+      const args = url.pathname.startsWith("/rest/v1/rpc/")
+        ? await parsePostgrestJsonBody(init, loginEmailsArgs)
+        : { p_tenant_id: "", p_user_ids: [] };
+
+      requests.push({ url, args });
+
+      return answer(url, failing, args);
     });
 
     return {
       client,
       reads: () =>
-        requests.map((url) => ({
+        requests.map(({ url, args }) => ({
           table: url.pathname.slice("/rest/v1/".length),
-          params: Object.fromEntries(url.searchParams),
+          params: url.pathname.startsWith("/rest/v1/rpc/")
+            ? args
+            : Object.fromEntries(url.searchParams),
         })),
     };
   }
@@ -587,8 +621,15 @@ describe("api/shared/queries missionariesWithLoginProfiles", () => {
       {
         table: "profiles",
         params: {
-          select: "id,display_name,full_name,first_name,last_name,email",
+          select: "id,display_name,full_name,first_name,last_name",
           id: "in.(user-nameless,user-sole)",
+        },
+      },
+      {
+        table: "rpc/tenant_login_emails",
+        params: {
+          p_tenant_id: "tenant-1",
+          p_user_ids: ["user-nameless", "user-sole"],
         },
       },
     ]);
@@ -640,6 +681,11 @@ describe("api/shared/queries missionariesWithLoginProfiles", () => {
       ["missionaries", "account_links"],
     ],
     ["profiles", failure, ["missionaries", "account_links", "profiles"]],
+    [
+      "rpc/tenant_login_emails",
+      { message: "Failed to load login addresses: read down" },
+      ["missionaries", "account_links", "profiles", "rpc/tenant_login_emails"],
+    ],
   ])(
     "answers no worker and the failure of the %s read, reading nothing after it",
     async (failing, error, read) => {

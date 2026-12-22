@@ -78,12 +78,29 @@ function queryState(
 function createSupabaseStub(
   resultsByTable: Record<string, QueryResolver>,
   members: string[] = [],
+  logins: Record<string, string> = {},
 ) {
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
 
     if (pathname.startsWith("/rest/v1/rpc/")) {
       const fn = pathname.slice("/rest/v1/rpc/".length);
+
+      if (fn === "tenant_login_emails") {
+        const { p_user_ids: asked } = await parsePostgrestJsonBody(
+          init,
+          z.object({
+            p_tenant_id: z.string(),
+            p_user_ids: z.array(z.string()),
+          }),
+        );
+
+        return Response.json(
+          Object.entries(logins)
+            .filter(([id]) => asked.includes(id))
+            .map(([user_id, email]) => ({ user_id, email })),
+        );
+      }
 
       if (fn !== "tenant_member_profiles") {
         throw new Error(`Unexpected Supabase rpc: ${fn}`);
@@ -152,77 +169,81 @@ function baseContributionTables() {
 }
 
 describe("contribution operations store", () => {
-  it("hydrates donation missionary labels from profile email when name fields are blank", async () => {
+  it("hydrates donation missionary labels from the login's current address when name fields are blank", async () => {
     const tenantId = "00000000-0000-4000-8000-000000000001";
     const donationId = "00000000-0000-4000-8000-000000000002";
     const missionaryId = "00000000-0000-4000-8000-000000000003";
     const queriedMissionaryIds: unknown[][] = [];
 
-    const supabaseAdmin = createSupabaseStub({
-      donations: {
-        data: {
-          id: donationId,
-          tenant_id: tenantId,
-          missionary_id: missionaryId,
-          amount: 5000,
-          currency: "usd",
-          status: "completed",
-          donation_type: "one_time",
-          payment_method: "card",
-          is_recurring: false,
-          refund_amount: 0,
-          created_at: "2026-05-01T00:00:00.000Z",
-          updated_at: "2026-05-01T00:00:00.000Z",
-        },
-        error: null,
-      },
-      contribution_adjustments: emptyRows,
-      missionaries: (query) => {
-        queriedMissionaryIds.push(query.inFilters.get("id") ?? []);
-        expectTenantScoped(query, tenantId);
-        expectIncludesIds(query, [missionaryId]);
-
-        return {
-          data: [
-            {
-              id: missionaryId,
-              party_id: `${missionaryId}-party`,
-            },
-          ],
-          error: null,
-        };
-      },
-      account_links: (query) => {
-        expectTenantScoped(query, tenantId);
-        expect(query.inFilters.get("party_id")).toEqual([
-          `${missionaryId}-party`,
-        ]);
-
-        return {
-          data: [
-            {
-              party_id: `${missionaryId}-party`,
-              user_id: `${missionaryId}-login`,
-            },
-          ],
-          error: null,
-        };
-      },
-      profiles: {
-        data: [
-          {
-            id: `${missionaryId}-login`,
-            display_name: "",
-            full_name: "",
-            first_name: "",
-            last_name: "",
-            email: "worker@example.com",
+    const supabaseAdmin = createSupabaseStub(
+      {
+        donations: {
+          data: {
+            id: donationId,
+            tenant_id: tenantId,
+            missionary_id: missionaryId,
+            amount: 5000,
+            currency: "usd",
+            status: "completed",
+            donation_type: "one_time",
+            payment_method: "card",
+            is_recurring: false,
+            refund_amount: 0,
+            created_at: "2026-05-01T00:00:00.000Z",
+            updated_at: "2026-05-01T00:00:00.000Z",
           },
-        ],
-        error: null,
+          error: null,
+        },
+        contribution_adjustments: emptyRows,
+        missionaries: (query) => {
+          queriedMissionaryIds.push(query.inFilters.get("id") ?? []);
+          expectTenantScoped(query, tenantId);
+          expectIncludesIds(query, [missionaryId]);
+
+          return {
+            data: [
+              {
+                id: missionaryId,
+                party_id: `${missionaryId}-party`,
+              },
+            ],
+            error: null,
+          };
+        },
+        account_links: (query) => {
+          expectTenantScoped(query, tenantId);
+          expect(query.inFilters.get("party_id")).toEqual([
+            `${missionaryId}-party`,
+          ]);
+
+          return {
+            data: [
+              {
+                party_id: `${missionaryId}-party`,
+                user_id: `${missionaryId}-login`,
+              },
+            ],
+            error: null,
+          };
+        },
+        profiles: {
+          data: [
+            {
+              id: `${missionaryId}-login`,
+              display_name: "",
+              full_name: "",
+              first_name: "",
+              last_name: "",
+              email: "worker.before@example.com",
+            },
+          ],
+          error: null,
+        },
+        ...baseContributionTables(),
       },
-      ...baseContributionTables(),
-    });
+      [],
+      { [`${missionaryId}-login`]: "worker@example.com" },
+    );
 
     const detail = await loadContributionDetailFromSupabase({
       supabaseAdmin,

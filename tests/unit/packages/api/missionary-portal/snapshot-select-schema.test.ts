@@ -190,6 +190,7 @@ describe("missionary portal snapshot reads", () => {
       assignmentId: "assignment-1",
       tenantId: "tenant-1",
       profileId: "profile-1",
+      loginEmail: null,
     });
     const schema = migratedColumns();
 

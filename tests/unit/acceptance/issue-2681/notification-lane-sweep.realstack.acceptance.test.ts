@@ -191,6 +191,7 @@ async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
           "claim_eve_notification_record",
           "read_eve_notification_worker_context",
           "tenant_member_profiles",
+          "tenant_login_emails",
           "complete_eve_notification_attempt",
           "defer_eve_notification_attempt",
           "mail_suppression_key",
@@ -255,8 +256,6 @@ async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
 
       if (value.startsWith("eq.")) {
         query.eq(field, value.slice(3));
-      } else if (field === "email" && value === "not.is.null") {
-        query.not(field, "is", null);
       } else if (field === "order" && value === "profile_id.asc") {
         query.order("profile_id");
       } else if (field === "id" && /^in\.\([0-9a-f,-]+\)$/.test(value)) {

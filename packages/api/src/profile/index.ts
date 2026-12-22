@@ -410,7 +410,7 @@ async function getProfile({ sessionClient, auth, request }: OperationContext) {
     }
   }
 
-  let profileResponseRow: OwnProfileRow = profile;
+  let profileResponseRow: OwnProfileRow = { ...profile, email: ctx.email };
 
   if (isDonor) {
     const donorAvatarUrl = await resolveDonorOwnAvatarUrl(
@@ -418,7 +418,7 @@ async function getProfile({ sessionClient, auth, request }: OperationContext) {
       profile.avatar_url,
     );
 
-    profileResponseRow = { ...profile, avatar_url: donorAvatarUrl };
+    profileResponseRow = { ...profileResponseRow, avatar_url: donorAvatarUrl };
   }
 
   const projected = await projectOwnProfileResponse({
@@ -736,7 +736,7 @@ export async function patchProfile({
       throw toApiHttpError(profileError, "Unable to load profile.");
     }
 
-    profile = fetchedProfile;
+    profile = { ...fetchedProfile, email: ctx.email };
   }
 
   let responseProfile: OwnProfileRow = profile;

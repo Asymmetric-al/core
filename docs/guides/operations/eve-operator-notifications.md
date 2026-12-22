@@ -19,7 +19,7 @@ disabled and paused, and Eve's global release switch remains authoritative.
 
 ## Safety and operations
 
-- Only enabled recipients who have not opted out, with a live flagged staff membership in this tenant and a nonblank profile email, receive mail. A confirmed operator manages recipient settings; operator status alone does not make someone eligible.
+- Only enabled recipients who have not opted out, with a live flagged staff membership in this tenant and a current sign-in address, receive mail, at that address. A confirmed operator manages recipient settings; operator status alone does not make someone eligible.
 - Discord receives high/critical events by default, with rich details off.
 - Pause or disable a channel before rotating provider credentials.
 - Inspect delivery state and #419 audit events in Mission Control. Stored

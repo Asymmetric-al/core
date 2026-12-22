@@ -192,7 +192,7 @@ describe("admin shell identity", () => {
     expect(rpc).toHaveBeenCalledWith("current_tenant_shell");
   });
 
-  it("reads the tenant via current_tenant_shell() and display fields from the profile", async () => {
+  it("reads the tenant via current_tenant_shell(), display fields from the profile and the address from the login", async () => {
     profileQuery.mockResolvedValue({
       data: { email: "staff@example.org" },
       error: null,
@@ -210,7 +210,7 @@ describe("admin shell identity", () => {
     const { shellState: state } = await getTenantShell("/");
     expect(select).toHaveBeenCalledWith(
       "profiles",
-      "email,first_name,last_name,avatar_url",
+      "first_name,last_name,avatar_url",
     );
     expect(from).not.toHaveBeenCalledWith("tenants");
     expect(select).not.toHaveBeenCalledWith("tenants", expect.anything());
@@ -218,7 +218,7 @@ describe("admin shell identity", () => {
     expect(rpc).toHaveBeenCalledWith("current_tenant_shell");
     expect(registrations).not.toHaveBeenCalled();
     expect(state).toMatchObject({
-      user: { email: "staff@example.org", signInEmail: "login@example.org" },
+      user: { email: "login@example.org", signInEmail: "login@example.org" },
       role: "admin",
       tenant: {
         id: "00000000-0000-4000-8000-000000000001",

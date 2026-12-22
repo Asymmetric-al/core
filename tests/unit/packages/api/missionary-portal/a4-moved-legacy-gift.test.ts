@@ -229,6 +229,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(
@@ -273,6 +274,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const homeTotal = recentGifts(homeSnapshot(home), 10).reduce(
@@ -295,6 +297,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(

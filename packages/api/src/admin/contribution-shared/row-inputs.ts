@@ -357,7 +357,7 @@ function assertNoRowInputError(
 }
 
 async function loadContributionMissionaryLabels(
-  client: Pick<AdminSupabaseClient, "from">,
+  client: Pick<AdminSupabaseClient, "from" | "rpc">,
   tenantId: string,
   missionaryLookupIds: string[],
 ) {
@@ -390,7 +390,7 @@ async function loadContributionMissionaryLabels(
  * same gift always derives the same shared fields regardless of surface.
  */
 export async function loadSharedContributionRowInputs(
-  client: AdminSupabaseClient | Pick<AdminSupabaseClient, "from">,
+  client: Pick<AdminSupabaseClient, "from" | "rpc">,
   input: {
     tenantId: string;
     donations: SharedRowDonationSource[];

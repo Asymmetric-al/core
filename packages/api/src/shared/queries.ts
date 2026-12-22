@@ -167,6 +167,32 @@ export async function linkedLoginsByParty(
   return logins;
 }
 
+export async function loginEmails(
+  supabase: Pick<AdminSupabaseClient, "rpc">,
+  tenantId: string,
+  userIds: Iterable<string>,
+): Promise<Map<string, string>> {
+  const unique = [...new Set([...userIds].filter(Boolean))];
+  const emails = new Map<string, string>();
+
+  for (let offset = 0; offset < unique.length; offset += ACCOUNT_LINK_CHUNK) {
+    const { data, error } = await supabase.rpc("tenant_login_emails", {
+      p_tenant_id: tenantId,
+      p_user_ids: unique.slice(offset, offset + ACCOUNT_LINK_CHUNK),
+    });
+
+    if (error) {
+      throw new Error(`Failed to load login addresses: ${error.message}`);
+    }
+
+    for (const login of data) {
+      emails.set(login.user_id, login.email);
+    }
+  }
+
+  return emails;
+}
+
 export type LoginProfileLabel = {
   display_name: string | null;
   full_name: string | null;
@@ -176,7 +202,7 @@ export type LoginProfileLabel = {
 };
 
 export async function missionariesWithLoginProfiles(
-  supabase: DonorReader,
+  supabase: Pick<AdminSupabaseClient, "from" | "rpc">,
   tenantId: string,
   missionaryIds: string[],
 ): Promise<{
@@ -217,12 +243,24 @@ export async function missionariesWithLoginProfiles(
     loginIds.length > 0
       ? await supabase
           .from("profiles")
-          .select("id, display_name, full_name, first_name, last_name, email")
+          .select("id, display_name, full_name, first_name, last_name")
           .in("id", loginIds)
       : { data: [], error: null };
 
   if (profiles.error) {
     return { data: [], error: profiles.error };
+  }
+
+  let emails: Map<string, string>;
+
+  try {
+    emails = await loginEmails(supabase, tenantId, loginIds);
+  } catch (error) {
+    if (!(error instanceof Error)) {
+      throw error;
+    }
+
+    return { data: [], error: { message: error.message } };
   }
 
   const byId = new Map(
@@ -242,7 +280,7 @@ export async function missionariesWithLoginProfiles(
               full_name: profile.full_name,
               first_name: profile.first_name,
               last_name: profile.last_name,
-              email: profile.email,
+              email: emails.get(profile.id) ?? null,
             }
           : null,
       };

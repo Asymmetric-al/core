@@ -4,6 +4,7 @@ import { staffRefusalError } from "../../identity/staff-refusal";
 import { commandClient } from "../../posts/command-client";
 import type { CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
+import { loginEmails } from "../../shared/queries";
 import { readAllPages } from "../../shared/read-all-pages";
 import { listTenantMembers } from "../../shared/tenant-members";
 import {
@@ -298,14 +299,18 @@ export async function listEveNotificationRecipients(input: {
 
   const adminIds = [...new Set(administrators.map((m) => m.profileId))];
 
-  const [profiles, preferences] = await Promise.all([
+  const loginByProfile = new Map(
+    administrators.map((member) => [member.profileId, member.userId]),
+  );
+
+  const [profiles, emails, preferences] = await Promise.all([
     adminIds.length > 0
       ? supabaseAdmin
           .from("profiles")
-          .select("id, email, display_name, full_name")
+          .select("id, display_name, full_name")
           .in("id", adminIds)
-          .not("email", "is", null)
       : Promise.resolve({ data: [], error: null }),
+    loginEmails(supabaseAdmin, input.tenantId, loginByProfile.values()),
     // Read to the end (AL-2675 WP2c): the recipient PATCH is open to platform
     // operators, and its trigger admits every live administrator of the
     // tenant, so the rows are no longer a handful (council round 2 on WP2a,
@@ -347,7 +352,13 @@ export async function listEveNotificationRecipients(input: {
         full_name: z.string().nullable(),
       }),
     )
-    .parse(profiles.data ?? [])
+    .parse(
+      (profiles.data ?? []).flatMap((profile) => {
+        const email = emails.get(loginByProfile.get(profile.id) ?? "");
+
+        return email ? [{ ...profile, email }] : [];
+      }),
+    )
     .map((profile) => {
       const preference = preferenceMap.get(profile.id);
 

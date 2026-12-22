@@ -9,7 +9,7 @@ Clearing an emergency leaves release off and the master and active-run switches
 engaged. Disabling release rolls back the launch without engaging those switches.
 
 Notification recipients must have an enabled setting, a live administrator row
-in its tenant and a nonblank profile email. A profile role confers no authority.
+in its tenant and a current sign-in address. A profile role confers no authority.
 For hosted recovery before the enrolment screen ships, see the
 [operator recovery procedure](../../ops/platform-operators.md#recovery).
 

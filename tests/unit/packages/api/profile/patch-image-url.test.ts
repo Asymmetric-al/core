@@ -91,9 +91,7 @@ const database = vi.fn<typeof fetch>(async (input, init) => {
       return Response.json([{ avatar_url: profiles.avatar_url }]);
     }
 
-    if (
-      searchParams.get("select") === "id,email,first_name,last_name,avatar_url"
-    ) {
+    if (searchParams.get("select") === "id,first_name,last_name,avatar_url") {
       return Response.json(profiles);
     }
   }

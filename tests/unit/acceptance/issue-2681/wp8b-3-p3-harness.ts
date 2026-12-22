@@ -574,6 +574,7 @@ const access = {
       ...consent.commands,
       ...deliveryCommands,
       "tenant_member_profiles",
+      "tenant_login_emails",
       "claim_eve_notification_record",
     ],
   },
@@ -595,6 +596,7 @@ const access = {
     ],
     commands: [
       ...deliveryCommands,
+      "tenant_login_emails",
       "mail_receipt_clock",
       "receipt_resend_authorized",
     ],

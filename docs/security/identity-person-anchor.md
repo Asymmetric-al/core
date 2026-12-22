@@ -169,9 +169,10 @@ below record the set as #2256 froze it, not current authorization:
     administrator flag, and no bundle holds `eve.manage`.
   - `assert_eve_admin_memory_owner`: a live row in the tenant since R1.
   - `validate_eve_notification_recipient`: since WP2c, a live
-    administrator of the tenant (a staff row with the flag) whose profile
-    has an email, in the release that opens the recipient PATCH to
-    platform operators.
+    administrator of the tenant (a staff row with the flag) who has an
+    email, in the release that opens the recipient PATCH to platform
+    operators. Since `20270318010000` (AL-2671) that is the login's current
+    address, not the profile's copy.
   - `eve_notification_recipient_eligible`: added by the Eve human
     commands, B (AL-2681, `20261224020000`), the same condition for the
     recipient command, read before it writes; it names profiles beside the

@@ -1375,6 +1375,7 @@ describe.skipIf(!ready)(
         sessionClient: asScopedSession("donorA"),
         profileId: loginFor("donorA").id,
         tenantId: fx.A.tenant,
+        loginEmail: null,
       });
 
       const byId = new Map(snapA.donations.map((gift) => [gift.id, gift]));
@@ -1399,6 +1400,7 @@ describe.skipIf(!ready)(
         sessionClient: asScopedSession("donorB"),
         profileId: loginFor("donorB").id,
         tenantId: fx.B.tenant,
+        loginEmail: null,
       });
 
       expect(snapB.donations).toEqual([]);
@@ -1436,6 +1438,7 @@ describe.skipIf(!ready)(
         profileId: loginFor("workerA").id,
         tenantId: fx.A.tenant,
         assignmentId: assignments.workerA,
+        loginEmail: null,
       });
 
       expect(portalA.support.giftCount).toBe(3);
@@ -1751,12 +1754,14 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession("donorA"),
           profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         const spouseBefore = await getDonorPortalSnapshot({
           sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         expect(
@@ -1815,12 +1820,14 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession("donorA"),
           profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         const spouseAfter = await getDonorPortalSnapshot({
           sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         expect(holderAfter.donations.some((d) => d.id === heldDonationId)).toBe(
@@ -2183,6 +2190,7 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession(who),
           profileId: loginFor(who).id,
           tenantId: who === "donorA" ? tenantId : fx.B.tenant,
+          loginEmail: null,
         });
 
       expect(

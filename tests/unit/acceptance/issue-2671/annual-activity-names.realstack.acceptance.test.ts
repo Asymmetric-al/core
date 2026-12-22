@@ -40,6 +40,9 @@ const MIGRATION =
 const ADJUSTMENTS =
   "supabase/migrations/20270171010000_al2681_annual_activity_adjustments.sql";
 
+const LOGIN_EMAIL_ROLLBACK =
+  "supabase/migrations/rollback_20270318010000_al2671_login_current_email.sql";
+
 const FUNCTION = "public.donor_annual_activity(integer)";
 
 const sql =
@@ -540,6 +543,9 @@ describe.skipIf(!ADMIN_URL)(
         const check = async () =>
           readRow((await db.query(block("Check", ADJUSTMENTS))).rows[0]);
 
+        await db.query(
+          transactionBody(readFileSync(LOGIN_EMAIL_ROLLBACK, "utf-8")),
+        );
         const deployed = await definition();
         await expect(check()).resolves.toEqual({
           skips_legacy_fund_workers: true,

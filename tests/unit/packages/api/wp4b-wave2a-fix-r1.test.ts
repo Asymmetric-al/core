@@ -242,6 +242,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
       profileId: USER,
       assignmentId: ASSIGNMENT,
       assignment: makeAssignment("missionary"),
+      loginEmail: null,
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);
@@ -465,6 +466,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
       profileId: USER,
       tenantId: TENANT,
       assignment: makeAssignment("donor"),
+      loginEmail: null,
     });
 
     expect(snapshot.donor.givingPreferences).toEqual({
@@ -474,6 +476,84 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     expect(snapshot.donor.address).toBeNull();
     expect(snapshot.donations[0]?.amountCents).toBe(0);
     expect(snapshot.recurringGifts[0]?.amountCents).toBe(0);
+  });
+
+  it("GET /api/donor/portal shows the address of the verified login, not the stored copy (AL-2671, FR-37)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      donorFetch(
+        portalFetch({
+          from(table: string, filters: URLSearchParams) {
+            if (table === "profiles") {
+              return {
+                data: {
+                  id: USER,
+                  user_id: USER,
+                  display_name: "Grace Hopper",
+                  email: "before@example.test",
+                },
+                error: null,
+              };
+            }
+
+            if (table === "account_links") {
+              return { data: { party_id: "party-1" }, error: null };
+            }
+
+            if (table === "donors") {
+              return {
+                data: [
+                  {
+                    id: DONOR,
+                    tenant_id: TENANT,
+                    email: "record@example.test",
+                  },
+                ],
+                error: null,
+              };
+            }
+
+            if (table === "field_policies") {
+              return policyQuery(MANIFEST_ROWS, filters);
+            }
+
+            return { data: null, error: null };
+          },
+          rpc(fn: string) {
+            if (fn === "donor_own_lifetime") {
+              return { data: [{ given_cents: 0, gift_count: 0 }], error: null };
+            }
+
+            if (fn === "donor_own_refund_entry_count") {
+              return { data: 0, error: null };
+            }
+
+            if (fn === "donor_own_avatar_state") {
+              return { data: [{ state: "none", asset_id: null }], error: null };
+            }
+
+            return { data: [], error: null };
+          },
+        }),
+      ),
+    );
+
+    const { GET } =
+      await import("../../../../packages/api/src/donor-portal/index");
+
+    const res = await GET(
+      new NextRequest("http://localhost/api/donor/portal", {
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
+        },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      portal: { profile: { email: "donor@example.test" } },
+    });
   });
 
   it("B4: preserves RPC error code and worker-state hints in posted effective-line loaders", async () => {
