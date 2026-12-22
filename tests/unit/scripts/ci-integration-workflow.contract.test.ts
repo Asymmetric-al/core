@@ -1015,7 +1015,9 @@ describe("ci-integration workflow contract", () => {
 
   it("runs the resolved smoke inventory under projects that include each file", () => {
     expect(scripts["test:e2e:smoke"]).toContain("--project=chromium");
-    expect(scripts["test:e2e:smoke"]).toContain("--project=chromium-donor");
+    expect(scripts["test:e2e:smoke"]).toContain(
+      "tests/e2e/upload-crop.spec.ts --project=chromium-donor",
+    );
 
     const chromiumSmoke = listPlaywrightTests([
       "tests/e2e/demo-auth-preflight.spec.ts",

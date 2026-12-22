@@ -227,7 +227,9 @@ describe("canonical serialization and the catalog digest", () => {
       canonicalizeDocumentPurposeValue({
         h: 1,
         ch: { y: 1, X: 2, x_: 3, "x.": 4 },
-        u: 2,
+        u: ["h", "ch", "a"],
+        o: false,
+        n: null,
         a_b: 3,
         "a.b": 4,
         a: 5,
@@ -237,7 +239,7 @@ describe("canonical serialization and the catalog digest", () => {
         dropped: undefined,
       }),
     ).toBe(
-      '{"B":6,"a":5,"a.b":4,"a_b":3,"ch":{"X":2,"x.":4,"x_":3,"y":1},"h":1,"u":2,"z":8,"é":7}',
+      '{"B":6,"a":5,"a.b":4,"a_b":3,"ch":{"X":2,"x.":4,"x_":3,"y":1},"h":1,"n":null,"o":false,"u":["h","ch","a"],"z":8,"é":7}',
     );
   });
 
