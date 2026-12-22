@@ -438,13 +438,26 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("counts and lists a donor whose type is not known apart from people, a foundation as an organization, and keeps the words the running release reads (AL-3544; red: both are people)", () =>
+    it("counts and lists a donor whose type is not known apart from people and a foundation as an organization, whatever the name says, and keeps the words the running release reads (AL-3544; red: both are people, or churches by name)", () =>
       tx(async () => {
         const person = await donor("Jordan Lee");
         const missing = await donor("Jordan Lee", { type: null });
         const blank = await donor("Casey Park", { type: " " });
         const named = await donor("Grace Church", { type: null });
+        const churchill = await donor("Anna Churchill", { type: null });
         const trust = await donor("Hope Trust", { type: "foundation" });
+
+        const mercy = await donor("Mercy Ministry Foundation", {
+          type: "foundation",
+        });
+
+        const church = await donor("Hillside", { type: "church" });
+        const individual = await donor("Harvest Ministry");
+
+        const organization = await donor("Church Supplies", {
+          type: "organization",
+        });
+
         const page = await relationships("staff");
 
         const seen = Object.fromEntries(
@@ -458,16 +471,21 @@ describe.skipIf(!ADMIN_URL)(
           [person]: ["people", "person", true],
           [missing]: ["people", "person", false],
           [blank]: ["people", "person", false],
-          [named]: ["churches", "church", true],
+          [named]: ["people", "person", false],
+          [churchill]: ["people", "person", false],
           [trust]: ["organizations", "organization", true],
+          [mercy]: ["organizations", "organization", true],
+          [church]: ["churches", "church", true],
+          [individual]: ["churches", "church", true],
+          [organization]: ["churches", "church", true],
         });
         expect(page.report).toMatchObject({
-          totalRows: 5,
+          totalRows: 10,
           domainCounts: {
             people: 1,
-            unknown: 2,
-            churches: 1,
-            organizations: 1,
+            unknown: 4,
+            churches: 3,
+            organizations: 2,
           },
           duplicatePersonCandidates: 0,
         });
@@ -479,7 +497,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(ids({ domains: ["people"] })).resolves.toEqual([person]);
         await expect(ids({ domains: ["unknown"] })).resolves.toEqual(
-          [missing, blank].sort(),
+          [missing, blank, named, churchill].sort(),
+        );
+        await expect(ids({ domains: ["organizations"] })).resolves.toEqual(
+          [trust, mercy].sort(),
+        );
+        await expect(ids({ domains: ["churches"] })).resolves.toEqual(
+          [church, individual, organization].sort(),
         );
         await expect(ids({ search: "person" })).resolves.toEqual([person]);
       }));

@@ -5,7 +5,8 @@
 --
 -- Roll the application back first: a release that sends type on a donor row gets
 -- invalid_row from the restored validator. No stored row changes. A donor whose
--- type is not known keeps NULL, and CRM relationships lists it as a person again.
+-- type is not known keeps NULL, and CRM relationships lists it as a person
+-- again, or as a church when its name contains church or ministry.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -40,9 +41,10 @@ DECLARE
       $before$v_party, NULL, v_name, v_email, v_payload ->> 'type', 'active',$before$,
       $after$v_party, NULL, v_name, v_email, 'active',$after$],
     ARRAY['public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)',
-      $before$WHEN r.type_key IN ('organization', 'company', 'agency', 'org', 'foundation') THEN 'organization'
-             WHEN r.type_key = '' THEN 'unknown'$before$,
-      $after$WHEN r.type_key IN ('organization', 'company', 'agency', 'org') THEN 'organization'$after$],
+      $before$WHEN r.type_key = '' THEN 'unknown'
+             WHEN r.type_key = 'foundation' THEN 'organization'
+             WHEN r.type_key = 'church' OR r.display_name ~* '(church|ministry)' THEN 'church'$before$,
+      $after$WHEN r.type_key = 'church' OR r.display_name ~* '(church|ministry)' THEN 'church'$after$],
     ARRAY['public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)',
       $before$WHEN 'organization' THEN 'organizations' WHEN 'unknown' THEN 'unknown' ELSE 'people' END AS domain$before$,
       $after$WHEN 'organization' THEN 'organizations' ELSE 'people' END AS domain$after$],

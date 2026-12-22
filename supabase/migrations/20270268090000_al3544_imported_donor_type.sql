@@ -15,7 +15,10 @@
 --    in domainCounts, and each row says typeKnown. The row keeps recordKind
 --    person and domain people, because the running release accepts only the
 --    words it knows; it ignores the two new keys. A foundation is listed as an
---    organization instead of a person.
+--    organization instead of a person. Both come before the older rule that
+--    lists a donor as a church when its name contains church or ministry. That
+--    rule still holds for every other type, because a stored individual may be
+--    the old default.
 --
 -- No stored row is read or changed. A donor imported before this file keeps the
 -- type it has. A batch staged before it has no type and becomes not known.
@@ -77,9 +80,10 @@ DECLARE
       $before$v_party, NULL, v_name, v_email, 'active',$before$,
       $after$v_party, NULL, v_name, v_email, v_payload ->> 'type', 'active',$after$],
     ARRAY['public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)',
-      $before$WHEN r.type_key IN ('organization', 'company', 'agency', 'org') THEN 'organization'$before$,
-      $after$WHEN r.type_key IN ('organization', 'company', 'agency', 'org', 'foundation') THEN 'organization'
-             WHEN r.type_key = '' THEN 'unknown'$after$],
+      $before$WHEN r.type_key = 'church' OR r.display_name ~* '(church|ministry)' THEN 'church'$before$,
+      $after$WHEN r.type_key = '' THEN 'unknown'
+             WHEN r.type_key = 'foundation' THEN 'organization'
+             WHEN r.type_key = 'church' OR r.display_name ~* '(church|ministry)' THEN 'church'$after$],
     ARRAY['public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)',
       $before$WHEN 'organization' THEN 'organizations' ELSE 'people' END AS domain$before$,
       $after$WHEN 'organization' THEN 'organizations' WHEN 'unknown' THEN 'unknown' ELSE 'people' END AS domain$after$],
