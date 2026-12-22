@@ -386,6 +386,40 @@ describe("admin/crm/detail/gift-history", () => {
     expect(row.twentyRecordId).toBe(failedStagedGift.twenty_record_id);
   });
 
+  it("gives resend the receipt status contribution detail gives it after a bounce", () => {
+    const withheld = {
+      state: "withheld" as const,
+      factsVersion: null,
+      receiptNumber: null,
+      reason: null,
+      attemptedAt: null,
+      nextAttemptAt: null,
+    };
+
+    const row = buildCrmGiftHistoryRow({
+      donation,
+      donor,
+      fund,
+      missionary,
+      stagedGift,
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+      currentReceipt: { receiptStatus: "not_sent", delivery: withheld },
+      viewerCapabilities: FULL_CAPABILITIES,
+    });
+
+    expect(row.receiptStatus).toBe("not_sent");
+    expect(row.shared.receiptStatus).toBe("not_sent");
+    expect(
+      defined(row.inlineActions).entries.find(
+        (entry) => entry.actionType === "resend_receipt",
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: "This receipt is withheld.",
+    });
+  });
+
   it("keeps PaymentIntent-only refund proof aligned for refund-capable requesters", () => {
     const row = buildCrmGiftHistoryRow({
       donation,
@@ -591,11 +625,11 @@ describe("admin/crm/detail/gift-history", () => {
     expect(approveEntry).toMatchObject({ available: false });
     expect(approveEntry).toHaveProperty(
       "blockedReason",
-      expect.stringMatching(/no staged gift/i),
+      expect.stringMatching(/no finance review record/i),
     );
     expect(approveEntry).toHaveProperty(
       "nextStep",
-      expect.stringMatching(/valid/i),
+      expect.stringMatching(/gift record is valid and read-only/i),
     );
     expect(approveEntry?.blockedReason).not.toMatch(
       /invalid|missing donation/i,
@@ -608,11 +642,11 @@ describe("admin/crm/detail/gift-history", () => {
     expect(receiptEntry).toMatchObject({ available: false });
     expect(receiptEntry).toHaveProperty(
       "blockedReason",
-      expect.stringMatching(/no staged gift/i),
+      expect.stringMatching(/no finance review record/i),
     );
     expect(receiptEntry).toHaveProperty(
       "nextStep",
-      expect.stringMatching(/valid/i),
+      expect.stringMatching(/gift record is valid and read-only/i),
     );
 
     const refundEntry = defined(row.inlineActions).entries.find(

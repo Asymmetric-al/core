@@ -83,7 +83,7 @@ const DEFAULT_TOOLBAR_STATE = {
   hasSelection: false,
   canUndo: false,
   canRedo: false,
-  existingHref: undefined as string | undefined,
+  existingHref: undefined,
 };
 
 /** Hint keys: StarterKit's bindings, which Tiptap's keymap runs, plus the link key LinkButton registers. */
@@ -119,7 +119,9 @@ export interface EditorToolbarProps {
   position?: "top" | "bottom";
 }
 
-type EditorToolbarState = typeof DEFAULT_TOOLBAR_STATE;
+type EditorToolbarState = Omit<typeof DEFAULT_TOOLBAR_STATE, "existingHref"> & {
+  existingHref: string | undefined;
+};
 
 type EditorToolbarSectionId =
   | "formatting"

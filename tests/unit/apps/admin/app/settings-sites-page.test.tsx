@@ -93,10 +93,16 @@ function deferred<T>() {
   return { promise, resolve: settle };
 }
 
-const server = {
-  reads: [] as (Reply | Promise<Reply>)[],
-  lastRead: { status: 200, body: settings() } as Reply,
-  posts: {} as Record<string, (Reply | Promise<Reply>)[]>,
+type SiteServer = {
+  reads: (Reply | Promise<Reply>)[];
+  lastRead: Reply;
+  posts: Record<string, (Reply | Promise<Reply>)[]>;
+};
+
+const server: SiteServer = {
+  reads: [],
+  lastRead: { status: 200, body: settings() },
+  posts: {},
 };
 
 const NOT_JSON = Symbol("a body that is not JSON");

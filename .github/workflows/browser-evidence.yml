@@ -1,0 +1,76 @@
+name: Browser evidence (advisory)
+
+on:
+  pull_request:
+    branches: [develop]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.5.0"
+  NODE_VERSION: "24.22.3"
+
+concurrency:
+  group: browser-evidence-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  base-ui-evidence:
+    if: >-
+      vars.CORE_BROWSER_PILOT == '1' &&
+      ((github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'merge_group' &&
+       (github.event.merge_group.base_ref == 'refs/heads/develop' ||
+        github.event.merge_group.base_ref == 'develop')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Select examples against the combined revision
+        id: scope
+        env:
+          EVIDENCE_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: node scripts/github/browser-evidence.mjs plan
+      - name: Stage verified canvas prebuild
+        if: steps.scope.outputs.run == 'true'
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install and verify dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          node scripts/verify/bun-version.mjs --runtime
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
+      - name: Install Chromium
+        if: steps.scope.outputs.run == 'true'
+        run: bash scripts/github/install-chromium.sh
+      - name: Discover the matrix and run selected cases
+        if: steps.scope.outputs.run == 'true'
+        timeout-minutes: 13
+        run: node scripts/github/browser-evidence.mjs run
+      - name: Reconcile browser attempts with discovery
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: node scripts/github/browser-evidence.mjs report
+      - name: Preserve advisory evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-ui-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-evidence/
+          retention-days: 7
+          if-no-files-found: error

@@ -1,12 +1,5 @@
-import { isTenantMemberProfile } from "./tenant-members";
-
 import type { RequestSessionClient } from "./request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
-const NOT_A_MEMBER = {
-  data: null,
-  error: { code: "PGRST116", message: "No member profile in this tenant" },
-} as const;
 
 /**
  * The profile id of the signed-in person's login. Every caller passes the
@@ -23,26 +16,6 @@ export async function findProfileByUserId(
     .from("profiles")
     .select("id")
     .eq("user_id", userId)
-    .single();
-}
-
-/** A profile by id; with a tenant, only when it is a live member there (AL-2675). */
-export async function findProfileById(
-  supabase: AdminSupabaseClient,
-  profileId: string,
-  tenantId?: string,
-) {
-  if (
-    tenantId &&
-    !(await isTenantMemberProfile(supabase, tenantId, profileId))
-  ) {
-    return NOT_A_MEMBER;
-  }
-
-  return await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", profileId)
     .single();
 }
 

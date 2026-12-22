@@ -45,9 +45,16 @@ function row(
   };
 }
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+interface MiddlewareState {
+  userId: string | null;
+  rows: unknown[];
+  rpcCalls: number;
+  refreshCookie: boolean;
+}
+
+const state = vi.hoisted((): MiddlewareState => ({
+  userId: null,
+  rows: [],
   rpcCalls: 0,
   refreshCookie: false,
 }));

@@ -43,7 +43,9 @@ export interface AdminCrmParams {
 }
 
 function isSortField(value: string): value is CrmSortField {
-  return (SUPPORTED_CRM_SORT_FIELDS as readonly string[]).includes(value);
+  const fields: readonly string[] = SUPPORTED_CRM_SORT_FIELDS;
+
+  return fields.includes(value);
 }
 
 function getNormalizedValues(searchParams: URLSearchParams, key: string) {
