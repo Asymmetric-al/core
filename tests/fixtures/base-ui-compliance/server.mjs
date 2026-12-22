@@ -249,6 +249,25 @@ await build({
         }
 
         if (
+          workspaceFile?.endsWith("/labels/LabelsSettingsPanel.tsx") &&
+          (source === "../../../hooks/use-support-labels" ||
+            source === "../../../hooks/use-support-mutations")
+        ) {
+          return fixturePath("support-layout-stubs.ts");
+        }
+
+        if (
+          workspaceFile?.match(
+            /\/views\/(SavedViewsBar|SaveViewDialog|DeleteSavedViewConfirm)\.tsx$/,
+          ) &&
+          (source === "../../hooks/use-support-saved-views" ||
+            source === "../../hooks/use-support-mutations" ||
+            source === "../../lib/route-state")
+        ) {
+          return fixturePath("support-layout-stubs.ts");
+        }
+
+        if (
           workspaceFile?.endsWith("/macros/RunMacroPopover.tsx") &&
           (source === "../../hooks/use-support-macros" ||
             source === "../../hooks/use-support-mutations" ||
@@ -362,10 +381,7 @@ const server = await preview({
 console.log(`Base UI compliance fixture: http://127.0.0.1:${port}`);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, async () => {
-    await new Promise((resolve) => {
-      server.httpServer.close(resolve);
-    });
-    process.exit(0);
+  process.once(signal, () => {
+    server.httpServer.close(() => process.exit(0));
   });
 }

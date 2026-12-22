@@ -1684,7 +1684,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        for (const badTake of [0, -5, 1001, null] as (number | null)[]) {
+        for (const badTake of [0, -5, 1001, null]) {
           const staffRes = await asCaller(
             db,
             a.finance,

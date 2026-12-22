@@ -11,15 +11,21 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import type { Mock } from "vitest";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // Partner rows as the donor rows hook returns them.
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({
-  rows: [] as Donor[],
+const fixture = vi.hoisted<{
+  rows: Donor[];
+  error: Error | null;
+  loadMore: Mock;
+  wide: boolean;
+}>(() => ({
+  rows: [],
 
-  error: null as Error | null,
+  error: null,
   loadMore: vi.fn(),
   // Phone width unless a test widens the screen.
   wide: false,

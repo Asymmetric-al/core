@@ -12,7 +12,7 @@ describe("Playwright run reporting", () => {
     vi.stubEnv("PLAYWRIGHT_REPORT_DIR", "");
     vi.resetModules();
     const { default: config } = await import("../../playwright.config");
-    expect(config.reporter[0]).toEqual([
+    expect(config.reporter?.[0]).toEqual([
       path.resolve("tests/e2e/run-progress-reporter.ts"),
       { outputFile: "playwright-report-run-status.json" },
     ]);
@@ -57,7 +57,7 @@ describe("Playwright run reporting", () => {
     expect(preflight.outputDir).toBe(
       path.join("test-results", "auth-preflight"),
     );
-    expect(preflight.reporter[0]).toEqual([
+    expect(preflight.reporter?.[0]).toEqual([
       path.resolve("tests/e2e/run-progress-reporter.ts"),
       {
         outputFile: path.join(

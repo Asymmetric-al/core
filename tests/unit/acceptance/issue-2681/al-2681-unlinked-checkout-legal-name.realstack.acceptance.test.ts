@@ -523,7 +523,7 @@ describe.skipIf(!ADMIN_URL)(
         await enableAutoPost(adminA);
 
         for (const blankCase of [
-          { label: "null name", storedName: null as string | null },
+          { label: "null name", storedName: null },
           { label: "spaces only", storedName: "   " },
           { label: "unicode whitespace", storedName: " \t\u00A0 " },
         ]) {

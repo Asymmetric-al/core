@@ -247,17 +247,24 @@ function stripeError(type: string, message: string, statusCode?: number) {
   return Object.assign(new Error(message), { type, statusCode });
 }
 
+interface StripeCalls {
+  create: { params: AccountCreateParams; key?: string }[];
+  retrieve: string[];
+  links: AccountLinkCreateParams[];
+  v1Create: { key?: string }[];
+}
+
 function createFakeStripe(
   options: { loseResponses?: number; failCreateWith?: Error } = {},
 ) {
   const accounts = new Map<string, FakeAccount>();
   const byKey = new Map<string, string>();
 
-  const calls = {
-    create: [] as { params: AccountCreateParams; key?: string }[],
-    retrieve: [] as string[],
-    links: [] as AccountLinkCreateParams[],
-    v1Create: [] as { key?: string }[],
+  const calls: StripeCalls = {
+    create: [],
+    retrieve: [],
+    links: [],
+    v1Create: [],
   };
 
   let seq = 0;

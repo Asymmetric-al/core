@@ -569,12 +569,6 @@ export function collectTenantGuardOwnershipTimeline(
   return { afterFile, final: postgresOwnedSet(ledger.owners) };
 }
 
-export function collectPostgresOwnedTenantGuardFunctions(
-  migrationsDir = defaultMigrationsDir,
-) {
-  return collectTenantGuardOwnershipTimeline(migrationsDir).final;
-}
-
 export function findDownOwnershipViolations(
   sql,
   {

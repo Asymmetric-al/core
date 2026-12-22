@@ -633,7 +633,7 @@ describe.skipIf(!ADMIN_URL)(
             { missionary: randomUUID() },
             { fund: hidden },
             { fund: inactive },
-          ] as Anchor[]) {
+          ] satisfies Anchor[]) {
             for (const name of [...STEPS, "guest_way"]) {
               const a = await step(db, anchor, name, {
                 giver: g,

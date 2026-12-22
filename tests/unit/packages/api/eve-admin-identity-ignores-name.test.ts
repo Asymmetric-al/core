@@ -8,7 +8,7 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 
 const state = vi.hoisted(() => ({
-  rows: [] as unknown[],
+  rows: new Array<unknown>(),
   headersCalls: 0,
 }));
 
