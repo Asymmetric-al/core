@@ -11,5 +11,5 @@
 ## 3. Verify
 
 - [x] 3.1 Replay the migrations as superuser and with hosted defaults, run the rollbacks, and run the gates for grants, policies, locks and privileged clients.
-- [ ] 3.2 A security reviewer approves the three new names in `CALLER_MEDIA_STORE_ALLOWED_EXPORTS`.
+- [x] 3.2 An independent security review approved the three new names in `CALLER_MEDIA_STORE_ALLOWED_EXPORTS` on condition of the session and object checks, which are in.
 - [x] 3.3 Fix what two reviews found: only Core's own session client and only the asked-for object, Storage failures as 503, a repeat after a lost answer, focus and field errors on the page, and tests for the lease, a right that ends during a command and Storage policies.
