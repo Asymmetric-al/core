@@ -635,5 +635,41 @@ describe.skipIf(!ADMIN_URL)(
         await two.query("COMMIT");
         await expect(givenTo(changed)).resolves.toBe("2500");
       }));
+
+    it("counts both currencies when gifts of one person in two currencies are counted at the same moment", () =>
+      twoSessions(db, requiredFixture(ADMIN_URL), async (one, two, fx) => {
+        const giver = await donor(fx.A, "Two Currencies At Once");
+        const pid = await pidOf(two);
+
+        await db.query(
+          "INSERT INTO private.donor_giving (tenant_id, donor_id, currency, ready) VALUES ($1, $2, 'cad', true)",
+          [fx.A.tenant, giver],
+        );
+
+        const counted = (session: Client, currency: string, cents: number) =>
+          session.query(
+            `UPDATE private.donor_giving
+                SET designated_cents = $4, gift_count = 1, last_gift_date = '2026-05-05', last_gift_id = gen_random_uuid(),
+                    last_designated_cents = $4, last_fee_cover_cents = 0
+              WHERE tenant_id = $1 AND donor_id = $2 AND currency = $3`,
+            [fx.A.tenant, giver, currency, cents],
+          );
+
+        await one.query("BEGIN");
+        await counted(one, "usd", 1000);
+        await two.query("BEGIN");
+        const second = counted(two, "cad", 300);
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await one.query("COMMIT");
+        await second;
+        await two.query("COMMIT");
+
+        const { rows } = await db.query(
+          "SELECT given_cents::text AS given, named_given_cents::text AS named FROM private.crm_donor_giving WHERE tenant_id = $1 AND donor_id = $2",
+          [fx.A.tenant, giver],
+        );
+
+        expect(rows).toEqual([{ given: "1300", named: "0" }]);
+      }));
   },
 );
