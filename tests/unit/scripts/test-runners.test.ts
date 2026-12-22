@@ -49,6 +49,7 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
 
   it.each([
     "tests/e2e/stray.spec.ts",
+    "tests/e2e/development-smoke/stray.spec.ts",
     "packages/ui/stray.test.tsx",
     "tests/integration/stray.test.ts",
     "packages/api/stray.oracle.ts",

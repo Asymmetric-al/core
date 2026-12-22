@@ -39,6 +39,8 @@ const RUNNER_CONFIG =
 
 const TEST_GLOB = /[\w*{},./-]*\.(?:test|spec)\.[cm]?[jt]sx?\b/g;
 
+const TEMPLATE_VALUE = /\$\{\w+\}/g;
+
 const TAG = /--grep[= ]["']?(@[\w-]+)/;
 
 const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
@@ -88,14 +90,24 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
           !DEFAULT_CONFIGS.has(file) &&
           !file.startsWith(CHECKS_THAT_ONLY_NAME_TESTS)
         ) {
-          const testDir = /\btestDir: "(.+)"/.exec(read(file))?.[1];
+          const config = read(file);
+          const testDir = /\btestDir: "(.+)"/.exec(config)?.[1];
           const directory = path.posix.join(file, "..", testDir ?? "");
 
           if (testDir && directory !== SHARED_SPECS) {
-            globs.push(`${directory}/**`);
+            const testMatch = found(
+              config.replaceAll(TEMPLATE_VALUE, "*"),
+              TEST_GLOB,
+            );
+
+            globs.push(
+              ...(testMatch.length > 0 ? testMatch : ["**"]).map((glob) =>
+                path.posix.join(directory, glob),
+              ),
+            );
           }
 
-          visit(file, read(file), tag);
+          visit(file, config, tag);
         }
       }
 
