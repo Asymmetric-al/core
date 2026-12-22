@@ -516,6 +516,28 @@ test("a visible inbox picks up incoming conversations once per refresh and catch
   expect(mutations).toHaveLength(0);
 });
 
+test("the Open lane describes both new and previously answered conversations", () => {
+  fixture.rows = [
+    conversation("new", "Receipt question", 0),
+    conversation("replied", "Address update", 1, {
+      firstRespondedAt: "2026-04-15T09:00:00.000Z",
+      lastMessageAt: "2026-04-15T09:00:00.000Z",
+      lastMessageDirection: "outbound",
+      messageCount: 2,
+    }),
+    conversation("pending", "Gift aid form", 2, { status: "pending" }),
+  ];
+  renderInbox();
+
+  const open = screen.getByRole("region", {
+    name: "Open conversations, 2 items",
+  });
+
+  expect(open.contains(boardCard("Receipt question"))).toBe(true);
+  expect(open.contains(boardCard("Address update"))).toBe(true);
+  expect(within(open).getByText("New and ongoing conversations.")).toBeTruthy();
+});
+
 test("shows inbox controls only after their preceding setup notice has resolved", async () => {
   fixture.hasAgent = false;
   fixture.agentsLoading = true;
