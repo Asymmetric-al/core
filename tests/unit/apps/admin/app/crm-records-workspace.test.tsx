@@ -669,6 +669,34 @@ describe("CRM records workspace", () => {
     ).toContain("Record person 01");
   });
 
+  it("keeps each row's button through an address change and opens with the latest address", async () => {
+    renderWorkspace();
+    const [first] = await waitFor(() => recordButtons());
+    assert.isDefined(first);
+    fireEvent.click(first);
+
+    act(() => {
+      route.search = "donor=record-01&q=hale";
+
+      for (const listener of route.listeners) {
+        listener();
+      }
+    });
+
+    const [afterOpen, second] = screen.getAllByRole("button", {
+      name: /^Record person \d+/,
+      hidden: true,
+    });
+
+    expect(afterOpen).toBe(first);
+    assert.isDefined(second);
+    fireEvent.click(second);
+    expect(route.replace).toHaveBeenLastCalledWith(
+      "/crm?donor=record-02&q=hale",
+      { scroll: false },
+    );
+  });
+
   it("offers no dead record controls and exports the donor report", async () => {
     renderWorkspace();
     await waitFor(() => expect(recordButtons().length).toBeGreaterThan(0));

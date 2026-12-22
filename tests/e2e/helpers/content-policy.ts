@@ -58,7 +58,7 @@ function recordViolations() {
   document.addEventListener(
     "securitypolicyviolation",
     (event) => {
-      const send = (window as ViolationWindow).__contentPolicyViolation;
+      const { __contentPolicyViolation: send }: ViolationWindow = window;
 
       if (!send) {
         return;

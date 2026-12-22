@@ -16,6 +16,12 @@ export const PARTNER_EXPORT_COLUMNS: readonly PartnerExportColumn[] = [
   },
 ];
 
+export function partnersHaveExportValues(donors: Donor[]): boolean {
+  return donors.some((donor) =>
+    PARTNER_EXPORT_COLUMNS.some((column) => column.value(donor) !== ""),
+  );
+}
+
 export function partnersToCsv(donors: Donor[]): string {
   const lines = [
     PARTNER_EXPORT_COLUMNS.map((column) => csvSafeCell(column.header)).join(

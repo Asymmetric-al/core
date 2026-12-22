@@ -1,28 +1,5 @@
 import { z } from "zod";
 
-export const userRoleSchema = z.enum([
-  "donor",
-  "missionary",
-  "admin",
-  "staff",
-  "super_admin",
-]);
-
-export const profileSchema = z.object({
-  id: z.string().min(1),
-  tenant_id: z.string().min(1),
-  user_id: z.string().min(1),
-  role: userRoleSchema,
-  first_name: z.string(),
-  last_name: z.string(),
-  display_name: z.string().nullable(),
-  email: z.string(),
-  avatar_url: z.string().nullable(),
-  phone: z.string().nullable(),
-  created_at: z.string().min(1),
-  updated_at: z.string().min(1),
-});
-
 export const missionarySchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().min(1),
