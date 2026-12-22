@@ -118,10 +118,16 @@ export function serviceFor(
   return { service, calls };
 }
 
+function hashDerivedId() {
+  const id = randomUUID();
+
+  return `${id.slice(0, 19)}6${id.slice(20)}`;
+}
+
 export async function oneEntityTenant(db: Client) {
   await role(db, null);
   const tenant = randomUUID();
-  const entity = randomUUID();
+  const entity = hashDerivedId();
   await db.query(
     "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, 'Quiet org', $1::uuid::text)",
     [tenant],

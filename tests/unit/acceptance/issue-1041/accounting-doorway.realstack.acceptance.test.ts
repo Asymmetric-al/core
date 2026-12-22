@@ -122,7 +122,11 @@ describe.skipIf(!ADMIN_URL)(
         await expect(rootsOf(db, [org.tenant])).resolves.toEqual([]);
 
         const commandId = randomUUID();
-        const applied = await service.startSetup(start({ commandId }));
+
+        const applied = await service.startSetup(
+          start({ commandId, legalEntityId: org.entity }),
+        );
+
         expect(applied).toMatchObject({
           outcome: "applied",
           legalEntityId: org.entity,

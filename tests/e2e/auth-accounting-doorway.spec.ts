@@ -92,6 +92,10 @@ async function capture(page: Page, name: string) {
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle("dark", dark),
+      colorScheme === "dark",
+    );
 
     for (const [device, width, height] of [
       ["desktop", 1280, 1100],
@@ -108,6 +112,7 @@ async function capture(page: Page, name: string) {
     }
   }
 
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
   await page.emulateMedia({ colorScheme: "light", reducedMotion: null });
   await page.setViewportSize({ width: 1280, height: 900 });
 }
@@ -231,7 +236,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await signInPerson(page, development);
     await page.goto(`/${DEMO}`);
     await expect(
-      page.getByRole("link", { name: "Reports", exact: true }),
+      page.getByRole("link", { name: "Tasks", exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Accounting", exact: true }),

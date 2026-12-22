@@ -50,7 +50,7 @@ export type StartSetupResult =
 
 const NOT_FOUND: NotFound = { outcome: "not_permitted_or_not_found" };
 
-const scopeSchema = z.strictObject({ legalEntityId: z.uuid().optional() });
+const scopeSchema = z.strictObject({ legalEntityId: z.guid().optional() });
 
 const commandSchema = z.object({
   expectedRevision: z.number().int().nonnegative(),
