@@ -292,11 +292,11 @@ describeLive(
     });
 
     test("2a: counts and totals include every gift and do not change with the reader", async () => {
-      const figures = await Promise.all(
-        (["mobilizer", "finance", "admin"] as const).map(
-          async (kind) => await summary(readers()[kind]),
-        ),
-      );
+      const figures: Awaited<ReturnType<typeof summary>>[] = [];
+
+      for (const kind of ["mobilizer", "finance", "admin"] as const) {
+        figures.push(await summary(readers()[kind]));
+      }
 
       expect(figures[1]).toEqual(figures[0]);
       expect(figures[2]).toEqual(figures[0]);
