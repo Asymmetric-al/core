@@ -45,22 +45,38 @@ defaults request 25 completed runs for CI or evals and 50 open PRs or alerts
 per source, with a maximum of 100. A missing signal may have fallen outside
 that sample. Its absence does not resolve a finding.
 
-For each sampled PR, the protected-area monitor checks changed files in pages
-of 100. A configured PR comment checks for its marker in pages of the same
-size. Eve reuses a marker only when GitHub identifies the author as the Eve
-bot account. If the marker's author is unknown and no verified match turns
-up, Eve withholds the post. Multi-page reads recheck the PR head before
-returning file evidence or posting a new comment.
+For each sampled PR, the protected-area monitor reads changed files in pages
+of 100. Every file still present must link to the sampled head in GitHub’s
+`contents_url`. This catches an intervening force-push even if the head
+returns to its original commit and the file count stays the same.
+
+GitHub links deleted files to a revision where they still existed. If any
+nonempty page contains only deletions and the PR has a protected match,
+Eve checks the complete filename set against a comparison of the sampled
+base and head commits. [GitHub limits comparison results to 300 files](https://docs.github.com/en/rest/commits/commits#compare-two-commits).
+If the comparison cannot confirm the full set, Eve withholds the finding.
+Pages with a head reference still use the normal pagination limit.
+
+After a protected match or a multipage read, Eve verifies the PR head again
+and checks the changed-file count against the number of distinct filenames.
+
+A configured PR comment checks for its marker in pages of 100. Eve reuses a
+marker only when GitHub identifies the author as the Eve bot account. If the
+marker's author is unknown and no verified match turns up, Eve withholds the
+post. After reading multiple comment pages, Eve rechecks the PR head before
+posting a new comment.
 
 Eve withholds incomplete file evidence. If a comment check detects that
 the PR head changed, Eve records `stale_revision` and skips both the comment
 and the notification for that finding. If only the comment history is
 incomplete, the saved finding remains eligible for notification.
 
-Other verified findings still proceed. Malformed entries, a changed
-revision or 30 full pages without proof of completion cause the run to
-fail and retry on the failure schedule without advancing its checkpoint.
-Shared failures such as a GitHub rate limit still stop processing.
+Other verified findings still proceed when a PR's files, details or
+comparison are missing (404 or 410) or GitHub explicitly denies the app
+access to that resource. As with malformed entries, changed revisions or
+30 full pages without proof of completion, Eve marks the run incomplete and
+retries without advancing its checkpoint. Authentication failures, rate
+limits, other 403 responses and service errors still stop the sample.
 
 ## Operator response
 
