@@ -6,7 +6,7 @@
 
 The platform MUST establish a request's identity, tenant, and role server-side from a validated session, and the client MUST NOT assert any of them.
 
-Every clause in `openspec/contracts/identity-and-access.md#contract-ff4ce6b4558ae3584acc` MUST apply without exception.
+Every clause in `openspec/contracts/identity-and-access.md#contract-c5cf8c77a4a6ac8832c2` MUST apply without exception.
 
 #### Scenario: A protected operation runs
 

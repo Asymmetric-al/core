@@ -1282,7 +1282,7 @@ hint, fetch, acknowledgment, provider application, correction, revocation, or
 provider-removal outcome MUST NOT create or alter an Accounting Posting Intent,
 Accounting Effect, Accounting Release, Expected Bank Arrival, Bank Match,
 Provider Delivery Plan, QBO/Xero operation, payroll result, reimbursement
-payment, or external payment fact. A Finance-confirmed Field Account Balance is
+payment, or external payment fact. The live Field Account balance is
 not a general-ledger, bank, settlement, or available-cash balance.
 
 Phase 20 accounting evidence may be exposed externally only through its own
@@ -2556,7 +2556,7 @@ readback, and drift evidence for a separately labelled Phase 21 operational
 comparison. That evidence is not a Field Account integrity predicate, does not
 require a live QBO/Xero call inside Support Cycle close publication, and cannot
 rewrite a Field Account Occurrence, control-side entry, Support Cycle Integrity
-Manifest, Finance-confirmed Field Account Balance, verification verdict, or
+Manifest, live Field Account balance, verification verdict, or
 Integrity Case.
 
 A tenant may prospectively require review or acknowledgment of already

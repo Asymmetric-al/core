@@ -22,7 +22,7 @@ docs-only work, `type:refactor` for behavior-neutral refactors, and
 | --------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
 | `needs-triage`                    | apply no readiness label; remove `Ready` if present                      | Maintainer needs to evaluate this issue  |
 | `needs-info`                      | post a triage-notes comment; do not apply `Ready` (remove it if present) | Waiting on reporter for more information |
-| `ready-for-agent`                 | apply the `Ready` label                                                  | Fully specified, ready for an AFK agent  |
+| `ready-for-agent`                 | apply the `Ready` label                                                  | Fully specified; may still be blocked    |
 | `ready-for-human`                 | do not apply `Ready` (remove it if present); assign a human owner        | Requires human implementation            |
 | `wontfix`                         | close the issue with a comment; do not create a label                    | Will not be actioned                     |
 
@@ -32,6 +32,16 @@ complexity is present and there is not enough evidence to classify it, apply
 `complexity:medium` as the triage default and call that out in the triage note.
 Do not create or apply extra labels named `bug`, `enhancement`, `needs-triage`,
 `needs-info`, `ready-for-agent` (use `Ready`), `ready-for-human`, or `wontfix`.
+
+`Ready` does not say that work can start. The issue's native GitHub blockers
+show that. This lists the `Ready` issues with no open blocker:
+
+```sh
+gh issue list --search "label:Ready -is:blocked" --limit 100
+```
+
+Issue text that says a ticket is labelled `status:blocked` is historical; no
+open issue carries that label.
 
 ## Factory labels
 

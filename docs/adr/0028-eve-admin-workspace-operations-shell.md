@@ -1,6 +1,6 @@
 # ADR-0028: Make the Eve admin workspace operations-first
 
-**Status:** Accepted
+**Status:** Accepted; superseded in part on 2026-11-30 by [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md) (see Amendments)
 
 **Date:** 2026-07-17
 
@@ -76,3 +76,13 @@ metadata only.
   redacted audit summaries, and confirmed kill-switch mutations.
 - Admin lint/typecheck, production build, full unit suite, and repository CI
   preflight remain required.
+
+## Amendments
+
+### 2026-11-30: Superseded in part by ADR-0241
+
+[ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md) ([AL-2910](https://github.com/Asymmetric-al/core/issues/2910))
+supersedes this record's tenant Mission Control mount and tenant administrator
+access. The workspace belongs only on Asym's internal operations host, for
+verified platform operators (ADR-0228). The operations-first layout and its
+data-source ownership stand.

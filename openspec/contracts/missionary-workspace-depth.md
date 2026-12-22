@@ -3206,6 +3206,36 @@ Story: US28-Q22. Source: proof.md. Decision basis: Ratified completeness C12/C14
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-a5597e1185675431be72"></a>
+
+## REQ28-F34 — Control new missed-gift notices without hiding truth
+
+<!-- BEGIN CONTRACT {"id":"a5597e1185675431be72","name":"REQ28-F34 — Control new missed-gift notices without hiding truth"} -->
+
+The system SHALL satisfy this contract and the common safeguards in the canonical specification.
+
+One organization-wide **New missed-gift notices** control SHALL govern the
+optional missionary notification-plan slot, in-app and by email. It is the
+REQ28-F45 organization ceiling for the **Recurring payment permanently failed**
+category. It starts On at qualified
+Live activation and preserves an explicit Off choice. Off SHALL stop new notices,
+including accepted but unpublished queued candidates, at the actual publication
+boundary without rewriting sealed plans. Existing published history retains its
+ordinary lifecycle. On SHALL not replay suppressed or historical notices. The
+control SHALL not erase payment facts, next schedule, tasks, consent or donor
+communications. Each authorized missionary SHALL set their own in-app and email
+choice for this event under REQ28-F45, only within what the organization allows.
+No per-missionary threshold or retry calendar is
+added; notification preference is never authority to inspect a source.
+
+Story: US28-F34. Source: finance-stewardship.md. Decision basis: D40; P17/P6 notification ownership; 2026-11-30 founder amendments (REQ28-F45), which replaced D40's in-product-only limit.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-a74310f3a24020f8c1fa"></a>
 
 ## REQ28-R01 — Choose the correct working context

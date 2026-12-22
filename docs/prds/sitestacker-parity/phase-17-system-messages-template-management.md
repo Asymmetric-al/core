@@ -30,7 +30,9 @@ the operative documents is a release blocker; an implementer must not guess:
    [ADR-0026](../../adr/0026-contract-bounded-delivery-plans.md),
    [ADR-0027](../../adr/0027-one-notification-presentation-and-engagement-model.md),
    [ADR-0028](../../adr/0028-sms-evidence-governance-transport-unavailable.md),
-   [ADR-0029](../../adr/0029-tenant-owned-resend-and-composed-delivery-identities.md),
+   [ADR-0029](../../adr/0029-tenant-owned-resend-and-composed-delivery-identities.md)
+   (amended by
+   [ADR-0244](../../adr/0244-managed-verified-domain-email-and-native-mobile-field-offline.md)),
    [ADR-0030](../../adr/0030-canonical-message-document-and-presentation-dependencies.md),
    [ADR-0031](../../adr/0031-body-free-history-with-expiring-recent-copy.md), and
    [ADR-0032](../../adr/0032-immutable-prepared-message-and-whole-message-recovery.md)
@@ -83,7 +85,7 @@ Build one governed System Messages platform with six cooperating layers:
 2. **A tenant-controlled structured authoring system.** Authorized staff edit subject, preheader, prose, safe sections, brand, layout, locale variants, sender profiles, reply destinations, and contract-declared optional delivery steps. The server—not the browser—validates and compiles the canonical document.
 3. **Immutable publication and deterministic resolution.** A complete content variant is inherited or copied, reviewed proportionally, published atomically, and resolved as one whole message. Content, layout, locale policy, plan, sender, reply destination, compiler, and contract generation are all pinned before delivery.
 4. **One Phase 6 communication seam.** A producing domain submits one complete, bounded plan occurrence. Inside one Phase 6 transaction, the compiler privately derives and records every recipient-specific, semantically idempotent child intent before releasing any of them. Phase 6 re-proves recipient, consent, contactability, source fence, and—only for external delivery—provider readiness; records local or provider delivery/outcome evidence as applicable; and remains the only communication history.
-5. **Resend-only tenant transport.** Each tenant connects its own Resend account, transactional domain, sending-scoped key, and signed webhook. There is no shared Asym fallback for tenant-branded system mail. Sender and reply identities are bounded, versioned, tested, and frozen per prepared message.
+5. **Resend-only tenant transport.** Each tenant sends from its own verified domain, by default through Asym-managed sending or, if it prefers, through its own Resend account, sending-scoped key, and signed webhook ([ADR-0244](../../adr/0244-managed-verified-domain-email-and-native-mobile-field-offline.md); managed sending is not built, [#2913](https://github.com/Asymmetric-al/core/issues/2913)). One connection is active at a time, and there is no silent switch or fallback between them. Sender and reply identities are bounded, versioned, tested, and frozen per prepared message.
 6. **Truthful operations and recovery.** A durable body-free history, optional short-lived support-safe sent copy, one grouped repair surface, signed provider evidence, and proof-gated resume make failures visible without blind replay or a second incident/workflow product.
 
 ## User Stories
@@ -216,7 +218,7 @@ At Phase 17 acceptance:
 | D7       | Contract-bounded Delivery Plans                    | A fixed set of required/optional slots; no general workflow runtime.                                                                                                                                                                              |
 | D8       | One proportional in-product model                  | Full staff center now; only explicit donor/missionary contextual notices now; one Phase 6 truth.                                                                                                                                                  |
 | D9       | Compliance-ready, transport-dark SMS               | Persist only future governance evidence; every executable SMS path is absent or rejected.                                                                                                                                                         |
-| D10      | One tenant-owned Resend account                    | No shared tenant-message fallback; proof-gated connection and webhook readiness.                                                                                                                                                                  |
+| D10      | One active Resend connection per tenant            | Asym-managed by default, or the tenant's own account (ADR-0244); always the tenant's own verified domain; no silent fallback; proof-gated connection and webhook readiness.                                                                       |
 | D11      | Proportional independent review                    | Standard self-publish; protected changes require a different authorized human.                                                                                                                                                                    |
 | D12      | Tenant-open locale activation                      | Any canonical human locale may be activated after a PII-free impact review even with partial coverage; every required Live contract resolves to an exact publication, compatible fallback, or fail-closed blocker with truthful readiness counts. |
 | D13      | Brand Kit plus bounded Layout Roles                | Broad visual freedom through complete versioned dependencies, not raw layout code.                                                                                                                                                                |
@@ -568,7 +570,7 @@ Eligibility is the conjunction of all current proof, evaluated in this order:
 5. Phase 3/4/9 resolve one current same-Tenant owned, safe, contactable email
    revision and every applicable contact/`do_not_contact`/provider suppression
    check passes; and
-6. the exact Tenant-owned Resend connection, `staff_operations` Sender Profile,
+6. the Tenant's exact active Resend connection, `staff_operations` Sender Profile,
    `staff_operations_help` reply destination, publication, and preparation
    dependencies are Ready.
 
@@ -1727,11 +1729,15 @@ Vercel-CDN-Cache-Control: no-store
 No protected route permits `s-maxage`, stale fallback, an optimizer, or service
 worker handling. Under the Phase 24 D57 amendment, a Tenant-scoped issuance
 resolves the organization's verified name for the action's surface, with its generation, from trusted product state (amended 2026-11-24 by the owner's decision on tenant-owned domains; earlier, exactly one current verified Tenant Donor Portal Host) and freezes that canonical HTTPS origin with the code-owned exact
-`PROTECTED_ACTION_PATH`. Tenant content, Site context, request headers, and
+`PROTECTED_ACTION_PATH`. Since 2026-12-02 (item 61 of #2877) a link that ends in
+a session (registration, recovery, invitation or change of email) uses Core's own
+name instead, never a Tenant-owned name. Tenant content, Site context, request headers, and
 arbitrary configured paths never participate. The route may carry only the
 closed, random non-secret selector field. It never carries the verifier. Invalid,
 stale, unproved, or non-round-tripping origin/route configuration fails
-readiness, and no donor-visible `asymmetric.al` fallback is permitted.
+readiness. A link that stays on a Tenant-owned name never falls back to an
+`asymmetric.al` address; a link that ends in a session uses Core's own name, as
+above.
 
 For every landing and terminal response, the server generates at least 128 fresh
 random bits with a cryptographically secure random-number generator and
@@ -2082,13 +2088,18 @@ The later proof suite must include partial or rejected registration, registratio
 
 The only tenant-facing Phase 17 treatment is a quiet, noninteractive **SMS — Planned, not available** explanation where future channels are relevant. No prominent navigation, setup checklist, progress bar, activation control or donor enrollment exists. A later separately authorized Twilio phase must re-research current carrier/legal rules and pass every gate in ADR-0028.
 
-## Tenant-Owned Resend Connection
+## Tenant Resend Connection
 
 ### Topology and ownership
 
-Every tenant owns one Resend account/team, plan/quota/reputation, dedicated transactional domain, API key, webhook and provider dashboard. Asym owns the guided setup, encrypted secret custody, contract/purpose policy, content, exact sender/reply enforcement, Phase 6 intent/history, provider-evidence reducer and repair.
+Every tenant has one active Resend connection and its own verified sending domain. [ADR-0244](../../adr/0244-managed-verified-domain-email-and-native-mobile-field-offline.md) allows two kinds:
 
-There is no shared Asym tenant-message account, silent credential switch, cross-account retry or failover. Tenant-branded donor/auth/giving mail cannot go Live until the tenant connection is Ready. Asym customer-account bootstrap/security mail is a distinct forward platform boundary and never a fallback for tenant messages; this v1 platform-recipient model and current manifest do not authorize it. It remains non-dispatchable until a later contract defines its exact app-account recipient/trigger authority, union branch, stable keys, and proof packs.
+- **Asym-managed (default):** Asym's Resend account sends from the tenant's own domain, with per-tenant webhook correlation, quotas and bounce/complaint circuit breakers.
+- **The tenant's own Resend account (optional):** the tenant owns the account/team, plan/quota/reputation, API key, webhook and provider dashboard.
+
+Changing between them creates a new immutable connection revision. For either kind, a webhook's tenant comes from Core's stored send record after the signature is verified, never from the event payload. Asym owns the guided setup, encrypted secret custody, contract/purpose policy, content, exact sender/reply enforcement, Phase 6 intent/history, provider-evidence reducer and repair.
+
+Tenant mail never leaves from an Asym address, and there is no silent credential switch, cross-account retry or failover. Tenant-branded donor/auth/giving mail cannot go Live until the tenant connection is Ready. Asym customer-account bootstrap/security mail is a distinct forward platform boundary and never a fallback for tenant messages; this v1 platform-recipient model and current manifest do not authorize it. It remains non-dispatchable until a later contract defines its exact app-account recipient/trigger authority, union branch, stable keys, and proof packs.
 
 Platform v1 system email supports only a future Live Eve platform-owner contract
 and uses one separately proved Asym-owned Resend connection, transactional
@@ -2116,6 +2127,8 @@ subordinate. Immutable Phase 6 delivery snapshots contain no secret and several
 historical versions may coexist.
 
 ### Six-step setup
+
+These steps apply when the tenant brings its own Resend account. With Asym-managed sending, the tenant adds its domain (step 2), sets its sender and reply mailbox (step 5) and tests (step 6); Asym holds the account, key and webhook.
 
 1. **Create or choose your Resend account.** Explain tenant ownership, billing, quota and dashboard responsibility.
 2. **Add a dedicated transactional subdomain.** Recommend isolation from marketing reputation and explain SPF/DKIM/DMARC work plainly.
@@ -3494,7 +3507,7 @@ semantics, and a stricter current threshold wins.
 
 **M1 — Establish scope-safe storage and the Phase 6 spine.** Add the exact exclusive tenant/platform owner and recipient arcs, generated scope-owner keys, same-scope composite constraints, the small plan-occurrence coordination header and atomic release compiler, immutable versions, intents, preparations, attempts, events, audit and outbox/worker semantics. Tenant rows require tenant RLS and same-tenant relations; service-only platform rows deny every tenant/client role and require exact platform authority/profile revisions. Adapt current `email_send_logs`/`email_events` without a second history. Prove no fake tenant or cross-scope selection, complete-set/zero-member idempotency, provider-boundary and N/N-1 deployment before a Live producer.
 
-**M2 — Establish delivery identity.** Evolve `tenant_email_settings`; implement tenant-owned Resend setup, encrypted revisions, per-connection signed webhook, Default Sender, human reply destination and composed immutable delivery snapshots. Universal tenant-BYOK rollout MUST remain blocked until a separately owned customer-account bootstrap/recovery contract and its recipient/action authority are Live. For the current no-platform-key generation, prove the service-only platform schema, exclusive arcs, authorization denial, and no-fallback behavior without provisioning a credential or test key. Provisioning, canary, and positive platform delivery proof occur only in the same release as the first exact meaning-specific Live platform key and ratified recipient-authority branch. Prove no tenant fallback, cross-scope selection or request-level override.
+**M2 — Establish delivery identity.** Evolve `tenant_email_settings`; implement Asym-managed and tenant-owned Resend setup (ADR-0244), encrypted revisions, signed webhooks, Default Sender, human reply destination and composed immutable delivery snapshots. Universal tenant-BYOK rollout MUST remain blocked until a separately owned customer-account bootstrap/recovery contract and its recipient/action authority are Live. For the current no-platform-key generation, prove the service-only platform schema, exclusive arcs, authorization denial, and no-fallback behavior without provisioning a credential or test key. Provisioning, canary, and positive platform delivery proof occur only in the same release as the first exact meaning-specific Live platform key and ratified recipient-authority branch. Prove no tenant fallback, cross-scope selection or request-level override.
 
 **M3 — Establish canonical authoring/publication.** Implement structured schema/compiler, synthetic fixtures, draft CAS, immutable commit/publication, D11 review, Brand Kit, Service/Protected Action layouts, whole-message inheritance, D3 resolver, locale readiness and safe legacy read-only behavior.
 
@@ -3833,7 +3846,7 @@ Phase 17 does **not** build:
 - a Discord editor, tenant Discord channel, or replacement for Eve's bounded operational-alert channel;
 - inbound email receiving, threading, reply ingestion, assignment, mailbox health, or conversation history;
 - SMS rendering, templates, preview, test send, credentials, Twilio integration, registration UI, webhooks, workers, queues, or an enable switch;
-- multiple email providers, multiple Resend accounts per tenant, shared Asym failover, provider-side template authority, provider profile synchronization, or a generalized transport adapter;
+- multiple email providers, more than one active Resend connection per tenant, silent failover to or from Asym-managed sending, provider-side template authority, provider profile synchronization, or a generalized transport adapter;
 - raw HTML/CSS/JS editing, arbitrary React, tenant plugins, custom nodes, custom headers, custom tracking, arbitrary From or Reply-To, or dynamic per-recipient sender identities;
 - a general page builder, digital-asset manager, localization suite, machine-translation publisher, real-time collaborative editor, AI content authority, experimentation platform, or universal foreign-template converter;
 - official receipt/statement/PDF truth, payment truth, authorization, consent, privacy, identity, workflow completion, or producer-side business calculations;
@@ -3913,7 +3926,7 @@ Phase 17 is not done until all of the following are checked in or linked from a 
 - API/command contracts and permanent semantic idempotency fixtures;
 - canonical document/compiler golden artifacts and migration fixtures;
 - publication/review/fallback/locale/layout/plan/sender/reply/recovery state-transition evidence;
-- complete tenant Resend account/key/domain/canary/webhook/header/plain-text/tracking/provider-policy evidence with secrets removed; current-generation platform schema/no-fallback/cross-scope/no-key negative proof; and, only when a meaning-specific platform key becomes Live, matching platform account/key/domain/canary/webhook and positive end-to-end evidence;
+- complete tenant Resend connection (Asym-managed or tenant-owned) key/domain/canary/webhook/header/plain-text/tracking/provider-policy evidence with secrets removed; current-generation platform schema/no-fallback/cross-scope/no-key negative proof; and, only when a meaning-specific platform key becomes Live, matching platform account/key/domain/canary/webhook and positive end-to-end evidence;
 - signed webhook duplicate/reorder/timeout and provider 429/5xx/indeterminate fixtures;
 - Gmail, Outlook and Apple Mail focused rendering evidence, plus Gmail/Yahoo/RFC 8058 compliance where applicable;
 - WCAG 2.2 AA and ATAG-aligned keyboard, screen-reader, non-drag, focus, target, contrast, zoom/reflow, mobile, long locale, RTL/bidi, images-blocked and plain-text results;
@@ -3942,7 +3955,7 @@ Phase 17 is complete only when:
 4. tenants can safely author, preview, test, review, publish, inherit, localize, brand, assign sender/reply identity, inspect history, and repair without technical knowledge;
 5. producing domains cannot be bypassed for truth, recipient, action, consent, privacy or completion;
 6. Phase 6 is the one recipient-specific intent/dispatch/provider/history writer;
-7. Resend-only tenant transport is least-privilege, tenant-owned, proof-gated and has no shared fallback;
+7. Resend-only tenant transport is least-privilege, uses one active connection per tenant (Asym-managed by default, or tenant-owned; ADR-0244), is proof-gated and has no silent fallback;
 8. required messages remain safe through authoring failure, ordinary invalid overrides and bounded recovery without duplicate or blind send;
 9. in-product notifications, recent-copy retention, SMS reservation and portability meet their exact safety boundaries;
 10. all acceptance, security, accessibility, concurrency, migration, provider, load, recovery and rollback tests pass;

@@ -4,7 +4,7 @@ Publication issue: [AL-2543](https://github.com/Asymmetric-al/core/issues/2543).
 
 ## Why
 
-Ministries cannot leave SiteStacker, or any other system, for Asym without losing history, consent evidence, recurring continuity or trust. Asym has no importer, no Data Tools area, no import permissions and no safe custody for real exports. Ad hoc imports would risk duplicate people, guessed money facts, double receipts, unwanted sends and leaks of restricted people. A founder-led discovery ratified 21 decisions (Q1–Q21) that make one planned Switch per ministry, careful everyday imports and one import reversal path safe. This change turns those decisions into one verifiable capability without moving any owner's business rule into Phase 30.
+Ministries cannot leave SiteStacker, or any other system, for Asym without losing history, consent evidence, recurring continuity or trust. When this change was written (`develop` at `629cb71dc`) Asym had no importer, no Data Tools area, no import permissions and no safe custody for real exports; since 17 December 2026 it has a first import, WP13 ([AL-2686](https://github.com/Asymmetric-al/core/issues/2686), pull request #3277), which this change builds on. Ad hoc imports would risk duplicate people, guessed money facts, double receipts, unwanted sends and leaks of restricted people. A founder-led discovery ratified 21 decisions (Q1–Q21) that make one planned Switch per ministry, careful everyday imports and one import reversal path safe. This change turns those decisions into one verifiable capability without moving any owner's business rule into Phase 30.
 
 ## What Changes
 

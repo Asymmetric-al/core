@@ -12,6 +12,13 @@ amendment. D1-D35 control wherever the original prompt, current prototype,
 provider behavior, implementation convenience, ticket wording, or an agent
 assumption conflicts with their ratified authority.
 
+Two later rulings narrow them. The first release (2026-11-17, [ADR-0229](../../../docs/adr/0229-per-page-releases-and-two-publish-commands.md)) serves
+per-page immutable releases; wherever this design names a Public Site Generation
+it describes the later target. The Phase 23 decision log lists each dependent
+decision the first release narrows. Since 2026-11-30, ministry-supplied
+presentation source is not accepted
+([ADR-0243](../../../docs/adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md)).
+
 Existing OpenSpec principles, platform boundaries and surfaces, identity/access
 rules, and every owning-phase contract remain binding. Resolve apparent
 conflicts through the repository source-of-truth order and the canonical
@@ -65,7 +72,7 @@ No browser, plugin, service-role script, provider callback, raw Payload API, or
 database trigger may create Phase 23 product truth directly.
 
 `PublishedContentReader` is the only public observation seam. It resolves one
-active immutable Public Site Generation and returns provider-neutral public
+live immutable release (first release) or active Public Site Generation (later target) and returns provider-neutral public
 DTOs. Public routes never read mutable editorial records, compile content,
 perform migrations, traverse unbounded relationships, call providers, or
 interpret a floating latest revision.
@@ -224,7 +231,7 @@ qualified for one exact Tenant × environment × Site. Its immutable manifest
 binds provenance, source commit, accountable human owner, support terms,
 compatibility, renderer registry, assets and CSP, dependencies, SBOM and
 licenses, performance/cost budgets, accessibility, no-JavaScript and failure
-fallbacks, and qualification evidence. Phase 42 HA-A2/A4 adds ministry-controlled repositories and appointed maintainers as a verified source-author channel into this same independent first-party admission; it creates no tenant self-certification, direct executable upload or source-to-public authority.
+fallbacks, and qualification evidence. Ministry-supplied source is not accepted (ADR-0243, 2026-11-30).
 
 The package consumes only the serialized Public Presentation View Model and
 narrow registered capability islands. It cannot import raw Payload, Supabase,

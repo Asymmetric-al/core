@@ -6,7 +6,7 @@ Canonical authoring source: [requirements.json](contracts/requirements.json). Th
 
 ## Purpose
 
-Provide visual, conventional source and mixed website authoring through one canonical CMS and its existing publication, identity and safety owners.
+Provide visual website authoring through one canonical CMS and its existing publication, identity and safety owners. ADR-0243 dropped ministry-authored source on 2026-11-30, so HW-020, HW-021, HW-022, HW-023, HW-024, HW-025, HW-026, HW-027, HW-031, HW-042, HW-046 order no work; they stay below only to keep their IDs. It also narrows HW-001, HW-014, HW-047, as each of them says.
 
 Generated from docs/prds/web-studio-hybrid/contracts/requirements.json; do not edit independently. Keep IDs and all paired scenarios.
 
@@ -15,6 +15,8 @@ Generated from docs/prds/web-studio-hybrid/contracts/requirements.json; do not e
 ### Requirement: HW-001 Hybrid scope and editorial independence
 
 Web Studio SHALL support visual-first, code-first and mixed authoring over one canonical content and publication system. A standard site and ordinary supported CMS edits SHALL require neither a custom repository nor developer involvement. An embedded IDE, hosted AI and arbitrary customer server execution are not prerequisites.
+
+Narrowed by ADR-0243 (2026-11-30): code-first and mixed authoring are no longer ordered; visual authoring stays.
 
 #### Scenario: HW-001-A — Expected journey
 
@@ -224,6 +226,8 @@ The Asym composer SHALL provide outline, insertion, selection, movement, duplica
 
 The complete composer context SHALL run on the qualified isolated origin, receiving only admitted renderer code and the minimal authorized editorial projection. The trusted shell SHALL validate bridge source/origin/schema/nonce/scope and retain save/publication authority. Puck viewport isolation SHALL NOT be misrepresented as a security sandbox.
 
+Narrowed by ADR-0243 (2026-11-30): a separate isolated origin is no longer ordered; the minimal, validated bridge stays.
+
 #### Scenario: HW-014-A — Expected journey
 
 - **GIVEN** an authorized isolated composer
@@ -320,6 +324,8 @@ Per-instance settings SHALL be finite compatible fields on their owning editoria
 
 Custom source SHALL be kept in a ministry-controlled conventional repository, with a supported project and maintainership/rights record. No Core fork, source-string CMS field or proprietary IDE state is required. Source control SHALL NOT imply ownership of dependencies or a standalone Asym platform.
 
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
+
 #### Scenario: HW-020-A — Expected journey
 
 - **GIVEN** a new qualified agency is appointed
@@ -335,6 +341,8 @@ Custom source SHALL be kept in a ministry-controlled conventional repository, wi
 ### Requirement: HW-021 Dual-domain verified repository connection
 
 Repository binding SHALL require current Asym integration authority and verified GitHub installation/repository authorization. Posted installation IDs, matching email, GitHub membership or repository URL alone SHALL NOT grant Asym access. Provider authentication SHALL not create a second Asym human permission system.
+
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
 
 #### Scenario: HW-021-A — Expected journey
 
@@ -352,6 +360,8 @@ Repository binding SHALL require current Asym integration authority and verified
 
 A binding SHALL record stable provider repository identity, exact Tenant/environment/project/package location, state and epoch. Provider tokens SHALL be narrowly scoped and kept outside untrusted build execution. Initial source integration SHALL not request source-write, secrets, issue-creation or repository-administration access.
 
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
+
 #### Scenario: HW-022-A — Expected journey
 
 - **GIVEN** a repository is renamed without ownership change
@@ -367,6 +377,8 @@ A binding SHALL record stable provider repository identity, exact Tenant/environ
 ### Requirement: HW-023 Authenticated durable Git events
 
 Git events SHALL validate raw-body signatures and schema, resolve known scoped bindings and persist accepted delivery identity/dispatch before acknowledgment. Delivery and business-effect deduplication SHALL be distinct; missed deliveries SHALL have bounded reconciliation.
+
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
 
 #### Scenario: HW-023-A — Expected journey
 
@@ -384,6 +396,8 @@ Git events SHALL validate raw-body signatures and schema, resolve known scoped b
 
 Source selection SHALL resolve once to immutable commit/tree and byte digests under an approved root. Intake SHALL reject traversal/expansion hazards and unsupported external source dependencies. Credentials and credential-bearing Git metadata SHALL be removed before untrusted execution.
 
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
+
 #### Scenario: HW-024-A — Expected journey
 
 - **GIVEN** a verified exact source revision
@@ -399,6 +413,8 @@ Source selection SHALL resolve once to immutable commit/tree and byte digests un
 ### Requirement: HW-025 First-class local and Git development
 
 The developer project SHALL offer documented install/dev/test/build commands, exact SDK/toolchain requirements, synthetic fixtures and ordinary source history. The complete custom-source journey SHALL be possible using a supported external IDE and normal Git without Asym-hosted inference or IDE.
+
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
 
 #### Scenario: HW-025-A — Expected journey
 
@@ -416,6 +432,8 @@ The developer project SHALL offer documented install/dev/test/build commands, ex
 
 Qualification SHALL build exact captured source under an admitted frozen toolchain/dependency profile in isolated nonproduction execution. No production data, permanent provider token or serving-head authority is exposed. Mutable workspace output and customer-controlled CI SHALL not constitute independent approval.
 
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
+
 #### Scenario: HW-026-A — Expected journey
 
 - **GIVEN** source passes its own tests
@@ -431,6 +449,8 @@ Qualification SHALL build exact captured source under an admitted frozen toolcha
 ### Requirement: HW-027 Immutable admission and explicit first-party trust
 
 An admitted package SHALL bind artifact/source digests, compatibility, settings/renderer manifest, dependencies/licenses, maintainer and qualified evidence. Admission SHALL be a distinct platform-owned decision. Signature, language types or test success alone SHALL not establish arbitrary-code safety.
+
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
 
 #### Scenario: HW-027-A — Expected journey
 
@@ -495,6 +515,8 @@ Later drafts or source commits SHALL not change an existing selected candidate. 
 ### Requirement: HW-031 Package availability distinct from activation
 
 New executable presentation SHALL become available through the controlled managed runtime build/registry before dependent activation. Availability SHALL not make it public by itself. Required older renderers/assets SHALL remain available for active and retained generations.
+
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
 
 #### Scenario: HW-031-A — Expected journey
 
@@ -672,6 +694,8 @@ Operational integration records SHALL use immutable trusted scope/attribution, s
 
 Disconnection/repository control changes SHALL fence new dependent source work and require re-verification to reconnect. Routine provider outage SHALL not be treated as deletion. Retained licensed compatible safe artifacts SHALL continue ordinary CMS operation under existing owner policies.
 
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
+
 #### Scenario: HW-042-A — Expected journey
 
 - **GIVEN** the ministry replaces its developer or source binding
@@ -736,6 +760,8 @@ Expiry SHALL revoke preview access and disposable compute without deleting ackno
 
 External agents MAY assist within the developer’s permitted project and provider arrangements. Their instructions SHALL not grant Asym authority, disclose restricted context or bypass independent admission. No hosted model account or agent session is required for this release.
 
+Dropped by ADR-0243 (2026-11-30): this requirement orders no work.
+
 #### Scenario: HW-046-A — Expected journey
 
 - **GIVEN** a developer uses an external agent on synthetic fixtures
@@ -751,6 +777,8 @@ External agents MAY assist within the developer’s permitted project and provid
 ### Requirement: HW-047 Proven staff and developer handoff
 
 Release acceptance SHALL demonstrate that staff can perform the agreed visual/content tasks after custom source changes and that a replacement developer can operate the supported project. Instructions SHALL identify maintenance, rights, safe previews, compatibility and source/config/content export limits.
+
+Narrowed by ADR-0243 (2026-11-30): custom source changes and the developer handoff are no longer ordered; the staff proof stays.
 
 #### Scenario: HW-047-A — Expected journey
 

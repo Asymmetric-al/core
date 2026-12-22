@@ -1,6 +1,6 @@
 # ADR-0106: Reconciled Field Account Opening Position and operational cutover
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D17)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D17; amended 2026-11-30 by founder ruling)
 
 ## Context
 
@@ -128,8 +128,12 @@ Staff use one quiet, accessible, exception-first **Start Field Accounts** flow.
 Missionary access remains governed by D9: if the applicable publication profile
 does not authorize balances or reference history, those facts are not queried,
 cached, exported, or exposed. When authorized, the missionary sees one calm,
-ISO-labelled, through-dated Finance-confirmed position; later closes advance
-the same presentation rather than replacing its authority model. Optional
+ISO-labelled, dated live support balance that starts from the opening position;
+approved gifts and later entries change it as they post. _(Dated history,
+superseded 2026-11-30 by the live-balance ruling in
+[ADR-0090](./0090-finance-closed-field-account-cycles.md): the original D17
+wording showed a through-dated Finance-confirmed position that later closes
+advanced.)_ Optional
 reference history is separately authorized, explicitly labelled, and never
 presented as new Asym activity or as owned, available, withdrawable,
 payroll-ready, payable, or paid support.

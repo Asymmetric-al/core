@@ -4,7 +4,7 @@ Adopted and reconciled 2026-09-22. Read with the exact owner contracts and effec
 
 This part makes the complete roadmap and the two detailed Studio proposals usable together. **It preserves the source specifications rather than silently rewriting them.** The phase assignments below come from the complete roadmap. The narrowly identified qualification checks come from the dated research refresh. A proposed interface, policy, limit, or source binding remains a proposal until its owning contract is accepted and its implementation is proved.
 
-The original specification packages use local decision numbers, work-package numbers, and source-reference labels. Read them within their own part: Workflow Studio `D11` is not Web Studio `D11`; `WS-19` is not Phase 19; `HA-1.3` is an implementation package, not an allocated ADR. The roadmap's 45 phase numbers and stable slugs remain unchanged.
+The original specification packages use local decision numbers, work-package numbers, and source-reference labels. Read them within their own part: Workflow Studio `D11` is not Web Studio `D11`; `WS-19` is not Phase 19; `HA-1.3` is an implementation package, not an allocated ADR. The roadmap's phase numbers and stable slugs remain unchanged.
 
 <a id="ig-01"></a>
 
@@ -43,7 +43,7 @@ The source backlog's `WS-26` lists every pack because it is the **whole-program 
 
 Shared packages `WS-01`, `WS-03`, `WS-11`, `WS-12`, `WS-15`, and `WS-17` have common Phase 34 work plus explicit Phase 41 bindings. `WS-18` separates development work in Phase 34 from giving work in Phase 35. `WS-21` separates common content/documents from Phase 37 event integration. `WS-19` belongs to Phase 41; `WS-23` belongs to Phase 38. Their complete original descriptions and tests remain present.
 
-The same distinction applies to the advanced Web Studio packages. Shared visual/standard-renderer proof must not wait for every custom-source test. WEB-VISUAL closes only after a genuinely usable visual product; WEB-SOURCE closes the conventional source/developer path; WEB-HYBRID proves actual redesign followed by independent staff editing. Whole Phase 42 completion requires all three. A limited pilot is not completion of a missing lane.
+The same distinction applies to the advanced Web Studio packages. Shared visual/standard-renderer proof must not wait for every custom-source test. WEB-VISUAL closes only after a genuinely usable visual product. WEB-SOURCE and WEB-HYBRID were retired on 2026-11-30 ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md)), so whole Phase 42 completion requires WEB-VISUAL and Unified Tenant Brand Theming. A limited pilot is not completion of a missing lane.
 
 SMS-CHANNEL, SMS-CONVERSATIONS, and SMS-OUTREACH together complete Phase 43. ID-SIGNIN, ID-DIRECTORY, and ID-OPERATIONS together complete Phase 44. Phase 31's connection foundation does not wait for either consumer. Phase 32 email does not wait for SMS. Preserve these boundaries in imports, fixtures, start-up registration, dependency graphs, and release checklists, not only prose.
 
@@ -63,11 +63,11 @@ Preserve the form owner's explicit hidden-answer rules. The general proposal per
 
 ### IG-05 — Workflow Studio and native Web Studio automation are different
 
-Workflow Studio coordinates approved cross-product work. Advanced Web Studio performs its required native editing, source-delivery, preview, publication, safety, and recovery behavior. Both reuse the shared execution substrate where appropriate, but they do not share an executable business language or transfer source authority.
+Workflow Studio coordinates approved cross-product work. Advanced Web Studio performs its required native editing, preview, publication, safety, and recovery behavior. Both reuse the shared execution substrate where appropriate, but they do not share an executable business language or transfer source authority.
 
-All twelve `AU01–AU12` behaviors remain required native Web Studio behavior. AU01 autosave and AU02 acknowledged preview refresh are editor/request behavior, not new Inngest functions. Source capture, isolated build supervision, publication appointments, convergence, containment, and retention use their actual source owners and existing dispatch/claim contracts.
+The `AU01–AU12` behaviors remain required native Web Studio behavior, except source discovery, source builds and repository handling (AU03, AU04 and AU10), which served the ministry source lane that [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) dropped on 2026-11-30. AU01 autosave and AU02 acknowledged preview refresh are editor/request behavior, not new Inngest functions. Publication appointments, convergence, containment, and retention use their actual source owners and existing dispatch/claim contracts.
 
-Turning off optional workflow enrollment must not disable saving, scheduled publication, safety withdrawal, or ordinary CMS recovery. Turning off advanced web development must not break already-qualified native CMS operation. An optional COM recipe can request an exact-revision review or source-approved action; it cannot replace the public-generation owner, make an arbitrary Git commit live, or silently introduce universal two-person review for routine content.
+Turning off optional workflow enrollment must not disable saving, scheduled publication, safety withdrawal, or ordinary CMS recovery. Turning off Phase 42 must not break already-qualified native CMS operation. An optional COM recipe can request an exact-revision review or source-approved action; it cannot replace the public-generation owner, make an arbitrary Git commit live, or silently introduce universal two-person review for routine content.
 
 <a id="ig-06"></a>
 
@@ -103,7 +103,7 @@ Provider acceptance, final delivery, human reading, evidence acceptance, and bus
 
 ### IG-08 — Advanced Web Studio successor planning is adopted; qualification remains open
 
-Phase 42 is the roadmap owner for the hybrid authoring product. Its complete source proposal contributes the visual/code-first/mixed journeys, finite composition grammar, presentation SDK, isolated source builds, qualification, and staff handoff. The explicit `HA-A1–HA-A4` scoped successor planning contracts are adopted in the [hybrid decisions](../web-studio-hybrid/decisions.md) and affected Phase 23/24 bodies. These local identifiers are **not new Core ADR numbers**; actual implementation, owner binding and qualification remain open.
+Phase 42 is the roadmap owner for the hybrid authoring product. Since 2026-11-30 its scope is visual authoring and Unified Tenant Brand Theming ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md)); the code-first and mixed journeys and isolated source builds of the source proposal were dropped. The explicit `HA-A1–HA-A4` scoped successor planning contracts are adopted in the [hybrid decisions](../web-studio-hybrid/decisions.md) and affected Phase 23/24 bodies. These local identifiers are **not new Core ADR numbers**; actual implementation, owner binding and qualification remain open.
 
 The phase assignment is settled in the supplied roadmap; exact new schemas, capability keys, deployment arrangements, and protocol details still follow the normal PRD/OpenSpec/owner process. Existing Phase 23 D1/D9/D10/D12/D13/D25 responsibilities and Phase 24 Site/locale/brand responsibilities remain intact. Phase 42 adds compatible consumers and deliberate successors, not a replacement CMS or a Payload-based CRM.
 
@@ -139,7 +139,7 @@ React Flow supplies useful keyboard and screen-reader primitives. The complete g
 
 The rechecked repository instructions identify the existing admin, donor, and missionary apps and shared workspace packages. Business database operations belong in `packages/api`; app API routes remain thin. Auth/session helpers remain shared; browser-visible data uses approved `packages/database` collections and hooks; reusable controls belong in `packages/ui` using the exact Core design language. [NR-CORE-01](source-research.md#nr-core-01)
 
-Preserve the specific admin-local Payload adapter exception and inject it at the application composition root. Shared packages must not import the admin runtime. Proposed names such as a Studio subtree or public presentation SDK remain placement proposals until reconciled with the actual exports and owners. A separate composer origin is a deployment boundary, not automatic authorization for a fourth product app.
+Preserve the specific admin-local Payload adapter exception and inject it at the application composition root. Shared packages must not import the admin runtime. Proposed names such as a Studio subtree or public presentation SDK remain placement proposals until reconciled with the actual exports and owners. A separate composer origin, which ADR-0243 dropped on 2026-11-30, was a deployment boundary and never authorized a fourth product app.
 
 A source envelope, provider webhook, human command, and browser projection may share infrastructure but have different trust boundaries. Derive authority from verified server context. A legitimate selector requests scope; it does not authorize that scope. Reject unsupported actor/bypass fields, validate permitted selectors, and do not globally reinterpret every source DTO as accepting or ignoring the same keys.
 
@@ -148,6 +148,8 @@ Source traces must include commands, exact source versions, test results, retain
 <a id="ig-12"></a>
 
 ### IG-12 — Keep source-project policy and future ideas explicit
+
+_Amended 2026-11-30 by [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md): Core accepts no ministry-controlled source, so the next two paragraphs are history and order no work._
 
 The hybrid proposal requires one repository to belong to one Tenant; that is an isolation boundary, not a one-repository-per-Tenant count limit. The repository/project/Site cardinality is an implementation profile to qualify, not a discovered commercial limit. The roadmap allows the implementation team to settle the exact repository/project/Site relationship while retaining tenant isolation, verified repository control, immutable captures, independent Site activation, and historical provenance.
 
@@ -161,20 +163,20 @@ The recovered source-direction document is retained in full as idea provenance. 
 
 These cases make existing obligations testable at the seams highlighted by this compilation. **They are specified here, not executed product tests, and do not replace any original scenario or release gate.**
 
-| ID       | Required proof                                                                                                                                                                          | Owner                         |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| IG-AT-01 | With Phase 41, giving/event/care packs, and Phase 42 unavailable, CORE still qualifies its real common tracers; full-program acceptance remains visibly incomplete                      | Phase 34 and program delivery |
-| IG-AT-02 | Remove the NHI owner's required capability after publication and before source admission; no future affected effect executes or gains authority through republishing                    | Phase 12 / 34                 |
-| IG-AT-03 | Submit a completion before wait registration, after registration, and with a lost wake; the source recheck/reconciliation finds the actual outcome without timeout approval             | Phase 34                      |
-| IG-AT-04 | Replay a business event beyond the provider deduplication window and across native/Studio callers; one semantic effect survives without blind retry of uncertainty                      | Effect owner / Phase 34       |
-| IG-AT-05 | Overload optional workflows while an accepted source event, SMS withdrawal, and directory deactivation arrive; no accepted critical work is discarded by a skip-style limit             | Platform / Phases 34, 43, 44  |
-| IG-AT-06 | If event batching is adopted, verify tenant-homogeneous grouping and the exact supported concurrency/cancellation/idempotency configuration; no first-event key mis-scopes later events | Shared executor owner         |
-| IG-AT-07 | Try each illegal Page placement through canvas drag, outline drag, non-drag move, copy/paste, duplication, restoration, and direct save; every path follows the same canonical grammar  | Phase 42 / Q03                |
-| IG-AT-08 | A composer with a same-origin internal viewport still has no privileged-shell origin access; forged bridge messages cannot save, publish, connect source, or fetch private data         | Phase 42 / Q03                |
-| IG-AT-09 | Inject rollback after content write and before receipt/outbox, then lose the response after a real commit; no partial acknowledged save or fresh-key replay occurs                      | Editorial owner / Q02         |
-| IG-AT-10 | An approved custom redesign hardcodes a supported field; binding qualification rejects it. After repair, staff change that field and layout without source edits                        | Phase 42 / WEB-HYBRID         |
-| IG-AT-11 | Complete source-approved offboarding: Studio owner-bound work stops; an otherwise valid D13 organizational appointment retains only its specifically authorized behavior                | Phases 12, 34, 42, 44         |
-| IG-AT-12 | Restore/import a reference blueprint with symbolic bindings: it remains disabled and unresolved until the exact owner, scope, version, permission, and evidence checks pass             | Phase 34 / source owners      |
+| ID       | Required proof                                                                                                                                                                          | Owner                           |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| IG-AT-01 | With Phase 41, giving/event/care packs, and Phase 42 unavailable, CORE still qualifies its real common tracers; full-program acceptance remains visibly incomplete                      | Phase 34 and program delivery   |
+| IG-AT-02 | Remove the NHI owner's required capability after publication and before source admission; no future affected effect executes or gains authority through republishing                    | Phase 12 / 34                   |
+| IG-AT-03 | Submit a completion before wait registration, after registration, and with a lost wake; the source recheck/reconciliation finds the actual outcome without timeout approval             | Phase 34                        |
+| IG-AT-04 | Replay a business event beyond the provider deduplication window and across native/Studio callers; one semantic effect survives without blind retry of uncertainty                      | Effect owner / Phase 34         |
+| IG-AT-05 | Overload optional workflows while an accepted source event, SMS withdrawal, and directory deactivation arrive; no accepted critical work is discarded by a skip-style limit             | Platform / Phases 34, 43, 44    |
+| IG-AT-06 | If event batching is adopted, verify tenant-homogeneous grouping and the exact supported concurrency/cancellation/idempotency configuration; no first-event key mis-scopes later events | Shared executor owner           |
+| IG-AT-07 | Try each illegal Page placement through canvas drag, outline drag, non-drag move, copy/paste, duplication, restoration, and direct save; every path follows the same canonical grammar  | Phase 42 / Q03                  |
+| IG-AT-08 | Forged messages to the composer cannot save, publish, or fetch private data; it has no source connection and needs no separate origin (ADR-0243)                                        | Phase 42 / Q03                  |
+| IG-AT-09 | Inject rollback after content write and before receipt/outbox, then lose the response after a real commit; no partial acknowledged save or fresh-key replay occurs                      | Editorial owner / Q02           |
+| IG-AT-10 | Dropped on 2026-11-30 with the custom-source redesign it tested (ADR-0243)                                                                                                              | Phase 42 / WEB-HYBRID (retired) |
+| IG-AT-11 | Complete source-approved offboarding: Studio owner-bound work stops; an otherwise valid D13 organizational appointment retains only its specifically authorized behavior                | Phases 12, 34, 42, 44           |
+| IG-AT-12 | Restore/import a reference blueprint with symbolic bindings: it remains disabled and unresolved until the exact owner, scope, version, permission, and evidence checks pass             | Phase 34 / source owners        |
 
 <a id="remaining-implementation-decisions"></a>
 

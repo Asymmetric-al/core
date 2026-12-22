@@ -2,9 +2,11 @@
 
 # Phase 23 — CMS / Site Planner Dynamic Content Parity
 
-**Status:** Implementation-ready specification; not implemented  
-**Decision authority:** Phase 23 D1–D36, founder-ratified and scope-frozen
-2026-08-24  
+**Status:** Implementation-ready specification; first-release per-page publishing merged (WP6, WP7) with public
+serving held at Gate 18; the rest is not implemented  
+**Decision authority:** Phase 23 D1–D36, founder-ratified 2026-08-24; first
+release narrowed 2026-11-17 ([ADR-0229](../../adr/0229-per-page-releases-and-two-publish-commands.md)) and ministry-supplied presentation source
+removed 2026-11-30 ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md))  
 **Confirmed public testing seam:** the **Web Studio Operations boundary**—the
 actor-bound and registered service-command ports that drive D1's deterministic
 Site Plan compiler and activation fence, observed publicly only through the
@@ -13,7 +15,9 @@ single `PublishedContentReader`
 **Parent specification issue:** [#1339](https://github.com/Asymmetric-al/core/issues/1339)
 
 This specification publishes the complete Phase 23 product and engineering
-contract for implementation planning. It authorizes neither runtime work nor a
+contract for implementation planning. Where it names a Public Site Generation, the
+first release uses per-page immutable releases and heads, and whole-Site generations
+are the later target ([ADR-0229](../../adr/0229-per-page-releases-and-two-publish-commands.md)). It authorizes neither runtime work nor a
 claim that any FORWARD capability described below exists. The exact Payload v4
 cohort, any retained-state disposition, production-shaped capacity values, and
 every Live or Confirmed claim remain evidence-gated implementation decisions
@@ -30,9 +34,9 @@ tenant-plugin surface, or fragile per-Tenant fork.
 
 The repository proves Payload-in-admin, a Web Studio shell, Supabase staff
 identity, one published-content read choke point, and a strict local
-Supabase/Postgres/Payload/Playwright harness. It does not implement D1–D36:
-current shapes collapse authorities, public reads use mutable documents, and
-there is no coherent generation compiler, whole-Site candidate, exact-locale
+Supabase/Postgres/Payload/Playwright harness. Public reads use immutable per-page
+releases since WP7 (#2929, #3019), behind a closed release gate. It does not
+implement D1–D36 in full: there is no coherent generation compiler, whole-Site candidate, exact-locale
 lineage, governed search/forms/DAM/health, or clean one-authority replacement.
 
 Payload drafts, versions, folders, Trash, jobs, APIs, search, and plugins are
@@ -53,6 +57,9 @@ Payload v4 is a qualified private engine, never product authority. The lifecycle
 is:
 
 `Working Revision → exact candidate proof → immutable Public Site Generation → serving-head CAS → observed downstream convergence`.
+
+That is the later target. In the first release, one publish writes an immutable release for
+each document and moves their heads together in one transaction.
 
 1. A stable Site **Page** has immutable **Page** or **Article** family,
    exact-locale Editorial and Placement revisions, Page-local typed sections,
@@ -223,17 +230,21 @@ Acceptance criteria:
   through one experience; ordinary sections remain local unless explicitly
   made or selected as a Reusable Section.
 - Preview pins exact acknowledged revisions and the qualified renderer.
-- Publish validates the complete affected closure, seals one immutable Public
-  Site Generation, and compare-and-swaps one expected locale serving head.
+- First release: Publish writes one immutable release per published document and moves
+  their live heads together (ADR-0229). Later target: Publish validates the complete
+  affected closure, seals one immutable Public Site Generation, and compare-and-swaps
+  one expected locale serving head.
 - Any stale input, scope violation, compile/storage failure, or lost race keeps
-  the previous generation live and identifies the owning cause.
-- Public reads use only the active generation through `PublishedContentReader`;
+  the previous release or generation live and identifies the owning cause.
+- Public reads use only the live release (first release) or active generation (later target) through `PublishedContentReader`;
   downstream search/cache/CDN convergence is observed separately.
 
 ### US23-002 — Stage hierarchical paths safely (D2)
 
 As a Site editor, I want to move or rename a Page after reviewing the exact
 descendant impact so paths and breadcrumbs change atomically.
+
+_First release: a page's path is its slug, unique per Site and locale, with no Page Placement Revision ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
 
 Acceptance criteria:
 
@@ -253,6 +264,8 @@ Acceptance criteria:
 As a Site operator, I want old Page links to remain useful while retaining one
 bounded repair lane for a specific legacy address.
 
+_First release: a changed path leaves no redirect and the old path returns 404 ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
+
 Acceptance criteria:
 
 - Every released predecessor path for the same Page stays reserved and resolves
@@ -270,6 +283,8 @@ Acceptance criteria:
 
 As a Site editor, I want Page-aware Navigation assistance without coupling
 menus to hierarchy or duplicating Navigation truth.
+
+_First release: Navigation is a separate release, so a page and a menu can disagree until both are published ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
 
 Acceptance criteria:
 
@@ -342,6 +357,8 @@ Acceptance criteria:
 As a content editor, I want to share an eligible section while always knowing
 whether a change affects one placement or every use.
 
+_First release: not built; Reusable Sections wait for generations ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
+
 Acceptance criteria:
 
 - Every eligible D7 leaf except Hero can become one Site-and-locale-scoped,
@@ -371,7 +388,7 @@ Acceptance criteria:
   consent, and publication authority are unavailable.
 - The package consumes only the serialized Public Presentation View Model and
   registered capability islands; new authorable meaning requires D7 evolution.
-- Ordinary editors review actual candidate content with locale/family/device/reduced-motion controls without managing source, npm, CSP or deployment configuration. Phase 42 HA-A2/A4 separately supports authorized ministry-controlled repositories and appointed maintainers; that source-control grant does not certify code, grant CMS access or publish a Site.
+- Ordinary editors review actual candidate content with locale/family/device/reduced-motion controls without managing source, npm, CSP or deployment configuration. Ministry-supplied source is not accepted (ADR-0243).
 - Accessibility, SSR/no-JS, deterministic hydration, isolation, cost,
   performance, failure containment, and last-known-good recovery all qualify.
 
@@ -379,6 +396,8 @@ Acceptance criteria:
 
 As a design publisher, I want one all-or-none Site presentation activation so
 visitors never see an accidental mixed design cohort.
+
+_First release: not built; Site Presentation Activation waits for generations ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
 
 Acceptance criteria:
 
@@ -445,6 +464,8 @@ Acceptance criteria:
 
 As a publisher, I want a one-time publish or unpublish appointment pinned to an
 exact revision so later edits and delayed delivery cannot change its meaning.
+
+_First release: not built; scheduled publication is deferred ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
 
 Acceptance criteria:
 
@@ -527,6 +548,8 @@ Acceptance criteria:
 
 As a visitor, I want fast, accessible Site search that never reveals or revives
 private content.
+
+_First release: not built; Site search is deferred ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
 
 Acceptance criteria:
 
@@ -631,6 +654,8 @@ Acceptance criteria:
 As a multilingual editor, I want explicit translation starts and independent
 locale releases so missing or stale copy is never hidden by fallback.
 
+_First release: not built; localization is deferred, though releases already carry a locale ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
+
 Acceptance criteria:
 
 - One bounded Localized Editorial Profile governs exact BCP-47 locale lineages;
@@ -687,6 +712,8 @@ Acceptance criteria:
 
 As staff, I want to browse an exact private Site candidate so review matches
 the artifact that could be released without creating public side effects.
+
+_First release: preview is in the admin app, for signed-in staff only ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
 
 Acceptance criteria:
 
@@ -774,6 +801,8 @@ Acceptance criteria:
 
 As an editor, I want strong generated defaults and only three useful overrides
 so public metadata stays accurate without technical SEO work.
+
+_First release: not built; a link-only page carries `noindex` and no sitemap ships ([decision log](./phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)). The criteria below are the later target._
 
 Acceptance criteria:
 

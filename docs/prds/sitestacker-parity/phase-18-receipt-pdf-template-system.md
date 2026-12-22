@@ -2,9 +2,8 @@
 
 ## Status
 
-**PRD exists; epic #907 and children #908–#961 are published.** The approved
-frontier #908–#910 is open with `status:todo` and `ready-for-agent`; #911–#961
-remain open with `status:blocked`. This planning contract does not itself
+**PRD exists; epic #907 and children #908–#961 are published.** #908–#910 are
+closed; #911–#961 remain open and are not dispatched. This planning contract does not itself
 authorize further dispatch, implementation, or schema changes, and issue status
 never proves that implementation exists.
 
@@ -35,8 +34,8 @@ never proves that implementation exists.
 
 > **Controlling Phase 21 Field Account Support-statement amendment
 > (2026-07-30).** Phase 21 D11 owns the immutable Support Cycle Close,
-> Integrity Manifest, covered Field Account Occurrences, finance-confirmed
-> opening/closing balances, correction meaning, scope, and ISO currency.
+> Integrity Manifest, covered Field Account Occurrences, opening and
+> closing Field Account balances, correction meaning, scope, and ISO currency.
 > Phase 21 D12 owns the exact Field Account Support Statement Approved Data
 > View, eligibility, recipient meaning, and prospective D9 publication
 > authorization. Phase 18 accepts only the resulting immutable Facts Package
@@ -179,6 +178,7 @@ Provider URLs, renderer status, email events, filenames, templates, staff select
 - `tests/e2e/admin-pdf-studio-legacy.spec.ts` asserts a legacy Unlayer editor.
 - `packages/api/src/donor-portal/receipts.ts` and `statements.ts` generate live text downloads rather than archived exact artifacts.
 - `packages/api/src/giving/receipt-record.ts`, `gift_receipt_records`, and `contribution_receipt_snapshots` do not provide the D1-D17 identity, current-head, final-byte, correction, tenant, or issuance contract.
+- WP8b built live U.S. gift-receipt records: immutable `gift_receipt_facts`, a consecutive number per legal entity in `legal_entity_receipt_sequences`, and stored receipt files (`packages/api/src/receipt-files/`). Whether the Phase 18 cutover keeps, replaces or migrates them is an open owner question; until it is answered, the cutover must not remove them ([ADR-0033 amendment](../../adr/0033-canonical-generated-document-authorities-and-clean-cutover.md#2026-12-22-wp8b-built-us-gift-receipt-records)).
 - Existing `pdf_templates`, versions, renders, artifacts, batches, and jobs are naming/domain evidence, not proof of the target runtime.
 - `packages/api/src/admin/contribution-operations/actions.ts` demonstrates the useful established pattern of one business executor reused by single and bulk adapters.
 
@@ -669,10 +669,9 @@ Phase 18 is done only when every user story and traceability row passes through 
 
 - The companion research record is dated planning evidence, not legal advice, vendor certification, renderer qualification, or permission to activate a jurisdiction pack. Time-sensitive law, provider behavior, standards, validators, renderer builds, licenses, retention rules, protected copy, and operational limits must be revalidated by the named release owners.
 - Epic #907 and children #908–#961 are the published implementation
-  decomposition. The separately approved frontier #908–#910 carries
-  `status:todo` plus `ready-for-agent`; #911–#961 remain `status:blocked`.
-  Publication and frontier labels do not claim that any behavior is built, and
-  this PRD does not authorize further dispatch beyond that explicit frontier.
+  decomposition. #908–#910 are closed; #911–#961 remain open and are not
+  dispatched. Publication does not claim that any behavior is built, and this
+  PRD does not authorize further dispatch.
 
 ## Dated Phase 21 D26 records-export boundary (2026-08-02)
 

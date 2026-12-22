@@ -15,8 +15,10 @@ owners and lifecycles.
 
 ## Decision
 
-Every tenant owns one Resend account/team, one proved transactional domain, and
-one revisioned connection aggregate. Asym provides no shared fallback account
+Every tenant has one proved transactional domain of its own and one revisioned
+connection aggregate. The connection is either managed by Asym, the default for
+a new organization once it is built, or uses the tenant's own Resend
+account/team (ADR-0244). Asym provides no shared fallback account
 for tenant messages. The connection stores an encrypted send-only API key,
 per-connection signed-webhook secret, provider/account/domain proof, readiness
 state, revocation state, and audit evidence. Secrets never enter client reads,
@@ -88,7 +90,7 @@ proceed through protected review.
 
 ## Consequences
 
-- Setup is a guided tenant-owned Resend connection flow: paste secret, verify
+- Setup of a tenant's own Resend account is a guided connection flow: paste secret, verify
   server-side, configure signed webhook, prove domain/account, send test, then
   mark Ready. Secret values are write-only and masked after save.
 - Sender and reply configuration uses purpose-labeled profiles, effective-use
@@ -110,3 +112,7 @@ proceed through protected review.
 ### 2026-11-30: Asym-managed verified-domain sending option alongside BYO-Resend (ADR-0244)
 
 Amended by [ADR-0244](./0244-managed-verified-domain-email-and-native-mobile-field-offline.md) ([AL-2913](https://github.com/Asymmetric-al/core/issues/2913)). Tenant mail continues to send **100% from the organization's own verified domain (`ministry.org`)** with zero `asymmetric.al` sender fallback. Alongside tenant-owned BYO-Resend accounts, Core's target architecture also admits an **Asym-managed verified-domain sending path** (accepted target intent, not yet implemented — auto-provisioning the tenant's verified domain via Resend API with per-tenant bounce/complaint circuit breakers, metering, and strict tenant isolation) so ministries will be able to send receipts, account links, and Epistle-style partner invites on Day 1 without opening a separate Resend vendor account. Platform-scoped Asym operator email (`platform_scope_id`) remains strictly isolated and never serves as tenant fallback.
+
+_(Dated history: the Decision originally said "Every tenant owns one Resend
+account/team, one proved transactional domain, and one revisioned connection
+aggregate.")_

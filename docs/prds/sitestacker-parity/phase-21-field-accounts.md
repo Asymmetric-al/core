@@ -395,11 +395,11 @@ traceability contract.
   Assessment Period Determination: the first successfully committed close in
   strict contiguous close order whose through boundary reaches or passes the
   period end. That close totals only source-linked percentage effects whose
-  underlying Gross Support Allocations are D2-admitted through unique Support
-  Cycle Admission Coverage and whose source-effective instant falls within the
+  underlying Gross Support Allocations have been credited to the live Field
+  Account balance under D2 and whose source-effective instant falls within the
   exact half-open `[period_start, period_end)` interval. Its captured ingestion
   boundary proves which facts were available; the Determination excludes every
-  provisional or unqualified fact and never widens the Assessment Period,
+  unposted, processing, or unqualified fact and never widens the Assessment Period,
   including when a delayed or consolidated close has already captured
   next-period facts. Each close performs a compare-and-swap against the
   immediately preceding committed boundary, so a later close cannot skip an
@@ -453,7 +453,7 @@ traceability contract.
   never expose stable hidden Party identifiers or claim downstream deletion.
 - Approved Support Plans are optional, immutable, and prospective. Absence is
   not zero. Approved need, Phase 28 goal, recorded activity, Phase 16
-  commitments, Finance-confirmed balance, reserve, compensation funding, and
+  commitments, live support balance, reserve, compensation funding, and
   publication remain separate authorities.
 - Phase 22 D6 public support progress and D13 public discovery cannot consume,
   infer, index, count, rank, filter, or summarize a Field Account balance,

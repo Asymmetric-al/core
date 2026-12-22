@@ -236,8 +236,14 @@ WP8a closed (#2774–#2939) and WP8d organization-level funds closed (#2900, #29
 - [ ] 13.1 The provider proof first (plan section 15.2).
 - [ ] 13.2 Monthly gifts by card on the accepted recurring model; renewals as one
       gift per paid invoice; failed renewals without automatic retry; the
-      donor's controls; stops, disconnection and subscription state; customers
-      per binding. Exit: the WP9 journey gains a monthly gift with one renewal.
+      donor's amount, payment-method and cancel controls; stops, disconnection
+      and subscription state; customers per binding. Exit: the WP9 journey gains
+      a monthly gift with one renewal.
+- [ ] 13.3 The donor's remaining controls for monthly gifts: changing a line's
+      destination, the next date and an optional last date; ending one line;
+      skip, pause, resume and restart. Not in the shipped slice (#812, #813).
+
+The first slice shipped in #3275 (17 December 2026) with the amount, payment-method and cancel controls, and #2685 is closed. Giving is not open on any hosted site.
 
 ## 14. WP13 — First import (#2686)
 

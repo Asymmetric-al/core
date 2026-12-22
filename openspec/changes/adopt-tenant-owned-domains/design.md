@@ -478,6 +478,11 @@ DOCS row):
   `openspec/contracts/document-production.md#contract-efdd8befd00d95272426` (and
   its `design.md`) — superseded on 2 December 2026 as to serving authenticated
   document-access links on tenant-owned names.
+- `openspec/changes/add-multi-site-management/specs/multi-site-management/spec.md`
+  binding `openspec/contracts/multi-site-management.md#contract-e86a996f2239e74c8a4b`
+  (added 22 December 2026) — superseded on 2 December 2026 as to keeping the Donor Portal unavailable
+  until a tenant home domain is active, proving sign-in there, and refusing any
+  platform address.
 - `openspec/changes/add-donor-dashboard-depth/` — superseded on 2 December 2026
   wherever a scenario names a tenant-owned home domain for donor dashboard
   access.
@@ -490,6 +495,18 @@ DOCS row):
   the Phase 2, 4, 5, 12, 17, 24, 25 and 26 requirement documents,
   enterprise-identity specification, and environment, release and architecture
   guides touched by N0 — superseded on 2 December 2026 in this same point.
+- `ADR-0214`, `ADR-0242`, `ADR-0243` and `ADR-0245` (added 22 December 2026; the
+  sentence above that `ADR-0243` is not changed records 2 December) — superseded
+  on 2 December 2026 wherever they place sign-in, sign-up or a dashboard on a
+  tenant-owned name.
+
+Reconciled at the clause on 22 December 2026: `ADR-0185`, `ADR-0193`, `ADR-0195`,
+those four records, the Phase 1, 4, 5, 17, 24 and 25 requirement documents,
+`add-donor-dashboard-depth`, `add-multi-site-management`, which now binds
+`openspec/contracts/multi-site-management.md#contract-0826f83c88d237e396b1` and
+`openspec/contracts/platform-surfaces.md#contract-18b642a8149baf20e7ca`, and the
+Phase 4 clause of `sitestacker-parity`, which now binds
+`openspec/contracts/platform-product-intent.md#contract-fd9889083198cd77f44c`.
 
 **Built machinery behind `CORE_SERVE_UNDER_PATHS` and open points.** No
 signed-in surface is served on an organization's own name, so serving under

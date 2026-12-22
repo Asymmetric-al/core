@@ -780,3 +780,68 @@ be treated as authorization.
 <!-- END CONTRACT -->
 
 <!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-68b53defa2b044646e7a"></a>
+
+## Phase 3 Projection Widening Requires A Distinct Human
+
+<!-- BEGIN CONTRACT {"id":"68b53defa2b044646e7a","name":"Phase 3 Projection Widening Requires A Distinct Human"} -->
+
+Projection changes MUST be classified server-side as narrow, neutral or widen, distinguishing platform-baseline widening from tenant-level missionary field toggles.
+
+Narrowing and neutral changes MUST apply immediately with identifiers-only
+audit. Under the 2026-11-30 founder amendment, **one authorized organization
+administrator** MAY toggle visibility and editability of admitted supporter
+fields off or back on for that tenant's missionaries immediately with
+identifiers-only audit logging (organizations MAY optionally enable two-person
+approval under stricter governance), and tenant toggles MUST NEVER widen
+permanent hard-locked safety floors (other missionaries' donors/split lines,
+anonymous donor identities, payment credentials / processor IDs / raw bank
+decline codes, staff/member-care notes, or indirect church-remittance member
+contact fields).
+
+**Platform-wide baseline widening** (changing built-in cross-tenant defaults or
+exposing newly classified fields) MUST remain pending with the old policy
+effective until a different platform operator who holds the approval permission
+approves (amended 2026-12-22, ADR-0228 and ADR-0211; before, a second
+authorized super-admin).
+Reusing the contribution correction maker-checker engine MUST enforce
+separation of duties at human/profile identity regardless of role switching.
+Ambiguous platform changes and moves between incomparable donor/missionary
+surfaces MUST count as platform widening. Approval MUST recheck the base
+fingerprint and server-owned editable-tuple allowlist; stale or concurrent
+decisions MUST fail without publishing. Platform-baseline rollback MUST pass
+the same classifier and approval. Audit MUST contain identifiers and policy
+metadata rather than rendered PII.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-c5cf8c77a4a6ac8832c2"></a>
+
+## Identity, Tenant, And Role Resolve Server-Side
+
+<!-- BEGIN CONTRACT {"id":"c5cf8c77a4a6ac8832c2","name":"Identity, Tenant, And Role Resolve Server-Side"} -->
+
+The platform MUST establish a request's identity, tenant, and role server-side
+from a validated session, and the client MUST NOT assert any of them. Protected
+operations MUST require a validated Supabase session (the server validates the
+user, not an unverified token or cookie claim), and the server MUST resolve the
+acting profile, tenant, and role — including staff subrole and tenant
+memberships — before running the operation.
+
+The role model is a fixed set: donor, missionary, staff, and admin, with staff
+subroles (finance, mobilizer, development, HR, member care) refining staff. A
+platform operator is not a role: the operator list that replaced `super_admin`
+lets a person run platform commands and grants no tenant data access by itself
+(amended 2026-12-22, ADR-0228). Portal-routing aliases are presentation only and MUST NOT
+be treated as authorization.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->

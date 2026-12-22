@@ -16,8 +16,9 @@ not sufficient.
 Normalize each finding into a strict, redacted envelope before channel
 rendering. Supabase owns channel and recipient configuration, stable dedupe,
 idempotency identity, delivery lifecycle, bounded attempts, expiry, and atomic
-leases. Email recipients resolve only from current `super_admin` profiles with
-an enabled app-owned preference. Email uses `@asym/email`; Discord uses a
+leases. Email recipients resolve only from current platform operators with an
+enabled app-owned preference (ADR-0228, ADR-0241; amended 2026-12-22, see
+Amendments). Email uses `@asym/email`; Discord uses a
 server-only `EVE_DISCORD_WEBHOOK_URL` that is never stored.
 
 Every enqueue and attempt rechecks current release, emergency, active-run,
@@ -33,3 +34,13 @@ response classes, never secrets or raw provider payloads.
 - Duplicate events converge on one durable record per destination and window.
 - Crashed deliveries are reclaimed after a lease expires; retries are bounded.
 - Mission Control exposes real safe state and platform-owner pause controls.
+
+## Amendments
+
+### 2026-12-22: Recipients are platform operators (ADR-0228, ADR-0241)
+
+[ADR-0228](./0228-platform-operators-and-support-grants.md) replaced the `super_admin` role with an operator list, and [ADR-0241](./0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)
+makes Eve internal to Asym's platform operators. This states the target, not
+what is built; the remaining work belongs to
+[AL-2910](https://github.com/Asymmetric-al/core/issues/2910). _(Dated history:
+the Decision originally said "current `super_admin` profiles".)_

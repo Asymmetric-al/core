@@ -34,10 +34,13 @@ Characterization (card, cover on): `$100` gift → charged `10330` cents.
 ## What stays blocked
 
 Live ACH and wallet confirmation stay blocked in checkout. The payment step
-may still show the matching quote. Recurring checkout stays coerced to
-one-time.
+may still show the matching quote. Monthly
+checkout starts a monthly card gift, and its intake
+(`packages/api/src/donate/guest/recurring-intake-handler.ts`) uses the same card
+quote. Giving is not open to donors on any hosted site.
 
-Staff `POST /api/donations` does not apply this policy.
+No staff path applies this policy. The staff write path, `POST /api/donations`,
+is retired; `GET /api/donations` only reads gifts.
 
 ## Recovery extras
 

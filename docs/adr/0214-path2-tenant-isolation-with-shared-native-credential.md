@@ -24,7 +24,7 @@ current source through Phase 12 and the Phase 3 projection boundary. Record-only
 or document grants do not expose history, wallet or lists; neither a profile
 role nor an unrelated active hat supplies fallback authority.
 
-Identity surfaces use the organization's designated verified home domain (amended 2026-11-24 by the owner's decision on tenant-owned domains) and Tenant Donor Account Brand. Site/default/referrer context cannot select identity or
+Identity surfaces use names Core controls (amended 2026-12-02, see Amendments) and the Tenant Donor Account Brand. Site/default/referrer context cannot select identity or
 access, and no donor portal enumerates other Tenants. Shared credential changes
 retain the existing Phase 12 security/currentness owner without propagating
 contacts or revealing other organizations. Native G01 and exact provider gates
@@ -51,6 +51,12 @@ Future tests must prove cross-Tenant negative cases across public, protected and
 privileged paths and show no widening from narrow grants. Host/brand correctness
 never replaces authorization. Physical project separation, passkeys and staff
 SSO remain future scope, not new foundation requirements.
+
+## Amendments
+
+### 2026-12-02: Identity surfaces stay on Core's own names
+
+The [owner decision of 2 December 2026 on sign-in](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) supersedes the 2026-11-24 wording of this record, which placed identity surfaces on the organization's designated verified home domain. Path 2 and its isolation rules are unchanged. How a person with donor memberships in several organizations reaches each donor account on Core's names is an open owner question.
 
 ## Related contracts
 

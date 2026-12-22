@@ -3,10 +3,11 @@
 ## Why
 
 Phase 2 reserved Site, locale, currency, and giving-attribution primitives, but
-Core still lacks the safe management product needed to operate multiple public
-ministry websites. Current code remains shaped around one host, mutable CMS
-heads, incomplete Site context, USD/two-decimal assumptions, and provider
-status. Extending those shapes would make domains, exact-locale publication,
+Core still lacks the complete management product needed to operate multiple
+public ministry websites. Merged so far: Site creation and on/off status (#2789,
+#2827), default Sites (#2803), DNS-proved name claims (#2932) and per-page public
+releases behind a closed gate (#2929, #3019). Current code still has incomplete
+locale context, USD/two-decimal assumptions, and provider-shaped status. Extending those shapes would make domains, exact-locale publication,
 donor currency, and old-address continuity brittle and unsafe.
 
 Phase 24 converts the completed founder grill into one implementation contract.
@@ -29,7 +30,7 @@ and cross-Tenant isolation through concurrency and provider uncertainty.
   Contract and a separate small Domain Critical Owner-Family Registry; ordinary
   untranslated content does not block and never falls back at runtime.
 - Add complete immutable Site Brand Versions, one stable Tenant Donor Account
-  Brand, exactly one designated verified Tenant home domain carrying the Donor Portal per activated Tenant/environment (amended 2026-11-24 by `adopt-tenant-owned-domains`), and one read-only Phase 17-owned message-readiness
+  Brand on a Donor Portal served only on Core's own names (amended 2026-12-02 by `adopt-tenant-owned-domains`, item 61), and one read-only Phase 17-owned message-readiness
   projection.
 - Add proof-qualified donor presentment currencies, exponent-safe Money,
   versioned native suggested amounts, and explicit donor transitions: currency
@@ -71,8 +72,10 @@ and cross-Tenant isolation through concurrency and provider uncertainty.
   accounting evidence.
 - Phase 23 must first supply or be reconciled to accepted equivalents for
   immutable Public Site Generation, Working Revision, Page placement, finite
-  transfer, lease fencing, and source-owner adapters. Open PR #1340 is evidence,
-  not merged authority.
+  transfer, lease fencing, and source-owner adapters. In the first release the
+  accepted equivalent of a generation is a per-page release and head (ADR-0229);
+  whole-Site generations are the later target. Open PR #1340 is evidence, not
+  merged authority.
 
 ## Out Of Scope
 

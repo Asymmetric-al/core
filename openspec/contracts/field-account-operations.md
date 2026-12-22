@@ -511,6 +511,66 @@ eligibility, and delivery before disclosure.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-77c72c24a7c8c162afcf"></a>
+
+## D3 Administrative Assessments Use One Prospective Non-stacking Profile
+
+<!-- BEGIN CONTRACT {"id":"77c72c24a7c8c162afcf","name":"D3 Administrative Assessments Use One Prospective Non-stacking Profile"} -->
+
+Every Tenant and Legal Entity MUST begin with an explicit immutable
+`No administrative assessment` profile. Missing or corrupt baseline
+configuration MUST be an integrity failure and MUST NOT silently resolve to
+zero or another profile.
+
+The product MUST support only the bounded ratified assessment methods and MUST
+resolve exactly one winning Administrative Assessment Profile for an exact
+Field Account and source occurrence. Specificity MUST be: exact Field Account;
+explicit worker-classification plus lifecycle-stage combination; one
+nonconflicting single axis; then Legal Entity/currency default. Equal-rank
+single-axis assignments selecting different profiles MUST emit the typed cause
+`assessment_profile_resolution_conflict`. D2's Support Close Readiness
+Projection alone MUST map that cause to `blocked_by_integrity`; D11 alone MUST
+own any durable exception case. Profiles and source-family treatments MUST
+replace, not stack with, one another.
+
+Assessment Periods MUST be monthly and per currency independently of Support
+Cycle cadence. Percentage components MUST be rounded once in currency minor
+units. A minimum/cap profile MUST calculate
+`monthly_target = min(max(raw_percentage_total, minimum_or_zero), cap_or_infinity)`
+and publish the difference as one period adjustment. Fixed, service, minimum,
+cap, and source-linked components MUST remain separately typed. Corrections
+MUST use original source/period coverage and append rather than mutate.
+
+The first successfully committed Support Cycle Close in strict contiguous close
+order whose exact through boundary reaches or passes an Assessment Period end
+MUST own that period's initial Determination. The Determination MUST total only
+source-linked percentage effects whose underlying Gross Support Allocations are
+credited to the live Field Account balance under D2 and whose
+source-effective instant falls within the exact half-open
+`[period_start, period_end)` interval. Its captured ingestion boundary MUST
+prove which facts were available. The Determination MUST exclude every
+unposted, processing, or unqualified fact and MUST NOT widen the Assessment Period,
+including when a delayed or consolidated close has captured next-period facts.
+A close MUST use compare-and-swap against the immediately preceding committed
+boundary; no later-boundary candidate may commit while an earlier boundary is
+open. Exactly one initial Determination MAY exist for the complete Tenant,
+Legal Entity, Field Account/assignment scope, currency, and Assessment Period
+key. The Determination MUST record the one resolved Profile Version, but Profile
+Version MUST NOT partition uniqueness. Semantic idempotency, the same-scope
+unique constraint, and compare-and-swap MUST make owner-close retry an exact
+replay and MUST prevent any concurrent or later close from creating a second
+determination. A delayed or consolidated close qualifies only when its manifest
+proves it is the next contiguous boundary and completely covers the intervening
+interval. Later-qualified in-period source facts MUST remeasure through
+append-only successors without widening or rewriting the original
+Determination.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-77cd5cfeb49f60f5f709"></a>
 
 ## D26 Records Schedules And Tenant Custody Exports Are Purpose-Owned Exact And Portable

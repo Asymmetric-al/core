@@ -276,6 +276,60 @@ Batch results MUST record summary counts, per-record status and reason, audit li
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-555108c918d9ff2e9292"></a>
+
+## High-Risk Contribution Actions Require A Granular Capability And Reason
+
+<!-- BEGIN CONTRACT {"id":"555108c918d9ff2e9292","name":"High-Risk Contribution Actions Require A Granular Capability And Reason"} -->
+
+High-risk contribution actions MUST resolve the granular server-side capability for the action, a reason, and a clear confirmation prompt enforced server-side.
+
+High-risk contribution actions MUST resolve the granular server-side capability
+for the action, a reason, and a clear confirmation prompt enforced server-side.
+For example, refunds require `contributions.run_refunds`, while Stripe replay
+requires `contributions.use_provider_actions`. The starter `Finance` role MUST
+hold both the preparation and the approval capabilities for refunds and
+posted-gift corrections, as the tenant administrator does
+(`docs/adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md`,
+30 November 2026). An organization MAY split its finance staff into separate
+preparer and approver roles. ADR-0245 does not name
+`contributions.use_provider_actions`, which stays with the tenant administrator
+(`docs/adr/0210-code-authoritative-capability-foundation.md`).
+Capability resolution follows `identity-and-access`; the legacy coarse
+`finance:manage_contributions` permission does not authorize refunds or Stripe
+replay.
+
+The non-suppressible high-risk actions include refunds, donor relinking,
+designation or fund correction, payment state correction, and Stripe replay.
+Organization or user prompt settings MUST NOT suppress the reason prompt for
+these actions.
+
+Under the 2026-11-30 founder amendment, unconfigured organizations MUST default
+to **single authorized finance approver execution (`one_approver`)** so an
+authorized finance approver/admin can execute refunds and posted-gift
+corrections directly (with mandatory reason, confirmation, and immutable audit
+always enforced, while junior staff without approver capabilities still submit
+requests for review). Organizations MAY prospectively opt into **two-person
+approval (`separation_of_duties`)** and/or a **dollar threshold** (requiring a
+second distinct human above `$X` or for selected high-risk / money-out actions).
+Mission Control MUST provide self-explanatory approval-policy UX/UI — both in
+governance settings and via a calm contextual link from contribution refund and
+correction screens — stating in plain language **what** the current mode means
+(distinguishing Core's built-in default from an organization choice), **why** an
+organization might enable two-person approval or a threshold, **where** to
+change it, and an exact before-saving consequence preview covering refunds,
+donor relinks, designation/amount corrections, existing pending requests, and
+audit history. Policy edits MUST apply prospectively and MUST NOT auto-execute
+already-pending requests. _(Note: shipped `approval-policy.ts` currently
+defaults to `separation_of_duties` and requires the tracked implementation
+update to align runtime code with this target contract.)_
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-5cd3a500e5ce27ee5c03"></a>
 
 ## Staff Can Initiate Contribution Refunds
@@ -719,6 +773,74 @@ posted gift matches a fund when its effective amount in that fund is non-zero
 after every appended correction; it no longer matches a fund its entire amount
 was moved out of, and a gift partly moved matches both funds, each with its own
 effective amount. Ordinary fund filters MUST exclude reserved `fee_cover` lines.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-f29cbbb16c90bd401cd2"></a>
+
+## Staff Can Initiate Contribution Refunds
+
+<!-- BEGIN CONTRACT {"id":"f29cbbb16c90bd401cd2","name":"Staff Can Initiate Contribution Refunds"} -->
+
+Staff who hold the `contributions.run_refunds` capability MUST be able to initiate a full or partial refund of a Stripe-backed contribution from Mission Control, executed server-side through Stripe.
+
+Staff who hold the `contributions.run_refunds` capability MUST be able to
+initiate a full or partial refund of a Stripe-backed contribution from Mission
+Control, executed server-side through Stripe. That capability is held by the
+starter `Finance` role, any role an organization gives refund approval, and the
+tenant administrator
+(`docs/adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md`,
+30 November 2026). The action MUST require
+`contributions.run_refunds`, a reason, and server-side confirmation, and MUST
+record the provider outcome truthfully without implying final refund completion
+before provider or webhook-confirmed truth supports it. Capability resolution
+follows `identity-and-access`.
+
+Under the 2026-11-30 founder amendment, unconfigured organizations MUST default
+to **single authorized finance approver execution (`one_approver`)** so an
+authorized finance approver/admin can initiate refunds directly (with mandatory
+reason, confirmation, and immutable audit), while organizations MAY opt into
+**two-person approval (`separation_of_duties`)** and/or a **dollar threshold**
+for refunds and high-risk corrections. Mission Control MUST clearly surface what
+the active refund approval posture means, why/where to change it, and the exact
+consequences of changing it.
+
+Refunds MUST run one gift at a time through the single-action contribution
+action contract. There is no bulk refund
+(`openspec/changes/restrict-contribution-batches-to-receipt-resend/`).
+Trust-sensitive Stripe identifiers and credentials MUST stay
+behind server-side boundaries.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-32f9b3d0d0f1680e20ae"></a>
+
+## Stripe Remains Payment Authority For Refund And Provider State
+
+<!-- BEGIN CONTRACT {"id":"32f9b3d0d0f1680e20ae","name":"Stripe Remains Payment Authority For Refund And Provider State"} -->
+
+Stripe MUST remain the payment execution and payment-method authority for
+Stripe-backed contributions. When refund or provider-replay outcomes are
+recorded, the platform MUST record Stripe outcomes honestly and MUST NOT imply
+final refund or payment-state completion before provider outcomes or
+webhook-confirmed operational truth supports it.
+
+Staff-initiated refund execution follows `Staff Can Initiate Contribution
+Refunds` and MUST stay unavailable to an organization until its refunds are
+activated (amended 2026-12-22 to match #3065 and #3347; before, this clause said
+that it was not yet part of the shipped path). Staff-initiated provider replay is
+not part of the shipped path and remains forward work.
+
+Trust-sensitive Stripe identifiers and credentials MUST remain behind
+server-side boundaries.
 
 <!-- END CONTRACT -->
 

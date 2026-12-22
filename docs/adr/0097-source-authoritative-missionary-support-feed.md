@@ -1,9 +1,9 @@
 # ADR-0097: Source-authoritative missionary support feed
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D8)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D8; amended 2026-11-30 by founder ruling)
 
 Phase 21 owns its existing finance-safe Missionary Support Activity Projection,
-separately through-dated per-currency Support Balances Projection, and their
+separately dated per-currency Support Balances Projection, and their
 closed external field floor. Phase 14 and Phase 16 remain the underlying
 supporter/recognition and commitment authorities already composed by Phase 21.
 Phase 28 may later contribute only separately ratified, independently versioned
@@ -33,15 +33,19 @@ authority is re-proved before every read and queued egress, and scope
 contraction denies future positive egress before downstream cleanup.
 
 D1-D7 remain binding projection constraints. The feed exposes only the exact
-source-authorized activity and Finance-confirmed balances already produced by
+source-authorized activity and live Field Account balances already produced by
 Phase 21. It never exports or re-evaluates Support Close Readiness, source
 settlement, payout, bank, accounting, assessment-policy, compensation-funding,
 reimbursement-obligation, payroll-draft, provider-operation, payment, or
 availability authority. D3 assessment presentation is copied from the
 source-owned result and never recalculated. D5 corrections, reversals, and
-reallocations remain append-only occurrences and complete atomic groups; open
-or provisional work cannot change a D1 Finance-confirmed balance. D6 amounts
-remain exact, ISO-labelled, independently through-dated currency lanes with no
+reallocations remain append-only occurrences and complete atomic groups; unposted
+or processing work cannot change the D1 live balance. _(Dated history,
+superseded 2026-11-30 by the live-balance ruling in
+[ADR-0090](./0090-finance-closed-field-account-cycles.md): the original D8
+wording exposed only Finance-confirmed balances, which open-cycle work could not
+change.)_ D6 amounts
+remain exact, ISO-labelled, independently dated currency lanes with no
 authoritative converted aggregate. D7 payroll grants, connections, adapters,
 operations, and evidence remain structurally separate from Phase 31 feed
 authorization.

@@ -2496,7 +2496,7 @@ Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-4da30
 
 The system SHALL satisfy this contract and the common safeguards in the canonical specification.
 
-Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-48993c36191470541f08` MUST apply without exception.
+Every clause in `openspec/contracts/missionary-workspace-depth.md#contract-a5597e1185675431be72` MUST apply without exception.
 
 #### Scenario: AC28-F34-01
 

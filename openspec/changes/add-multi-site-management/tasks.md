@@ -4,7 +4,10 @@
 
 - [ ] 1.1 Reconcile the merged Phase 2/5/12/13/16/17/20 contracts and the
       accepted equivalent of Phase 23 Public Site Generation, Working Revision,
-      Page placement, finite transfer, lease, and owner-adapter seams. Record
+      Page placement, finite transfer, lease, and owner-adapter seams. In the
+      first release that equivalent is a per-page release and head (ADR-0229);
+      wherever a task below names a generation, whole-Site generations are the
+      later target. Record
       every current-code conflict; do not treat open PR #1340 as shipped.
 - [ ] 1.2 Freeze the Phase 24 owner map, command/result vocabulary, stable
       identities, state machines, exact capabilities, the distinct Site Locale
@@ -42,7 +45,8 @@
 
 - [ ] 3.1 Build private Add Site and one-item exact-revision Copy a Page or
       Article, with descriptive purpose, Default Site staff preselection, no
-      inherited authority, and zero public/provider/money effect.
+      inherited authority, and zero public/provider/money effect. (Partly
+      merged: staff create Sites, #2789 and #2827; Copy is not built.)
 - [ ] 3.2 Build complete immutable Site Brand Version authoring, production-
       renderer preview, qualification, publish/restore-as-successor, safe asset
       failure, mandatory complete-version Go-live/public-generation gating, and
@@ -59,11 +63,13 @@
 
 ## 4. Tenant donor account and message projection
 
-- [ ] 4.1 Build one designated verified home domain (the Tenant Donor Portal Host; change `adopt-tenant-owned-domains`) per Tenant/environment,
-      host-only secure session/callback behavior, synthetic auth/recovery proof,
-      complete DNS/TLS/platform/callback/legal/support qualification,
-      successor-first replacement, neutral no-fallback host-loss behavior, and
-      separately governed support/recurring-cancellation access.
+- [ ] 4.1 Hand off from public Sites to the donor account on Core's own name
+      (item 61, 2 December 2026; change `adopt-tenant-owned-domains` task 7.3
+      owns the hand-off and the refusals on Tenant-owned names). Prove host-only
+      secure session/callback behavior, synthetic auth/recovery,
+      callback/legal/support qualification, and separately governed
+      support/recurring-cancellation access there. Build no Tenant-owned portal
+      host.
 - [ ] 4.2 Build one complete immutable Tenant Donor Account Brand covering every
       account/auth/recovery/error state; allow only bounded presentation inputs
       and safe Site attribution/return context.
@@ -139,7 +145,8 @@
 - [ ] 7.4 Build fresh seven-day 256-bit exact-host TXT proof, one-use challenge
       consumption, one-winner global claim, new private binding, non-enumerating
       conflicts, provider-after-claim preparation, and separate TLS/DNS/public
-      readiness.
+      readiness. (Partly merged through `adopt-tenant-owned-domains`: DNS-proved
+      claims and activation, #2932 and #2997. Check each item before ticking.)
 - [ ] 7.5 Build prepared same-Tenant Site-to-Site move with both-Site authority,
       unselected destination role, source Primary replacement, Moving adverse
       generation, atomic source/destination/global-head swap, persistent progress,

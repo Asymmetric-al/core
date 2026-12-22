@@ -7,7 +7,8 @@
 > preserved cross-phase evidence, not Phase 24 launch gates. The deferred D56
 > question remains outside this phase.
 
-**Status:** Specified; implementation pending.
+**Status:** Specified; partly merged, not complete (see Problem Statement). Public pages are not
+served on any hosted site until their release gate opens.
 **Tracker:** [GitHub issue #1431](https://github.com/Asymmetric-al/core/issues/1431).
 
 **Normative companions:** the repo-root glossary, accepted Phase 24 ADRs, the
@@ -19,14 +20,17 @@ code is migration evidence, not authority.
 
 ## Problem Statement
 
-Asym currently has Site, locale, and currency-shaped seams, but it does not yet
-have a safe staff product for operating several public ministry websites. A
-Tenant cannot reliably create and retire a second Site, prove and move custom
-domains, publish exact-locale experiences, manage donor presentment currencies,
-or understand how these actions affect public routes and giving. Existing
-runtime assumptions—one public host, host-blind or null-Site reads, mutable CMS
-heads, USD/two-decimal formatting, and provider-shaped status—are not adequate
-authority for public identity or money.
+Asym does not yet have a complete, safe staff product for operating several
+public ministry websites. Merged by 22 December 2026: every Tenant has a default
+Site (#2803), staff create Sites and turn them off and on (#2789, #2827), a
+Tenant claims a name after a DNS proof (#2932, closed by default), and public pages read immutable
+per-page releases (#2929, #3019) behind a closed release gate. A Tenant still
+cannot permanently retire a Site, move a domain between Sites, publish
+exact-locale experiences, manage donor presentment currencies, or understand how
+these actions affect public routes and giving. The older runtime assumptions—one
+public host, host-blind or null-Site reads, mutable CMS heads, USD/two-decimal
+formatting, and provider-shaped status—are not adequate authority for public
+identity or money.
 
 The result is risk on both sides of the product. Staff can be asked to reason
 about DNS, Vercel, Stripe, locale fallback, and route collisions without one
@@ -54,8 +58,8 @@ Web Studio while preserving strict domain ownership:
    small, code-owned critical-path contract; never substitute another locale
    at runtime.
 4. Give each Site complete immutable Brand Versions, while keeping one stable
-   Tenant Donor Account Brand and, for each activated environment, exactly one
-   designated verified home domain, which may also be a Site's Primary Site Domain (amended 2026-11-24).
+   Tenant Donor Account Brand on the donor account, which is served only on
+   Core's own names (amended 2026-12-02, item 61 of #2877).
 5. Let staff enable only proof-qualified presentment currencies and reviewed
    native suggested amounts. Let donors retain explicit currency control; a
    currency change preserves a target-valid schedule while clearing affected
@@ -132,7 +136,7 @@ Web Studio while preserving strict domain ownership:
 54. As a Site editor, I want a bounded Website appearance workspace with identity, semantic colors, compatible type, and finite style choices, so that I can create a strong brand without code or unrestricted CSS.
 55. As a Site editor, I want to copy compatible account-brand inputs into a Site draft once without live inheritance, so that starting quickly does not couple future brands.
 56. As a visitor or donor, I want optional image failure to fall back to trusted Site text and required brand corruption to block release, so that the platform never leaks another brand or a platform placeholder.
-57. As a donor, I want one current designated verified home domain, which may also serve a Site, in each activated environment and one stable Tenant Donor Account Brand across sign-in, recovery, history, documents, and recurring controls, so that entering from different Sites never fragments my account.
+57. As a donor, I want one donor account on Core's own name, reached from every Site, and one stable Tenant Donor Account Brand across sign-in, recovery, history, documents, and recurring controls, so that entering from different Sites never fragments my account.
 58. As a donor, I want the entry Site shown only as validated secondary context or a safe return action, so that Site branding never becomes account authorization.
 59. As Site staff, I want one compact read-only Messages readiness summary derived from the message owner, so that I can see exact exceptions without duplicating message configuration.
 60. As Site staff, I want message status to distinguish Ready, Uses compatible fallback, Needs attention, Checking, and Status unavailable, so that provider uncertainty is not presented as tenant misconfiguration.
@@ -346,13 +350,16 @@ Web Studio while preserving strict domain ownership:
   axis is incompatible with the target, the command writes nothing and explains
   the incompatibility rather than clearing or substituting it.
 - Each Tenant has one complete Tenant Donor Account Brand. Authenticated account
-  experiences for a Tenant/environment remain unavailable until exactly one designated verified home domain, which may also be a Site's Primary Site Domain, is active there (amended 2026-11-24); host replacement is
-  successor-first and host loss never redirects credentials or donors to a Site,
-  provider, Asym, or another Tenant. Neither host nor brand is required for
+  experiences, sign-in, callbacks and session cookies are served only on Core's own names, never on a Tenant-owned name (amended 2026-12-02 by item 61 of #2877; `adopt-tenant-owned-domains`). Sites hand off to them, and a return link goes
+  only to a public page on an active name of the same Tenant. Losing a
+  Tenant-owned name never redirects credentials. The account brand is not required for
   unrelated Site work. Site brand and entry Site may orient but never authorize
   or fragment account history.
 
 ### 8. Public routing, generations, and caches
+
+_First release: per-page immutable releases and heads stand in for the
+generations named here (ADR-0229). Whole-Site generations are the later target._
 
 - Locale-bearing routes use the trusted origin, optional permanent shared-host
   handle, fixed `/lang/`, lowercase exact canonical locale segment, and
@@ -615,7 +622,7 @@ Web Studio while preserving strict domain ownership:
   Adaptive Pricing authority, or a tenant-configurable provider matrix.
 - Site types, arbitrary settings blobs, behavior-changing purpose text, bulk
   Site clone, live preset/brand inheritance, generic theme engines, arbitrary
-  CSS/HTML/JavaScript, tenant plugins, or another renderer/serving head. Phase 42’s qualified finite Page composition and ministry-controlled source lane consume the existing Site/brand/cohort owners; they neither move Site-wide appearance into a Page save nor create a new theme/publication authority.
+  CSS/HTML/JavaScript, tenant plugins, or another renderer/serving head. Phase 42’s qualified finite Page composition consumes the existing Site/brand/cohort owners; it neither moves Site-wide appearance into a Page save nor creates a new theme/publication authority (ADR-0243 dropped the ministry-controlled source lane on 2026-11-30).
 - Automatic translation, visitor runtime fallback, browser-language routing,
   translation quality scoring, generic validation/issue ledgers, translation
   workflows, bulk or scheduled locale publication, or a locale readiness
@@ -698,7 +705,7 @@ Web Studio while preserving strict domain ownership:
 Per [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) ([AL-2912](https://github.com/Asymmetric-al/core/issues/2912)), Phase 24's immutable, data-only Brand Version architecture (zero custom CSS, bounded identity/color/typography/shape tokens) extends cleanly with a deterministic brand-resolution hierarchy:
 
 - **Per-Site Public Websites & Site-Scoped Public Giving (D53/D54/D57 preserved):** Each public Site keeps its own immutable **Site Brand Version** (optionally initialized by a one-time copy from the Tenant Brand Profile with zero live coupling), so a tenant operating multiple differently branded Sites serves each Site's exact admitted brand on that Site's pages and public giving flows.
-- **Tenant-Wide Portals (`Donor Dashboard` & `Missionary Workspace`, not Site-scoped):** One **Unified Tenant Brand Profile** governs the tenant-wide **Donor Dashboard** (`/donor-dashboard` or Ruling 6 `give.ministry.org`) and **Missionary Workspace** (`/missionary` or Ruling 6 `my.ministry.org`), and serves as the default fallback for home-domain public giving when no separate Site Brand Version is configured.
+- **Tenant-Wide Portals (`Donor Dashboard` & `Missionary Workspace`, not Site-scoped):** One **Unified Tenant Brand Profile** governs the tenant-wide **Donor Dashboard** and **Missionary Workspace**, both on Core's own names (amended 2026-12-02), and serves as the default fallback for public giving where no Site Brand Version applies.
 - Mandatory server-side WCAG 2.1 AA contrast validation (`>= 4.5:1` text, `>= 3:1` UI controls) with automatic foreground polarity; curated self-hosted fonts only (Ruling 7 safe); bounded corner-radius presets (`sharp` / `balanced` / `soft`).
 - Zero-FOUC SSR CSS custom property delivery mapped onto `packages/ui` (`base-maia` Zinc semantic variables) with locked Core layout, navigation, component ergonomics, and semantic status/safety colors (Mission Control `/admin` keeps Core Zinc operational defaults plus tenant logo/org identity badge in the header/sidebar).
 - Live light/dark preview across Public Giving, Donor Dashboard, and Missionary Workspace plus 1-click reset to Core defaults in Mission Control Brand Settings.

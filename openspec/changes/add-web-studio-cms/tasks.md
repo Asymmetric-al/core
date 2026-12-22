@@ -40,6 +40,10 @@ formal evidence closure.
 
 ## 2. D1 Public Generation And D12 Private Revision Foundation
 
+The first release publishes per-page immutable releases and moves their heads
+together (ADR-0229; merged by WP6 and WP7, public serving held at Gate 18). The
+generation compiler and head in 2.5 and 2.6 are the later target.
+
 - [ ] 2.1 Add stable Site-owned ordinary Page identity with immutable Page or
       Article family and sparse exact-locale Editorial/Placement lineages.
 - [ ] 2.2 Add independent typed Working Revisions, expected Source Revisions,
@@ -108,7 +112,7 @@ formal evidence closure.
 - [ ] 4.5 Add source-controlled Site-bound Presentation Package manifests,
       first-party qualification, public view-model/capability-island isolation,
       human ownership, supply-chain evidence, accessibility/performance/no-JS
-      proof, and last-known-good failure containment. Phase 42 verified ministry-controlled source consumes this owner; do not duplicate admission or require Git delivery for native CMS completion.
+      proof, and last-known-good failure containment. Ministry-supplied source is not accepted (ADR-0243).
 - [ ] 4.6 Add staff actual-content package preview and design-intent approval
       without package source, dependency, CSP or deployment controls.
 - [ ] 4.7 Add complete current-locale-cohort Site Presentation Activation

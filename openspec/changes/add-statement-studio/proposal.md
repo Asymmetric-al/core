@@ -81,8 +81,7 @@ pre-production environment/data gate.
 
 This change defines intended behavior and does not itself dispatch
 implementation. Epic #907 and children #908–#961 are published; #908–#910 are
-the separately approved `status:todo` + `ready-for-agent` frontier and
-#911–#961 remain `status:blocked`. Production remains blocked by the renderer,
+closed, and #911–#961 remain open and are not dispatched. Production remains blocked by the renderer,
 legal/finance/records/security, accessibility/archive, tenant-isolation,
 exact-byte, load/restore, and destructive-cutover proofs in the capability spec,
 and this change authorizes no further dispatch.

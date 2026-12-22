@@ -29,6 +29,20 @@ workflow.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-073146ad78ee6d5c2246"></a>
+
+## Authenticated Participant Journey Experience
+
+<!-- BEGIN CONTRACT {"id":"073146ad78ee6d5c2246","name":"Authenticated Participant Journey Experience"} -->
+
+The platform SHALL provide an authenticated, purpose-scoped My Journey experience for applicants and other approved workflow participants, implemented within an existing application surface without creating a second staff console. Participant access in the unified Supporter Portal (`apps/donor`, ADR-0245) MUST NOT imply missionary, donor, financial, or unrestricted CRM privileges. Mission Control remains the authoring, administration and operational-depth owner. Public entry forms may originate on the tenant website; private journey records and evidence MUST NOT become public content. Phase 34 MUST supply shared mechanisms and Phase 41 MUST supply application-specific accepted records and journey behavior. A predecessor admission model unable to represent the private purpose MUST gain an explicit compatible owner-approved successor before implementation; public-only anonymous access MUST NOT be widened.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-0c6e47aa546d2616f7fb"></a>
 
 ## Mission Control Provides One Review Operations And Settings Home
@@ -160,6 +174,37 @@ remaining pins and auto-pinning no replacement. After any curated set, staff
 MAY search all active organization-level funds by name or "general fund" in
 `Mod+K`. The global sidebar MUST exclude individual fund entries, and the
 missionary workspace MUST exclude organization-level fund views and setup.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-18b642a8149baf20e7ca"></a>
+
+## Multi-Site Management Lives In Staff Surfaces While Donor Accounts Stay Tenant-Wide
+
+<!-- BEGIN CONTRACT {"id":"18b642a8149baf20e7ca","name":"Multi-Site Management Lives In Staff Surfaces While Donor Accounts Stay Tenant-Wide"} -->
+
+Mission Control and Web Studio MUST present one connected Site-management
+experience: Mission Control owns operational Site, domain, locale, currency,
+availability, and owner-status work; Web Studio owns Site presentation and
+content authoring through Payload. Cross-surface links MUST preserve exact
+Tenant/Site context and authorization without duplicating source-owned settings,
+readiness, lifecycle, or audit truth.
+
+The authenticated Donor Portal MUST remain Tenant-wide with one Tenant Donor
+Account Brand. Sign-in, callbacks, session cookies, and the Donor Portal MUST be
+served only on names Core controls and MUST NOT be served on a Tenant-owned name
+(amended 2026-12-02 by the owner's decision on item 61 of issue #2877,
+superseding the 2026-11-24 home-domain clause). A public Site MAY hand off to
+Core's name for sign-in, and any return MUST target only a public page on an
+active name of the same Tenant. Entry Site MAY provide validated secondary attribution
+or a return action but MUST NOT create a Site-specific account, fragmented
+history, or authorization boundary. Public Site and Giving surfaces MAY use
+exact Site Brand and locale context while preserving one shared Tenant-wide
+checkout product structure.
 
 <!-- END CONTRACT -->
 

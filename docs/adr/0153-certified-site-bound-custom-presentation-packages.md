@@ -1,6 +1,6 @@
 # ADR-0153: Certified Site-bound custom Presentation Packages
 
-**Status:** Accepted (founder-ratified Phase 23 D9 C-prime-R, 2026-08-21)
+**Status:** Accepted (founder-ratified Phase 23 D9 C-prime-R, 2026-08-21); the 2026-09-22 ministry-controlled source amendment is superseded 2026-11-30 by [ADR-0243](./0243-declarative-web-studio-and-unified-tenant-brand-theming.md)
 
 ## Context
 
@@ -66,7 +66,9 @@ changes how source may be produced, not the proof required to admit it.
 > inaccessible motion, obscured giving, silent package substitution, mutable
 > production package pointers, or any second public truth or release authority.
 
-## Phase 42 source-author planning amendment — 2026-09-22
+## Superseded: Phase 42 source-author planning amendment — 2026-09-22
+
+_Superseded 2026-11-30 by [ADR-0243](./0243-declarative-web-studio-and-unified-tenant-brand-theming.md), which drops ministry-supplied source from Core's managed runtime. Kept as dated history. The lane in the Decision above, for packages built by Asym or an explicitly qualified partner, is unaffected._
 
 HA-A2/A4 explicitly support ministry-controlled conventional repositories and appointed accountable maintainers through [Phase 42’s source contract](../prds/web-studio-hybrid/presentation-sdk-and-source.md). This extends the source-author channel; the preceding Phase 23 lane’s admission, runtime and publication responsibilities are retained. A ministry can replace its developer without surrendering repository control or losing current CMS content.
 

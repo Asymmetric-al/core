@@ -1,4 +1,11 @@
-# Identity person anchor (inert)
+# Identity person anchor (removed)
+
+> **Removed on 25 November 2026.** `supabase/migrations/20261125050300_drop_persons_scaffold.sql`
+> dropped `public.persons`, both `person_id` columns, their constraints and their
+> field-policy rows. `public.parties` and `public.account_links` replace them
+> ([ADR-0213](../adr/0213-profile-claim-anchor-and-reserved-person-foundation.md)).
+> The sections on the anchor and the seams are history. The finding on
+> `profiles.tenant_id` at the end is still referenced.
 
 Owner: #2256 (#506 slice c). Migration:
 `supabase/migrations/20261025110000_person_anchor.sql`.

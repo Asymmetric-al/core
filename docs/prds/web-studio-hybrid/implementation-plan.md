@@ -4,9 +4,9 @@
 
 Generated from [tasks.json](contracts/tasks.json), with [checkpoints.json](contracts/checkpoints.json). The 27 original HA package IDs, deliverables, proofs and requirement assignments remain intact. `sourceDependencies` records the old research graph only; it MUST NOT drive implementation blocking. `checkpointDependencies` is the operative graph. A node such as `HA-5.3@WEB-VISUAL` is a checkpoint scope of the same package, not a renamed package or extra phase.
 
-WEB-VISUAL closes the complete standard-renderer product with Git credentials/build services absent. WEB-SOURCE closes conventional source delivery; WEB-HYBRID closes the integrated redesign/handoff. Common saving, preview, publication, operations, convergence, migration and usability must pass their visual scope independently of custom-source completion. The entire phase requires all three; a limited outline pilot is not WEB-VISUAL.
+WEB-VISUAL closes the complete standard-renderer product with Git credentials/build services absent. [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) retired WEB-SOURCE and WEB-HYBRID on 2026-11-30; their scopes are marked retired below and order no work. The phase requires WEB-VISUAL and Unified Tenant Brand Theming ([#2912](https://github.com/Asymmetric-al/core/issues/2912)); a limited outline pilot is not WEB-VISUAL.
 
-All implementation remains unchecked. Use TDD at the actual owner seam, restricted-role database and transaction/race proof, pinned browser/adapter/SSR tests, real source isolation and custody tests, representative staff evidence and production-shaped load/fault evidence. Scope-specific owner dependencies are in [owner-contracts.md](owner-contracts.md); all [integration cases](integration-scenarios.md) remain cumulative.
+All implementation remains unchecked. Use TDD at the actual owner seam, restricted-role database and transaction/race proof, pinned browser/adapter/SSR tests, media custody tests, representative staff evidence and production-shaped load/fault evidence. Scope-specific owner dependencies are in [owner-contracts.md](owner-contracts.md); all [integration cases](integration-scenarios.md) assigned to a WEB-VISUAL scope remain cumulative, and those assigned only to a retired scope order no work. The staff proof in HA-INT-14 stays, under HA-6.3@WEB-VISUAL.
 
 ## HA-1.1 — Reconcile the corrected baseline and exact owner amendments
 
@@ -144,6 +144,8 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-014, HW-015
 
+**Narrowed by ADR-0243 (2026-11-30):** The separate isolated origin is dropped; click-to-edit in the visual editor stays.
+
 - [ ] HA-3.3@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-2.3@WEB-VISUAL`, `HA-3.1@WEB-VISUAL`.
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
@@ -200,9 +202,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-021, HW-022, HW-042
 
-- [ ] HA-4.1@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-1.3@WEB-VISUAL`.
-
-All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
+**Dropped by ADR-0243 (2026-11-30).**
 
 ## HA-4.2 — Ingest exact source from durable authenticated events
 
@@ -214,9 +214,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-023, HW-024
 
-- [ ] HA-4.2@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-4.1@WEB-SOURCE`.
-
-All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
+**Dropped by ADR-0243 (2026-11-30).**
 
 ## HA-4.3 — Ship a professional developer starter and handoff guide
 
@@ -228,9 +226,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-020, HW-025, HW-046
 
-- [ ] HA-4.3@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-2.3@WEB-VISUAL`, `HA-2.4@WEB-VISUAL`.
-
-All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
+**Dropped by ADR-0243 (2026-11-30).**
 
 ## HA-4.4 — Run clean isolated builds with bounded supervision
 
@@ -242,9 +238,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-026
 
-- [ ] HA-4.4@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-4.2@WEB-SOURCE`, `HA-4.3@WEB-SOURCE`.
-
-All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
+**Dropped by ADR-0243 (2026-11-30).**
 
 ## HA-4.5 — Attach independent admission to the existing package owner
 
@@ -256,9 +250,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-027
 
-- [ ] HA-4.5@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-4.4@WEB-SOURCE`, `HA-2.4@WEB-VISUAL`.
-
-All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
+**Dropped by ADR-0243 (2026-11-30).**
 
 ## HA-5.1 — Prepare exact private working and whole-site review previews
 
@@ -271,7 +263,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 **Requirements:** HW-029, HW-030
 
 - [ ] HA-5.1@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-3.3@WEB-VISUAL`, `HA-3.4@WEB-VISUAL`, `HA-2.4@WEB-VISUAL`.
-- [ ] HA-5.1@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-5.1@WEB-VISUAL`, `HA-5.2@WEB-SOURCE`.
+- HA-5.1@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
 
@@ -285,9 +277,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-031
 
-- [ ] HA-5.2@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-4.5@WEB-SOURCE`.
-
-All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
+**Dropped by ADR-0243 (2026-11-30).**
 
 ## HA-5.3 — Join editorial and complete-cohort design activation to existing owners
 
@@ -300,7 +290,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 **Requirements:** HW-032, HW-033, HW-034
 
 - [ ] HA-5.3@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-5.1@WEB-VISUAL`, `HA-3.5@WEB-VISUAL`, `HA-3.6@WEB-VISUAL`.
-- [ ] HA-5.3@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-5.3@WEB-VISUAL`, `HA-5.1@WEB-HYBRID`.
+- HA-5.3@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
 
@@ -315,7 +305,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 **Requirements:** HW-035, HW-036
 
 - [ ] HA-5.4@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-3.1@WEB-VISUAL`, `HA-5.1@WEB-VISUAL`.
-- [ ] HA-5.4@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-5.4@WEB-VISUAL`, `HA-5.3@WEB-HYBRID`.
+- HA-5.4@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
 
@@ -330,7 +320,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 **Requirements:** HW-037
 
 - [ ] HA-5.5@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-5.3@WEB-VISUAL`.
-- [ ] HA-5.5@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-5.5@WEB-VISUAL`, `HA-5.3@WEB-HYBRID`.
+- HA-5.5@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
 
@@ -345,8 +335,8 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 **Requirements:** HW-038, HW-044, HW-045
 
 - [ ] HA-6.1@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-1.3@WEB-VISUAL`, `HA-5.1@WEB-VISUAL`.
-- [ ] HA-6.1@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-4.4@WEB-SOURCE`, `HA-5.2@WEB-SOURCE`.
-- [ ] HA-6.1@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-6.1@WEB-VISUAL`, `HA-6.1@WEB-SOURCE`, `HA-5.3@WEB-HYBRID`.
+- HA-6.1@WEB-SOURCE: retired by ADR-0243 (2026-11-30).
+- HA-6.1@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
 
@@ -361,7 +351,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 **Requirements:** HW-043
 
 - [ ] HA-6.2@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-1.3@WEB-VISUAL`, `HA-2.4@WEB-VISUAL`, `HA-5.3@WEB-VISUAL`.
-- [ ] HA-6.2@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-6.2@WEB-VISUAL`, `HA-5.3@WEB-HYBRID`.
+- HA-6.2@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
 
@@ -375,9 +365,11 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 
 **Requirements:** HW-047
 
+**Narrowed by ADR-0243 (2026-11-30):** The custom redesign and developer handoff are dropped; the staff proof stays.
+
 - [ ] HA-6.3@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-3.2@WEB-VISUAL`, `HA-3.4@WEB-VISUAL`, `HA-3.5@WEB-VISUAL`, `HA-3.6@WEB-VISUAL`, `HA-5.3@WEB-VISUAL`.
-- [ ] HA-6.3@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-4.3@WEB-SOURCE`, `HA-5.2@WEB-SOURCE`.
-- [ ] HA-6.3@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-6.3@WEB-VISUAL`, `HA-6.3@WEB-SOURCE`, `HA-5.3@WEB-HYBRID`.
+- HA-6.3@WEB-SOURCE: retired by ADR-0243 (2026-11-30).
+- HA-6.3@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.
 
@@ -392,7 +384,7 @@ All assigned checkpoint scopes and full requirement/scenario evidence must pass;
 **Requirements:** HW-048
 
 - [ ] HA-6.4@WEB-VISUAL: Standard admitted renderer and actual visual product. Git credentials, source capture/build service and optional Workflow Studio are absent. Include real saving, media/reuse/locale, preview, publication, schedules, containment, recovery, migration, accessibility, capacity and representative staff proof applicable to this task. Dependencies: `HA-5.4@WEB-VISUAL`, `HA-5.5@WEB-VISUAL`, `HA-6.1@WEB-VISUAL`, `HA-6.2@WEB-VISUAL`, `HA-6.3@WEB-VISUAL`.
-- [ ] HA-6.4@WEB-SOURCE: Conventional developer/source delivery: fresh clone, SDK, verified exact capture, credential-free isolated build, independent D9 admission, managed runtime availability, source replacement and operations. Shared visual foundations are consumed individually; this scope does not activate a Site. Dependencies: `HA-4.1@WEB-SOURCE`, `HA-4.2@WEB-SOURCE`, `HA-4.3@WEB-SOURCE`, `HA-4.4@WEB-SOURCE`, `HA-4.5@WEB-SOURCE`, `HA-5.2@WEB-SOURCE`, `HA-6.1@WEB-SOURCE`, `HA-6.3@WEB-SOURCE`.
-- [ ] HA-6.4@WEB-HYBRID: Actual custom redesign through D10 followed by independent staff editing/publication/recovery. Re-prove exact content preservation, complete locale cohort, runtime skew, current safety, disconnection and retention with the admitted custom artifact. Dependencies: `HA-6.4@WEB-VISUAL`, `HA-6.4@WEB-SOURCE`, `HA-5.4@WEB-HYBRID`, `HA-5.5@WEB-HYBRID`, `HA-6.1@WEB-HYBRID`, `HA-6.2@WEB-HYBRID`, `HA-6.3@WEB-HYBRID`.
+- HA-6.4@WEB-SOURCE: retired by ADR-0243 (2026-11-30).
+- HA-6.4@WEB-HYBRID: retired by ADR-0243 (2026-11-30).
 
 All assigned checkpoint scopes and full requirement/scenario evidence must pass; a single scope or fixture pass does not complete the entire work package.

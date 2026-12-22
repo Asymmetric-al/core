@@ -433,11 +433,12 @@ _Avoid_: public Site Generation, Presentation Package, Site theme code,
 per-page skin, live inherited Tenant brand, mutable brand overlay
 
 **Tenant Donor Portal Host** (Phase 4; Phase 24 D57):
-The one current verified Tenant-controlled HTTPS host for that Tenant's
-authenticated donor identity and self-service experience. It belongs to the
-Tenant rather than any Site, and its presence never supplies authentication,
-authorization, financial ownership, or legal identity.
-_Avoid_: Site portal domain, per-Site login host, platform-branded donor URL,
+The HTTPS name Core controls that serves every Tenant's authenticated donor
+identity and self-service experience; a Tenant's own names carry only its public
+website and guest giving (owner decision of 2 December 2026, item 61 of #2877;
+before, one verified Tenant-controlled host for each Tenant). Its presence never
+supplies authentication, authorization, financial ownership, or legal identity.
+_Avoid_: Site portal domain, per-Site login host, sign-in on a Tenant-owned name,
 host as Tenant authority
 
 **Tenant Donor Account Brand** (Phase 4; Phase 24 D58):
@@ -450,9 +451,10 @@ _Avoid_: Default Site brand as account identity, entry-Site portal skin, email
 Brand Kit as live portal authority, platform brand fallback
 
 **Tenant-brand-native surface** (Phase 4; Phase 24 D57-D58):
-A Tenant-facing experience whose visible domain and product identity are the
-Tenant's, using the Tenant Donor Account Brand on authenticated donor surfaces
-without Asym co-branding or a donor-visible platform fallback. It still states
+A Tenant-facing experience whose visible product identity is the Tenant's, using
+the Tenant Donor Account Brand on authenticated donor surfaces without Asym
+co-branding. Those surfaces are served on a name Core controls (item 61 of
+#2877, 2 December 2026); only public Site surfaces use the Tenant's own domain. It still states
 every legally required controller, merchant, processor, payment, security, and
 accessibility fact truthfully; those facts are not branding.
 _Avoid_: white label as hidden legal identity, platform-powered badge, branding
@@ -7421,12 +7423,13 @@ outcomes. A Workflow Run or task completion is not an application decision.
 application and onboarding work in an existing Asym application surface.
 
 **Web Studio** (Phases 23 and 42): The governed content-authoring product. Phase 23
-owns the CMS/publication foundation; Phase 42 adds visual and source-based authoring
-under the same content and publication authorities. It is distinct from Workflow Studio.
+owns the CMS/publication foundation; Phase 42 adds visual authoring and tenant brand
+theming under the same content and publication authorities (`ADR-0243`). It is distinct from Workflow Studio.
 
-**WEB-VISUAL / WEB-SOURCE / WEB-HYBRID** (Phase 42): Separately evidenced delivery
-checkpoints for native visual work, governed source delivery and their combined
-staff/developer journey. A checkpoint is not a capability grant or deployment flag.
+**WEB-VISUAL** (Phase 42): The separately evidenced delivery checkpoint for native
+visual work. A checkpoint is not a capability grant or deployment flag. WEB-SOURCE
+and WEB-HYBRID, the checkpoints for ministry source delivery and its combined
+staff/developer journey, were retired on 30 November 2026 (`ADR-0243`).
 
 **SMS operating profile** (Phase 43): An exact qualified provider, account, sender,
 market and purpose combination. It does not imply worldwide channel availability.
@@ -8069,7 +8072,8 @@ _Avoid_: tenant-facing Eve panel, tenant admin Eve access, global kill-switch by
 `Party`-keyed partner admission for `partners_only` Ministry Updates with zero
 financial-donor prerequisite: financial donors to that missionary are
 auto-approved, non-donor signups enter the missionary's approval queue, and
-missionaries/staff can directly invite supporters by email on `ministry.org`.
+missionaries/staff can directly invite supporters by email from `ministry.org`,
+with a link that opens on a name Core controls (amended 2026-12-02).
 Supports per-partner digest cadence, secure-email mode (notification-only email
 requiring login), and unlisted/private-only mode enforced by one shared read
 predicate across feeds and private media (`ADR-0231`).
@@ -8081,7 +8085,7 @@ secondary brand colors, curated self-hosted fonts, bounded corner radius; zero
 custom CSS) delivered server-side without FOUC across Public Giving, Donor
 Dashboard, and Missionary Workspace while locking Core layout, navigation,
 `base-maia` ergonomics, and semantic status/safety tokens. Web Studio stays
-100% declarative and visual (custom-coded websites use Ruling 6 + API/MCP).
+100% declarative and visual (custom-coded websites are hosted elsewhere and use API/MCP).
 _Avoid_: arbitrary tenant CSS, ministry-authored TSX compiled into Core runtime, contrast-failing brand saves
 
 **Managed Verified-Domain Email** (Phase 6/17; `ADR-0244`, ratified 2026-11-30):

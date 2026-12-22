@@ -1,6 +1,6 @@
 # ADR-0100: Layered Field Account integrity and cause-owned repair
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D11)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D11; amended 2026-11-30 by founder ruling)
 
 Phase 21 owns immutable source-addressed balanced Field Account Occurrences,
 their independently persisted bounded organization-control-side entries, the
@@ -30,7 +30,10 @@ and currency isolation, and deterministic rebuild over both:
 For the first post-activation close, `previous_cursor` is the canonical
 ingestion cursor captured and proved by the active Phase 21 D17 Opening Coverage
 Manifest, and opening continuity begins with that manifest's active
-Finance-confirmed position plus any separately covered append-only correction.
+opening position plus any separately covered append-only correction. _(Amended
+2026-11-30 by the live-balance ruling in
+[ADR-0090](./0090-finance-closed-field-account-cycles.md); before,
+"Finance-confirmed position".)_
 The first `[cycle_start, cycle_end)` starts at the one common operational through
 boundary proved across every predecessor source family. No imported history or
 in-flight occurrence may fall into neither interval or both intervals.
