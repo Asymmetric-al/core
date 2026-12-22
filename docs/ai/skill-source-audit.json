@@ -5906,7 +5906,7 @@
       "rawSkillHash": null,
       "lockHash": null,
       "entrypointHash": "4e19e9bc50128a7143cd9ce25d5c63ef1b4f929d9e8f620dbc3abfcdae02b9b8",
-      "treeHash": "21dd4857b1b8f0c6d60c729f1659d3c059e9ba246382bea8b01553336cab441a",
+      "treeHash": "40f9214bd77b81a1579405348eda00a7bc0bafd9fb6ab251cc8fd16436219a99",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -10271,8 +10271,8 @@
       "sourcePath": "docs/ai/skills/samson-factory/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "f52eb108208a38e2f209c96d39eb2b0fdc300c534a3baaffe40db235cf0bdd6c",
-      "treeHash": "7651795b759f819b4fa2191db708fd955731015a740c55518d0a1c76b74a9b29",
+      "entrypointHash": "028f8c44350ce900fdd4b71bb54aed9436dc1ef6989ab4925fef0a952eccd23b",
+      "treeHash": "05d60d5468584c49a5d4d179cac90f2bf285ca50f70850c2b31bd6978d660b6f",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",

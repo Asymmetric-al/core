@@ -332,7 +332,7 @@ new findings introduced by the integration or unrelated existing rules.
 Reviewed legacy counts live in
 `tooling/eslint-config/suppressions.json`, keyed by repository-relative file
 and new rule ID. Native ESLint owns suppression application. The wrapper and
-`verify:eslint` reject unrelated rule IDs, paths outside the six UI scopes,
+`verify:eslint` reject unrelated rule IDs, paths outside the five UI scopes,
 and counts that are not positive safe integers. The initial
 adoption inventory and actual remaining counts must be reviewed with the
 local diff; the presence of this file is not completion evidence.

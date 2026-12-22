@@ -314,7 +314,7 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
 - the TanStack Query pass (`turbo run lint:query --affected`, with
   `TURBO_SCM_BASE=origin/develop`, as typecheck) in the affected workspaces;
 - the UI bridge (`bun run lint:ui <workspaces>`) in each UI workspace whose
-  code, stylesheets or `components.json` changed, and in all six when
+  code, stylesheets or `components.json` changed, and in all five when
   `packages/ui` changed.
 
 It runs the whole `bun run lint` instead when the push changes
@@ -1115,7 +1115,9 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   activate the ruleset, then clear the classic setting. Every required check
   must report on `merge_group` while the queue is on. Require the queue by a
   ruleset, not the classic rule's own box, because the REST branch-protection
-  response does not show that box.
+  response does not show that box. GitHub offers the queue here only while the
+  repository is public and owned by an organization; a private repository needs
+  GitHub Enterprise Cloud.
 - `production` uses strict status checks and requires `ci-gate`, `e2e-gate`,
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.
