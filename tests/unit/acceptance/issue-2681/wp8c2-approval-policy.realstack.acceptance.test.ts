@@ -191,7 +191,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("defaults to strict approval without creating a policy row", () =>
+    it("asks staff without the approval capability for approval by default, without creating a policy row", () =>
       inTx(db, async () => {
         expect(
           answer(

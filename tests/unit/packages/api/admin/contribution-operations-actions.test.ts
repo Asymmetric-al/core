@@ -472,7 +472,9 @@ describe("contribution operations action executor", () => {
 
   it("executes donor relinks directly without filing a correction request under separation_of_duties and stronger-approval policies", async () => {
     for (const approvalPolicy of [
-      resolveCorrectionApprovalPolicy(null),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "separation_of_duties",
+      }),
       resolveCorrectionApprovalPolicy({
         ownership_mode: "separation_of_duties",
         suppressed_gates: [],
@@ -535,7 +537,9 @@ describe("contribution operations action executor", () => {
         reason: "Merged duplicate donor",
         confirmationToken: "confirm",
         payload: { donorId: "donor_new" },
-        approvalPolicy: resolveCorrectionApprovalPolicy(null),
+        approvalPolicy: resolveCorrectionApprovalPolicy({
+          ownership_mode: "separation_of_duties",
+        }),
         dependencies: {
           relinkDonor,
           appendAuditEvent: vi.fn(),

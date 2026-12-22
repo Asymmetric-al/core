@@ -149,6 +149,8 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
       try {
         await db.query("begin");
         const f = await fixture();
+        const strict = await setPolicy(f.admin, "separation_of_duties");
+        expect(strict.ok, strict.message).toBe(true);
 
         const prepared = await asCaller(db, f.admin, itemSql, [
           f.gift,

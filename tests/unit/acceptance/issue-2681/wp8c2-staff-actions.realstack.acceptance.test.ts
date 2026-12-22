@@ -385,6 +385,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it("applies direct corrections only when policy permits and commits the final approval with its ledger effect", () =>
     inTx(db, async () => {
       const f = await fixture();
+      await setPolicy(f.admin, "separation_of_duties");
       expect(
         readCommand(
           (await correctAnonymity(f.admin, f.gift, randomUUID())).rows[0],
@@ -2126,6 +2127,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const f = await fixture();
       const key = randomUUID();
       await enable(f.A.tenant);
+      await setPolicy(f.admin, "separation_of_duties");
 
       const pending = await batchItem(f.admin, f.gift, key, "refund", {
         amountCents: 900,
