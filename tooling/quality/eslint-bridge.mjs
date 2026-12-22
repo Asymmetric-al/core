@@ -38,17 +38,32 @@ async function runAll() {
   return Math.max(...statuses);
 }
 
-function runTool(command, args) {
-  const result = spawnSync(command, args, {
-    stdio: "inherit",
-    shell: false,
-  });
+function runNode(args, stdio = "inherit") {
+  const result = spawnSync(process.execPath, args, { stdio, shell: false });
 
   if (result.error) {
     throw result.error;
   }
 
   return lintStatus(result.status);
+}
+
+function runQueryWorkspaces() {
+  const args = [
+    path.join(root, "node_modules/turbo/bin/turbo"),
+    "run",
+    "lint:query",
+    "--concurrency=1",
+    "--continue=always",
+  ];
+
+  const status = runNode(args);
+
+  if (status === 1 && runNode([...args, "--dry=json"], "ignore") !== 0) {
+    return 2;
+  }
+
+  return status;
 }
 
 function checkedFile(file) {
@@ -91,12 +106,7 @@ function runBridge([mode, ...args]) {
   } else if (mode === "all") {
     return runAll();
   } else if (mode === "query-all") {
-    return runTool(process.execPath, [
-      path.join(root, "node_modules/turbo/bin/turbo"),
-      "run",
-      "lint:query",
-      "--concurrency=1",
-    ]);
+    return runQueryWorkspaces();
   } else if (
     mode !== "residual" &&
     (mode !== "residual-files" || args.length === 0)
@@ -121,7 +131,7 @@ function runBridge([mode, ...args]) {
     const empty = path.join(temporary, "suppressions.json");
     writeFileSync(empty, "{}\n");
 
-    return runTool(process.execPath, [
+    return runNode([
       path.join(root, "node_modules/eslint/bin/eslint.js"),
       "--no-config-lookup",
       "--config",

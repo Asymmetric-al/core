@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vitest";
 
+import manifest from "../../../package.json";
 import {
   invoke,
   policyFixture,
@@ -208,3 +209,57 @@ test("the root Query entry rejects unexpected Turbo options before task selectio
   expect(override.status, override.output).toBe(2);
   expect(override.output).toContain("Refused unexpected ESLint argument");
 });
+
+test(
+  "the Query bridge distinguishes invalid Turbo configuration from workspace findings",
+  { timeout },
+  () => {
+    writeFileSync(
+      path.join(directory, "package.json"),
+      JSON.stringify({
+        name: "query-fixture",
+        private: true,
+        packageManager: manifest.packageManager,
+        workspaces: ["packages/*"],
+        scripts: { "lint:query": manifest.scripts["lint:query"] },
+      }),
+    );
+
+    function workspace(name: string, status: number) {
+      const target = path.join(directory, "packages", name);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(
+        path.join(target, "package.json"),
+        JSON.stringify({
+          name,
+          scripts: {
+            "lint:query": `echo checked ${name} && exit ${status}`,
+          },
+        }),
+      );
+    }
+
+    const turbo = path.join(directory, "turbo.json");
+    writeFileSync(
+      turbo,
+      JSON.stringify({ tasks: { "lint:query": { cache: false } } }),
+    );
+    workspace("database", 1);
+    workspace("second", 1);
+    const findings = run(directory, "lint:query");
+    expect(findings.status, findings.output).toBe(1);
+    expect(findings.output).toContain("checked database");
+    expect(findings.output).toContain("checked second");
+
+    workspace("second", 2);
+    const mixed = run(directory, "lint:query");
+    expect(mixed.status, mixed.output).toBe(2);
+    expect(mixed.output).toContain("checked database");
+    expect(mixed.output).toContain("checked second");
+
+    writeFileSync(turbo, JSON.stringify({ invalidTaskGraph: true }));
+    const invalid = run(directory, "lint:query");
+    expect(invalid.output).toContain("invalidTaskGraph");
+    expect(invalid.status, invalid.output).toBe(2);
+  },
+);
