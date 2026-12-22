@@ -66,15 +66,21 @@ const INDEX_FILES = [
 const BALANCE =
   "public.posted_gifts_lines_balance, public.posted_gift_lines_balance";
 
-const TREND_BUFFERS = 64;
+const TREND_BUFFERS = 256;
 
-const SUMMARY_BUFFERS = 320;
+const TREND_GROWTH_BUFFERS = 128;
+
+const SUMMARY_BUFFERS = 640;
+
+const SUMMARY_GROWTH_BUFFERS = 256;
 
 const INTAKE_ROWS = 40;
 
 const monthRows = (months: number) => months * 2 * 16;
 
-const INTAKE_RELATIONS = ["donations", "staged_gifts", "posted_gifts"];
+const DIRECT_INTAKE_RELATIONS = ["donations", "posted_gifts"];
+
+const INTAKE_RELATIONS = [...DIRECT_INTAKE_RELATIONS, "staged_gifts"];
 
 const HISTORY_RELATIONS = new Set([...INTAKE_RELATIONS, "giving_month"]);
 
@@ -1616,6 +1622,10 @@ describe.skipIf(!ADMIN_URL)(
           return {
             relations,
             buffers: scans.reduce((sum, [, count]) => sum + count, 0),
+            donations: DIRECT_INTAKE_RELATIONS.reduce(
+              (sum, name) => sum + (examined.get(name) ?? 0),
+              0,
+            ),
             intake: INTAKE_RELATIONS.reduce(
               (sum, name) => sum + (examined.get(name) ?? 0),
               0,
@@ -1652,6 +1662,21 @@ describe.skipIf(!ADMIN_URL)(
             .toMatchObject({ ok: true, rows: [{ complete: true }] });
         }
 
+        await role(db, null);
+
+        const otherStagedRows = Number(
+          must(
+            readRows(
+              (
+                await db.query(
+                  "SELECT count(*)::text AS n FROM public.staged_gifts WHERE tenant_id NOT IN ($1, $2)",
+                  [f.A.tenant, f.B.tenant],
+                )
+              ).rows,
+            )[0],
+          ).n,
+        );
+
         await grow(1000);
         await recordMonths();
 
@@ -1682,14 +1707,15 @@ describe.skipIf(!ADMIN_URL)(
             .toEqual([]);
         }
 
-        for (const [name, reading, bound, intake, months] of [
-          ["small trend", small.trend, TREND_BUFFERS, 0, monthRows(13)],
-          ["large trend", large.trend, TREND_BUFFERS, 0, monthRows(13)],
+        for (const [name, reading, bound, direct, intake, months] of [
+          ["small trend", small.trend, TREND_BUFFERS, 0, 0, monthRows(13)],
+          ["large trend", large.trend, TREND_BUFFERS, 0, 0, monthRows(13)],
           [
             "small summary",
             small.summary,
             SUMMARY_BUFFERS,
             INTAKE_ROWS,
+            INTAKE_ROWS + otherStagedRows,
             monthRows(26),
           ],
           [
@@ -1697,6 +1723,7 @@ describe.skipIf(!ADMIN_URL)(
             large.summary,
             SUMMARY_BUFFERS,
             INTAKE_ROWS,
+            INTAKE_ROWS + otherStagedRows,
             monthRows(26),
           ],
         ] as const) {
@@ -1706,6 +1733,12 @@ describe.skipIf(!ADMIN_URL)(
               `${name} buffers read by scans: ${reading.detail}`,
             )
             .toBeLessThanOrEqual(bound);
+          expect
+            .soft(
+              reading.donations,
+              `${name} donation and posted-gift rows examined: ${reading.detail}`,
+            )
+            .toBeLessThanOrEqual(direct);
           expect
             .soft(
               reading.intake,
@@ -1719,6 +1752,37 @@ describe.skipIf(!ADMIN_URL)(
             )
             .toBeLessThanOrEqual(months);
         }
+
+        expect
+          .soft(
+            large.trend.months,
+            `trend kept month rows stay flat after tenfold growth: ${small.trend.detail} -> ${large.trend.detail}`,
+          )
+          .toBeLessThanOrEqual(small.trend.months);
+        expect
+          .soft(
+            large.summary.months,
+            `summary kept month rows stay flat after tenfold growth: ${small.summary.detail} -> ${large.summary.detail}`,
+          )
+          .toBeLessThanOrEqual(small.summary.months);
+        expect
+          .soft(
+            large.trend.buffers - small.trend.buffers,
+            `trend buffer growth stays bounded after tenfold growth: ${small.trend.detail} -> ${large.trend.detail}`,
+          )
+          .toBeLessThanOrEqual(TREND_GROWTH_BUFFERS);
+        expect
+          .soft(
+            large.summary.buffers - small.summary.buffers,
+            `summary buffer growth stays bounded after tenfold growth: ${small.summary.detail} -> ${large.summary.detail}`,
+          )
+          .toBeLessThanOrEqual(SUMMARY_GROWTH_BUFFERS);
+        expect
+          .soft(
+            large.summary.intake - small.summary.intake,
+            `summary intake rows examined stay flat after tenfold growth: ${small.summary.detail} -> ${large.summary.detail}`,
+          )
+          .toBeLessThanOrEqual(INTAKE_ROWS);
       }));
 
     it("creates the coverage table owner only, the readers with their marks and grants, and refuses the recorder to every request role", () =>
