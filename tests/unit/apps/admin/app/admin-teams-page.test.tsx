@@ -635,6 +635,15 @@ describe("Members screen", () => {
       const field = await view.findByLabelText("Private invitation link");
       assert.instanceOf(field, HTMLInputElement);
 
+      expect(
+        view.getByRole("dialog", {
+          name: /existing account/i,
+          description:
+            /sign in with the invited email address.*share.*privately/i,
+        }).textContent,
+      ).toMatch(
+        /revoke this invitation and invite them again once .*sender is ready/i,
+      );
       expect(field.value === handoffUrl && field.readOnly).toBe(true);
       expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
       expect(
@@ -738,6 +747,38 @@ describe("Members screen", () => {
     },
   );
 
+  function showPendingInvitation(
+    deliveryMode: string,
+    mailDelivery: string | null,
+  ) {
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("/invitations")
+          ? {
+              invitations: [
+                {
+                  id: "inv-status",
+                  tenant_id: "t-1",
+                  email: "pending@example.org",
+                  role: "missionary",
+                  staff_role: null,
+                  is_tenant_admin: false,
+                  purpose: "member_invite",
+                  delivery_mode: deliveryMode,
+                  status: "issued",
+                  created_at: "2026-12-01",
+                  expires_at: "2099-01-01",
+                  mail_delivery: mailDelivery,
+                },
+              ],
+            }
+          : { users: [] },
+    }));
+
+    return show();
+  }
+
   it.each([
     ["waiting", "Waiting to send"],
     ["sent", "Email sent"],
@@ -751,31 +792,7 @@ describe("Members screen", () => {
   ])(
     "shows %s from the pending invitation and how to reissue when needed",
     async (delivery, copy) => {
-      fetchMock.mockImplementation(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("/invitations")
-            ? {
-                invitations: [
-                  {
-                    id: "inv-status",
-                    tenant_id: "t-1",
-                    email: "pending@example.org",
-                    role: "missionary",
-                    staff_role: null,
-                    is_tenant_admin: false,
-                    purpose: "member_invite",
-                    delivery_mode: "email",
-                    status: "issued",
-                    created_at: "2026-12-01",
-                    expires_at: "2099-01-01",
-                    mail_delivery: delivery,
-                  },
-                ],
-              }
-            : { users: [] },
-      }));
-      const view = show();
+      const view = showPendingInvitation("email", delivery);
       await view.findByText("pending@example.org");
       expect(
         (await view.findByText(new RegExp(copy, "i"))).textContent,
@@ -786,6 +803,17 @@ describe("Members screen", () => {
       ).toBe(!["sent", "waiting"].includes(delivery));
     },
   );
+
+  it("keeps the new-account instructions on a pending handoff without showing the private link again", async () => {
+    const view = showPendingInvitation("member_handoff", null);
+    await view.findByText("pending@example.org");
+    expect(
+      view.getByText(/private link.*existing account/i).textContent,
+    ).toMatch(
+      /revoke this invitation and invite them again once .*sender is ready/i,
+    );
+    expect(view.queryByLabelText("Private invitation link")).toBeNull();
+  });
 
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
     const calls: { url: string; method: string; body: unknown }[] = [];
