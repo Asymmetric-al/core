@@ -268,10 +268,13 @@ export function ownMinistryEntry(command, frame, outerBlockHasHandler) {
   );
 }
 
+/** @typedef {readonly {function: string, reason: string}[]} ExceptionEntries */
+/** @typedef {Readonly<Record<string, {reason: string, digest: string}>>} ExceptionReviews */
+
 export function ownMinistryExceptions(
   commands,
-  entries = ownMinistryEntries,
-  reviewed = reviewedOwnMinistry,
+  entries = /** @type {ExceptionEntries} */ (ownMinistryEntries),
+  reviewed = /** @type {ExceptionReviews} */ (reviewedOwnMinistry),
   opens = () => true,
   helpers = {},
 ) {
@@ -346,8 +349,8 @@ export const isAssignmentReader = (command) =>
 
 export function preMembershipExceptions(
   commands,
-  entries = preMembershipEntries,
-  reviewed = reviewedPreMembership,
+  entries = /** @type {ExceptionEntries} */ (preMembershipEntries),
+  reviewed = /** @type {ExceptionReviews} */ (reviewedPreMembership),
 ) {
   const allowed = new Set();
   const failures = [];

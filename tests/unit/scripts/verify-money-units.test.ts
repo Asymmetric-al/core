@@ -4,6 +4,7 @@
  * empty temp cwd with a minimal explicit env, so developer .env files and the
  * Vitest process env cannot leak in. A local REST stub records requests.
  */
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
 import { spawn } from "node:child_process";
@@ -65,6 +66,7 @@ async function run(
   const address = server.address();
   assert(address !== null && !isString(address));
   const { port } = address;
+  allowUnitLoopback(`http://127.0.0.1:${port}`);
 
   const cwd = mkdtempSync(path.join(tmpdir(), "verify-money-units-"));
   dirs.push(cwd);

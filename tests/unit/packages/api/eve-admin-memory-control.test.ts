@@ -431,6 +431,89 @@ describe("Eve admin-memory control", () => {
       }),
     ).rejects.toMatchObject({ status: 409 });
   });
+
+  it.each([
+    "createEveAdminMemory",
+    "updateEveAdminMemory",
+    "deleteEveAdminMemory",
+    "setEveAdminMemoryAutoSave",
+  ] as const)(
+    "refuses %s without a tenant before any database call",
+    async (operation) => {
+      const controls =
+        await import("../../../../packages/api/src/eve/admin-memory/control");
+
+      const { client: supabaseAdmin, rpc } = eveRpcClient();
+      const missingTenant = { ...auth };
+      Reflect.deleteProperty(missingTenant, "tenantId");
+
+      await expect(
+        controls[operation]({
+          auth: missingTenant,
+          supabaseAdmin,
+          category: "preference",
+          title: "Updates",
+          content: "Prefer concise summaries.",
+          source: "manual",
+          entryId: "00000000-0000-4000-8000-000000000003",
+          expectedVersion: 1,
+          enabled: false,
+        }),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses excluded content without a tenant before writing audit evidence", async () => {
+    const { createEveAdminMemory } =
+      await import("../../../../packages/api/src/eve/admin-memory/control");
+
+    const { client: supabaseAdmin } = eveRpcClient();
+
+    await expect(
+      createEveAdminMemory({
+        auth: { ...auth, tenantId: "" },
+        supabaseAdmin,
+        category: "preference",
+        title: "Credential",
+        content: "password: do-not-copy-me",
+        source: "manual",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("refuses an owner outside the requested tenant without reading back the entry", async () => {
+    const { createEveAdminMemory } =
+      await import("../../../../packages/api/src/eve/admin-memory/control");
+
+    const otherTenant = "00000000-0000-4000-8000-000000000004";
+
+    const { client: supabaseAdmin, rpc } = eveRpcClient({
+      data: null,
+      error: { message: "eve_admin_memory_owner_tenant_mismatch" },
+    });
+
+    await expect(
+      createEveAdminMemory({
+        auth: { ...auth, tenantId: otherTenant },
+        supabaseAdmin,
+        category: "preference",
+        title: "Updates",
+        content: "Prefer concise summaries.",
+        source: "manual",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "create_eve_admin_memory",
+      expect.objectContaining({
+        p_actor_profile_id: auth.profileId,
+        p_tenant_id: otherTenant,
+      }),
+    );
+    expect(loadEntryMock).not.toHaveBeenCalled();
+  });
 });
 
 afterEach(() => {
