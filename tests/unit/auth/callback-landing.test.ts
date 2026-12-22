@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const held = vi.hoisted(() => ({
-  roles: [] as string[],
+  roles: new Array<string>(),
   operator: false,
   history: false,
   link: vi.fn(),

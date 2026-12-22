@@ -245,16 +245,20 @@ async function verifyCollectionRouteExpectation(
   page: Page,
   route: CollectionRouteExpectation,
 ) {
-  await (route.text
-    ? expect(
-        page
-          .getByText(route.text, { exact: true })
-          .filter({ visible: true })
-          .first(),
-      ).toBeVisible()
-    : expect(
-        page.getByRole("textbox", { name: route.textbox.name }),
-      ).toHaveValue(route.textbox.value));
+  if (route.text === undefined) {
+    await expect(
+      page.getByRole("textbox", { name: route.textbox.name }),
+    ).toHaveValue(route.textbox.value);
+
+    return;
+  }
+
+  await expect(
+    page
+      .getByText(route.text, { exact: true })
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
 }
 
 test.use({ trace: "off" });

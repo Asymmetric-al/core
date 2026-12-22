@@ -536,29 +536,15 @@ describe("contribution operations detail read model", () => {
     // Donor context renders for read-only gifts.
     expect(detail.donor).toMatchObject({ id: "donor_1", name: "Legacy Donor" });
 
-    const approveEntry = availabilityFor(detail, "approve_staged_gift");
-    expect(approveEntry.available).toBe(false);
-    expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
-    expect(approveEntry.nextStep).toMatch(/valid/i);
-
-    const receiptEntry = availabilityFor(detail, "resend_receipt");
-    expect(receiptEntry.available).toBe(false);
-    expect(receiptEntry.blockedReason).toMatch(/no staged gift/i);
-    expect(receiptEntry.nextStep).toMatch(/valid/i);
-    expect(approveEntry).toMatchObject({
-      available: false,
-      blockedReason:
-        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
-      nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
-    });
-    expect(receiptEntry).toMatchObject({
-      available: false,
-      blockedReason:
-        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
-      nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
-    });
+    for (const action of ["approve_staged_gift", "resend_receipt"] as const) {
+      expect(availabilityFor(detail, action)).toMatchObject({
+        available: false,
+        blockedReason:
+          "This gift has no finance review record, so you can't approve it or send a receipt here.",
+        nextStep:
+          "The gift record is valid and read-only. Check its payment status. Don't enter the gift again.",
+      });
+    }
 
     // Refund execution is wired (AL-265), but a gift without any provider
     // charge still has nothing to refund against.

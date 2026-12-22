@@ -1,16 +1,13 @@
-import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 import type { JsonObject } from "@asym/database/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   findWorkspaceRecord,
   findOwnDonor,
-  findProfileById,
   findProfileByUserId,
   linkedLoginsByParty,
   missionariesWithLoginProfiles,
 } from "../../../../../packages/api/src/shared/queries";
-import { TENANT_MEMBER_PAGE_SIZE } from "../../../../../packages/api/src/shared/tenant-members";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -19,10 +16,6 @@ import {
   StrictTableQuery,
   strictTableClient,
 } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-import {
-  memberPages,
-  memberRow,
-} from "../../../../fixtures/fake-service-client";
 
 function donorReader<Row extends JsonObject>(
   tables: ReturnType<typeof strictTableClient<Row>>,
@@ -89,24 +82,10 @@ function lookupClient(result: {
   const select = vi.fn<(columns: string) => void>();
   const eq = vi.fn<(column: string, value: string) => void>();
   const single = vi.fn();
-  const members = memberPages([memberRow({ profileId: "profile-404" })]);
 
   const supabase = createFakeSupabaseClient(
     checkedFetch(async (input, init) => {
       const { pathname, searchParams } = postgrestRequestUrl(input);
-
-      if (
-        pathname === "/rest/v1/rpc/tenant_member_profiles" &&
-        init?.method === "POST"
-      ) {
-        const args = jsonObjectSchema.parse(
-          await new Response(init.body).json(),
-        );
-
-        const { data } = await members("tenant_member_profiles", args);
-
-        return Response.json(data);
-      }
 
       const columns = searchParams.get("select");
 
@@ -163,27 +142,6 @@ function lookupClient(result: {
   };
 }
 
-/**
- * AL-2675 (WP2a sweep; NR-68): the profile lookups decide tenant membership
- * through `tenant_member_profiles`, never by filtering profiles on
- * `tenant_id`; the old assertions on that filter become assertions on the
- * membership read and on profiles read by id alone.
- */
-const memberRead = (args: { p_profile_ids?: string[] }) => [
-  "tenant_member_profiles",
-  {
-    p_tenant_id: "tenant-1",
-    p_profile_ids: null,
-    p_user_ids: null,
-    p_include_revoked: false,
-    p_role: null,
-    p_tenant_admin: null,
-    p_after_membership_id: null,
-    p_limit: TENANT_MEMBER_PAGE_SIZE,
-    ...args,
-  },
-];
-
 describe("api/shared/queries", () => {
   // Council round 1 on WP2a, F12: every caller passes the signed-in person's
   // login, whose membership the resolver has checked, so the lookup reads no
@@ -206,31 +164,6 @@ describe("api/shared/queries", () => {
     expect(mock.select).toHaveBeenCalledWith("id");
     expect(mock.eq.mock.calls).toEqual([["user_id", "user-1"]]);
     expect(mock.single).toHaveBeenCalledOnce();
-  });
-
-  it("returns null data when profile is not found", async () => {
-    const result = { data: null, error: { message: "No rows found" } };
-    const mock = lookupClient(result);
-
-    const response = await findProfileById(
-      mock.supabase,
-      "profile-404",
-      "tenant-1",
-    );
-
-    expect(response).toEqual({
-      ...result,
-      success: false,
-      count: null,
-      status: 400,
-      statusText: "Bad Request",
-    });
-    expect(mock.rpc).toHaveBeenCalledWith(
-      ...memberRead({ p_profile_ids: ["profile-404"] }),
-    );
-    expect(mock.from).toHaveBeenCalledWith("profiles");
-    expect(mock.select).toHaveBeenCalledWith("*");
-    expect(mock.eq.mock.calls).toEqual([["id", "profile-404"]]);
   });
 
   const person = { userId: "user-1", tenantId: "tenant-1" };

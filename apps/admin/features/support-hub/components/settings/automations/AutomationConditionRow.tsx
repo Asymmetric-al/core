@@ -69,7 +69,7 @@ function defaultForKind(
     }
 
     default: {
-      const _exhaustive: never = kind;
+      kind satisfies never;
 
       return { kind: "subject_contains", value: "" };
     }

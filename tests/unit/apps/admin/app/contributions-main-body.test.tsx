@@ -2535,3 +2535,44 @@ describe("contributions surface design tokens", () => {
     }
   });
 });
+
+describe("ContributionsMainBody row openers", () => {
+  it("keeps the gift row's button when its opener and needs-attention list change", () => {
+    const contribution = makeContribution();
+    const first = vi.fn<(row: Contribution) => void>();
+    const latest = vi.fn<(row: Contribution) => void>();
+
+    const view = render(
+      <ContributionsMainBody
+        data={[contribution]}
+        isLoading={false}
+        needsAttentionGroups={[]}
+        onSelectContribution={first}
+      />,
+    );
+
+    const opener = view.container.querySelector<HTMLElement>(
+      "[data-grid-row-primary]",
+    );
+
+    assert.isNotNull(opener);
+    opener.focus();
+
+    view.rerender(
+      <ContributionsMainBody
+        data={[contribution]}
+        isLoading={false}
+        needsAttentionGroups={[]}
+        onSelectContribution={latest}
+      />,
+    );
+
+    expect(
+      view.container.querySelector<HTMLElement>("[data-grid-row-primary]"),
+    ).toBe(opener);
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    expect(latest).toHaveBeenCalledWith(contribution);
+    expect(first).not.toHaveBeenCalled();
+  });
+});

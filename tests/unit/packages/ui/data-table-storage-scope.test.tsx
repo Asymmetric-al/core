@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook } from "@testing-library/react";
-import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AdvancedFilterState } from "../../../../packages/ui/components/shadcn/data-table/filters/types";
@@ -43,7 +42,7 @@ async function loadDocument(scope: typeof A | null) {
   window.history.replaceState(null, "", scope ? scope.addressPrefix : "/");
 
   if (scope) {
-    render(createElement(DocumentScopeProvider, { scope }, null));
+    render(<DocumentScopeProvider scope={scope}>{null}</DocumentScopeProvider>);
   }
 
   const [filters, resizing] = await Promise.all([
