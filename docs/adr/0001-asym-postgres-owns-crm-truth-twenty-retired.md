@@ -139,6 +139,23 @@ The full record-type ownership table lives in
 
 ## Amendments
 
+### 2026-12-22: The lockstep rule binds the CRM's own list only (#3550)
+
+- **Ruling:** the owner approved this change on 2026-12-22 together with the
+  shared vocabulary package, `@asym/ontology`. It narrows the "Lockstep rule"
+  of the 2026-10-24 amendment below and changes nothing else in this record.
+- **What moved:** `CrmIdentityConceptId` and `CRM_IDENTITY_CONCEPTS`, with the
+  same seventeen entries, now live in `packages/ontology/src/crm-concepts.ts`.
+  `@asym/api/crm` still exports them.
+- **What stays bound:** that list and `public.crm_link_entity_type` still
+  change together, append-only, and a new value there still needs its own
+  consumer and its own amendment here.
+  `tests/unit/packages/api/crm-identity-parity.test.ts` still fails the build
+  when the two differ.
+- **What is free:** the vocabulary may name any other concept in a list of its
+  own beside the CRM's. Such a concept needs no enum value and no amendment
+  here, and it cannot be the target of a CRM record link.
+
 ### 2026-11-10: Decision 3 reuse list reconciled with later rulings
 
 - **No new decision.** This records later accepted rulings and merged
