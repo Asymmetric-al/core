@@ -21,8 +21,6 @@ interface BoundAdminSession {
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_BOUND_SESSIONS = 500;
 
-const pendingRequestClients = new WeakMap<Request, RequestSessionClient>();
-
 const boundAdminSnapshots = new WeakMap<
   EveSessionAuthSnapshot,
   BoundAdminSession
@@ -50,22 +48,6 @@ function pruneExpiredSessions(now: number): void {
 
     boundAdminSessions.delete(oldest);
   }
-}
-
-export function registerPendingAdminRequestClient(
-  request: Request,
-  client: RequestSessionClient,
-): void {
-  pendingRequestClients.set(request, client);
-}
-
-export function takePendingAdminRequestClient(
-  request: Request,
-): RequestSessionClient | undefined {
-  const client = pendingRequestClients.get(request);
-  pendingRequestClients.delete(request);
-
-  return client;
 }
 
 export function bindAdminSnapshotClient(

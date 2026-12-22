@@ -298,6 +298,8 @@ describe("guardReset", () => {
           if (kind !== "disposable") {
             throw new Error(`refusing: ${kind}`);
           }
+
+          return { ok: true, kind };
         },
         localUrl: (target: { workdir: string | null }) => {
           seen.push(`local ${target.workdir}`);
