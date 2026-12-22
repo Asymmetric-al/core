@@ -269,7 +269,7 @@ describe("ci-integration workflow contract", () => {
     expect(testE2e).not.toContain("next start");
 
     expect(testE2e).toContain(
-      `continue-on-error: \${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}`,
+      `continue-on-error: \${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}`,
     );
     expect(testE2e).toContain(
       "NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co",
@@ -319,7 +319,7 @@ describe("ci-integration workflow contract", () => {
     const labels = runningScenarios.map((scenario) => scenario.label);
     expect(labels).toContain("pull_request same-repo -> production");
     expect(labels).toContain("push production");
-    expect(labels).toContain("pull_request same-repo -> develop");
+    expect(labels).not.toContain("pull_request same-repo -> develop");
     expect(labels).toContain("push develop");
     expect(labels).toContain("workflow_dispatch production");
 

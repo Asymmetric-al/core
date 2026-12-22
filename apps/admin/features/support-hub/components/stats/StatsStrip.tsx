@@ -54,7 +54,7 @@ export function StatsStrip({ inboxId = null }: StatsStripProps) {
         label="Open"
         value={openCount}
         {...metricState}
-        detail="Awaiting first reply"
+        detail="New and ongoing"
       />
       <MetricCard
         label="Unassigned"

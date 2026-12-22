@@ -23,7 +23,6 @@ export default async function RegisterPage() {
       appId="admin"
       enabled={false}
       title="Registration unavailable"
-      subtitle="Admin access is provisioned by invitation only."
       loginHref="/login"
     />
   );
