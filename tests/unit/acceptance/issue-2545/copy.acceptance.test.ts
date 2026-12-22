@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  copyProblems,
+  ratifiedCopy,
+  readGlossary,
+  scopeOf,
+} from "./copy-rules";
+import { DATA_TOOLS_STRINGS } from "./data-tools-strings";
+
+const problems = (text: string, about?: string) =>
+  copyProblems([about === undefined ? { text } : { text, about }]);
+
+describe("#2545 Data Tools copy check", () => {
+  it("passes every registered string", () => {
+    expect(DATA_TOOLS_STRINGS.length).toBeGreaterThan(0);
+    expect(copyProblems(DATA_TOOLS_STRINGS)).toEqual([]);
+  });
+
+  it("loads each Avoid entry with its term and its qualifier", () => {
+    const { headwords, avoid } = readGlossary();
+
+    expect(headwords).toHaveLength(93);
+    expect(new Set(avoid.map(({ headword }) => headword)).size).toBe(93);
+    expect(avoid).toEqual(
+      expect.arrayContaining([
+        {
+          words: "deadline",
+          headword: "End date",
+          qualifier: "in donor copy without a date",
+        },
+        {
+          words: "failed",
+          headword: "Needs attention",
+          qualifier: "for partial writes",
+        },
+        {
+          words: "quarantine",
+          headword: "Waiting row",
+          qualifier: "a Phase 13 money-matching term",
+        },
+        { words: "reversal", headword: "Import reversal" },
+        { words: "Undo import", headword: "Prepare reversal" },
+      ]),
+    );
+  });
+
+  it("passes every ratified string", () => {
+    const { headwords } = readGlossary();
+
+    expect(
+      copyProblems(ratifiedCopy(headwords).map((text) => ({ text }))),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "Done",
+    "Failed",
+    "Reversal prepared",
+    "Entered in error",
+    "readiness census",
+    "Source Snapshot Manifest",
+    "reversal deadline",
+    "Each phone column has a default country.",
+    "You can ask for one 14-day extension.",
+    "Your Practice runs stay on the Switch tab.",
+    "This gift is in a Gift batch.",
+    "Open Data Tools.",
+    "Remembered mappings",
+  ])("passes %j", (text) => {
+    expect(problems(text)).toEqual([]);
+  });
+
+  it.each([
+    "Undo import",
+    "undo  import",
+    "import wizard",
+    "completed with errors",
+    "dry run",
+    "Start a dry-run",
+    "import center",
+    "Data tools",
+    "Open Data tools to start.",
+    "The run finished.",
+    "Two batches are waiting.",
+    "Error",
+    "3 errors in this file",
+    "Map your columns",
+    "We mapped 4 columns",
+    "Dedupe people",
+    "Upsert people",
+  ])("refuses %j anywhere", (text) => {
+    expect(problems(text)).not.toEqual([]);
+  });
+
+  it.each([
+    "done",
+    "failed",
+    "error",
+    "default",
+    "defaults",
+    "deadline",
+    "quarantine",
+    "extension",
+    "census",
+    "preview",
+    "snapshot",
+    "staging",
+    "transfer",
+    "alias",
+    "ended",
+    "blocked",
+    "reversal",
+  ])("refuses the one-concept word %j outside the allowlist", (word) => {
+    expect(problems(`This import has a ${word} here.`)).not.toEqual([]);
+  });
+
+  it("keeps a qualified alternative to the term it belongs to", () => {
+    const text = "Ask someone with permission.";
+
+    expect(problems(text)).toEqual([]);
+    expect(problems(text, "Adopted email permission")).toEqual([
+      `${JSON.stringify(text)} uses "permission" (bare; collides with root \`Permission\`), avoided for Adopted email permission`,
+    ]);
+    expect(problems(text, "Not a term")).toEqual([
+      `${JSON.stringify(text)} names Not a term, which is not a glossary term`,
+    ]);
+  });
+
+  it("refuses every unqualified multi-word alternative anywhere", () => {
+    const entries = readGlossary().avoid.filter(
+      ({ words, qualifier }) => words.includes(" ") && qualifier === undefined,
+    );
+
+    expect(entries.length).toBeGreaterThan(100);
+    expect(
+      entries.filter(
+        (entry) =>
+          scopeOf(entry) !== "anywhere" ||
+          problems(`Now: ${entry.words}.`).length === 0,
+      ),
+    ).toEqual([]);
+  });
+});
