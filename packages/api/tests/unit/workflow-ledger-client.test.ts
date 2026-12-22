@@ -109,21 +109,24 @@ test("uses the supplied SDK client for the default inbound store and refuses a f
 
   await expect(
     recoverInboundReplies(client, tenant, verifiedAt, "unused", undefined, {
-      listReceivedEmails: async () => [
-        {
-          id: "mail",
-          message_id: "header",
-          from: "sender@example.org",
-          to: ["team@example.org"],
-          cc: null,
-          bcc: null,
-          subject: "Hello",
-          received_for: [],
-          created_at: received,
-          reply_to: null,
-          attachments: [],
-        },
-      ],
+      listReceivedEmails: async () => ({
+        complete: true,
+        messages: [
+          {
+            id: "mail",
+            message_id: "header",
+            from: "sender@example.org",
+            to: ["team@example.org"],
+            cc: null,
+            bcc: null,
+            subject: "Hello",
+            received_for: [],
+            created_at: received,
+            reply_to: null,
+            attachments: [],
+          },
+        ],
+      }),
       dispatchInboundMessage: async (_client, _tenant, id) => {
         dispatched.push(id);
 

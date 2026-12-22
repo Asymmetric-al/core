@@ -1,5 +1,3 @@
-export type ImportRowKind = "worker" | "fund" | "donor" | "gift";
-
 export type ImportWorkerSecurityLevel =
   | "standard"
   | "sensitive"
@@ -76,12 +74,6 @@ export type ImportBatchState =
 export type ImportActivePhase = "validate" | "apply" | "reverse";
 
 export type ImportPhase = ImportActivePhase | "purge";
-
-export type ImportOutcomeResult =
-  | "created"
-  | "unchanged"
-  | "archived"
-  | "skipped";
 
 export interface ImportSummaryCounts {
   worker: number;
@@ -214,8 +206,6 @@ export interface ImportApi {
 }
 
 export type ImportMethod = keyof ImportApi;
-
-export type ImportPostMethod = Exclude<ImportMethod, "read_import_batch">;
 
 export type ImportPostRequest =
   | { method: "issue_import_upload"; args: IssueImportUploadArgs }

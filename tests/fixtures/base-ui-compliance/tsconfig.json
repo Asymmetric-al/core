@@ -3,7 +3,7 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM"],
+    "lib": ["ES2023", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "types": ["node"],
     "strict": true,
     "skipLibCheck": true,
@@ -16,17 +16,17 @@
       "@/*": ["../../../packages/ui/*"],
       "nuqs/adapters/react": [
         "../../../packages/ui/node_modules/nuqs/dist/adapters/react.d.ts"
-      ]
-    }
+      ],
+      "@/components/app-shell": [
+        "../../../apps/missionary/components/app-shell"
+      ],
+      "@/components/navigation-search": [
+        "../../../apps/missionary/components/navigation-search"
+      ],
+      "@/app/*": ["../../../apps/missionary/app/*"],
+      "@/lib/route-policy": ["../../../apps/missionary/lib/route-policy"]
+    },
+    "allowImportingTsExtensions": true
   },
-  "include": [
-    "playwright.config.ts",
-    "specs/**/*.ts",
-    "pdf-modernization-main.tsx",
-    "admin-shell-main.tsx",
-    "admin-shell-runtime-stub.tsx",
-    "styles.d.ts",
-    "ui-utilities-main.tsx",
-    "kanban-main.tsx"
-  ]
+  "include": ["**/*.ts", "**/*.tsx", "**/*.mts"]
 }

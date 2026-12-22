@@ -266,14 +266,6 @@ export function isTileAllowed(
   return tile.roles.includes(role);
 }
 
-export function getTileById(id: string): Tile | undefined {
-  return tiles.find((tile) => tile.id === id);
-}
-
-export function getTilesByRole(roles: Role[]): Tile[] {
-  return tiles.filter((tile) => tile.roles.some((r) => roles.includes(r)));
-}
-
 /** The tile's shortcuts this role may follow. */
 export function quickActionsForRole(tile: Tile, role: Role): QuickAction[] {
   return tile.quickActions.filter(

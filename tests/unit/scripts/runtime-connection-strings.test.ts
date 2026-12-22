@@ -488,14 +488,12 @@ describe("runtime connection-string check (WP1 exit)", () => {
     const stdoutMarker = "STDOUT_SECRET_BODY_MARKER_456";
 
     const failingRun = vi.fn(() => {
-      const error = new Error(
-        `Command failed: vercel api /v10/projects/admin/env\n${stderrMarker}`,
-      ) as Error & { status?: number; stderr?: string; stdout?: string };
-
-      error.status = 2;
-      error.stderr = stderrMarker;
-      error.stdout = stdoutMarker;
-      throw error;
+      throw Object.assign(
+        new Error(
+          `Command failed: vercel api /v10/projects/admin/env\n${stderrMarker}`,
+        ),
+        { status: 2, stderr: stderrMarker, stdout: stdoutMarker },
+      );
     });
 
     let cliError: unknown;
@@ -670,14 +668,10 @@ process.exit(7);
     const exitCode = main({
       scope: "asymmetric-al",
       run: () => {
-        const error = new Error(`Command failed: ${secretStderr}`) as Error & {
-          status?: number;
-          stderr?: string;
-        };
-
-        error.status = 3;
-        error.stderr = secretStderr;
-        throw error;
+        throw Object.assign(new Error(`Command failed: ${secretStderr}`), {
+          status: 3,
+          stderr: secretStderr,
+        });
       },
       log: (line: string) => {
         logs.push(line);

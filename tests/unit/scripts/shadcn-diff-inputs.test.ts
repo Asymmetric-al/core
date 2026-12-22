@@ -204,18 +204,23 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
   it("selects a change to shadcn, its dependency tree, the UI workspace or resolution settings", () => {
     for (const change of [
       (value: Lock) => {
+        assert.isDefined(value.packages.shadcn);
         value.packages.shadcn[0] = "shadcn@4.23.0";
       },
       (value: Lock) => {
+        assert.isDefined(value.packages["@shadcn/registry"]);
         value.packages["@shadcn/registry"][3] = "sha512-other";
       },
       (value: Lock) => {
+        assert.isDefined(value.packages["@shadcn/registry/zod"]);
         value.packages["@shadcn/registry/zod"][0] = "zod@4.2.0";
       },
       (value: Lock) => {
+        assert.isDefined(value.packages["shadcn/cn"]);
         value.packages["shadcn/cn"][0] = "cn@0.2.5";
       },
       (value: Lock) => {
+        assert.isDefined(value.packages.zod);
         value.packages.zod[0] = "zod@3.26.0";
       },
       (value: Lock) => {

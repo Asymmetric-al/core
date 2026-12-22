@@ -355,6 +355,8 @@ function fakeResponse(status: number, body: unknown, url = BASE_URL) {
   };
 }
 
+type FileWriteLog = { fixtureWrites: string[]; otherWrites: string[] };
+
 export class World {
   cfg: WorldConfig;
   dialogOpen = false;
@@ -378,7 +380,10 @@ export class World {
     handler: (route: unknown, req: unknown) => void | Promise<void>;
   }[] = [];
   vfs: Map<string, Buffer>;
-  fsLog = { fixtureWrites: [] as string[], otherWrites: [] as string[] };
+  fsLog: FileWriteLog = {
+    fixtureWrites: [],
+    otherWrites: [],
+  };
 
   constructor(cfg: Partial<WorldConfig> = {}, vfs = new Map<string, Buffer>()) {
     this.cfg = { ...DEFAULT_WORLD, ...cfg };
@@ -2378,8 +2383,8 @@ export async function runTest(
       parallelIndex: 0,
       outputDir: out,
       outputPath: (...s: string[]) => path.join(out, ...s),
-      annotations: [] as unknown[],
-      attachments: [] as unknown[],
+      annotations: [],
+      attachments: [],
       attach: async () => undefined,
       skip: t.skip,
       fixme: t.fixme,
