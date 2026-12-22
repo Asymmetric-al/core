@@ -580,8 +580,8 @@ function SitesSection({
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Domain</TableHead>
-                <TableHead>Footer credit</TableHead>
+                <TableHead className="max-sm:hidden">Domain</TableHead>
+                <TableHead className="max-sm:hidden">Footer credit</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -594,7 +594,19 @@ function SitesSection({
                 return (
                   <TableRow key={site.id}>
                     <TableCell>
-                      <span className="font-medium">{site.name}</span>
+                      <span className="font-medium max-sm:whitespace-normal max-sm:wrap-anywhere">
+                        {site.name}
+                      </span>
+                      <span className="mt-1 flex flex-col gap-0.5 text-xs whitespace-normal text-muted-foreground sm:hidden">
+                        <span className="break-all">
+                          {site.primary_domain === null
+                            ? "No domain connected"
+                            : `Domain ${site.primary_domain}`}
+                        </span>
+                        <span>
+                          Footer credit {site.footer_credit ? "on" : "off"}
+                        </span>
+                      </span>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1.5">
@@ -606,14 +618,14 @@ function SitesSection({
                         ) : null}
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-sm:hidden">
                       {site.primary_domain ?? (
                         <span className="text-muted-foreground">
                           Not connected
                         </span>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-sm:hidden">
                       <Badge
                         variant={site.footer_credit ? "secondary" : "outline"}
                       >
@@ -621,7 +633,7 @@ function SitesSection({
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-end gap-2 max-sm:flex-col max-sm:items-end">
                         <Button
                           type="button"
                           variant="outline"

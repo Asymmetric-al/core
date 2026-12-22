@@ -102,23 +102,13 @@ export type SupportConversationStatus =
 
 export type SupportPriority = (typeof SUPPORT_PRIORITIES)[number];
 
-export type SupportChannel = (typeof SUPPORT_CHANNELS)[number];
-
 export type SupportInboxView = (typeof SUPPORT_INBOX_VIEWS)[number];
 
 export type SupportInboxLayout = (typeof SUPPORT_INBOX_LAYOUTS)[number];
 
 export type SupportInboxSection = (typeof SUPPORT_INBOX_SECTIONS)[number];
 
-export type SupportLastMessageDirection =
-  (typeof SUPPORT_LAST_MESSAGE_DIRECTIONS)[number];
-
 export type SupportLabelTone = (typeof SUPPORT_LABEL_TONES)[number];
-
-export type SupportMessageType = (typeof SUPPORT_MESSAGE_TYPES)[number];
-
-export type SupportMessageDirection =
-  (typeof SUPPORT_MESSAGE_DIRECTIONS)[number];
 
 export type SupportMessageDeliveryState =
   (typeof SUPPORT_MESSAGE_DELIVERY_STATES)[number];
@@ -536,14 +526,8 @@ export type SupportContactRef = z.output<typeof supportContactRefSchema>;
 
 export type SupportParticipant = z.output<typeof supportParticipantSchema>;
 
-export type SupportEmailHeaders = z.output<typeof supportEmailHeadersSchema>;
-
 export type SupportMessageAttachment = z.output<
   typeof supportMessageAttachmentSchema
->;
-
-export type SupportRichTextPayload = z.output<
-  typeof supportRichTextPayloadSchema
 >;
 
 export type SupportMessage = z.output<typeof supportMessageSchema>;
