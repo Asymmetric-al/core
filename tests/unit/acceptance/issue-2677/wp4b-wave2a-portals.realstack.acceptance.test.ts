@@ -685,6 +685,10 @@ describe.skipIf(!ADMIN_URL)(
           [ids.activityA, ids.tenantA, ids.donorA],
         );
         await admin.query(
+          "UPDATE public.parties SET security_level_source = 'manual' WHERE tenant_id = $1 AND id = $2",
+          [ids.tenantA, ids.partyMissA],
+        );
+        await admin.query(
           `INSERT INTO public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id)
            VALUES ($1, $2, 'update', 'automatic', 'fixture automatic', $3, $4)`,
           [ids.tenantA, ids.workerA, ids.userMissA, ids.memMissA],

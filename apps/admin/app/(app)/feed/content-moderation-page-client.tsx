@@ -411,7 +411,7 @@ function Posts({
                         {authorName(post.author)}’s updates{" "}
                         {policies.get(post.ministry_assignment_id) ===
                         "automatic"
-                          ? "publish without review"
+                          ? "publish without review if staff have confirmed the missionary’s security level as Standard"
                           : "wait for review"}
                       </p>
                       {canSetPolicy ? (
@@ -568,7 +568,8 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
           <AlertTitle>Updates wait for review</AlertTitle>
           <AlertDescription>
             A missionary’s update reaches partners once someone other than its
-            author approves it, unless their publication policy publishes it
+            author approves it, unless staff have confirmed the missionary’s
+            security level as Standard and their publication policy publishes it
             without review. Hiding, pinning and deleting are not connected here
             yet. Website ministry updates are managed separately in Web Studio.
           </AlertDescription>

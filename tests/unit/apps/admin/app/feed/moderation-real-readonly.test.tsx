@@ -223,6 +223,11 @@ test("shows the review queue (AL-2680) and comments with capped-list disclosures
   ).toBe("true");
   expect(screen.getByText("Real comment")).toBeTruthy();
   expect(screen.getByText("Updates wait for review")).toBeTruthy();
+  expect(
+    screen.getByText(
+      /unless staff have confirmed the missionary’s security level as Standard and their publication policy publishes it without review\./,
+    ),
+  ).toBeTruthy();
 
   const postsMetric = within(
     screen.getByRole("region", { name: "Moderation summary" }),
