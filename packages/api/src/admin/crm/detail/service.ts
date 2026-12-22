@@ -9,6 +9,7 @@ import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gif
 import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/operations";
+import { loadStaffReceiptDeliveryStates } from "../../contribution-shared/receipt-delivery-state";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
 
@@ -485,7 +486,7 @@ export async function getAdminCrmDonorDetail(input: {
 
   const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
 
-  const [linkResult, sharedInputs] = await Promise.all([
+  const [linkResult, sharedInputs, receiptStates] = await Promise.all([
     stagedGiftIds.length > 0
       ? input.sessionClient
           .from("donation_crm_links")
@@ -512,6 +513,7 @@ export async function getAdminCrmDonorDetail(input: {
         donor.ministry_assignment_id,
       ],
     }),
+    loadStaffReceiptDeliveryStates(input.sessionClient, donationIds),
   ]);
 
   assertNoError(linkResult.error, "Failed to load donation CRM links.");
@@ -612,6 +614,7 @@ export async function getAdminCrmDonorDetail(input: {
       },
       viewerCapabilities: input.viewerCapabilities ?? [],
       approvalPolicy,
+      currentReceipt: receiptStates.get(donation.id),
       isLineBasedGift: donation.intake_format === "line_based",
       isPostedLineBasedGift:
         sharedInputs.postedDonationIds.has(donation.id) ||

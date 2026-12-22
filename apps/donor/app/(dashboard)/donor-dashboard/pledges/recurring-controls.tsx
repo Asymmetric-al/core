@@ -7,7 +7,10 @@ import {
 import { DonorCommitment } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
 import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
-import type { MonthlyCardSetup as Setup } from "@asym/database/hooks";
+import type {
+  MonthlyCardSetup as Setup,
+  MonthlyGiftSource,
+} from "@asym/database/hooks";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
@@ -187,16 +190,18 @@ function CardSetup({
 
 function Controls({
   donorId,
+  source,
   gift,
   wallet,
   notify,
 }: {
   donorId: string;
+  source: MonthlyGiftSource;
   gift: Gift;
   wallet: boolean;
   notify: (kind: Notice) => void;
 }) {
-  const mutation = useMonthlyChange(donorId, gift.group_id);
+  const mutation = useMonthlyChange(donorId, gift.group_id, source);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [amount, setAmount] = useState("");
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -481,11 +486,13 @@ function focusHeading(heading: HTMLHeadingElement | null) {
 function MonthlyGift({
   gift,
   donorId,
+  source,
   wallet,
   focus,
 }: {
   gift: Gift;
   donorId: string;
+  source: MonthlyGiftSource;
   wallet: boolean;
   focus: boolean;
 }) {
@@ -563,6 +570,7 @@ function MonthlyGift({
               key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${gift.can_edit}-${gift.can_request_stop}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
               gift={gift}
               donorId={donorId}
+              source={source}
               wallet={wallet}
               notify={setNotice}
             />
@@ -589,17 +597,21 @@ function MonthlyGift({
 
 export function MonthlyGifts({
   donorId,
+  source = "portal",
   wallet = false,
   hasLegacy,
   children,
 }: {
   donorId: string;
+  source?: MonthlyGiftSource;
   wallet?: boolean;
   hasLegacy: boolean;
   children: ReactNode;
 }) {
-  const query = useDonorRecurring(donorId, (rows) =>
-    DonorCommitment.array().parse(rows),
+  const query = useDonorRecurring(
+    donorId,
+    (rows) => DonorCommitment.array().parse(rows),
+    source,
   );
 
   const [focusGift, setFocusGift] = useState<string>();
@@ -689,6 +701,7 @@ export function MonthlyGifts({
           key={gift.group_id}
           gift={gift}
           donorId={donorId}
+          source={source}
           wallet={wallet}
           focus={focusGift === gift.group_id}
         />
