@@ -54,10 +54,15 @@ export async function asService(
   params: unknown[] = [],
 ) {
   await db.query(
-    `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true)`,
+    `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true),
+            set_config('request.jwt.claim.role', 'service_role', true),
+            set_config('app.current_tenant_id', '', true)`,
   );
   const answer = await asRoleInTx(db, "service_role", sql, params);
-  await db.query("SELECT set_config('request.jwt.claims', '', true)");
+  await db.query(
+    `SELECT set_config('request.jwt.claims', '', true),
+            set_config('request.jwt.claim.role', '', true)`,
+  );
 
   return answer;
 }
