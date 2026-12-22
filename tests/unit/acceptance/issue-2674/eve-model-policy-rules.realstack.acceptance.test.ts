@@ -188,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `SELECT id, actor_id, actor_profile_id, actor_role, initiator_type, initiator_id,
                     governance_state_version::int AS version, action, target, result,
-                    change_summary::jsonb AS change
+                    change_summary::jsonb AS change, evidence_summary::jsonb AS evidence
                FROM public.eve_audit_events WHERE tenant_id = $1`,
             [who.tenant],
           )
@@ -282,6 +282,16 @@ describe.skipIf(!ADMIN_URL)(
           ]) {
             await eveSwitch(db, name, true);
             const before = await state();
+            const version = (await governance())?.version;
+
+            const switches = readRows(
+              (
+                await db.query(
+                  "SELECT kill_switch_state AS state FROM public.eve_governance_state",
+                )
+              ).rows,
+            )[0]?.state;
+
             const audit = randomUUID();
 
             await expect(run(policy, id, audit), name).resolves.toBe(answer);
@@ -300,7 +310,7 @@ describe.skipIf(!ADMIN_URL)(
                 actor_role: "admin",
                 initiator_type: "authenticated_admin",
                 initiator_id: policy.who.user,
-                version: (await governance())?.version,
+                version,
                 action,
                 target: target(id),
                 result: "blocked",
@@ -308,6 +318,12 @@ describe.skipIf(!ADMIN_URL)(
                   policyMutationApplied: false,
                   overrideMutationApplied: false,
                   governanceMutationApplied: false,
+                },
+                evidence: {
+                  governanceStateVersion: version,
+                  emergencyOff: name === "emergency_off",
+                  killSwitchState: switches,
+                  stateUnchanged: true,
                 },
               },
             ]);
@@ -335,6 +351,15 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await governance();
         const audit = randomUUID();
+
+        const [toVersion, fromVersion] = readRows(
+          (
+            await db.query(
+              "SELECT version::int FROM public.eve_model_policies WHERE id = ANY($1::uuid[]) ORDER BY version",
+              [[first, second]],
+            )
+          ).rows,
+        ).map((row) => row.version);
 
         await expect(policy.rollback(second, audit)).resolves.toBe(true);
         await expect(policies([first, second])).resolves.toEqual([
@@ -372,6 +397,7 @@ describe.skipIf(!ADMIN_URL)(
           version,
           target: `model_policy:${second}`,
           change: { activePolicyId: first, rolledBackPolicyId: second },
+          evidence: { fromVersion, toVersion },
         });
       }));
 
@@ -568,7 +594,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("the service role reads model policies and writes them only through the steps, and an AI settings grant names one permission", () =>
+    it("the service role reads model policies and writes them and their overrides only through the steps, and an AI settings grant names one permission", () =>
       inTx(db, async () => {
         const { who, draft } = await world();
         const id = readText(await draft());
@@ -579,6 +605,9 @@ describe.skipIf(!ADMIN_URL)(
           `INSERT INTO public.eve_model_policies (version, policy, policy_hash, created_by_profile_id)
            SELECT version + 1, policy, policy_hash, created_by_profile_id
              FROM public.eve_model_policies WHERE id = $1`,
+          "INSERT INTO public.eve_model_budget_overrides (policy_id) VALUES ($1)",
+          "UPDATE public.eve_model_budget_overrides SET additional_requests = 1 WHERE policy_id = $1",
+          "DELETE FROM public.eve_model_budget_overrides WHERE policy_id = $1",
         ]) {
           await expect(asService(db, sql, [id]), sql).resolves.toMatchObject({
             code: "42501",

@@ -363,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
         ) => {
           const answer = await asService(
             db,
-            `SELECT f.observation_count AS seen, f.run_id = $2::uuid AS latest
+            `SELECT f.observation_count AS seen, f.run_id = $2::uuid AS latest, f.safe_evidence = $5::jsonb AS kept
                FROM public.upsert_eve_engineering_finding(gen_random_uuid(), $1::uuid, 'ci', $2::uuid, $3,
                       'pull:1', 'revision', now(), 'high', 'open', $4, 1, $5::jsonb, 'Failing') AS f`,
             [
@@ -380,9 +380,15 @@ describe.skipIf(!ADMIN_URL)(
           return answer.ok ? answer.rows : answer.message;
         };
 
-        await expect(find(A)).resolves.toEqual([{ seen: 1, latest: true }]);
-        await expect(find(A)).resolves.toEqual([{ seen: 2, latest: true }]);
-        await expect(find(B)).resolves.toEqual([{ seen: 1, latest: true }]);
+        await expect(find(A)).resolves.toEqual([
+          { seen: 1, latest: true, kept: true },
+        ]);
+        await expect(find(A)).resolves.toEqual([
+          { seen: 2, latest: true, kept: true },
+        ]);
+        await expect(find(B)).resolves.toEqual([
+          { seen: 1, latest: true, kept: true },
+        ]);
 
         for (const run of [B.run, A.otherRun, randomUUID()]) {
           await expect(find(A, { run })).resolves.toBe(
@@ -401,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
           find(A, {
             evidence: { repository, note: "x".repeat(16_384 - size) },
           }),
-        ).resolves.toEqual([{ seen: 3, latest: true }]);
+        ).resolves.toEqual([{ seen: 3, latest: true, kept: true }]);
 
         for (const evidence of [
           { repository, note: "x".repeat(16_385 - size) },

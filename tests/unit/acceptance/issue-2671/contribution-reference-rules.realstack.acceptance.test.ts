@@ -447,7 +447,7 @@ describe.skipIf(!ADMIN_URL)(
                     keys.map((dedupe_key) => ({
                       recipient_profile_id: A.person,
                       channel: "in_app",
-                      kind: "reminder",
+                      kind: "escalation",
                       dedupe_key,
                     })),
                   ),
@@ -460,9 +460,12 @@ describe.skipIf(!ADMIN_URL)(
           const saved = async () => {
             const { rows } = await db.query(
               `SELECT r.last_reminder_at, r.escalated_at,
-                        (SELECT count(*)::int FROM public.${NOTIFICATIONS} WHERE tenant_id = $2) AS notices
+                        (SELECT count(*)::int FROM public.${NOTIFICATIONS} WHERE tenant_id = $2) AS notices,
+                        (SELECT count(*)::int FROM public.${NOTIFICATIONS}
+                          WHERE tenant_id = $2 AND recipient_profile_id = $3
+                            AND channel = 'in_app' AND kind = 'escalation') AS as_asked
                    FROM public.${REQUESTS} AS r WHERE r.id = $1`,
-              [A.request, A.tenant],
+              [A.request, A.tenant, A.person],
             );
 
             return readRows(rows);
@@ -484,7 +487,12 @@ describe.skipIf(!ADMIN_URL)(
             "contribution approval SLA notifications must be an array",
           );
           await expect(saved()).resolves.toEqual([
-            { last_reminder_at: null, escalated_at: null, notices: 0 },
+            {
+              last_reminder_at: null,
+              escalated_at: null,
+              notices: 0,
+              as_asked: 0,
+            },
           ]);
           await expect(
             step(A.tenant, ["key-1", "key-1", "key-2"]),
@@ -497,6 +505,7 @@ describe.skipIf(!ADMIN_URL)(
             [field]: new Date(at),
             [other]: null,
             notices: 3,
+            as_asked: 3,
           };
 
           await expect(saved()).resolves.toEqual([stamped]);
