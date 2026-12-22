@@ -233,9 +233,10 @@ type StaffPostedPageArgs =
 type StaffPostedPageRow =
   Database["public"]["Functions"]["staff_posted_lines_page"]["Returns"][number];
 
-type KeyedStaffLine = {
+export type PostedStaffLineRead = {
   line: PostedEffectiveLineForStaff;
   lineNumber: number;
+  isVoid: boolean;
 };
 
 function staffPageFilterArgs(
@@ -290,7 +291,10 @@ function compareNullsLast(left: string | null, right: string | null): number {
   return compareText(left, right);
 }
 
-function compareWithinGift(left: KeyedStaffLine, right: KeyedStaffLine) {
+function compareWithinGift(
+  left: PostedStaffLineRead,
+  right: PostedStaffLineRead,
+) {
   return (
     compareNullsLast(left.line.fund_id, right.line.fund_id) ||
     compareNullsLast(left.line.missionary_id, right.line.missionary_id) ||
@@ -308,17 +312,17 @@ function compareGiftsNewestFirst(
   );
 }
 
-function completeStaffGift(lines: KeyedStaffLine[]) {
-  return lines.sort(compareWithinGift).map((keyed) => keyed.line);
+function completeStaffGift(lines: PostedStaffLineRead[]) {
+  return lines.sort(compareWithinGift);
 }
 
 export async function* readPostedStaffGiftsNewestFirst(
   client: LineBasedGiftRpcClient,
   filter: PostedEffectiveLinesFilter = {},
-): AsyncGenerator<PostedEffectiveLineForStaff[]> {
+): AsyncGenerator<PostedStaffLineRead[]> {
   const args = staffPageFilterArgs(filter);
   let after: StaffPostedPageArgs = {};
-  let pending: KeyedStaffLine[] = [];
+  let pending: PostedStaffLineRead[] = [];
 
   for (;;) {
     const { data, error } = await client.rpc("staff_posted_lines_page", {
@@ -344,6 +348,7 @@ export async function* readPostedStaffGiftsNewestFirst(
       pending.push({
         line: mapStaffPostedLine(row),
         lineNumber: row.line_number,
+        isVoid: row.is_void,
       });
     }
 
@@ -372,7 +377,7 @@ export async function loadPostedEffectiveLinesForStaff(
   const lines: PostedEffectiveLineForStaff[] = [];
 
   for await (const gift of readPostedStaffGiftsNewestFirst(client, filter)) {
-    lines.push(...gift);
+    lines.push(...gift.map((read) => read.line));
   }
 
   return lines.sort(compareGiftsNewestFirst);

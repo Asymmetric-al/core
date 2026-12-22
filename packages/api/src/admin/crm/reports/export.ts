@@ -11,7 +11,10 @@ import { parseAdminCrmReportParams } from "./query";
 import { buildAdminCrmExportGroups } from "./service";
 import { requireCrmAccess } from "../../../crm/auth/access";
 import { loadFieldPolicies } from "../../../field-policies/reader";
-import { reportOperationFailure } from "../../../shared/http-errors";
+import {
+  ApiHttpError,
+  reportOperationFailure,
+} from "../../../shared/http-errors";
 import { withOperation } from "../../../shared/with-operation";
 
 export function createAdminCrmReportExportHandler(deps?: {
@@ -97,6 +100,13 @@ export function createAdminCrmReportExportHandler(deps?: {
           },
         });
       } catch (error) {
+        if (error instanceof ApiHttpError && error.status === 409) {
+          return NextResponse.json(
+            { error: error.message, requestId },
+            { status: 409 },
+          );
+        }
+
         await reportOperationFailure(
           "crm.report.export",
           error,

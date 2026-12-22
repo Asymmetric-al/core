@@ -21,7 +21,7 @@ import {
 } from "../../../shared/line-based-gifts";
 import { mapContributionAdjustmentRow } from "../../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../../contribution-shared/effective-values";
-import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
+import type { PostedStaffLineRead } from "../../../shared/line-based-gifts";
 
 import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";
@@ -44,7 +44,7 @@ const REPORT_PAGE_SIZE = 1000;
  */
 export const CRM_REPORT_DONATION_LIMIT = 50_000;
 
-const POSTED_REPORT_READ_ATTEMPTS = 4;
+const REPORT_READ_ATTEMPTS = 4;
 
 /** Donation ids per adjustments request, keeping the request URL short. */
 
@@ -670,14 +670,14 @@ async function fetchPostedGiftAnonymity(
   return result;
 }
 
-function postedReportGift(lines: PostedEffectiveLineForStaff[]): ReportGift {
-  const [first] = lines;
+function postedReportGift(reads: PostedStaffLineRead[]): ReportGift {
+  const [first] = reads;
 
   if (first === undefined) {
     throw new ApiHttpError(500, "A posted gift was read without lines.");
   }
 
-  const giftLines = lines.map((line) => ({
+  const giftLines = reads.map(({ line }) => ({
     amountCents: Math.max(0, line.effective_amount_cents),
     currency: lineCurrency(line.currency),
     fundId: line.fund_id,
@@ -685,97 +685,80 @@ function postedReportGift(lines: PostedEffectiveLineForStaff[]): ReportGift {
   }));
 
   return {
-    id: first.posted_gift_id,
-    donorId: first.donor_id,
-    createdAt: `${first.gift_date}T00:00:00.000Z`,
+    id: first.line.posted_gift_id,
+    donorId: first.line.donor_id,
+    createdAt: `${first.line.gift_date}T00:00:00.000Z`,
     netAmountCents: giftLines.reduce((sum, line) => sum + line.amountCents, 0),
     lines: giftLines,
   };
 }
 
-async function readPostedReportGiftsOnce(
+interface PostedReportRead {
+  gifts: ReportGift[];
+  lines: (string | number | boolean | null)[][];
+}
+
+async function readPostedReportGifts(
   sessionClient: RequestSessionClient,
   params: AdminCrmReportParams,
   maxGifts: number,
-): Promise<ReportGift[]> {
-  const gifts: ReportGift[] = [];
+): Promise<PostedReportRead> {
+  const read: PostedReportRead = { gifts: [], lines: [] };
 
-  for await (const lines of readPostedStaffGiftsNewestFirst(sessionClient, {
+  for await (const reads of readPostedStaffGiftsNewestFirst(sessionClient, {
     dateFrom: params.filters.dateFrom?.slice(0, 10) ?? null,
     dateTo: params.filters.dateTo?.slice(0, 10) ?? null,
   })) {
-    const gift = postedReportGift(lines);
+    read.gifts.push(postedReportGift(reads));
 
-    if (gift.netAmountCents > 0) {
-      gifts.push(gift);
+    for (const { line, lineNumber, isVoid } of reads) {
+      read.lines.push([
+        line.posted_gift_id,
+        lineNumber,
+        line.gift_date,
+        line.donor_id,
+        line.fund_id,
+        line.missionary_id,
+        line.currency,
+        line.effective_amount_cents,
+        isVoid,
+      ]);
     }
 
-    if (gifts.length > maxGifts) {
+    if (read.gifts.length > maxGifts) {
       break;
     }
   }
 
-  return gifts;
+  return read;
 }
 
-function samePostedReportGifts(left: ReportGift[], right: ReportGift[]) {
-  return (
-    left.length === right.length &&
-    left.every((gift, index) => {
-      const other = right[index];
-
-      return (
-        other !== undefined &&
-        gift.id === other.id &&
-        gift.donorId === other.donorId &&
-        gift.createdAt === other.createdAt &&
-        gift.netAmountCents === other.netAmountCents &&
-        gift.lines.length === other.lines.length &&
-        gift.lines.every((line, lineIndex) => {
-          const otherLine = other.lines[lineIndex];
-
-          return (
-            otherLine !== undefined &&
-            line.amountCents === otherLine.amountCents &&
-            line.currency === otherLine.currency &&
-            line.fundId === otherLine.fundId &&
-            line.missionaryId === otherLine.missionaryId
-          );
-        })
-      );
-    })
-  );
+interface LegacyReportRead {
+  complete: boolean;
+  donations: DonationRow[];
+  adjustments: Map<string, ContributionAdjustmentRecord[]>;
 }
 
-async function fetchPostedReportGifts(
+async function readLegacyReportGifts(
   sessionClient: RequestSessionClient,
+  tenantId: string,
   params: AdminCrmReportParams,
-  maxGifts: number,
-): Promise<ReportGift[]> {
-  let previous = await readPostedReportGiftsOnce(
+  maxDonations: number,
+): Promise<LegacyReportRead> {
+  const { complete, donations } = await fetchDonations(
     sessionClient,
+    tenantId,
     params,
-    maxGifts,
+    maxDonations,
   );
 
-  for (let attempt = 1; attempt < POSTED_REPORT_READ_ATTEMPTS; attempt += 1) {
-    const next = await readPostedReportGiftsOnce(
-      sessionClient,
-      params,
-      maxGifts,
-    );
-
-    if (samePostedReportGifts(previous, next)) {
-      return next;
-    }
-
-    previous = next;
-  }
-
-  throw new ApiHttpError(
-    503,
-    "Giving changed while this report was read. Try again.",
+  const adjustments = await fetchAppliedAdjustments(
+    sessionClient,
+    tenantId,
+    donations.map((donation) => donation.id),
   );
+
+  return { adjustments, complete, donations };
 }
 
 function postedGiftsInReportOrder(gifts: ReportGift[]): ReportGift[] {
@@ -795,6 +778,168 @@ function postedGiftsInReportOrder(gifts: ReportGift[]): ReportGift[] {
   });
 }
 
+interface ReportSelection {
+  complete: boolean;
+  gifts: ReportGift[];
+  includedGiftCount: number;
+  postedGifts: ReportGift[];
+}
+
+function selectReportGifts(
+  legacy: LegacyReportRead,
+  posted: ReportGift[],
+  donationLimit: number,
+): ReportSelection {
+  const remainingLimit = Math.max(0, donationLimit - legacy.donations.length);
+  const kept = posted.filter((gift) => gift.netAmountCents > 0);
+  const postedGifts = postedGiftsInReportOrder(kept.slice(0, remainingLimit));
+
+  return {
+    complete:
+      legacy.complete &&
+      posted.length <= donationLimit &&
+      kept.length <= remainingLimit,
+    gifts: [
+      ...toReportGifts(legacy.donations, legacy.adjustments),
+      ...postedGifts,
+    ],
+    includedGiftCount: legacy.donations.length + postedGifts.length,
+    postedGifts,
+  };
+}
+
+interface ReportLabels {
+  donors: Map<string, DonorRow>;
+  funds: Map<string, FundLabelRow>;
+  missionaries: Map<string, string | null>;
+  postedAnonymity: Map<string, boolean>;
+}
+
+async function readReportLabels(
+  input: ReportInput,
+  selection: ReportSelection,
+  exporting: boolean,
+): Promise<ReportLabels> {
+  const labels: ReportLabels = {
+    donors: new Map(),
+    funds: new Map(),
+    missionaries: new Map(),
+    postedAnonymity: new Map(),
+  };
+
+  const lines = selection.gifts.flatMap((gift) => gift.lines);
+
+  if (input.params.slice === "funds") {
+    labels.funds = await loadReportLabels(
+      uniq(lines.map((line) => line.fundId)),
+      (chunk) => fetchFundLabels(input.sessionClient, input.tenantId, chunk),
+    );
+
+    return labels;
+  }
+
+  if (input.params.slice === "missionaries") {
+    labels.missionaries = await loadCrmMissionaryLabels(
+      input.sessionClient,
+      input.tenantId,
+      uniq(lines.map((line) => line.missionaryId)),
+    );
+
+    return labels;
+  }
+
+  labels.donors = await loadReportLabels(
+    uniq(selection.gifts.map((gift) => gift.donorId)),
+    (chunk) => fetchDonors(input.sessionClient, input.tenantId, chunk, true),
+  );
+
+  if (
+    exporting ||
+    (input.viewerAudience ?? "identity_restricted") !== "finance"
+  ) {
+    labels.postedAnonymity = await fetchPostedGiftAnonymity(
+      input.sessionClient,
+      uniq(selection.postedGifts.map((gift) => gift.id)),
+      exporting,
+    );
+  }
+
+  return labels;
+}
+
+function entriesByKey<Value>(map: ReadonlyMap<string, Value>) {
+  return [...map].sort(([left], [right]) => {
+    if (left === right) {
+      return 0;
+    }
+
+    return left < right ? -1 : 1;
+  });
+}
+
+interface ReportRead {
+  key: string;
+  labels: ReportLabels;
+  selection: ReportSelection;
+}
+
+async function readReportOnce(
+  input: ReportInput,
+  donationLimit: number,
+  exporting: boolean,
+): Promise<ReportRead> {
+  const [legacy, posted] = await Promise.all([
+    readLegacyReportGifts(
+      input.sessionClient,
+      input.tenantId,
+      input.params,
+      donationLimit,
+    ),
+    readPostedReportGifts(input.sessionClient, input.params, donationLimit),
+  ]);
+
+  const selection = selectReportGifts(legacy, posted.gifts, donationLimit);
+  const labels = await readReportLabels(input, selection, exporting);
+
+  return {
+    key: JSON.stringify([
+      legacy.complete,
+      legacy.donations,
+      entriesByKey(legacy.adjustments),
+      posted.lines,
+      entriesByKey(labels.funds),
+      entriesByKey(labels.missionaries),
+      entriesByKey(labels.donors),
+      entriesByKey(labels.postedAnonymity),
+    ]),
+    labels,
+    selection,
+  };
+}
+
+export const CRM_REPORT_CHANGED_MESSAGE =
+  "Giving changed while this report was read. Try again.";
+
+async function readAgreedReport(
+  input: ReportInput,
+  donationLimit: number,
+  exporting: boolean,
+): Promise<ReportRead> {
+  let previous = await readReportOnce(input, donationLimit, exporting);
+
+  for (let attempt = 1; attempt < REPORT_READ_ATTEMPTS; attempt += 1) {
+    const next = await readReportOnce(input, donationLimit, exporting);
+
+    if (next.key === previous.key) {
+      return next;
+    }
+
+    previous = next;
+  }
+
+  throw new ApiHttpError(409, CRM_REPORT_CHANGED_MESSAGE);
+}
+
 async function buildReport(
   input: ReportInput,
   anonymousDonors?: Set<string>,
@@ -812,40 +957,22 @@ async function buildReport(
 
   const donationLimit = input.maxDonations ?? CRM_REPORT_DONATION_LIMIT;
 
-  const [{ complete: legacyComplete, donations }, allPostedGifts] =
-    await Promise.all([
-      fetchDonations(
-        input.sessionClient,
-        input.tenantId,
-        input.params,
-        donationLimit,
-      ),
-      fetchPostedReportGifts(input.sessionClient, input.params, donationLimit),
-    ]);
-
-  const adjustments = await fetchAppliedAdjustments(
-    input.sessionClient,
-    input.tenantId,
-    donations.map((donation) => donation.id),
+  const agreed = await readAgreedReport(
+    input,
+    donationLimit,
+    anonymousDonors !== undefined,
   );
 
-  const remainingLimit = Math.max(0, donationLimit - donations.length);
-
-  const postedGifts = postedGiftsInReportOrder(
-    allPostedGifts.slice(0, remainingLimit),
-  );
+  const { gifts, postedGifts } = agreed.selection;
 
   for (const gift of postedGifts) {
     giftSets?.posted.add(gift.id);
   }
 
-  const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
-  const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
-
   const completeness: AdminCrmReportCompleteness = {
-    complete,
+    complete: agreed.selection.complete,
     donationLimit,
-    includedGiftCount: donations.length + postedGifts.length,
+    includedGiftCount: agreed.selection.includedGiftCount,
   };
 
   const respond = (aggregate: ReportAggregate) => {
@@ -882,21 +1009,17 @@ async function buildReport(
 
   if (input.params.slice === "funds") {
     const ids = uniq(lines.map((line) => line.fundId));
-
-    const labels = await loadReportLabels(ids, (chunk) =>
-      fetchFundLabels(input.sessionClient, input.tenantId, chunk),
-    );
-
-    recordLookupCompleteness(ids, labels);
+    const funds = agreed.labels.funds;
+    recordLookupCompleteness(ids, funds);
     const organizationOnly = input.params.filters.fundKind === "organization";
 
     return respond(
       aggregateGifts({
         getLabel: (id) =>
-          id ? (labels.get(id)?.name ?? "Unnamed fund") : "Unassigned fund",
+          id ? (funds.get(id)?.name ?? "Unnamed fund") : "Unassigned fund",
         getLineGroupId: (line) => line.fundId,
         getLineMetadata: (id) => {
-          const fund = id ? labels.get(id) : undefined;
+          const fund = id ? funds.get(id) : undefined;
 
           return isOrganizationFund(fund)
             ? {
@@ -907,8 +1030,7 @@ async function buildReport(
         },
         includeLine: organizationOnly
           ? (line) =>
-              line.fundId !== null &&
-              isOrganizationFund(labels.get(line.fundId))
+              line.fundId !== null && isOrganizationFund(funds.get(line.fundId))
           : undefined,
         gifts,
         search: input.params.filters.search,
@@ -918,19 +1040,13 @@ async function buildReport(
 
   if (input.params.slice === "missionaries") {
     const ids = uniq(lines.map((line) => line.missionaryId));
-
-    const labels = await loadCrmMissionaryLabels(
-      input.sessionClient,
-      input.tenantId,
-      ids,
-    );
-
-    recordLookupCompleteness(ids, labels);
+    const missionaries = agreed.labels.missionaries;
+    recordLookupCompleteness(ids, missionaries);
 
     return respond(
       aggregateGifts({
         getLabel: (id) =>
-          id ? (labels.get(id) ?? "Unassigned") : "Unassigned missionary",
+          id ? (missionaries.get(id) ?? "Unassigned") : "Unassigned missionary",
         getLineGroupId: (line) => line.missionaryId,
         gifts,
         search: input.params.filters.search,
@@ -939,22 +1055,14 @@ async function buildReport(
   }
 
   const ids = uniq(gifts.map((gift) => gift.donorId));
-
-  const donors = await loadReportLabels(ids, (chunk) =>
-    fetchDonors(input.sessionClient, input.tenantId, chunk, true),
-  );
-
+  const donors = agreed.labels.donors;
   recordLookupCompleteness(ids, donors);
   const postedGiftIds = uniq(postedGifts.map((gift) => gift.id));
   const postedGiftIdSet = new Set(postedGiftIds);
   let visibleGifts = gifts;
 
   if (anonymousDonors) {
-    const postedAnonymity = await fetchPostedGiftAnonymity(
-      input.sessionClient,
-      postedGiftIds,
-      true,
-    );
+    const postedAnonymity = agreed.labels.postedAnonymity;
 
     for (const gift of gifts) {
       const isPosted = postedGiftIdSet.has(gift.id);
@@ -974,11 +1082,7 @@ async function buildReport(
       }
     }
   } else if ((input.viewerAudience ?? "identity_restricted") !== "finance") {
-    const postedAnonymity = await fetchPostedGiftAnonymity(
-      input.sessionClient,
-      postedGiftIds,
-      false,
-    );
+    const postedAnonymity = agreed.labels.postedAnonymity;
 
     visibleGifts = gifts.map((gift) => {
       if (!gift.donorId) {
