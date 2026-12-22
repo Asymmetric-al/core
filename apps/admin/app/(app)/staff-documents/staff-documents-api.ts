@@ -25,18 +25,18 @@ export type StaffDocumentField = "file" | "title";
 export class StaffDocumentError extends Error {
   override readonly name = "StaffDocumentError";
   readonly field: StaffDocumentField | null;
-  readonly status: number | null;
+  readonly uploadEnded: boolean;
 
   constructor(
     message: string,
     {
       field = null,
-      status = null,
-    }: { field?: StaffDocumentField | null; status?: number | null } = {},
+      uploadEnded = false,
+    }: { field?: StaffDocumentField | null; uploadEnded?: boolean } = {},
   ) {
     super(message);
     this.field = field;
-    this.status = status;
+    this.uploadEnded = uploadEnded;
   }
 }
 
@@ -63,18 +63,18 @@ async function accepted(response: Response): Promise<Response> {
     return response;
   }
 
-  const { status } = response;
+  const refused = response.status < 500;
 
   const refusal = refusalSchema.safeParse(
     await response.json().catch(() => null),
   );
 
-  throw refusal.success && status < 500
+  throw refusal.success && refused
     ? new StaffDocumentError(refusal.data.error, {
         field: fieldOf(refusal.data.code),
-        status,
+        uploadEnded: refusal.data.code !== "already_added",
       })
-    : new StaffDocumentError(TRY_AGAIN, { status });
+    : new StaffDocumentError(TRY_AGAIN, { uploadEnded: refused });
 }
 
 const jsonPost = (body: z.core.util.JSONType): RequestInit => ({
@@ -173,11 +173,7 @@ export function createStaffDocumentAdder() {
         ),
       );
     } catch (error) {
-      if (
-        error instanceof StaffDocumentError &&
-        error.status !== null &&
-        error.status < 500
-      ) {
+      if (error instanceof StaffDocumentError && error.uploadEnded) {
         uploaded = null;
       }
 

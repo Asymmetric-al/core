@@ -149,6 +149,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_same_title BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
 
@@ -165,15 +166,17 @@ BEGIN
       AND f.id = p_file_id
       FOR UPDATE;
 
-  IF EXISTS (
-    SELECT 1
-      FROM private.staff_documents AS d
-     WHERE d.tenant_id = v_ctx.tenant_id
-       AND d.file_id = p_file_id
-       AND d.added_by = v_ctx.actor_id
-       AND d.title = pg_catalog.btrim(p_title)
-  ) THEN
+  SELECT d.title = pg_catalog.btrim(p_title)
+    INTO v_same_title
+    FROM private.staff_documents AS d
+   WHERE d.tenant_id = v_ctx.tenant_id
+     AND d.file_id = p_file_id
+     AND d.added_by = v_ctx.actor_id;
+
+  IF v_same_title THEN
     RETURN pg_catalog.jsonb_build_object('file_id', p_file_id);
+  ELSIF FOUND THEN
+    RAISE EXCEPTION 'already_added' USING ERRCODE = '55000';
   END IF;
 
   PERFORM tenant_guard.keep_file(v_ctx, 'staff_document', p_file_id);

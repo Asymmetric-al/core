@@ -75,6 +75,7 @@ The system MUST never replace a file. It MUST refuse to remove a file in use, an
 - **GIVEN** a person whose document was added but whose browser got no answer
 - **WHEN** they send the same title for the same file again
 - **THEN** Core says yes, and there is still one document
+- **AND** with another title Core says that the document is already in the list, and adds no second one
 
 #### Scenario: An upload is not finished
 

@@ -402,6 +402,54 @@ describe("staff documents, for an administrator", () => {
     ]);
   });
 
+  it("says that a document is already in the list when its retry has another title, and adds no second one", async () => {
+    const message = "This document is already in the list.";
+
+    show("people.manage_members");
+    await screen.findByRole("list", { name: "Staff documents" });
+    reply.mockImplementation(unlessAsked(isFinish, lost));
+
+    const dialog = await chooseFile(pdf());
+
+    await within(dialog).findByRole("alert");
+    reply.mockImplementation(
+      unlessAsked(isFinish, () =>
+        Response.json(
+          { error: message, code: "already_added" },
+          { status: 409 },
+        ),
+      ),
+    );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Title" }), {
+      target: { value: "Staff handbook" },
+    });
+    fireEvent.click(addButton(dialog));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert").textContent).toBe(message);
+    });
+
+    fireEvent.click(addButton(dialog));
+    await waitFor(() => {
+      expect(written()).toHaveLength(5);
+    });
+
+    expect(written().map(({ method }) => method)).toEqual([
+      "POST",
+      "PUT",
+      "POST",
+      "POST",
+      "POST",
+    ]);
+    expect(
+      new Set(
+        written()
+          .slice(2)
+          .map(({ url }) => url),
+      ).size,
+    ).toBe(1);
+  });
+
   it("sends the file again after Core refused the first one", async () => {
     show("people.manage_members");
     await screen.findByRole("list", { name: "Staff documents" });

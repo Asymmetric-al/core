@@ -504,7 +504,7 @@ describe.skipIf(!ADMIN_URL)("AL-3564: the shared private file store", () => {
       const id = await files.added(A.admin);
 
       expect(refusal(await files.add(A.admin, id, "Other"))).toBe(
-        "55000: file_not_checked",
+        "55000: already_added",
       );
       expect(refusal(await files.add(A.secondAdmin, id))).toBe(NOT_FOUND);
 

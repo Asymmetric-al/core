@@ -9,6 +9,8 @@ export const FILE_MESSAGES = {
   file_name_not_allowed: "This file name can’t be used. Rename the file.",
   title_not_allowed: "Enter a title of 1 to 160 characters, on one line.",
   file_not_checked: "This upload has ended. Upload the file again.",
+  already_added:
+    "This document is already in the list under its first title. You don’t need to add it again.",
   file_in_use: "This file is in use, so it can’t be removed.",
 } as const;
 

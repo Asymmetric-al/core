@@ -249,6 +249,32 @@ describe("staff documents", () => {
     expect(commands).not.toContain("add_staff_document");
   });
 
+  it("says that a document is already in the list when a retry has another title", async () => {
+    serve(administrator, {
+      pending_staff_document: {
+        data: {
+          ...place,
+          content_type: "application/pdf",
+          byte_size: PDF.byteLength,
+          status: "ready",
+        },
+      },
+      add_staff_document: { code: "55000", message: "already_added" },
+    });
+
+    const refused = await finish(
+      request(administrator, "POST", { title: "Staff handbook" }),
+      at,
+    );
+
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({
+      code: "already_added",
+      error:
+        "This document is already in the list under its first title. You don’t need to add it again.",
+    });
+  });
+
   it("downloads through Core and asks the database on that request", async () => {
     const { commands, stored } = serve(staff, {
       open_staff_document: {
