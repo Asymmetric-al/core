@@ -39,8 +39,6 @@ type EngineRun = {
   events: EngineEvent[];
 };
 
-export type EngineFixture = ReturnType<typeof createEngine>;
-
 export function createEngine({
   base = Date.now(),
   codebase = "fixture-core",

@@ -14,16 +14,9 @@ import type {
 } from "./block-data";
 import type { PublicBlockSurface } from "./surface";
 
-/**
- * The section each layout block renders as. Server-safe: no hooks and no
- * browser APIs, so a server page renders them directly. A field left empty
- * is left out, so a half-filled draft never announces an empty heading.
- */
-
 export interface PublicBlockSectionProps<TData> {
   data: TData;
   surface: PublicBlockSurface;
-  /** Unique within the page; prefixes keys of repeated items. */
   blockKey: string;
 }
 

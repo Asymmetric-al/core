@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../../../setup/unit-network.mjs";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -14,7 +15,16 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   CATCH_ALL_SEGMENT,
@@ -217,22 +227,40 @@ describe("AL-2671 route probe: what counts as a failure", () => {
       200, 204, 301, 307, 308, 400, 401, 403, 404, 405, 409, 429,
     ]) {
       expect(
-        routeVerdict({ status, contentType: null, body: "" }),
+        routeVerdict({
+          vercelError: undefined,
+          status,
+          contentType: null,
+          body: "",
+        }),
         String(status),
       ).toBeNull();
     }
   });
 
   it("fails no answer, every 500, 501, 502 and 504 whatever its body, and a 503 that is empty, not the route's own JSON, or Vercel's own", () => {
-    expect(routeVerdict({ status: null })).toMatch(/no answer/);
+    expect(
+      routeVerdict({
+        body: undefined,
+        contentType: undefined,
+        vercelError: undefined,
+        status: null,
+      }),
+    ).toMatch(/no answer/);
 
     for (const status of [500, 501, 502, 504, 599]) {
       expect(
-        routeVerdict({ status, contentType: null, body: "" }),
+        routeVerdict({
+          vercelError: undefined,
+          status,
+          contentType: null,
+          body: "",
+        }),
         String(status),
       ).toMatch(/empty/);
       expect(
         routeVerdict({
+          vercelError: undefined,
           status,
           contentType: json,
           body: '{"error":"Internal error"}',
@@ -241,21 +269,37 @@ describe("AL-2671 route probe: what counts as a failure", () => {
       ).not.toBeNull();
     }
 
-    expect(routeVerdict({ status: 503, contentType: null, body: "" })).toMatch(
-      /empty/,
-    );
     expect(
       routeVerdict({
+        vercelError: undefined,
+        status: 503,
+        contentType: null,
+        body: "",
+      }),
+    ).toMatch(/empty/);
+    expect(
+      routeVerdict({
+        vercelError: undefined,
         status: 503,
         contentType: "text/html",
         body: "<html>down</html>",
       }),
     ).toMatch(/not the route's own/);
     expect(
-      routeVerdict({ status: 503, contentType: json, body: "not json" }),
+      routeVerdict({
+        vercelError: undefined,
+        status: 503,
+        contentType: json,
+        body: "not json",
+      }),
     ).toMatch(/not the route's own/);
     expect(
-      routeVerdict({ status: 503, contentType: json, body: "[1]" }),
+      routeVerdict({
+        vercelError: undefined,
+        status: 503,
+        contentType: json,
+        body: "[1]",
+      }),
     ).toMatch(/not the route's own/);
     expect(
       routeVerdict({
@@ -270,6 +314,7 @@ describe("AL-2671 route probe: what counts as a failure", () => {
   it("takes a 503 whose body is the route's own JSON object as the route's answer (giving off, a webhook not configured, a database behind)", () => {
     expect(
       routeVerdict({
+        vercelError: undefined,
         status: 503,
         contentType: json,
         body: '{"error":"giving_unavailable"}',
@@ -277,6 +322,7 @@ describe("AL-2671 route probe: what counts as a failure", () => {
     ).toBeNull();
     expect(
       routeVerdict({
+        vercelError: undefined,
         status: 503,
         contentType: json,
         body: '{"status":"behind"}',
@@ -345,6 +391,7 @@ describe("AL-2671 route probe: it only asks", () => {
     });
 
     const result = await probeRoutes({
+      bypassSecret: undefined,
       url: "https://admin-1.vercel.app",
       routes: many,
       request,
@@ -375,6 +422,7 @@ describe("AL-2671 route probe: it only asks", () => {
     });
 
     const result = await probeRoutes({
+      bypassSecret: undefined,
       url: "https://donor-1.vercel.app",
       routes,
       request,
@@ -448,6 +496,10 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     origin = `http://127.0.0.1:${address.port}`;
   });
 
+  beforeEach(() => {
+    allowUnitLoopback(origin);
+  });
+
   afterAll(
     () =>
       new Promise<void>((resolve) => {
@@ -461,6 +513,7 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     routes: ProbedRoute[],
   ) =>
     probeRoutes({
+      bypassSecret: undefined,
       url: origin,
       routes,
       pathPrefix: `/${app}`,
@@ -571,6 +624,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
     expect(request).not.toHaveBeenCalled();
     await expect(
       probeRoutes({
+        bypassSecret: undefined,
         url: "http://127.0.0.1:9",
         routes: [route("/api/health")],
         request,
@@ -593,6 +647,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
     const request = vi.fn(async () => new Response(null, { status: 401 }));
 
     const result = await probeRoutes({
+      bypassSecret: undefined,
       url: "https://donor-1.vercel.app",
       routes: [route("/api/a"), route("/api/b")],
       request,
@@ -616,7 +671,15 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
 
   it("takes a status outside 100 to 599 as no answer (R7)", () => {
     for (const status of [0, 99, 600, 999]) {
-      expect(routeVerdict({ status }), String(status)).toBe("no answer");
+      expect(
+        routeVerdict({
+          body: undefined,
+          contentType: undefined,
+          vercelError: undefined,
+          status,
+        }),
+        String(status),
+      ).toBe("no answer");
     }
   });
 
@@ -652,6 +715,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
     });
 
     const result = await probeRoutes({
+      bypassSecret: undefined,
       url: "https://donor-1.vercel.app",
       routes: [route("/api/long"), route("/api/cold"), route("/api/gateway")],
       request,

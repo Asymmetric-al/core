@@ -146,6 +146,8 @@ describe("OpenSpec binding contract views", () => {
       write: true,
     });
 
+    assert.isDefined(compact);
+
     const line = compact
       .split("\n")
       .find((value) => value.startsWith("Every clause"));
@@ -181,6 +183,7 @@ describe("OpenSpec binding contract views", () => {
     roots.push(root);
     await expect(
       renderContractView({
+        write: undefined,
         repoRoot: root,
         capability: "tenants",
         content: delta,
@@ -194,6 +197,8 @@ describe("OpenSpec binding contract views", () => {
       write: true,
     });
 
+    assert.isDefined(compact);
+
     expect(compact).toContain(
       "The system MUST preserve exact tenant authority.",
     );
@@ -204,6 +209,7 @@ describe("OpenSpec binding contract views", () => {
     expect(before).toContain(`\n\n${body.trim()}\n\n`);
     await expect(
       renderContractView({
+        write: undefined,
         repoRoot: root,
         capability: "tenants",
         content: delta,
@@ -240,6 +246,8 @@ describe("OpenSpec binding contract views", () => {
       write: true,
     });
 
+    assert.isDefined(accepted);
+
     const proposed = await renderContractView({
       repoRoot: root,
       capability: "tenants",
@@ -247,9 +255,14 @@ describe("OpenSpec binding contract views", () => {
       write: true,
     });
 
-    expect(accepted.match(/#contract-[a-f0-9]+/)?.[0]).not.toBe(
-      proposed.match(/#contract-[a-f0-9]+/)?.[0],
-    );
+    assert.isDefined(proposed);
+
+    const contractId = /#contract-[a-f0-9]+/;
+    const acceptedId = contractId.exec(accepted)?.[0];
+    const proposedId = contractId.exec(proposed)?.[0];
+    assert.isDefined(acceptedId);
+    assert.isDefined(proposedId);
+    expect(acceptedId).not.toBe(proposedId);
     await expect(
       verifyContractReferences(root, "billing", accepted),
     ).rejects.toThrow(/capability/i);

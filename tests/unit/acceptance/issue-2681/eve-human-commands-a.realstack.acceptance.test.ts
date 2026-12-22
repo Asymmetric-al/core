@@ -904,7 +904,7 @@ describe.skipIf(!ADMIN_URL)(
             ].flatMap((s) =>
               [false, true].map(
                 (flag) =>
-                  ["staff", s, flag, true] as [
+                  ["staff", s, flag, true] satisfies [
                     string,
                     string,
                     boolean,

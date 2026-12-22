@@ -6,6 +6,7 @@ import {
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import type { BuildGiftReceiptInput } from "../../../../packages/api/src/giving/receipt-record";
 import {
   GIFT_RECEIPT_SNAPSHOT_VERSION,
   NON_PRODUCTION_RECEIPT_NOTICE,
@@ -134,7 +135,7 @@ describe("buildGiftReceiptSnapshot", () => {
     expect(Object.isFrozen(snap.identity)).toBe(true);
     // The frozen snapshot rejects in-place rewrites of receipt truth.
     expect(() => {
-      (snap.identity as { donorName: string }).donorName = "hacked";
+      Object.assign(snap.identity, { donorName: "hacked" });
     }).toThrow(TypeError);
   });
 
@@ -156,7 +157,7 @@ describe("renderGiftReceiptText", () => {
   });
 
   it("reflects the snapshot identity, not a later live-record rename", () => {
-    const mutableSource = { ...baseInput };
+    const mutableSource: BuildGiftReceiptInput = { ...baseInput };
     const snap = buildGiftReceiptSnapshot(mutableSource);
     mutableSource.donorName = "RENAMED LATER";
     expect(renderGiftReceiptText(snap)).not.toContain("RENAMED LATER");

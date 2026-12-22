@@ -11,9 +11,7 @@ function isColumnFilterEntry(
     return false;
   }
 
-  const id = (value as { id?: unknown }).id;
-
-  return typeof id === "string" && id.length > 0;
+  return "id" in value && typeof value.id === "string" && value.id.length > 0;
 }
 
 /**

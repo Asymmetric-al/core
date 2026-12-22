@@ -47,7 +47,9 @@ describe("renderer qualification verification boundary", () => {
       },
     ],
   ])("returns structure_invalid for %s", (_label, malformed) => {
-    const charter = malformed(charterDraft());
+    const charter = charterDraft();
+    const invalid = malformed(charter);
+    Object.assign(charter, invalid);
 
     expect(() => verifyRendererQualificationCharter(charter)).not.toThrow();
 
@@ -59,7 +61,7 @@ describe("renderer qualification verification boundary", () => {
 
     const load = () =>
       // @ts-expect-error The packet loader requires complete candidates and roles.
-      loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince");
+      loadCandidateWorkPacket(invalid, "P18-R-P", "operator-prince");
 
     expect(load).toThrow(QualificationHarnessError);
 

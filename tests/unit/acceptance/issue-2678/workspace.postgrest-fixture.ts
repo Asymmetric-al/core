@@ -347,5 +347,3 @@ export function workspaceFixture() {
 
   return { id, user, token, db, wY, auth, request, provision, cleanup };
 }
-
-export type Key = keyof ReturnType<typeof workspaceFixture>["id"];

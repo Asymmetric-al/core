@@ -1,4 +1,4 @@
-import { defaultRouteForRole, isAppRole, routeForRole } from "@asym/auth/roles";
+import { defaultRouteForRole, routeForRole } from "@asym/auth/roles";
 import { describe, expect, it } from "vitest";
 
 describe("auth/roles", () => {
@@ -6,12 +6,6 @@ describe("auth/roles", () => {
     expect(defaultRouteForRole("admin")).toBe("/");
     expect(defaultRouteForRole("missionary")).toBe("/");
     expect(defaultRouteForRole("donor")).toBe("/donor-dashboard");
-  });
-
-  it("identifies canonical app roles", () => {
-    expect(isAppRole("admin")).toBe(true);
-    expect(isAppRole("ticketing")).toBe(true);
-    expect(isAppRole("staff")).toBe(false);
   });
 
   it("maps profile role aliases to home routes", () => {

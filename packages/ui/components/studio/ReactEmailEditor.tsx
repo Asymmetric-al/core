@@ -144,24 +144,23 @@ export function ReactEmailEditor({
   );
 
   const extensions = useMemo<NonNullable<EmailEditorProps["extensions"]>>(
-    () =>
-      [
-        ReactEmailStarterKit.configure(),
-        Placeholder.configure({
-          placeholder: ({ node }) => {
-            if (node.type.name === "heading") {
-              return `Heading ${node.attrs.level}`;
-            }
+    () => [
+      ReactEmailStarterKit.configure(),
+      Placeholder.configure({
+        placeholder: ({ node }) => {
+          if (node.type.name === "heading") {
+            return `Heading ${node.attrs.level}`;
+          }
 
-            return EMAIL_START_PLACEHOLDER;
-          },
-          emptyNodeClass: emailPlaceholderClass,
-          includeChildren: true,
-        }),
-        EmailTheming.configure({ theme: "basic" }),
-        MergeTagExtension,
-        EditorAccessibility.configure({ label: "Email content" }),
-      ] as NonNullable<EmailEditorProps["extensions"]>,
+          return EMAIL_START_PLACEHOLDER;
+        },
+        emptyNodeClass: emailPlaceholderClass,
+        includeChildren: true,
+      }),
+      EmailTheming.configure({ theme: "basic" }),
+      MergeTagExtension,
+      EditorAccessibility.configure({ label: "Email content" }),
+    ],
     [],
   );
 
