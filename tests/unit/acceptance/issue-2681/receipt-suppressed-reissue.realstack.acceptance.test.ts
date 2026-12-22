@@ -379,6 +379,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await suppress(login.email, "unsubscribe");
         expect((await g.read())?.can_retry_suppressed).toBe(true);
+        await db.query("savepoint one_opt_out");
         await db.query(
           `with lists as (
              insert into public.email_suppression_groups (tenant_id,name)
@@ -388,6 +389,7 @@ describe.skipIf(!ADMIN_URL)(
           [g.tenantId, login.email],
         );
         expect((await g.read())?.can_retry_suppressed).toBe(true);
+        await db.query("rollback to savepoint one_opt_out");
         await suppress(login.email, "bounce");
         expect((await g.read())?.can_retry_suppressed).toBe(false);
         await db.query(
