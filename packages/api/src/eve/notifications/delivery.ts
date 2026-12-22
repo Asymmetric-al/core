@@ -69,6 +69,8 @@ const MAIL_TAKE_UP_WAIT_SECONDS = 660;
 const MIN_DELAY_SECONDS = 1;
 const MAX_DELAY_SECONDS = 86_400;
 const DEADLINE_RECHECK_SECONDS = MIN_DELAY_SECONDS;
+const DISCORD_TIMEOUT_MS = 10_000;
+const LEASE_REPORT_MARGIN_MS = 20_000;
 
 function boundedDelaySeconds(seconds: number) {
   return Math.min(
@@ -81,6 +83,10 @@ type DeliveryWindow = NonNullable<EveNotificationRecord["deliveryWindow"]>;
 
 function deliveryMsLeft(window: DeliveryWindow, nowMs = performance.now()) {
   return window.secondsLeft * 1000 - (nowMs - window.measuredFromMs);
+}
+
+function leaseMsSurelyLeft(window: DeliveryWindow, nowMs = performance.now()) {
+  return window.leaseSeconds * 1000 - (nowMs - window.measuredFromMs);
 }
 
 function msUntilSurelyClosed(
@@ -429,7 +435,7 @@ async function sendDiscordProvider(input: {
       content: rendered.text,
       allowed_mentions: { parse: [] },
     }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
   });
 
   if (response.ok) {
@@ -735,11 +741,13 @@ export async function deliverEveNotificationRecord(input: {
     });
   };
 
-  const deferForDeadlineRecheck = async () => {
+  const deferForRecheck = async (
+    providerResponseClass: "deadline_unconfirmed" | "lease_unconfirmed",
+  ) => {
     await recordDeferred(() =>
       deferEveNotificationAttempt({
         delaySeconds: DEADLINE_RECHECK_SECONDS,
-        providerResponseClass: "deadline_unconfirmed",
+        providerResponseClass,
         record: input.record,
         supabaseAdmin: input.supabaseAdmin,
       }),
@@ -749,7 +757,7 @@ export async function deliverEveNotificationRecord(input: {
       evidence: {
         attempt: input.record.attemptCount + 1,
         channel: input.record.channel,
-        providerResponseClass: "deadline_unconfirmed",
+        providerResponseClass,
       },
       identity: input.identity,
       recordId: input.record.id,
@@ -757,6 +765,11 @@ export async function deliverEveNotificationRecord(input: {
       supabaseAdmin: input.supabaseAdmin,
     });
   };
+
+  const leaseTooShortForDiscord = (nowMs: number) =>
+    input.record.channel === "discord" &&
+    leaseMsSurelyLeft(window, nowMs) <=
+      DISCORD_TIMEOUT_MS + LEASE_REPORT_MARGIN_MS;
 
   const gateSampleMs = performance.now();
   const gateNowMs = performance.timeOrigin + gateSampleMs;
@@ -777,7 +790,7 @@ export async function deliverEveNotificationRecord(input: {
     gate.reason === "notification_expired" &&
     msUntilSurelyClosed(window, gateSampleMs) > 0
   ) {
-    await deferForDeadlineRecheck();
+    await deferForRecheck("deadline_unconfirmed");
 
     return;
   }
@@ -813,6 +826,12 @@ export async function deliverEveNotificationRecord(input: {
 
       return;
     }
+  }
+
+  if (leaseTooShortForDiscord(performance.now())) {
+    await deferForRecheck("lease_unconfirmed");
+
+    return;
   }
 
   const policy = await input.consultPolicy(
@@ -865,12 +884,18 @@ export async function deliverEveNotificationRecord(input: {
 
   if (deliveryMsLeft(window, deadlineCheckNowMs) <= 0) {
     if (msUntilSurelyClosed(window, deadlineCheckNowMs) > 0) {
-      await deferForDeadlineRecheck();
+      await deferForRecheck("deadline_unconfirmed");
 
       return;
     }
 
     await endSuppressed("notification_expired");
+
+    return;
+  }
+
+  if (leaseTooShortForDiscord(deadlineCheckNowMs)) {
+    await deferForRecheck("lease_unconfirmed");
 
     return;
   }
