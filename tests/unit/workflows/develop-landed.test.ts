@@ -209,6 +209,15 @@ describe("a commit that lands on develop is tested once, in the merge queue (AL-
     });
   });
 
+  it("proves every landed commit at once: only the Shadscan report waits for an earlier push", () => {
+    expect(loadWorkflowDocument(WORKFLOW)).not.toHaveProperty("concurrency");
+    expect(queueProof().job).not.toHaveProperty("concurrency");
+    expect(loadWorkflowJobs(WORKFLOW)["shadscan-report"]?.concurrency).toEqual({
+      group: "develop-landed-shadscan",
+      "cancel-in-progress": false,
+    });
+  });
+
   it("starts every workflow that holds a required check and no longer runs on a develop push", () => {
     const left = Object.keys(REQUIRED_CHECKS).filter(
       (file) => !startsOnDevelopPush(file),
@@ -238,9 +247,10 @@ describe("a commit that lands on develop is tested once, in the merge queue (AL-
       );
 
     expect(callers.filter(startsOnDevelopPush)).toEqual([WORKFLOW]);
-    expect(loadWorkflowJobs(WORKFLOW)["shadscan-report"]).toEqual(
-      loadWorkflowJobs(CI)["shadscan-report"],
-    );
+    expect(loadWorkflowJobs(WORKFLOW)["shadscan-report"]).toEqual({
+      ...loadWorkflowJobs(CI)["shadscan-report"],
+      concurrency: expect.anything(),
+    });
   });
 });
 

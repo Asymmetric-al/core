@@ -10,13 +10,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: develop-landed-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  # Only a develop push updates the Shadscan tracking issue.
+  # Only a develop push updates the Shadscan tracking issue. A scan takes
+  # minutes, so a newer push replaces one that is still waiting. The group is
+  # on this job alone: every push gets its own queue proof at once.
   shadscan-report:
+    concurrency:
+      group: develop-landed-shadscan
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
