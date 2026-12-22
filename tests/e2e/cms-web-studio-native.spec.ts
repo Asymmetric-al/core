@@ -795,6 +795,55 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     ).toBe(true);
   });
 
+  test("a missing preview offers a keyboard way back to Web Studio (KB-14)", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+
+    await page.goto(`${adminBaseURL}/web-studio/preview/pages/not-a-real-id`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "This page isn’t here" }),
+    ).toBeVisible();
+    await expect(page.getByText("Private preview")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "Back to editor" }),
+    ).toHaveCount(0);
+
+    const recoveryLink = page
+      .getByTestId("web-studio-native-shell")
+      .getByRole("link", { name: "Back to Web Studio" })
+      .last();
+
+    await page.locator("body").focus();
+    await expect(async () => {
+      await page.keyboard.press("Tab");
+      await expect(recoveryLink).toBeFocused({ timeout: 250 });
+    }).toPass({ intervals: [0], timeout: 30_000 });
+    await expect(recoveryLink).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/web-studio(\/collections\/pages)?\/?$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "This page isn’t here" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByTestId("web-studio-native-shell").first(),
+    ).toBeVisible();
+  });
+
+  test("a signed-out visitor to a missing preview is sent to sign in, not shown the recovery view (KB-14)", async ({
+    page,
+  }) => {
+    const previewPath = "/web-studio/preview/pages/not-a-real-id";
+
+    await page.context().clearCookies();
+    await page.goto(`${adminBaseURL}${previewPath}`);
+    await page.waitForURL((url) => url.pathname === "/login");
+    expect(new URL(page.url()).searchParams.get("next")).toBe(previewPath);
+    await expect(
+      page.getByRole("heading", { name: "This page isn’t here" }),
+    ).toHaveCount(0);
+  });
+
   test("editorial collection routes use the native shell (D-18: WP6 part 2b leaves navigation and media beside pages)", async ({
     page,
   }) => {

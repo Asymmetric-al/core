@@ -1423,7 +1423,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        for (const badTake of [0, -1, 1001, null] as (number | null)[]) {
+        for (const badTake of [0, -1, 1001, null]) {
           const res = await asCaller(
             db,
             workerA1,

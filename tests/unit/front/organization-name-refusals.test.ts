@@ -16,7 +16,7 @@ import {
 } from "./donor-admission/fixtures";
 import { signFrontStamp } from "../../../packages/auth/front";
 
-import type { Answer, Init } from "./donor-admission/fixtures";
+import type { AdmissionState, Answer, Init } from "./donor-admission/fixtures";
 
 vi.hoisted(() => {
   process.env.GUEST_GIVING_ENABLED = "true";
@@ -25,18 +25,15 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_51giving";
 });
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 const verifiedHost = vi.fn(
@@ -327,7 +324,7 @@ describe.each(["off", "on"] as const)(
     });
 
     it("public pages, media, guest checkout and intake on an active name read no session and set no session cookie", async () => {
-      for (const [path, init] of [
+      const requests: [string, Init][] = [
         ["/privacy", {}],
         ["/terms", {}],
         ["/terms", { headers: { rsc: "1" } }],
@@ -341,7 +338,9 @@ describe.each(["off", "on"] as const)(
             headers: { ...JSON_POST.headers, origin: `http://${ACTIVE}` },
           },
         ],
-      ] as [string, Init][]) {
+      ];
+
+      for (const [path, init] of requests) {
         state.sessionReads = 0;
 
         const response = await donor.proxy(
