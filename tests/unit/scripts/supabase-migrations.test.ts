@@ -172,15 +172,16 @@ function readRecordedCall(record: string) {
     return recordedCall.parse(JSON.parse(record));
   }
 
-  const [args = "", environment = ""] = record.split("\u001D");
+  const [args = "", ...environment] = record.split("\u001D");
 
   return recordedCall.parse({
     args: args.split("\0").slice(0, -1),
     stdinSql: null,
     pg: Object.fromEntries(
       environment
-        .split("\n")
-        .filter(Boolean)
+        .join("\u001D")
+        .split("\0")
+        .filter((entry) => entry.startsWith("PG"))
         .map((entry) => {
           const equals = entry.indexOf("=");
 
@@ -635,7 +636,7 @@ for arg in "$@"; do
   esac
 done
 [ -n "$file" ] || exec '${psql}' "$@"
-{ printf '%s\\0' "$@"; printf '\\035'; env | grep '^PG'; printf '\\036'; } >> '${calls}'
+{ printf '%s\\0' "$@"; printf '\\035'; env -0; printf '\\036'; } >> '${calls}'
 `,
   );
   chmodSync(psqlFront, 0o755);
