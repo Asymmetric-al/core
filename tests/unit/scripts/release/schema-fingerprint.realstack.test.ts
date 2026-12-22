@@ -1094,7 +1094,7 @@ describe.skipIf(!adminDatabaseUrl)(
 );
 
 /** Every default privilege postgres holds, in one schema or in all of them. */
-const POSTGRES_DEFAULTS_SQL = `SELECT coalesce(string_agg(entry, ';' ORDER BY entry), '') FROM (
+const POSTGRES_DEFAULTS_SQL = `SELECT coalesce(string_agg(entry, ';' ORDER BY entry COLLATE "C"), '') FROM (
   SELECT CASE WHEN defaclnamespace = 0 THEN '*' ELSE defaclnamespace::regnamespace::text END
          || '/' || defaclobjtype::text || '=' || defaclacl::text AS entry
   FROM pg_default_acl WHERE defaclrole = 'postgres'::regrole) AS entries;`;

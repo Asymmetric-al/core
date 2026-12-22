@@ -101,7 +101,7 @@ function feedRequest(method: string, path: string) {
     case "GET": {
       return (
         path === "/api/follower-requests?status=pending" ||
-        /^\/api\/posts\?status=(?:published|draft)(?:&id=[^&]+&limit=1)?$/.test(
+        /^\/api\/posts\?status=(?:published|draft)&scope=own(?:&id=[^&]+&limit=1)?$/.test(
           path,
         )
       );
@@ -161,6 +161,26 @@ afterEach(() => {
 });
 
 describe("useWorkerFeedPageView initial loads", () => {
+  it("reads only the worker's own published updates and drafts (AL-3338 UI-002)", async () => {
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests: [] });
+      }
+
+      return jsonResponse(200, { posts: [] });
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+
+    const postReads = fetchMock.mock.calls
+      .map(([url]) => url)
+      .filter((url) => url.startsWith("/api/posts?"));
+
+    expect(postReads).toContain("/api/posts?status=published&scope=own");
+    expect(postReads).toContain("/api/posts?status=draft&scope=own");
+  });
+
   it("keeps partial feed rows, nested media, and pending requests exactly as received", async () => {
     const posts = [
       { id: "sparse", content: "latest" },

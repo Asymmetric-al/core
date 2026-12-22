@@ -1430,9 +1430,11 @@ function ContributionResultsGrid({
         onClick={() => setMoreFiltersOpen((open) => !open)}
       >
         <ListFilter aria-hidden="true" />
-        More filters · Source
+        Source and more filters{" "}
         {moreFilterCount > 0 ? (
-          <Badge variant="secondary">{moreFilterCount}</Badge>
+          <Badge variant="secondary">
+            {moreFilterCount} <span className="sr-only">active</span>
+          </Badge>
         ) : null}
       </Button>
       <DataGridResetFilters visible={isFiltered} onReset={resetFilters} />

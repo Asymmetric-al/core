@@ -115,7 +115,8 @@ export async function auditMonitor(input: {
       decision: {
         rationale: "App-owned engineering monitor policy was evaluated.",
         risk: "Background engineering evidence collection",
-        reversalOrFollowUp: "Pause the monitor in Mission Control.",
+        reversalOrFollowUp:
+          "Engage the Active runs kill switch in the Eve operations workspace",
       },
       evidence: input.evidence,
       identity: createServiceEveAuditIdentity({
