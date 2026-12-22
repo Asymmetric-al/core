@@ -15,7 +15,7 @@ import {
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
-import { readPublishDocuments } from "./ports/service-port";
+import { pageVersionSave, readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
   serializeNavigationForPublish,
@@ -92,6 +92,10 @@ const uuid = z
   .regex(HEX_UUID)
   .transform((value) => value.toLowerCase());
 
+const savedAt = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value).toISOString());
+
 const publishBodySchema = z
   .object({
     siteId: uuid,
@@ -99,6 +103,7 @@ const publishBodySchema = z
       .object({
         docId: uuid,
         versionId: uuid,
+        versionUpdatedAt: savedAt.nullish(),
       })
       .strict()
       .nullish(),
@@ -376,6 +381,14 @@ function publishHandler({
       return mapReadRefusal(initialRead.reason);
     }
 
+    const chosenPage = page
+      ? {
+          ...page,
+          versionUpdatedAt:
+            page.versionUpdatedAt ?? initialRead.pageVersion?.updatedAt ?? null,
+        }
+      : null;
+
     const initialPagePaths = new Map<string, string>(liveSitePages);
 
     for (const [docId, docPath] of initialRead.sitePagePaths.entries()) {
@@ -427,6 +440,7 @@ function publishHandler({
         p_site_id: siteId,
         p_page_doc_id: page?.docId ?? null,
         p_page_version_id: page?.versionId ?? null,
+        p_page_version_updated_at: chosenPage?.versionUpdatedAt ?? null,
         p_page_slug: serializedPage?.slug ?? null,
         p_subject_kind: serializedPage?.subjectKind ?? null,
         p_ministry_assignment_id: serializedPage?.ministryAssignmentId ?? null,
@@ -475,7 +489,7 @@ function publishHandler({
     const verifiedRead = await read(req.payload, {
       tenantId: actor.tenantId,
       siteId,
-      page: page ?? null,
+      page: chosenPage,
       navigation: navigation ?? null,
       verifySourceLock: true,
     });
@@ -552,6 +566,7 @@ function publishHandler({
         intentId,
         pageDocId: page?.docId ?? null,
         pageVersionId: page?.versionId ?? null,
+        pageVersionUpdatedAt: chosenPage?.versionUpdatedAt ?? null,
         pageSlug: serializedPage?.slug ?? null,
         pageBody: serializedPage?.body ?? null,
         pageMediaAssetIds: serializedPage?.mediaAssetIds ?? [],
@@ -706,9 +721,14 @@ function headsHandler({
               },
             })
             .then((result) => {
-              const latestId = result.docs[0]?.id;
+              const newest = result.docs[0];
 
-              return isString(latestId) ? latestId.toLowerCase() : null;
+              return newest && isString(newest.id)
+                ? {
+                    id: newest.id.toLowerCase(),
+                    updatedAt: pageVersionSave.parse(newest),
+                  }
+                : null;
             })
             .catch(() => null)
         : Promise.resolve(null),
@@ -721,7 +741,8 @@ function headsHandler({
     return json({
       canPublish: canPublishWebStudio(actor),
       orgDefaultReach: headRead.value.orgDefaultReach,
-      latestVersionId: latestPageVersion,
+      latestVersionId: latestPageVersion?.id ?? null,
+      latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({

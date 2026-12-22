@@ -623,7 +623,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     ]);
 
     const findVersions = vi.fn().mockResolvedValue({
-      docs: [{ id: PAGE_VER }],
+      docs: [
+        {
+          id: PAGE_VER,
+          updatedAt: "2026-12-01T07:35:00.000Z",
+          version: { updatedAt: "2026-12-01T07:30:00.000Z" },
+        },
+      ],
     });
 
     const req = await makeReq(
@@ -664,6 +670,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       canPublish: false,
       orgDefaultReach: "link_only",
       latestVersionId: PAGE_VER,
+      latestVersionUpdatedAt: "2026-12-01T07:30:00.000Z",
       siteHost: "site-a.example.org",
       head: {
         id: headId,

@@ -1,0 +1,62 @@
+import { z } from "zod";
+
+export const WEB_STUDIO_LOADED_AT_HEADER = "x-asym-web-studio-loaded-at";
+
+export const STALE_DOCUMENT_CODE = "stale_document";
+
+export const STALE_DOCUMENT_MESSAGE =
+  "This was saved somewhere else after you opened it, so your last change was not saved. Copy anything you want to keep, then reload to continue from the newest version.";
+
+const SAVE_CHECKED_COLLECTIONS = ["pages", "navigation"] as const;
+
+export type SaveCheckedCollection = (typeof SAVE_CHECKED_COLLECTIONS)[number];
+
+export function isSaveCheckedCollection(
+  value: unknown,
+): value is SaveCheckedCollection {
+  return SAVE_CHECKED_COLLECTIONS.some((slug) => slug === value);
+}
+
+const staleDocumentSchema = z.object({
+  code: z.literal(STALE_DOCUMENT_CODE),
+  collection: z.enum(SAVE_CHECKED_COLLECTIONS),
+  id: z.string(),
+  loadedAt: z.string().nullable(),
+  savedAt: z.string(),
+});
+
+export type StaleDocument = z.infer<typeof staleDocumentSchema>;
+
+export const staleDocumentAnswer = z
+  .object({
+    errors: z.array(
+      z.object({ data: staleDocumentSchema.nullable().catch(null) }),
+    ),
+  })
+  .transform(
+    ({ errors }) => errors.find(({ data }) => data !== null)?.data ?? null,
+  )
+  .catch(null);
+
+const instantSchema = z.iso.datetime({ offset: true });
+
+export function readInstant(
+  value: Date | string | null | undefined,
+): number | null {
+  const parsed = instantSchema.safeParse(
+    value instanceof Date && !Number.isNaN(value.getTime())
+      ? value.toISOString()
+      : value,
+  );
+
+  return parsed.success ? Date.parse(parsed.data) : null;
+}
+
+export function sameInstant(
+  left: Date | string | null | undefined,
+  right: Date | string | null | undefined,
+): boolean {
+  const leftInstant = readInstant(left);
+
+  return leftInstant !== null && leftInstant === readInstant(right);
+}
