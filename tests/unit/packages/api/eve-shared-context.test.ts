@@ -12,7 +12,10 @@ import {
   prepareEveSharedContextClaim,
 } from "../../../../packages/api/src/eve/shared-context/validation";
 
-import type { EveSharedContextStore } from "../../../../packages/api/src/eve/shared-context/types";
+import type {
+  EveSharedContextClaim,
+  EveSharedContextStore,
+} from "../../../../packages/api/src/eve/shared-context/types";
 import type { Json } from "@asym/database/types";
 
 const tenantId = "00000000-0000-4000-8000-000000000001";
@@ -47,7 +50,7 @@ function validWrite(overrides: Record<string, Json> = {}) {
   };
 }
 
-function prepare(write: unknown, existingClaims = []) {
+function prepare(write: unknown, existingClaims: EveSharedContextClaim[] = []) {
   return prepareEveSharedContextClaim({
     accountableRunId: "run-1",
     existingClaims,

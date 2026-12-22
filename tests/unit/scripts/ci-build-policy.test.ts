@@ -26,12 +26,13 @@ import {
 import { NEXT_APPS } from "../../../scripts/verify/ci-build.mjs";
 import {
   EVENT_SCENARIOS,
+  TEST_SCENARIOS,
   buildNeedResultsForGateJob,
   evaluateIfCondition,
   executeGateJob,
   findPrimaryShellGateStep,
   ifExpression,
-  isAlwaysExpression,
+  isQueueGateExpression,
   loadWorkflowJobs,
   needsList,
   renderStepText,
@@ -40,7 +41,11 @@ import {
 import type { EventScenario, WorkflowJob } from "../helpers/workflow-yaml";
 
 describe("development compilation policy", () => {
-  const development = { event: "pull_request", baseBranch: "develop" };
+  const development = {
+    branch: undefined,
+    event: "pull_request",
+    baseBranch: "develop",
+  };
 
   it("keeps routine code and documentation PRs off full compilation", () => {
     expect(
@@ -146,6 +151,7 @@ describe("development compilation policy", () => {
     expect(
       resolveCompilation({
         event: "push",
+        baseBranch: undefined,
         branch: "develop",
         changedFiles: ["bun.lock", "apps/factory-console/src/app/page.tsx"],
       }),
@@ -162,7 +168,12 @@ describe("development compilation policy", () => {
     "requires full product compilation for release, merge queue or explicit QA: %j",
     (context) => {
       expect(
-        resolveCompilation({ changedFiles: ["docs/ci.md"], ...context }),
+        resolveCompilation({
+          baseBranch: undefined,
+          branch: undefined,
+          changedFiles: ["docs/ci.md"],
+          ...context,
+        }),
       ).toEqual(["admin", "donor", "missionary"]);
     },
   );
@@ -207,14 +218,15 @@ describe("changed-file reading", () => {
       git("commit", "-q", "-m", "change");
       write("docs/base.md", "edited\n");
       write("docs/über.md", "untracked\n");
-      expect(
-        readCompilationChanges({
-          base: "develop",
-          head: "HEAD",
-          includeWorkingTree: true,
-          cwd: root,
-        })?.sort(),
-      ).toEqual(
+
+      const options = {
+        base: "develop",
+        head: "HEAD",
+        includeWorkingTree: true,
+        cwd: root,
+      };
+
+      expect(readCompilationChanges(options)?.sort()).toEqual(
         [
           "apps/donor/app/(public)/naïve page.tsx",
           "docs/base.md",
@@ -232,7 +244,8 @@ describe("changed-file reading", () => {
 
     try {
       execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
-      expect(readCompilationChanges({ base: "develop", cwd: root })).toBeNull();
+      const options = { base: "develop", cwd: root };
+      expect(readCompilationChanges(options)).toBeNull();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -240,7 +253,11 @@ describe("changed-file reading", () => {
 });
 
 describe("operator Console compilation policy", () => {
-  const development = { event: "pull_request", baseBranch: "develop" };
+  const development = {
+    branch: undefined,
+    event: "pull_request",
+    baseBranch: "develop",
+  };
 
   it("is a compilation target outside the product release set", () => {
     expect(BUILD_APPS).toEqual(["admin", "donor", "missionary"]);
@@ -336,6 +353,8 @@ describe("operator Console compilation policy", () => {
     (context) => {
       expect(
         resolveCompilation({
+          baseBranch: undefined,
+          branch: undefined,
           changedFiles: ["apps/factory-console/src/app/page.tsx"],
           ...context,
         }),
@@ -437,7 +456,7 @@ describe("required CI gate", () => {
       const execution = executeGateJob(
         job,
         {
-          results: buildNeedResultsForGateJob(job),
+          results: buildNeedResultsForGateJob(job, {}),
           outputs: { "compilation-plan": { requested } },
         },
         nonForkScenario,
@@ -611,18 +630,18 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     const run = (overrides: Record<string, string>) => {
       assert.isDefined(job, `missing job ${gateId}`);
 
-      return runGate(job, script(), overrides, EVENT_SCENARIOS);
+      return runGate(job, script(), overrides, TEST_SCENARIOS);
     };
 
-    it("runs under if: always() and needs exactly its heavy jobs", () => {
+    it("runs whenever its heavy jobs do and needs exactly them", () => {
       expect(job, `missing job ${gateId}`).toBeDefined();
       assert.isDefined(job, `missing job ${gateId}`);
-      expect(isAlwaysExpression(ifExpression(job))).toBe(true);
+      expect(isQueueGateExpression(ifExpression(job))).toBe(true);
       expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
     });
 
     it("passes when every need succeeded, for every modeled event", () => {
-      expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
+      expect(run({})).toEqual(TEST_SCENARIOS.map(() => 0));
     });
 
     describe.each(heavyNeeds)("%s", (need) => {

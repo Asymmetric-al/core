@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import "../../helpers/isolated-next-config";
 import { afterEach, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
@@ -22,7 +23,7 @@ async function cacheRules(mode: string, keeps: (value: string) => boolean) {
         output: z.instanceof(RegExp),
       }),
     })
-    .parse(await import("next/dist/compiled/path-to-regexp"));
+    .parse(createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"));
 
   const config = (await import("../../../../apps/donor/next.config")).default;
 

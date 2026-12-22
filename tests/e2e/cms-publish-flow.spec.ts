@@ -139,10 +139,19 @@ test.describe("@cms CMS publish flow guards", () => {
       const originalUpdatedAt = createdBody.doc.updatedAt;
 
       let headStatus: "none" | "live" | "withdrawn" = "none";
+      let withdrawalCause: "manual" | "worker_restriction" = "manual";
+      let failNextRead = false;
       let publishCalls = 0;
       let withdrawCalls = 0;
 
       await page.route("**/web-studio/api/web-studio/heads*", async (route) => {
+        if (failNextRead) {
+          failNextRead = false;
+          await route.fulfill({ status: 503 });
+
+          return;
+        }
+
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -157,13 +166,16 @@ test.describe("@cms CMS publish flow guards", () => {
                     id: "66666666-6666-4666-8666-666666666666",
                     status: headStatus,
                     path: null,
-                    releaseId: "77777777-7777-4777-8777-777777777777",
+                    releaseId:
+                      headStatus === "live"
+                        ? "77777777-7777-4777-8777-777777777777"
+                        : null,
                     headRevision: headStatus === "live" ? 1 : 2,
                     reach: headStatus === "live" ? "listed" : null,
                     sourceVersionId: null,
                     sourceUpdatedAt: originalUpdatedAt,
                     withdrawalCause:
-                      headStatus === "withdrawn" ? "manual" : null,
+                      headStatus === "withdrawn" ? withdrawalCause : null,
                     publishedAt: "2026-12-01T07:00:00.000Z",
                     updatedAt: "2026-12-01T07:00:00.000Z",
                   },
@@ -195,6 +207,17 @@ test.describe("@cms CMS publish flow guards", () => {
         async (route) => {
           withdrawCalls += 1;
           headStatus = "withdrawn";
+
+          if (withdrawalCause === "worker_restriction") {
+            failNextRead = true;
+            await route.fulfill({
+              status: 404,
+              json: { error: "No live release to withdraw" },
+            });
+
+            return;
+          }
+
           await route.fulfill({
             status: 200,
             contentType: "application/json",
@@ -308,6 +331,37 @@ test.describe("@cms CMS publish flow guards", () => {
       await expect(withdrawButton).toHaveCount(0);
 
       expect(withdrawCalls).toBe(1);
+      const state = page.getByRole("region", { name: "Document state" });
+      await expect(state.getByText("Withdrawn", { exact: true })).toBeVisible();
+      headStatus = "live";
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("visibilitychange")),
+      );
+      await withdrawButton.click();
+      await withdrawDialog.getByLabel("Reason").fill("Campaign ended");
+      withdrawalCause = "worker_restriction";
+
+      const confirm = withdrawDialog.getByRole("button", {
+        name: "Withdraw now",
+      });
+
+      await confirm.click();
+      await expect(
+        withdrawDialog.getByText("No live release to withdraw"),
+      ).toBeVisible();
+      await expect(
+        withdrawDialog.getByText("Publication state unconfirmed"),
+      ).toBeVisible();
+      await expect(confirm).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(withdrawDialog).toHaveCount(0);
+      await expect(withdrawButton).toHaveCount(0);
+      await state.getByRole("button", { name: "Retry" }).click();
+      await expect(
+        state.getByText("Withdrawn automatically", { exact: true }),
+      ).toBeVisible();
+      await expect(withdrawButton).toHaveCount(0);
+      expect(withdrawCalls).toBe(2);
       expect(saveRequests).toEqual([]);
       await expect(
         page.getByText("Unsaved changes", { exact: true }).first(),

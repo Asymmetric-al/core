@@ -35,10 +35,10 @@ const ROW = "00000000-0000-4000-8000-00000000d0d1";
 const USER = "00000000-0000-4000-9000-0000000000d1";
 
 const h = vi.hoisted(() => ({
-  clients: [] as {
+  clients: new Array<{
     headers: Record<string, string>;
     cookies: { name: string; value: string }[];
-  }[],
+  }>(),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The bearer precedence check inspects the headers and cookie callback at client construction, before a handler can skip I/O.

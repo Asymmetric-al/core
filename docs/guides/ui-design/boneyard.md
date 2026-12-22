@@ -3,7 +3,7 @@
 ## Version and upstream
 
 - **npm:** `boneyard-js` is pinned to **`1.10.0`** in the apps, in `@asym/ui` and in the root `boneyard:*` scripts (`bunx boneyard-js@1.10.0`); keep them in step. Pass **app origin URLs only** to the CLI so it reads each app’s `boneyard.config.json` and visits configured `skeletons` routes (not full `/boneyard/...` paths, which trigger specific-page mode and skip skeletons).
-- **Monorepo:** `@asym/ui` re-exports the React `Skeleton` as `BoneyardSkeleton` from `boneyard-js/react` but does **not** list `boneyard-js` as a runtime `dependency`. It is an **optional** `peerDependency` plus a **`devDependency`** for `@asym/ui`’s own typecheck. Apps that render Boneyard at runtime declare **`boneyard-js`** in their **`dependencies`** (`@asym/admin`, `@asym/missionary-app`, `@asym/donor`).
+- **Monorepo:** `@asym/ui` re-exports the React `Skeleton` as `BoneyardSkeleton` from `boneyard-js/react` but does **not** list `boneyard-js` as a runtime `dependency`. It is an **optional** `peerDependency` plus a **`devDependency`** for `@asym/ui`’s own typecheck. Apps that render Boneyard at runtime declare **`boneyard-js`** in their **`dependencies`** (`@asym/admin`, `@asym/missionary-app`). The donor app renders none and does not declare it.
 
 ## Triggers
 
@@ -19,7 +19,7 @@
    - Admin: `bun run boneyard:admin` → `http://localhost:3030` (port **3030**; origin only — routes come from `apps/admin/boneyard.config.json`).
    - Missionary: `bun run boneyard:missionary` → `http://localhost:4000`.
    - Both: `bun run boneyard:all`.
-   - Donor: none. AL-2676 (WP3b part 4) removed the donor app's public capture route `/boneyard/donor-dashboard`, its `apps/donor/boneyard.config.json` and the `boneyard:donor` scripts; the donor bones are kept as captured (see **Donor bones**).
+   - Donor: none. AL-2676 (WP3b part 4) removed the donor app's public capture route `/boneyard/donor-dashboard`, its `apps/donor/boneyard.config.json` and the `boneyard:donor` scripts (see **Donor app**).
 5. **Force recapture** — after **CSS-only** changes (tokens, fonts, padding) where DOM markup is unchanged: `bun run boneyard:admin:force` / `missionary` (incremental hash is `innerHTML`-based).
 
 ## Guided crawling (`skeletons` in `boneyard.config.json`)
@@ -39,21 +39,17 @@ The current repo rollout intentionally keeps Boneyard on the conservative defaul
 
 Upstream also supports `stagger`, `transition`, `boneClass`, `shimmerColor`, `darkShimmerColor`, `speed`, and `shimmerAngle`, but we do **not** enable them globally by default. Add those only when a specific loading surface benefits from them and the regenerated bones are visually verified.
 
-## Donor bones (kept as captured)
+## Donor app (no Boneyard)
 
-AL-2676 (WP3b part 4) removed the donor app's capture route `/boneyard/donor-dashboard`, its `apps/donor/boneyard.config.json` (which held the single `1280` breakpoint) and the `boneyard:donor`, `boneyard:donor:force` and `test:e2e:boneyard:donor` scripts, with the CI step "Boneyard smoke (donor app)": the donor app will serve real organizations' names, and its public paths hold none. The generated bones in `apps/donor/bones/`, their registry and the dashboard's `BoneyardSkeleton` (`donor-dashboard-main`) stay as captured. Recapturing them needs a capture path that is not a public route of the donor app.
-
-### Donor dashboard bootstrap query
-
-`/donor-dashboard` uses TanStack Query for a short bootstrap delay before Boneyard hands off to real content. The bootstrap **`queryFn` resolves (never rejects) when the request is aborted** (unmount, refetch, strict-mode double-invoke) so **`isError` is not shown** for benign cancellations. Real network loaders should use normal throw-on-failure semantics.
+AL-2676 (WP3b part 4) removed the donor app's capture route `/boneyard/donor-dashboard`, its `apps/donor/boneyard.config.json` (which held the single `1280` breakpoint) and the `boneyard:donor`, `boneyard:donor:force` and `test:e2e:boneyard:donor` scripts, with the CI step "Boneyard smoke (donor app)": the donor app will serve real organizations' names, and its public paths hold none. #2930 then took the dashboard's `BoneyardSkeleton` (`donor-dashboard-main`) and the donor registry provider out, and AL-3337 deleted the unread `apps/donor/bones/` output, the app's `boneyard-js` dependency and its Turbopack aliases. Bringing Boneyard back to the donor app needs a capture path that is not a public route of the donor app.
 
 ## Where files live
 
-| App                    | Config                                 | Generated output                       | CLI origin (scripts)    | Skeleton route (`skeletons.*.route`) |
-| ---------------------- | -------------------------------------- | -------------------------------------- | ----------------------- | ------------------------------------ |
-| `@asym/admin`          | `apps/admin/boneyard.config.json`      | `apps/admin/bones/`                    | `http://localhost:3030` | `/boneyard/contributions`            |
-| `@asym/missionary-app` | `apps/missionary/boneyard.config.json` | `apps/missionary/bones/`               | `http://localhost:4000` | `/boneyard/tasks`                    |
-| `@asym/donor`          | none (removed by AL-2676)              | `apps/donor/bones/` (kept as captured) | none                    | none                                 |
+| App                    | Config                                 | Generated output          | CLI origin (scripts)    | Skeleton route (`skeletons.*.route`) |
+| ---------------------- | -------------------------------------- | ------------------------- | ----------------------- | ------------------------------------ |
+| `@asym/admin`          | `apps/admin/boneyard.config.json`      | `apps/admin/bones/`       | `http://localhost:3030` | `/boneyard/contributions`            |
+| `@asym/missionary-app` | `apps/missionary/boneyard.config.json` | `apps/missionary/bones/`  | `http://localhost:4000` | `/boneyard/tasks`                    |
+| `@asym/donor`          | none (removed by AL-2676)              | none (removed by AL-3337) | none                    | none                                 |
 
 `boneyard.config.json` is read from **current working directory**; scripts `cd` into each app so `out` resolves to that app’s `./bones`.
 

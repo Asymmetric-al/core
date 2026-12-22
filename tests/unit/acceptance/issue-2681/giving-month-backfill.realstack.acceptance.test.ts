@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const status = await main(
         argv,
-        {},
+        { NODE_ENV: "test" },
         {
           run: async (sql: string) => {
             const before = performance.now();

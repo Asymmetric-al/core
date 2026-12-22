@@ -87,8 +87,63 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   getQueryClient().removeQueries({ queryKey });
+});
+
+const approval: EveApprovalBudgetAdminView["approvals"][number] = {
+  id: "approval-1",
+  actionId: "engineering.review_artifact.write",
+  approvalLevel: "zone",
+  createdAt: "2026-12-19T12:00:00.000Z",
+  expiresAt: "2026-12-20T12:00:00.000Z",
+  status: "pending",
+  targetKey: "review:tracer",
+  trustZone: "engineering",
+};
+
+test("the open queue retires both decision buttons at expiry and preserves settled decisions", () => {
+  vi.useFakeTimers({ now: Date.parse(approval.expiresAt) - 1000 });
+  getQueryClient().setQueryData(queryKey, {
+    ...view,
+    approvals: [
+      approval,
+      { ...approval, id: "approval-2", status: "approved" },
+      { ...approval, id: "approval-3", status: "denied" },
+      { ...approval, id: "approval-4", status: "used" },
+    ],
+  });
+  renderPanel();
+  expect(screen.getByRole("button", { name: /^Approve:/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Deny:/ })).toBeTruthy();
+  expect(screen.getByText("approved")).toBeTruthy();
+
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(screen.queryByRole("button", { name: /^Approve:/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Deny:/ })).toBeNull();
+  expect(screen.getAllByText("expired")).toHaveLength(2);
+  expect(screen.getByText("denied")).toBeTruthy();
+  expect(screen.getByText("used")).toBeTruthy();
+});
+
+test("a delayed expiry timer cannot submit a stale decision", async () => {
+  const expiry = Date.parse(approval.expiresAt);
+  vi.useFakeTimers({ now: expiry - 1000 });
+  const fetchMock = vi.fn().mockResolvedValue(response(view));
+  vi.stubGlobal("fetch", fetchMock);
+  getQueryClient().setQueryData(queryKey, { ...view, approvals: [approval] });
+  renderPanel();
+  const approve = screen.getByRole("button", { name: /^Approve:/ });
+
+  vi.setSystemTime(expiry);
+  await act(async () => {
+    fireEvent.click(approve);
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(screen.getByText("expired")).toBeTruthy();
 });
 
 describe("Eve approval budget overrides", () => {
@@ -298,6 +353,48 @@ test("requests approval for the selected action", async () => {
 });
 
 describe("Eve policy tracer form", () => {
+  it.each([
+    ["just before expiry", -1, { approvalId: approval.id }],
+    ["at expiry before the timer runs", 0, {}],
+  ] as const)(
+    "checks the approval again on submission %s",
+    async (_, offset, expected) => {
+      const expiry = Date.parse(approval.expiresAt);
+      vi.useFakeTimers({ now: expiry - 10_000, toFake: ["Date"] });
+
+      const policy = {
+        ...view,
+        approvals: [{ ...approval, status: "approved" as const }],
+      };
+
+      const fetchMock = vi.fn(
+        async (_input: RequestInfo | URL, _init?: RequestInit) =>
+          response(policy),
+      );
+
+      vi.stubGlobal("fetch", fetchMock);
+      getQueryClient().setQueryData(queryKey, policy);
+      renderPanel();
+
+      vi.setSystemTime(expiry + offset);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Consult and execute tracer" }),
+      );
+      await waitFor(() => {
+        const post = fetchMock.mock.calls.find(
+          ([, init]) => init?.method === "POST",
+        );
+
+        expect(JSON.parse(z.string().parse(post?.[1]?.body))).toEqual({
+          action: "execute",
+          actionId: approval.actionId,
+          targetKey: approval.targetKey,
+          ...expected,
+        });
+      });
+    },
+  );
+
   it("submits the tracer with Enter from the target key", async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),

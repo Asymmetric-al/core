@@ -3,10 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  ChartCard,
-  ChartTooltip,
-} from "../../../../packages/ui/components/primitives/chart-wrappers";
+import { ChartCard } from "../../../../packages/ui/components/primitives/chart-wrappers";
 import { chartColor } from "../../../../packages/ui/components/shadcn/chart";
 
 afterEach(cleanup);
@@ -88,19 +85,6 @@ describe("ChartCard for area builders", () => {
 });
 
 describe("chart helpers", () => {
-  it("formats tooltip values with the caller's formatter", () => {
-    render(
-      <ChartTooltip
-        active
-        label="June"
-        payload={[{ name: "Gifts", value: 65, color: "var(--chart-1)" }]}
-        formatValue={(value) => `${value} gifts`}
-      />,
-    );
-
-    expect(screen.getByText("65 gifts")).toBeTruthy();
-  });
-
   it("cycles through the five semantic chart tokens", () => {
     expect(chartColor(0)).toBe("var(--chart-1)");
     expect(chartColor(4)).toBe("var(--chart-5)");

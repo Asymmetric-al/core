@@ -25,7 +25,7 @@ const added: { listener: unknown; capture: boolean }[] = [];
 const originalAdd = window.addEventListener.bind(window);
 
 beforeAll(() => {
-  window.addEventListener = ((
+  window.addEventListener = (
     type: string,
     listener: EventListenerOrEventListenerObject,
     options?: boolean | AddEventListenerOptions,
@@ -39,7 +39,7 @@ beforeAll(() => {
     }
 
     originalAdd(type, listener, options);
-  }) as typeof window.addEventListener;
+  };
 });
 
 afterEach(cleanup);
@@ -69,23 +69,20 @@ test("adds the leave guard as the Web Studio document renders, before any form's
     await import("../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
 
   render(
-    createElement(
-      WebStudioDocument,
-      {
-        scope: {
-          userId: "00000000-0000-4000-8000-0000000000c1",
-          tenantId: "00000000-0000-0000-0000-000000000001",
-          assignmentId: "00000000-0000-4000-8000-0000000000a1",
-          addressPrefix: "",
-        },
-        organization: {
-          name: "Alpha Mission",
-          canSwitch: true,
-          missionControlHref: "/00000000-0000-0000-0000-000000000001",
-        },
+    createElement(WebStudioDocument, {
+      children: createElement(FormWithUnsavedChange),
+      scope: {
+        userId: "00000000-0000-4000-8000-0000000000c1",
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        assignmentId: "00000000-0000-4000-8000-0000000000a1",
+        addressPrefix: "",
       },
-      createElement(FormWithUnsavedChange),
-    ),
+      organization: {
+        name: "Alpha Mission",
+        canSwitch: true,
+        missionControlHref: "/00000000-0000-0000-0000-000000000001",
+      },
+    }),
   );
 
   expect(added.map((entry) => entry.listener)).toContain(payloadPrompt);

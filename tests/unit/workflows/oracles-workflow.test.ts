@@ -63,9 +63,8 @@ describe("the oracles workflow is the advisory tier", () => {
     }
   });
 
-  it("runs on pull requests, the merge queue, develop, a weekly schedule and on request", () => {
+  it("runs on pull requests, develop, a weekly schedule and on request without repeating the queue commit", () => {
     expect(workflowTriggerEvents(document).sort()).toEqual([
-      "merge_group",
       "pull_request",
       "push",
       "schedule",

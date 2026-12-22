@@ -86,7 +86,7 @@ afterEach(() => {
 });
 
 describe("retained drafts in a document with a scope", () => {
-  it("are owned by the document scope's tenant, with no page tenant published", async () => {
+  it("stay owned by the document tenant through another page's failed session retries and recovery", async () => {
     const {
       DocumentScopeProvider,
       SessionRetainedDraftProvider,
@@ -122,6 +122,39 @@ describe("retained drafts in a document with a scope", () => {
     });
 
     expect(beforeUnload()).toBe(true);
+
+    const { retryClientAuthState, subscribeToClientAuthState } =
+      await import("../../../../packages/auth/client-session");
+
+    const failed = vi.fn<() => void>();
+    const outage = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", outage);
+
+    const stop = subscribeToClientAuthState(vi.fn<() => void>(), {
+      onReadFailed: failed,
+    });
+
+    try {
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(true));
+      await act(retryClientAuthState);
+      expect(beforeUnload()).toBe(true);
+      expect(outage).toHaveBeenCalledTimes(2);
+
+      const recover = sessionRead();
+      await act(async () => {
+        const retry = retryClientAuthState();
+        await recover();
+        await retry;
+      });
+      expect(failed).toHaveBeenLastCalledWith(false);
+      expect(screen.getByLabelText("Draft")).toHaveProperty(
+        "value",
+        "In the document's tenant",
+      );
+      expect(beforeUnload()).toBe(true);
+    } finally {
+      stop();
+    }
   });
 
   it("stay unowned when the document scope is another person's", async () => {

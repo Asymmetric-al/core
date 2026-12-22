@@ -124,8 +124,6 @@ let boneyardContributionsFixture: ContributionsDataModule["boneyardContributions
 
 const { serveGift, verifyRequests } = contributionRequests();
 
-let loadMockAdminContributions: UseAdminContributionsModule["loadMockAdminContributions"];
-let mockContributions: ContributionsDataModule["mockContributions"];
 let windowConfirmDescriptor: PropertyDescriptor | undefined;
 let invalidateContributionOperationQueries: InvalidateContributionOperationQueries;
 
@@ -488,9 +486,6 @@ async function loadEnvSensitiveModules() {
     await import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-query")
   ).invalidateContributionOperationQueries;
   boneyardContributionsFixture = dataModule.boneyardContributionsFixture;
-  mockContributions = dataModule.mockContributions;
-  loadMockAdminContributions =
-    useAdminContributionsModule.loadMockAdminContributions;
   ADMIN_CONTRIBUTIONS_QUERY_KEY =
     useAdminContributionsModule.ADMIN_CONTRIBUTIONS_QUERY_KEY;
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY =
@@ -622,13 +617,36 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.queryByText(/couldn't check needs attention/i)).toBeNull();
   });
 
-  it("shows load failed and retry when the query is in error state", () => {
+  it.each([401, 403])(
+    "offers no Retry when contributions return %i",
+    (status) => {
+      contributions.mockReturnValue(
+        mockQuery({
+          isError: true,
+          error: Object.assign(new Error("Could not load contributions."), {
+            status,
+          }),
+        }),
+      );
+
+      const alert = renderContributionsPage().getByRole("alert");
+      expect(within(alert).queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(alert.textContent).toContain("Access required");
+      expect(alert.textContent).not.toMatch(/retry/i);
+    },
+  );
+
+  it("shows load failed and retries a server error", () => {
+    const refetch = vi.fn().mockResolvedValue({});
     contributions.mockReturnValue(
       mockQuery({
         isError: true,
         isPending: false,
         data: undefined,
-        error: new Error("Upstream unavailable"),
+        error: Object.assign(new Error("Upstream unavailable"), {
+          status: 503,
+        }),
+        refetch,
       }),
     );
 
@@ -639,7 +657,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ).toBeTruthy();
     expect(view.getByText("Upstream unavailable")).toBeTruthy();
     expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
-    expect(view.getByRole("button", { name: /retry/i })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
     expect(view.queryByText("Sarah Mitchell")).toBeNull();
   });
 
@@ -1714,15 +1733,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         '[data-boneyard="admin-contributions-content"]',
       ),
     ).toBeTruthy();
-  });
-
-  it("loadMockAdminContributions returns shallow-cloned rows from mockContributions", () => {
-    const data = loadMockAdminContributions();
-    expect(data).toEqual(mockContributions);
-
-    for (let i = 0; i < data.length; i++) {
-      expect(data[i]).not.toBe(mockContributions[i]);
-    }
   });
 
   describe("shared contribution filter chips (issue #274)", () => {
