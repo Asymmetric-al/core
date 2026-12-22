@@ -1478,12 +1478,12 @@ function ContributionActionsSection({
                     approveUnavailable,
                     approveActionPending,
                   )}
-                />
+                >
+                  <CheckCircle2 aria-hidden="true" />
+                  Approve and post
+                </Button>
               }
-            >
-              <CheckCircle2 aria-hidden="true" />
-              Approve and post
-            </AlertDialogTrigger>
+            />
             <AlertDialogContent scrollable>
               <AlertDialogHeader>
                 <AlertDialogTitle>Approve and post this gift?</AlertDialogTitle>
