@@ -308,6 +308,9 @@ test.describe("CRM touch controls", () => {
       }),
     );
     await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByText(active.displayName, { exact: true }),
+    ).toBeVisible({ timeout: 90_000 });
     await page.getByRole("button", { name: "Show CRM kanban view" }).tap();
 
     const board = page.getByRole("region", { name: "CRM board" });
