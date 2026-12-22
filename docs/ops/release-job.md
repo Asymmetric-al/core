@@ -994,7 +994,9 @@ found none of these objects in development.
 The reset never drops `public`, so it keeps the default privileges `postgres`
 holds there: they belong to a role and a schema, not to any object the reset
 drops. The chain changes them. Stage 1 closes them for `anon` and
-`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`).
+`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`),
+and `20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs` takes
+EXECUTE on the functions `postgres` creates away from `PUBLIC` in every schema.
 So a rebuild of a project that was already rebuilt used to start from the
 previous chain's end state, not where a fresh project starts. The functions in
 `public` made before that migration, which have no grant of their own, then
@@ -1011,7 +1013,9 @@ The file runs in one transaction: if it fails part way, nothing of it
 applies, the rebuild stops and nothing is reset. The file only grants, so
 any other default privilege of `postgres` would survive it and the reset: a
 grant to another role in `public`, or an entry for every schema such as a
-revoke from PUBLIC. The gates would then fail only after the reset. So the
+grant on tables. The one entry for every schema that the chain makes, the
+revoke of EXECUTE on functions from `PUBLIC`, is granted back by the file,
+which removes it. The gates would then fail only after the reset. So the
 step works out from the file, in a transaction it rolls back, what a replay
 starts from, and commits the restore only when `postgres`'s default
 privileges are exactly that and it holds none for every schema. Otherwise

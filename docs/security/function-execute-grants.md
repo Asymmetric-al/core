@@ -29,6 +29,15 @@ such defaults, so a test there passes while the hosted database stays open.
 The fix is to revoke `PUBLIC` **and** `anon` (and any other role that should
 not call the function) by name, then grant the exact list.
 
+Since `20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs.sql` a
+function that `postgres` or `tenant_guard` creates, in any schema, no longer
+starts with EXECUTE for `PUBLIC`. That is a second line of defence, not the
+rule. It covers no other creating role, no grant by name, and no function that
+already exists. The earlier `ALTER DEFAULT PRIVILEGES IN SCHEMA … REVOKE …
+FROM PUBLIC` statements in the chain never had an effect, because a default for
+one schema can only add privileges to the default for every schema. So each
+migration still names its revokes and grants.
+
 ## Contract
 
 After the migration, on any database whatever its default privileges:

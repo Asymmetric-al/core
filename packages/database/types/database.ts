@@ -102,9 +102,6 @@ export interface Tenant {
   slug: string;
   org_post_visibility: OrgPostVisibility;
   org_settings: JsonObject;
-  stripe_secret_key: string | null;
-  stripe_publishable_key: string | null;
-  stripe_webhook_secret: string | null;
   billing_email: string | null;
   default_timezone: string;
   locale: string;

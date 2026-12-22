@@ -63,7 +63,7 @@ Grant matrix (EXECUTE besides the owner):
 | `tenant_guard.enter(uuid)`                 | postgres     | tenant_guard |
 | `tenant_guard.current_tenant_id()`         | postgres     | tenant_guard |
 
-The migration also runs `ALTER DEFAULT PRIVILEGES IN SCHEMA tenant_guard REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`. The P1 functions are worker entry points of the command lane below, which lists everything `tenant_guard` holds today.
+The migration also runs `ALTER DEFAULT PRIVILEGES IN SCHEMA tenant_guard REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, which changes nothing: a default for one schema can only add to the default for every schema, never take from it. Since `20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs.sql` the default for every schema is closed instead, for the functions `postgres` and `tenant_guard` create. Name the revoke in each migration all the same ([why](function-execute-grants.md)). The P1 functions are worker entry points of the command lane below, which lists everything `tenant_guard` holds today.
 
 ## Command lane
 
@@ -565,7 +565,7 @@ In `packages/api/src/storage/media-store.ts`, strict container validation refuse
 
 Re-exporting a tracked factory or privileged wrapper from any other file always fails and cannot be allowlisted.
 
-`docs/security/service-role-client-allowlist.json` is the frozen, shrink-only allowlist (Samson's Q4 ruling): one entry per (file, kind) with a `count`, a non-empty `reason`, its `path_ref` and `follow_up` (#2261–#2265), and `lines` for reference only. It was frozen at 117 entries, 188 sites in 111 files. A copy of every frozen count is also kept as a ceiling inside the gate (`CEILING_ROWS`), one row per (file, kind) sorted by key, and the `lint` job compares it with the base branch's ceiling. The gate fails, naming the file, the kind and the real `file:line` of every site of that kind, on:
+`docs/security/service-role-client-allowlist.json` is the frozen, shrink-only allowlist (Samson's Q4 ruling): one entry per (file, kind) with a `count`, a non-empty `reason`, its `path_ref` and `follow_up` (#2261–#2265), and `lines` for reference only (the gate does not check them; a failure prints the real `file:line` of each site). It was frozen at 117 entries, 188 sites in 111 files. A copy of every frozen count is also kept as a ceiling inside the gate (`CEILING_ROWS`), one row per (file, kind) sorted by key, and the `lint` job compares it with the base branch's ceiling. The gate fails, naming the file, the kind and the real `file:line` of every site of that kind, on:
 
 - a site in an unlisted file, or more sites than the entry allows (`NEW_SITE`);
 - an entry that is not in the ceiling, or a count above it (`ALLOWLIST_GROWTH`);
@@ -595,7 +595,7 @@ WP4b Wave 3 (`20270144010000`) took the allowlist from 52 entries and 73 sites t
 | Operator scripts and the env schema            | 8       | 21    | `packages/database/scripts/seed-demo-users.ts`, `packages/env/src/schema.ts`, `scripts/cms/lib/env.mjs`, `scripts/cms/lib/local-data.mjs`, `scripts/document-cutover/assess-document-cutover.ts`, `scripts/supabase-env-smoke.mjs`, `scripts/verify-money-units.ts`, `scripts/verify/vercel-production-readiness.mjs`   | #2265                             |
 | Identity module and visitor-forwarding callers | 11      | 13    | `identity/auth-mail-store.ts`, `domains.ts`, `operator-code-ledger.ts`, `protected-links.ts`, `record-staff-proof.ts`, `sign-in-limits.ts`, `tenant-guard.ts` (one `admin_client` site each); `auth/doorway-password.ts` (2), `auth/password.ts` (2), `auth/sign-in.ts`, `operator/mfa.ts` (`visitor_forwarding_fetch`) | AL-2910, ruling D-2910            |
 
-WP4b's exit floor is therefore 51 entries and 70 sites, the launch-readiness route, the website recheck and AL-2910's identity and visitor-forwarding entries included.
+WP4b's exit floor is therefore 51 entries and 70 sites, the launch-readiness route, the website recheck and AL-2910's identity and visitor-forwarding entries included. This table is WP4b's record, not today's list: `node scripts/verify/service-role-client-gate.mjs` prints today's totals.
 
 ### HTTP mutation admission and audit (AL-2677)
 
