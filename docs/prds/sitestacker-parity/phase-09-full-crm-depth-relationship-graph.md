@@ -104,12 +104,20 @@ One coherent CRM depth layer — **party spine → relationship graph → record
 shell → list engine → search → writes** — replacing the legacy donor surface
 outright. Ten moving parts:
 
-1. **A thin `parties` supertype with shared-PK subtyping.** `persons.id =
-   parties.id` (same for household and org subtype rows); `party_kind ∈
+1. **A thin `parties` supertype with shared-PK subtyping.** Household and org
+   subtype rows share the party's id; the reserved `persons` table is retired
+   (ADR-0213, amended 2026-11-17); `party_kind ∈
    {person, household, org}` with `'group'` reserved-not-built; churches are
-   org-kind parties with an `org_type` discriminator. `donors.party_id` ships
-   `NOT NULL` with a composite tenant FK **from the first migration**;
-   `donors.party_type` is **never created**. (A1–A3.)
+   org-kind parties with an `org_type` discriminator. `donors.party_id` is
+   `NOT NULL` with a composite tenant FK;
+   `donors.party_type` is **never created**. (A1–A3.) WP5 built the start of
+   this: `parties`, with a required `display_name` and the safety fields, and
+   the donor link exist, and the empty `persons` scaffold was dropped
+   (`supabase/migrations/20261125050100_parties_account_links_and_own_rows.sql`,
+   `20261125050300_drop_persons_scaffold.sql`). Phase 9 extends that table and
+   does not create it again. WP5 records no kind; whether the first release does
+   is an owner question in
+   [section 15.1 of the foundation plan](../../audits/core-crm-cms-database-target-architecture.md#151-decisions-that-belong-to-the-owner).
 
 2. **A hybrid stored + derived relationship graph.** `crm_relationships` is a
    single canonical edge (never mirrored pairs), typed by a seeded
@@ -329,19 +337,22 @@ outright. Ten moving parts:
   ([ADR-0001](../../adr/0001-asym-postgres-owns-crm-truth-twenty-retired.md));
   the "CRM record" is the **party**. (D1.)
 
-- **A2 — Shared-PK subtyping on a thin `parties` supertype.** `persons.id =
-  parties.id` (same for household and org subtype rows — every subtype row IS
-  its party, same id, composite tenant FK). `party_kind` is TEXT+CHECK over
+- **A2 — Shared-PK subtyping on a thin `parties` supertype.** Household and org
+  subtype rows share the party's id (every subtype row IS its party, same id,
+  composite tenant FK); the reserved `persons` table is retired (ADR-0213,
+  amended 2026-11-17). `party_kind` is TEXT+CHECK over
   `{person, household, org}` with `'group'` reserved-not-built; canonical
   value name is **`person`** (not `individual`). Church is **not** a kind:
   `kind='org'` + `org_type ∈ {church, school, foundation, business,
   daf_sponsor, partner, agency, …}` on the org subtype. The dual person/party
-  bridge disappears structurally: a person id IS a party id; `missionaries` /
-  `profiles` bind via their existing `person_id` (= party id). (D3 R1, D7.3.)
+  bridge disappears structurally: a person id IS a party id; `missionaries`
+  bind via `party_id` and a login binds through `account_links` (WP5 dropped
+  both `person_id` columns). (D3 R1, D7.3.)
 
-- **A3 — Donor binding is born correct.** `donors.party_id` ships `NOT NULL`
-  with an enforced composite `(tenant_id, party_id)` FK **from the first
-  migration** (parties created at donor creation; no backfill step).
+- **A3 — Donor binding is born correct.** `donors.party_id` is `NOT NULL`
+  with an enforced composite `(tenant_id, party_id)` FK (parties created at
+  donor creation). WP5 built it and backfilled the existing donors
+  (`supabase/migrations/20261129020100_wp5_r5b_donor_party_required.sql`).
   `donors.party_type` is **never created**; the Phase 4 person_id-on-donors
   reservation is **superseded** (never created) by `party_id`. Frozen receipt
   snapshots still **copy** the resolved taxonomy at issuance — a frozen copy
@@ -390,7 +401,7 @@ outright. Ten moving parts:
 - **A7 — Roles are derived, display-only, never authorization.** Donor (from
   the ledger), missionary (from records), board/volunteer/reference (from
   edges), **staff-person derived** from authz/tenant membership joined through
-  `person_id` (= party id), **partner derived** from a partner edge/tag (no
+  `account_links` to the party, **partner derived** from a partner edge/tag (no
   first-class partner type). Stored `party_roles` REJECTED (reserve-seam: the
   derived view's output shape `(party_id, role_key, since/until, provenance)`
   is a frozen contract and the backfill script if ever needed); role-instance
@@ -689,8 +700,8 @@ outright. Ten moving parts:
   RLS, `withTenant` tenant-guard, cross-tenant negative CI tier — inherited,
   never re-invented. **Phase 4 T3 one-line amendment:** the person_id-on-
   donors reservation is superseded — `donors` **never receives** `person_id`;
-  `donors.party_id` is created in its place (`person_id` on
-  missionaries/profiles unchanged). **Phase 4 A9 amendment:** the re-point
+  `donors.party_id` is created in its place (WP5 dropped `person_id` on
+  missionaries/profiles; missionaries carry `party_id`). **Phase 4 A9 amendment:** the re-point
   list gains `parties`, `crm_relationships`, and the party-keyed engagement
   tables (its "expected to grow" clause anticipated this). **Phase 4 §D
   touches (same amendment):** the frozen-snapshot field list carries
@@ -711,7 +722,8 @@ outright. Ten moving parts:
   subtype**; the canonical value name is **`person`** (not `individual`);
   frozen receipt snapshots **copy the resolved taxonomy at issuance**
   (frozen copy ≠ live dual truth). Plus: thin `parties` supertype with
-  shared-PK subtyping (`persons.id = parties.id`); `donors.party_id` NOT NULL
+  shared-PK subtyping for households and organizations (the `persons` table is
+  retired, ADR-0213); `donors.party_id` NOT NULL
   composite FK from the first migration (deferred-enforcement language
   dropped); `donors.party_type` **never created**; the
   no-new-inline-contact-columns rule; parties join the merge re-point
@@ -751,7 +763,7 @@ outright. Ten moving parts:
   intact when #602 archives the package.
 - **C7 — Roadmap v2 renumbering (2026-07-07).** All forward-phase
   references in this PRD were renumbered to Roadmap v2
-  ([`roadmap.md`](./roadmap.md) — 45 phases in v3; historical v1→v2 mapping retained there).
+  ([`roadmap.md`](./roadmap.md); historical v1→v2 mapping retained there).
   No scope change: every socket, guardrail, and deferral points at the
   same phase _by name_; only the numbers moved (e.g. Custom Fields 10→11,
   Files 25→29, Events/groups 28→37, Workflow engine 31→34, Donor
@@ -761,18 +773,20 @@ outright. Ten moving parts:
 
 **Party spine (restructures the Phase 7 §D build per C2):**
 
-- `parties` — thin supertype: `party_kind` (TEXT+CHECK, `'group'` reserved),
-  `display_name` (write-through, B1), `lifecycle_status` (TEXT + named CHECK
+- `parties` — thin supertype, built by WP5 and extended here. It has
+  `display_name` (required; write-through, B1), the safety fields and
+  timestamps. Still to add: `party_kind` (TEXT+CHECK, `'group'` reserved),
+  `lifecycle_status` (TEXT + named CHECK
   `active|inactive|archived|deceased`; `merged` read from the tombstone),
-  `tags` (flat labels), `merged_into_party_id`, timestamps. **Zero
+  `tags` (flat labels), `merged_into_party_id`. **Zero
   denormalized giving/engagement columns — all giving-derived display reads
   through the supports policy or Phase 13 facts.** No new inline contact
   columns, ever (migration lint).
-- `persons` / `households` / org subtype — shared-PK subtype rows
+- `households` / org subtype (the reserved `persons` table is retired, ADR-0213) — shared-PK subtype rows
   (`id = parties.id`, composite tenant FK); org subtype carries `org_type`.
   `household_members` grandfathered per A8; `org_contacts` kept (receipt/
   legal construct).
-- `donors.party_id` — NOT NULL composite FK (A3). Never created:
+- `donors.party_id` — NOT NULL composite FK (A3; built by WP5). Never created:
   `donors.party_type`, `donors.person_id`. Dropped: `donors.missionary_id`,
   `donors.type`, `donors.organization`, `donors.spouse`, `donors.notes`
   scalar, `donor_activities`.
@@ -780,7 +794,7 @@ outright. Ten moving parts:
 **Ordinary personal contact:** B17's source is the exact Tenant/person/purpose
 within its owning subtype/contact service, with an unsplit Name, optional Phone,
 monotonic revision and narrow change-record/audit correlation. This declares the
-required owner contract, not that current `persons`/profile/donor columns already
+required owner contract, not that current party/profile/donor columns already
 implement it. Preserve separate Auth, structured/legal, represented, billing,
 public and document facts. Reached compatibility fields migrate only from proved
 source provenance; no new inline Party contact columns or generic command log.
@@ -1131,9 +1145,9 @@ dispatch/outcomes/history with Phase 6)._
   Phase 7 §C2 / Phase 4 §C1 amendment one-liners; C6 congruence touches.
   _(foundation)_
 - **{{T2}}** — Party spine additions: `lifecycle_status` + `tags` +
-  `merged_into_party_id` on the Phase-7-T4-built spine (parties, shared-PK
-  subtypes, `org_type`, `donors.party_id` ship with Phase 7 as amended —
-  this ticket extends and verifies, never rebuilds); never-created / dropped
+  `merged_into_party_id` on the existing spine (`parties` and
+  `donors.party_id` exist since WP5; shared-PK subtypes and `org_type` ship
+  with Phase 7 as amended — this ticket extends and verifies, never rebuilds); never-created / dropped
   column dispositions; seed regeneration incl. synthetic duplicates, merged
   tombstones, staff-assignment edges (E4). _(prereq: Phase 4 + Phase 7 T4,
   C1/C2)_

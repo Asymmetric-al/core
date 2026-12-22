@@ -1,5 +1,10 @@
 # Tasks
 
+WP12 (#2685, merged on 17 December 2026 in #3275) built three donor controls for
+monthly card gifts, in test mode only: change the amount, change the card and ask
+for a stop. Tasks 1.1 and 2.1 cover much more than that, so they stay open for
+what is left (#812, #813); the three controls are not to be built a second time.
+
 ## 1. Recurring self-service
 
 - [ ] 1.1 Add one Phase 16 recurring command boundary in

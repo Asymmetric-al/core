@@ -90,8 +90,8 @@ bolted-on module or push admin depth into donor/missionary surfaces.
 ## How work is sequenced
 
 - The current phase architecture is **[`roadmap.md`](./roadmap.md) (Roadmap v3,
-  adopted 2026-09-22)** — 45 phases (0–44) in eight dependency lanes, with
-  the v1→v2 renumbering map. [`phase-map.md`](./phase-map.md) is the short
+  adopted 2026-09-22, extended with Phases 45–48 on 2026-11-30)**, with its
+  dependency lanes and the v1→v2 renumbering map. [`phase-map.md`](./phase-map.md) is the short
   orientation mirror of it. The original post-Phase-0 order in
   [`phase-00-baseline.md`](./phase-00-baseline.md) was **provisional** and is
   superseded; phase-00 remains the origin of the firm, locked "B needs A
@@ -134,8 +134,8 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   shared integration rules, source-owner obligations and ticket impact.
 - [Workflow Studio](../workflow-studio/README.md): Phase 34 CORE and the
   Phase 41/35/37/38 packs, all recipes, source bindings and acceptance cases.
-- [Hybrid Web Studio](../web-studio-hybrid/README.md): Phase 42 visual/source/hybrid
-  checkpoints and explicit Phase 23/24 successor boundaries.
+- [Hybrid Web Studio](../web-studio-hybrid/README.md): Phase 42 visual authoring
+  and tenant brand theming, and explicit Phase 23/24 successor boundaries.
 - [Governed SMS](../governed-sms/README.md) and
   [enterprise identity](../enterprise-identity/README.md): Phases 43/44
   qualification-gated channel and identity successors.
@@ -432,11 +432,11 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   plus one bounded Support Workspace Publication Profile Version. The profile
   selects only independently authorized, source-backed modules; it is not a
   dashboard builder or financial authority. Plans, Phase 28 goals, Phase 16
-  commitments, D1 Finance-confirmed balances, D4 compensation funding, and
-  activity remain distinct. Balance Coverage uses a conservative same-currency
-  Planning Coverage Base that subtracts qualified negative open-cycle effects
-  and active non-reusable coverage exactly once and never adds provisional
-  positive support. Missing, hidden, stale, unauthorized, or incompatible facts
+  commitments, D1 live Field Account balances, D4 compensation funding, and
+  activity remain distinct. Balance Coverage uses a same-currency Planning
+  Coverage Base that starts from the live balance and subtracts active
+  non-reusable funding and reallocation coverage exactly once (amended
+  2026-11-30, ADR-0098). Missing, hidden, stale, unauthorized, or incompatible facts
   produce no derived value—not zero or infinity. A Phase 28 goal may be created
   from a Plan only by explicit copy with provenance; neither source
   live-synchronizes, and D9 does not expand D8 or Phase 31. See

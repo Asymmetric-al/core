@@ -1,5 +1,8 @@
 # Product GraphQL checkpoint
 
+_Dated record. The `@asym/graphql` package and the donor GraphQL endpoint this
+page describes were deleted on 11 December 2026 (commit `19f9f836d1`, #2677)._
+
 Tracking: [AL-1965](https://github.com/Asymmetric-al/core/issues/1965).
 Status: implemented; full qualification, previews and merge remain pending.
 The [qualification record](graphql-qualification.json) freezes the selected

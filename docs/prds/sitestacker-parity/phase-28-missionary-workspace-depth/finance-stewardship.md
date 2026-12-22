@@ -918,16 +918,20 @@ established source duties retain their existing exact owners.
 missed-gift notices, so that attention fits the organization without suppressing
 financial facts.
 
-**Decision basis:** D40; P17/P6 notification ownership.
+**Decision basis:** D40; P17/P6 notification ownership; 2026-11-30 founder amendments (REQ28-F45), which replaced D40's in-product-only limit.
 
 One organization-wide **New missed-gift notices** control SHALL govern the
-optional missionary in-product notification-plan slot. It starts On at qualified
+optional missionary notification-plan slot, in-app and by email. It is the
+REQ28-F45 organization ceiling for the **Recurring payment permanently failed**
+category. It starts On at qualified
 Live activation and preserves an explicit Off choice. Off SHALL stop new notices,
 including accepted but unpublished queued candidates, at the actual publication
 boundary without rewriting sealed plans. Existing published history retains its
 ordinary lifecycle. On SHALL not replay suppressed or historical notices. The
 control SHALL not erase payment facts, next schedule, tasks, consent or donor
-communications. No per-missionary threshold, retry calendar or channel matrix is
+communications. Each authorized missionary SHALL set their own in-app and email
+choice for this event under REQ28-F45, only within what the organization allows.
+No per-missionary threshold or retry calendar is
 added; notification preference is never authority to inspect a source.
 
 - **AC28-F34-01:** Off accepted before publication suppresses the queued notice

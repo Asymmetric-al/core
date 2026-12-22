@@ -198,7 +198,8 @@ readiness is separately derived.
 
 Source evaluation creates disposable Support Allocation Candidates and a
 Support Close Readiness Projection. The prospective Support Allocation
-Readiness Policy defines the source-labelled evidence required for admission;
+Readiness Policy defines the source-labelled evidence Finance reviews before
+close, without withholding approved gifts from the live balance;
 the projection alone owns the four disposable outcomes `ready_for_close`,
 `waiting_for_evidence`, `needs_finance_review`, and `blocked_by_integrity`. The
 exact provider/source evidence remains labelled; it does not become support
@@ -206,7 +207,7 @@ availability.
 
 The close command prepares outside the transaction, then inside one short
 transaction revalidates actor and policy epoch, boundary, source versions,
-admission coverage, policy/profile versions, source and group completeness,
+source coverage, policy/profile versions, source and group completeness,
 account fences, reservations, correction continuity, and the captured monotonic
 ingestion cursor. It commits the Support Cycle Close, Integrity Manifest,
 exact locked period occurrence/coverage set, statement inputs, and
@@ -241,8 +242,8 @@ Exactly one Support Cycle Close owns each initial Assessment Period
 Determination: the first successfully committed close in strict contiguous
 close order whose exact through boundary reaches or passes the period end. The
 Determination totals only source-linked percentage effects whose underlying
-Gross Support Allocations are D2-admitted through unique Support Cycle Admission
-Coverage and whose source-effective instant falls within the exact half-open
+Gross Support Allocations have been credited to the live Field Account balance
+under D2 and whose source-effective instant falls within the exact half-open
 `[period_start, period_end)` interval. The captured ingestion boundary proves
 which facts were available; the Determination excludes every unposted,
 processing, or unqualified fact and does not widen the Assessment Period when a

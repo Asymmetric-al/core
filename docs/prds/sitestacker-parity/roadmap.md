@@ -1,8 +1,10 @@
 # Asym Missions Platform — Program Roadmap (v3)
 
 Adopted 2026-09-22 under [AL-1892](https://github.com/Asymmetric-al/core/issues/1892)
-from the founder-supplied complete roadmap. This revision has **45 phases (0–44)**.
-Phases 0–40 keep their numbers and stable slugs; Phases 41–44 are additions.
+from the founder-supplied complete roadmap. The adopted revision had 45 phases (0–44):
+Phases 0–40 keep their numbers and stable slugs; Phases 41–44 were additions.
+Phases 45–48 were added on 2026-11-30
+([ADR-0245](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md)).
 No historical issue or accepted earlier-phase contract is silently renumbered.
 
 ## Authority and adoption
@@ -41,8 +43,10 @@ is separate. All current source and release gates remain required.
 
 Workflow Studio now separates its 57-recipe CORE from MOBILIZATION (12), GIVING
 (15), EVENTS (3) and CARE (9). Phase 41 owns application evidence and decisions;
-Phase 34 owns common coordination. Phase 42 adds governed visual and source-based
-Web authoring while preserving Phase 23 CMS and Phase 24 Site owners. Phase 43
+Phase 34 owns common coordination. Phase 42 adds governed visual Web
+authoring and unified tenant brand theming
+([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md))
+while preserving Phase 23 CMS and Phase 24 Site owners. Phase 43
 adds separately qualified SMS channel, conversation and outreach checkpoints;
 Phase 44 adds sign-in, directory and operations checkpoints. Phase 32 includes
 organization campaigns and Phase 33 includes governed dashboard composition.
@@ -54,6 +58,9 @@ Starting dependencies retain current accepted floors. The exact source capabilit
 owner acceptance, privacy and release gates also apply; optional downstream
 consumers are never whole-phase prerequisites of their own foundations.
 `PRD exists` and `specification adopted` describe planning, never shipped behavior.
+The floors are for whole phases: a named first slice needs only the producers it
+uses, as the [17 November 2026 sequencing section](#crm-cms-and-database-foundation-sequencing-2026-11-17)
+records for its packages.
 
 <!-- prettier-ignore -->
 | # | Slug | Phase | Hard deps | Soft / consumes / enhanced by | Owner surface / system | Status |
@@ -76,7 +83,7 @@ consumers are never whole-phase prerequisites of their own foundations.
 | **15** | `gift-batch-entry` | Offline Gift & Batch Entry | **13**, 14, 7 | 9; enhanced by 16 (fulfillment matching) | Mission Control Contributions | `PRD exists (epic #758 + #759–#786)` |
 | **16** | `pledges-commitments` | Pledges & Recurring Commitments | **2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15** | enhanced by 17 (message rendering/delivery) | Contributions and CRM | `PRD exists` (epic #793 + #794–#837; groomed-not-dispatched) |
 | **17** | `system-messages` | [System Messages & Template Management](./phase-17-system-messages-template-management.md) | 6, 2, 3, 7 | — | Email Studio / System Messages | `PRD exists` (epic #873 + #874–#905; groomed-not-dispatched) |
-| **18** | `document-templates` | [Receipt & PDF Template System](./phase-18-receipt-pdf-template-system.md) | 7, **13**, 17 | 6 | Document Studio / Generated Documents | `PRD exists` (epic #907 + #908–#961; #908–#910 ready frontier) |
+| **18** | `document-templates` | [Receipt & PDF Template System](./phase-18-receipt-pdf-template-system.md) | 7, **13**, 17 | 6 | Document Studio / Generated Documents | `PRD exists` (epic #907 + #908–#961; #908–#910 closed, #911–#961 not dispatched) |
 | **19** | `statement-operations` | [Year-End Statement Operations](./phase-19-year-end-statement-operations.md) | 6, 7, 12, **13**, 14, 15, 17, 18 | 9, 4 | Mission Control Contributions/Finance | `PRD exists` (epic #977 + #978–#1031; blocked/not-dispatched) |
 | **20** | `accounting-exports` | [Accounting Exports & Reconciliation](./phase-20-accounting-exports-reconciliation.md) | **2, 3, 4, 7, 12, 13, 14, 15** | 16 | Mission Control Accounting | `PRD exists` (implementation-ready 2026-07-27; not implemented) |
 | **21** | `field-accounts` | [Missionary Field Accounts & Support Balances](./phase-21-field-accounts.md) | **1**, 3, 4, 6, **9, 10, 12**, 13, **15**, 17, 18, 20 | 16 | Mission Control Finance/Admin, Missionary Workspace projection | `PRD exists` (implementation-ready 2026-08-02; spec #1108; epic #1109 + lane epics #1110–#1120 + P21-01–P21-101 published and dependency-governed; not implemented; D1-D28 scope-frozen; D17/D27 activation requires certified Phase 29 opening-source private-byte custody and Phase 30 import-session staging; selected private-byte-bearing D10/D14/D18/D22/D24/D25/D28 and D26 package/lifecycle slices require their exact owner seams, while metadata/manual/feed paths remain separate; D28 requires Phase 29/30 only for its selected private-byte/bulk lane and otherwise weakens no owning-phase prerequisite) |
@@ -151,18 +158,20 @@ the phase **name**.
 
 ## Dependency lanes & parallelism
 
-| **Lane**                                | **Phases** | **Intended result**                                                                                                       |
-| --------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Foundations and governance              | 0–7        | Ownership, Site/locale/currency context, identity, public runtime, communication and receipt/credit rules.                |
-| CRM and safety                          | 8–12       | Operational visibility, Party graph, classification, custom data and current capabilities.                                |
-| Giving and finance                      | 13–21      | Contributions, recognition, batches, commitments, messages, documents, statements, accounting and Field Accounts.         |
-| Public web and content                  | 22–24, 42  | Governed ministry pages, CMS, Site/locale/domain management and hybrid visual/developer authoring.                        |
-| Engagement and stewardship              | 25–28      | Donor self-service, Support Hub, donor development and missionary support-raising.                                        |
-| Data and integration                    | 29–33      | Document custody, migration, APIs/connectors, newsletter synchronization and reporting.                                   |
-| Workflows and advanced operations       | 34–41      | Shared automation, giving triggers, P2P, events, care, field resilience, stewardship assistance and mobilization.         |
-| Extended channels and enterprise access | 43–44      | Qualified SMS messaging, two-way communication, text-to-give, organization-managed staff sign-in and directory lifecycle. |
+| **Lane**                                           | **Phases** | **Intended result**                                                                                                       |
+| -------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Foundations and governance                         | 0–7        | Ownership, Site/locale/currency context, identity, public runtime, communication and receipt/credit rules.                |
+| CRM and safety                                     | 8–12       | Operational visibility, Party graph, classification, custom data and current capabilities.                                |
+| Giving and finance                                 | 13–21      | Contributions, recognition, batches, commitments, messages, documents, statements, accounting and Field Accounts.         |
+| Public web and content                             | 22–24, 42  | Governed ministry pages, CMS, Site/locale/domain management, visual authoring and tenant brand theming.                   |
+| Engagement and stewardship                         | 25–28      | Donor self-service, Support Hub, donor development and missionary support-raising.                                        |
+| Data and integration                               | 29–33      | Document custody, migration, APIs/connectors, newsletter synchronization and reporting.                                   |
+| Workflows and advanced operations                  | 34–41      | Shared automation, giving triggers, P2P, events, care, field resilience, stewardship assistance and mobilization.         |
+| Extended channels and enterprise access            | 43–44      | Qualified SMS messaging, two-way communication, text-to-give, organization-managed staff sign-in and directory lifecycle. |
+| Commercial readiness (before paying organizations) | 45         | Billing and non-payment safety, tenant exit, per-tenant recovery and API, MCP and webhook protection.                     |
+| Growth (after launch)                              | 46–48      | Self-serve signup, multi-currency field finance, international tax packs and individual data export.                      |
 
-**Intentional exclusions.** Child sponsorship and its specific prayer-calendar/letter-writing product are outside this program; ordinary missionary–donor correspondence remains covered by communications, Support Hub and the workspace. Tenant self-signup/provisioning, Asym's own subscription billing and commercial plan management are adjacent platform-business work, not silently included here. A hosted IDE, hosted OpenCode/BYOK product, arbitrary tenant server runtime and app marketplace are not prerequisites of the web-development plan.
+**Intentional exclusions.** Child sponsorship and its specific prayer-calendar/letter-writing product are outside this program; ordinary missionary–donor correspondence remains covered by communications, Support Hub and the workspace. Tenant self-signup/provisioning, Asym's own subscription billing and commercial plan management were outside the program at adoption and are now Phases 45 and 46 ([ADR-0245](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md)). A hosted IDE, hosted OpenCode/BYOK product, arbitrary tenant server runtime and app marketplace are not prerequisites of the web-development plan.
 
 ## The phases in depth
 
@@ -1068,8 +1077,8 @@ contract-proven locales, Brand Kits and bounded Layout Roles; standard publish
 with audit plus independent review for protected publications; contract-bounded
 Delivery Plans compiled into the Phase 6 recipient-specific intent/event spine;
 proportional in-product notifications; SMS compliance evidence with transport
-dark; one proof-gated tenant-owned Resend connection with no shared fallback,
-one Default plus bounded same-domain Sender Profiles, and contract-owned human
+dark; one proof-gated Resend connection per tenant, Asym-managed by default or
+the tenant's own (ADR-0244), with no silent fallback, one Default plus bounded same-domain Sender Profiles, and contract-owned human
 reply destinations; body-free durable history with an optional expiring
 support-safe Recent sent copy; phase-separated whole-message recovery; and
 versioned tenant portability. Platform-owner email such as Eve #436 uses a
@@ -1145,9 +1154,8 @@ Record. Restricted-worker policy applies to
 visible and hidden artifact surfaces. Renderer selection, U.S. breadth, Canada
 scope, access, records, publication scheduling, and the clean cut are resolved
 by the Phase 18 D1–D17 contracts; no founder question remains open. Epic #907
-and children #908–#961 are published: #908–#910 form the approved
-`status:todo` + `ready-for-agent` frontier and #911–#961 remain
-`status:blocked`. That ticket posture claims no implementation and authorizes no
+and children #908–#961 are published: #908–#910 are closed and #911–#961 are
+open and not dispatched. That ticket posture claims no implementation and authorizes no
 further dispatch.
 
 ---
@@ -3160,9 +3168,9 @@ or override D2 or Phase 10 safety.
 **Phase 24 D59 integration.** Phase 24 owns the ordinary self-service Site-
 brand management experience and complete bounded Site Brand Versions; it does
 not create another renderer or serving head. Under Phase 23's adopted
-Presentation Package/Public Site Generation contracts, Phase 24 consumes their qualified presentation choices and release authority. Staff-supplied executable uploads and runtime scripts remain prohibited. Phase 42 HA-A2/A4 now explicitly supplies the ministry-controlled conventional source lane into independent D9 admission; ordinary editors need no source tooling, and authorized source managers gain no publication or CMS authority from repository control. The complete Asym authoring shell preserves the governing Base Maia/Base UI contract.
+Presentation Package/Public Site Generation contracts, Phase 24 consumes their qualified presentation choices and release authority. Staff-supplied executable uploads and runtime scripts remain prohibited. Ministry-supplied source is not accepted either: [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) dropped the Phase 42 source lane on 2026-11-30. Ordinary editors need no source tooling. The complete Asym authoring shell preserves the governing Base Maia/Base UI contract.
 
-**Phase 42 bounded successor.** HA-A1 explicitly uses D7’s reserved composition evolution seam for qualified ordinary-Page composition/2 Stack/Split/Grid. Flat v1 stays valid without automatic wrapping or retroactive limits; Article and specialized Phase 22 grammars remain unchanged. HA-A3 adds a replaceable isolated composer over the same canonical document, D12 save and D25 review owners. Native Phase 23 must remain usable without Phase 42, Git delivery or optional Workflow Studio; see [the complete successor contract](../web-studio-hybrid/README.md).
+**Phase 42 bounded successor.** HA-A1 explicitly uses D7’s reserved composition evolution seam for qualified ordinary-Page composition/2 Stack/Split/Grid. Flat v1 stays valid without automatic wrapping or retroactive limits; Article and specialized Phase 22 grammars remain unchanged. HA-A3 adds a replaceable composer, with no separate isolated origin (ADR-0243), over the same canonical document, D12 save and D25 review owners. Native Phase 23 must remain usable without Phase 42 or optional Workflow Studio; see [the complete successor contract](../web-studio-hybrid/README.md).
 
 Phase 24 D66 governs public Site Locale publication; Payload localized
 status remains experimental/default-off editor convenience and never Core's
@@ -3247,11 +3255,13 @@ prospectively, but cannot convert, merge, or rewrite Phase 21 Field Account
 currency, Activation Version, Support Currency Allocation Manifest, or any
 frozen Phase 20 Accounting Release.
 
-**Phase 24 D57 resolution.** The authenticated Donor Portal launches only on
-one current verified Tenant-controlled HTTPS host per Tenant and environment.
-It is Tenant-wide rather than Site-owned; all donor-facing identity and portal
-surfaces are Tenant-brand-native and provide no visible Asym co-branding or
-`asymmetric.al` fallback. Host and branding never establish authorization, and
+**Phase 24 D57 resolution (amended 2026-12-02, item 61 of #2877).** The
+authenticated Donor Portal, sign-in, callbacks and session cookies are served
+only on names Core controls, never on a Tenant's own domain. The portal is
+Tenant-wide rather than Site-owned; all donor-facing identity and portal
+surfaces are Tenant-brand-native and show no Asym co-branding. The earlier
+promise of a Tenant-controlled host with no `asymmetric.al` address is
+superseded. Host and branding never establish authorization, and
 required legal, merchant, processor, payment, security, and accessibility facts
 remain truthful.
 
@@ -3274,7 +3284,7 @@ never live inheritance or Site authority for the account brand. The applicable
 public-Site release authority pins one exact qualified version; drafts and
 failures have no public effect, and D59 creates no second renderer, theme store,
 serving head, or approval workflow. Navigation,
-content, media, account, message, legal, payment, and authorization owners keep their facts. Phase 42’s finite Page-instance layout/settings remain on the editorial axis; its source deployment does not publish this Site Brand Version or change the current locale cohort. The existing D1/D10 and D59 release paths remain controlling.
+content, media, account, message, legal, payment, and authorization owners keep their facts. Phase 42’s finite Page-instance layout/settings remain on the editorial axis; they do not publish this Site Brand Version or change the current locale cohort. The existing D1/D10 and D59 release paths remain controlling.
 
 **Phase 24 D60 resolution.** Each applicable Site setup/readiness view shows one
 quiet, read-only **Messages** summary derived by Phase 17 for the exact current
@@ -4294,7 +4304,7 @@ store substitutes for this private custody seam.
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 3 and 9, with the existing safety, identity and permission requirements applied to each document class. This phase supplies upstream capabilities for imports, workflows, mobilization, events, care and custom web development. Generated artifacts from Phase 18 and conversation attachments from Phase 26 are consumers. Document processing uses the existing execution substrate and does not depend on Phase 34 or Phase 42 being complete.
+**Starting dependencies:** Phases 3 and 9, with the existing safety, identity and permission requirements applied to each document class. This phase supplies upstream capabilities for imports, workflows, mobilization, events and care. Generated artifacts from Phase 18 and conversation attachments from Phase 26 are consumers. Document processing uses the existing execution substrate and does not depend on Phase 34 or Phase 42 being complete.
 
 <a id="phase-29-what-it-covers"></a>
 
@@ -4310,7 +4320,7 @@ store substitutes for this private custody seam.
 
 **Generated and imported records.** Register receipts, statements and other generated artifacts with their source/version lineage; the registry does not create their legal or financial meaning. Preserve Phase 21's private-byte and record-custody contracts, including qualified opening-source evidence, and Phase 30's staging-only role.
 
-**Development artifacts.** Supply the minimum controlled custody profiles for Phase 42 source captures, build artifacts, manifests and retained renderer versions. These are not public media by default. Keep ordinary upload preview/scan processing distinct from explicitly authorized source execution in an isolated build environment.
+**Development artifacts.** Supply the minimum controlled custody profiles for the build artifacts, manifests and retained renderer versions of Presentation Packages that Asym or a qualified partner builds ([ADR-0153](../../adr/0153-certified-site-bound-custom-presentation-packages.md)). Phase 42 source captures were dropped on 2026-11-30 ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md)). These are not public media by default. Keep ordinary upload preview/scan processing distinct from explicitly authorized source execution in an isolated build environment.
 
 **Retention, holds and disposition.** Use the approved purpose-specific schedules and holds for care, finance, imports and other documents. Track references from active, candidate, scheduled and recovery generations. Purge only after complete source-use and policy proof; incomplete or stale zero-use counts are not permission to delete. Preserve truthful partial-deletion and unknown-outcome records.
 
@@ -4427,7 +4437,7 @@ profiles retain their owner-qualified matching and update behavior.
 
 Phase 30 owns transport, staging, mappings, plans and import-run evidence. Target services own validation and business acceptance. Phase 4 owns identity/merge; Phase 11 owns custom-data semantics; contribution and finance owners retain all money rules. Resolve historic giving within the accepted source model rather than inventing a shadow ledger.
 
-CMS imports use Phase 23's governed no-write import plan and create private D12 draft successors only. Phase 42's composition/schema evolution remains catalog-owned. Git source capture is not a database import, and a developer database must never replace current CMS content. Workflow template portability belongs to Phase 34 and is inert configuration, not operational-record migration.
+CMS imports use Phase 23's governed no-write import plan and create private D12 draft successors only. Phase 42's composition/schema evolution remains catalog-owned. Phase 42 captures no Git source ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md)), and a developer database must never replace current CMS content. Workflow template portability belongs to Phase 34 and is inert configuration, not operational-record migration.
 
 **SMS and directory import scope.** Historic phones and provider subscription flags remain evidence to classify, not automatic SMS consent. Historic identity/directory mappings do not create staff membership, reactivate revoked grants or merge principals by email. Any migration into Phase 43/44 invokes the exact source acceptance and current-proof contracts, preserves adverse history and stays outward-effect-dark until a separately authorized activation.
 
@@ -4478,7 +4488,7 @@ Read the [complete retained Phase 30 owner obligations](../program-roadmap/owner
 
 #### What this phase is
 
-The governed way external systems **and AI agents as first-class users** connect to Asym (`ADR-0240`, amended 2026-11-30). Deliver one shared canonical typed command and projection registry powering: (1) a documented versioned REST/OpenAPI API and reliable signed webhooks, (2) Core's **Remote Multi-Tenant MCP Server** (`Streamable HTTP` + `OAuth 2.1 + PKCE + RFC 9728 / 8707 / CIMD` + `ToolAnnotations` + `outputSchema`/`structuredContent` + progressive tool discovery + MCP Elicitation + durable MCP Tasks), (3) Core's **Agent-Native CLI (`asym`)** with official `SKILL.md` / `llms.txt` onboarding (`--json`, `--fields`, `--dry-run`, mandatory idempotency keys, reserved exit codes, OAuth device/PKCE login), and (4) a reusable connection framework — so external subscription-backed agents (Claude, ChatGPT/Codex, T3 Code, Cursor, Gemini, future autonomous agents), newsletter sync, legacy feeds, and web-source delivery all share the exact same non-bypassable command, security, and audit boundaries.
+The governed way external systems **and AI agents as first-class users** connect to Asym (`ADR-0240`, amended 2026-11-30). Deliver one shared canonical typed command and projection registry powering: (1) a documented versioned REST/OpenAPI API and reliable signed webhooks, (2) Core's **Remote Multi-Tenant MCP Server** (`Streamable HTTP` + `OAuth 2.1 + PKCE + RFC 9728 / 8707 / CIMD` + `ToolAnnotations` + `outputSchema`/`structuredContent` + progressive tool discovery + MCP Elicitation + durable MCP Tasks), (3) Core's **Agent-Native CLI (`asym`)** with official `SKILL.md` / `llms.txt` onboarding (`--json`, `--fields`, `--dry-run`, mandatory idempotency keys, reserved exit codes, OAuth device/PKCE login), and (4) a reusable connection framework — so external subscription-backed agents (Claude, ChatGPT/Codex, T3 Code, Cursor, Gemini, future autonomous agents), newsletter sync, and legacy feeds all share the exact same non-bypassable command, security, and audit boundaries.
 
 **Primary surface:** Mission Control Integrations & Agent Access, developer/agent documentation (`OpenAPI`, `llms.txt`, `SKILL.md`), Remote MCP Server, `asym` CLI, and server integration services. **Stable slug:** `platform-api`.
 
@@ -4486,7 +4496,7 @@ The governed way external systems **and AI agents as first-class users** connect
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 1, 3, 4 and 6. The integration foundation can be delivered independently; its useful resource catalog grows as CRM, contribution and other source owners qualify their operations. Phase 32 consumes it. Phase 42 needs its minimum connection, credential and revocation contracts for the Git lane, not completion of every public API resource or connector.
+**Starting dependencies:** Phases 1, 3, 4 and 6. The integration foundation can be delivered independently; its useful resource catalog grows as CRM, contribution and other source owners qualify their operations. Phase 32 consumes it. Phase 42 needs no Git connection from this phase: [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) dropped its Git lane on 2026-11-30.
 
 <a id="phase-31-what-it-covers"></a>
 
@@ -4508,7 +4518,7 @@ The governed way external systems **and AI agents as first-class users** connect
 
 **Text-to-give handoff.** Preserve the planned SMS-keyword-to-secure-checkout-link seam with source code and giving context intact. Any SMS provider/channel enablement uses its existing consent and compliance owner; this is not a new payment route or a requirement to build native SMS giving.
 
-**Minimum Git connection contract.** Supply exact provider/repository identity, credential custody, current Asym authority, provider authorization, binding generation, revocation, durable event acceptance and recovery. Phase 42 owns the presentation-specific GitHub App journey and capture/build behavior. Neither repository control nor Asym administration proves the other domain's permission.
+**Git connection contract (dropped 2026-11-30).** ADR-0243 dropped Phase 42's Git and source delivery, its only consumer, so this phase supplies no Git connection.
 
 <a id="phase-31-ownership-and-integrations"></a>
 
@@ -4516,7 +4526,7 @@ The governed way external systems **and AI agents as first-class users** connect
 
 The framework owns connection and transport facts. Each source domain owns its resources, action eligibility, business effect identity and outcome. External events, internal dispatch envelopes and application commands may share infrastructure but are not interchangeable permission surfaces.
 
-Phase 34 uses only registered purpose-qualified connector actions, not raw HTTP nodes. Internal first-party orchestration remains independent of a public API launch. Phase 21/28 continuity feeds preserve their exact read-only source rules. Phase 42 consumes the minimum Git capabilities while ordinary visual editing remains independent. Newly introduced e-signature or screening profiles require separate source evidence before use.
+Phase 34 uses only registered purpose-qualified connector actions, not raw HTTP nodes. Internal first-party orchestration remains independent of a public API launch. Phase 21/28 continuity feeds preserve their exact read-only source rules. Phase 42 consumes no Git capability (ADR-0243). Newly introduced e-signature or screening profiles require separate source evidence before use.
 
 **Explicit extended consumers.** Phase 43 owns actual SMS channel operation and completes the text-to-give consumer using the existing giving resolver. Phase 44 consumes the minimum scoped connection, credential and audit interfaces for enterprise identity, but owns federation/provisioning semantics. The shared framework and unrelated integrations remain complete without either consumer. Callback verification is provider-specific, not one generic signature algorithm assumed to fit GitHub, messaging and SCIM.
 
@@ -4540,7 +4550,7 @@ No tenant-authored server scripts, arbitrary SQL/HTTP workflow actions, raw prov
 
 Prove scoped API reads/writes, cross-tenant denial, token expiry/rotation/revocation, raw-body signature verification, replay protection and accepted-before-acknowledge behavior. Exercise duplicate, missed, late and out-of-order events, provider throttling, endpoint failure, lost acknowledgements and unknown outcomes. Verify logs, counts and status pages do not leak private payloads or unrelated resources.
 
-Qualify the minimum Git contract with forged callback/installation evidence and stale events after reconnect; the concrete source adapter is tested again in Phase 42. Release each connector profile only with its source-specific contract, operating limits, documentation and safe recovery path.
+Release each connector profile only with its source-specific contract, operating limits, documentation and safe recovery path.
 
 <a id="phase-31-open-decisions"></a>
 
@@ -4806,7 +4816,7 @@ This phase delivers a complete usable Studio, not just a canvas or execution inf
 
 **Starting dependencies:** Phases 9, 11, 12, 29, 17 and 6, including their inherited requirements. Every selected action also needs its exact source capability implemented and qualified. Phase 35 contribution triggers, Phase 37 event recipes, Phase 38 care recipes and Phase 41 applications consume this Studio; none may become a prerequisite of its core through package imports, startup registration, fixtures or final acceptance.
 
-Prioritize Phase 41 immediately after this phase in the mobilization lane. Web Studio's native publication, scheduling and recovery remain independent. Phase 42's hybrid editor and Git delivery neither gate this phase nor become its responsibility.
+Prioritize Phase 41 immediately after this phase in the mobilization lane. Web Studio's native publication, scheduling and recovery remain independent. Phase 42's visual editor neither gates this phase nor becomes its responsibility.
 
 <a id="phase-34-what-it-covers"></a>
 
@@ -5482,25 +5492,77 @@ Set exact application/program policies, requirement and waiver contracts, eviden
 
 #### What this phase is
 
-> **2026-11-30 Founder Amendment (`ADR-0243`, [AL-2912](https://github.com/Asymmetric-al/core/issues/2912)):** Under `adopt-tenant-owned-domains` Ruling 1 (where `/` and `/admin` share one tenant origin `ministry.org`), **operative Phase 42 scope is strictly declarative visual authoring (`WEB-VISUAL` — bounded `composition/2` Stack/Split/Grid over Asym-owned trusted React section blocks, brand tokens, and sanitized rich text) plus Unified Tenant Brand Theming across Donor Dashboard and Missionary Workspace**. Ministry-authored custom TSX compiled into Core's managed runtime (`WEB-SOURCE` / `WEB-HYBRID`) and a separate isolated third-party Puck origin are dropped; organizations wanting custom-coded websites host them externally under **Ruling 6** connected via Core's API/MCP (`ADR-0240`) and tenant-branded portals (`give.ministry.org` / `my.ministry.org`). Historical 2026-09-22 planning prose below is preserved for provenance; follow `ADR-0243` for all implementation.
+One Web Studio where staff create and maintain supported websites visually through one canonical content system, plus unified, WCAG-AA-enforced, data-only Tenant Brand Theming across Public Sites, Donor Dashboard, and Missionary Workspace ([ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md), 2026-11-30, [AL-2912](https://github.com/Asymmetric-al/core/issues/2912)).
 
-One Web Studio where staff create and maintain supported websites visually through one canonical content system — plus unified, WCAG-AA-enforced, data-only Tenant Brand Theming across Public Sites, Donor Dashboard, and Missionary Workspace.
+Core does not compile or run website code written by a ministry (`WEB-SOURCE` and `WEB-HYBRID` are retired), and the visual editor needs no separate isolated origin, because every block is Asym-owned first-party code. An organization that wants a custom-coded website hosts it elsewhere and connects it through Core's API/MCP ([ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)); which address the API and MCP answer on is still an open owner question.
+
+An organization's own names carry its public website and guest giving only. Donors, missionaries and staff sign in, and Web Studio runs, on Core's own names (item 61, 2 December 2026, in [`adopt-tenant-owned-domains`](../../../openspec/changes/adopt-tenant-owned-domains/design.md)).
 
 Payload stays private CMS machinery; Core Postgres remains operational CRM truth. This is not another CMS, a Payload-based CRM, a hosted coding platform or a replacement Workflow Studio.
 
-**Primary surface:** Web Studio in Mission Control, isolated composer/preview surfaces, a public presentation SDK and governed source-delivery services. **Stable slug:** `web-studio-hybrid-authoring`.
+**Primary surface:** Web Studio and Brand Settings in Mission Control. **Stable slug:** `web-studio-hybrid-authoring`.
 
 <a id="phase-42-why-it-sits-here"></a>
 
 #### Why it sits here
 
-**Starting dependencies:** Phases 12 and 23, including their inherited source requirements. Exact Phase 24 Site/locale/brand/cohort operations and Phase 29 media/artifact custody gate their consuming paths. Phase 31's minimum connection, credential and revocation contracts are required for Git delivery, not for standard visual authoring.
-
-Run this as an independent content lane when those capabilities are ready; it does not wait for Phases 34, 39, 40 or 41. The already-ticketed native CMS must remain usable without this phase. Keep three accountable checkpoints: WEB-VISUAL for a complete standard-renderer editing product, WEB-SOURCE for conventional development and governed source delivery, and WEB-HYBRID for the actual redesign-to-staff-handoff integration.
+**Starting dependencies:** Phases 12, 23 and 24, including their inherited source requirements. Exact Phase 29 media custody gates the paths that use it. Run this as an independent content lane when those capabilities are ready; it does not wait for Phases 34, 39, 40 or 41, and it needs no Git connection. The native Phase 23 CMS must remain usable without this phase.
 
 <a id="phase-42-what-it-covers"></a>
 
 #### What it covers
+
+**Visual editing (`WEB-VISUAL`).** Staff build ordinary Pages from Asym-owned section blocks, bounded `composition/2` Stack/Split/Grid layouts, brand tokens and sanitized rich text. The same work covers media, reusable sections, exact-locale editing, acknowledged saving, exact preview, publishing, scheduling and recovery, with a non-drag path for every action. The [visual grammar](../web-studio-hybrid/ux-and-composition.md) holds the exact placement rules and limits.
+
+**Unified Tenant Brand Theming.** One Tenant Brand Profile (logos, brand colors, curated font pairings and corner presets) governs Donor Dashboard and Missionary Workspace and supplies the default for public giving; each public Site keeps its own Phase 24 Site Brand Version. A palette that fails WCAG AA contrast cannot be published. Mission Control keeps Core's neutral palette and shows the organization's logo. ADR-0243 section 2 holds the full rules.
+
+<a id="phase-42-ownership-and-integrations"></a>
+
+#### Ownership and integrations
+
+Phase 23 remains the content, catalog, editorial, reuse and publication owner; Phase 24 owns Site, domain, locale and brand lifecycle; Phase 10 current public safety; Phase 29 qualified bytes. This phase adds compatible authoring paths through those owners, not duplicate tickets or authorities.
+
+<a id="phase-42-boundaries-and-guardrails"></a>
+
+#### Boundaries and guardrails
+
+No ministry-authored code in Core's runtime, no tenant CSS, script or HTML in content, no third-party font host, no raw Payload product API and no second publisher. Branding never changes layout, navigation, component behavior or status and safety colors.
+
+<a id="phase-42-acceptance-and-release"></a>
+
+#### Acceptance and release
+
+The phase is complete when `WEB-VISUAL` and Unified Tenant Brand Theming both pass their required proof. `WEB-VISUAL` proves create, edit, layout, media, reuse, locale, preview, publish, schedule and recover with the standard renderer, including physical transactions, migration, accessibility and staff evidence. An outline-only limited rollout is not completion of the promised visual product.
+
+<a id="phase-42-open-decisions"></a>
+
+#### Open decisions
+
+Qualify the exact editor and dependency cohort, the physical transaction adapter, the catalog mapping and a representative staff test group. For each unresolved choice record the responsible owner, selected contract/version, permitted data, failure behavior, proof and activation/requalification conditions.
+
+**Implementation packet:** [complete web-studio-hybrid contract](../web-studio-hybrid/README.md).
+
+<a id="phase-42-history"></a>
+
+#### History: the chapter as adopted on 2026-09-22
+
+ADR-0243 dropped the custom-code parts of this text on 2026-11-30 and kept the declarative visual parts, which the sections above restate. It is kept for provenance and orders no work; the sections above govern.
+
+##### What this phase is
+
+One Web Studio where staff create and maintain supported websites visually while a ministry-appointed developer supplies custom presentation through conventional source files and Git. Visual-first, code-first and mixed work share one canonical content system. The decisive outcome is that staff can still edit the supported text, media and layouts after a developer redesigns the site.
+
+Payload stays private CMS machinery; Core Postgres remains operational CRM truth. This is not another CMS, a Payload-based CRM, a hosted coding platform or a replacement Workflow Studio.
+
+**Primary surface:** Web Studio in Mission Control, isolated composer/preview surfaces, a public presentation SDK and governed source-delivery services. **Stable slug:** `web-studio-hybrid-authoring`.
+
+##### Why it sits here
+
+**Starting dependencies:** Phases 12 and 23, including their inherited source requirements. Exact Phase 24 Site/locale/brand/cohort operations and Phase 29 media/artifact custody gate their consuming paths. Phase 31's minimum connection, credential and revocation contracts are required for Git delivery, not for standard visual authoring.
+
+Run this as an independent content lane when those capabilities are ready; it does not wait for Phases 34, 39, 40 or 41. The already-ticketed native CMS must remain usable without this phase. Keep three accountable checkpoints: WEB-VISUAL for a complete standard-renderer editing product, WEB-SOURCE for conventional development and governed source delivery, and WEB-HYBRID for the actual redesign-to-staff-handoff integration.
+
+##### What it covers
 
 **A coherent staff workspace.** Keep normal Content/Pages/Media navigation at an explicit Site and exact locale. Provide a persistent title/scope/save/preview/publication bar, synchronized canvas and outline, insertion controls and a selected-node Content/Appearance inspector. Narrow layouts switch panels deliberately. Ordinary creation and editing require no repository, GitHub account or developer settings on every Page.
 
@@ -5538,9 +5600,7 @@ Preserve the supplied proposed qualification limits: 64 root entries, 128 expand
 
 **Native automation.** Retain all 12 fixed AU behaviors: autosave; acknowledged preview refresh; source discovery/reconciliation; build/qualification; candidate preparation; exact scheduled publication; public projection convergence; adverse safety containment; compatibility/impact refresh; repository lifecycle; dispatch/unknown-outcome recovery; and preview expiry/retained-artifact maintenance. AU01/AU02 are editor/request behavior. Background work uses existing shared infrastructure, not a tenant-authored DSL, per-tenant cron, another queue platform or Payload Jobs publishing runner.
 
-<a id="phase-42-ownership-and-integrations"></a>
-
-#### Ownership and integrations
+##### Ownership and integrations
 
 Phase 23 remains the content/catalog/editorial/reuse and publication owner: D1 public generation, D9 package admission, D10 design activation, D12 acknowledged revisions/leases, D13 exact appointments and D25 review candidates. Phase 24 owns Site, domain, locale and brand lifecycle; Phase 10 current public safety; Phase 29 qualified bytes; Phase 31 connections. This phase adds compatible authoring and development paths through those owners, not duplicate tickets or authorities.
 
@@ -5552,9 +5612,7 @@ Phase 34 may coordinate permitted exact-revision editorial review and link to ow
 
 **Enterprise session and source authority.** Any Phase 44 staff sign-in policy is enforced by the same current permission/session owner before editing, preview access, connection changes and publication. Revocation fences the applicable composer lease and stale responses without equating IdP control to ministry GitHub authority. A valid organization-owned D13 appointment retains its own completed-authorization semantics; no blanket directory cleanup silently cancels it. Native visual and code-development lanes remain independent of enterprise sign-in and SMS.
 
-<a id="phase-42-implementation-and-user-experience"></a>
-
-#### Implementation and user experience
+##### Implementation and user experience
 
 **Qualify the real adapter.** Start with Puck core as the leading candidate, using its composition, fields, slots, localization and outline APIs through one bounded adapter. Confine any experimental override surface and prove upgrades. Rediscover and pin one coherent Payload-v4-compatible Next/React/editor/toolchain cohort; an old internal pin, vendor page or public documentation for another major cannot qualify it. No forced peers, mixed channels, silent major downgrade or raw-Admin fallback.
 
@@ -5574,9 +5632,7 @@ Phase 34 may coordinate permitted exact-revision editorial review and link to ow
 
 **Migrate without competing writers.** Census reached prototype content and current owners. Deploy compatible readers before new writers, prepare no-write transforms against exact revisions and commit only authorized private successors. Unknown data remains repairable; staff edits invalidate the affected plan rather than being overwritten. Retire incompatible alternate writers at the qualified switch. Do not copy a development database over editorial truth or maintain permanent dual-authority drafts.
 
-<a id="phase-42-boundaries-and-guardrails"></a>
-
-#### Boundaries and guardrails
+##### Boundaries and guardrails
 
 No arbitrary runtime customer code, URL modules, eval, uploaded executable production bundles, tenant plugins, raw Payload product API, private operational data in renderer props, unrestricted network/process/filesystem/server-action imports or another public authority. Package CSS cannot style the privileged shell. Essential public content remains server-rendered/no-JS capable; enhancements respect reduced motion and meaningful reading order.
 
@@ -5584,9 +5640,7 @@ No public personalized CMS audience, independent Git-backed content copy, CMS dr
 
 Repository ownership is not ownership of every dependency, font or image, nor a promise to export a standalone Asym platform. Record the actual rights to build, serve and retain artifacts and provide a practical maintainer-replacement/export explanation. Current safety withdrawal overrides a previously working design.
 
-<a id="phase-42-acceptance-and-release"></a>
-
-#### Acceptance and release
+##### Acceptance and release
 
 **WEB-VISUAL.** Prove create/edit/layout/media/reuse/locale/preview/publish/schedule/recover with a standard admitted renderer while Git credentials and the custom build service are absent. Include actual adapter round-trip, complete isolated browser flow, physical transactions, migration, accessibility and staff evidence. An outline-only limited rollout is not completion of the promised visual product.
 
@@ -5600,17 +5654,13 @@ Run real restricted-role database/transaction/concurrency tests, actual pinned b
 
 Release with cause-owned operations, scoped source/build/admission pause, preview revocation and public-safety containment. Keep ordinary safe edits and existing safe public generations available during unrelated build failures. Numeric test profiles are engineering proposals to adopt and measure, not current performance or customer SLA claims.
 
-<a id="phase-42-open-decisions"></a>
-
-#### Open decisions
+##### Open decisions
 
 Qualify the exact dependency cohort, physical transaction adapter, catalog mapping, SDK distribution, composer origin/authentication/deployment, Git App permission profile, source-repository scope, build provider/image/egress/cache policy, artifact custody/rights/retention and representative staff/developer test group. One repository belongs to one Tenant; this isolation rule is not a one-repository-per-Tenant count limit. Qualify the exact repository/project/Site relationship without inventing a commercial restriction.
 
 Preserve the proposed capacity evaluation basis: 10 tenants × 3 Sites × 2 locales × 1,000 Pages; 100 concurrent editors including 20 in one tenant; 10 global/2 per-tenant builds; captured source ceilings of 100 MiB compressed, 500 MiB expanded and 10,000 files; a 2-vCPU/4-GiB/10-minute build envelope; and a 20-MiB compressed package excluding separately qualified media. Proposed feedback targets are p95 save server processing at 500 ms and local interaction at 100 ms, with a 1-Mbps/256-kbps, 300-ms-RTT test network, disconnect and lost-response cases. Confirm or explicitly amend these before qualification; no unmeasured larger profile is implied.
 
 For each unresolved choice record the responsible owner, selected contract/version, permitted data, failure behavior, proof and activation/requalification conditions. Do not fill an evidence gap with an invented API, provider guarantee, admitted version or successful benchmark.
-
-**Implementation packet:** [complete web-studio-hybrid contract](../web-studio-hybrid/README.md).
 
 ---
 
@@ -6009,7 +6059,7 @@ The **mandatory Pre-Launch Commercial Production Readiness gate** before onboard
 #### What it covers
 
 - **SaaS billing, plans, metering & non-payment safety:** Subscription tiers, seat/usage metering (including `ADR-0244` managed verified-domain email volume and Phase 43 SMS volume), invoice/dunning notifications, and graceful read-only suspension on non-payment that **never silently breaks active donor recurring gifts** or blocks donors from downloading tax receipts.
-- **Tenant offboarding teardown & certified purge:** Ordered offboarding workflow that fences and detaches Vercel custom domains (closing dangling custom-domain takeover risk), revokes Stripe/Resend/MCP/OAuth credentials, resolves the closed-tenant export download address cleanly under `adopt-tenant-owned-domains` Rulings 4 & 8, and executes certified final Postgres + Supabase Storage purge after legal retention periods expire.
+- **Tenant offboarding teardown & certified purge:** Ordered offboarding workflow that fences and detaches Vercel custom domains (closing dangling custom-domain takeover risk), revokes Stripe/Resend/MCP/OAuth credentials, resolves the closed-tenant export download address cleanly under `adopt-tenant-owned-domains`, and executes certified final Postgres + Supabase Storage purge after legal retention periods expire.
 - **Per-tenant logical backup/restore (DR):** Per-tenant logical snapshot and point-in-time recovery tooling so one tenant's data-loss incident can be repaired without rolling back a shared multi-tenant Postgres cluster, preserving Phase 18/29 forward-only suppression journals.
 - **API, MCP & webhook rate-limiting and SSRF protection:** Per-tenant and per-agent-token rate limits, concurrency budgets, and connection-pool protection guarding shared Postgres from runaway external MCP/CLI agents, plus strict outbound webhook DNS/IP validation blocking private, loopback, link-local, and cloud-metadata IP ranges.
 
@@ -6140,6 +6190,14 @@ ADR-0003 and ADR-0012 to ADR-0017 are kept unchanged.
 ADR-0044, ADR-0108 (assignment separation only), ADR-0206, ADR-0207, ADR-0208.
 With offline giving: ADR-0007 to ADR-0010. Before recurring giving: ADR-0012 to
 ADR-0017. With statements: ADR-0040 to ADR-0042. The rest follow the roadmap.
+
+**Web and page decision records, ADR-0118 to ADR-0205.** The current build rests
+on the ones that plan section 14 names (ADR-0119, ADR-0124, ADR-0126, ADR-0145,
+ADR-0171, ADR-0174, ADR-0178 and ADR-0179, each in the first-release scope it
+records), on [ADR-0118 (gift processing-fee policy)](../../adr/0118-gift-processing-fee-policy-lives-in-core.md),
+on ADR-0121 (review rule, see ADR-0230), on ADR-0185 as amended, and on ADR-0193
+and ADR-0196 for website domains. The others are target intent
+for their phases, unless their own status line records a first delivery.
 
 **Launch items beyond the plan, placed against their owning phases.** None is
 built by WP0 to WP14. Which of them also gate the first real tenant is the

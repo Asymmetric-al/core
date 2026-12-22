@@ -84,12 +84,12 @@ accounting lane.
 ### Tenant Donor Account And Messages
 
 One current complete Tenant Donor Account Brand governs the Tenant-wide
-authenticated donor experience. A Tenant/environment portal remains unavailable
-until one exact designated verified home domain (the Tenant Donor Portal Host, amended 2026-11-24 by change `adopt-tenant-owned-domains`) is active there. Host
-activation proves DNS/TLS/platform binding, exact callbacks/recovery/sign-out,
+authenticated donor experience. The portal, sign-in, callbacks and session
+cookies are served only on Core's own names, never on a Tenant-owned name (amended 2026-12-02 by change `adopt-tenant-owned-domains`, item 61). Public Sites
+hand off to them. Portal activation proves exact callbacks/recovery/sign-out,
 host-only secure sessions, complete Tenant brand, legal/support destinations,
-and production-shaped recovery; replacement is successor-first and host loss
-never falls back. Site may contribute safe secondary orientation only. Phase 17
+and production-shaped recovery; losing a Tenant-owned name does not move or
+close the account. Site may contribute safe secondary orientation only. Phase 17
 alone owns message readiness and exposes one compact permission-filtered read
 projection to the Site workspace.
 

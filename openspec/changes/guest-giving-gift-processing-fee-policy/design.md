@@ -34,6 +34,12 @@ is a different concern. This change is the donor cover-fees opt-in.
 - Bump the repo Stripe API version pin.
 - Reopen ADR-0060.
 
+_Note, 22 December 2026: two of these lines describe the code as it was when this
+change was written. Pull request #3275, merged on 17 December 2026, made monthly
+checkout start a monthly card gift, whose intake uses the same quote. #2681
+retired staff `POST /api/donations` on 30 November 2026, so the Staff path section
+below is history too._
+
 ## Decisions
 
 ### Core module, two adapters (real seam)

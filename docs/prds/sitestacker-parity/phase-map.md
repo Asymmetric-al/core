@@ -40,8 +40,8 @@ the owning domain and explicit accepted amendments, using the
 OpenSpec and accepted ADRs remain binding for their exact scope; later roadmap
 shorthand never transfers their authority.
 
-[Roadmap v3](roadmap.md), adopted 2026-09-22, governs the 45 phases (0–44),
-stable slugs, scope and dependencies. Its table wins if this mirror disagrees.
+[Roadmap v3](roadmap.md), adopted 2026-09-22 and extended with Phases 45–48 on
+2026-11-30 (ADR-0245), governs the phases, stable slugs, scope and dependencies. Its table wins if this mirror disagrees.
 The [complete program adoption packet](../program-roadmap/README.md) routes the
 Workflow, hybrid Web, SMS and enterprise identity specifications, acceptance
 maps, retained owner constraints and exact source provenance. The charter and
@@ -128,7 +128,7 @@ The one live file-name mismatch today:
   `phase-01-crm-operating-foundation.md`.
 
 Every other groomed phase file number matches its conceptual phase. Roadmap v3
-retains all v2 numbers (0–40) and adds 41–44; it does not renumber existing work.
+retains all v2 numbers (0–40) and adds 41–48; it does not renumber existing work.
 
 ## The roadmap (compact mirror)
 
@@ -160,7 +160,7 @@ current owner floors; every consuming capability also needs its exact source pro
 | [15 — Offline Gift & Batch Entry](roadmap.md#phase-15)                                                                 | `gift-batch-entry`                | **13**, 14, 7                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `PRD exists (epic #758 + #759–#786)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | [16 — Pledges & Recurring Commitments](roadmap.md#phase-16)                                                            | `pledges-commitments`             | **2, 3, 4, 5, 6, 7, 9, 10, 12, 13, 14, 15**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `PRD exists` (epic #793 + #794–#837; groomed-not-dispatched)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | [17 — System Messages & Template Management](roadmap.md#phase-17)                                                      | `system-messages`                 | 6, 2, 3, 7                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `PRD exists` (epic #873 + #874–#905; groomed-not-dispatched)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| [18 — Receipt & PDF Template System](roadmap.md#phase-18)                                                              | `document-templates`              | 7, **13**, 17                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `PRD exists` (epic #907 + #908–#961; #908–#910 ready frontier)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| [18 — Receipt & PDF Template System](roadmap.md#phase-18)                                                              | `document-templates`              | 7, **13**, 17                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `PRD exists` (epic #907 + #908–#961; #908–#910 closed, #911–#961 not dispatched)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | [19 — Year-End Statement Operations](roadmap.md#phase-19)                                                              | `statement-operations`            | 6, 7, 12, **13**, 14, 15, 17, 18                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `PRD exists` (epic #977 + #978–#1031; blocked/not-dispatched)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | [20 — Accounting Exports & Reconciliation](roadmap.md#phase-20)                                                        | `accounting-exports`              | **2, 3, 4, 7, 12, 13, 14, 15**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `PRD exists` (implementation-ready 2026-07-27; not implemented)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | [21 — Missionary Field Accounts & Support Balances](roadmap.md#phase-21)                                               | `field-accounts`                  | **1**, 3, 4, 6, **9, 10, 12**, 13, **15**, 17, 18, 20                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `PRD exists` (implementation-ready 2026-08-02; spec #1108; epic #1109 + lane epics #1110–#1120 + P21-01–P21-101 published and dependency-governed; not implemented; D1-D28 scope-frozen; D17/D27 activation requires certified Phase 29 opening-source private-byte custody and Phase 30 import-session staging; selected private-byte-bearing D10/D14/D18/D22/D24/D25/D28 and D26 package/lifecycle slices require their exact owner seams, while metadata/manual/feed paths remain separate; D28 requires Phase 29/30 only for its selected private-byte/bulk lane and otherwise weakens no owning-phase prerequisite) |
@@ -196,10 +196,10 @@ current owner floors; every consuming capability also needs its exact source pro
 
 ## Cross-phase dependency lanes
 
-Eight lanes overlap in time. Phase numbers identify stable scope; prerequisites
+Lanes overlap in time. Phase numbers identify stable scope; prerequisites
 and exact source gates determine starts. Phase 41 follows Phase 34 CORE in
 priority. Phase 42 is independent of Phases 34, 40 and 41; visual publishing
-does not wait for Git or the whole hybrid checkpoint.
+does not wait for Git.
 
 - Foundations and governance: Phases 0–7.
 - CRM and safety: Phases 8–12.
@@ -209,6 +209,8 @@ does not wait for Git or the whole hybrid checkpoint.
 - Data, documents, integration and reporting: Phases 29–33.
 - Workflows and advanced operations: Phases 34–41.
 - Extended channels and enterprise access: Phases 43–44.
+- Commercial readiness, before onboarding paying external organizations: Phase 45.
+- Growth, after launch: Phases 46–48.
 
 CORE never depends on all domain packs or FULL. Phase 31's connection foundation
 never depends on SMS or enterprise identity consumers. Native email remains
@@ -409,9 +411,8 @@ Before creating issues or tickets, check:
   PRDs through Phase 20 are planning contracts, not build proof. Phase 16 is
   marked `PRD exists` with epic #793 and children #794–#837; Phase 17 has a PRD
   plus blocked epic #873 and children #874–#905. Phase 18 has published epic
-  #907 and children #908–#961; #908–#910 are the approved
-  `status:todo` + `ready-for-agent` frontier and #911–#961 remain
-  `status:blocked`. Phase 19 has published epic #977 and children #978–#1031,
+  #907 and children #908–#961; #908–#910 are closed and #911–#961 are open and
+  not dispatched. Phase 19 has published epic #977 and children #978–#1031,
   all blocked/not dispatched. Phase 20 is implementation-ready but not
   implemented or dispatched. Phase 21 has approved epic #1109, lane epics
   #1110–#1120, and P21-01–P21-101; those tickets are published and
@@ -442,7 +443,7 @@ Before creating issues or tickets, check:
 - [`roadmap.md`](./roadmap.md) — **Roadmap v3** (source of truth for phase
   architecture): full table with slugs and soft dependencies, the v1→v2
   renumbering map, dependency lanes and parallelism, and per-phase scope
-  sections for all 45 phases.
+  sections for every phase.
 - [`README.md`](./README.md) — program charter, scope, guardrails, sequencing.
 - [`parity-matrix.md`](./parity-matrix.md) — the 25-area inventory (tracking
   source of truth), with per-area `Built?/Live?/Confirmed?`.

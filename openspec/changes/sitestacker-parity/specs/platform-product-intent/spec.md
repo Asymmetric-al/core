@@ -36,18 +36,18 @@ Every clause in `openspec/contracts/platform-product-intent.md#contract-30b63ab3
 - AND no donor, membership or claim is linked or merged across Tenants
 - AND a record-only grant cannot expose broader history, wallet or lists
 
-### Requirement: Phase 4 Identity Experiences Use The Verified Tenant Host And Account Brand
+### Requirement: Phase 4 Identity Experiences Use Core's Own Name And The Account Brand
 
-Auth email, login, claim, verification, recovery and portal experiences MUST use the organization's designated verified home domain (which may also be a Site's Primary Site Domain) and Tenant Donor Account Brand (amended 2026-11-24 by the owner's decision on tenant-owned domains).
+Login, claim, verification, recovery and portal experiences, and every link in an auth email that ends in a session, MUST use a name Core controls, never a Tenant-owned name, and carry the current Tenant Donor Account Brand (amended 2026-12-02, item 61 of issue #2877).
 
-Every clause in `openspec/contracts/platform-product-intent.md#contract-538f5d414ec38099b1ee` MUST apply without exception.
+Every clause in `openspec/contracts/platform-product-intent.md#contract-fd9889083198cd77f44c` MUST apply without exception.
 
 #### Scenario: Entry supplies the wrong brand or missing trusted context
 
 - WHEN an identity action or message has missing or wrong trusted Tenant/host
   context, or an entry/default Site attempts to select the account brand
 - THEN the action or message fails closed on invalid context without fallback
-- AND valid entry uses the current verified Tenant host and account brand
+- AND valid entry uses Core's own name and the current account brand
 - AND no untrusted Site context selects authority or exposes another Tenant
 
 ### Requirement: Phase 4 Claim Safety Is Independent Of Entry Method
@@ -94,9 +94,9 @@ Every clause in `openspec/contracts/platform-product-intent.md#contract-510717be
 
 ### Requirement: The Parity Program's Phase Architecture Is Governed By One Roadmap
 
-The SiteStacker parity program MUST govern its phase set, numbering, ordering, and dependencies through a single roadmap source of truth (`docs/prds/sitestacker-parity/roadmap.md`, Roadmap v3 adopted 2026-09-22, 45 phases numbered 0–44; `phase-map.md` is its compact mirror and loses on conflict).
+The SiteStacker parity program MUST govern its phase set, numbering, ordering, and dependencies through a single roadmap source of truth (`docs/prds/sitestacker-parity/roadmap.md`, Roadmap v3 adopted 2026-09-22, extended with Phases 45–48 on 2026-11-30; `phase-map.md` is its compact mirror and loses on conflict).
 
-Every clause in `openspec/contracts/platform-product-intent.md#contract-ebaa546428adaf9ed3f4` MUST apply without exception.
+Every clause in `openspec/contracts/platform-product-intent.md#contract-1cf49e159bd8788eec95` MUST apply without exception.
 
 #### Scenario: A new phase PRD is groomed
 

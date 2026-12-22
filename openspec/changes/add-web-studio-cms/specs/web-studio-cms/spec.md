@@ -227,11 +227,11 @@ Every clause in `openspec/contracts/web-studio-cms.md#contract-9ea890037b4894365
 
 A `Presentation Package` SHALL be source-controlled presentation code admitted as first-party only after qualification for one exact Tenant × environment × Site.
 
-Every clause in `openspec/contracts/web-studio-cms.md#contract-bbf615437eb7dcf8fcee` MUST apply without exception.
+Every clause in `openspec/contracts/web-studio-cms.md#contract-ef5bba9d2eeb8cc15fac` MUST apply without exception.
 
 #### Scenario: A bespoke package is qualified
 
-- **GIVEN** a tenant design team supplies source-controlled presentation code
+- **GIVEN** Asym or a qualified partner supplies source-controlled presentation code
   and complete manifest evidence
 - **WHEN** qualification proves exact scope, dependencies, isolation,
   accessibility, performance, hydration, SSR/no-JS and fallbacks

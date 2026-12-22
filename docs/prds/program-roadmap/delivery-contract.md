@@ -144,7 +144,7 @@ Completion is measured by connected user outcomes, not independent screens. The 
 
 Before a phase is dispatched, reconcile actual owners and ticket overlap, settle its listed decisions, record required source capabilities and select independently testable slices. Before a capability is enabled, attach exact contract/database/browser/provider/user evidence, source recovery and the approved activation profile. Before claiming the whole phase complete, check every scoped feature and referenced recipe/journey—not just the final integration demonstration.
 
-The program retains separate CORE, MOBILIZATION, GIVING, EVENTS and CARE checkpoints, plus WEB-VISUAL, WEB-SOURCE and WEB-HYBRID. FULL is the workflow-program evidence rollup. None of the downstream or combined checkpoints can be a prerequisite of its own foundation. Capability-specific gates are not permission to waive required functionality; the affected capability remains explicitly incomplete until qualified.
+The program retains separate CORE, MOBILIZATION, GIVING, EVENTS and CARE checkpoints, plus WEB-VISUAL (WEB-SOURCE and WEB-HYBRID were retired on 2026-11-30 by [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md)). FULL is the workflow-program evidence rollup. None of the downstream or combined checkpoints can be a prerequisite of its own foundation. Capability-specific gates are not permission to waive required functionality; the affected capability remains explicitly incomplete until qualified.
 
 <a id="roadmap-source-guide"></a>
 
@@ -187,7 +187,7 @@ Particularly relevant existing boundaries include ADR-0001 (Core Postgres CRM au
 
 **Workflow Studio — Full Implementation Specification.** Its product, language, runtime, security, source-binding, rollout and acceptance chapters govern the shared Studio. The Core workflow and automation catalog supplies the 96 recipes; the Implementation backlog supplies WS-01–WS-26; reference definitions supply BP-01–BP-16 and FORM-01–FORM-04. The application split and source-scoped checkpoints in this roadmap govern delivery ownership.
 
-**Asym Web Studio — Hybrid Authoring, Workflows and Automation.** The supplied master specification and its UX/composition, workflow and automation companions provide HW-001–HW-048, WF01–WF18, AU01–AU12, HA-1.1–HA-6.4 and Q01–Q09. HA-A1–HA-A4 are adopted as the scoped Phase 42 successor planning contracts in the hybrid Web package; their implementation and qualification gates remain open. The short companions are sections of the same scope, not extra products.
+**Asym Web Studio — Hybrid Authoring, Workflows and Automation.** The supplied master specification and its UX/composition, workflow and automation companions provide HW-001–HW-048, WF01–WF18, AU01–AU12, HA-1.1–HA-6.4 and Q01–Q09. HA-A1–HA-A4 are adopted as the scoped Phase 42 successor planning contracts in the hybrid Web package; their implementation and qualification gates remain open. On 2026-11-30 [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) limited the operative scope to visual authoring and tenant brand theming. The short companions are sections of the same scope, not extra products.
 
 **Validation reports.** The supplied reports describe structural/reference checks only. They explicitly do not establish Core runtime, database, browser, provider or production correctness. This roadmap retains that distinction; no test count in it is a claim that future product acceptance has passed.
 

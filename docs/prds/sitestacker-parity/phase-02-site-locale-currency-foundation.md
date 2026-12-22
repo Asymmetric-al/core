@@ -67,8 +67,8 @@ Concretely, Phase 2:
 5. Wires per-site **branding** end-to-end so multiple branded websites under one tenant actually
    render, editable through the existing Web Studio (Payload) shell.
 6. Keeps the **checkout flow unchanged** — per-site difference is a theming layer — and leaves the
-   **donor portal** Tenant-scoped rather than Site-scoped. Phase 24 D57 gives
-   that portal exactly one current designated verified home domain per environment, which may also serve a Site (amended 2026-11-24); every Site enters the same Tenant account experience, and no
+   **donor portal** Tenant-scoped rather than Site-scoped. That portal is
+   served only on Core's own name (amended 2 December 2026, issue #2877 item 61; before, Phase 24 D57 gave it one designated verified home domain per environment); every Site enters the same Tenant account experience, and no
    Site host becomes authenticated authority. Phase 24 D58 gives that account
    experience one stable Tenant Donor Account Brand; the Default Site and entry
    Site never reskin it. Phase 24 D59 gives each public Site complete immutable
@@ -829,7 +829,7 @@ convention, from the tombstoned phase-01 operating-foundation PRD):
 - **The headline acceptance test:** two sites on two hosts under one tenant render two distinct
   brands, and a gift on each is stored with the correct `site_id`, currency, and (if present)
   `source_code`.
-- Donor portal shows a donor's gifts across **both** sites through the one designated home domain (multi-site does not fragment history or create a
+- Donor portal shows a donor's gifts across **both** sites through Core's own donor name (amended 2 December 2026, issue #2877 item 61; multi-site does not fragment history or create a
   per-Site account origin). Both Sites enter the same Tenant Donor Account
   Brand; authorized gift rows may retain their source-Site attribution without
   reskinning the surrounding account shell.

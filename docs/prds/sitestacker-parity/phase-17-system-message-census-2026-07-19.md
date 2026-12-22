@@ -177,7 +177,7 @@ This is the durable M0 inventory required by D16. It answers four different ques
 3. Which product-message obligations have a deliberate key or deferral?
 4. What must a mechanical closure gate prove before any key becomes Live?
 
-The answers below are **specified**, not implemented. “Target Live” is a delivery target, not current runtime truth. All 40 planning keys begin `Reserved`; a Target Live candidate becomes `Live` only after its complete key-specific proof pack passes. No row below proves a producer has migrated, a tenant is ready, a provider submission is safe, or a feature is available.
+The answers below are **specified**, not implemented. “Target Live” is a delivery target, not current runtime truth. All 44 planning keys begin `Reserved`; a Target Live candidate becomes `Live` only after its complete key-specific proof pack passes. No row below proves a producer has migrated, a tenant is ready, a provider submission is safe, or a feature is available.
 
 The original 18 Target Live keys in this census are explicitly tenant scope
 through their named executable-manifest profiles. The two Phase 24 D44–D45 keys
@@ -297,9 +297,9 @@ Hook and no production `notification_queue` worker. These are bounded
 observations, not permanent truths. A changed codebase invalidates the conclusion
 until the mechanical census is rerun.
 
-## Forty-Key Planning Catalog
+## Forty-Four-Key Planning Catalog
 
-There are exactly 20 Target Live candidates and 20 Reserved keys in this planning generation. There are zero fresh-build Retired keys. Runtime lifecycle is initially `Reserved` for every row.
+There are exactly 20 Target Live candidates and 24 Reserved keys in this planning generation. There are zero fresh-build Retired keys. Runtime lifecycle is initially `Reserved` for every row.
 
 ### Target Live Candidates — Initially Reserved
 

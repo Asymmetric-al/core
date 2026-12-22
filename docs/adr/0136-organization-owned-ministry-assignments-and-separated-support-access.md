@@ -1,6 +1,6 @@
 # ADR-0136: Organization-Owned Ministry Assignments and Separated Support Access
 
-**Status:** Accepted (founder ruling, Phase 22 D19, 2026-08-06)
+**Status:** Accepted (founder ruling, Phase 22 D19, 2026-08-06; balance wording amended 2026-11-30 by founder ruling)
 
 ## Context
 
@@ -44,7 +44,7 @@ Adopt the complete Phase 22 D19 C-prime-R ruling:
 > the explicitly selected local facts and outbox intent through bounded safe
 > presets and one literal consequence review, allowing multiple separately
 > authenticated people to view the same source-owned support activity and exact
-> per-ISO-currency Finance-confirmed Field Account Balances when—and only
+> per-ISO-currency live Field Account Balances when—and only
 > when—each holds the current purpose-, projection-, target-, and field-specific
 > Phase 12 grant and the tenant’s applicable D9 publication permits that module.
 > Ministry pages remain fully functional when Phase 21 is disabled or no
@@ -64,6 +64,10 @@ Adopt the complete Phase 22 D19 C-prime-R ruling:
 > service-key-as-authority, raw financial subscriptions, destructive merge,
 > copied ledgers or balances, authoritative converted totals, or
 > membership-driven financial mutation.**
+
+_(Dated history, superseded 2026-11-30 by the live-balance ruling in
+[ADR-0090](./0090-finance-closed-field-account-cycles.md): the original D19
+wording said "Finance-confirmed Field Account Balances".)_
 
 A **Ministry Assignment** is the stable CRM-owned operational subject for a
 Missionary Ministry Page. Its participant memberships record association only.

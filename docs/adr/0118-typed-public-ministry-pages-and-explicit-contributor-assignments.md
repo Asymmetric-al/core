@@ -1,6 +1,6 @@
 # ADR-0118: Typed Public Ministry Pages with explicit contributor assignments
 
-**Status:** Accepted (founder ruling, Phase 22 grill session — D1)
+**Status:** Accepted (founder ruling, Phase 22 grill session — D1; first delivery on Missionary Ministry Pages recorded 2026-12-22)
 
 ## Context
 
@@ -56,6 +56,14 @@ Assignment grants bounded editing; membership, subject, display, spouse/team
 relationship, optional Phase 21 Support Binding, and Support Workspace access
 grant none. Every person keeps a separate Party and login.
 
+**First delivery on Missionary Ministry Pages, recorded 2026-12-22.**
+[ADR-0230](./0230-missionary-updates-and-profile-content-are-operational.md)
+(2026-11-17) is how the bounded editing above is first delivered there: the
+missionary edits story, photo, display name and updates through commands, and
+staff author the page frame. The explicit, named and revocable contributor
+assignment required above still applies to a spouse or teammate. ADR-0230 does
+not cover Project/Campaign Pages.
+
 ## Consequences
 
 - Missionaries see every and only the pages they may edit in one quiet Public
@@ -76,6 +84,7 @@ grant none. Every person keeps a separate Party and login.
 - [ADR-0029 — Reference-not-copy CMS↔operational](./0029-reference-not-copy-cms-operational.md)
 - [ADR-0108 — Organization-controlled support assignments and separated access](./0108-organization-controlled-support-assignments-and-separated-access.md)
 - [ADR-0119 — Tenant-defaulted, Phase-10-ceiling-resolved Publication Reach](./0119-tenant-defaulted-phase-10-ceiling-resolved-publication-reach.md)
+- [ADR-0230 — Missionary updates and self-edited profile content](./0230-missionary-updates-and-profile-content-are-operational.md)
 - [ADR-0134 — Exact typed Public Page Subject Bindings](./0134-exact-typed-public-page-subject-bindings.md)
 - [ADR-0135 — Release-bound Public Ministry Runtime Composition](./0135-release-bound-public-ministry-runtime-composition.md)
 - [Phase 10 sensitive-data safety](../prds/sitestacker-parity/phase-10-sensitive-data-safety.md)

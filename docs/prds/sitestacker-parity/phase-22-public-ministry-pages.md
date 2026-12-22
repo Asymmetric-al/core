@@ -18,7 +18,7 @@ exists, is implemented, or is authorized for production.
 
 ## Problem Statement
 
-Asym's `/workers` experience uses mock data, while CMS content, checkout,
+Asym's sample `/workers` pages are gone (#2958), but CMS content, checkout,
 operational parties, Designations, safety policy, and the public-content reader
 each own only part of the intended workflow. Mistaking any one for complete
 authority would copy identity, publish stale financial claims, expose restricted
@@ -351,7 +351,10 @@ owned, re-proved action.
   distinct typed presentation catalogs. Editing authority comes only from an
   active, explicit contributor assignment for the exact Page; being a spouse,
   team member, subject participant, supporter, or financial viewer grants
-  nothing by inference.
+  nothing by inference. First delivered on Missionary Ministry Pages as
+  [ADR-0230](../../adr/0230-missionary-updates-and-profile-content-are-operational.md)'s
+  form: story, photo, display name and updates, inside a staff-authored page
+  frame. ADR-0230 does not cover Project/Campaign Pages.
 - **D2:** A prospective immutable Publication Reach profile lineage has at most
   one current saved head per exact Tenant × Legal Entity × Site × typed Page
   Family. A Page requests one of `Not public`, `Shared by link — public`, or
@@ -944,8 +947,9 @@ draft status, and CMS access rules cannot manufacture a Phase 22 release.
 
 ### Existing versus FORWARD
 
-**Existing:** the donor `/workers` experience reads mock data; CMS collections
-and Web Studio surfaces prototype missionary, project, profile, template, media,
+**Existing:** the sample `/workers` pages were removed (#2958). Web Studio
+publishes per-page releases (#2929), and worker and project frames render from
+them (#3019, #3031), behind a closed release gate. CMS collections and Web Studio surfaces prototype missionary, project, profile, template, media,
 and Ministry Update editing; a Phase 5 published-content reader and checkout
 helpers exist. These are precedents or migration inputs, not proof of this PRD.
 

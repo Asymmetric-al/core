@@ -96,11 +96,12 @@ immutable and newly quoted gifts still persist their quote at intake.
 - THEN the request MUST return `500`
 - AND MUST NOT continue checkout or rewrite extras
 
-#### Scenario: Staff donations path does not apply cover-fees
+#### Scenario: Staff gift entry does not apply cover-fees
 
-- GIVEN Mission Control staff gift entry via `POST /api/donations`
-- WHEN the handler starts the donation saga
-- THEN `p_amount` remains the already-charged cents from the staff payload
+- GIVEN a gift that staff enter in Mission Control (the staff write route
+  `POST /api/donations` was retired on 2026-11-30)
+- WHEN the server records the gift
+- THEN the recorded amount remains the cents that staff entered
 - AND Gift processing-fee policy MUST NOT run on that path
 
 #### Scenario: A rolling-deployment request hydrates legacy extras before replay claim

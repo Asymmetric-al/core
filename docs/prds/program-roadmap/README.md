@@ -7,7 +7,7 @@ contains planning and acceptance requirements, not a claim of shipped behavior.
 
 ## Start here
 
-1. Read the [45-phase roadmap](../sitestacker-parity/roadmap.md) and the exact
+1. Read the [phase roadmap](../sitestacker-parity/roadmap.md) and the exact
    current owner PRDs/OpenSpec/ADRs for the work being built.
 2. Read the [integration guide](integration-guide.md),
    [delivery contract](delivery-contract.md) and
@@ -24,10 +24,10 @@ contains planning and acceptance requirements, not a claim of shipped behavior.
 
 | Question                                             | Authoritative artifact                                                                                                             |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Phase numbering, scope, starting floors and priority | Roadmap v3; phases 0–40 retain their numbers/slugs and 41–44 are added                                                             |
+| Phase numbering, scope, starting floors and priority | Roadmap v3; phases 0–40 retain their numbers/slugs and 41–48 are added                                                             |
 | Compact navigation                                   | phases.json and the marked phase-map.md inventory are generated from the roadmap master table and phase headings                   |
 | Common process builder and application split         | Workflow Studio effective contracts: 96 recipes, 352 scenarios, 26 stable WS packages with explicit checkpoint slices              |
-| Visual/code website successor                        | Hybrid Web effective contracts: 48 HW requirements, 96 paired scenarios, 27 HA packages, 18 WF journeys and 12 AU native behaviors |
+| Visual website successor (ADR-0243)                  | Hybrid Web package, visual editing and tenant brand theming only since 2026-11-30; its README lists the HA packages still in scope |
 | Channel and identity successors                      | SMS 12 work packages/32 scenarios and enterprise identity 12 packages/34 scenarios with explicit profiles and qualification        |
 | Existing business facts and authorizations           | Exact source owner contracts, not Studio aliases, roadmap shorthand, reference fixtures or provider SDK behavior                   |
 | Original provenance                                  | Hash-verified supplied document and 52 assets in the immutable source directory                                                    |

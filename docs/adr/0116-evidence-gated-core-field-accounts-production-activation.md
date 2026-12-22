@@ -1,6 +1,6 @@
 # ADR-0116: Evidence-gated Core Field Accounts production activation
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D27)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D27; amended 2026-11-30 by founder ruling)
 
 ## Context
 
@@ -136,8 +136,10 @@ bindings under their owning decisions. Adding one later never reopens core
 activation or recomputes prior history. A failed optional capability never
 makes the core inactive.
 
-After cutover, D9 alone determines whether the D17 Finance-confirmed opening
-position may be published, and D12 governs closed-cycle statement publication.
+After cutover, D9 alone determines whether the live support balance that starts
+from the D17 opening position may be published _(amended 2026-11-30 by the
+live-balance ruling in [ADR-0090](./0090-finance-closed-field-account-cycles.md);
+before, "the D17 Finance-confirmed opening position")_, and D12 governs closed-cycle statement publication.
 First-D11-close verification is shown to finance as an independent through-dated
 fact; it neither grants nor revokes publication.
 

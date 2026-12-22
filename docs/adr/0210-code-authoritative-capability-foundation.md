@@ -68,8 +68,9 @@ evidence. Publication of this record does not complete those qualification tasks
   bundle moves to the tenant administrator, and approving a widening of
   permissions has no holder until Phase 12. Contribution operations' own
   capability table is retired for the registry. The finance-approver bundle
-  stays with the tenant administrator unless the owner gives it to the finance
-  sub-role (implementation record, D-06). From WP10 an operator under a support
+  stayed with the tenant administrator alone until the owner ruled otherwise
+  (implementation record, D-06); the 30 November 2026 amendment below now gives
+  the starter Finance role its refund and correction approval. From WP10 an operator under a support
   grant receives one read-only bundle (proposed: `admin.dashboard.access` and
   `admin.reports.view`).
 - **Nothing new about aggregation.** A request acts under one selected
@@ -85,6 +86,20 @@ evidence. Publication of this record does not complete those qualification tasks
 - 2026-11-26: `partners.add` (`member:missionary`, bundle `missionary_partners`),
   D-16 ruling `reviews\decision-wp5-add-partner-entry.md`; withdrawable per
   tenant only once Phase 12's configurable grants exist.
+
+### 2026-11-30: The starter Finance role prepares and approves (ADR-0245)
+
+- [ADR-0245](0245-unified-supporter-portal-and-production-saas-readiness-seams.md)
+  section 3 settles the holder question left open above: the starter `Finance`
+  role holds both the preparation and the approval capabilities for refunds and
+  posted-gift corrections (`contributions.run_refunds` and
+  `contributions.approve_corrections`), and an organization may split them into
+  separate roles. The tenant administrator keeps both.
+- `contributions.use_provider_actions` is not named by that ruling and stays
+  with the tenant administrator.
+- This records accepted intent, not implementation. The code bundles still give
+  the finance sub-role preparation only; the change is tracked in
+  [AL-2983](https://github.com/Asymmetric-al/core/issues/2983).
 
 ## Related contracts
 

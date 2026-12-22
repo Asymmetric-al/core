@@ -4,9 +4,12 @@
 
 `platform-surfaces` promises that donors control their giving, recurring
 gifts, payment methods, receipts, and statements, but the shipped donor portal
-is read-only for recurring/payment-method controls: recurring gifts display
-without pause/cancel/amount controls and the wallet UI is a stub with no
-mutation endpoints. Annual statements still expose a donor-owned live `.txt`
+covers only part of that. Since WP12 (#2685, merged on 17 December 2026 in #3275)
+a donor can change the amount or card of a monthly card gift and ask for it to
+stop. It runs in Stripe test mode only, and giving is not open on any hosted
+site. Pause, skip, resume, restart, and changes to the date, cadence or
+destination are not built (#812, #813), and the wallet cannot add or remove a
+saved payment method. Annual statements still expose a donor-owned live `.txt`
 route that recomputes flat donation rows and has no reviewed Statement Run,
 frozen Statement Subject, canonical current PDF, destination authority, or
 truthful fulfillment history. Phase 19 now supersedes that route with the

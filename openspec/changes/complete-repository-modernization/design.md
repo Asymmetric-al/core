@@ -27,10 +27,11 @@ their existing rollout settings.
    majors. Refresh the complete lock graph after each parent cohort.
 3. Reconcile PR #2172 (OpenSpec) and #2160 (self-hosted CI) from current remote
    state. Do not edit another chat's worktree or duplicate its migration.
-4. Upgrade tooling, Supabase/TanStack, Inngest and product GraphQL separately.
+4. Upgrade tooling, Supabase/TanStack and Inngest separately.
    TanStack DB plus adapter/collections move together with one physical runtime,
-   mutation confirmation/rollback and bounded realtime recovery. Product GraphQL
-   17 stays behind its package boundary; Payload keeps supported local GraphQL 16.
+   mutation confirmation/rollback and bounded realtime recovery. The product
+   GraphQL upgrade is withdrawn: the endpoint and its package were deleted on
+   11 December 2026 (`19f9f836d1`). Payload keeps supported local GraphQL 16.
    Remove patches only after regression tests prove upstream behavior.
 5. Public Payload v4 beta is the approved target rather than a v3 downgrade or
    another internal snapshot. Upgrade all Payload packages and transformers

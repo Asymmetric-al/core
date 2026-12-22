@@ -15,7 +15,7 @@ The 2026-11-30 platform-wide congruence audit surfaced four cross-cutting produc
 
 ### 1. Unified Supporter & Participant Portal (`apps/donor`)
 
-- All non-staff, non-appointed-missionary experiences live inside **one unified Supporter Portal** (`apps/donor` — `/donor-dashboard` on single-domain home or `give.ministry.org` under Ruling 6) branded with the tenant's unified Brand Version (`ADR-0243`).
+- All non-staff, non-appointed-missionary experiences live inside **one unified Supporter Portal** (`apps/donor` — `/donor-dashboard` on Core's own donor name, amended 2026-12-02) branded with the tenant's unified Brand Version (`ADR-0243`).
 - Navigation tabs render dynamically based on the person's actual context/relationships so ordinary donors see a clean, uncluttered experience:
   - **Giving & Receipts** (financial donors),
   - **Ministry Updates & Prayer** (financial donors and approved non-donor prayer partners under `ADR-0242`),
@@ -42,7 +42,7 @@ Added directly to the canonical program roadmap (`docs/prds/sitestacker-parity/r
 - **Pre-Launch Gate (before onboarding paying external organizations):**
   - **Phase 45 — Commercial Billing, Tenant Lifecycle & Production Safety Foundation (`commercial-production-readiness`):**
     1. **SaaS Billing, Plans, Metering & Non-Payment Safety:** Subscription plans + usage metering (managed email, SMS), transparent grace/read-only dunning states that **never silently break active donor recurring gifts** or lock donors out of tax receipts.
-    2. **Tenant Offboarding Teardown & Certified Purge:** Automated Vercel custom-domain fencing/detachment (closing dangling custom-domain takeover risk), revocation of Stripe/Resend/MCP/OAuth credentials, explicit closed-tenant export download resolution under `adopt-tenant-owned-domains` Rulings 4 & 8, and certified final DB/Storage purge after retention windows.
+    2. **Tenant Offboarding Teardown & Certified Purge:** Automated Vercel custom-domain fencing/detachment (closing dangling custom-domain takeover risk), revocation of Stripe/Resend/MCP/OAuth credentials, an explicit address for the closed-tenant export download (the `adopt-tenant-owned-domains` Rulings 4 & 8 assumption of a tenant home domain was superseded 2026-12-02), and certified final DB/Storage purge after retention windows.
     3. **Per-Tenant Logical Backup/Restore (DR) & API/MCP/Webhook Rate-Limiting / SSRF Protection:** Per-tenant logical export/point-in-time recovery strategy (since shared Postgres cluster PITR cannot roll back a single tenant), per-tenant/per-token API & MCP rate limits and connection-pool budgets protecting against noisy neighbors or runaway external agents, and strict outbound webhook SSRF defenses blocking private/loopback/link-local/metadata IP ranges.
 - **Explicit Post-Launch Growth Phases (captured cleanly now without delaying initial launch):**
   - **Phase 46 — Self-Serve Tenant Signup, Charity KYB & Automated Domain Provisioning (`self-serve-onboarding-domains`):** Automates signup, charity KYB/vetting queue, and automated DNS/Vercel/managed-Resend provisioning once early operator-assisted pilot onboarding proves the flow.
@@ -55,8 +55,15 @@ Added directly to the canonical program roadmap (`docs/prds/sitestacker-parity/r
 - Unblocks plain event registration and native org email campaigns from unrelated dependencies while preserving every integration seam.
 - Gives full production launch a clear, auditable Commercial Readiness gate (Phase 45) and prevents post-launch international, FX, and self-serve growth needs (Phases 46–48) from falling through the cracks.
 
+## Amendments
+
+### 2026-12-02: The Supporter Portal is served on Core's own names
+
+The [owner decision of 2 December 2026 on sign-in](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) supersedes the `give.ministry.org` and single-domain home addresses this record gave the Supporter Portal, and the tenant-home-domain assumption for the closed-tenant export download. One unified, tenant-branded portal and everything else here is unchanged.
+
 ## Related Decisions
 
+- [ADR-0210 — Code-authoritative capability foundation](./0210-code-authoritative-capability-foundation.md)
 - [ADR-0239 — A tenant's erasure of a person stops at that tenant; closing an account is the person's own act](./0239-tenant-erasure-is-distinct-from-account-closure.md)
 - [ADR-0240 — Agents as First-Class Users](./0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)
 - [ADR-0242 — Epistle-style Party-keyed Ministry Update partner access](./0242-epistle-style-party-keyed-ministry-update-access.md)

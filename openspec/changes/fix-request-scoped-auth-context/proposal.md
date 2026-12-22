@@ -23,3 +23,8 @@ None.
 ## Impact
 
 Shared `packages/auth/context.ts` and its tests; all consumers retain the same interface. No schema, grants, session transport, production configuration, billing or deployment changes. Issue: AL-1559 (#1559). Revert the isolated code change to roll back; no data migration is required.
+
+Reconciled on 22 December 2026: the requirement this change carries now binds
+`openspec/contracts/identity-and-access.md#contract-c5cf8c77a4a6ac8832c2`, whose role
+list follows ADR-0228 (an operator list replaced `super_admin`). That decision came
+later and is not part of the work above.

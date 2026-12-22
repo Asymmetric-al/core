@@ -47,7 +47,14 @@ recommendation, and the smallest test for each, is plan section 11.4.
   flag on a staff row; every other authority is a capability from the code
   registry. Each request acts under exactly one assignment, named in a request
   header beside the tenant header (plan 5.1; ADR-0227, ADR-0210 amendment).
-- **The tenant is carried** by the verified domain on every surface: the public site, the donor portal, Mission Control and the missionary workspace are served on the organization's home domain, the dashboards under paths, with only `~<sub-role>` in the address; Web Studio's path-scoped signed cookie carries the chosen membership and is refused when its organization differs from the domain's (plan 5.2; ADR-0227, ADR-0174 amendments; amended 2026-11-24 by change `adopt-tenant-owned-domains`; earlier, the tenant was the first path segment).
+- **The tenant is carried** by the verified domain on the public site. Signed-in
+  surfaces are served only on names Core controls: Mission Control and the
+  missionary workspace carry the tenant, with any `~<sub-role>`, in the page
+  address; a signed-in gift takes its organization from its designation; and Web
+  Studio's path-scoped signed cookie carries the chosen membership (plan 5.2;
+  ADR-0227, ADR-0174 amendments; amended 2026-12-02 by change
+  `adopt-tenant-owned-domains`; from 2026-11-24 until then, every surface was to be
+  served on the organization's home domain).
 - **Enforcement by caller** is the table in plan 5.3; the new
   `identity-and-access` requirement states it.
 - **Policies and commands.** One policy pattern (the row's tenant equals the
@@ -94,7 +101,7 @@ recommendation, and the smallest test for each, is plan section 11.4.
 
 - Apps: `apps/admin` (Mission Control, Web Studio, operator area, preview),
   `apps/donor` (public site proxy admission, checkout, donor portal),
-  `apps/missionary` (workspace under `/missionary` on the home domain; amended 2026-11-24).
+  `apps/missionary` (workspace on Core's own name; amended 2026-12-02).
 - Packages: `packages/api` (principal resolver, projection resolver,
   `withOperation`, public reader, storage module, Auth admin module, money
   commands' callers), `packages/auth` (capability registry, proxy role check),
@@ -117,7 +124,7 @@ recommendation, and the smallest test for each, is plan section 11.4.
 | ADR-0001, 0003, 0012, 0210, 0213, 0214, 0215, 0216                                                                   | Keep; clarify 0213                                                                                   | ADR-0213 amendment                                                                       | Done                                                                     |
 | ADR-0124                                                                                                             | Keep; fund ID as interim                                                                             | ADR-0124 amendment; ADR-0237                                                             | Done, on default D-05                                                    |
 | ADR-0207                                                                                                             | Amend: `site-presentations`, soft reference                                                          | ADR-0207 amendment                                                                       | Done                                                                     |
-| ADR-0174                                                                                                             | Amend: adopt authority clauses, operators and grants, defer diagnostics, record carriers             | ADR-0174 amendment and clause 7                                                          | Done; page address (D-06) superseded 2026-11-24                          |
+| ADR-0174                                                                                                             | Amend: adopt authority clauses, operators and grants, defer diagnostics, record carriers             | ADR-0174 amendment and clause 7                                                          | Done; page address (D-06) kept on Core's names since 2026-12-02          |
 | ADR-0178                                                                                                             | Keep; add suite contents                                                                             | ADR-0178 amendment                                                                       | Done                                                                     |
 | ADR-0179                                                                                                             | Keep; widen census                                                                                   | ADR-0179 amendment                                                                       | Done                                                                     |
 | ADR-0027, ADR-0030                                                                                                   | Amend: release-backed reader; no publish signal                                                      | ADR-0027 and ADR-0030 amendments                                                         | Done                                                                     |

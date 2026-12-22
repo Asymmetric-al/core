@@ -156,7 +156,7 @@ Provider URLs, current contact defaults, browser selections, run completion, dow
 - The donor-portal annual-statement handler recomputes current donor data into a `.txt` response.
 - `getOwnedStatementDonations` filters current settled donations by UTC year.
 - The donor statement route is a thin adapter to that legacy statement handler.
-- The generated-document purpose catalog registers annual U.S. and Canadian cumulative purposes behind the `phase19_statement_seam` launch gate. The optional `giving.summary.informational@1` purpose is currently gated only by the Phase 18 renderer/artifact pipeline; the Phase 19 contract requires its separate Phase 7/13/14/19 purpose-and-privacy proof before activation.
+- The generated-document purpose catalog registers annual U.S. and Canadian cumulative purposes behind the `phase19_statement_seam` launch gate. The optional `giving.summary.informational@1` purpose is gated by the Phase 18 renderer and artifact pipeline (`core_d3_renderer_qualified`, `core_d4_artifact_pipeline`), the Phase 7 and Phase 13 purpose-and-privacy proofs, the Phase 14 recognition-subject proof and `phase19_statement_seam`.
 - `admitDocumentPurpose` demonstrates a side-effect-free purpose-admission boundary, not a statement-run implementation.
 - The existing workflow ledger, claim, dispatch, and recovery modules demonstrate reusable durable dispatch, fencing, and recovery patterns.
 - The shared API package is the established business boundary; application route handlers are thin adapters.

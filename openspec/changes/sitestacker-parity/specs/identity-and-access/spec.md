@@ -119,7 +119,7 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-055842524c3d
 
 Projection changes MUST be classified server-side as narrow, neutral or widen, distinguishing platform-baseline widening from tenant-level missionary field toggles.
 
-Every clause in `openspec/contracts/identity-and-access.md#contract-436d46a3230201d507bc` MUST apply without exception.
+Every clause in `openspec/contracts/identity-and-access.md#contract-68b53defa2b044646e7a` MUST apply without exception.
 
 #### Scenario: A narrowing takes effect immediately
 
@@ -140,7 +140,7 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-436d46a32302
 
 #### Scenario: A platform-baseline widening waits for independent approval
 
-- **GIVEN** an authorized super-admin proposes new platform-wide external
+- **GIVEN** an authorized platform operator proposes new platform-wide external
   visibility across tenants
 - **WHEN** the request is saved and the requester tries to approve under another hat
 - **THEN** it remains pending and self-approval is denied

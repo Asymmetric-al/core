@@ -1,6 +1,6 @@
 # ADR-0093: Contract-referenced compensation funding with external payroll authority
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D4)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D4; amended 2026-11-30 by founder ruling)
 
 Phase 21 supports optional, tenant-owned Compensation Funding Plan versions
 that reference—not replace—the worker's exact external Engagement Authority
@@ -29,8 +29,11 @@ asserted external classification, effective interval, source/evidence
 reference, and version. This supports artifact-only tenants while preventing
 inference from a missionary role, Field Account, or fundraising goal.
 
-A disposable proposal may use only Finance-confirmed Field Account capacity,
-existing coverage, and a simple optional retained-support floor. One immutable
+A disposable proposal may use only unreserved capacity in the live Field Account
+balance, existing coverage, and a simple optional retained-support floor.
+_(Dated history, superseded 2026-11-30 by the live-balance ruling in
+[ADR-0090](./0090-finance-closed-field-account-cycles.md): the original D4
+wording allowed only Finance-confirmed capacity.)_ One immutable
 Compensation Funding Decision freezes the exact Field Account-covered,
 separately organization-covered, and unresolved dispositions. Purpose-typed
 Field Account Funding Coverage reserves exact organization-controlled capacity
@@ -94,7 +97,7 @@ through-dates, and distinct finance, handoff, external-result, and
 external-payment tracks.
 Missionaries see no empty module when compensation funding is not configured.
 When enabled, one quiet card shows date and truthful stage first, an amount only
-when authorized and visible, and the Finance-confirmed support balance
+when authorized and visible, and the live support balance
 separately. The interface does not describe support as worker-owned or
 withdrawable, infer classification or legal entitlement, calculate payroll or
 tax, expose unnecessary payroll PII, move compensation money, or call an

@@ -1,7 +1,10 @@
 # ADR-0181: Source-authorized candidate-scoped external review
 
 **Status:** Accepted (founder rulings, Phase 24 Grill session — D25–D26,
-D30–D40, 2026-08-29)
+D30–D40, 2026-08-29). Preserved evidence since the Phase 24 scope reset of
+2026-08-30; not Phase 24 scope. Phase 17 and 19 own their narrower
+delegated-review rules. Any phase wanting this general design must adopt it
+explicitly.
 
 ## Context
 

@@ -100,7 +100,7 @@ Generic connection testing remains at `/api/email/test-send`. Actual template te
 
 ## Image Upload
 
-React Email Editor image upload calls `POST /api/email/assets/upload`. The route requires admin/super_admin auth, validates MIME/size, and stores assets under tenant-scoped paths. Cloudinary is used only when enabled; otherwise Supabase Storage bucket `email-assets` is used.
+React Email Editor image upload calls `POST /api/email/assets/upload`. The route is for organization administrators only, validates MIME/size, and stores assets under tenant-scoped paths. Cloudinary is used only when enabled; otherwise Supabase Storage bucket `email-assets` is used.
 
 ## Legacy Unlayer
 

@@ -24,7 +24,7 @@
 
 - [ ] 4.1 Upgrade Supabase JS/SSR and Zod with auth/session and tenant-denial tests.
 - [ ] 4.2 Migrate TanStack DB/adapter/collections together; prove one physical runtime, mutation confirmation/rollback and bounded realtime recovery before removing patches.
-- [ ] 4.3 Upgrade product GraphQL 17/Yoga behind the package boundary, isolating Payload's supported GraphQL 16 and testing boundary contracts.
+- 4.3 Withdrawn, not done: the product GraphQL endpoint and its package were deleted on 11 December 2026 in `19f9f836d1` (AL-2677), so there is nothing to upgrade. Payload keeps its supported GraphQL 16.
 - [ ] 4.4 Upgrade Inngest registration/middleware with durable retry, deduplication, cancellation and scheduled-recovery regressions.
 - [ ] 4.5 Qualify, review, deploy previews and merge data/API/workflow cohorts.
 

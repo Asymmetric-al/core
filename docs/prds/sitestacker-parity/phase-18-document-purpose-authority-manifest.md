@@ -3,8 +3,8 @@
 - **Date:** 2026-07-21
 - **Phase:** 18 — Receipt & PDF Template System (`document-templates`)
 - **Status:** Groomed specification; epic #907 and children #908–#961
-  published; approved frontier #908–#910 is `status:todo` +
-  `ready-for-agent`; #911–#961 remain `status:blocked`
+  published; #908–#910 are closed; #911–#961 remain open and are not
+  dispatched
 - **Authority:** This manifest is normative for the Phase 18 PRD. It is not a runtime-generated inventory and it does not authorize implementation.
 
 ## Purpose
@@ -48,7 +48,7 @@ document.
 
 Phase 21 D11 remains authoritative for every Support Cycle Close, exact
 Support Cycle Integrity Manifest, covered Field Account Occurrence, opening
-and closing Finance-confirmed Field Account Balance, correction meaning,
+and closing Field Account Balance, correction meaning,
 reservation or obligation meaning, scope, and ISO currency. Phase 21 D12 owns
 the code-defined **Field Account Support Statement Approved Data View**,
 statement eligibility, exact recipient meaning, and financial correction
