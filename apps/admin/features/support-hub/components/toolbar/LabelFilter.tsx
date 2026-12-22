@@ -124,7 +124,7 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
                   onValueChange([]);
                 }}
               >
-                Clear filters
+                Clear label filters
               </Button>
             </div>
           )}
