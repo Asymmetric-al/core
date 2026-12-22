@@ -242,7 +242,9 @@ test("adopts only when staff allocations equal the verified partial capture", as
   await loginAsAdminDemo(page, "/contributions");
   await page.getByRole("button", { name: "Review parked payments" }).click();
   await expect(page.getByText(/Verified collection.*78\.00/)).toBeVisible();
-  await page.getByRole("button", { name: "Adopt collection" }).click();
+  await page
+    .getByRole("button", { name: "Record verified payment as a gift" })
+    .click();
   await page.getByRole("combobox", { name: "Fund", exact: true }).click();
   await page.getByRole("option", { name: "Community fund" }).click();
   await page.getByLabel("Amount (USD)", { exact: true }).fill("103.00");

@@ -1291,8 +1291,6 @@ describe("requiredCheckProblems (fixtures)", () => {
   });
 
   it("advisory jobs outside every required closure may be non-blocking", () => {
-    // test-e2e (continue-on-error on develop) and ci-gate-comment are not
-    // required checks and no required check needs them.
     const problems = problemsAfter((w) => {
       jobOf(w, CII, "test-e2e")["continue-on-error"] = true;
       jobOf(w, CI, "ci-gate-comment")["continue-on-error"] = true;

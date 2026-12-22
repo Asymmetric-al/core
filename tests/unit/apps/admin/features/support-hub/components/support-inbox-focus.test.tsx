@@ -27,6 +27,7 @@ import {
   useSupportFailureRecovery,
 } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
+import { focusManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { useShortcut } from "../../../../../../../packages/ui/components/primitives/shortcut";
 
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
@@ -408,6 +409,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
+  focusManager.setFocused(undefined);
   agentsReply.resolve(Response.json({ agents: [] }));
   viewsReply.resolve(Response.json({ savedViews: [], access: access() }));
   detailReply.resolve(Response.json({ conversation: ROWS[1] }));
@@ -464,6 +466,55 @@ function boardCard(subject: string) {
     name: (name) => name.includes(subject) && !/^Move\b/.test(name),
   });
 }
+
+test("the table does not present the shared count as a personal unread cue", () => {
+  initial = { layout: "table" };
+  renderInbox();
+  const table = within(screen.getByRole("table"));
+  expect(table.getByText("Receipt question")).toBeTruthy();
+  expect(table.queryByText("Unread")).toBeNull();
+});
+
+test("a refused refresh removes the previous inbox even during a subsequent outage", async () => {
+  renderInbox();
+  expect(boardCard("Receipt question")).toBeTruthy();
+  const list = { queryKey: keys.conversations, exact: true };
+  requests.fetchSupport.mockResolvedValueOnce(
+    Response.json({ error: "Denied" }, { status: 403 }),
+  );
+  await act(() => requests.client.refetchQueries(list));
+  await screen.findByText("The inbox could not load");
+  expect(screen.queryByText("Receipt question")).toBeNull();
+  requests.fetchSupport.mockResolvedValueOnce(
+    Response.json({ error: "Busy" }, { status: 503 }),
+  );
+  await act(() => requests.client.refetchQueries(list));
+  await screen.findByText("The inbox could not load");
+  expect(screen.queryByText("Receipt question")).toBeNull();
+});
+
+test("a visible inbox picks up incoming conversations once per refresh and catches up on return", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  renderInbox();
+  const current = boardCard("Receipt question");
+  act(() => current.focus());
+  fixture.rows = [conversation("four", "New request", 0), ...ROWS];
+
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(listReads).toBe(1);
+  await screen.findByText("New request");
+  expect(focused()).toBe(current);
+
+  focusManager.setFocused(false);
+  fixture.rows = [conversation("five", "While away", 0), ...fixture.rows];
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(listReads).toBe(1);
+  expect(screen.queryByText("While away")).toBeNull();
+  await act(async () => focusManager.setFocused(true));
+  await screen.findByText("While away");
+  expect(listReads).toBe(2);
+  expect(mutations).toHaveLength(0);
+});
 
 test("the Open lane describes both new and previously answered conversations", () => {
   fixture.rows = [

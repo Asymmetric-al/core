@@ -208,6 +208,11 @@ if (!forkRejectStep) {
 
 const FORK_REJECT = forkRejectStep;
 
+const PORT_RESERVATION = {
+  name: "Reserve PostgREST's port",
+  run: "sudo sysctl -w net.ipv4.ip_local_reserved_ports=54401",
+};
+
 const TOKEN = /github\.token|secrets\./;
 const REPOSITORY_CODE = /scripts\/|\.\/|\bnode\b|\bbun\b|\bbash\b|\bnpx\b/;
 
@@ -219,6 +224,10 @@ function registryLoginProblems(job: Job, script: string): string[] {
     problems.push("step 0 is not the fork-reject step of ci-integration.yml");
   }
 
+  if (JSON.stringify(steps[1]) !== JSON.stringify(PORT_RESERVATION)) {
+    problems.push("step 1 is not the port reservation alone");
+  }
+
   const holders = steps
     .map((step, index) => ({ step, index }))
     .filter(
@@ -228,9 +237,9 @@ function registryLoginProblems(job: Job, script: string): string[] {
 
   const [holder] = holders;
 
-  if (holders.length !== 1 || holder?.index !== 1) {
+  if (holders.length !== 1 || holder?.index !== 2) {
     problems.push(
-      `the token must be held by step 1 alone, not steps ${holders.map(({ index }) => index).join(",")}`,
+      `the token must be held by step 2 alone, not steps ${holders.map(({ index }) => index).join(",")}`,
     );
 
     return problems;
@@ -400,7 +409,7 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
 });
 
 describe("API contract: the registry token is gone before any code of the pull request runs", () => {
-  it("rejects forks first, then logs in, pulls and logs out in one step that runs no repository code", () => {
+  it("rejects forks, reserves its port, then logs in, pulls and logs out in one step that runs no repository code", () => {
     expect(registryLoginProblems(apiContract, scriptText)).toEqual([]);
   });
 
@@ -433,7 +442,7 @@ describe("API contract: the registry token is gone before any code of the pull r
 
   const editRun = (from: string | RegExp, to: string) =>
     editStep((steps) => {
-      const login = steps[1];
+      const login = steps[2];
       assert.isDefined(login);
       const before = login.run;
       assert.isDefined(before);
@@ -445,7 +454,7 @@ describe("API contract: the registry token is gone before any code of the pull r
     [
       "the login after a step that runs repository code",
       editStep((steps) => {
-        const [login] = steps.splice(1, 1);
+        const [login] = steps.splice(2, 1);
 
         const canvas = steps.findIndex((step) =>
           (step.run ?? "").includes("canvas-prebuild"),
@@ -462,9 +471,17 @@ describe("API contract: the registry token is gone before any code of the pull r
       }),
     ],
     [
+      "repository code in the step before the login",
+      editStep((steps) => {
+        const reservation = steps[1];
+        assert.isDefined(reservation);
+        reservation.run += "\nnode scripts/api-contract/stack.mjs prepare";
+      }),
+    ],
+    [
       "a logout only on success",
       editStep((steps) => {
-        const loginStep = steps[1];
+        const loginStep = steps[2];
         assert.isDefined(loginStep);
         loginStep.if = "success()";
       }),

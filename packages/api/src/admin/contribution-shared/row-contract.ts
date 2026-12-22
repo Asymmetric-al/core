@@ -163,7 +163,6 @@ export {
   normalizeSharedCurrencyCode,
   resolveSharedFundDisplayName,
   SHARED_FEE_COVER_FUND_NAME,
-  SHARED_GENERAL_FUND_NAME,
 } from "./fund-display";
 
 export const SHARED_PAYMENT_STATUS_LABELS: Record<
