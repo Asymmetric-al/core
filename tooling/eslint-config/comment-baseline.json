@@ -166,7 +166,7 @@
   "apps/admin/features/support-hub/components/reports/ReportTable.tsx": 13,
   "apps/admin/features/support-hub/components/reports/surfaces/AgentsReport.tsx": 6,
   "apps/admin/features/support-hub/components/reports/surfaces/LabelsReport.tsx": 1,
-  "apps/admin/features/support-hub/components/reports/surfaces/OverviewReport.tsx": 7,
+  "apps/admin/features/support-hub/components/reports/surfaces/OverviewReport.tsx": 5,
   "apps/admin/features/support-hub/components/reports/surfaces/TeamsReport.tsx": 1,
   "apps/admin/features/support-hub/components/settings/SettingsEditorSheet.tsx": 12,
   "apps/admin/features/support-hub/components/settings/SettingsListState.tsx": 6,
