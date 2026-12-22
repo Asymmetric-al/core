@@ -634,13 +634,6 @@
       "kind": ""
     },
     {
-      "path": "tests/unit/eve-github-operator-migration.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
       "path": "tests/unit/eve-github-trigger-authorization.test.ts",
       "files": 1,
       "class": "compiled",
@@ -760,13 +753,6 @@
       "kind": ""
     },
     {
-      "path": "tests/unit/eve-strict-auto-merge-migration.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
       "path": "tests/unit/format-gate.contract.test.ts",
       "files": 1,
       "class": "compiled",
@@ -782,13 +768,6 @@
     },
     {
       "path": "tests/unit/openpolicy-donor.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/phase-03-giving-pipeline-migration.test.ts",
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
