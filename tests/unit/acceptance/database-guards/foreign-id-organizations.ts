@@ -1,0 +1,850 @@
+import { randomUUID } from "node:crypto";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
+import {
+  attempt,
+  giftIntake,
+  giftOf,
+  pay,
+  person,
+  refusal,
+  role,
+  seedTwoTenants,
+  staff,
+} from "../issue-2681/wp8a-rest1-harness";
+import type { Row, Side } from "../issue-2681/wp8a-rest1-harness";
+import { insertPostedGift } from "./harness";
+
+import type pg from "pg";
+
+type Column = {
+  table: string;
+  column: string;
+  type: string;
+  label: string | null;
+  checks: string[] | null;
+  parent: string | null;
+  parent_column: string | null;
+  required: boolean;
+};
+
+type Person = { user: string; assignment: string };
+
+export type Organization = {
+  side: Side;
+  marker: string;
+  cents: number;
+  staff: Person;
+  operator: Person;
+  donor: Person;
+  missionary: Person;
+  rows: Map<string, Row>;
+  unfilled: string[];
+};
+
+const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
+
+const hexDigest = () => `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
+
+const minutesFromNow = (minutes: number) =>
+  new Date(Date.now() + minutes * 60_000);
+
+async function readTenantTables(db: pg.Client) {
+  const { rows } = await db.query<Column>(
+    `SELECT n.nspname || '.' || c.relname AS table,
+            a.attname::text AS column,
+            pg_catalog.format_type(a.atttypid, NULL) AS type,
+            (SELECT e.enumlabel::text FROM pg_catalog.pg_enum AS e
+              WHERE e.enumtypid = a.atttypid ORDER BY e.enumsortorder LIMIT 1) AS label,
+            (SELECT pg_catalog.array_agg(pg_catalog.pg_get_constraintdef(k.oid) ORDER BY k.conname)
+               FROM pg_catalog.pg_constraint AS k
+              WHERE k.conrelid = c.oid AND k.contype = 'c' AND a.attnum = ANY (k.conkey)) AS checks,
+            fk.parent, fk.parent_column,
+            a.attnotnull AND d.oid IS NULL AND a.attidentity = '' AND a.attgenerated = '' AS required
+       FROM pg_catalog.pg_class AS c
+       JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+       JOIN pg_catalog.pg_attribute AS a
+         ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+       LEFT JOIN pg_catalog.pg_attrdef AS d ON d.adrelid = c.oid AND d.adnum = a.attnum
+       LEFT JOIN LATERAL (
+         SELECT pn.nspname || '.' || p.relname AS parent, pa.attname::text AS parent_column
+           FROM pg_catalog.pg_constraint AS k
+           JOIN pg_catalog.pg_class AS p ON p.oid = k.confrelid
+           JOIN pg_catalog.pg_namespace AS pn ON pn.oid = p.relnamespace
+           JOIN pg_catalog.pg_attribute AS pa
+             ON pa.attrelid = p.oid
+            AND pa.attnum = k.confkey[pg_catalog.array_position(k.conkey, a.attnum)]
+          WHERE k.conrelid = c.oid AND k.contype = 'f' AND a.attnum = ANY (k.conkey)
+            AND a.attname <> 'tenant_id'
+          ORDER BY pg_catalog.cardinality(k.conkey) DESC, k.conname
+          LIMIT 1
+       ) AS fk ON true
+      WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+        AND EXISTS (SELECT FROM pg_catalog.pg_attribute AS t
+                     WHERE t.attrelid = c.oid AND t.attname = 'tenant_id' AND NOT t.attisdropped)
+      ORDER BY 1, a.attnum`,
+  );
+
+  const tables = new Map<string, Column[]>();
+
+  for (const row of rows) {
+    tables.set(row.table, [...(tables.get(row.table) ?? []), row]);
+  }
+
+  return tables;
+}
+
+export type TenantTables = Awaited<ReturnType<typeof readTenantTables>>;
+
+function textAllowedBy(column: Column) {
+  for (const check of column.checks ?? []) {
+    const [, option] =
+      new RegExp(
+        `\\(\\(?${column.column}\\)?(?:::text)? = (?:ANY \\(\\(?ARRAY\\[)?'([^']+)'`,
+      ).exec(check) ?? [];
+
+    const [, prefix] = /'\^([a-z]+_)\[A-Za-z0-9\]\+\$'/.exec(check) ?? [];
+
+    if (option !== undefined) {
+      return option;
+    }
+
+    if (prefix !== undefined) {
+      return `${prefix}${randomUUID().replaceAll("-", "")}`;
+    }
+
+    if (check.includes("{64}")) {
+      return hexDigest();
+    }
+  }
+
+  return null;
+}
+
+function placeholder(column: Column, organization: Organization) {
+  const { rows, marker } = organization;
+
+  const inherited =
+    rows.get(column.parent ?? "")?.[column.parent_column ?? ""] ?? null;
+
+  if (inherited !== null) {
+    return inherited;
+  }
+
+  if (column.label !== null) {
+    return column.label;
+  }
+
+  if (column.type.endsWith("[]")) {
+    return "{}";
+  }
+
+  if (column.type === "uuid" || column.column === "id") {
+    return randomUUID();
+  }
+
+  if (column.column.endsWith("_tz")) {
+    return "UTC";
+  }
+
+  if (column.type === "text" || column.type.startsWith("character")) {
+    const named = column.column.includes("email")
+      ? `${marker.toLowerCase()}@example.test`
+      : `${marker} ${column.column}`;
+
+    return (
+      textAllowedBy(column) ?? (column.column === "currency" ? "usd" : named)
+    );
+  }
+
+  if (column.type.startsWith("timestamp") || column.type === "date") {
+    return minutesFromNow(/expires|deadline|until/.test(column.column) ? 5 : 0);
+  }
+
+  if (column.type.startsWith("json")) {
+    return "{}";
+  }
+
+  if (column.type === "bytea") {
+    return Buffer.from(hexDigest(), "hex");
+  }
+
+  return column.type === "boolean" ? false : 1;
+}
+
+async function insertRow(
+  db: pg.Client,
+  tables: TenantTables,
+  organization: Organization,
+  table: string,
+  values: Row = {},
+  name = table,
+) {
+  const columns = tables.get(table) ?? [];
+
+  const row: Row = {
+    ...Object.fromEntries(
+      columns
+        .filter((column) => column.required && !(column.column in values))
+        .map((column) => [column.column, placeholder(column, organization)]),
+    ),
+    ...values,
+    tenant_id: organization.side.tenant,
+  };
+
+  const names = Object.keys(row);
+
+  const inserted = await attempt(
+    db,
+    `INSERT INTO ${table} AS inserted (${names.map((column) => `"${column}"`).join(", ")})
+     VALUES (${names.map((_, index) => `$${index + 1}`).join(", ")})
+     RETURNING to_jsonb(inserted) AS row`,
+    Object.values(row).map((value) =>
+      isRecord(value) && !Buffer.isBuffer(value)
+        ? JSON.stringify(value)
+        : value,
+    ),
+  );
+
+  if (inserted.ok) {
+    organization.rows.set(name, readRow(readRow(inserted.rows[0]).row));
+  }
+
+  return inserted;
+}
+
+const EXPLICIT = new Map<string, (organization: Organization) => Row>(
+  Object.entries({
+    "private.import_batches": ({ side, marker, staff: actor }) => {
+      const id = randomUUID();
+
+      return {
+        id,
+        object_key: `${side.tenant}/${id}/input.ndjson`,
+        source: marker,
+        state: "ready",
+        digest: hexDigest(),
+        expected: {},
+        rejected: 0,
+        actor_id: actor.user,
+        assignment_id: actor.assignment,
+      };
+    },
+    "private.import_rows": ({ marker }) => ({
+      kind: "donor",
+      external_id: `${marker}-row`,
+      payload: { name: `${marker} imported donor` },
+      code: null,
+    }),
+    "private.import_bindings": ({ rows, marker }) => ({
+      kind: "donor",
+      external_id: `${marker}-row`,
+      source: marker,
+      party_id: rows.get("public.parties")?.id,
+    }),
+    "private.receipt_reissues": ({ rows }) => ({
+      previous_facts_id: rows.get("public.gift_receipt_facts")?.id,
+    }),
+    "private.staged_gift_auto_post_failures": () => ({
+      last_sqlstate: "P0001",
+    }),
+    "public.contribution_correction_requests": ({
+      rows,
+      staff: requester,
+    }) => ({
+      posted_gift_id: rows.get("public.posted_gifts")?.id,
+      requester_assignment_id: requester.assignment,
+      request_command_id: randomUUID(),
+      status: "decision_pending",
+    }),
+    "public.crm_command_logs": () => ({
+      idempotency_key: randomUUID(),
+      request_id: randomUUID(),
+    }),
+    "public.crm_notes": () => ({ idempotency_key: randomUUID() }),
+    "public.donation_intake_lines": ({ rows }) => ({
+      fund_id: rows.get("public.funds")?.id,
+    }),
+    "public.donation_saga_outbox": ({ rows }) => ({
+      donor_id: rows.get("public.donors")?.id,
+    }),
+    "public.donor_avatar_uploads": ({ rows, donor }) => ({
+      asset_id: rows.get("donor photo")?.id,
+      donor_id: rows.get("public.donors")?.id,
+      user_id: donor.user,
+    }),
+    "public.donor_merge_audit": () => ({ merged_donor_id: randomUUID() }),
+    "public.donor_merge_redirects": () => ({ merged_donor_id: randomUUID() }),
+    "public.eve_action_approvals": ({ marker }) => ({ target_key: marker }),
+    "public.eve_admin_memory_entries": ({ marker, operator }) => ({
+      scope_type: "admin_private",
+      owner_profile_id: operator.user,
+      title: `${marker} memory`,
+      content: `${marker} remembered fact`,
+    }),
+    "public.eve_ai_settings_grants": ({ operator }) => ({
+      profile_id: operator.user,
+      is_active: true,
+    }),
+    "public.eve_budget_emergency_overrides": () => ({ additional_requests: 1 }),
+    "public.eve_engineering_monitor_configs": () => ({
+      dedupe_window_seconds: 3600,
+      freshness_window_seconds: 3600,
+      destination_policy: { kind: "none", minimumSeverity: "low" },
+    }),
+    "public.eve_launch_manifests": ({ marker }) => ({
+      generated_at: minutesFromNow(0),
+      expires_at: minutesFromNow(5),
+      deployment_id: marker,
+      document: { schemaVersion: "eve-launch-manifest-v1" },
+      evaluation: { ready: true, blockers: [] },
+      migration_version: "20270101000000_sweep",
+      revision: hexDigest().slice(0, 40),
+    }),
+    "public.eve_launch_records": ({ marker }) => ({
+      activated_at: minutesFromNow(0),
+      canary_deadline: minutesFromNow(5),
+      ...(marker === WITH_THE_ACTIVE_LAUNCH
+        ? { status: "active" }
+        : { status: "completed", closed_at: minutesFromNow(1) }),
+    }),
+    "public.eve_model_policies": () => ({
+      scope_type: "tenant",
+      policy_hash: hexDigest(),
+    }),
+    "public.eve_notification_channel_configs": () => ({
+      channel: "email",
+      destination_key: "platform-owners",
+      dedupe_window_seconds: 3600,
+      retry_base_seconds: 60,
+      max_attempts: 3,
+    }),
+    "public.eve_notification_records": ({ staff: recipient }) => ({
+      channel: "email",
+      recipient_profile_id: recipient.user,
+      safe_envelope: {
+        version: "eve-notification-v1",
+        sourceKind: "engineering_monitor",
+        redactionVersion: "eve-notification-redaction-v1",
+      },
+    }),
+    "public.eve_policy_decisions": ({ marker, staff: actor }) => ({
+      target_key: marker,
+      actor_profile_id: actor.user,
+    }),
+    "public.eve_policy_permission_grants": ({ operator }) => ({
+      profile_id: operator.user,
+      permission: "approval.policy.manage",
+      is_active: true,
+    }),
+    "public.eve_run_summaries": ({ operator }) => ({
+      initiated_by_profile_id: operator.user,
+    }),
+    "public.eve_policy_tracer_artifacts": ({ marker }) => ({
+      target_key: marker,
+    }),
+    "public.eve_replay_artifacts": ({ side }) => ({
+      storage_bucket: "eve-replay-artifacts",
+      storage_path: `${side.tenant}/${randomUUID()}/${randomUUID()}.json`,
+      redaction_version: "eve-audit-v1",
+      status: "upload_pending",
+    }),
+    "public.eve_retention_holds": () => ({ target_id: randomUUID() }),
+    "public.eve_session_ownership": ({ operator: owner, marker }) => ({
+      session_id: `${marker}-session`,
+      identity_mode: "admin",
+      owner_profile_id: owner.user,
+      owner_actor_id: owner.user,
+      initiator_type: "authenticated_admin",
+      initiator_id: owner.user,
+    }),
+    "public.eve_shared_context_claims": ({ rows }) => ({
+      root_session_id: rows.get("public.eve_session_ownership")?.session_id,
+      evidence: JSON.stringify([{ note: "observed" }]),
+      field_path: "sweep.field",
+      relationship: "independent",
+      schema_version: 1,
+    }),
+    "public.eve_shared_context_conflicts": ({ rows }) => ({
+      root_session_id: rows.get("public.eve_session_ownership")?.session_id,
+      field_path: "sweep.field",
+      claim_ids: [
+        rows.get("public.eve_shared_context_claims")?.id,
+        randomUUID(),
+      ],
+    }),
+    "public.eve_shared_context_resolutions": ({ rows }) => ({
+      conflict_id: randomUUID(),
+      evidence: JSON.stringify([{ note: "observed" }]),
+      selected_claim_ids: [rows.get("public.eve_shared_context_claims")?.id],
+    }),
+    "public.external_identifiers": ({ rows, marker }) => ({
+      source: marker,
+      external_id: `${marker}-external`,
+      target_type: "donor",
+      target_id: rows.get("public.donors")?.id,
+      donor_id: rows.get("public.donors")?.id,
+    }),
+    "public.gift_disputes": ({ side }) => ({
+      provider_account_ref: side.account,
+      livemode: false,
+      payment_intent_id: "pi_sweep",
+      dispute_id: "dp_sweep",
+      last_event_id: randomUUID(),
+    }),
+    "public.gift_receipt_facts": ({ rows }) => ({
+      issuer_country_code: "US",
+      lines_snapshot: JSON.stringify([{ amount: 1 }]),
+      donor_id: rows.get("public.donors")?.id,
+    }),
+    "public.giving_source_codes": ({ marker }) => ({
+      code: marker.toLowerCase(),
+    }),
+    "public.giving_target_entity_locks": ({ rows }) => ({
+      fund_id: rows.get("public.funds")?.id,
+    }),
+    "public.media_assets": ({ marker }) => ({
+      status: "ready",
+      mime_type: "image/png",
+      content_hash: hexDigest(),
+      master_key: `${marker.toLowerCase()}/master`,
+      byte_size: 1024,
+      width: 10,
+      height: 10,
+    }),
+    "public.media_purge_claims": ({ rows }) => ({
+      claim_kind: "staging",
+      asset_id: rows.get("public.media_assets")?.id,
+    }),
+    "public.media_uses": ({ rows }) => ({
+      asset_id: rows.get("public.media_assets")?.id,
+      care_private_note_id: rows.get("public.member_care_private_notes")?.id,
+    }),
+    "public.member_care_private_notes": ({ marker }) => ({
+      content: `${marker} private care note`,
+    }),
+    "public.membership_invitations": ({ marker }) => ({
+      email: `${marker.toLowerCase()}-invited@example.test`,
+      purpose: "member_invite",
+      role: "staff",
+      staff_role: "finance",
+      delivery_mode: "email",
+      issuance_key: null,
+      verifier_digest_version: 1,
+      verifier_digest: Buffer.alloc(32, 1),
+      selector: randomUUID().replaceAll("-", ""),
+      status: "issued",
+    }),
+    "public.payment_event_cases": () => ({
+      provenance: "event",
+      event_id: randomUUID(),
+      kind: "unmatched_payment",
+    }),
+    "public.ministry_media_uploads": ({ rows, missionary }) => ({
+      asset_id: rows.get("missionary photo")?.id,
+      ministry_assignment_id: rows.get("public.missionaries")?.id,
+      created_by: missionary.user,
+    }),
+    "public.ministry_profile_revisions": ({ missionary }) => ({
+      author_user_id: missionary.user,
+      review_state: "submitted",
+    }),
+    "public.pdf_template_artifacts": ({ marker }) => ({
+      storage_path: `${marker.toLowerCase()}/artifact.pdf`,
+    }),
+    "public.post_comments": ({ rows, marker }) => ({
+      post_id: rows.get("approved update")?.id,
+      content: `${marker} comment`,
+    }),
+    "public.posts": ({ rows, marker, missionary }) => ({
+      missionary_id: missionary.user,
+      ministry_assignment_id: rows.get("public.missionaries")?.id,
+      author_user_id: missionary.user,
+      title: `${marker} update`,
+      content: `${marker} ministry update`,
+      status: "published",
+    }),
+    "public.protected_action_links": () => ({
+      kind: "invitation",
+      selector: hexDigest().slice(0, 43),
+      verifier_digest_version: 1,
+    }),
+    "public.publish_intents": ({ marker }) => ({
+      page_doc_id: randomUUID(),
+      page_version_id: randomUUID(),
+      page_path: `/${marker.toLowerCase()}`,
+      subject_kind: "standard",
+      expected_page_head_revision: 0,
+      status: "fulfilled",
+      fulfilled_at: minutesFromNow(0),
+      fulfil_digest: hexDigest(),
+    }),
+    "public.recurring_pm_setups": ({ side, donor }) => ({
+      binding_id: side.binding,
+      provider_account_id: side.account,
+      livemode: false,
+      req_user_id: donor.user,
+      status: "created",
+      setup_intent_id: `seti_${hexDigest()}`,
+    }),
+    "public.email_inbound_messages": () => ({
+      routing_failure_dispatch_id: randomUUID(),
+    }),
+    "public.recurring_cohorts": ({ side }) => ({
+      binding_id: side.binding,
+      provider_account_id: side.account,
+      livemode: false,
+      ctrl_state: "managed",
+    }),
+    "public.recurring_groups": ({ rows, side }) => ({
+      donor_id: rows.get("public.donors")?.id,
+      binding_id: side.binding,
+      provider_account_id: side.account,
+      livemode: false,
+      needs_proof: false,
+      commitment_status: "active",
+    }),
+    "public.recurring_lines": ({ rows }) => ({
+      fund_id: rows.get("public.funds")?.id,
+      status: "active",
+    }),
+    "public.missionary_tasks": ({ rows, marker, missionary }) => ({
+      missionary_id: missionary.user,
+      ministry_assignment_id: rows.get("public.missionaries")?.id,
+      donor_id: rows.get("public.donors")?.id,
+      title: `${marker} task`,
+    }),
+    "public.recurring_execution_legs": ({ side }) => ({
+      is_current: true,
+      p_status: "active",
+      provider_account_id: side.account,
+      livemode: false,
+      sub_id: `sub_${hexDigest()}`,
+    }),
+    "public.signed_in_repeat_checks": () => ({
+      checked_at: minutesFromNow(0),
+      expires_at: minutesFromNow(5),
+      outcome: "check_unavailable",
+    }),
+    "public.site_domains": ({ rows, marker }) => ({
+      host: `${marker.toLowerCase()}.example.org`,
+      site_id: rows.get("public.sites")?.id,
+      surfaces: ["website"],
+      ...Object.fromEntries(
+        [
+          "control_proved_at",
+          "attached_at",
+          "routing_proved_at",
+          "https_proved_at",
+          "sign_in_ready_at",
+          "activation_proved_at",
+        ].map((step) => [step, minutesFromNow(0)]),
+      ),
+    }),
+    "public.site_domain_verification_attempts": ({ rows, marker }) => ({
+      host: `new-${marker.toLowerCase()}.example.org`,
+      challenge_record_name: `_asym-verify.new-${marker.toLowerCase()}.example.org`,
+      challenge_token: `asym-verify=${hexDigest()}`,
+      site_id: rows.get("public.sites")?.id,
+      surfaces: ["website"],
+      started_by_kind: "operator",
+    }),
+    "public.site_releases": ({ rows, marker }) => ({
+      doc_kind: "page",
+      doc_id: rows.get("public.publish_intents")?.page_doc_id,
+      doc_version_id: rows.get("public.publish_intents")?.page_version_id,
+      path: `/${marker.toLowerCase()}`,
+      subject_kind: "standard",
+      body: { heading: `${marker} published page` },
+    }),
+    "public.site_release_heads": ({ rows, marker }) => ({
+      doc_kind: "page",
+      doc_id: rows.get("public.site_releases")?.doc_id,
+      status: "live",
+      path: `/${marker.toLowerCase()}`,
+      release_id: rows.get("public.site_releases")?.id,
+    }),
+    "public.sites": ({ marker }) => ({
+      name: `${marker} site`,
+      is_default: true,
+      status: "active",
+      primary_domain: `${marker.toLowerCase()}.example.org`,
+    }),
+    "public.staged_gift_holds": ({ side }) => ({
+      legal_entity_id: side.entity,
+    }),
+    "public.stripe_connect_events": ({ side }) => ({
+      provider_account_id: side.account,
+    }),
+    "public.support_agents": ({ staff: agent }) => ({
+      user_id: agent.user,
+      is_active: true,
+    }),
+    "public.support_automation_rules": () => ({
+      actions: JSON.stringify([{ type: "assign" }]),
+      conditions: "[]",
+    }),
+    "public.support_inboxes": ({ marker }) => ({
+      inbound_address: `${marker.toLowerCase()}-in@example.test`,
+      from_address: `${marker.toLowerCase()}-from@example.test`,
+    }),
+    "public.support_teams": ({ marker }) => ({ initials: marker.slice(0, 2) }),
+  }),
+);
+
+export function seededRow(organization: Organization, name: string): Row {
+  const row = organization.rows.get(name);
+
+  if (row === undefined) {
+    throw new Error(
+      `The sweep seeded no ${name} row for ${organization.marker}`,
+    );
+  }
+
+  return row;
+}
+
+async function seedMembership(
+  db: pg.Client,
+  side: Side,
+  user: string,
+  membershipRole: "donor" | "missionary",
+) {
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+         VALUES ($1, $2, $3, true) RETURNING id`,
+        [user, side.tenant, membershipRole],
+      )
+    ).rows[0],
+  );
+}
+
+async function seedOrganization(
+  db: pg.Client,
+  tables: TenantTables,
+  side: Side,
+  marker: string,
+  cents: number,
+): Promise<Organization> {
+  await role(db, null);
+  await db.query("UPDATE public.tenants SET name = $2 WHERE id = $1", [
+    side.tenant,
+    `${marker} organization`,
+  ]);
+  await db.query("UPDATE public.funds SET name = $2 WHERE id = $1", [
+    side.fund,
+    `${marker} fund`,
+  ]);
+
+  const admin = await staff(db, side, "member_care");
+  const operator = await staff(db, side, "admin");
+  await db.query(
+    "UPDATE authz.memberships SET is_tenant_admin = true WHERE id = $1",
+    [admin.assignment],
+  );
+  await db.query(
+    `INSERT INTO authz.platform_operators (user_id, added_by, reason)
+     VALUES ($1, 'foreign ID sweep', 'foreign ID sweep')`,
+    [operator.user],
+  );
+
+  const giver = await person(db, side, {
+    link: true,
+    donor: true,
+    donorName: `${marker} donor`,
+    donorEmail: `${marker.toLowerCase()}-donor@example.test`,
+    partyName: `${marker} donor`,
+  });
+
+  const field = await person(db, side, {
+    link: true,
+    worker: true,
+    partyName: `${marker} worker`,
+  });
+
+  for (const user of [admin.user, operator.user, giver.user, field.user]) {
+    await db.query(
+      "UPDATE public.profiles SET tenant_id = $2, display_name = $3 WHERE user_id = $1",
+      [user, side.tenant, `${marker} person`],
+    );
+  }
+
+  const organization: Organization = {
+    side,
+    marker,
+    cents,
+    staff: admin,
+    operator,
+    donor: {
+      user: giver.user,
+      assignment: await seedMembership(db, side, giver.user, "donor"),
+    },
+    missionary: {
+      user: field.user,
+      assignment: await seedMembership(db, side, field.user, "missionary"),
+    },
+    rows: new Map(),
+    unfilled: [],
+  };
+
+  await insertPostedGift(
+    db,
+    { ...side, donor: readText(giver.donor) },
+    { amount: cents, lines: [{ amount: cents }] },
+  );
+
+  const intake = await giftIntake(db, side, {
+    lines: [{ amount: cents }],
+    contact: { email: `${marker.toLowerCase()}-giver@example.test` },
+    actor: { user: giver.user, email: giver.email, confirmed: true },
+  });
+
+  await pay(db, intake);
+
+  for (const table of tables.keys()) {
+    const existing = await db.query(
+      `SELECT to_jsonb(existing) AS row FROM ${table} AS existing WHERE tenant_id = $1 LIMIT 1`,
+      [side.tenant],
+    );
+
+    for (const { row } of readRows(existing.rows)) {
+      organization.rows.set(table, readRow(row));
+    }
+  }
+
+  for (const [table, id, name = table] of [
+    ["public.donors", giver.donor],
+    ["public.missionaries", field.worker],
+    ["public.funds", side.fund],
+    ["public.parties", field.party],
+    ["public.donations", intake.donationId],
+    ["public.staged_gifts", (await giftOf(db, intake.donationId))?.id],
+    ["authz.memberships", organization.missionary.assignment],
+    ["authz.memberships", operator.assignment, "staff membership"],
+  ] as const) {
+    const { rows } = await db.query(
+      `SELECT to_jsonb(own) AS row FROM ${table} AS own WHERE id = $1`,
+      [id],
+    );
+
+    organization.rows.set(name, readRow(readRow(rows[0]).row));
+  }
+
+  await db.query("SET LOCAL session_replication_role = replica");
+  await db.query(
+    `UPDATE public.donors
+        SET ministry_assignment_id = $2, missionary_id = $3,
+            giving_preferences = '{"defaultAnonymousToRecipient": false}'
+      WHERE id = $1`,
+    [giver.donor, field.worker, field.user],
+  );
+  await db.query(
+    "UPDATE public.funds SET fund_kind = 'organization', public_visibility = 'listed' WHERE id = $1",
+    [side.fund],
+  );
+
+  for (const name of ["missionary photo", "donor photo"]) {
+    await insertRow(
+      db,
+      tables,
+      organization,
+      "public.media_assets",
+      {
+        ...EXPLICIT.get("public.media_assets")?.(organization),
+        content_hash: hexDigest(),
+        master_key: `${marker.toLowerCase()}/${name}`,
+      },
+      name,
+    );
+  }
+
+  await insertRow(
+    db,
+    tables,
+    organization,
+    "public.posts",
+    {
+      ...EXPLICIT.get("public.posts")?.(organization),
+      review_state: "approved",
+    },
+    "approved update",
+  );
+
+  let refusals = new Map<string, string>();
+  let waiting = [...tables.keys()].filter((t) => !organization.rows.has(t));
+
+  const lacksParent = (table: string) =>
+    (tables.get(table) ?? []).some(
+      ({ parent, required }) =>
+        required &&
+        parent !== null &&
+        parent !== table &&
+        tables.has(parent) &&
+        !organization.rows.has(parent),
+    );
+
+  for (
+    let ordered = true, previous = Infinity;
+    ordered || waiting.length < previous;
+  ) {
+    ordered = waiting.length < previous;
+    previous = waiting.length;
+    refusals = new Map();
+
+    for (const table of waiting) {
+      if (ordered && lacksParent(table)) {
+        refusals.set(table, "waits for its parent row");
+        continue;
+      }
+
+      const inserted = await insertRow(
+        db,
+        tables,
+        organization,
+        table,
+        EXPLICIT.get(table)?.(organization),
+      );
+
+      if (!inserted.ok) {
+        refusals.set(table, `${refusal(inserted)} ${inserted.constraint}`);
+      }
+    }
+
+    waiting = [...refusals.keys()];
+  }
+
+  await db.query("SET LOCAL session_replication_role = origin");
+
+  organization.unfilled = [...refusals].map(
+    ([table, reason]) => `${table}: ${reason}`,
+  );
+
+  return organization;
+}
+
+export async function seedOrganizations(db: pg.Client) {
+  const tables = await readTenantTables(db);
+  const sides = await seedTwoTenants(db);
+
+  const organizations = {
+    north: await seedOrganization(
+      db,
+      tables,
+      sides.A,
+      WITH_THE_ACTIVE_LAUNCH,
+      4_173_701,
+    ),
+    south: await seedOrganization(db, tables, sides.B, "Quillonby", 6_291_907),
+  };
+
+  return { tables, organizations };
+}

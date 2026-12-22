@@ -1,0 +1,522 @@
+import { randomUUID } from "node:crypto";
+
+import { JSON_ARGUMENTS } from "./foreign-id-json";
+import { seededRow } from "./foreign-id-organizations";
+import type { Organization } from "./foreign-id-organizations";
+import type { Json } from "@asym/database/types";
+
+export const UUIDS = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
+
+export type Parameter = { name: string; type: string; optional: boolean };
+
+export type Routine = {
+  schema: string;
+  name: string;
+  signature: string;
+  parameters: Parameter[];
+};
+
+const NAMED_ROW = new Map<string, string | null>(
+  Object.entries({
+    after_gift_id: "public.posted_gifts",
+    approval_id: "public.eve_action_approvals",
+    artifact_id: "public.eve_replay_artifacts",
+    asset_id: "public.media_assets",
+    attempt_id: "public.site_domain_verification_attempts",
+    attestation_id: "private.eve_launch_runtime_attestations",
+    audit_event_id: "public.eve_audit_events",
+    batch_id: "private.import_batches",
+    batch_operation_id: "public.support_bulk_move_operations",
+    candidates: "public.funds",
+    case: "public.recurring_invoice_cases",
+    claim_id: "public.workflow_work_claims",
+    comment_id: "public.post_comments",
+    contact_id: "public.support_contacts",
+    contribution_id: "public.donations",
+    conversation_id: "public.support_conversations",
+    delivery_id: "public.email_send_logs",
+    destination_inbox_id: "public.support_inboxes",
+    doc_id: "public.site_releases:doc_id",
+    donation_id: "public.donations",
+    donor: "public.donors",
+    donor_id: "public.donors",
+    entry_id: "public.eve_admin_memory_entries",
+    event: "public.stripe_connect_events",
+    expected_active_policy_id: "public.eve_model_policies",
+    expected_dispatch_id:
+      "public.email_inbound_messages:routing_failure_dispatch_id",
+    expected_release_id: "public.site_releases",
+    external_id: "public.external_identifiers:external_id",
+    fund_id: "public.funds",
+    gift_id: "public.posted_gifts",
+    goal_id: "public.member_care_goals",
+    group: "public.recurring_groups",
+    group_id: "public.funds",
+    hold_id: "public.staged_gift_holds",
+    host: "public.site_domains:host",
+    id: "public.payment_event_cases",
+    identifier: "public.missionaries",
+    inbound_email_id: "public.email_inbound_messages",
+    inbox_id: "public.support_inboxes",
+    invitation_id: "public.membership_invitations",
+    launch_id: "public.eve_launch_records",
+    legal_entity_id: "public.legal_entities",
+    line: "public.recurring_lines",
+    linked_id: "public.missionaries",
+    linked_record_id: "public.donors",
+    location_id: "public.locations",
+    macro_id: "public.support_macros",
+    manifest_id: "public.eve_launch_manifests",
+    membership_id: "authz.memberships",
+    ministry_assignment_id: "public.missionaries",
+    missionary_id: "public.missionaries",
+    navigation_doc_id: "public.site_releases:doc_id",
+    navigation_referenced_fund_id: "public.funds",
+    navigation_referenced_worker_id: "public.missionaries",
+    next_default_view_id: "public.crm_table_named_views",
+    notification_id: "public.eve_notification_records",
+    page_doc_id: "public.site_releases:doc_id",
+    page_version_id: "public.site_releases:doc_version_id",
+    party_id: "public.parties",
+    path: "public.site_releases:path",
+    personnel_id: "public.missionaries",
+    photo_asset_id: "public.media_assets",
+    policy_id: "public.eve_model_policies",
+    post_id: "public.posts",
+    posted_gift_id: "public.posted_gifts",
+    profile_id: "public.profiles",
+    public_id: "public.support_tickets:public_id",
+    queue_id: "public.mission_control_queues",
+    referenced_fund_id: "public.funds",
+    referenced_worker_id: "public.missionaries",
+    release_id: "public.site_releases",
+    requirement_id: "public.member_care_requirements",
+    resend_of: "public.email_send_logs",
+    revision_id: "public.ministry_profile_revisions",
+    route_id: "public.support_inbound_routes",
+    rule_id: "public.mission_control_automation_rules",
+    run_id: "public.eve_run_summaries",
+    run_summary_id: "public.eve_run_summaries",
+    session_id: "public.eve_session_ownership:session_id",
+    setup: "public.recurring_pm_setups",
+    setup_intent_id: "public.recurring_pm_setups:setup_intent_id",
+    site_id: "public.sites",
+    source_code_id: "public.giving_source_codes",
+    source_site: "public.sites",
+    staged_gift_id: "public.staged_gifts",
+    target_id: "public.eve_replay_artifacts",
+    task_id: "public.missionary_tasks",
+    template_id: "public.email_templates",
+    user_id: "public.profiles",
+    view_id: "public.crm_table_named_views",
+    worker_id: "public.missionaries",
+    "admin_comment_authors.user_ids": "public.profiles",
+    "authorize_receipt_resend.identifier":
+      "public.email_send_logs:idempotency_key",
+    "clear_eve_retention_hold.hold_id": "public.eve_retention_holds",
+    "crm_missionary_labels.ids": "public.missionaries",
+    "decide_contribution_change_request.request_id":
+      "public.contribution_correction_requests",
+    "decide_follower_request.request_id": "public.follower_requests",
+    "issue_operator_handoff.target_id": "public.membership_invitations",
+    "operator_handoff_target.target_id": "public.membership_invitations",
+    "run_local_giving_reconciliation.after": "public.donations",
+    "support_finish_inbound_dispatch.request_id":
+      "public.workflow_dispatch_requests",
+    "update_pdf_template.template_id": "public.pdf_templates",
+    "archive_pdf_template.template_id": "public.pdf_templates",
+    "worker_records.assignment_id": "public.missionaries",
+    "admit_donor_avatar_finalize.asset_id": "donor photo",
+    "admit_own_media_finalize.asset_id": "missionary photo",
+    "change_membership_role.expected_updated_at": "staff membership:updated_at",
+    "change_membership_role.membership_id": "staff membership",
+    "confirm_worker_security_level.expected_level":
+      "public.parties:security_level",
+    "confirm_worker_security_level.expected_source":
+      "public.parties:security_level_source",
+    "invite_worker.legal_entity_id": null,
+    "save_ministry_update.expected_updated_at": "public.posts:updated_at",
+    "set_donor_avatar.asset_id": "donor photo",
+    "submit_ministry_update.expected_updated_at": "public.posts:updated_at",
+    "set_publication_policy.path": null,
+    "submit_profile_revision.photo_asset_id": "missionary photo",
+    "support_create_ticket.public_id": null,
+    "support_create_ticket.queue_id": null,
+    "commit_import.digest": "private.import_batches:digest",
+    "approve_and_post_staged_gift.expected_updated_at":
+      "public.staged_gifts:updated_at",
+    "relink_staged_gift_donor.expected_updated_at":
+      "public.staged_gifts:updated_at",
+    "review_staged_gift_allocations.expected_updated_at":
+      "public.staged_gifts:updated_at",
+  }),
+);
+
+const NEW_ROW_ID = new Map(
+  Object.entries({
+    audit_id: "public.eve_audit_events",
+    decision_id: "public.eve_policy_decisions",
+    override_id: "public.eve_budget_emergency_overrides",
+    "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
+    "add_partner.request_id": "public.crm_command_logs:request_id",
+    "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
+    "correct_posted_gift.command": "public.posted_gift_successors:command_id",
+    "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "create_crm_note.request_id": "public.crm_command_logs:request_id",
+    "issue_import_upload.request_id": "private.import_batches:request_id",
+    "request_contribution_change.key":
+      "public.contribution_correction_requests:request_command_id",
+    "request_gift_refund.command":
+      "private.posted_refund_reservations:command_id",
+  }),
+);
+
+const CALLER_KEYS = new Set([
+  "command",
+  "idempotency_key",
+  "issuance_key",
+  "key",
+  "request_id",
+]);
+
+const NOT_A_ROW_ID = new Set([
+  "action_id",
+  "pinned_action_id",
+  "pm_id",
+  "scope_id",
+  "table_id",
+  "tax_id",
+]);
+
+const unprefixed = (parameter: Parameter) => parameter.name.replace(/^p_/, "");
+
+const bare = (parameter: Parameter) =>
+  unprefixed(parameter).replace(/_ids$/, "_id");
+
+const isJson = (parameter: Parameter) => parameter.type.startsWith("json");
+
+export const jsonArgumentKey = (routine: Routine, parameter: Parameter) =>
+  `${routine.name.replace(/^platform_/, "").replace(/_for_session$/, "")}.${unprefixed(parameter)}`;
+
+const jsonArgument = (routine: Routine, parameter: Parameter) =>
+  isJson(parameter)
+    ? JSON_ARGUMENTS.get(jsonArgumentKey(routine, parameter))
+    : undefined;
+
+export const jsonParameters = (routine: Routine) =>
+  routine.parameters.filter(isJson);
+
+const isTenant = (parameter: Parameter) =>
+  ["tenant", "tenant_id", "target_tenant"].includes(bare(parameter));
+
+export function namedRow(routine: Routine, parameter: Parameter) {
+  const name = bare(parameter);
+  const specific = `${routine.name}.${unprefixed(parameter)}`;
+  const created = NEW_ROW_ID.get(specific) ?? NEW_ROW_ID.get(name);
+  let target = created ?? NAMED_ROW.get(specific);
+
+  if (
+    target === undefined &&
+    /^(uuid|text)/.test(parameter.type) &&
+    !CALLER_KEYS.has(name)
+  ) {
+    target = NAMED_ROW.get(name);
+  }
+
+  if (target === undefined || target === null) {
+    return null;
+  }
+
+  const [table = "", column = "id"] = target.split(":");
+
+  return { table, column, isNew: created !== undefined };
+}
+
+export function unmappedParameters(routine: Routine) {
+  return routine.parameters.filter((parameter) => {
+    const name = bare(parameter);
+
+    const identifies =
+      parameter.type.startsWith("uuid") ||
+      (parameter.type.startsWith("text") && /(^|_)id$/.test(name));
+
+    return (
+      identifies &&
+      !isTenant(parameter) &&
+      !CALLER_KEYS.has(name) &&
+      !NOT_A_ROW_ID.has(name) &&
+      !NAMED_ROW.has(`${routine.name}.${unprefixed(parameter)}`) &&
+      namedRow(routine, parameter) === null
+    );
+  });
+}
+
+const VALUES = new Map<string, Json>(
+  Object.entries({
+    action: "retry",
+    batch_key: "sweep-batch-key-0001",
+    byte_size: 1024,
+    column: "name",
+    content_hash: "a".repeat(64),
+    decision: "approve",
+    default_reach: "listed",
+    digest: "a".repeat(64),
+    doc_kind: "page",
+    email: "sweep-invited@example.test",
+    environment: "production",
+    expected_level: "standard",
+    kind: "body",
+    lat: 10,
+    limit: 25,
+    linked_record_type: "donor",
+    lng: 10,
+    locale: "en",
+    mime_type: "image/png",
+    mode: "review",
+    path: "update",
+    phase: "apply",
+    page_slug: "sweep-page",
+    policy_hash: "a".repeat(64),
+    priority: "normal",
+    reason: "Recorded by the foreign ID sweep",
+    reach: "listed",
+    request_key: "sweep-request-key-0001",
+    role: "staff",
+    security_level: "standard",
+    slice: "donors",
+    source: "sweep-import",
+    source_surface: "contribution_hub",
+    staff_role: "finance",
+    status: "active",
+    table_id: "crm.giftHistory",
+    take: 100,
+    target: "fund",
+    visibility: "standard",
+    action_id: "engineering.review_artifact.write",
+    activity_type: "check_in",
+    artifact_kind: "replay",
+    category: "preference",
+    channel: "email",
+    from: "2000-01-01",
+    hold_type: "legal",
+    minimum_severity: "high",
+    purpose: "care-note",
+    scope: "recipient",
+    surfaces: ["website"],
+    target_key: "sweep-target",
+    to_exclusive: "2100-01-01",
+    "add_partner.frequency": "Monthly",
+    "add_partner.type": "Individual",
+    "apply_posted_gift_item.action": "fund_correction",
+    "apply_posted_gift_item.revision": 0,
+    "cancel_recurring_staff.key": "sweep-cancel-key-0001",
+    "correct_posted_gift.action": "fund_correction",
+    "correct_posted_gift.revision": 0,
+    "claim_eve_session_ownership_for_session.initiator_type":
+      "authenticated_admin",
+    "create_crm_note.linked_record_type": "donor_profile",
+    "create_eve_admin_memory_entry.scope_type": "admin_private",
+    "create_giving_source_code.code": "sweep-code",
+    "create_organization_fund.name": "Sweep fund",
+    "create_organization_fund.public_visibility": "listed",
+    "create_organization_fund.restriction_class": "unrestricted",
+    "create_worker.public_alias": null,
+    "decide_follower_request.operation": "update",
+    "decide_follower_request.status": "approved",
+    "invite_worker.display_name": null,
+    "invite_worker.legal_entity_id": null,
+    "invite_worker.legal_name": null,
+    "invite_worker.precise_location": null,
+    "invite_worker.real_country": null,
+    "log_care_activity.type": "check_in",
+    "missionary_posted_lines_page.after_date": "2100-01-01",
+    "missionary_posted_lines_page.after_line": 1,
+    "parked_allocation_destinations.kind": "event_case",
+    "parked_provider_work.before": "2100-01-01",
+    "read_contribution_change_approvals.by_donation": false,
+    "react_to_ministry_update.kind": "like",
+    "request_contribution_change.action": "fund_correction",
+    "resolve_parked_provider_work.kind": "event_case",
+    "resolve_parked_provider_work.action": "adopt",
+    "reverse_import.action": "reverse",
+    "review_profile_revision.decision": "approve",
+    "save_ministry_update.visibility": "public",
+    "save_mission_control_automation_rule.mode": "simple",
+    "save_mission_control_automation_rule.run_mode": "review_first",
+    "save_mission_control_automation_rule.activation_status": "draft",
+    "staff_giving_report_members.after_source": "posted",
+    "create_eve_admin_memory_entry.source": "manual",
+    "save_ministry_update.expected_draft": false,
+    "submit_ministry_update.expected_draft": false,
+    "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_eve_retention_hold.scope_type": "artifact",
+    "set_organization_fund_visibility.public_visibility": "listed",
+    "set_site_identity.name": "Sweep site",
+    "set_worker_identity.security_level": null,
+    "set_worker_identity.public_alias": null,
+    "staff_posted_lines_page.after_date": "2100-01-01",
+    "staff_posted_lines_page.after_line": 1,
+    "submit_ministry_update.visibility": "public",
+    "support_create_ticket.public_id": "SWEEP-1",
+    "support_create_ticket.queue_id": "donor_care",
+    "support_send_reply.mode": "draft",
+    "upsert_admin_location.status": "published",
+    "upsert_admin_location.type": "missionary",
+    "write_missionary_task.operation": "update",
+  }),
+);
+
+export type Call = { arguments: string; values: unknown[]; passed: string[] };
+
+function plainValue(routine: Routine, parameter: Parameter) {
+  const name = bare(parameter);
+
+  const specific = `${routine.name}.${name}`;
+
+  const known = VALUES.has(specific) ? VALUES.get(specific) : VALUES.get(name);
+
+  if (known !== undefined) {
+    return known;
+  }
+
+  if (parameter.type.endsWith("[]")) {
+    return "{}";
+  }
+
+  if (parameter.type === "uuid") {
+    return randomUUID();
+  }
+
+  if (parameter.type === "text") {
+    return `Sweep ${name.replaceAll("_", " ")}`;
+  }
+
+  if (parameter.type.startsWith("timestamp") || parameter.type === "date") {
+    return new Date();
+  }
+
+  if (parameter.type === "bytea") {
+    return Buffer.alloc(32, 1);
+  }
+
+  return parameter.type === "boolean" ? true : 1;
+}
+
+export function buildCall(
+  routine: Routine,
+  own: Organization,
+  organizationOf: (parameter: Parameter) => Organization,
+): Call {
+  const chosen = routine.parameters.flatMap((parameter) => {
+    const organization = organizationOf(parameter);
+    const target = namedRow(routine, parameter);
+
+    if (isTenant(parameter)) {
+      return [{ parameter, value: organization.side.tenant, named: true }];
+    }
+
+    const json = jsonArgument(routine, parameter);
+
+    if (json !== undefined) {
+      const named = "names" in json;
+
+      return [
+        {
+          parameter,
+          value: JSON.stringify(named ? json.names(organization) : json.value),
+          named,
+        },
+      ];
+    }
+
+    if (target?.isNew && organization === own) {
+      return [{ parameter, value: randomUUID(), named: false }];
+    }
+
+    if (target !== null) {
+      const id = seededRow(organization, target.table)[target.column];
+
+      return [
+        {
+          parameter,
+          value: parameter.type.endsWith("[]") ? [id] : id,
+          named: true,
+        },
+      ];
+    }
+
+    return parameter.optional &&
+      !VALUES.has(`${routine.name}.${bare(parameter)}`)
+      ? []
+      : [{ parameter, value: plainValue(routine, parameter), named: false }];
+  });
+
+  return {
+    arguments: chosen
+      .map(
+        ({ parameter }, index) =>
+          `${parameter.name} => $${index + 1}::${parameter.type}`,
+      )
+      .join(", "),
+    values: chosen.map(({ value }) => value),
+    passed: chosen
+      .filter(({ named }) => named)
+      .flatMap(({ parameter, value }) =>
+        isJson(parameter)
+          ? (String(value).match(UUIDS) ?? [])
+          : [value].flat().map(String),
+      ),
+  };
+}
+
+export const idParameters = (routine: Routine) =>
+  routine.parameters.filter((parameter) => {
+    const json = jsonArgument(routine, parameter);
+
+    return (
+      (json !== undefined && "names" in json) ||
+      (/^(uuid|text)/.test(parameter.type) &&
+        namedRow(routine, parameter) !== null)
+    );
+  });
+
+export const tenantParameters = (routine: Routine) =>
+  routine.parameters.filter(isTenant);
+
+export const unknownJsonParameters = (routine: Routine) =>
+  jsonParameters(routine).filter(
+    (parameter) => jsonArgument(routine, parameter) === undefined,
+  );
+
+export function emptyRows(routine: Routine, organization: Organization) {
+  return routine.parameters.flatMap((parameter) => {
+    const target = namedRow(routine, parameter);
+
+    return target !== null &&
+      (organization.rows.get(target.table)?.[target.column] ?? null) === null
+      ? [`${target.table}.${target.column}`]
+      : [];
+  });
+}
+
+export function unusedEntries(routines: Routine[]) {
+  const names = new Set(
+    routines.flatMap((routine) =>
+      routine.parameters.flatMap((parameter) => [
+        bare(parameter),
+        `${routine.name}.${bare(parameter)}`,
+        `${routine.name}.${unprefixed(parameter)}`,
+        jsonArgumentKey(routine, parameter),
+      ]),
+    ),
+  );
+
+  return [
+    ...NAMED_ROW.keys(),
+    ...NEW_ROW_ID.keys(),
+    ...VALUES.keys(),
+    ...JSON_ARGUMENTS.keys(),
+    ...CALLER_KEYS,
+    ...NOT_A_ROW_ID,
+  ].filter((name) => !names.has(name));
+}
