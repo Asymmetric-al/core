@@ -32,7 +32,7 @@ describe("DocumentReference", () => {
   });
 
   it("keeps the short ID when the name cannot load", async () => {
-    const fetchMock = vi.fn(
+    const fetchMock = vi.fn<typeof fetch>(
       async () => new Response("forbidden", { status: 403 }),
     );
 
@@ -45,9 +45,7 @@ describe("DocumentReference", () => {
         expect.any(Object),
       ),
     );
-    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(
-      /^\/api\/admin\/funds/,
-    );
+    expect(fetchMock.mock.calls[0]?.[0]).toMatch(/^\/api\/admin\/funds/);
     expect(screen.getByText("5b0c2a52…0a01")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: `Copy Fund ID ${GRACE}` }),

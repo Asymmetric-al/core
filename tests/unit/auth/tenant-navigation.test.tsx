@@ -11,6 +11,8 @@ import { Component, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockNavigationEntry } from "./navigation-entry";
+
 /**
  * The tenant document and the one way to build an address (plan 5.2;
  * AL-2675). The guard renders nothing and reloads when the address's tenant
@@ -90,21 +92,7 @@ async function load() {
 
 /** The address the browser loaded the document at (navigation timing). */
 function loadDocumentAt(pathname: string) {
-  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation"
-      ? [
-          {
-            name: `http://localhost:3330${pathname}`,
-            entryType: "navigation",
-            startTime: 0,
-            duration: 0,
-            toJSON() {
-              return { name: this.name };
-            },
-          },
-        ]
-      : [],
-  );
+  mockNavigationEntry(`http://localhost:3330${pathname}`);
 }
 
 beforeEach(() => {

@@ -162,7 +162,7 @@ describe("getProfileImageOrigin", () => {
 });
 
 describe("checkProfileImageUrl", () => {
-  const input = { ...own, stored: [] as (string | null)[] };
+  const input = { ...own, stored: new Array<string | null>() };
 
   const status = (fn: () => ReturnType<typeof checkProfileImageUrl>) => {
     try {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { buildCrmGiftHistoryRow } from "./gift-history";
 import { SETTLED_DONATION_STATUS_SET } from "../../../reads/settled-donation-statuses";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
+import { isText } from "../../../shared/json-coerce";
 import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
 import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
@@ -19,6 +20,7 @@ import type {
 } from "@asym/database/types";
 
 const GIFT_HISTORY_LIMIT = 100;
+const TIMELINE_ACTIVITY_LIMIT = 50;
 
 interface DonorRow {
   id: string;
@@ -152,14 +154,24 @@ function giftTimelineTitle(
   }
 }
 
-function toCents(value: number | string | null | undefined): number {
-  if (value === null || value === undefined) {
-    return 0;
+function optionalCents(
+  value: number | string | null | undefined,
+): number | null {
+  if (
+    value === null ||
+    value === undefined ||
+    (isText(value) && !value.trim())
+  ) {
+    return null;
   }
 
   const numberValue = Number(value);
 
-  return Number.isFinite(numberValue) ? Math.round(numberValue) : 0;
+  return Number.isFinite(numberValue) ? Math.round(numberValue) : null;
+}
+
+function toCents(value: number | string | null | undefined): number {
+  return optionalCents(value) ?? 0;
 }
 
 function previewNotes(notes: string | null): string | null {
@@ -432,7 +444,7 @@ export async function getAdminCrmDonorDetail(input: {
       .select("id, type, title, description, amount, date, created_at")
       .eq("donor_id", donor.id)
       .order("date", { ascending: false })
-      .limit(50),
+      .limit(TIMELINE_ACTIVITY_LIMIT + 1),
     input.sessionClient
       .from("donor_pledges")
       .select(
@@ -463,6 +475,11 @@ export async function getAdminCrmDonorDetail(input: {
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(pledgeResult.error, "Failed to load donor commitments.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
+  const activityRows = activityResult.data ?? [];
+
+  const timelineActivityTruncated =
+    activityRows.length > TIMELINE_ACTIVITY_LIMIT;
+
   const stagedGifts = stagedGiftResult.data ?? [];
   const pledges = pledgeResult.data ?? [];
 
@@ -623,8 +640,8 @@ export async function getAdminCrmDonorDetail(input: {
         visibility: "standard" as const,
       };
     }),
-    ...(activityResult.data ?? []).map((activity) => ({
-      amountCents: toCents(activity.amount) || null,
+    ...activityRows.slice(0, TIMELINE_ACTIVITY_LIMIT).map((activity) => ({
+      amountCents: optionalCents(activity.amount),
       currencyCode: null,
       paymentStatus: null,
       description: activity.description,
@@ -720,5 +737,6 @@ export async function getAdminCrmDonorDetail(input: {
       pledges,
     }),
     timeline,
+    timelineActivityTruncated,
   };
 }

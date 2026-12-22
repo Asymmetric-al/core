@@ -23,20 +23,17 @@ import {
   USER_D,
 } from "./donor-admission/fixtures";
 
-import type { Answer } from "./donor-admission/fixtures";
+import type { AdmissionState } from "./donor-admission/fixtures";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: false,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 const rootNameRequest = vi.fn(
