@@ -10,8 +10,6 @@ export {
 
 export { resolveMissionControlTaskAssignment } from "./assignment-policy";
 
-export { upsertNeedsAttentionItem } from "./attention";
-
 export { createMissionControlTask } from "./service";
 
 export {

@@ -150,7 +150,7 @@ describe("issue #2068 done criterion 3: launch.gates", () => {
 
   it("criterion 3 / addendum 1 item 4: the new gate names (phase07, phase13, phase14 only) are added to PURPOSE_LAUNCH_GATES", () => {
     for (const gate of NEW_GATES) {
-      expect(PURPOSE_LAUNCH_GATES as readonly string[]).toContain(gate);
+      expect(PURPOSE_LAUNCH_GATES).toContain(gate);
     }
   });
 
@@ -164,26 +164,20 @@ describe("issue #2068 done criterion 3: launch.gates", () => {
     ]);
 
     for (const gate of NEW_GATES) {
-      expect(BASE_PURPOSE_LAUNCH_GATES as readonly string[]).not.toContain(
-        gate,
-      );
+      expect(BASE_PURPOSE_LAUNCH_GATES).not.toContain(gate);
     }
 
     // Live: still an existing name, and now on the giving entry.
-    expect(PURPOSE_LAUNCH_GATES as readonly string[]).toContain(
-      EXISTING_GATE_ADDED_TO_GIVING,
-    );
-    expect(contract().launch.gates as readonly string[]).toContain(
-      EXISTING_GATE_ADDED_TO_GIVING,
-    );
+    expect(PURPOSE_LAUNCH_GATES).toContain(EXISTING_GATE_ADDED_TO_GIVING);
+    expect(contract().launch.gates).toContain(EXISTING_GATE_ADDED_TO_GIVING);
   });
 
   it("criterion 3 / addendum 2 item 3: no existing PURPOSE_LAUNCH_GATES name is removed or renamed, and existing names keep their order", () => {
     for (const gate of BASE_PURPOSE_LAUNCH_GATES) {
-      expect(PURPOSE_LAUNCH_GATES as readonly string[]).toContain(gate);
+      expect(PURPOSE_LAUNCH_GATES).toContain(gate);
     }
 
-    const base = BASE_PURPOSE_LAUNCH_GATES as readonly string[];
+    const base: readonly string[] = BASE_PURPOSE_LAUNCH_GATES;
     expect(PURPOSE_LAUNCH_GATES.filter((gate) => base.includes(gate))).toEqual([
       ...BASE_PURPOSE_LAUNCH_GATES,
     ]);

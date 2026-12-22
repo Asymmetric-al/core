@@ -1114,7 +1114,7 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
       [String.raw`C:\Users\x\core\packages\api\src`, "import-statement"],
       ["/home/x/core/packages/api/src", "require-call"],
       ["/home/x/core/packages/api/src", "dynamic-import"],
-    ]) {
+    ] as const) {
       const { resolve, load } = layoutOf(new Set(["next"]));
       const resolved = resolve({ path: "next/constants", resolveDir, kind });
       expect(
