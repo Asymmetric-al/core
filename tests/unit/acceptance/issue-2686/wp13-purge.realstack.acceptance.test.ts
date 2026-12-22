@@ -37,11 +37,13 @@ import {
   commitImportRpc,
   connectImportSuite,
   deactivateTestBatches,
+  demoteAssignment,
   issueImportUploadRpc,
   purgeImportChunkRpc,
   readImportBatchRpc,
   reportImportPurgeRpc,
   resetRole,
+  resumeImportRpc,
   reverseImportChunkRpc,
   reverseImportRpc,
   seedImportWorld,
@@ -403,6 +405,60 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    function ndjson(rows: FileRow[]) {
+      return Buffer.from(
+        rows.map((row) => `${JSON.stringify(row)}\n`).join(""),
+      );
+    }
+
+    async function purgeAtOf(batchId: string) {
+      await resetRole(db);
+
+      const res = await db.query<{ purge_at: Date }>(
+        "SELECT purge_at FROM private.import_batches WHERE id = $1",
+        [batchId],
+      );
+
+      const row = res.rows[0];
+      assert.isDefined(row);
+
+      return row.purge_at;
+    }
+
+    async function pausedCheck(
+      t: ImportTenantFixture,
+      tag: string,
+      startedDaysAgo: number,
+    ) {
+      const { batch_id, object_key } = await upload(t);
+      ok(await startImportDryRunRpc(db, t.admin, { p_batch_id: batch_id }));
+      const claim = await claimFor(db, "validate", batch_id);
+      ok(
+        await stageImportChunkRpc(
+          db,
+          parseImportChunk(claim, {
+            bytes: ndjson(fileRows(tag).slice(0, 2)),
+            eof: false,
+          }),
+        ),
+      );
+      await age(batch_id, startedDaysAgo);
+      await demoteAssignment(db, t.admin.assignment);
+
+      const pausedAt = Date.now();
+      expect(
+        ok(await claimImportChunkRpc(db, { p_phase: "validate" }, batch_id)),
+      ).toBeNull();
+      await expect(batchRow(db, batch_id)).resolves.toMatchObject({
+        state: "paused",
+        phase: "validate",
+        problem: "authority_revoked",
+      });
+      await expect(staged(batch_id)).resolves.toEqual({ rows: 2, deltas: 0 });
+
+      return { batchId: batch_id, objectKey: object_key, pausedAt };
+    }
+
     it("keeps a committed import's file and rows until 30 days after commit, then removes them and keeps every record of the import", async () => {
       const w = await world();
       const a = await committed(w.A, "a1");
@@ -497,26 +553,250 @@ describe.skipIf(!ADMIN_URL)(
       await expect(purgedAt(a.batchId)).resolves.toBeInstanceOf(Date);
     });
 
-    it("leaves a batch that is still in progress whole, however old its date", async () => {
+    it("leaves a running check and an import paused while importing or reversing whole, however old its date", async () => {
       const w = await world();
-      const draft = await dryRun(w.A, fileRows("p1"));
-      const disk = storage(draft.objectKey);
-      await resetRole(db);
-      await db.query(
-        `UPDATE private.import_batches
-            SET state = 'paused', phase = 'validate', problem = 'authority_revoked'
-          WHERE id = $1`,
-        [draft.batchId],
+      await isolate(w);
+
+      const running = await upload(w.A);
+      ok(
+        await startImportDryRunRpc(db, w.A.secondAdmin, {
+          p_batch_id: running.batch_id,
+        }),
       );
-      await age(draft.batchId, 60);
+
+      const applying = await dryRun(w.A, fileRows("p1"));
+      ok(
+        await commitImportRpc(db, w.A.admin, {
+          p_batch_id: applying.batchId,
+          p_digest: applying.status.digest,
+          p_expected: applying.status.expected,
+          p_reason: "Reviewed the dry run totals",
+        }),
+      );
+
+      const reversing = await committed(w.B, "p2");
+      ok(
+        await reverseImportRpc(db, w.B.admin, {
+          p_batch_id: reversing.batchId,
+          p_action: "reverse",
+          p_reason: "Imported into the wrong organization",
+        }),
+      );
+
+      await demoteAssignment(db, w.A.admin.assignment);
+      await demoteAssignment(db, w.B.admin.assignment);
+      expect(
+        ok(
+          await claimImportChunkRpc(db, { p_phase: "apply" }, applying.batchId),
+        ),
+      ).toBeNull();
+      expect(
+        ok(
+          await claimImportChunkRpc(
+            db,
+            { p_phase: "reverse" },
+            reversing.batchId,
+          ),
+        ),
+      ).toBeNull();
+      await expect(batchRow(db, running.batch_id)).resolves.toMatchObject({
+        state: "validating",
+        phase: "validate",
+      });
+      await expect(batchRow(db, applying.batchId)).resolves.toMatchObject({
+        state: "paused",
+        phase: "apply",
+        problem: "authority_revoked",
+      });
+      await expect(batchRow(db, reversing.batchId)).resolves.toMatchObject({
+        state: "paused",
+        phase: "reverse",
+        problem: "authority_revoked",
+      });
+
+      const ids = [running.batch_id, applying.batchId, reversing.batchId];
+
+      const disk = storage(
+        running.object_key,
+        applying.objectKey,
+        reversing.objectKey,
+      );
+
+      for (const id of ids) {
+        await age(id, 60);
+      }
+
+      const before = await Promise.all(ids.map((id) => batchJson(id)));
+      const rows = await Promise.all(ids.map((id) => staged(id)));
+      const run = await purgeImports(worker, disk.store);
+
+      expect(run).toMatchObject({ deletes: true, total: 0, chunks: 0 });
+      expect(disk.store.remove).not.toHaveBeenCalled();
+      expect(disk.files.size).toBe(3);
+      await expect(
+        Promise.all(ids.map((id) => batchJson(id))),
+      ).resolves.toEqual(before);
+      await expect(Promise.all(ids.map((id) => staged(id)))).resolves.toEqual(
+        rows,
+      );
+
+      for (const [t, id] of [
+        [w.A, applying.batchId],
+        [w.B, reversing.batchId],
+      ] as const) {
+        expect(
+          ok(
+            await readImportBatchRpc(db, t.secondAdmin, {
+              p_batch_id: id,
+              p_after: 0,
+            }),
+          ),
+        ).toMatchObject({
+          state: "paused",
+          discard_at: null,
+          discarded: false,
+        });
+      }
+    });
+
+    it("discards a check left paused for 14 days after it paused, with the date shown from 7 days ahead, and never while it is held", async () => {
+      const w = await world();
+      await isolate(w);
+      const check = await pausedCheck(w.A, "q1", 10);
+      const disk = storage(check.objectKey);
+
+      const read = async () =>
+        ok(
+          await readImportBatchRpc(db, w.A.secondAdmin, {
+            p_batch_id: check.batchId,
+            p_after: 0,
+          }),
+        );
+
+      const date = await purgeAtOf(check.batchId);
+      expect(date.getTime()).toBeGreaterThanOrEqual(
+        check.pausedAt + 14 * 86_400_000 - 5000,
+      );
+      await expect(read()).resolves.toMatchObject({
+        state: "paused",
+        phase: "validate",
+        discard_at: null,
+        discarded: false,
+      });
+
+      await age(check.batchId, 8);
+      const soon = await read();
+      expect(Date.parse(soon.discard_at ?? "")).toBe(
+        (await purgeAtOf(check.batchId)).getTime(),
+      );
+
+      await age(check.batchId, 5);
+      await tick(disk.store);
+      expect(disk.files).toEqual(new Set([check.objectKey]));
+      await expect(staged(check.batchId)).resolves.toEqual({
+        rows: 2,
+        deltas: 0,
+      });
+
+      await hold(check.batchId, true);
+      await age(check.batchId, 2);
+      await tick(disk.store);
+      expect(disk.files).toEqual(new Set([check.objectKey]));
+      await expect(staged(check.batchId)).resolves.toEqual({
+        rows: 2,
+        deltas: 0,
+      });
+      await expect(read()).resolves.toMatchObject({
+        state: "paused",
+        discard_at: null,
+      });
+
+      await hold(check.batchId, false);
+      const report = ok(await reportImportPurgeRpc(db));
+      expect(report.due).toEqual([
+        expect.objectContaining({
+          batch_id: check.batchId,
+          state: "paused",
+        }),
+      ]);
 
       await tick(disk.store);
-      expect(disk.files).toEqual(new Set([draft.objectKey]));
-      await expect(staged(draft.batchId)).resolves.toEqual({
+      expect(disk.files).toEqual(new Set());
+      await expect(staged(check.batchId)).resolves.toEqual({
+        rows: 0,
+        deltas: 0,
+      });
+      await expect(purgedAt(check.batchId)).resolves.toBeInstanceOf(Date);
+      await expect(batchRow(db, check.batchId)).resolves.toMatchObject({
+        state: "rejected",
+        phase: null,
+        problem: "expired",
+      });
+      await expect(read()).resolves.toMatchObject({
+        state: "rejected",
+        discarded: true,
+        discard_at: null,
+      });
+
+      const resume = await resumeImportRpc(db, w.A.secondAdmin, {
+        p_batch_id: check.batchId,
+        p_phase: "validate",
+        p_reason: "Finish the check",
+      });
+
+      expect(resume).toMatchObject({ ok: false, code: "55000" });
+    });
+
+    it("restarts a paused check's 14 days when it is resumed, and the check then finishes", async () => {
+      const w = await world();
+      await isolate(w);
+      const check = await pausedCheck(w.A, "q2", 0);
+      const disk = storage(check.objectKey);
+      await age(check.batchId, 13);
+
+      const resumedAt = Date.now();
+
+      const resumed = ok(
+        await resumeImportRpc(db, w.A.secondAdmin, {
+          p_batch_id: check.batchId,
+          p_phase: "validate",
+          p_reason: "The second administrator finishes the check",
+        }),
+      );
+
+      expect(resumed).toMatchObject({
+        state: "validating",
+        phase: "validate",
+        discard_at: null,
+      });
+      expect((await purgeAtOf(check.batchId)).getTime()).toBeGreaterThanOrEqual(
+        resumedAt + 14 * 86_400_000 - 5000,
+      );
+
+      await age(check.batchId, 2);
+      await expect(purgeImports(worker, disk.store)).resolves.toMatchObject({
+        total: 0,
+        chunks: 0,
+      });
+      expect(disk.files).toEqual(new Set([check.objectKey]));
+
+      const claim = await claimFor(db, "validate", check.batchId);
+      ok(
+        await stageImportChunkRpc(
+          db,
+          parseImportChunk(claim, {
+            bytes: ndjson(fileRows("q2")).subarray(claim.byte_offset),
+            eof: true,
+          }),
+        ),
+      );
+      await expect(batchRow(db, check.batchId)).resolves.toMatchObject({
+        state: "ready",
+      });
+      await expect(staged(check.batchId)).resolves.toEqual({
         rows: 4,
         deltas: 1,
       });
-      await expect(purgedAt(draft.batchId)).resolves.toBeNull();
     });
 
     it("finishes a purge on the next run when the worker stopped after removing the file", async () => {
@@ -994,7 +1274,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("tells staff from 7 days ahead the date a draft and its file will be discarded, and says Discarded from then on, while its file waits to be removed and after", async () => {
+    it("tells staff from 7 days ahead the date from which a draft and its file can be discarded, and says Discarded from then on, while its file waits to be removed and after", async () => {
       const w = await world();
       await isolate(w);
       const draft = await dryRun(w.A, fileRows("v1"));
@@ -1089,34 +1369,44 @@ describe.skipIf(!ADMIN_URL)(
         const b = await committed(w.B, "r2");
         const draft = await dryRun(w.A, fileRows("r3"));
         const later = await committed(w.B, "r4");
+        const check = await pausedCheck(w.A, "r5", 0);
 
         const disk = storage(
           a.objectKey,
           b.objectKey,
           draft.objectKey,
           later.objectKey,
+          check.objectKey,
         );
 
         await age(a.batchId, 31);
         await age(b.batchId, 32);
         await age(draft.batchId, 15);
+        await age(check.batchId, 15);
 
-        const ids = [a.batchId, b.batchId, draft.batchId, later.batchId];
+        const ids = [
+          a.batchId,
+          b.batchId,
+          draft.batchId,
+          later.batchId,
+          check.batchId,
+        ];
+
         const before = await Promise.all(ids.map((id) => batchJson(id)));
         const reported = await tick(disk.store);
 
         expect(reported).toMatchObject({
           deletes: false,
-          total: 3,
+          total: 4,
           chunks: 0,
           unremoved: 0,
           failed: 0,
         });
         expect(new Set(reported.due.map((due) => due.batch_id))).toEqual(
-          new Set([a.batchId, b.batchId, draft.batchId]),
+          new Set([a.batchId, b.batchId, draft.batchId, check.batchId]),
         );
         expect(disk.store.remove).not.toHaveBeenCalled();
-        expect(disk.files.size).toBe(4);
+        expect(disk.files.size).toBe(5);
         await expect(
           Promise.all(ids.map((id) => batchJson(id))),
         ).resolves.toEqual(before);
@@ -1124,6 +1414,11 @@ describe.skipIf(!ADMIN_URL)(
         for (const id of [a.batchId, b.batchId, draft.batchId]) {
           await expect(staged(id)).resolves.toEqual({ rows: 4, deltas: 1 });
         }
+
+        await expect(staged(check.batchId)).resolves.toEqual({
+          rows: 2,
+          deltas: 0,
+        });
 
         await expect(claimImportPurgeRpc(db)).resolves.toEqual({
           ok: true,
@@ -1145,17 +1440,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(purged).toMatchObject({
           deletes: true,
-          total: 3,
-          chunks: 3,
+          total: 4,
+          chunks: 4,
           unremoved: 0,
           failed: 0,
         });
         expect(new Set(disk.removed)).toEqual(
-          new Set([a.objectKey, b.objectKey, draft.objectKey]),
+          new Set([a.objectKey, b.objectKey, draft.objectKey, check.objectKey]),
         );
         expect(disk.files).toEqual(new Set([later.objectKey]));
 
-        for (const id of [a.batchId, b.batchId, draft.batchId]) {
+        for (const id of [a.batchId, b.batchId, draft.batchId, check.batchId]) {
           await expect(purgedAt(id)).resolves.toBeInstanceOf(Date);
         }
 

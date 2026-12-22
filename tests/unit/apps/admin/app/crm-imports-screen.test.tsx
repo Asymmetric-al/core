@@ -352,7 +352,7 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
   });
 
-  it("tells staff the date a draft and its file will be discarded", () => {
+  it("tells staff the date from which a draft and its file can be discarded, without promising when", () => {
     render(
       <QueryProvider>
         <ImportBatchPanel
@@ -363,7 +363,30 @@ describe("AL-2686 the import screen", () => {
 
     expect(
       screen.getByText(
-        "This draft and its file will be discarded on or after January 5, 2027.",
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/will be discarded/)).toBeNull();
+  });
+
+  it("shows a check paused while it waits as a draft with its discard date", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "paused",
+            phase: "validate",
+            problem: "authority_revoked",
+            discard_at: "2027-01-05T10:00:00.000Z",
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("The import stopped and is waiting")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
       ),
     ).toBeTruthy();
   });
@@ -383,7 +406,7 @@ describe("AL-2686 the import screen", () => {
 
     expect(screen.getByText("Discarded")).toBeTruthy();
     expect(screen.queryByText("File rejected")).toBeNull();
-    expect(screen.queryByText(/will be discarded/)).toBeNull();
+    expect(screen.queryByText(/can be discarded/)).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Import these records" }),
     ).toBeNull();

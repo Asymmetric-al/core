@@ -291,7 +291,7 @@ test("The file goes straight to storage and its rejected rows block the import",
   await page.goto(imports.toString());
   await expect(
     page.getByText(
-      "Use demo data only. The uploaded file is deleted 24 hours after the last upload attempt if it is never checked, 14 days after it is checked, or 30 days after it is imported.",
+      "Use demo data only. An uploaded file and its checked rows can be deleted from 24 hours after the last upload attempt if the file is never checked, from 14 days after the check last changed if it is never fully imported, or from 30 days after it is imported. Deletion may come later, and never happens while an import is on hold or paused partway through importing or reversing.",
     ),
   ).toBeVisible();
 
