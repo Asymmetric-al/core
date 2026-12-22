@@ -17103,6 +17103,15 @@ export type Database = {
         };
         Returns: boolean;
       };
+      auto_post_due_work: {
+        Args: { p_limit: number | null; p_tried: string[] | null };
+        Returns: {
+          due: number;
+          id: string;
+          oldest_due_seconds: number;
+          tenant_id: string;
+        }[];
+      };
       auto_post_staged_gift: {
         Args: { p_staged_gift_id: string | null };
         Returns: Json;
@@ -18622,6 +18631,14 @@ export type Database = {
         | { Args: { p_limit: number | null }; Returns: Json }
         | {
             Args: { p_limit: number | null; p_max_template: number | null };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_claimed: string[] | null;
+              p_limit: number | null;
+              p_max_template: number | null;
+            };
             Returns: Json;
           };
       gift_receipt_file_fail: {

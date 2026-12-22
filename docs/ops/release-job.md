@@ -3339,6 +3339,32 @@ Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
 
+### Turns for due gifts and receipt files (AL-2671 FR-33: `20270315010000`)
+
+`20270315010000_al2671_fair_posting_and_receipt_queues.sql` makes automatic
+posting and receipt file rendering take one item from each organization before
+a second one from any. The release that carries it also works each queue until
+nothing is due or the run's 180 seconds for that queue are used, in place of 25
+gifts and ten files a run. It adds and replaces functions only, so it needs no
+backfill and takes no table lock. The release before it keeps working on the
+migrated database.
+
+Each run's result gives `due`, how many items the run left due, and
+`oldestDueSeconds`, the age of the oldest of them. The money schedule reports
+them on its `posting` part, and the receipt file schedule on its result. A
+`due` that grows from run to run means the queue receives more than a run can
+finish.
+
+To go back, first return the application to a release that does not call
+`public.auto_post_due_work` or the three-argument
+`public.gift_receipt_file_claim`. Then run
+`rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql` as role
+`postgres`. Run it before `rollback_20270257020000_al2671_gift_date_at_payment.sql`,
+which also replaces `public.money_due_work`. A later repair that replaces that
+function must keep its `auto_post` rows coming from
+`public.auto_post_due_work`, or automatic posting goes back to taking the
+platform's oldest gifts first.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
