@@ -266,7 +266,7 @@ const vendoredGrid = [
 ].map((name) => `packages/ui/components/reui/data-grid/${name}.tsx`);
 
 type Restriction = {
-  patterns: { group: string[]; message: string }[];
+  patterns: { group: string[]; message: string; importNames?: string[] }[];
   paths: { name: string; message: string }[];
 };
 
@@ -344,6 +344,29 @@ const fulfilPublish = {
       "./fulfil",
       "../publish/fulfil",
     ),
+  ],
+};
+
+const mailSender = {
+  patterns: [
+    {
+      message:
+        "Only the mail gateway may send through the provider. Use deliverMail from @asym/api/email/gateway (ADR-0218).",
+      group: [
+        "@asym/email",
+        "@asym/email/resend",
+        "**/packages/email",
+        "**/packages/email/**",
+      ],
+      importNames: ["sendEmail", "sendTestEmail", "createResendClient"],
+    },
+  ],
+  paths: [
+    {
+      name: "resend",
+      message:
+        "The provider SDK is imported only in packages/email. Use deliverMail from @asym/api/email/gateway (ADR-0218).",
+    },
   ],
 };
 
@@ -425,8 +448,22 @@ const tableBoundary = [
   "packages/ui/components/data-grid-panel/data-grid-engine.ts",
 ];
 
-const appTier = [crossApp, fulfilPublish, twentyClient, motion, tableEngine];
+const appTier = [
+  crossApp,
+  fulfilPublish,
+  twentyClient,
+  motion,
+  tableEngine,
+  mailSender,
+];
+
 const appTierWithoutFulfil = appTier.filter((part) => part !== fulfilPublish);
+
+const mailGateway = [
+  "packages/api/src/email/gateway-core.ts",
+  "packages/api/src/identity/auth-mail-store.ts",
+  "packages/api/src/eve/notifications/delivery.ts",
+];
 
 const publishEndpoint = "apps/admin/src/cms/publish-endpoints.ts";
 const unitTests = (area: string) => `${area}/**/*.test.{ts,tsx}`;
@@ -438,6 +475,21 @@ const importTiers: Reasoned[] = [
     override: {
       files: firstParty.map((area) => `${area}/${source}`),
       rules: {
+        "no-restricted-imports": restriction(
+          crossApp,
+          fulfilPublish,
+          motion,
+          mailSender,
+        ),
+      },
+    },
+  },
+  {
+    reason:
+      "ADR-0218: the mail gateway is the one place that sends through the provider; packages/email wraps the SDK, and the sign-in mail store and the operator notifications hand the sender to the gateway.",
+    override: {
+      files: [`packages/email/${source}`, ...mailGateway],
+      rules: {
         "no-restricted-imports": restriction(crossApp, fulfilPublish, motion),
       },
     },
@@ -447,7 +499,13 @@ const importTiers: Reasoned[] = [
       "Design 4.3: the motion re-export and the provider that mounts LazyMotion and MotionConfig import motion directly and retain the cross-app and publish bans.",
     override: {
       files: ["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"],
-      rules: { "no-restricted-imports": restriction(crossApp, fulfilPublish) },
+      rules: {
+        "no-restricted-imports": restriction(
+          crossApp,
+          fulfilPublish,
+          mailSender,
+        ),
+      },
     },
   },
   {
@@ -485,6 +543,7 @@ const importTiers: Reasoned[] = [
           fulfilPublish,
           twentyClient,
           tableEngine,
+          mailSender,
         ),
       },
     },
@@ -501,6 +560,7 @@ const importTiers: Reasoned[] = [
           twentyClient,
           motion,
           uiClients,
+          mailSender,
         ),
       },
     },
@@ -516,6 +576,7 @@ const importTiers: Reasoned[] = [
           twentyClient,
           motion,
           publicContract,
+          mailSender,
         ),
       },
     },
@@ -1029,7 +1090,7 @@ const sources = {
   "Design 4.2":
     "Adaptations to the Ultracite preset: Core turns a preset rule off or configures it when its repair changes behavior with no defect to show for it, when it contradicts a Core convention or another rule, when it is an arbitrary metric or style, or when it weakens tests, keeps each adaptation in the final override block with its reason as data (L2), and scopes the React, Next, Vitest and Playwright presets to the files they inspect.",
   "Design 4.3":
-    "Import boundaries: four tiers of bans, composed as the union of the bans that apply to a path because a later no-restricted-imports setting replaces an earlier one: packages never import apps and motion/react is imported only in packages/lib/motion (tier 0), apps import no other app, no raw Twenty client and no direct @tanstack/react-table (tier 1), the UI layer imports no @supabase/* and no admin or server database client (tier 2), and route handlers import no Supabase client except the health route's probe (tier 3). Across tiers 0 and 1, fulfilSitePublish is imported only by the admin publish endpoint and by unit tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers, and every first-party unit test carries tier 1's other bans. Every incumbent ban is ported with its file-specific exceptions (the motion modules, Payload's admin UI, the table boundary and the vendored grid files, the health route, the public-content contract), and the motion modules retain the publish ban while they import motion directly.",
+    "Import boundaries: four tiers of bans, composed as the union of the bans that apply to a path because a later no-restricted-imports setting replaces an earlier one: packages never import apps and motion/react is imported only in packages/lib/motion (tier 0), apps import no other app, no raw Twenty client and no direct @tanstack/react-table (tier 1), the UI layer imports no @supabase/* and no admin or server database client (tier 2), and route handlers import no Supabase client except the health route's probe (tier 3). Across tiers 0 and 1, fulfilSitePublish is imported only by the admin publish endpoint and by unit tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers, and every first-party unit test carries tier 1's other bans. Every incumbent ban is ported with its file-specific exceptions (the motion modules, Payload's admin UI, the table boundary and the vendored grid files, the health route, the public-content contract), and the motion modules retain the publish ban while they import motion directly. Every tier also bans the provider's mail sender, which only packages/email, the mail gateway and the two modules that hand it the sender may import (ADR-0218).",
   "Design 4.4":
     "TanStack libraries: Query runs five rules in Oxlint and two on the ESLint bridge, the table engine is reached only through its boundary, and a repair in a file that imports a TanStack library runs that library's existing suites, so keys, invalidation, cancellation and the shared table adapter keep working.",
   "Design 4.5":

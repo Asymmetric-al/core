@@ -1,0 +1,13 @@
+import { sendEmail } from "@asym/email";
+import { createResendClient } from "@asym/email/resend";
+import { Resend } from "resend";
+
+import type { sendTestEmail } from "../../../../packages/email/resend";
+
+export { sendEmail as deliver } from "@asym/email";
+
+export type Test = typeof sendTestEmail;
+
+export const senders = [sendEmail, createResendClient, Resend];
+
+export const load = () => import("resend");
