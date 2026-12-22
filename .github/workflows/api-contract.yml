@@ -78,6 +78,10 @@ jobs:
         run: |
           echo "fork PRs need a maintainer to run CI"
           exit 1
+      # PostgREST listens on 54401. Linux may give that port to an outgoing
+      # download first, and then PostgREST cannot start (AL-3537).
+      - name: Reserve PostgREST's port
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54401
       # Rule: the registry token is never on disk, in the environment or on a
       # command line while code from the pull request runs. So this step comes
       # before checkout, runs no repository code, calls tools by absolute path,

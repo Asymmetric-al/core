@@ -942,6 +942,8 @@ check that a path filter skips never reports, and the pull request waits for
 it. On a same-repository pull request the job is skipped and the merge queue
 runs it. It starts PostgREST on a fresh Postgres service after applying the same
 migrations and demo seed as `migrate`.
+The job first reserves port 54401, where PostgREST listens, so Linux cannot
+give it to an outgoing download.
 The tests exercise statically resolvable `packages/api` selects, real missionary
 portal reads, the configured row cap, and tenant isolation. The isolation sweep
 verifies each fixture caller's subject and tenant claim, then reports which
