@@ -32,6 +32,11 @@ type SortableListOptions = {
   ) => void;
 };
 
+type SortableListState = {
+  value: string[];
+  moving: ReorderDraft | null;
+};
+
 const instructionsId = (id: string, key: string) =>
   `${id}-${idPart(key)}-instructions`;
 
@@ -39,9 +44,9 @@ const sortableList = definePrimitive({
   name: "sortable-list",
   options: { value: "list", defaultValue: "list", onValueChange: "callback" },
   controlled: ["value"],
-  state: (options: SortableListOptions) => ({
+  state: (options: SortableListOptions): SortableListState => ({
     value: options.value ?? options.defaultValue ?? [],
-    moving: null as ReorderDraft | null,
+    moving: null,
   }),
   sync: (options) =>
     options.value === undefined ? {} : { value: options.value },

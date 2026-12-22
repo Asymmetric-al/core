@@ -8,8 +8,7 @@
     "VERCEL",
     "VERCEL_ENV",
     "VERCEL_TARGET_ENV",
-    "VERCEL_URL",
-    "VERCEL_GIT_COMMIT_SHA"
+    "VERCEL_URL"
   ],
   "tasks": {
     "build": {
@@ -56,6 +55,8 @@
         "$TURBO_DEFAULT$",
         ".env",
         ".env.*",
+        "$TURBO_ROOT$/tooling/quality/typecheck.mts",
+        "$TURBO_ROOT$/scripts/lib/invoked-directly.mjs",
         "$TURBO_ROOT$/scripts/load-workspace-env.mjs",
         "$TURBO_ROOT$/scripts/release/serve-under-paths.mjs",
         "$TURBO_ROOT$/scripts/security/headers.mjs",
@@ -85,6 +86,15 @@
       "passThroughEnv": ["CI", "NODE_OPTIONS", "FORCE_COLOR", "NO_COLOR"]
     },
     "//#typecheck:programs": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!docs/**/*.md",
+        "!openspec/**/*.md",
+        "!.agents/skills/**/*.md",
+        "!.claude/skills/**/*.md",
+        "!.cursor/skills/**/*.md",
+        "!.next-docs/**/*.mdx"
+      ],
       "outputs": [],
       "passThroughEnv": ["CI", "NODE_OPTIONS", "FORCE_COLOR", "NO_COLOR"]
     },
@@ -95,25 +105,6 @@
     "start": {
       "cache": false,
       "persistent": true
-    },
-    "test:e2e": {
-      "cache": false
-    },
-    "test:e2e:ui": {
-      "cache": false,
-      "persistent": true
-    },
-    "test:a11y": {
-      "cache": false
-    },
-    "test:perf": {
-      "cache": false
-    },
-    "lighthouse": {
-      "cache": false
-    },
-    "verify": {
-      "cache": false
     },
     "verify:e2e": {
       "cache": false
@@ -243,12 +234,6 @@
         "NO_COLOR",
         "TERM"
       ]
-    },
-    "setup": {
-      "cache": false
-    },
-    "setup:verify": {
-      "cache": false
     },
     "clean": {
       "cache": false

@@ -1,5 +1,3 @@
-import { withAppBasePath } from "@asym/database/document-reload";
-
 import { isNumeric, isObjectValue } from "./guards";
 
 export const PASSWORD_RECOVERY_PATHS = {
@@ -23,13 +21,6 @@ export type AuthenticationMethodsClaim =
 
 function isAmrEntryClaim(value: unknown): value is AmrEntryClaim {
   return isObjectValue(value);
-}
-
-export function passwordRecoveryRedirectUrl(origin: string): string {
-  return new URL(
-    withAppBasePath(PASSWORD_RECOVERY_PATHS.callback),
-    origin,
-  ).toString();
 }
 
 export function passwordRecoveryStartedAt(
