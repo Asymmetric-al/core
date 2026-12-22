@@ -2923,6 +2923,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     }, testInfo) => {
       await signIn(page, MISSIONARY_APP, viewport);
       const draftRequests: string[] = [];
+      const publishedQueries = new Set<string>();
       // Drafts fail to load until the test lets them through.
       let draftsLoad = false;
       let hold: ReturnType<typeof deferred> | null = null;
@@ -2937,9 +2938,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             return;
           }
 
-          const status = new URL(request.url()).searchParams.get("status");
+          const { searchParams } = new URL(request.url());
 
-          if (status !== "draft") {
+          if (searchParams.get("status") !== "draft") {
+            publishedQueries.add(searchParams.toString());
             await json(route, { posts: [PUBLISHED_UPDATE] });
 
             return;
@@ -2980,6 +2982,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(
         page.getByRole("heading", { name: PUBLISHED_UPDATE.title }),
       ).toBeVisible();
+      expect([...publishedQueries]).toEqual(["status=published&scope=own"]);
 
       // To the Drafts tab from the keyboard.
       await publishedTab.click();
@@ -3046,7 +3049,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       expect(draftRequests).toHaveLength(initialLoads + 2);
 
       for (const url of draftRequests) {
-        expect(new URL(url).searchParams.toString()).toBe("status=draft");
+        expect(new URL(url).searchParams.toString()).toBe(
+          "status=draft&scope=own",
+        );
       }
 
       await attachJson(testInfo, "draft-requests", draftRequests);

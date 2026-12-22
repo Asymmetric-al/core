@@ -341,8 +341,18 @@ function main() {
   if (process.argv.includes("--build")) {
     const apps = parseBuildSelection(process.env.CI_BUILD_APPS ?? "[]");
 
+    const env =
+      process.env.SENTRY_AUTH_TOKEN || process.env.SENTRY_RELEASE
+        ? process.env
+        : {
+            ...process.env,
+            GITHUB_SHA: undefined,
+            SENTRY_RELEASE: "ci-compile",
+          };
+
     for (const app of apps) {
       const result = spawnSync("bun", ["run", `build:${app}`], {
+        env,
         stdio: "inherit",
         shell: false,
       });
