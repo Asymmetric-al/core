@@ -639,7 +639,7 @@
   "packages/api/src/shared/read-all-pages.ts": 3,
   "packages/api/src/shared/request-session-client.ts": 3,
   "packages/api/src/shared/tenant-members.ts": 9,
-  "packages/api/src/shared/with-operation.ts": 10,
+  "packages/api/src/shared/with-operation.ts": 9,
   "packages/api/src/stripe/api-version.ts": 1,
   "packages/api/src/stripe/refunds.ts": 7,
   "packages/api/src/stripe/verify-event.ts": 1,
