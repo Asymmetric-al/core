@@ -31,10 +31,12 @@ import {
   TooltipTrigger,
 } from "@asym/ui/components/shadcn/tooltip";
 import { MoreHorizontal, Pin } from "lucide-react";
+import { Fragment, useId } from "react";
 
 import { isString } from "../_lib/route-guards";
 
 import type {
+  CrmGiftInlineActionEntry,
   CrmGiftInlineActions,
   CrmTablePreferencesResponse,
 } from "@asym/database/types";
@@ -90,6 +92,8 @@ export function GiftInlineActionControls({
   /** Names the actions menu after its gift ("$250.00 gift on May 1, 2026 to …"). */
   giftLabel?: string;
 }) {
+  const guidancePrefix = useId();
+
   const { entries, resolved } = resolveGiftRowAction(
     inlineActions,
     preferences,
@@ -104,19 +108,38 @@ export function GiftInlineActionControls({
     : undefined;
 
   const groups = OPERATION_CATEGORIES.flatMap((category) => {
-    const items = entries.flatMap((entry) => {
+    const items: {
+      entry: CrmGiftInlineActionEntry;
+      definition: OperationDefinition;
+      guidanceId: string | undefined;
+    }[] = [];
+
+    for (const entry of entries) {
       if (!Object.hasOwn(OPERATION_DEFINITIONS, entry.actionType)) {
-        return [];
+        continue;
       }
 
       const definition = OPERATION_DEFINITIONS[entry.actionType];
 
       if (definition.category !== category) {
-        return [];
+        continue;
       }
 
-      return [{ definition, entry }];
-    });
+      let guidanceId: string | undefined;
+
+      if (!entry.available && (entry.blockedReason || entry.nextStep)) {
+        const previous = items.at(-1);
+
+        guidanceId =
+          previous?.guidanceId &&
+          previous.entry.blockedReason === entry.blockedReason &&
+          previous.entry.nextStep === entry.nextStep
+            ? previous.guidanceId
+            : `${guidancePrefix}-${entry.actionType}`;
+      }
+
+      items.push({ definition, entry, guidanceId });
+    }
 
     return items.length ? [{ category, items }] : [];
   });
@@ -185,59 +208,56 @@ export function GiftInlineActionControls({
                   {OPERATION_CATEGORY_LABELS[group.category]}
                 </span>
               </DropdownMenuLabel>
-              {group.items.map(({ definition, entry }) => {
+              {group.items.map((item, itemIndex) => {
+                const { definition, entry, guidanceId } = item;
+
                 // A sent receipt is resent, as the row button says.
                 const availableLabel =
                   definition.actionType === "resend_receipt" && receiptSent
                     ? "Resend receipt"
                     : definition.title;
 
-                return (
-                  <DropdownMenuItem
-                    key={entry.actionType}
+                // A blocked entry keeps the same server-computed reason and
+                // next step the detail surface shows (#270), so staff learn
+                // why an action is unavailable without leaving the row.
+                const showGuidance =
+                  guidanceId !== undefined &&
+                  group.items[itemIndex + 1]?.guidanceId !== guidanceId;
 
-                    // A blocked entry keeps the same server-computed reason and
-                    // next step the detail surface shows (#270), so staff learn
-                    // why an action is unavailable without leaving the row.
-                    title={
-                      entry.available
-                        ? undefined
-                        : [entry.blockedReason, entry.nextStep]
-                            .filter(Boolean)
-                            .join(". ") || undefined
-                    }
-                    disabled={!entry.available}
-                    onClick={() => {
-                      if (entry.available) {
-                        onRunOperation(definition);
-                      }
-                    }}
-                  >
-                    {entry.available ? (
-                      availableLabel
-                    ) : (
+                return (
+                  <Fragment key={entry.actionType}>
+                    <DropdownMenuItem
+                      aria-describedby={guidanceId}
+                      disabled={!entry.available}
+                      onClick={() => {
+                        if (entry.available) {
+                          onRunOperation(definition);
+                        }
+                      }}
+                    >
+                      {entry.available ? availableLabel : definition.title}
+                      {entry.available ? null : (
+                        <DropdownMenuShortcut aria-hidden="true">
+                          Blocked
+                        </DropdownMenuShortcut>
+                      )}
+                    </DropdownMenuItem>
+                    {showGuidance ? (
                       // The base item already dims disabled entries
                       // (data-disabled:opacity-50); no extra muted color, so the
                       // blocked reason stays legible — that's the point of
                       // showing it (#270).
-                      <span className="flex w-full max-w-64 flex-col items-start gap-0.5">
-                        <span className="flex w-full items-center">
-                          {definition.title}
-                          <DropdownMenuShortcut>Blocked</DropdownMenuShortcut>
-                        </span>
+                      <div
+                        id={guidanceId}
+                        className="mx-2 mb-1.5 flex max-w-64 flex-col gap-0.5 text-xs"
+                      >
                         {entry.blockedReason ? (
-                          <span className="text-xs font-normal">
-                            {entry.blockedReason}
-                          </span>
+                          <div>{entry.blockedReason}</div>
                         ) : null}
-                        {entry.nextStep ? (
-                          <span className="text-xs font-normal">
-                            {entry.nextStep}
-                          </span>
-                        ) : null}
-                      </span>
-                    )}
-                  </DropdownMenuItem>
+                        {entry.nextStep ? <div>{entry.nextStep}</div> : null}
+                      </div>
+                    ) : null}
+                  </Fragment>
                 );
               })}
             </DropdownMenuGroup>
