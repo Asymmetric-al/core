@@ -21,6 +21,11 @@ test("refuses missing admission evidence on the warm page before applying load",
   expect(local.fixture.images).toBe(0);
 });
 
+test("refuses to judge reads once the database has dropped counted statements", async () => {
+  local.fixture.evictions = 1;
+  await expect(local.run()).rejects.toThrow("dropped statements");
+});
+
 test.each([
   ["pageReads", "admitted page"],
   ["prefetchReads", "prefetch request"],

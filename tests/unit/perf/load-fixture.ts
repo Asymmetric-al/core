@@ -37,11 +37,16 @@ export async function loadFixture() {
     hangingImage: false,
     pageDelay: 0,
     bodyDelay: 0,
+    evictions: 0,
     marker: "disposable",
   };
 
   const rows = () =>
-    Object.entries(calls).map(([fn, count]) => ({ fn, calls: count }));
+    Object.entries(calls).map(([fn, count]) => ({
+      fn,
+      calls: count,
+      evictions: fixture.evictions,
+    }));
 
   function read(fn: Role, n: number) {
     calls[fn] += n;

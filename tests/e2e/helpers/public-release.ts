@@ -426,12 +426,24 @@ export async function restrictWorker(db: pg.Client, world: ReleaseWorld) {
   return performance.now() - started;
 }
 
+const countedFromEmpty = new WeakSet<pg.Client>();
+
 export async function publicReadCounts<F extends string>(
   db: pg.Client,
   names: readonly [F, ...F[]],
 ): Promise<Record<F, number>> {
-  const { rows } = await db.query<{ fn: F; calls: number }>(
-    `SELECT fn, COALESCE(sum(s.calls), 0)::int AS calls
+  if (!countedFromEmpty.has(db)) {
+    await db.query("SELECT extensions.pg_stat_statements_reset()");
+    countedFromEmpty.add(db);
+  }
+
+  const { rows } = await db.query<{
+    fn: F;
+    calls: number;
+    evictions: number;
+  }>(
+    `SELECT fn, COALESCE(sum(s.calls), 0)::int AS calls,
+            (SELECT dealloc::int FROM extensions.pg_stat_statements_info) AS evictions
        FROM unnest($1::text[]) AS fn
        LEFT JOIN extensions.pg_stat_statements AS s
          ON s.query LIKE '%' || fn || '%'
@@ -440,6 +452,12 @@ export async function publicReadCounts<F extends string>(
       GROUP BY fn`,
     [names],
   );
+
+  if (rows.some((row) => row.evictions !== 0)) {
+    throw new Error(
+      "pg_stat_statements dropped statements after it was reset, so its counts are too low to compare.",
+    );
+  }
 
   const byName = new Map(rows.map((row) => [row.fn, row.calls]));
 
