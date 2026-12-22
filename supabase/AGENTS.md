@@ -93,6 +93,8 @@ Every disposable migration-replay or test database must match hosted so CI and l
 - Creating a database on an existing server: `CREATE DATABASE <name> TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'en-US' LC_COLLATE 'en_US.UTF-8' LC_CTYPE 'en_US.UTF-8';`
 - Initializing a fresh cluster or Docker Postgres container: `initdb --locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8` (for Docker, `POSTGRES_INITDB_ARGS="--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"`).
 
+Suites that create their own databases with a plain `CREATE DATABASE` (such as the CMS clean baseline and release schema-fingerprint suites) require a server initialized like hosted (the second option) so `template0` and newly created databases inherit ICU `en-US`.
+
 `scripts/verify/supabase-migrations.mjs` refuses to run on a target database whose collation does not match hosted. In tests that compare catalog-ordered text against a code-point literal list, add an explicit `COLLATE "C"` or sort in TypeScript.
 
 ## Demo dataset

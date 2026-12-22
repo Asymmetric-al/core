@@ -326,9 +326,10 @@ and honor Resend's terms. Because one address can carry both an `unsubscribe`
 and a `bounce`, the gate reads **all** suppression rows for the address, not
 just one. PostgreSQL derives the suppression key from the original recipient field with
 `public.mail_suppression_key`. The webhook, row trigger, migration and consent
-lookup use that same function. The key folds case as the database's `en-US`
-collation does: ASCII addresses fold as expected, and a non-ASCII local part is
-matched as stored. A missing key stops the send before the provider call.
+lookup use that same function. The key folds case with the database's ICU `en-US` collation: ASCII and
+non-ASCII letters lowercase by ICU `en-US` rules (for example, `É` matches `é`,
+whereas Turkish `İ` lowers to `i` plus a combining dot above so `İ@…` does not
+match `i@…`). A missing key stops the send before the provider call.
 
 Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub cleans old reason text. The Release query counts retained unreadable addresses separately so they cannot consume later scrub passes.
 

@@ -70,4 +70,17 @@ describe("FR-26: every Postgres CI starts for migrations and tests sorts and fol
       args.findIndex((arg) => arg.includes("/core-ci-postgres:")),
     );
   });
+
+  it("initializes the OSS scanner Postgres cluster with the hosted locale and generates en_US.UTF-8 in its image", () => {
+    const startServices = readFileSync(
+      ".oss-scanner/start-services.sh",
+      "utf-8",
+    );
+
+    const dockerfile = readFileSync(".oss-scanner/Dockerfile", "utf-8");
+
+    expect(startServices).toContain(HOSTED_LIKE_INITDB_ARGS);
+    expect(dockerfile).toMatch(/\blocales\b/);
+    expect(dockerfile).toContain("locale-gen en_US.UTF-8");
+  });
 });
