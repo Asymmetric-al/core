@@ -89,9 +89,6 @@ export const TENANT_HELPERS = [
 export const TENANT_CONDITION =
   "tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)";
 
-export const SUPER_ADMIN_BRANCH =
-  "SELECT authz.is_super_admin() AS is_super_admin";
-
 export const STAFF_READ_HELPER = "authz.staff_read";
 
 export const STAFF_NARROWED_READS = Object.freeze([

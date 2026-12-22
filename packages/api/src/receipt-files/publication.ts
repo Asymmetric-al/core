@@ -161,9 +161,3 @@ export async function receiptFilePublication(
     ? "permitted"
     : "withheld";
 }
-
-export async function receiptFileMayBeReleased(
-  ...input: Parameters<typeof receiptFilePublication>
-) {
-  return (await receiptFilePublication(...input)) === "permitted";
-}

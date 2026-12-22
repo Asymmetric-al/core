@@ -365,13 +365,33 @@ describe("choosing a new password", () => {
     expect(
       screen.getByRole("heading", { name: "This link has expired" }),
     ).toBeTruthy();
-    expect(screen.getByText(/opened in a different browser/)).toBeTruthy();
+    expect(screen.getByText(/has expired or was already used/)).toBeTruthy();
     expect(
       screen
         .getByRole("link", { name: "Send a new link" })
         .getAttribute("href"),
     ).toBe("/forgot-password");
     expect(screen.queryByLabelText("New password")).toBeNull();
+  });
+
+  it("never tells a person whose link failed that it works only in the browser that asked for it, which the sent answer contradicts (UI-007)", async () => {
+    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    render(<ForgotPasswordScreen />);
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "in whichever browser you open it in",
+    );
+    cleanup();
+
+    render(<ResetPasswordScreen appId="donor" recovery={null} />);
+
+    const card = screen
+      .getByRole("heading", { name: "This link has expired" })
+      .closest("[data-slot='auth-shell']");
+
+    assert(card);
+    expect(card.textContent).not.toMatch(/browser/i);
   });
 
   it("checks length and confirmation before saving", async () => {

@@ -330,7 +330,7 @@ function createInboundClientMock(
 
       if (
         url.href ===
-        "https://api.resend.com/emails/receiving/re_inbound_1/attachments"
+        "https://api.resend.com/emails/receiving/re_inbound_1/attachments?limit=100"
       ) {
         attachments();
 
