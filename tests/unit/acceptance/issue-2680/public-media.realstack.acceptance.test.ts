@@ -10,8 +10,10 @@ import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 import {
   admissionIds,
   insertRelease,
-  seedAdmission,
+  platformOperator,
   releaseFor,
+  releaseState,
+  seedAdmission,
 } from "./public-admission-fixture";
 import { insertSameDocumentRelease } from "./same-document-release";
 
@@ -543,6 +545,56 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(admitted(id.hosts.a3, assets.a3)).resolves.toEqual([]);
         });
+      });
+    });
+
+    it("refuses a page and its images while the organization is suspended, then admits the same release and images once it is active again, with no new release or use (AL-2671 FR-66)", async () => {
+      await within(async () => {
+        const images = [assets.about, assets.photo, assets.update];
+
+        const page = () =>
+          read<{ release_id: string }>(
+            "select release_id from public.admit_public_request($1, '/about-us')",
+            [id.hosts.a],
+            "anon",
+          );
+
+        const uses = () =>
+          read(
+            "select asset_id, release_id, profile_revision_id, post_id from public.media_uses where tenant_id = $1 order by id",
+            [id.TA],
+          );
+
+        const setStatus = await platformOperator(db);
+        const releasesBefore = await releaseState(db, id.TA);
+        const usesBefore = await uses();
+        const live = [{ release_id: releaseFor(pages, "/about-us") }];
+        await expect(page()).resolves.toEqual(live);
+
+        for (const asset of images) {
+          await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual([
+            id.TA,
+          ]);
+        }
+
+        await setStatus(id.TA, "suspended");
+        await expect(page()).resolves.toEqual([]);
+
+        for (const asset of images) {
+          await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual([]);
+        }
+
+        await setStatus(id.TA, "active");
+        await expect(page()).resolves.toEqual(live);
+
+        for (const asset of images) {
+          await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual([
+            id.TA,
+          ]);
+        }
+
+        await expect(releaseState(db, id.TA)).resolves.toEqual(releasesBefore);
+        await expect(uses()).resolves.toEqual(usesBefore);
       });
     });
 
