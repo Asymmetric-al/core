@@ -24,8 +24,6 @@ const nativeCompiler = path.join(
   "node_modules/@typescript/native/lib/tsc.js",
 );
 
-const followUp = "#2732 (Central test compiler coverage)";
-
 export type Role =
   | "typecheck"
   | "other-gate"
@@ -55,8 +53,6 @@ type NoProgramRule = {
   outranksLintContext?: true;
 };
 
-const lintOnly = `Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until ${followUp}.`;
-
 // Programs that are neither a workspace `typecheck` nor part of `typecheck:programs`.
 export const listedPrograms: readonly Program[] = [
   {
@@ -76,55 +72,8 @@ export const listedPrograms: readonly Program[] = [
     config: "tests/tsconfig.json",
     role: "lint-context",
     gate: "typed lint",
-    reason: `Central tests that need no workspace alias (E40), with allowJs so imported scripts keep inferred types. ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/apps/admin/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `Admin tests: Admin's options, @/ and @payload-config (E40, E45). ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/apps/donor/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `Donor tests: Donor's options and @/ (E40). ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/apps/missionary/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `Missionary tests: Missionary's options and @/ (E40). ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/acceptance/issue-2364/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `Donor acceptance tests outside the Donor partition: Donor's options and @/ (E40). ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/packages/ui/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `Shared UI tests: the UI package's options and @/ (E40). ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/cms/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `CMS tests: @payload-config only (E45). ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/packages/api/principal/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `Existing Principal program, kept as it is (L9). ${lintOnly}`,
-  },
-  {
-    config: "tests/unit/packages/api/projection/tsconfig.json",
-    role: "lint-context",
-    gate: "typed lint",
-    reason: `Existing Projection program, kept as it is (L9). ${lintOnly}`,
+    reason:
+      "Common strict editor and typed lint context for central tests. Node, browser and product test programs compile the active suites.",
   },
 ];
 
@@ -176,12 +125,6 @@ export const noProgramRules: readonly NoProgramRule[] = [
     kind: "vendored",
     reason: "Unpacked third-party distributions.",
   },
-  {
-    prefix: "tests/fixtures/base-ui-compliance/",
-    kind: "fixture",
-    reason:
-      "Base UI browser fixtures outside that program's fixed include list (L9 keeps the program as it is). workspace-main.tsx needs Missionary's @/, which conflicts with the directory's @/ for the UI package (E40).",
-  },
 ];
 
 // Tracked generated sources, with their producer.
@@ -201,13 +144,17 @@ export const generatedSources: readonly {
 
 const typeScriptFile = /\.(?:ts|tsx|mts|cts)$/;
 
-function git(args: string[]) {
-  return execFileSync("git", args, {
-    cwd: root,
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
-    .split("\n")
+export function listProgramInputs(cwd = root) {
+  return execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    {
+      cwd,
+      encoding: "utf-8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  )
+    .split("\0")
     .filter(Boolean);
 }
 
@@ -238,9 +185,9 @@ function scriptsOf(manifest: unknown): Record<string, string> {
   );
 }
 
-function manifestScripts(file: string): Record<string, string> {
+function manifestScripts(file: string, cwd: string): Record<string, string> {
   const manifest: unknown = JSON.parse(
-    readFileSync(path.join(root, file), "utf-8"),
+    readFileSync(path.join(cwd, file), "utf-8"),
   );
 
   return scriptsOf(manifest);
@@ -299,42 +246,75 @@ export function checkListedPrograms(programs: readonly Program[]) {
 
 const rootProgramReasons = new Map([
   [
+    "tests/tsconfig.application.json",
+    "Product tests use Next's environment and application aliases.",
+  ],
+  [
+    "tests/tsconfig.node.json",
+    "Script, workflow, and documentation tests run in Node without Next's process environment declarations.",
+  ],
+  [
+    "tests/tsconfig.browser.json",
+    "Playwright fixtures and browser tests use their own page globals.",
+  ],
+  [
+    "tests/unit/cms/tsconfig.json",
+    "CMS tests use the Payload config and the Admin and Donor aliases they exercise.",
+  ],
+  [
+    "tests/unit/packages/ui/tsconfig.json",
+    "Shared UI tests: the UI package's options and @/ (E40).",
+  ],
+  [
+    "tests/unit/apps/missionary/tsconfig.json",
+    "Missionary tests: Missionary's options and @/ (E40).",
+  ],
+  [
+    "tests/unit/apps/donor/tsconfig.json",
+    "Donor tests: Donor's options and @/ (E40).",
+  ],
+  [
+    "tests/unit/apps/admin/tsconfig.json",
+    "Admin tests: Admin's options, @/ and @payload-config (E40, E45).",
+  ],
+  [
+    "tests/unit/packages/api/principal/tsconfig.json",
+    "Principal tests compile their own helpers separately from intentional failure probes.",
+  ],
+  [
+    "tests/unit/packages/api/projection/tsconfig.json",
+    "Projection tests compile against the API package aliases.",
+  ],
+  [
+    "tests/unit/acceptance/issue-2364/tsconfig.json",
+    "Donor acceptance tests outside the Donor partition: Donor's options and @/ (E40).",
+  ],
+  [
     "tests/fixtures/base-ui-compliance/tsconfig.json",
     "Base UI browser fixture program (R3 C2): compiled here so a gate runs it, and again before its Playwright run (bun run test:e2e:base-ui).",
   ],
 ]);
 
 /** Every program: workspace typechecks, the root programs, then the listed ones. */
-export function discoverPrograms(): Program[] {
-  const scripts = manifestScripts("package.json");
+export function discoverPrograms(
+  inputs = listProgramInputs(),
+  cwd = root,
+): Program[] {
+  const scripts = manifestScripts("package.json", cwd);
   checkListedPrograms(listedPrograms);
 
   const nextApps = new Set(
-    git([
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      "*next.config.*",
-    ])
+    inputs
       .filter((file) => /\/next\.config\.(?:ts|mts|js|mjs|cjs)$/.test(file))
       .map((file) => path.posix.dirname(file)),
   );
 
-  const workspaces = git([
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "--",
-    "*package.json",
-  ])
+  const workspaces = inputs
     .filter((file) =>
       /^(?:apps|packages|tooling)\/[^/]+\/package\.json$/.test(file),
     )
     .flatMap((file): Program[] => {
-      const typecheck = manifestScripts(file).typecheck;
+      const typecheck = manifestScripts(file, cwd).typecheck;
 
       if (typecheck === undefined) {
         return [];
@@ -405,9 +385,14 @@ export function checkProgramCoverage(
 }
 
 function toRepoPath(file: string) {
-  const relative = path.relative(root, path.resolve(root, file.trim()));
+  const relative = path.relative(root, path.resolve(root, file));
 
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (
+    !relative ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
     return null;
   }
 
@@ -417,7 +402,10 @@ function toRepoPath(file: string) {
 }
 
 /** The repository files the native compiler puts in a program. */
-export function listMembers(config: string): Promise<string[]> {
+export function listMembers(
+  config: string,
+  inputs: readonly string[] = listProgramInputs(),
+): Promise<string[]> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
@@ -445,11 +433,21 @@ export function listMembers(config: string): Promise<string[]> {
         return;
       }
 
+      let lines = `\n${stdout}`;
+
+      for (const file of inputs) {
+        if (file.includes("\n")) {
+          const absolute = path.resolve(root, file);
+          const encoded = absolute.replaceAll("\n", "\0");
+          lines = lines.replaceAll(`\n${absolute}\n`, () => `\n${encoded}\n`);
+        }
+      }
+
       resolve(
-        stdout
+        lines
           .split(/\r?\n/)
           .filter(Boolean)
-          .map(toRepoPath)
+          .map((file) => toRepoPath(file.replaceAll("\0", "\n")))
           .filter((file): file is string => file !== null),
       );
     });
@@ -590,6 +588,7 @@ export type FileEntry = {
 
 export type Scope = {
   path: string;
+  members?: string[];
   files: number;
   class: Class;
   roots: string;
@@ -685,6 +684,11 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
         roots: head.roots,
         kind: head.kind,
       };
+
+      if (head.class !== "compiled") {
+        current.members = [];
+      }
+
       scopes.push(current);
     }
 
@@ -699,6 +703,7 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
         append(children, prefix + rest.slice(0, slash), entry);
       } else if (current && signature(entry) === signature(current)) {
         current.files += 1;
+        current.members?.push(entry.file);
       } else {
         scopes.push({
           path: entry.file,
@@ -728,7 +733,8 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
 }
 
 async function readTree() {
-  const programs = discoverPrograms();
+  const inputs = listProgramInputs();
+  const programs = discoverPrograms(inputs);
 
   const unchecked = programs
     .filter(({ role }) => role === "typecheck")
@@ -744,27 +750,17 @@ async function readTree() {
 
   checkProgramCoverage(
     programs,
-    git([
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      "*tsconfig*.json",
-    ]).filter((file) => /(?:^|\/)tsconfig[^/]*\.json$/.test(file)),
+    inputs.filter((file) => /(?:^|\/)tsconfig[^/]*\.json$/.test(file)),
   );
 
-  const tracked = git([
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-  ]).filter((file) => typeScriptFile.test(file));
+  const tracked = inputs.filter((file) => typeScriptFile.test(file));
 
   const trackedSet = new Set(tracked);
 
   const members = (
-    await mapLimit(programs, 4, (program) => listMembers(program.config))
+    await mapLimit(programs, 4, (program) =>
+      listMembers(program.config, tracked),
+    )
   ).map((files) => files.filter((file) => trackedSet.has(file)));
 
   const programsOf = new Map<string, Program[]>();
@@ -871,13 +867,14 @@ export async function buildInventory() {
 
   return {
     description:
-      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. `bun run verify:typescript-programs` (`--policy`, required CI) fails unless every file has the class and kind of the scope that describes it, every scope describes a file, every file outside tests/ is compiled or has a kind, and every scope outside tests/ that is not compiled still counts the files it describes, so a new uncompiled file there needs a reviewed record change. The other counts are a dated record that no gate compares: regenerate the whole record with `node scripts/verify/typescript-programs.mts --write`; `--check` compares it with the tree.",
+      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. `bun run verify:typescript-programs` (`--policy`, required CI) fails unless every file has the class and kind of the scope that describes it, every scope describes a file, every file outside tests/ is compiled or has a kind, and every uncompiled directory lists exactly the paths it describes. A new uncompiled file needs a reviewed record change. The other counts are a dated record that no gate compares: regenerate the whole record with `node scripts/verify/typescript-programs.mts --write`; `--check` compares it with the tree.",
     classes: {
       compiled: "In a program that `bun run typecheck` compiles.",
       "compiled-elsewhere": "In a program another gate compiles.",
       "negative-fixture": "In a program that is meant to fail.",
       evidence: "In a documentation evidence program no gate compiles.",
-      "lint-context": `Only in central-test lint-context programs; compiling them is ${followUp}.`,
+      "lint-context":
+        "Retired factory tests remain in the central typed lint context.",
       none: "In no program, or only in lint-context programs when lint ignores it (the factory pack); `kind` names why.",
     },
     kinds: Object.fromEntries(
@@ -891,7 +888,10 @@ export async function buildInventory() {
   };
 }
 
-export type ScopeClass = Pick<Scope, "path" | "class" | "kind" | "files">;
+export type ScopeClass = Pick<
+  Scope,
+  "path" | "class" | "kind" | "files" | "members"
+>;
 
 function describingScope(
   file: string,
@@ -937,12 +937,27 @@ export function programPolicyProblems(
   }
 
   const described = new Map<string, number>();
+  const expected = new Map<string, Set<string>>();
+
+  for (const scope of byPath.values()) {
+    if (scope.members) {
+      expected.set(scope.path, new Set(scope.members));
+    }
+  }
 
   for (const entry of entries) {
     const scope = describingScope(entry.file, byPath);
 
     if (scope) {
       described.set(scope.path, (described.get(scope.path) ?? 0) + 1);
+
+      const members = expected.get(scope.path);
+
+      if (members && !members.delete(entry.file)) {
+        problems.push(
+          `${entry.file}: unlisted file in uncompiled scope ${scope.path}`,
+        );
+      }
 
       if (scope.class !== entry.class || scope.kind !== entry.kind) {
         problems.push(
@@ -966,6 +981,10 @@ export function programPolicyProblems(
 
   for (const scope of byPath.values()) {
     const count = described.get(scope.path) ?? 0;
+
+    for (const file of expected.get(scope.path) ?? []) {
+      problems.push(`${file}: no longer in uncompiled scope ${scope.path}`);
+    }
 
     if (count === 0) {
       problems.push(`${scope.path}: describes no tracked TypeScript file`);
@@ -991,19 +1010,35 @@ export function programPolicyProblems(
 
 const recordScopes = z.object({
   scopes: z.array(
-    z.object({
-      path: z.string(),
-      files: z.number().int().nonnegative(),
-      class: z.enum([
-        "compiled",
-        "compiled-elsewhere",
-        "negative-fixture",
-        "evidence",
-        "lint-context",
-        "none",
-      ]),
-      kind: z.string(),
-    }),
+    z
+      .object({
+        path: z.string(),
+        members: z.array(z.string()).optional(),
+        files: z.number().int().nonnegative(),
+        class: z.enum([
+          "compiled",
+          "compiled-elsewhere",
+          "negative-fixture",
+          "evidence",
+          "lint-context",
+          "none",
+        ]),
+        kind: z.string(),
+      })
+      .refine((scope) => {
+        if (
+          scope.class === "compiled" ||
+          (!scope.path.endsWith("/**") && scope.path !== "**")
+        ) {
+          return scope.members === undefined;
+        }
+
+        return (
+          scope.members !== undefined &&
+          scope.members.length === scope.files &&
+          new Set(scope.members).size === scope.files
+        );
+      }, "An uncompiled directory must list each of its files exactly once"),
   ),
 });
 
@@ -1021,7 +1056,7 @@ async function checkPolicy() {
     console.error(
       [
         ...problems,
-        `Each line names a file whose programs disagree with ${inventoryFile}, a scope the tree no longer has, or an uncompiled scope outside tests/ whose file count changed. A product file belongs in its workspace's program: fix the tsconfig or the import. When the new class is intended, run node scripts/verify/typescript-programs.mts --write and review the record's diff; a file outside tests/ that no typecheck program compiles needs a rule in noProgramRules that names why.`,
+        `Each line names a file whose programs disagree with ${inventoryFile}, a scope the tree no longer has, or an uncompiled scope whose membership changed. A product file belongs in its workspace's program: fix the tsconfig or the import. When the new class is intended, run node scripts/verify/typescript-programs.mts --write and review the record's diff; a file outside tests/ that no typecheck program compiles needs a rule in noProgramRules that names why.`,
       ].join("\n"),
     );
 

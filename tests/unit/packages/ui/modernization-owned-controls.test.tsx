@@ -64,7 +64,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
     expect(document.activeElement).toBe(link);
     fireEvent.click(link, { ctrlKey: true });
     expect(click).toHaveBeenCalledOnce();
-    expect(click.mock.calls[0][0].ctrlKey).toBe(true);
+    expect(click.mock.calls[0]?.[0].ctrlKey).toBe(true);
     expect(screen.queryByRole("button", { name: "Pages" })).toBeNull();
   });
 

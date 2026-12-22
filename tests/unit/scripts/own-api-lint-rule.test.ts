@@ -1,6 +1,6 @@
 import tsParser from "@typescript-eslint/parser";
 import { RuleTester } from "eslint";
-import { afterAll, describe, it } from "vitest";
+import { describe, it } from "vitest";
 
 import { noDirectOwnApiCall } from "../../../tooling/eslint-config/own-api.mjs";
 
@@ -10,8 +10,6 @@ import { noDirectOwnApiCall } from "../../../tooling/eslint-config/own-api.mjs";
  * routes only through `ownApiFetch`, which sends the document's tenant and
  * assignment. Every other way of reaching an own-API path is refused.
  */
-
-RuleTester.afterAll = afterAll;
 
 RuleTester.describe = describe;
 
@@ -28,9 +26,9 @@ const ruleTester = new RuleTester({
   },
 });
 
-const call = [{ messageId: "call" }] as const;
-const navigation = [{ messageId: "navigation" }] as const;
-const fetchValue = [{ messageId: "fetchValue" }] as const;
+const call = [{ messageId: "call" } as const];
+const navigation = [{ messageId: "navigation" } as const];
+const fetchValue = [{ messageId: "fetchValue" } as const];
 
 ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
   valid: [

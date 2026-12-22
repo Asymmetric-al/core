@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { uiWorkspaces } from "./design-system.mjs";
+import { assertNoImplicitSuppressions } from "../../scripts/lib/eslint-policy.mjs";
 import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -78,14 +79,18 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
       "fix-dry-run": { type: "boolean" },
       format: { type: "string", short: "f" },
       "output-file": { type: "string", short: "o" },
-      quiet: { type: "boolean" },
-      "no-warn-ignored": { type: "boolean" },
-      "no-error-on-unmatched-pattern": { type: "boolean" },
       "no-inline-config": { type: "boolean" },
       "no-color": { type: "boolean" },
       stats: { type: "boolean" },
     },
   });
+
+  if (
+    values.format !== undefined &&
+    !["stylish", "json", "json-with-metadata", "html"].includes(values.format)
+  ) {
+    throw new Error(`Unsupported ESLint formatter: ${values.format}`);
+  }
 
   if (values.raw && values["prune-suppressions"]) {
     throw new Error("--raw and --prune-suppressions are separate operations.");
@@ -118,24 +123,23 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
     );
   }
 
-  const workspaces = workspace
-    ? [workspace]
-    : uiWorkspaces.filter((scope) =>
-        paths.some((target) => {
-          const directory = path.resolve(resolvedRootDir, scope);
-          const globStart = target.search(/[*?{[]/);
+  const selected = new Set();
 
-          const prefix =
-            globStart < 0 ? target : path.resolve(target.slice(0, globStart));
+  for (const target of paths) {
+    const scope = uiWorkspaces.find((candidate) => {
+      const directory = path.resolve(resolvedRootDir, candidate);
 
-          return (
-            prefix === resolvedRootDir ||
-            prefix === directory ||
-            prefix.startsWith(directory + path.sep) ||
-            directory.startsWith(prefix + path.sep)
-          );
-        }),
-      );
+      return target === directory || target.startsWith(directory + path.sep);
+    });
+
+    if (!scope) {
+      throw new Error(`Requested path is outside the UI workspaces: ${target}`);
+    }
+
+    selected.add(scope);
+  }
+
+  const workspaces = uiWorkspaces.filter((scope) => selected.has(scope));
 
   const configFile = path.join(
     resolvedRootDir,
@@ -146,6 +150,9 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
     "--no-config-lookup",
     "--config",
     configFile,
+    "--exit-on-fatal-error",
+    "--max-warnings",
+    "0",
     "--suppressions-location",
     path.join(resolvedRootDir, "tooling/eslint-config/suppressions.json"),
   ];
@@ -209,6 +216,7 @@ export async function runLint({
   rootDir = repositoryRoot,
 } = {}) {
   const invocation = lintInvocation({ args, cwd, rootDir });
+  assertNoImplicitSuppressions(rootDir, cwd);
   validateSuppressions(
     JSON.parse(
       await readFile(

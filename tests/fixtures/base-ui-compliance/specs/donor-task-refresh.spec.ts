@@ -20,6 +20,20 @@ async function control(
   );
 }
 
+async function openDeleteConfirmation(page: Page) {
+  await page
+    .getByRole("button", { name: "Actions for Call partner", exact: true })
+    .press("Enter");
+  await expect(
+    page.getByRole("menuitem", { name: "Edit", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(
+    page.getByRole("menuitem", { name: "Delete", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+}
+
 for (const width of [320, 1440]) {
   test(`donor-task confirmation survives refresh and retry at ${width}px`, async ({
     page,
@@ -47,21 +61,7 @@ for (const width of [320, 1440]) {
     await expect(creation).toHaveCount(0);
     await expect(add).toBeFocused();
 
-    const actions = page.getByRole("button", {
-      name: "Actions for Call partner",
-      exact: true,
-    });
-
-    await actions.press("Enter");
-
-    const deleteItem = page.getByRole("menuitem", {
-      name: "Delete",
-      exact: true,
-    });
-
-    await page.keyboard.press("End");
-    await expect(deleteItem).toBeFocused();
-    await page.keyboard.press("Enter");
+    await openDeleteConfirmation(page);
 
     const dialog = page.getByRole("alertdialog", {
       name: "Delete Call partner?",
@@ -81,10 +81,7 @@ for (const width of [320, 1440]) {
 
     await control(page, { command: "loading", loading: false });
     await control(page, { command: "mode", mode: "deferred" });
-    await actions.press("Enter");
-    await page.keyboard.press("End");
-    await expect(deleteItem).toBeFocused();
-    await page.keyboard.press("Enter");
+    await openDeleteConfirmation(page);
     await expect(cancel).toBeFocused();
     await page.keyboard.press("Tab");
 

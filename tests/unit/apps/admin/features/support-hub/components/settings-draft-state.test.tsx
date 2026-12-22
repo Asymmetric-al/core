@@ -13,6 +13,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { AssignmentRulesForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/assignment/AssignmentRulesForm";
@@ -32,8 +33,29 @@ const access: SupportSettingsAccess = {
   canManageAll: true,
 };
 
-const hooks = {
-  settings: undefined as SupportInboxSettings | undefined,
+type SettingsFixture = {
+  settings: SupportInboxSettings | undefined;
+  optionState: Record<
+    "signatures" | "sla" | "hours",
+    { isLoading: boolean; isError: boolean; refetch: Mock }
+  >;
+  settingsLoading: boolean;
+  settingsError: boolean;
+  settingsRefetch: Mock;
+  inboxes: { id: string; name: string }[];
+  agents: SupportAssignee[];
+  currentAgentId: string | null;
+  preferences: SupportNotificationPreferences[];
+  preferencesLoading: boolean;
+  preferencesError: boolean;
+  agentsLoading: boolean;
+  access: SupportSettingsAccess;
+  saveSettings: Mock;
+  savePreferences: Mock;
+};
+
+const hooks: SettingsFixture = {
+  settings: undefined,
   optionState: {
     signatures: { isLoading: false, isError: false, refetch: vi.fn() },
     sla: { isLoading: false, isError: false, refetch: vi.fn() },
@@ -42,13 +64,10 @@ const hooks = {
   settingsLoading: false,
   settingsError: false,
   settingsRefetch: vi.fn().mockResolvedValue(undefined),
-  inboxes: [{ id: "inbox-1", name: "Donor Care" }] as {
-    id: string;
-    name: string;
-  }[],
-  agents: [] as SupportAssignee[],
-  currentAgentId: null as string | null,
-  preferences: [] as SupportNotificationPreferences[],
+  inboxes: [{ id: "inbox-1", name: "Donor Care" }],
+  agents: [],
+  currentAgentId: null,
+  preferences: [],
   preferencesLoading: false,
   preferencesError: false,
   agentsLoading: false,
