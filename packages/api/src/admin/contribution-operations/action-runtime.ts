@@ -30,10 +30,6 @@ export function assertReasonAndConfirmation(
 const STALE_REVISION_MESSAGE =
   "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the action again.";
 
-/**
- * Stale-save protection (ADR-CD-022): a client that pinned a revision gets the
- * 409 recovery instead of acting on detail it never reviewed.
- */
 export function assertExpectedRevisionMatches(
   input: { expectedRevision: string | null },
   contribution: { revision?: unknown } | null | undefined,

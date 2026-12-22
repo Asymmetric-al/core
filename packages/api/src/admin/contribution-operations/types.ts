@@ -94,11 +94,6 @@ export interface ContributionProviderOutcome {
   raw?: ContributionProviderData;
 }
 
-/**
- * Provider-outcome statuses recorded as failed corrections. Shared by the
- * refund store and UI surfaces so both sides classify outcomes the same way: `local_update_failed` means the provider action succeeded but the
- * local record did not converge, which still requires staff attention.
- */
 const FAILED_PROVIDER_OUTCOME_STATUSES: ReadonlySet<string> = new Set([
   "failed",
   "local_update_failed",

@@ -367,9 +367,6 @@ function overlayDefined(
   return payload;
 }
 
-/**
- * Serialize a Contribution command back to the JSON bag.
- */
 export function serializeContributionCommand(command: ContributionCommand) {
   switch (command.type) {
     case "resend_receipt": {
