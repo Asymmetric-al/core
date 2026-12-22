@@ -760,7 +760,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([]);
       }));
 
-    it("keeps memory commands to the entry's owner and the private scope, gates auto-save, and keeps audited history after the owner's live entries are gone", () =>
+    it("keeps memory commands to the entry's owner and the private scope, gates auto-save per owner and category, and keeps audited history after the owner's live entries are gone", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B Memory rules");
         const adminA = await verifiedOperator(db, A);
@@ -773,22 +773,32 @@ describe.skipIf(!ADMIN_URL)(
             randomUUID(),
           ]);
 
-        const create = (scopeType: string, source: string) =>
+        const createManual = (scopeType: string) =>
           run(
             adminA,
-            "create_eve_admin_memory_entry($1::uuid, $2, 'preference', 'Tone', 'Prefer brief summaries', $3, $4::uuid)",
-            [scopeType, source],
+            "create_eve_admin_memory_entry($1::uuid, $2, 'preference', 'Tone', 'Prefer brief summaries', 'manual', $3::uuid)",
+            [scopeType],
           );
 
-        await expect(
-          create("tenant_operational", "manual"),
-        ).resolves.toMatchObject({
-          ok: false,
-          code: "22023",
-          message: "eve_tenant_operational_memory_disabled",
-        });
+        const autoSave = async (who: Caller, category: string) => {
+          const answer = await run(
+            who,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', $2, 'Tone', 'Prefer brief summaries', 'auto_save', $3::uuid)",
+            [category],
+          );
 
-        const created = await create("admin_private", "manual");
+          return answer.ok ? "saved" : answer.message;
+        };
+
+        await expect(createManual("tenant_operational")).resolves.toMatchObject(
+          {
+            ok: false,
+            code: "22023",
+            message: "eve_tenant_operational_memory_disabled",
+          },
+        );
+
+        const created = await createManual("admin_private");
         expect(created.ok, created.message).toBe(true);
         const entryId = readText(created.rows[0]?.result);
 
@@ -835,33 +845,38 @@ describe.skipIf(!ADMIN_URL)(
           "force_approval",
         ]) {
           await govern(closed);
-          await expect(
-            create("admin_private", "auto_save"),
-            closed,
-          ).resolves.toMatchObject({
-            ok: false,
-            message: "eve_admin_memory_auto_save_governance_blocked",
-          });
+          await expect(autoSave(adminA, "preference"), closed).resolves.toBe(
+            "eve_admin_memory_auto_save_governance_blocked",
+          );
         }
 
         await govern("nothing");
 
-        for (const enabled of [true, false, true]) {
+        const setAutoSave = async (
+          who: Caller,
+          category: string,
+          enabled: boolean,
+        ) => {
           const setting = await run(
-            adminA,
-            "set_eve_admin_memory_auto_save_setting($1::uuid, 'preference', $2, $3::uuid)",
-            [enabled],
+            who,
+            "set_eve_admin_memory_auto_save_setting($1::uuid, $2, $3, $4::uuid)",
+            [category, enabled],
           );
 
           expect(setting.ok, setting.message).toBe(true);
-          await expect(
-            create("admin_private", "auto_save"),
-          ).resolves.toMatchObject(
-            enabled
-              ? { ok: true }
-              : { ok: false, message: "eve_admin_memory_auto_save_disabled" },
-          );
-        }
+        };
+
+        const off = "eve_admin_memory_auto_save_disabled";
+
+        await setAutoSave(adminA, "preference", true);
+        await expect(autoSave(adminA, "preference")).resolves.toBe("saved");
+        await setAutoSave(adminA, "preference", false);
+        await expect(autoSave(adminA, "preference")).resolves.toBe(off);
+        await expect(autoSave(adminA, "decision")).resolves.toBe("saved");
+        await expect(autoSave(adminA2, "preference")).resolves.toBe("saved");
+        await setAutoSave(adminA, "decision", true);
+        await setAutoSave(adminA2, "preference", true);
+        await expect(autoSave(adminA, "preference")).resolves.toBe(off);
 
         const audits = await db.query(
           "SELECT action, count(*)::int AS n FROM public.eve_audit_events WHERE tenant_id = $1 GROUP BY action ORDER BY action",
@@ -869,8 +884,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(audits.rows).toEqual([
-          { action: "memory.auto_save_setting", n: 3 },
-          { action: "memory.create", n: 3 },
+          { action: "memory.auto_save_setting", n: 4 },
+          { action: "memory.create", n: 4 },
           { action: "memory.delete", n: 1 },
           { action: "memory.update", n: 1 },
         ]);
@@ -880,11 +895,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const live = await db.query(
-          "SELECT id FROM public.eve_admin_memory_entries WHERE tenant_id = $1",
+          "SELECT owner_profile_id FROM public.eve_admin_memory_entries WHERE tenant_id = $1",
           [A],
         );
 
-        expect(live.rows).toEqual([]);
+        expect(live.rows).toEqual([{ owner_profile_id: adminA2.user }]);
 
         const history = await db.query(
           "SELECT version::int, action FROM public.eve_admin_memory_history WHERE entry_id = $1 ORDER BY version",
