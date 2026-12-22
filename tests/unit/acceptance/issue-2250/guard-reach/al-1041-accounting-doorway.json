@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1041: the two accounting commands resolve the one Legal Entity a request is about through private.accounting_legal_entity, a postgres-owned invoker that reads only what the guard may already read.",
+    "AL-1041: the same commands learn whether this database is production or sandbox through private.accounting_environment, a postgres-owned definer that returns only that word, because the guard may not read platform.environment."
+  ],
+  "entries": [
+    "private.accounting_environment() EXECUTE",
+    "private.accounting_legal_entity(uuid,uuid) EXECUTE"
+  ]
+}
