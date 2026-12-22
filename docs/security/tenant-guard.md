@@ -353,7 +353,7 @@ The sweep fails, and names the function, when a call with the other organization
 
 It also fails when a function does not reach the caller's own rows with the caller's own IDs, because a refusal of foreign IDs then proves nothing.
 
-It calls each function with one set of plain arguments. It does not find a leak that needs another option, another state of the row, or a function that no signed-in or anonymous caller may execute.
+It calls each function with one set of plain arguments. It does not find a leak that needs another option or another state of the row, a foreign ID that a command only stores in the caller's own row (FR-127), or a problem in a function that no signed-in or anonymous caller may execute.
 
 A new function can need one line of test data. The failing test lists what is missing. The files are beside the sweep:
 
@@ -362,15 +362,15 @@ A new function can need one line of test data. The failing test lists what is mi
 - A tenant table the seed cannot fill: add its values to `foreign-id-organizations.ts`.
 - A function that does not reach the caller's own rows: seed the row or send the argument it needs.
 
-`foreign-id-allowed.ts` holds the only exceptions, each with its reason. The sweep fails when an entry, a table in an entry, or an audited answer is no longer seen, so every list can only describe what happens today.
+`foreign-id-allowed.ts` holds the only exceptions, each with its reason. The sweep fails when an entry, a table in an entry or an audited answer is no longer seen, and when a function listed as unreached reaches the caller's rows. So the lists describe only what happens today.
 
-| List                   | What it allows                                                                                                                                                                                                                           |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_BY_DESIGN`     | A public function that answers for the web address or site it is sent                                                                                                                                                                    |
-| `WRITES_BY_DESIGN`     | A write in another organization that the product intends, per table                                                                                                                                                                      |
-| `OPEN_DEFECT_WRITES`   | A write in another organization that is a known defect, with its finding. Only FR-128 is here: `evaluate_eve_model_policy_draft_for_session` records an evaluation on another organization's model policy. Remove the entry with the fix |
-| `GHOST_DIFF_ALLOWLIST` | One audited answer that tells a foreign ID from a made-up one, per argument                                                                                                                                                              |
-| `UNREACHED_OWN_CALLS`  | A function whose own call reaches none of the caller's rows, and why. The sweep proves little about these                                                                                                                                |
+| List                   | What it allows                                                                                                                                                                                                                            |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_BY_DESIGN`     | A public function that answers for the web address or site it is sent                                                                                                                                                                     |
+| `WRITES_BY_DESIGN`     | A write in another organization that the product intends, per table                                                                                                                                                                       |
+| `OPEN_DEFECT_WRITES`   | A write in another organization that is a known defect, with its finding. Only FR-128 is here: `evaluate_eve_model_policy_draft_for_session` records an evaluation on another organization's model policy. Remove the entry with the fix. |
+| `GHOST_DIFF_ALLOWLIST` | One audited answer that tells a foreign ID from a made-up one, per argument                                                                                                                                                               |
+| `UNREACHED_OWN_CALLS`  | A function whose own call reaches none of the caller's rows, and why. The sweep proves little about these                                                                                                                                 |
 
 Adding an entry is a security decision. Do not add one to make the test pass.
 

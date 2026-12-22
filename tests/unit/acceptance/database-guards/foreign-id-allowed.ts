@@ -345,13 +345,23 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
-    "Refused: it takes a platform-wide model policy, and the seeded policy belongs to an organization",
+    "Refused: it is sent a policy that is not the platform's active one",
     [
       "public.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)",
-      "public.apply_eve_model_budget_override_for_session(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
-      "public.rollback_eve_model_policy_for_session(uuid, uuid, uuid)",
       "tenant_guard.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)",
+    ],
+  ],
+  [
+    "Refused: the seeded policy is not active",
+    [
+      "public.apply_eve_model_budget_override_for_session(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
       "tenant_guard.apply_eve_model_budget_override_for_session(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
+    ],
+  ],
+  [
+    "Refused: the platform has no active model policy to roll back",
+    [
+      "public.rollback_eve_model_policy_for_session(uuid, uuid, uuid)",
       "tenant_guard.rollback_eve_model_policy_for_session(uuid, uuid, uuid)",
     ],
   ],
