@@ -4,6 +4,7 @@ import {
   cpSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -87,6 +88,7 @@ function fixture() {
     "scripts/agent-hooks",
     "scripts/git/check-staged.mjs",
     "scripts/lib/format-options.mts",
+    "scripts/lib/quality-tools.mjs",
     "tooling/quality/format.mts",
   ]) {
     cpSync(file, path.join(root, file), { recursive: true });
@@ -192,6 +194,28 @@ test(
 
     rmSync(shim);
     expect(run(root, [process.execPath, verify], 1)).toContain("pre-push");
+  },
+);
+
+test(
+  "reports stale and missing quality tools even with working hooks",
+  { timeout },
+  () => {
+    const root = fixture();
+    run(root, ["bun", "run", "prepare"]);
+    const modules = path.join(root, "node_modules");
+    renameSync(modules, path.join(root, "original-modules"));
+    mkdirSync(path.join(modules, "ultracite"), { recursive: true });
+    writeFileSync(
+      path.join(modules, "ultracite/package.json"),
+      JSON.stringify({ version: "0.0.1" }),
+    );
+
+    const output = run(root, [process.execPath, verify], 1);
+    expect(output).toContain("ultracite");
+    expect(output).toContain("0.0.1");
+    expect(output).toContain("eslint-plugin-turbo");
+    expect(output).toContain("bun install --frozen-lockfile");
   },
 );
 

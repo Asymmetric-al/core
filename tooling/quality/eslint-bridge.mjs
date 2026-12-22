@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdtempSync,
   readFileSync,
@@ -18,6 +19,25 @@ import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 
+function lintStatus(code) {
+  return code === 0 || code === 1 ? code : 2;
+}
+
+async function runAll() {
+  const scripts = ["lint:residual", "lint:query", "lint:ui"];
+
+  const statuses = await Promise.all(
+    scripts.map(async (script) => {
+      const child = spawn("bun", ["run", script], { stdio: "inherit" });
+      const [code] = await once(child, "close");
+
+      return lintStatus(code);
+    }),
+  );
+
+  return Math.max(...statuses);
+}
+
 function runTool(command, args) {
   const result = spawnSync(command, args, {
     stdio: "inherit",
@@ -28,7 +48,7 @@ function runTool(command, args) {
     throw result.error;
   }
 
-  return result.status === 0 || result.status === 1 ? result.status : 2;
+  return lintStatus(result.status);
 }
 
 function checkedFile(file) {
@@ -69,14 +89,7 @@ function runBridge([mode, ...args]) {
   } else if (cwd !== root) {
     throw new Error("Run this bridge from the repository root.");
   } else if (mode === "all") {
-    return runTool("bun", [
-      "run",
-      "--parallel",
-      "--no-exit-on-error",
-      "lint:residual",
-      "lint:query",
-      "lint:ui",
-    ]);
+    return runAll();
   } else if (mode === "query-all") {
     return runTool(process.execPath, [
       path.join(root, "node_modules/turbo/bin/turbo"),
@@ -128,7 +141,7 @@ function runBridge([mode, ...args]) {
 
 if (invokedDirectly(import.meta.url)) {
   try {
-    process.exitCode = runBridge(process.argv.slice(2));
+    process.exitCode = await runBridge(process.argv.slice(2));
   } catch (error) {
     console.error(`ESLint bridge setup failed: ${error.message}`);
     process.exitCode = 2;

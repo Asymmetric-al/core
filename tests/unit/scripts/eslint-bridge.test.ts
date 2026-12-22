@@ -68,15 +68,18 @@ function run(cwd: string, command: string, ...args: string[]) {
 }
 
 test.each([
-  [1, 0, 0],
-  [0, 1, 0],
-  [0, 0, 1],
-  [2, 1, 0],
-  [1, 2, 0],
+  [0, 0, 0, 0],
+  [1, 0, 0, 1],
+  [0, 1, 0, 1],
+  [0, 0, 1, 1],
+  [2, 1, 0, 2],
+  [1, 2, 0, 2],
+  [1, 1, 2, 2],
+  [1, 0, 7, 2],
 ])(
-  "runs all bridges and preserves the first nonzero exit for %i, %i, %i",
+  "runs all bridges and prioritizes tool failures for %i, %i, %i (exit %i)",
   { timeout },
-  (residual, query, ui) => {
+  (residual, query, ui, expected) => {
     const names = ["lint:residual", "lint:query", "lint:ui"];
     const statuses = [residual, query, ui];
 
@@ -93,7 +96,7 @@ test.each([
     );
     const script = path.join(directory, "tooling/quality/eslint-bridge.mjs");
     const result = invoke(["all"], directory, script);
-    expect(result.status, result.output).toBe(residual || query || ui);
+    expect(result.status, result.output).toBe(expected);
 
     for (const name of names) {
       expect(result.output).toContain(`checked ${name}`);

@@ -25,7 +25,10 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
    `bun run verify:workspace-contract` and
    `node scripts/agent-hooks/verify-checkout.mjs`. The last command checks
    Git's effective hook path, the local launchers and the current `HUSKY`
-   setting. A separate host trust step may still be needed for edit feedback.
+   setting. Both checkout verification and pre-commit compare installed
+   quality tools with this worktree's package pins. After switching branches
+   or merging a lockfile change, run `bun install --frozen-lockfile` again.
+   A separate host trust step may still be needed for edit feedback.
 3. After a shell write, a Copilot or Antigravity edit, or any edit without
    complete feedback, run `bun run format:check <paths>` and for JS/TS
    `bun run lint:fast -- <paths>`. Quote each path separately. Verify the
@@ -90,8 +93,9 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   2 for tool or configuration failures. `tooling/quality/fix.mts` applies
   only audited mechanical Oxlint fixes followed by Oxfmt to named files or
   subdirectories. It refuses the repository root. Repair other findings by hand.
-- **Three narrow ESLint bridges.** After typed Oxlint passes, Bun runs
-  the three bridges in parallel and reports all failures. Query still checks
+- **Three narrow ESLint bridges.** After typed Oxlint passes, the launcher
+  runs the three bridges in parallel. A tool failure (exit 2) takes precedence
+  over findings (exit 1) from any other bridge. Query still checks
   one workspace at a time to bound memory. Query and residual lint use
   `tooling/quality/eslint-bridge.mjs`. Keep the root configuration fixed.
   The launcher rejects implicit suppression files and unapproved options.
