@@ -5,6 +5,9 @@ import { z } from "zod";
 
 import { runEveBuild } from "../../../packages/eve-runtime/scripts/build.mjs";
 
+import { spawnFixture } from "./support/spawn-fixture";
+import type { CommandFixture } from "./support/spawn-fixture";
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("Eve build dispatch", () => {
@@ -25,11 +28,14 @@ describe("Eve build dispatch", () => {
     "keeps service qualification full outside hosted preview when governance does not confirm release_disabled (%j)",
     (env) => {
       vi.spyOn(console, "log").mockReturnValue(undefined);
-      const spawn = vi.fn(() => ({ status: 1 }));
+      const spawn = vi.fn<CommandFixture>(() => ({ status: 1 }));
       runEveBuild({
-        environment: { ...env, CORE_EVE_BUILD_MODE: "artifacts" },
+        environment: {
+          ...env,
+          CORE_EVE_BUILD_MODE: "artifacts",
+        },
         service: true,
-        spawn,
+        spawn: spawnFixture(spawn),
       });
       expect(spawn).toHaveBeenCalledWith(
         process.execPath,
@@ -48,7 +54,7 @@ describe("Eve build dispatch", () => {
     "compiles hosted production service artifacts without sandbox prewarming only when persisted governance confirms release_disabled (%j)",
     (signals) => {
       const log = vi.spyOn(console, "log").mockReturnValue(undefined);
-      const spawn = vi.fn(() => ({ status: 0 }));
+      const spawn = vi.fn<CommandFixture>(() => ({ status: 0 }));
 
       const resolveProductionGovernance = vi.fn(() => ({
         allowed: false,
@@ -62,7 +68,7 @@ describe("Eve build dispatch", () => {
             CORE_EVE_BUILD_MODE: "full",
           },
           service: true,
-          spawn,
+          spawn: spawnFixture(spawn),
           resolveProductionGovernance,
         }),
       ).toBe(0);
@@ -90,7 +96,7 @@ describe("Eve build dispatch", () => {
     "keeps hosted production service builds on the full prewarm path when governance returns %j",
     (decision) => {
       vi.spyOn(console, "log").mockReturnValue(undefined);
-      const spawn = vi.fn(() => ({ status: 1 }));
+      const spawn = vi.fn<CommandFixture>(() => ({ status: 1 }));
       const resolveProductionGovernance = vi.fn(() => decision);
 
       expect(
@@ -101,7 +107,7 @@ describe("Eve build dispatch", () => {
             CORE_EVE_BUILD_MODE: "artifacts",
           },
           service: true,
-          spawn,
+          spawn: spawnFixture(spawn),
           resolveProductionGovernance,
         }),
       ).toBe(1);
@@ -116,7 +122,7 @@ describe("Eve build dispatch", () => {
 
   it("fails closed to full prewarming when the production governance lookup throws", () => {
     vi.spyOn(console, "log").mockReturnValue(undefined);
-    const spawn = vi.fn(() => ({ status: 1 }));
+    const spawn = vi.fn<CommandFixture>(() => ({ status: 1 }));
 
     const resolveProductionGovernance = vi.fn(() => {
       throw new Error("database unreachable");
@@ -130,7 +136,7 @@ describe("Eve build dispatch", () => {
           CORE_EVE_BUILD_MODE: "artifacts",
         },
         service: true,
-        spawn,
+        spawn: spawnFixture(spawn),
         resolveProductionGovernance,
       }),
     ).toBe(1);
@@ -142,7 +148,7 @@ describe("Eve build dispatch", () => {
   });
 
   it("never skips prewarm via governance on explicit full builds or non-Vercel production environments", () => {
-    const spawn = vi.fn(() => ({ status: 1 }));
+    const spawn = vi.fn<CommandFixture>(() => ({ status: 1 }));
 
     const resolveProductionGovernance = vi.fn(() => ({
       allowed: false,
@@ -152,13 +158,13 @@ describe("Eve build dispatch", () => {
     runEveBuild({
       environment: { VERCEL: "1", VERCEL_ENV: "production" },
       mode: "full",
-      spawn,
+      spawn: spawnFixture(spawn),
       resolveProductionGovernance,
     });
     runEveBuild({
       environment: { VERCEL_ENV: "production" },
       service: true,
-      spawn,
+      spawn: spawnFixture(spawn),
       resolveProductionGovernance,
     });
     runEveBuild({
@@ -168,7 +174,7 @@ describe("Eve build dispatch", () => {
         VERCEL_TARGET_ENV: "development",
       },
       service: true,
-      spawn,
+      spawn: spawnFixture(spawn),
       resolveProductionGovernance,
     });
 
@@ -183,11 +189,11 @@ describe("Eve build dispatch", () => {
   it.each([undefined, "full"])(
     "keeps ordinary/full builds on the required prewarm path (%s)",
     (mode) => {
-      const spawn = vi.fn(() => ({ status: 1 }));
+      const spawn = vi.fn<CommandFixture>(() => ({ status: 1 }));
 
       const status = runEveBuild({
         environment: { CORE_EVE_BUILD_MODE: mode },
-        spawn,
+        spawn: spawnFixture(spawn),
       });
 
       expect(spawn.mock.calls[0]?.[1]).toEqual([
@@ -200,13 +206,13 @@ describe("Eve build dispatch", () => {
 
   it("selects the supported skip option only for explicit artifacts", () => {
     vi.spyOn(console, "log").mockReturnValue(undefined);
-    const spawn = vi.fn(() => ({ status: 0 }));
+    const spawn = vi.fn<CommandFixture>(() => ({ status: 0 }));
 
     expect(
       runEveBuild({
         environment: { CORE_EVE_BUILD_MODE: "artifacts" },
         args: ["--profile", "profile.json"],
-        spawn,
+        spawn: spawnFixture(spawn),
       }),
     ).toBe(0);
     expect(spawn.mock.calls[0]?.[1]).toEqual([
@@ -232,7 +238,7 @@ describe("Eve build dispatch", () => {
     "compiles a hosted preview service without sandbox prewarming (%j)",
     (signals) => {
       vi.spyOn(console, "log").mockReturnValue(undefined);
-      const spawn = vi.fn(() => ({ status: 0 }));
+      const spawn = vi.fn<CommandFixture>(() => ({ status: 0 }));
       runEveBuild({
         environment: {
           VERCEL: "1",
@@ -240,7 +246,7 @@ describe("Eve build dispatch", () => {
           CORE_EVE_BUILD_MODE: "full",
         },
         service: true,
-        spawn,
+        spawn: spawnFixture(spawn),
       });
       expect(spawn).toHaveBeenCalledWith(
         process.execPath,
@@ -253,13 +259,16 @@ describe("Eve build dispatch", () => {
   it.each([false, true])(
     "rejects the SDK skip flag in full mode (service=%s)",
     (service) => {
-      const spawn = vi.fn(() => ({ status: 0 }));
+      const spawn = vi.fn<CommandFixture>(() => ({ status: 0 }));
       expect(() =>
         runEveBuild({
-          environment: { VERCEL: "1", VERCEL_ENV: "production" },
+          environment: {
+            VERCEL: "1",
+            VERCEL_ENV: "production",
+          },
           service,
           args: ["--skip-sandbox-prewarm"],
-          spawn,
+          spawn: spawnFixture(spawn),
         }),
       ).toThrow("--skip-sandbox-prewarm is only supported in artifacts mode.");
       expect(spawn).not.toHaveBeenCalled();
@@ -267,11 +276,11 @@ describe("Eve build dispatch", () => {
   );
 
   it("rejects an unknown mode without starting the SDK", () => {
-    const spawn = vi.fn();
+    const spawn = vi.fn<CommandFixture>();
     expect(() =>
       runEveBuild({
         environment: { CORE_EVE_BUILD_MODE: "other" },
-        spawn,
+        spawn: spawnFixture(spawn),
       }),
     ).toThrow("CORE_EVE_BUILD_MODE must be full or artifacts.");
     expect(spawn).not.toHaveBeenCalled();
@@ -280,10 +289,16 @@ describe("Eve build dispatch", () => {
   it("fails when the SDK cannot start or exits without a status", () => {
     const error = new Error("spawn failed");
     expect(() =>
-      runEveBuild({ environment: {}, spawn: () => ({ error }) }),
+      runEveBuild({
+        environment: {},
+        spawn: spawnFixture(() => ({ status: null, error })),
+      }),
     ).toThrow(error);
     expect(
-      runEveBuild({ environment: {}, spawn: () => ({ status: null }) }),
+      runEveBuild({
+        environment: {},
+        spawn: spawnFixture(() => ({ status: null })),
+      }),
     ).toBe(1);
   });
 

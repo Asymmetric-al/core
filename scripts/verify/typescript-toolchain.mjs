@@ -1,4 +1,5 @@
-import {
+import childProcess, { spawnSync } from "node:child_process";
+import fs, {
   existsSync,
   globSync,
   mkdirSync,
@@ -6,20 +7,31 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  compilerShim,
+  resolveCompilerCommand,
+  resolveLintBackend,
+} from "../../tooling/quality/compiler-identity.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const nativeVersion = "7.1.2";
+const upstreamCommit = "715a8bf8d11b6ffac48be74167ea8caefa09e7a7";
 
 const launcher = "tooling/quality/typecheck.mts";
 
-const namedCompiler = /\b(?:tsc|tsgo)\b/;
+const namedCompiler = /\b(?:_?tsc|tsgo|tsrs)\b/i;
+
+const bypass =
+  /--?(?:fast|noCheck|listFilesOnly|showConfig|dry|version|help|v|h)\b/i;
+
 const noInputs = 18_003;
 
 const generatedRouteTypes = ".next/types/**/*.ts";
@@ -89,69 +101,139 @@ export function validateCompilerToolchain(snapshot) {
   return snapshot;
 }
 
-// Bun's pinned Windows shim stores its target and Node launcher in UTF-16LE.
-// Verify that target instead of treating the .exe wrapper as a Unix symlink.
 export function resolveRootCompilerCommand(root, platform = process.platform) {
-  const bin = path.join(root, "node_modules", ".bin", "tsc");
-
-  if (platform !== "win32") {
-    return realpathSync(bin);
-  }
-
-  if (!existsSync(`${bin}.exe`) || !existsSync(`${bin}.bunx`)) {
-    return null;
-  }
-
-  const shim = readFileSync(`${bin}.bunx`);
-
-  if (shim.length < 16 || shim.length % 2) {
-    return null;
-  }
-
-  const flags = shim.readUInt16LE(shim.length - 2);
-
-  // Version 5, Node launcher, shebang present; bit 3 permits absolute targets.
-  if ((flags & ~8) !== ((2739 << 4) | 7)) {
-    return null;
-  }
-
-  const targetBytes = shim.readUInt32LE(shim.length - 10);
-  const launcherBytes = shim.readUInt32LE(shim.length - 6);
-
-  if (
-    !targetBytes ||
-    targetBytes % 2 ||
-    launcherBytes !== 10 ||
-    targetBytes + 4 + launcherBytes + 10 !== shim.length
-  ) {
-    return null;
-  }
-
-  if (
-    shim.toString("utf16le", targetBytes, targetBytes + 4) !== '"\0' ||
-    shim.toString("utf16le", targetBytes + 4, targetBytes + 14) !== "node "
-  ) {
-    return null;
-  }
-
-  const target = shim.toString("utf16le", 0, targetBytes);
-
-  if (target.includes("\0")) {
-    return null;
-  }
-
-  const resolved = path.resolve(
-    root,
-    "node_modules",
-    target.replaceAll("\\", path.sep),
-  );
-
-  return existsSync(resolved) ? realpathSync(resolved) : null;
+  return resolveCompilerCommand(root, "tsc", platform);
 }
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf-8"));
 
+function checkCompilerEnvironment() {
+  for (const [name, value] of Object.entries(process.env)) {
+    if (
+      /^(?:TSRS_|OXLINT_TSGOLINT_)/i.test(name) &&
+      !(name.toUpperCase() === "TSRS_FAST" && value === "0")
+    ) {
+      throw new Error(`Unexpected compiler override: ${name}`);
+    }
+  }
+}
+
+function checkOutput(command, args, expected, help = false) {
+  const result = spawnSync(command, args, {
+    encoding: "utf-8",
+    env: { ...process.env, TSRS_FAST: "0" },
+    shell: false,
+    timeout: 30_000,
+    windowsHide: true,
+  });
+
+  const label = [command, ...args].join(" ");
+
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      `${label} failed: ${result.error?.message ?? result.signal ?? `exit ${result.status}`}`,
+    );
+  }
+
+  const output = help ? result.stderr : result.stdout;
+  const unexpected = help ? result.stdout : result.stderr;
+
+  if (
+    unexpected ||
+    (help ? !output.startsWith(expected) : output.trim() !== expected)
+  ) {
+    throw new Error(`${label} expected "${expected}"`);
+  }
+}
+
+function verifyTsrsPort(name, manifest) {
+  if (
+    manifest.tsrs?.typescriptVersion !== nativeVersion ||
+    manifest.tsrs?.typescriptCommit !== upstreamCommit
+  ) {
+    throw new Error(
+      `${name} must port TypeScript ${nativeVersion} at ${upstreamCommit}`,
+    );
+  }
+}
+
+function platformBinary(manifestPath, name, relative) {
+  const owner = readJson(manifestPath);
+  let file;
+
+  try {
+    file = createRequire(manifestPath).resolve(`${name}/package.json`);
+  } catch (error) {
+    throw new Error(
+      `${manifestPath}: missing ${name} platform binary package`,
+      { cause: error },
+    );
+  }
+
+  const platform = readJson(file);
+
+  if (
+    owner.optionalDependencies?.[name] !== owner.version ||
+    platform.name !== name ||
+    platform.version !== owner.version
+  ) {
+    throw new Error(
+      `${manifestPath}: expected ${name} platform binary at version ${owner.version}`,
+    );
+  }
+
+  if (owner.name === "tsrs") {
+    verifyTsrsPort(name, platform);
+  } else if (platform.gitHead !== upstreamCommit) {
+    throw new Error(`${name} must come from TypeScript@${upstreamCommit}`);
+  }
+
+  const binary = path.join(
+    path.dirname(file),
+    process.platform === "win32" ? `${relative}.exe` : relative,
+  );
+
+  if (
+    !statSync(binary, { throwIfNoEntry: false })?.isFile() ||
+    realpathSync(binary) !== binary
+  ) {
+    throw new Error(`${name} must provide its platform binary at ${binary}`);
+  }
+
+  return binary;
+}
+
+function verifyTsrsExecutables(root, installed) {
+  const backend = resolveLintBackend(root);
+  const file = realpathSync(path.join(root, "node_modules/tsrs/package.json"));
+  const manifest = readJson(file);
+  verifyTsrsPort("TSRS", manifest);
+  const cli = path.join(path.dirname(file), "bin/tsrs");
+
+  if (
+    manifest.bin?.tsrs !== "./bin/tsrs" ||
+    resolveCompilerCommand(root, "tsrs") !== cli
+  ) {
+    throw new Error(`tsrs must resolve to ${cli}`);
+  }
+
+  const { getPlatformPackageName } = createRequire(file)("./lib/platform.js");
+  const name = getPlatformPackageName({ fs, childProcess });
+  const binary = platformBinary(file, name, "tsrs");
+  const expected = `Version ${nativeVersion} (tsrs ${installed}, microsoft/TypeScript@${upstreamCommit.slice(0, 12)})`;
+  checkOutput(binary, ["--version"], expected);
+  checkOutput(compilerShim(root, "tsrs"), ["--version"], expected);
+  checkOutput(
+    process.execPath,
+    [path.join(root, launcher), "--version"],
+    expected,
+  );
+  checkOutput(backend, ["--help"], "Usage: tsrs-lint headless", true);
+}
+
 export function verifyLintBackends(root, workspacePaths) {
+  checkCompilerEnvironment();
+
   const declared = readJson(path.join(root, "package.json")).devDependencies
     ?.tsrs;
 
@@ -217,34 +299,180 @@ export function verifyLintBackends(root, workspacePaths) {
     );
   }
 
+  verifyTsrsExecutables(root, installed);
+
   return installed;
+}
+
+const build = "node scripts/verify/ci-build.mjs";
+const baseUi = "tests/fixtures/base-ui-compliance/tsconfig.json";
+
+function rootCommands(root) {
+  const commands = new Map([
+    ["build", build],
+    ["build:strict", `${build} --strict`],
+    ["typecheck", "turbo run typecheck"],
+    [
+      "test:e2e:base-ui",
+      `node ${launcher} -p ${baseUi} && node node_modules/@playwright/test/cli.js test --config tests/fixtures/base-ui-compliance/playwright.config.ts`,
+    ],
+    [
+      "verify:typescript-toolchain",
+      "node scripts/verify/typescript-toolchain.mjs",
+    ],
+    [
+      "verify:workspace-contract",
+      "node scripts/verify-workspace-contract.mjs && node scripts/verify/typescript-toolchain.mjs && bun run verify:pdf-package-provenance",
+    ],
+  ]);
+
+  for (const app of ["admin", "donor", "missionary", "factory-console"]) {
+    const workspace = app === "missionary" ? "missionary-app" : app;
+    commands.set(`build:${app}`, `${build} --app ${app}`);
+    commands.set(`build:${app}:strict`, `${build} --app ${app} --strict`);
+    commands.set(
+      `typecheck:${app}`,
+      `turbo run typecheck --filter=@asym/${workspace}`,
+    );
+  }
+
+  const inventory = readJson(
+    path.join(root, "tooling/quality/program-inventory.json"),
+  );
+
+  const projects = inventory.programs
+    .filter(
+      ({ role, gate }) =>
+        role === "typecheck" &&
+        gate === "bun run typecheck (typecheck:programs)",
+    )
+    .map(({ config }) => config);
+
+  const required = [
+    "tsconfig.root.json",
+    "scripts/tsconfig.json",
+    "tooling/tsconfig.json",
+    baseUi,
+  ];
+
+  if (
+    required.some((config, index) => projects[index] !== config) ||
+    new Set(projects).size !== projects.length ||
+    projects
+      .slice(required.length)
+      .some(
+        (project) =>
+          !/^tests\/(?:[\w-]+\/)*tsconfig(?:\.[\w-]+)?\.json$/.test(project),
+      )
+  ) {
+    throw new Error(
+      "Unexpected typecheck:programs project list in tooling/quality/program-inventory.json",
+    );
+  }
+
+  commands.set(
+    "typecheck:programs",
+    projects.map((config) => `node ${launcher} -p ${config}`).join(" && "),
+  );
+
+  return commands;
+}
+
+function workspaceCommands(root, file, manifest) {
+  const commands = new Map();
+
+  if (
+    !manifest.devDependencies?.typescript &&
+    !manifest.dependencies?.typescript &&
+    !manifest.scripts?.typecheck
+  ) {
+    return commands;
+  }
+
+  const folder = path.posix.dirname(file);
+  const check = `node ${path.posix.relative(folder, launcher)} --noEmit`;
+
+  const next = nextConfigs.some((config) =>
+    existsSync(path.join(root, folder, config)),
+  );
+
+  commands.set("typecheck", next ? `next typegen && ${check}` : check);
+
+  if (folder === "packages/eve-runtime") {
+    commands.set("build", "node scripts/build.mjs");
+
+    for (const mode of ["artifacts", "full", "service"]) {
+      commands.set(`build:${mode}`, `node scripts/build.mjs --${mode}`);
+    }
+  } else if (folder === "apps/admin") {
+    commands.set(
+      "build",
+      "node ../../scripts/cms/check-payload-database-config.mjs && next build",
+    );
+  } else if (folder === "apps/factory-console") {
+    commands.set("build", "next build --webpack");
+  } else {
+    commands.set("build", next ? "next build" : check);
+  }
+
+  return commands;
 }
 
 export function verifyTypecheckScripts(root, workspacePaths) {
   let launched = 0;
 
-  for (const file of ["package.json", ...workspacePaths]) {
-    const scripts = readJson(path.join(root, file)).scripts ?? {};
+  for (const relative of ["package.json", ...workspacePaths]) {
+    const file = relative.replaceAll("\\", "/");
+    const manifest = readJson(path.join(root, file));
+    const scripts = manifest.scripts ?? {};
+
+    const commands =
+      file === "package.json"
+        ? rootCommands(root)
+        : workspaceCommands(root, file, manifest);
 
     for (const [name, script] of Object.entries(scripts)) {
       if (typeof script !== "string") {
-        continue;
+        throw new TypeError(`${file}: script ${name} must be a command`);
       }
 
       if (namedCompiler.test(script)) {
         throw new Error(
-          `${file}: script ${name} names a TypeScript compiler (tsc or tsgo); type checks run through ${launcher}`,
+          `${file}: script ${name} names a TypeScript compiler (tsc, tsgo or tsrs); type checks run through ${launcher}`,
         );
       }
 
-      if (script.includes(launcher)) {
+      if (
+        /\b(?:TSRS_|OXLINT_TSGOLINT_)|--?noCheck\b/i.test(script) ||
+        (/\btypecheck\b/i.test(script) && bypass.test(script))
+      ) {
+        throw new Error(
+          `${file}: script ${name} overrides the compiler or type-check mode`,
+        );
+      }
+
+      if (
+        !commands.has(name) &&
+        (/^(?:build|typecheck)(?::|$)/i.test(name) ||
+          /\btypecheck\.mts\b/i.test(script))
+      ) {
+        throw new Error(
+          `${file}: script ${name} is not an approved build or type-check command`,
+        );
+      }
+    }
+
+    for (const [name, expected] of commands) {
+      if (scripts[name] !== expected) {
+        throw new Error(
+          `${file}: script ${name} must be exactly "${expected}"`,
+        );
+      }
+
+      if (expected.includes(launcher)) {
         launched += 1;
       }
     }
-  }
-
-  if (!launched) {
-    throw new Error(`No script type-checks through ${launcher}`);
   }
 
   return launched;
@@ -361,6 +589,57 @@ export function verifyRouteTypes(root, workspacePaths) {
   return apps.map((file) => file.replaceAll("\\", "/"));
 }
 
+function verifyNativeExecutables(installations) {
+  const name = `@typescript/typescript-${process.platform}-${process.arch}`;
+  const expected = `Version ${nativeVersion}`;
+  const checked = new Set();
+
+  for (const { directory, file } of installations) {
+    const manifest = readJson(file);
+    const owned = path.dirname(file);
+    const target = path.join(owned, "bin/tsc");
+
+    if (
+      manifest.name !== "typescript" ||
+      manifest.bin?.tsc !== "./bin/tsc" ||
+      resolveRootCompilerCommand(directory) !== target
+    ) {
+      throw new Error(`${directory}: tsc must resolve to ${target}`);
+    }
+
+    if (manifest.gitHead !== upstreamCommit) {
+      throw new Error(`${file} must come from TypeScript@${upstreamCommit}`);
+    }
+
+    const cli = path.join(owned, "lib/tsc.js");
+
+    if (!checked.has(cli)) {
+      const binary = platformBinary(file, name, "lib/tsc");
+
+      if (!checked.has(binary)) {
+        checkOutput(binary, ["--version"], expected);
+        checked.add(binary);
+      }
+
+      if (realpathSync(cli) !== cli) {
+        throw new Error(`${file} must own ${cli}`);
+      }
+
+      checkOutput(process.execPath, [cli, "--version"], expected);
+      checked.add(cli);
+    }
+
+    const shim = compilerShim(directory, "tsc");
+
+    const command = realpathSync(shim);
+
+    if (!checked.has(command)) {
+      checkOutput(shim, ["--version"], expected);
+      checked.add(command);
+    }
+  }
+}
+
 export function verifyCompilerToolchain(root = repoRoot) {
   const rootPackage = readJson(path.join(root, "package.json"));
   const require = createRequire(path.join(root, "package.json"));
@@ -369,6 +648,7 @@ export function verifyCompilerToolchain(root = repoRoot) {
   const nativeManifestPath = require.resolve("@typescript/native/package.json");
   const nativePackage = readJson(nativeManifestPath);
   const nativeDirectory = path.dirname(nativeManifestPath);
+  const installations = [{ directory: root, file: nativeManifestPath }];
 
   const parserRequire = createRequire(
     require.resolve("@typescript-eslint/parser"),
@@ -400,18 +680,19 @@ export function verifyCompilerToolchain(root = repoRoot) {
       return [];
     }
 
-    const workspaceRequire = createRequire(file);
+    const installed = createRequire(file).resolve("typescript/package.json");
+    installations.push({ directory: path.dirname(file), file: installed });
 
     return [
       {
         path: relative.replaceAll("\\", "/"),
         declared,
-        installed: workspaceRequire("typescript/package.json").version,
+        installed: readJson(installed).version,
       },
     ];
   });
 
-  return validateCompilerToolchain({
+  const snapshot = validateCompilerToolchain({
     tsrs: verifyLintBackends(root, workspacePaths),
     tsrsTypescript: readJson(path.join(root, "node_modules/tsrs/package.json"))
       .tsrs?.typescriptVersion,
@@ -436,7 +717,7 @@ export function verifyCompilerToolchain(root = repoRoot) {
       installed: nativePackage.version,
       rootCommandMatches:
         resolveRootCompilerCommand(root) ===
-        realpathSync(path.join(nativeDirectory, nativePackage.bin.tsc)),
+        path.join(nativeDirectory, "bin/tsc"),
     },
     parser: {
       apiPath: realpathSync(estreeRequire.resolve("typescript")),
@@ -444,6 +725,10 @@ export function verifyCompilerToolchain(root = repoRoot) {
     },
     workspaces,
   });
+
+  verifyNativeExecutables(installations);
+
+  return snapshot;
 }
 
 if (invokedDirectly(import.meta.url)) {

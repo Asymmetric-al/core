@@ -28,6 +28,8 @@ vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://links.example.test");
 });
 
+let sessionUser: { id: string; email: string } | null = null;
+
 const h = {
   open: vi.fn<() => Promise<ReturnType<typeof opening> | { status: string }>>(),
   confirm:
@@ -37,13 +39,12 @@ const h = {
   advance: vi.fn(),
   answer:
     vi.fn<(name: string, args: unknown) => { data: unknown; error: unknown }>(),
-  user: { current: null as { id: string; email: string } | null },
-  order: [] as string[],
-  calls: [] as {
+  order: new Array<string>(),
+  calls: new Array<{
     name: string;
     args: unknown;
     headers: Record<string, string>;
-  }[],
+  }>(),
 };
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -241,8 +242,8 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
     request.headers.get("authorization") === "Bearer unit-session"
   ) {
     if (endpoint === "GET https://example.supabase.co/auth/v1/user") {
-      return h.user.current
-        ? Response.json(h.user.current)
+      return sessionUser
+        ? Response.json(sessionUser)
         : Response.json({ message: "Signed out" }, { status: 403 });
     }
 
@@ -283,7 +284,7 @@ beforeEach(() => {
     fn.mockReset();
   }
 
-  h.user.current = USER;
+  sessionUser = USER;
   h.open.mockResolvedValue(opening());
   h.confirm.mockImplementation(async () => {
     h.order.push("confirm");
@@ -324,7 +325,7 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     expect(view.form?.password).toBeUndefined();
 
     for (const someone of [null, SOMEONE]) {
-      h.user.current = someone;
+      sessionUser = someone;
       const signIn = await producer().landing(context());
       expect(signIn.form).toBeUndefined();
       expect(signIn.link).toEqual({ href: "/login", label: "Sign in" });
@@ -418,13 +419,13 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
 
   it("redeems nothing for a browser signed in as anyone else or not at all, or for another step, and keeps the landing for after sign-in", async () => {
     for (const someone of [null, SOMEONE]) {
-      h.user.current = someone;
+      sessionUser = someone;
       const response = await producer().act(context(), form({ step: "claim" }));
       expect(response.status).toBe(401);
       expect(clearsLanding(response)).toBe(false);
     }
 
-    h.user.current = USER;
+    sessionUser = USER;
     expect(
       (await producer().act(context(), form({ step: "password" }))).status,
     ).toBe(410);

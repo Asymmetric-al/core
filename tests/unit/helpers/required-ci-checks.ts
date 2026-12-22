@@ -1,40 +1,3 @@
-/**
- * Structural guard: a required status check must not be able to pass while
- * the work it stands for failed. It reads parsed workflow documents, so it can
- * be exercised against fixtures and against the real workflows; the one thing
- * it runs is `e2e-smoke-gate`'s shell script, under bash, once per outcome of
- * the jobs it gates.
- *
- * It is a heuristic: it reads other run scripts as text and evaluates
- * conditions only for the events in {@link EVENT_SCENARIOS}. The exact step pins in
- * `workflow-yaml.ts` (`PINNED_STEP_BODIES`, `PINNED_JOB_IFS`) remain the
- * backstop for the `migrate` job.
- *
- * A step of a required job, or of a job it needs, must run on every develop
- * event (a pull request into develop, a push to develop, the merge queue)
- * when every job it needs succeeded. Its `steps` context holds each earlier
- * step id with the outcome that step has on that event in a healthy job
- * (`success` where its own condition holds, `skipped` where it does not, and
- * absent where its condition cannot be judged), and its `github` context holds
- * only {@link FIXED_MEMBERS}, what one develop event fixes; any other read
- * (a head ref, a pull request number, the actor, a variable) is reported, and
- * required jobs' own conditions get the same contexts. Three kinds of step
- * are by design and pass: one whose condition is exactly `failure()`; the
- * fork reject (the pinned fork-only condition and exactly the two pinned
- * lines); and the steps {@link EVENT_ALTERNATIVES} names, each carried by
- * one step, of which at least one must run on every develop event. A step
- * that uses a local action is reported unless the loader expanded it; step
- * ids inside an expanded action are read as job steps. Every workflow file
- * is read for the context rule: a guarded job reports exactly its required
- * context (no `name:` other than its id, no matrix), and no other job
- * reports one.
- *
- * Known limits, older than these rules: the run-line scan is a denylist and
- * misses, among others, a pipe without `pipefail`, `|| exit 00`, `if ! cmd`,
- * `trap 'exit 0' EXIT`, a trailing `&`, and `|| true` inside a quoted
- * command substitution; and work placed under exactly `failure()` is
- * accepted, although it never runs on a green job.
- */
 import type { ExprValue } from "./github-expression";
 import { isObject, isString } from "./workflow-values";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
@@ -45,6 +8,9 @@ import {
   gateEnforcementProblems,
   ifExpression,
   isAlwaysExpression,
+  isQueueGateExpression,
+  isQueueTestExpression,
+  leavesTestsToQueue,
   isPinnedForkRejectIf,
   jobCallsReusableWorkflow,
   needsList,
@@ -82,6 +48,12 @@ export const REQUIRED_CHECKS = {
   ],
 } as const;
 
+const LEFT_TO_THE_QUEUE: ReadonlySet<string> = new Set([
+  "migrate",
+  ...REQUIRED_CHECKS[API_CONTRACT],
+  ...REQUIRED_CHECKS[LOCAL_SUPABASE],
+]);
+
 type EventAlternatives = Readonly<
   Record<string, Readonly<Record<string, readonly (readonly string[])[]>>>
 >;
@@ -101,6 +73,7 @@ type Gate = {
   workflow: string;
   /** Jobs the gate must need and read; "every-other-job" = all other jobs of its workflow. */
   gates: "every-other-job" | readonly string[];
+  skippedWithTests?: true;
   /** Jobs of the workflow that are advisory by design and may stay ungated. */
   advisory?: readonly string[];
   /**
@@ -124,6 +97,7 @@ export const GATES = {
   "e2e-smoke-gate": {
     workflow: CII,
     gates: SMOKE_GATE_NEEDS,
+    skippedWithTests: true,
     failsUnlessAllSucceed: true,
   },
 } satisfies Readonly<Record<string, Gate>>;
@@ -195,6 +169,10 @@ const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
       }
     }
   },
+);
+
+const DEVELOP_TEST_EVENTS = DEVELOP_EVENTS.filter(
+  (scenario) => !leavesTestsToQueue(scenario),
 );
 
 /** Every job the given job needs, as having succeeded. */
@@ -281,13 +259,11 @@ function unprovable(error: unknown): string {
   return member === undefined ? reason : `reads ${member}`;
 }
 
-/**
- * A skipped job reports success to branch protection, so a required job's
- * own `if` must hold on every develop event once every job it needs has
- * succeeded. A condition the event model cannot evaluate fails closed.
- */
 function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
-  if (job.if === undefined) {
+  if (
+    job.if === undefined ||
+    (LEFT_TO_THE_QUEUE.has(id) && isQueueTestExpression(ifExpression(job)))
+  ) {
     return [];
   }
 
@@ -825,7 +801,13 @@ function gateProblems(
   const problems: string[] = [];
   const at = `${gate.workflow} ${gateId}`;
 
-  if (!isAlwaysExpression(ifExpression(job))) {
+  if (gate.skippedWithTests) {
+    if (!isQueueGateExpression(ifExpression(job))) {
+      problems.push(
+        `${at}: if is not the merge-queue rule, so a skipped gate could report success for tests that ran`,
+      );
+    }
+  } else if (!isAlwaysExpression(ifExpression(job))) {
     problems.push(
       `${at}: if is not always(), so a skipped gate reports success`,
     );
@@ -851,7 +833,12 @@ function gateProblems(
     problems.length === 0 &&
     isFalseOrUnset(job["continue-on-error"])
   ) {
-    const ran = gateEnforcementProblems(job, gated, DEVELOP_EVENTS);
+    const ran = gateEnforcementProblems(
+      job,
+      gated,
+      gate.skippedWithTests ? DEVELOP_TEST_EVENTS : DEVELOP_EVENTS,
+    );
+
     const outcomes = ran.map((p) => p.slice(p.indexOf(": ") + 2));
     problems.push(...[...new Set(outcomes)].map((p) => `${at}: ${p}`));
   }

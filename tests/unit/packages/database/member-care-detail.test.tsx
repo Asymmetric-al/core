@@ -45,6 +45,8 @@ test("treats a real 404 as a successful missing profile without retrying", async
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(result.current.data).toEqual({
     personnel: null,
+    openGoalCount: 0,
+    next: {},
     activities: [],
     privateNotes: [],
     goals: [],
@@ -138,6 +140,8 @@ test("refreshes the profile, overview and last contact after logging contact", a
       if (input === "/api/admin/member-care/directory/member") {
         return Response.json({
           personnel,
+          openGoalCount: 0,
+          next: {},
           activities,
           privateNotes: [],
           goals: [],
