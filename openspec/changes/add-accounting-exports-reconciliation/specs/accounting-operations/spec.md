@@ -5,7 +5,9 @@
 Define the contract for the accounting handoff: one Accounting Operations
 boundary and Ready for Accounting workspace that turn gift, settlement, bank,
 and expense facts into immutable balanced accounting releases for QuickBooks
-Online or Xero, without becoming a second general ledger.
+Online or Xero, without becoming a second general ledger beside those books. A
+Legal Entity with Native books uses the same releases and posts them to Core's own
+ledger (`fund-accounting-ledger`).
 
 ## ADDED Requirements
 
@@ -13,7 +15,7 @@ Online or Xero, without becoming a second general ledger.
 
 The product MUST expose one tenant-, actor-, environment-, and Legal-Entity- scoped Accounting Operations boundary and one derived **Ready for Accounting** workspace for settlement evidence, Bank Match, Accounting Releases, QBO/Xero delivery, packages, and accounting exceptions.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-cf15666ac17a7aff5a87` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-c329ecc658a2e8b2c597` MUST apply without exception.
 
 #### Scenario: Staff inspect one ordinary accounting handoff
 
@@ -186,9 +188,9 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-cf15666ac1
 
 ### Requirement: D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always
 
-Every Accounting Release MUST freeze exact source coverage, one Accounting Posting Intent, one balanced Canonical Accounting Effect, governing version pins, one Accounting Destination Connection, one Provider Delivery Plan, and one exclusive delivery lane.
+Every Accounting Release MUST freeze exact source coverage, one Accounting Posting Intent, one balanced Canonical Accounting Effect, governing version pins, and the books and writer it belongs to.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-fd4cc1aa483445234021` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-6a40ead24d0595a6c35d` MUST apply without exception.
 
 #### Scenario: Direct delivery succeeds with exact readback
 
@@ -623,11 +625,11 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-a921458317
   is blocked or uses only the truthful bounded mode
 - AND an actionable ingestion exception is visible
 
-### Requirement: D10 Bank Match Is Bounded And Source-labelled While QBO Or Xero Retains Final Reconciliation
+### Requirement: D10 Bank Match Is Bounded And Source-labelled And Never Final Reconciliation
 
 Phase 20 MUST derive immutable **Expected Bank Arrivals** from supported processor transfers and posted offline Deposit Groups without promoting them to bank truth.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-e9a9f7d0712ff3e20eac` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-6c46d02714515f92a71f` MUST apply without exception.
 
 #### Scenario: Statement import produces one exact match
 
@@ -635,7 +637,8 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-e9a9f7d071
   under the active policy with no competing candidate
 - WHEN matching runs
 - THEN the product may create an automatic Bank Match with exact provenance
-- AND it still labels final QBO/Xero reconciliation as externally owned
+- AND it still labels final reconciliation as owned by the Legal Entity's books of
+  record
 
 #### Scenario: Several expectations compose one bank deposit
 
@@ -665,7 +668,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-e9a9f7d071
 
 An Accounting Release that has crossed its release fence MUST never reopen or mutate.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-216f9243a36d5f7f6546` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-20f6160ff6db5dd3b862` MUST apply without exception.
 
 #### Scenario: A current-period correction is permitted
 

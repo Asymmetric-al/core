@@ -9,11 +9,13 @@ OpenSpec and this proposed capability delta follow the repository source-of-
 truth order.
 
 Phase 20 is an accounting handoff and operations product. It does not become
-the tenant's general ledger. Source domains continue to own gifts, allocations,
+the general ledger of a Legal Entity whose books are External. For Native books
+it supplies the release, and Core's ledger posts it
+([ADR-0246](../../../docs/adr/0246-native-nonprofit-fund-accounting-ledger.md)). Source domains continue to own gifts, allocations,
 offline batches, corrections, expenses, reimbursements, and Field Accounts.
-Stripe owns processor evidence, a bank owns posted bank evidence, and QBO or
-Xero owns provider-native accounting objects, period locks, the books, and
-final reconciliation.
+Stripe owns processor evidence, and a bank owns posted bank evidence. For
+External books QBO or Xero owns provider-native accounting objects, period
+locks, the books, and final reconciliation.
 
 ## Public Application Boundary
 
@@ -47,14 +49,14 @@ infrastructure, not an actor.
 The Accounting Operations product coordinates, but does not merge, these
 authorities:
 
-| Context               | Authority                                                                                                                           |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Source domains        | Canonical contribution, allocation, batch, correction, expense, payment, and receipt facts                                          |
-| Stripe evidence       | Balance transactions, fees, refunds, disputes, transfers, payout evidence, currencies, and provider conversion                      |
-| Bank evidence         | Posted bank observations and their provenance                                                                                       |
-| Accounting Operations | Immutable Accounting Releases, mappings, release cadence, Bank Match, provider delivery evidence, exceptions, and cutover ownership |
-| QBO or Xero           | Provider-native accounting objects, organization capabilities, accounting locks, provider edits, and final books reconciliation     |
-| Mission Control       | Human assignment, comments, due dates, reminders, and follow-up status                                                              |
+| Context                         | Authority                                                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Source domains                  | Canonical contribution, allocation, batch, correction, expense, payment, and receipt facts                                          |
+| Stripe evidence                 | Balance transactions, fees, refunds, disputes, transfers, payout evidence, currencies, and provider conversion                      |
+| Bank evidence                   | Posted bank observations and their provenance                                                                                       |
+| Accounting Operations           | Immutable Accounting Releases, mappings, release cadence, Bank Match, provider delivery evidence, exceptions, and cutover ownership |
+| QBO or Xero, for External books | Provider-native accounting objects, organization capabilities, accounting locks, provider edits, and final books reconciliation     |
+| Mission Control                 | Human assignment, comments, due dates, reminders, and follow-up status                                                              |
 
 Every imported or derived fact retains its authority, source identifier,
 version, observed time, and exact tenant and Legal Entity. Agreement may be
@@ -165,7 +167,7 @@ posting owner. It must prove that the Phase 15 disposition and derivative D21
 Field Account effect cannot both post for the same economic coverage.
 Brokerage, liquidation, appraisal, valuation, custody, transfer, sale, and
 other noncash-disposition costs cannot enter the D19 processor-cost manifest or
-the Phase 21 D20 cost lane. QBO/Xero and the tenant's accountant own asset
+the Phase 21 D20 cost lane. The Legal Entity's books of record and its accountant own asset
 derecognition, gain/loss, cash, fees, periods, books, and final reconciliation.
 There is no current posting, artifact, or adapter fallback for this family.
 
@@ -583,8 +585,9 @@ Phase 20 remains dark for a destination or lane until all applicable gates pass:
 
 ## Explicit Non-goals
 
-- A second ledger, bank register, close workflow, or provider reconciliation
-  screen.
+- A ledger beside External books, a bank register, a close workflow, or a provider
+  reconciliation screen. Native books are a separate change
+  (`add-native-fund-accounting-ledger`).
 - A universal journal recipe, arbitrary accounting DSL, generic OAuth product,
   generic bank-feed platform, or custom retry console.
 - Provider-neutral behavior that hides real QBO/Xero differences.

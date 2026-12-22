@@ -89,6 +89,11 @@
       provider-credential, and expense-handoff writer. Record one source-family
       posting owner and keep only that source family dark until its cutover
       proof exists; other certified families may proceed independently.
+- [ ] 1.4 Before the first delivery to QBO or Xero, make every release name the
+      books and the writer it belongs to. Needs group 2 of
+      `add-native-fund-accounting-ledger`. Prove that a Legal Entity whose books are
+      Not managed in Core gets no release, and that a release for Native books has
+      no delivery lane.
 
 ## 2. Public Service And Canonical Persistence
 

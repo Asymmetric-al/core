@@ -1064,3 +1064,286 @@ Delivery MUST retain provider identities, exact readback, and later drift.
 <!-- END CONTRACT -->
 
 <!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-20f6160ff6db5dd3b862"></a>
+
+## D11 Released Accounting Is Corrected Only With Policy-permitted Compensating Releases
+
+<!-- BEGIN CONTRACT {"id":"20f6160ff6db5dd3b862","name":"D11 Released Accounting Is Corrected Only With Policy-permitted Compensating Releases"} -->
+
+An Accounting Release that has crossed its release fence MUST never reopen or
+mutate. A later source-owned correction MUST create a new signed source effect
+and, when accounting action is required, one source- and cause-linked
+**Compensating Accounting Release**.
+
+One immutable, prospective, accountant-confirmed **Correction Posting Policy
+Version** MUST define permitted treatments and posting periods. Source-
+effective, discovery, accounting-effective, and provider-posting dates MUST be
+preserved independently. Staff MAY choose only a currently permitted
+treatment; Asym MUST NOT silently backdate, choose a period, change provider
+locks, store a close password, or determine materiality. For External books it
+also MUST NOT prepare a restatement. For Native books an earlier-year error
+follows the `fund-accounting-ledger` capability, where a person approves the
+correction and the statements are issued again as restated.
+
+The closed **Correction Cause** catalog MUST contain exactly: subsequent
+economic event; source fact correction; accounting policy or mapping
+correction; delivery duplicate or omission; provider record drift; and
+potential prior-period error. Potential prior-period error MUST always remain
+accountant-owned. When policy permits exactly one treatment and period, the
+product MUST recommend it quietly. When several are permitted, authorized
+staff MUST choose only among them and MUST record a concise reason when
+departing from the recommendation. When none is permitted, delivery MUST
+remain blocked.
+
+QBO and Xero delivery MUST use the active provider-native recipe, operation-
+granular idempotency, read-before-retry after ambiguity, exact readback, and
+drift detection. A locked or provider-rejected period MUST remain accountant-
+owned exception work.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-6a40ead24d0595a6c35d"></a>
+
+## D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always
+
+<!-- BEGIN CONTRACT {"id":"6a40ead24d0595a6c35d","name":"D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always"} -->
+
+Every Accounting Release MUST freeze exact source coverage, one Accounting
+Posting Intent, one balanced Canonical Accounting Effect, governing version
+pins, and the books and writer it belongs to. A release for External books MUST
+also freeze one Accounting Destination Connection, one Provider Delivery Plan,
+and one exclusive delivery lane. A release for Native books MUST be posted to
+Core's ledger and MUST NOT have a connection, a delivery plan, or a delivery
+lane. A release MUST never change after creation and MUST NOT be both posted and
+delivered.
+
+Every release MUST create one logical, immutable, human-inspectable and
+machine-verifiable **Accounting Evidence Artifact**, regardless of delivery
+lane. Its identity, manifest, schema and version, digests, lineage, control
+totals, outcomes, hold state, disposal evidence, and tombstone MUST remain
+append-only. Protected payload bytes MUST follow purpose-owned retention,
+legal/privacy holds, and audited staged disposal; byte disposal MUST NOT
+rewrite the release or surviving evidence record. The artifact proves release
+meaning, balance, lineage, and control totals; it does not claim provider
+import or reconciliation.
+
+The release fence MUST be one short database transaction that reauthorizes and
+revalidates the frozen graph, writes the immutable release and transactional
+outbox admissions, and then commits. It MUST NOT perform source or provider
+network I/O, generate artifact bytes, or call a queue. Those effects begin only
+after commit.
+
+Direct QBO/Xero delivery and staff-mediated provider import MUST be mutually
+exclusive for one release. Delivery, provider acceptance, exact readback,
+staff-reported import, verification, drift, Bank Match, and final
+reconciliation MUST remain separate evidence axes. Unknown provider outcomes
+MUST block blind replay.
+
+The original release and its selected lane MUST remain immutable. A separately
+identified, lineage-linked recovery successor MAY select another currently
+certified lane only for the exact units positively proved neither delivered nor
+imported and only when duplicate-prevention proof is complete. An unknown,
+partial, or merely staff-assumed outcome MUST NOT authorize a cross-lane
+successor.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-6c46d02714515f92a71f"></a>
+
+## D10 Bank Match Is Bounded And Source-labelled And Never Final Reconciliation
+
+<!-- BEGIN CONTRACT {"id":"6c46d02714515f92a71f","name":"D10 Bank Match Is Bounded And Source-labelled And Never Final Reconciliation"} -->
+
+Phase 20 MUST derive immutable **Expected Bank Arrivals** from supported
+processor transfers and posted offline Deposit Groups without promoting them to
+bank truth. It MUST record posted **Bank Evidence Observations** with exact
+source lane and provenance from reviewed statement import, optional certified
+read-only connection, or explicit staff-confirmed evidence.
+
+A **Bank Match** MAY allocate one-to-one, many-to-one, one-to-many, or partially
+between expectations and observations only within one tenant, Legal Entity,
+bank-account binding, currency, direction, and posted-state scope. Integer-
+minor-unit conservation, no over-allocation, and no double consumption MUST be
+enforced.
+
+Deterministic automation MAY confirm only an exact unambiguous match under a
+versioned policy. Similar amount, date, description, or reference MAY rank
+candidates but MUST NOT silently prove a match. Pending, ambiguous, stale,
+changed, removed, or residual evidence MUST remain visible. Bank Match MUST
+never claim final bank reconciliation or period close. QBO or Xero owns both for
+External books, and Core's ledger owns both for Native books. The bank
+reconciliation of Native books MUST be a separate feature and MUST NOT change
+what a Bank Match means.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-c329ecc658a2e8b2c597"></a>
+
+## D1 One Accounting Doorway Coordinates Bounded Contexts Without Merging Truth
+
+<!-- BEGIN CONTRACT {"id":"c329ecc658a2e8b2c597","name":"D1 One Accounting Doorway Coordinates Bounded Contexts Without Merging Truth"} -->
+
+The product MUST expose one tenant-, actor-, environment-, and Legal-Entity-
+scoped Accounting Operations boundary and one derived **Ready for Accounting**
+workspace for settlement evidence, Bank Match, Accounting Releases, QBO/Xero
+delivery, packages, and accounting exceptions.
+
+Source domains MUST remain authoritative for canonical gifts, allocations,
+offline batches, corrections, expenses, reimbursements, and Field Account
+facts. Stripe MUST remain authoritative for processor evidence; the bank for
+posted bank evidence; and, for a Legal Entity whose books are External, QBO or
+Xero for provider-native accounting objects, period locks, final books
+reconciliation, and the books. For a Legal Entity whose books are Native, Core's
+ledger MUST hold that authority over its own entries, periods, final
+reconciliation, and books, as the `fund-accounting-ledger` capability states.
+Phase 20 MUST label and retain each authority rather than collapsing them into
+one financial status.
+
+Each source-purpose family MUST remain structurally dark until its exact
+predecessor-owned occurrence and version contract exists: Phase 13 for posted
+contribution and ledger facts, Phase 14 for admitted credit-owned adjustments,
+Phase 15 for frozen offline Deposit Groups and canonical noncash asset-lot and
+disposition source facts, and Phase 21 for approved expense and payment
+handoffs. Phase 13 MUST remain authoritative for the original noncash
+Contribution and donor-facing truth; Phase 14 recognition credit MUST NOT be
+treated as disposition or proceeds truth. Phase 21 D5 support-reallocation
+work, including a
+close-covered occurrence, MUST remain unsupported and structurally dark in this
+generation until a later separately approved Phase 20 change certifies its
+exact source schema, accountant-confirmed semantics, Posting Profile recipe,
+and D17 owner. One unavailable predecessor MUST keep only its dependent family
+dark; it MUST NOT block unrelated certified families or be bypassed through a
+compatibility shim or direct table coupling.
+
+Phase 21 D20 organization-support-cost observations, economic roots, bearing
+policies, applications, determinations, manifests, carryforwards, Field Account
+Funding Coverage, closed effects, and the **Support Cost Accounting Candidate
+Handoff** MUST remain unsupported and structurally dark in this generation.
+They MUST NOT create a D18 source, Accounting Posting Intent, Accounting
+Release, delivery artifact, or provider operation. Phase 20 D19 MUST remain the
+exclusive processor-cost attribution and treatment lane; D20 MUST NOT re-admit
+or duplicate an exact provider cost or Processor Cost Attribution Manifest. A
+later Phase 20 change MUST separately certify the exact D20 source schema,
+accountant-confirmed semantics, close-covered occurrence contract, compatible
+Posting Profile recipe, positive unposted or differential proof, and D17
+posting owner before admission. No exceptional JournalEntry, ManualJournal,
+expense-lane, or artifact fallback MAY bypass that gate.
+
+Phase 15 noncash disposition projections and Phase 21 D21 Noncash Support
+Realization Manifests, Realized Support Basis, cost-treatment selections,
+D2/D11 close-covered Field Account effects, and corrections MUST remain
+unsupported and structurally dark in this generation. They MUST NOT create a
+D18 source, Accounting Posting Intent, Canonical Accounting Effect, Accounting
+Release, delivery artifact, provider operation, Expected Bank Arrival, or Bank
+Match. A later Phase 20 change MUST separately certify exactly one canonical
+economic source, exact schema, accountant-confirmed semantics, non-overlapping
+coverage, compatible Posting Profile recipe, positive unposted or differential
+proof, and D17 posting owner. It MUST prove that the Phase 15 disposition and
+the derivative D21 Field Account effect cannot both post for the same economic
+coverage. Brokerage, liquidation, appraisal, valuation, custody, transfer,
+sale, and other noncash-disposition costs MUST NOT enter Phase 20 D19 or Phase
+21 D20. No JournalEntry, ManualJournal, expense-lane, artifact, or adapter
+fallback MAY bypass these gates. The Legal Entity's books of record
+and its accountant MUST remain authoritative for asset derecognition, gain/loss,
+cash, fees, accounting periods, books, and final reconciliation.
+
+Phase 21 D22 prospective-authorization postures, requests, private evidence
+references, Governance Resolutions, Approval Assignment Snapshots, Review
+Actions, Organization Authorization Decisions, compatible Field Account
+capacity reservations, later-claim Authorization Coverage, unused-scope
+declarations, in-flight residuals, successors, and corrections MUST remain
+unsupported and structurally dark. Phase 20 MUST reject them before D18 source
+admission and MUST NOT create an Accounting Posting Intent, Canonical
+Accounting Effect, Accounting Release, delivery artifact, provider operation,
+Expected Bank Arrival, Bank Match, or QBO/Xero object from them. Only an
+independently qualified later D10/D13 Approved Expense Snapshot,
+Reimbursement Obligation, source-qualified External Payment Occurrence, or
+other already certified economic source MAY enter its exact lane. No
+JournalEntry, ManualJournal, expense-lane, artifact, staff-mediated, or adapter
+fallback MAY treat prospective approval or reservation as incurrence,
+substantiation, policy eligibility, obligation, payment, posting, or
+reconciliation.
+
+Phase 21 D23 Expense Field Account Effect Recognition Profiles, Effect Bases,
+Field Account Funding Coverage and Dispositions, Effect Coverage, operational
+Expense Field Account Effects, Support Cycle inclusion/through dates,
+qualification exceptions, and corrections MUST remain unsupported and
+structurally dark. They express operational support-balance timing only. Phase
+20 MUST reject them before D18 admission and MUST NOT create, select, date,
+modify, release, deliver, redeliver, or reconcile an Accounting Posting Intent,
+Canonical Accounting Effect, Accounting Release, artifact, provider operation,
+Expected Bank Arrival, Bank Match, or QBO/Xero object from them. Only an
+independently certified approved expense, obligation, source-final
+organization-paid occurrence, payment occurrence, or correction MAY enter its
+own closed source lane with exact D17 ownership and without inheriting D23 mode,
+effect identity, close, or date.
+
+Phase 21 D24 Expense Collaboration Assignment Versions, invitations and
+acceptance, Evidence Access Projection Versions, Claimant Confirmations or
+admitted external attestations, helper actions, and actor provenance MUST
+remain unsupported and structurally dark. Phase 20 MUST reject them before D18
+source admission. They MUST NOT replace Phase 12 authorization or establish
+incurrence, substantiation, approval, obligation, payment, Field Account
+effect, posting, or reconciliation. Only an independently qualified expense
+source MAY enter its existing lane, and minimum necessary D24 actor provenance
+MAY accompany it only as non-authoritative lineage.
+
+Phase 21 D25 Expense Claim Resolution Cause Contract Versions, Cases,
+Occurrences, Projections, Downstream Impact Manifests and dispositions,
+coordination tasks/messages/responses, source-owner requests, and case-
+completion proofs MUST remain unsupported and structurally dark. Phase 20 MUST
+reject them before D18 admission and MUST NOT create, select, date, modify,
+release, deliver, redeliver, or reconcile a Posting Intent, Canonical
+Accounting Effect, Accounting Release, artifact, provider operation, Expected
+Bank Arrival, Bank Match, or QBO/Xero object from them. Only an independently
+authoritative source correction MAY enter its existing lane. D25 correlation
+MAY remain opaque non-authoritative lineage but MUST NOT select accounting
+treatment or period, clear an Accounting Exception Case, or prove provider
+acceptance, posting, or reconciliation.
+
+Routes, jobs, UI, notifications, and provider adapters MUST call the same
+Accounting Operations service. They MUST NOT reproduce accounting rules,
+derive Legal Entity from a mutable default, or turn a UI projection into
+lifecycle truth. The ordinary workspace MUST remain quiet and exception-first
+while allowing staff to inspect every source and handoff independently.
+
+Every job, callback, scheduled cadence, synchronization, and recovery command
+MUST execute as a registered, auditable, purpose-scoped non-human principal
+with one Tenant, permitted Legal Entities and destinations, least-privilege
+capabilities, and a current human owner whose live capability ceiling is
+reauthorized at execution time. A shared service-role credential MUST NOT be
+treated as an actor, synthesize a human identity, or bypass the shared policy
+resolver.
+
+Critical finance journeys MUST conform to WCAG 2.2 AA. Setup, review, release,
+package, reconnect, and exception workflows MUST support complete keyboard
+operation; meaningful screen-reader names, relationships, and state; visible
+and unobscured focus; programmatically associated errors; text-and-icon status
+rather than color alone; 200% zoom and reflow without two-dimensional
+scrolling; forced-colors and reduced-motion preferences; and long-locale and
+right-to-left layouts.
+
+For a clean tenant with one Legal Entity and ordinary local-currency
+accounting, the recommended setup and release path MUST omit redundant
+selectors, keep advanced controls behind progressive disclosure, present the
+one exception-owned next action when intervention is required, and avoid
+needless confirmation steps for reversible or non-destructive actions.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->

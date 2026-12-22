@@ -103,8 +103,9 @@ fact, GL account, payroll/AP ledger, payment record, or final reconciliation.
 
 Phase 20 alone owns Accounting Posting Intents, Canonical Accounting Effects,
 Accounting Releases, QBO/Xero delivery, readback, drift, and final accounting
-handoff evidence. QBO/Xero owns books, periods, FX accounting, and final bank
-reconciliation.
+handoff evidence. The Legal Entity's books of record own books, periods, FX
+accounting, and final bank reconciliation: QBO/Xero for External books, and
+Core's ledger, which holds no foreign currency yet, for Native books (ADR-0246).
 
 External payroll/AP providers own classification, calculation, approval,
 submission, execution, completion, and payment. Phase 21 provider operations
