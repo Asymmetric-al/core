@@ -146,6 +146,21 @@ describe.skipIf(!ADMIN_URL)(
       );
     };
 
+    const restrict = (level: string, doNotPublish = false) =>
+      act(
+        admin,
+        `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pMA)}, ${lit(level)}, 'Cedar', ${doNotPublish ? "true" : "null"}, 'Safety review')`,
+      );
+
+    const lift = (level: string | null, clearDoNotPublish = false) =>
+      act(
+        admin,
+        `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(id.pMA)}, ${lit(level)}, ${clearDoNotPublish ? "true" : "false"}, 'Returned home')`,
+      );
+
+    const approve = async (post: string) =>
+      act(reviewer, approveSql(id.TA, post, (await versionOf(db, post)) ?? 1));
+
     const submit = async (title: string, post: string | null = null) =>
       readRowId((await act(author, submitSql(id.TA, post, title)))[0]);
 
@@ -249,10 +264,7 @@ describe.skipIf(!ADMIN_URL)(
             worker_withheld: false,
           });
           await expect(followerSees(post)).resolves.toEqual([]);
-          await act(
-            reviewer,
-            approveSql(id.TA, post, (await versionOf(db, post)) ?? 1),
-          );
+          await approve(post);
           await expect(followerSees(post)).resolves.toEqual(["Waits"]);
         }
       });
@@ -298,6 +310,89 @@ describe.skipIf(!ADMIN_URL)(
           await expect(followerSees(post)).resolves.toEqual([]);
         },
       );
+    });
+
+    describe("updates of a worker whose restriction staff lift", () => {
+      it.each([
+        [
+          "a restriction lifted to sensitive",
+          () => restrict("restricted"),
+          () => lift("sensitive"),
+        ],
+        [
+          "do not publish cleared while the level is sensitive",
+          () => restrict("sensitive", true),
+          () => lift(null, true),
+        ],
+      ])(
+        "wait for staff when nobody has read them: %s",
+        async (_name, withhold, release) => {
+          await hold(REVIEWED_STANDARD);
+          await automatic("update");
+          const post = await submit("Nobody has read this");
+          const version = await versionOf(db, post);
+          await withhold();
+
+          await expect(update(post)).resolves.toEqual({
+            review_state: "approved",
+            review_reason: "automatic",
+            worker_withheld: true,
+          });
+          await release();
+
+          await expect(update(post)).resolves.toEqual({
+            review_state: "submitted",
+            review_reason: null,
+            worker_withheld: false,
+          });
+          await expect(followerSees(post)).resolves.toEqual([]);
+
+          await expect(versionOf(db, post)).resolves.toBe(version);
+          await approve(post);
+          await expect(followerSees(post)).resolves.toEqual([
+            "Nobody has read this",
+          ]);
+        },
+      );
+
+      it("return when staff lift the worker to standard, whether staff or the policy approved them", async () => {
+        await hold(REVIEWED_STANDARD);
+        const read = await submit("Read by staff");
+        await approve(read);
+        await automatic("update");
+        const unread = await submit("Published by the policy");
+        await restrict("restricted");
+        await expect(followerSees(read)).resolves.toEqual([]);
+        await expect(followerSees(unread)).resolves.toEqual([]);
+        await lift("standard");
+
+        await expect(followerSees(read)).resolves.toEqual(["Read by staff"]);
+        await expect(followerSees(unread)).resolves.toEqual([
+          "Published by the policy",
+        ]);
+        await expect(update(unread)).resolves.toEqual({
+          review_state: "approved",
+          review_reason: "automatic",
+          worker_withheld: false,
+        });
+      });
+
+      it("return when staff lift the worker to sensitive if staff had approved them", async () => {
+        await hold(REVIEWED_STANDARD);
+        const read = await submit("Read by staff");
+        await approve(read);
+        await automatic("update");
+        await restrict("restricted");
+        await expect(followerSees(read)).resolves.toEqual([]);
+        await lift("sensitive");
+
+        await expect(update(read)).resolves.toEqual({
+          review_state: "approved",
+          review_reason: null,
+          worker_withheld: false,
+        });
+        await expect(followerSees(read)).resolves.toEqual(["Read by staff"]);
+      });
     });
 
     describe("profile revisions under an automatic policy", () => {
