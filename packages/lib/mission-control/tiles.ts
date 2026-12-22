@@ -47,13 +47,3 @@ export const WORKFLOWS: Workflow[] = [
     route: "/care",
   },
 ];
-
-export function getTileById(id: string): Tile | undefined {
-  return TILES.find((tile) => tile.id === id);
-}
-
-export function getTilesByRole(roleIds: string[]): Tile[] {
-  const roleIdSet = new Set(roleIds);
-
-  return TILES.filter((tile) => tile.roles.some((r) => roleIdSet.has(r)));
-}

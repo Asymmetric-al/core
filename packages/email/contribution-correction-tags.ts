@@ -248,9 +248,14 @@ export function getContributionCorrectionRequiredTags(input: {
 }): string[] {
   const family = CONTRIBUTION_CORRECTION_TEMPLATE_FAMILIES[input.family];
 
-  const variant = (
-    family.variants as Record<string, { requiredTags: readonly string[] }>
-  )[input.variant];
+  const variants: Partial<
+    Record<
+      ContributionCorrectionTemplateVariant,
+      { requiredTags: readonly string[] }
+    >
+  > = family.variants;
+
+  const variant = variants[input.variant];
 
   return [...(variant?.requiredTags ?? [])];
 }

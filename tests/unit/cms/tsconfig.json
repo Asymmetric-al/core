@@ -8,7 +8,17 @@
     "allowImportingTsExtensions": true,
     "incremental": false,
     "paths": {
-      "@payload-config": ["../../../apps/admin/payload.config.ts"]
+      "@payload-config": ["../../../apps/admin/payload.config.ts"],
+      "@/features/mission-control/*": [
+        "../../../apps/admin/features/mission-control/*"
+      ],
+      "@/src/cms/*": ["../../../apps/admin/src/cms/*"],
+      "@/components/openpolicy/*": [
+        "../../../apps/donor/components/openpolicy/*"
+      ],
+      "@/lib/*": ["../../../apps/donor/lib/*"],
+      "@/openpolicy": ["../../../apps/donor/openpolicy"],
+      "@/app/(public)/*": ["../../../apps/donor/app/(public)/*"]
     }
   },
   "include": ["**/*.ts", "**/*.tsx"],

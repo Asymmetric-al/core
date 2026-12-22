@@ -260,6 +260,8 @@ console.log("{}");
   chmodSync(psql, 0o755);
   expect(() =>
     runTenantRlsCatalogGate({
+      appliedThrough: undefined,
+      authenticatedDefiners: undefined,
       databaseUrl: "postgresql://postgres:postgres@127.0.0.1:5432/gate",
       psqlBin: psql,
     }),

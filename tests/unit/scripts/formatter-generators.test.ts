@@ -74,9 +74,10 @@ test("formats extracted currency rows before replacing the generated file", asyn
 test("removes only the obsolete Payload header, once, and validates both maps before publishing", async () => {
   const root = await fixture();
 
-  const maps = ["web-studio", "admin"].map((name) =>
-    path.join(root, "app/(payload)", name, "importMap.js"),
-  );
+  const maps = [
+    path.join(root, "app/(payload)/web-studio/importMap.js"),
+    path.join(root, "app/(payload)/admin/importMap.js"),
+  ] as const;
 
   for (const file of maps) {
     await mkdir(path.dirname(file), { recursive: true });

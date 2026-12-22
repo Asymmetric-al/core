@@ -26,11 +26,6 @@ export function storedValueWords(value: string): string[] {
     .filter((word) => word.length > 0);
 }
 
-/** Canonical key for a stored value: lowercase words joined by `_`. */
-export function canonicalStoredValue(value: string): string {
-  return storedValueWords(value).join("_");
-}
-
 /**
  * Every spelling a stored value may carry: each separator (`_`, space, `-`)
  * crossed with lowercase, Title Case, Sentence case and UPPER CASE.

@@ -23,10 +23,16 @@ interface Fields {
   [field: string]: Json | undefined;
 }
 
-const fake = {
-  rows: [] as unknown[],
-  row: null as Fields | null,
-  selects: [] as { name: string; columns: string | undefined }[],
+interface FollowerRows {
+  rows: Fields[];
+  row: Fields | null;
+  selects: { name: string; columns: string | undefined }[];
+}
+
+const fake: FollowerRows = {
+  rows: [],
+  row: null,
+  selects: [],
 };
 
 const tenant = "00000000-0000-4000-8000-0000000000b1";
@@ -72,9 +78,18 @@ const send = callerFetch(
         return Response.json(fake.row === null ? [] : [fake.row]);
       }
 
-      case "/rest/v1/rpc/missionary_own_follower_requests":
-      case "/rest/v1/rpc/missionary_own_tasks": {
+      case "/rest/v1/rpc/missionary_own_follower_requests": {
         return Response.json(fake.rows);
+      }
+
+      case "/rest/v1/rpc/missionary_own_tasks": {
+        const after = url.searchParams.get("id")?.replace(/^gt\./, "");
+
+        return Response.json(
+          after === undefined
+            ? fake.rows
+            : fake.rows.filter((row) => z.string().parse(row.id) > after),
+        );
       }
 
       default: {

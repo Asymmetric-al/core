@@ -24,9 +24,3 @@ export function formatDate(value: string | Date | null): string {
 }
 
 export const getDaysSince = daysSince;
-
-export function isOverdue(value: string | null, limit = 30): boolean {
-  const days = daysSince(value);
-
-  return days === null || days > limit;
-}

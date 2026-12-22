@@ -33,10 +33,6 @@ function isRouteAlias(value: string): value is keyof typeof ROLE_ROUTE_ALIASES {
   return Object.hasOwn(ROLE_ROUTE_ALIASES, value);
 }
 
-export function isAppRole(value: string): value is AppRole {
-  return APP_ROLES.some((role) => role === value);
-}
-
 export function defaultRouteForRole(role: AppRole): string {
   return ROLE_HOME[role];
 }
