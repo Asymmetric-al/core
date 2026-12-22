@@ -1,4 +1,4 @@
-## Functions added or changed by AL-575 (what the donor received in return)
+## AL-575 deductibility policy (what the donor received in return)
 
 | Function                                                                                | Security | EXECUTE grantees (exact)                |
 | --------------------------------------------------------------------------------------- | -------- | --------------------------------------- |

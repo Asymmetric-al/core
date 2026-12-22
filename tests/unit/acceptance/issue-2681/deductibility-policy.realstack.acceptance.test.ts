@@ -140,7 +140,7 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
     return readRows(
       (
         await db.query(
-          "select user_id, resource_type, resource_id, details from public.audit_logs where tenant_id=$1 and action=$2 order by created_at",
+          "select user_id, resource_type, resource_id, details from public.audit_logs where tenant_id=$1 and action=$2 order by created_at, (details->>'after') is null",
           [side.tenant, action],
         )
       ).rows,
@@ -438,21 +438,37 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
         );
 
         expect(cleared.rows).toEqual([{ s: { kept: true } }]);
-        await expect(
-          audits(A, "deductibility_default_set"),
-        ).resolves.toMatchObject([
-          {
-            resource_type: "legal_entity",
-            resource_id: A.entity,
-            details: { before: null, after: "non_deductible", reason: REASON },
-          },
-          {
-            resource_type: "tenant",
-            resource_id: A.tenant,
-            details: { before: null, after: "fully_deductible" },
-          },
-          { details: { before: "fully_deductible", after: null } },
-        ]);
+        const logged = await audits(A, "deductibility_default_set");
+        expect(logged).toHaveLength(3);
+        expect(logged).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              resource_type: "legal_entity",
+              resource_id: A.entity,
+              details: expect.objectContaining({
+                before: null,
+                after: "non_deductible",
+                reason: REASON,
+              }),
+            }),
+            expect.objectContaining({
+              resource_type: "tenant",
+              resource_id: A.tenant,
+              details: expect.objectContaining({
+                before: null,
+                after: "fully_deductible",
+              }),
+            }),
+            expect.objectContaining({
+              resource_type: "tenant",
+              resource_id: A.tenant,
+              details: expect.objectContaining({
+                before: "fully_deductible",
+                after: null,
+              }),
+            }),
+          ]),
+        );
       }));
 
     it("cannot describe goods, name another organization's issuer, or be set or read without the right", () =>
