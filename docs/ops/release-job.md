@@ -340,7 +340,8 @@ file applied and not recorded, and the next run applies it again (see
    writes the ledger row in a separate extended-protocol `INSERT` transaction
    afterwards, each concurrent statement commits on its own (`20260704140000`,
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
-   and `20270207010000` apply this way) and nothing later in the file can
+   `20270207010000`, and `20270260010000`–`20270260050000` apply this way)
+   and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
    and marked invalid (`pg_index.indisvalid` false), and, like any migration
@@ -387,6 +388,18 @@ file applied and not recorded, and the next run applies it again (see
    what stopped it, and start a fresh dispatch. Its leading
    `DROP INDEX CONCURRENTLY IF EXISTS` clears the invalid index and builds it
    again, and step 4 (`INVALID_INDEX_SQL`) refuses any invalid index.
+   `20270260010000`–`20270260050000` (AL-2671, foundation review FR-57)
+   build one index each the same way: `public.audit_logs_tenant_resource_created_idx`
+   and `public.audit_logs_tenant_user_action_created_idx` on
+   `public.audit_logs`, then `public.post_comments_tenant_created_idx`,
+   `public.post_comments_post_created_idx` and `public.post_comments_parent_idx`
+   on `public.post_comments`. While each runs it holds
+   `SHARE UPDATE EXCLUSIVE` on its table: reads, new audit rows and new
+   comments go on, while other DDL, `VACUUM` and `ANALYZE` on that table
+   wait. `public.audit_logs` holds every organization's history, so its two
+   builds take the longest. If one is cancelled or interrupted, recover it as
+   above: never mark it applied while its index has `indisvalid = false`,
+   resolve what stopped it, and start a fresh dispatch.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1243,6 +1256,7 @@ WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once 
 
 - **`20270152000100`–`20270152000500`, `20270152020000`, `20270155010000`, and `20270157010000` are idempotent on direct fresh dispatch**, even after a commit-before-ledger-write gap or an interrupted concurrent build or drop. `20270152000100`–`20270152000500` and `20270155010000` drop any invalid or unattached index before rebuilding concurrently; `20270152020000` repeats `VALIDATE CONSTRAINT` as a no-op on already-validated constraints; `20270157010000` drops `public.donors_tenant_party_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`. Resolve any blocking cause (for example duplicate donor rows or lock contention) and start a fresh dispatch rather than repairing the ledger. **Never** mark a concurrent-build migration applied with `supabase migration repair --status applied` when its index has `indisvalid = false` (`to_regclass(...) IS NOT NULL` still returns `true` for an invalid index, and marking it applied makes `20270152010000` or `20270156010000` fail with `SQLSTATE 55000`, `index "..." is not valid`).
 - **`20270207010000` (AL-2681) is idempotent on direct fresh dispatch** in the same way: it drops `public.posted_gifts_tenant_gift_date_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gifts`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270260010000`–`20270260050000` (AL-2671, FR-57) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.audit_logs_tenant_resource_created_idx`, `public.audit_logs_tenant_user_action_created_idx`, `public.post_comments_tenant_created_idx`, `public.post_comments_post_created_idx`, `public.post_comments_parent_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.audit_logs` or `public.post_comments`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
   ```sql
