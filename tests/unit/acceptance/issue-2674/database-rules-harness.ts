@@ -67,6 +67,20 @@ export async function asService(
   return answer;
 }
 
+export async function committing<T>(db: Client, fn: () => Promise<T>) {
+  await db.query("BEGIN");
+
+  try {
+    const answer = await fn();
+    await db.query("COMMIT");
+
+    return answer;
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+}
+
 export const eveSwitch = (db: Client, name: string, on: boolean) =>
   db.query(
     `UPDATE public.eve_governance_state

@@ -13,9 +13,11 @@ import {
   verifiedOperator,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Caller } from "../issue-2681/eve-human-commands-harness";
+import { backendPid, waitsOrSettles } from "../issue-2678/harness";
 import {
   GOVERNANCE_ROW,
   asService,
+  committing,
   eveSession,
   eveSwitch,
   heldAgainst,
@@ -54,7 +56,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "Eve acts only inside its governance, approval and budget rules, whichever migration last changed them (real stack, rolled back)",
+  "Eve acts only inside its governance, approval and budget rules, whichever migration last changed them (real stack)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
@@ -81,10 +83,11 @@ describe.skipIf(!ADMIN_URL)(
       who: Caller,
       action: string,
       approval: string | null = null,
+      client = db,
     ) =>
       result(
         await asService(
-          db,
+          client,
           `SELECT public.consult_eve_approval_budget_policy($1, $2, $3::uuid, gen_random_uuid(),
                     gen_random_uuid(), $4::text, $4::uuid, 'admin', $5::uuid, 'authenticated_admin', $4::text) AS r`,
           [action, TARGET, approval, who.user, who.tenant],
@@ -119,6 +122,89 @@ describe.skipIf(!ADMIN_URL)(
         ),
     };
 
+    const approve = async (who: Caller, more: Record<string, string> = {}) =>
+      readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.eve_action_approvals
+               (tenant_id, action_id, target_key, trust_zone, approval_level, status,
+                requested_by_profile_id, used_at, expires_at)
+             VALUES ($1, $2, $3, 'product_admin', $4, $5, $6, $7::timestamptz, now() + $8::interval)
+             RETURNING id`,
+            [
+              more.tenant ?? who.tenant,
+              more.action ?? GIFT_WRITE,
+              more.target ?? TARGET,
+              more.level ?? "strict",
+              more.status ?? "approved",
+              who.user,
+              more.used ?? null,
+              more.lasts ?? "1 hour",
+            ],
+          )
+        ).rows[0],
+      );
+
+    async function withCommittedSide(work: (who: Side) => Promise<void>) {
+      const { who, before } = await committing(db, async () => {
+        const { rows } = await db.query(
+          `SELECT release_enabled, emergency_off, policy_status, kill_switch_state
+             FROM public.eve_governance_state WHERE id = 'global' FOR UPDATE`,
+        );
+
+        await openEveGovernance(db);
+
+        return { who: await side("committed"), before: readRow(rows[0]) };
+      });
+
+      try {
+        await work(who);
+      } finally {
+        await committing(db, async () => {
+          await db.query(
+            `UPDATE public.eve_governance_state
+                SET release_enabled = $1, emergency_off = $2, policy_status = $3, kill_switch_state = $4
+              WHERE id = 'global'`,
+            [
+              before.release_enabled,
+              before.emergency_off,
+              before.policy_status,
+              before.kill_switch_state,
+            ],
+          );
+
+          for (const table of [
+            "public.eve_policy_decisions",
+            "public.eve_action_approvals",
+            "public.eve_policy_tracer_artifacts",
+            "public.eve_session_ownership",
+            "public.eve_budget_usage_windows",
+            "public.eve_audit_events",
+            "authz.memberships",
+          ]) {
+            await db.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [
+              who.tenant,
+            ]);
+          }
+
+          for (const [table, column] of [
+            ["authz.platform_operators", "user_id"],
+            ["auth.sessions", "user_id"],
+            ["public.profiles", "id"],
+            ["auth.users", "id"],
+          ] as const) {
+            await db.query(`DELETE FROM ${table} WHERE ${column} = $1`, [
+              who.user,
+            ]);
+          }
+
+          await db.query("DELETE FROM public.tenants WHERE id = $1", [
+            who.tenant,
+          ]);
+        });
+      }
+    }
+
     const runtimeDoors = [
       "consult_eve_runtime_budget_policy",
       "consult_eve_runtime_budget_for_session",
@@ -149,7 +235,7 @@ describe.skipIf(!ADMIN_URL)(
                JOIN public.eve_operational_budgets AS b ON b.id = u.budget_id
               WHERE u.tenant_id = $1 AND u.used_requests > 0
                 AND u.window_started_at > now() - interval '1 day'
-              ORDER BY 1`,
+              ORDER BY 1, u.window_started_at`,
             [who.tenant],
           )
         ).rows,
@@ -276,29 +362,6 @@ describe.skipIf(!ADMIN_URL)(
         const A = await side("A");
         const B = await side("B");
 
-        const approval = async (more: Record<string, string> = {}) =>
-          readRowId(
-            (
-              await db.query(
-                `INSERT INTO public.eve_action_approvals
-                   (tenant_id, action_id, target_key, trust_zone, approval_level, status,
-                    requested_by_profile_id, used_at, expires_at)
-                 VALUES ($1, $2, $3, 'product_admin', $4, $5, $6, $7::timestamptz, now() + $8::interval)
-                 RETURNING id`,
-                [
-                  more.tenant ?? A.tenant,
-                  more.action ?? GIFT_WRITE,
-                  more.target ?? TARGET,
-                  more.level ?? "strict",
-                  more.status ?? "approved",
-                  A.user,
-                  more.used ?? null,
-                  more.lasts ?? "1 hour",
-                ],
-              )
-            ).rows[0],
-          );
-
         const unusable: Record<string, string>[] = [
           { level: "zone" },
           { status: "pending" },
@@ -313,7 +376,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const more of unusable) {
           await expect(
-            approvalConsult(A, GIFT_WRITE, await approval(more)),
+            approvalConsult(A, GIFT_WRITE, await approve(A, more)),
             JSON.stringify(more),
           ).resolves.toMatchObject({
             decision: "deny",
@@ -323,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(spent(A)).resolves.toEqual([]);
 
-        const valid = await approval();
+        const valid = await approve(A);
         await expect(
           approvalConsult(A, GIFT_WRITE, valid),
         ).resolves.toMatchObject(allowed);
@@ -337,7 +400,115 @@ describe.skipIf(!ADMIN_URL)(
           approvalConsult(A, GIFT_WRITE, valid),
         ).resolves.toMatchObject({ reason: "approval_required" });
         await expect(spent(A)).resolves.toMatchObject([{ requests: 1 }]);
+
+        await eveSwitch(db, "force_approval", true);
+        await expect(
+          approvalConsult(
+            A,
+            REVIEW,
+            await approve(A, { action: REVIEW, level: "zone" }),
+          ),
+        ).resolves.toMatchObject(allowed);
       }));
+
+    it("two calls at the same moment cannot both use one approval (committed fixture, removed after)", () =>
+      withCommittedSide(async (A) => {
+        const approval = await approve(A);
+        const other = new Client({ connectionString: ADMIN_URL });
+        await other.connect();
+
+        try {
+          await db.query("BEGIN");
+          await expect(
+            approvalConsult(A, GIFT_WRITE, approval),
+          ).resolves.toMatchObject(allowed);
+
+          const second = committing(other, () =>
+            approvalConsult(A, GIFT_WRITE, approval, other),
+          );
+
+          await expect(
+            waitsOrSettles(
+              db,
+              second,
+              await backendPid(other),
+              await backendPid(db),
+            ),
+          ).resolves.toBe("waiting");
+          await db.query("COMMIT");
+          await expect(second).resolves.toMatchObject({
+            decision: "deny",
+            reason: "approval_required",
+          });
+          await expect(spent(A)).resolves.toMatchObject([{ requests: 1 }]);
+        } finally {
+          await db.query("ROLLBACK");
+          await other.end();
+        }
+      }));
+
+    it.each([
+      [
+        "consult_eve_approval_budget_policy",
+        "eve_policy_actor_tenant_mismatch",
+      ],
+      [
+        "consult_eve_runtime_budget_for_session",
+        "tenant_guard: the selected assignment is not a live assignment of the caller in this tenant",
+      ],
+    ] as const)(
+      "%s refuses a person of another organization, and nothing is recorded or spent there",
+      (door, refused) =>
+        inTx(db, async () => {
+          await openEveGovernance(db);
+          const A = await side("A");
+          const B = await side("B");
+
+          const intruder = {
+            ...A,
+            tenant: B.tenant,
+            session: await eveSession(db, { tenant: B.tenant, user: A.user }),
+          };
+
+          await expect(consult(door, intruder)).resolves.toEqual({ refused });
+          await expect(recorded(B)).resolves.toEqual([]);
+          await expect(spent(B)).resolves.toEqual([]);
+          await expect(consult(door, B)).resolves.toMatchObject(allowed);
+        }),
+    );
+
+    it.each(doors)(
+      "%s refuses an action that is switched off and a zone that is set to deny",
+      (door) =>
+        inTx(db, async () => {
+          await openEveGovernance(db);
+          const A = await side("A");
+
+          const zone = (mode: string) =>
+            db.query(
+              "UPDATE public.eve_approval_policies SET operational_mode = $1 WHERE trust_zone = 'engineering'",
+              [mode],
+            );
+
+          await zone("deny");
+          await expect(consult(door, A)).resolves.toEqual({
+            ...review,
+            decision: "deny",
+            reason: "policy_denied",
+          });
+
+          await zone("allow");
+          await db.query(
+            "UPDATE public.eve_action_policy_catalog SET is_active = false WHERE action_id = $1",
+            [REVIEW],
+          );
+          await expect(consult(door, A)).resolves.toMatchObject({
+            decision: "deny",
+            reason: "unknown_action",
+          });
+          await expect(spent(A)).resolves.toEqual([]);
+        }),
+    );
 
     it.each(doors)(
       "%s stops at the governance state before any budget is spent",
@@ -444,6 +615,50 @@ describe.skipIf(!ADMIN_URL)(
           await expect(consult(door, A)).resolves.toMatchObject(paused);
           await expect(consult(door, B)).resolves.toMatchObject(allowed);
           await expect(spent(B)).resolves.toMatchObject([{ requests: 1 }]);
+        }),
+    );
+
+    it.each([
+      "consult_eve_approval_budget_policy",
+      "consult_eve_runtime_budget_for_session",
+    ] as const)(
+      "%s counts separate calls in one window, and the limit is free again when that window has passed (committed fixture, removed after)",
+      (door) =>
+        withCommittedSide(async (A) => {
+          const call = () => committing(db, () => consult(door, A));
+
+          const { limit } = readRow(
+            (
+              await db.query(
+                "SELECT max_requests::int AS limit FROM public.eve_operational_budgets WHERE scope_id = 'policy-tracer'",
+              )
+            ).rows[0],
+          );
+
+          for (let requests = 1; requests <= Number(limit); requests += 1) {
+            await expect(call(), `call ${requests}`).resolves.toMatchObject(
+              allowed,
+            );
+          }
+
+          await expect(call()).resolves.toMatchObject({
+            decision: "pause",
+            reason: "budget_exhausted",
+          });
+          await expect(spent(A)).resolves.toMatchObject([{ requests: limit }]);
+
+          await db.query(
+            `UPDATE public.eve_budget_usage_windows AS u
+                SET window_started_at = u.window_started_at - make_interval(secs => b.window_seconds)
+               FROM public.eve_operational_budgets AS b
+              WHERE b.id = u.budget_id AND u.tenant_id = $1`,
+            [A.tenant],
+          );
+          await expect(call()).resolves.toMatchObject(allowed);
+          await expect(spent(A)).resolves.toMatchObject([
+            { requests: limit },
+            { requests: 1 },
+          ]);
         }),
     );
 
