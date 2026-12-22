@@ -631,7 +631,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("lets a late refusal replace the consent and time while queued, and freezes both at dispatch", () =>
+    it("lets a late refusal replace the consent and time while queued, and freezes both once it leaves the queue for good", () =>
       inTx(db, async () => {
         const { A } = await seed();
 
@@ -671,6 +671,17 @@ describe.skipIf(!ADMIN_URL)(
             ).resolves.toMatchObject({ message: "posted_fact_immutable" });
           }
         }
+
+        const requeue =
+          "UPDATE public.communication_events SET status = 'queued' WHERE id = $1";
+
+        await expect(attempt(db, requeue, [id])).resolves.toMatchObject({
+          code: CHECK_VIOLATION,
+          message: "posted_fact_immutable",
+        });
+        await expect(attempt(db, requeue, [post])).resolves.toMatchObject({
+          ok: true,
+        });
       }));
 
     it("relates an event to listed record types once each, and never rewrites a relation", () =>

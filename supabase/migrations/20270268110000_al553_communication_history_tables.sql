@@ -186,6 +186,12 @@ CREATE TRIGGER communication_events_dispatched_facts
   EXECUTE FUNCTION private.refuse_posted_fact_mutation();
 ALTER TABLE public.communication_events ENABLE ALWAYS TRIGGER communication_events_dispatched_facts;
 
+CREATE TRIGGER communication_events_no_requeue
+  BEFORE UPDATE OF status ON public.communication_events
+  FOR EACH ROW WHEN (OLD.status <> 'queued' AND NEW.status = 'queued')
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.communication_events ENABLE ALWAYS TRIGGER communication_events_no_requeue;
+
 CREATE FUNCTION private.require_communication_recipient_member()
 RETURNS trigger LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
