@@ -302,8 +302,8 @@ function RemoveDocumentDialog({
     >
       <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle className="wrap-anywhere">
-            Remove {document.title}?
+          <AlertDialogTitle>
+            Remove <span className="wrap-anywhere">{document.title}</span>?
           </AlertDialogTitle>
           <AlertDialogDescription>
             Staff can no longer download it, and the file is deleted. This
@@ -344,7 +344,9 @@ function DocumentItem({
   return (
     <Item variant="outline">
       <ItemContent>
-        <ItemTitle className="wrap-anywhere">{document.title}</ItemTitle>
+        <ItemTitle>
+          <span className="wrap-anywhere">{document.title}</span>
+        </ItemTitle>
         <ItemDescription>
           {formatFileSize(document.byteSize)}, added{" "}
           {ADDED_ON.format(new Date(document.addedAt))}
