@@ -701,4 +701,8 @@ export async function seedPrivateRecords(db: pg.Client) {
   await seedMessages(db);
   await seedMedia(db);
   await db.query("set local session_replication_role = origin");
+  await db.query(
+    "select private.rebuild_giving_month($1, p_batch_size => 16)",
+    [ids.organization],
+  );
 }

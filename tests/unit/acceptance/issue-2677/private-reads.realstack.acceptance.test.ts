@@ -57,9 +57,9 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const names = async (sql: string, values: unknown[] = []) =>
-      (await db.query<{ name: string }>(sql, values)).rows.map(({ name }) =>
-        readText(name),
-      );
+      (await db.query<{ name: string }>(sql, values)).rows
+        .map(({ name }) => readText(name))
+        .toSorted();
 
     const SERVED_TABLE = `c.relkind in ('r', 'p', 'v', 'm', 'f')
             and n.nspname !~ '^(pg_.*|information_schema|auth|extensions|realtime|storage|vault|supabase_.*)$'
@@ -70,8 +70,7 @@ describe.skipIf(!ADMIN_URL)(
       await names(
         `select n.nspname || '.' || c.relname as name
            from pg_class c join pg_namespace n on n.oid = c.relnamespace
-          where ${SERVED_TABLE}
-          order by 1`,
+          where ${SERVED_TABLE}`,
         ["anon"],
       );
 
@@ -88,8 +87,7 @@ describe.skipIf(!ADMIN_URL)(
                           where a.attrelid = c.oid and a.attnum > 0
                             and not a.attisdropped
                             and (a.attname ~ $2
-                              or a.atttypid in ('json'::regtype, 'jsonb'::regtype))))
-          order by 1`,
+                              or a.atttypid in ('json'::regtype, 'jsonb'::regtype))))`,
         ["authenticated", MONEY_OR_MEDIA_COLUMN],
       );
 
@@ -145,8 +143,7 @@ describe.skipIf(!ADMIN_URL)(
             and (has_function_privilege('authenticated', p.oid, 'execute')
               or has_function_privilege('anon', p.oid, 'execute'))
             and concat_ws(' ', p.proname, pg_get_function_arguments(p.oid),
-                  pg_get_function_result(p.oid), p.prosrc) ~* $1
-          order by 1`,
+                  pg_get_function_result(p.oid), p.prosrc) ~* $1`,
         [MONEY_OR_MEDIA_WORD],
       );
 
@@ -166,8 +163,7 @@ describe.skipIf(!ADMIN_URL)(
           where p.pronamespace = 'public'::regnamespace
             and has_function_privilege('anon', p.oid, 'execute')
             and concat_ws(' ', p.proname, pg_get_function_arguments(p.oid),
-                  pg_get_function_result(p.oid), p.prosrc) ~* $1
-          order by 1`,
+                  pg_get_function_result(p.oid), p.prosrc) ~* $1`,
         [MONEY_OR_MEDIA_WORD],
       );
 
