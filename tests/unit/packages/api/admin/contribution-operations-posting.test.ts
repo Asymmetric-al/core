@@ -547,7 +547,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     expect(getAdminClient).not.toHaveBeenCalled();
   });
 
-  it("executes POST donor_relink directly via caller session RPC under default separation_of_duties policy without filing a correction request (D-18, AL-2681: relink_staged_gift_donor inserts the contribution_corrections row itself, so the route inserts none and returns the command's correction id)", async () => {
+  it("executes POST donor_relink directly via caller session RPC under a separation_of_duties policy without filing a correction request (D-18, AL-2681: relink_staged_gift_donor inserts the contribution_corrections row itself, so the route inserts none and returns the command's correction id)", async () => {
     const {
       client: admin,
       correctionInserts,

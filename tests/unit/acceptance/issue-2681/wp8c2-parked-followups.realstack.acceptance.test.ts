@@ -9,6 +9,7 @@ import {
   attempt,
   claim,
   claimEvent,
+  endClean,
   enqueue,
   enterAs,
   feeFund,
@@ -42,7 +43,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function fixture(unknown = true) {
     const { A, B } = await seedTwoTenants(db);

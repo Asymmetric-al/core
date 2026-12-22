@@ -5,6 +5,11 @@ import { defineConfig } from "@playwright/test";
 
 import { repositoryRoot } from "../../playwright.root-dir.cjs";
 import { authMailPorts } from "../../scripts/e2e/auth-mail-ports.mjs";
+import {
+  appSettings,
+  localStackKeys,
+  playwrightServerEnv,
+} from "../../scripts/e2e/server-env.mjs";
 import { readAuthMailEnv } from "./helpers/auth-mail";
 import { requireDisposableDatabase } from "../../scripts/lib/environment-marker.mjs";
 
@@ -65,7 +70,9 @@ export default defineConfig({
     timeout: 300_000,
     stdout: "ignore",
     stderr: "ignore",
-    env: {
+    env: playwrightServerEnv({
+      ...appSettings(),
+      ...localStackKeys(),
       NODE_OPTIONS: "--dns-result-order=ipv4first",
       NEXT_TELEMETRY_DISABLED: "1",
       SKIP_ENV_VALIDATION: "1",
@@ -74,6 +81,6 @@ export default defineConfig({
       PAYLOAD_DATABASE_URI: databaseUrl,
       PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
       OPERATIONS_NAMES: app === "admin" ? `localhost:${port}` : "",
-    },
+    }),
   })),
 });

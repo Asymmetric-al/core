@@ -4,7 +4,11 @@ import { supportConversationsAnswer } from "@asym/api/admin/support-hub/answers"
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
-import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import {
+  supportInboxGet,
+  supportApiQueryDefaults,
+  supportInboxRefresh,
+} from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { selectConversations } from "../lib/selectors";
@@ -14,6 +18,7 @@ import type { SupportConversation } from "@asym/database/hooks";
 
 interface UseSupportConversationsOptions {
   filter?: SupportConversationFilter;
+  refresh?: boolean;
 }
 
 interface UseSupportConversationsReturn {
@@ -35,14 +40,16 @@ export function useSupportConversations(
 ): UseSupportConversationsReturn {
   const query = useQuery({
     queryKey: supportHubQueryKeys.conversations,
-    queryFn: async () =>
+    queryFn: async (context) =>
       (
-        await supportApiGet(
+        await supportInboxGet(
+          context,
           "/api/admin/support/conversations",
           supportConversationsAnswer,
         )
       ).conversations,
     ...supportApiQueryDefaults,
+    ...(options.refresh && supportInboxRefresh),
   });
 
   const data = React.useMemo<SupportConversation[]>(() => {

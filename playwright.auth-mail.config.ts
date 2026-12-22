@@ -1,9 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
-import type { PlaywrightTestConfig } from "@playwright/test";
 
 import { repositoryRoot } from "./playwright.root-dir.cjs";
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { authMailPorts } from "./scripts/e2e/auth-mail-ports.mjs";
+import {
+  appSettings,
+  localDatabase,
+  localStackKeys,
+  playwrightServerEnv,
+} from "./scripts/e2e/server-env.mjs";
 import { adminServerLogFile } from "./tests/e2e/helpers/auth-mail";
 import {
   devServerCommand,
@@ -74,17 +79,16 @@ if (adminSurface === undefined) {
 const ADMIN_PORT = adminSurface.port;
 const TEE = "node scripts/e2e/tee-dev-server.mjs";
 
-type PlaywrightWebServerEnv = NonNullable<
-  Extract<PlaywrightTestConfig["webServer"], { command: string }>["env"]
->;
-
 interface ServerBinding {
   hostname: string;
-  env: NodeJS.ProcessEnv;
+  env: Record<string, string>;
 }
 
-const serverEnv: NodeJS.ProcessEnv = {
-  ...process.env,
+const settings = appSettings();
+
+const serverValues = {
+  ...settings,
+  ...localStackKeys(),
   // Real sessions only: the e2e cookie bypass would hide auth defects.
   E2E_AUTH_BYPASS: "false",
   SKIP_ENV_VALIDATION: process.env.SKIP_ENV_VALIDATION || "1",
@@ -97,36 +101,35 @@ const serverEnv: NodeJS.ProcessEnv = {
   INNGEST_DEV: "0",
   RESEND_BASE_URL: `http://localhost:${process.env.AUTH_MAIL_MAIL_PORT || 3199}`,
   RESEND_ENCRYPTION_KEY: process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
+  // Web Studio's Payload reads the stack's database. Without this it assumes
+  // the default local port, which a stack started on other ports does not use.
+  PAYLOAD_DATABASE_URI:
+    settings.PAYLOAD_DATABASE_URI ||
+    localDatabase(process.env.E2E_AUTH_MAIL_DB_URL),
 };
-
-// Web Studio's Payload reads the stack's database. Without this it assumes
-// the default local port, which a stack started on other ports does not use.
-if (!process.env.PAYLOAD_DATABASE_URI && process.env.E2E_AUTH_MAIL_DB_URL) {
-  serverEnv.PAYLOAD_DATABASE_URI = process.env.E2E_AUTH_MAIL_DB_URL;
-}
 
 /** The hostname an app's dev server binds, and the environment it starts with. */
 function binding(app: string): ServerBinding {
-  const inherited = serverEnv.NODE_OPTIONS?.trim();
+  const inherited = process.env.NODE_OPTIONS?.trim();
 
   const env = {
-    ...serverEnv,
+    ...serverValues,
     NODE_OPTIONS: [inherited, "--dns-result-order=ipv4first"]
       .filter(Boolean)
       .join(" "),
   };
 
   if (app !== "admin") {
-    return { hostname: "localhost", env };
+    return { hostname: "localhost", env: playwrightServerEnv(env) };
   }
 
   return {
     hostname: "localhost",
-    env: {
+    env: playwrightServerEnv({
       ...env,
       OPERATIONS_NAMES: `localhost:${ADMIN_PORT}`,
       AUTH_MAIL_ADMIN_LOG_FILE: adminServerLogFile(),
-    },
+    }),
   };
 }
 
@@ -190,7 +193,7 @@ export default defineConfig({
   webServer: surfaces.map(({ app, port, readyPath }) => ({
     command: serverCommand(app, port),
     url: `http://${SERVER_HOST}:${port}${readyPath}`,
-    env: binding(app).env as PlaywrightWebServerEnv,
+    env: binding(app).env,
     reuseExistingServer: reuseExistingServerFor({
       app,
       port,

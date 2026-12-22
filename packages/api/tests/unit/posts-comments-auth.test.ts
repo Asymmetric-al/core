@@ -108,17 +108,16 @@ describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => 
   });
 });
 
-describe("posts/comments POST — read-only demo no-op", () => {
-  it("returns the demo no-op payload without writing a comment", async () => {
+describe("posts/comments POST — comments are not saved yet", () => {
+  it("refuses the comment, says nothing was posted, and sends no database request", async () => {
     const requests = offlineFetch(() => {
       throw new Error("Unexpected database request");
     });
 
     const res = await POST(request(), ctx());
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
     await expect(res.json()).resolves.toEqual({
-      success: true,
-      readOnlyDemo: true,
+      error: "Comments can’t be saved yet. Nothing was posted.",
     });
     expect(requests).toHaveLength(0);
   });

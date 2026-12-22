@@ -40,6 +40,15 @@ const FINANCE_STAFF_CAPABILITIES = [
 
 const APPLY_ONLY_CAPABILITIES = ["contributions.apply_corrections"];
 
+const DIRECT_APPROVER_CAPABILITIES = [
+  "contributions.apply_corrections",
+  "contributions.approve_corrections",
+];
+
+const SEPARATION_OF_DUTIES_POLICY = resolveCorrectionApprovalPolicy({
+  ownership_mode: "separation_of_duties",
+});
+
 const APPROVAL_SUPPRESSED_POLICY = resolveCorrectionApprovalPolicy({
   ownership_mode: "no_approval_required",
   suppressed_gates: [],
@@ -157,6 +166,20 @@ describe("admin/contribution-operations/inline-actions", () => {
         approvalPolicy: undefined,
         expectedActionTypes: ["approve_staged_gift"],
         viewerCapabilities: APPLY_ONLY_CAPABILITIES,
+      },
+      {
+        approvalPolicy: undefined,
+        expectedActionTypes: [
+          "amount_correction",
+          "approve_staged_gift",
+          "fund_correction",
+        ],
+        viewerCapabilities: DIRECT_APPROVER_CAPABILITIES,
+      },
+      {
+        approvalPolicy: SEPARATION_OF_DUTIES_POLICY,
+        expectedActionTypes: ["approve_staged_gift"],
+        viewerCapabilities: DIRECT_APPROVER_CAPABILITIES,
       },
       {
         approvalPolicy: APPROVAL_SUPPRESSED_POLICY,

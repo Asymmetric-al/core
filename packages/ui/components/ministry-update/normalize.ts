@@ -12,28 +12,11 @@
 import { isNumeric } from "../../lib/guards";
 
 /** The reactions a viewer can leave on a Ministry Update. */
-export type ReactionKind = "love" | "prayer" | "fire";
+export type ReactionKind = "love" | "prayer";
 
 /** Stable iteration order for the reaction kinds (module-internal helper). */
-export const REACTION_KINDS: readonly ReactionKind[] = [
-  "love",
-  "prayer",
-  "fire",
-];
+export const REACTION_KINDS: readonly ReactionKind[] = ["love", "prayer"];
 
-/**
- * Union of every wire dialect a Ministry Update row may arrive in.
- *
- * All fields except `id` are optional so any of the three dialects can be
- * passed as-is:
- *
- * - **Canonical** (`packages/database` `Post`): `like_count`,
- *   `prayer_count`, `fires_count`, `comment_count`, `user_liked`,
- *   `user_prayed`, `user_fired`.
- * - **Worker** dialect: `likes_count`, `prayers_count`.
- * - **Donor** dialect: `likes`, `prayers`, `liked`, `prayed`, `comments`
- *   (an inline array whose length is the comment count).
- */
 export interface MinistryUpdateSnapshotInput {
   /** Update identifier; numbers are stringified into `updateId`. */
   id: string | number;
@@ -41,16 +24,12 @@ export interface MinistryUpdateSnapshotInput {
   like_count?: number | null;
   /** Canonical prayer count. */
   prayer_count?: number | null;
-  /** Canonical fire count (note the historical `fires_` prefix). */
-  fires_count?: number | null;
   /** Canonical comment count. */
   comment_count?: number | null;
   /** Canonical viewer-has-loved flag. */
   user_liked?: boolean | null;
   /** Canonical viewer-has-prayed flag. */
   user_prayed?: boolean | null;
-  /** Canonical viewer-has-fired flag. */
-  user_fired?: boolean | null;
   /** Worker-dialect love count. */
   likes_count?: number | null;
   /** Worker-dialect prayer count. */
@@ -83,8 +62,6 @@ export interface EngagementSnapshot {
   love: ReactionState;
   /** Prayer reaction state. */
   prayer: ReactionState;
-  /** Fire reaction state. */
-  fire: ReactionState;
   /** Comment count, always `>= 0`. */
   commentCount: number;
 }
@@ -142,10 +119,6 @@ export function toEngagementSnapshot(
     prayer: {
       count: firstCount(input.prayer_count, input.prayers_count, input.prayers),
       mine: firstMine(input.user_prayed, input.prayed),
-    },
-    fire: {
-      count: firstCount(input.fires_count),
-      mine: firstMine(input.user_fired),
     },
     commentCount: firstCount(input.comment_count, inlineCommentCount),
   };
