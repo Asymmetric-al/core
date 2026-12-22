@@ -183,6 +183,8 @@ function buildPostedChangeProposal(
 interface PostedChangeActionLabels {
   idleLabel: string;
   pendingLabel: string;
+  reasonLabel: string;
+  confirmLabel: string;
 }
 
 function postedChangeActionLabels(
@@ -193,6 +195,8 @@ function postedChangeActionLabels(
     return {
       idleLabel: "Submit for approval",
       pendingLabel: "Submitting request…",
+      reasonLabel: "Request reason",
+      confirmLabel: "Confirm this request",
     };
   }
 
@@ -200,13 +204,24 @@ function postedChangeActionLabels(
     return {
       idleLabel: "Queue refund",
       pendingLabel: "Queueing refund…",
+      reasonLabel: "Reason",
+      confirmLabel: "Confirm this refund",
     };
   }
 
   return {
     idleLabel: "Apply correction",
     pendingLabel: "Applying correction…",
+    reasonLabel: "Reason",
+    confirmLabel: "Confirm this correction",
   };
+}
+
+function proposedChangeTitle(
+  direct: boolean,
+  action: PostedChangeAction,
+): string {
+  return direct && action === "refund" ? "Refund gift" : titles[action];
 }
 
 function proposalValueFieldLabel(
@@ -308,14 +323,16 @@ function ReasonFields({
   setReason,
   confirmed,
   setConfirmed,
-  decision = false,
+  reasonLabel,
+  confirmLabel,
   disabled,
 }: {
   reason: string;
   setReason: (v: string) => void;
   confirmed: boolean;
   setConfirmed: (v: boolean) => void;
-  decision?: boolean;
+  reasonLabel: string;
+  confirmLabel: string;
   disabled: boolean;
 }) {
   const id = useId();
@@ -323,9 +340,7 @@ function ReasonFields({
   return (
     <>
       <Field>
-        <FieldLabel htmlFor={id}>
-          {decision ? "Decision reason" : "Request reason"}
-        </FieldLabel>
+        <FieldLabel htmlFor={id}>{reasonLabel}</FieldLabel>
         <Textarea
           id={id}
           disabled={disabled}
@@ -341,9 +356,7 @@ function ReasonFields({
           checked={confirmed}
           onCheckedChange={setConfirmed}
         />
-        <FieldLabel htmlFor={`${id}-confirm`}>
-          {decision ? "Confirm this decision" : "Confirm this request"}
-        </FieldLabel>
+        <FieldLabel htmlFor={`${id}-confirm`}>{confirmLabel}</FieldLabel>
       </Field>
     </>
   );
@@ -468,7 +481,8 @@ function ChangeRow({
             setReason={setReason}
             confirmed={confirmed}
             setConfirmed={setConfirmed}
-            decision
+            reasonLabel="Decision reason"
+            confirmLabel="Confirm this decision"
             disabled={decide.isPending}
           />
           <div className="flex flex-wrap gap-2">
@@ -521,7 +535,9 @@ function RequestForm({
       (gift.canRequest || gift.directActions.includes(k)) &&
       (k !== "refund" || gift.canRefund) &&
       (k !== "imported_void" || gift.imported),
-  ).map((k) => [k, titles[k]] as const);
+  ).map(
+    (k) => [k, proposedChangeTitle(gift.directActions.includes(k), k)] as const,
+  );
 
   const firstAction = choices[0]?.[0] ?? "amount_correction";
   const [action, setAction] = useState<PostedChangeAction>(firstAction);
@@ -687,7 +703,9 @@ function RequestForm({
     setValue("");
   }
 
-  const { idleLabel, pendingLabel } = postedChangeActionLabels(direct, action);
+  const { idleLabel, pendingLabel, reasonLabel, confirmLabel } =
+    postedChangeActionLabels(direct, action);
+
   let requestStatus: string | null = null;
 
   if (make.isPending) {
@@ -787,7 +805,7 @@ function RequestForm({
               <FieldDescription id={`${id}-value-preview`} aria-live="polite">
                 {amountCents === null
                   ? `Enter the amount in ${gift.currency.toUpperCase()}.`
-                  : `${titles[action]}: ${formatCents(amountCents, gift.currency)}`}
+                  : `${proposedChangeTitle(direct, action)}: ${formatCents(amountCents, gift.currency)}`}
               </FieldDescription>
             )}
             {numeric && (
@@ -821,6 +839,8 @@ function RequestForm({
         )}
         <ReasonFields
           reason={reason}
+          reasonLabel={reasonLabel}
+          confirmLabel={confirmLabel}
           disabled={make.isPending}
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
