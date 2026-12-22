@@ -10,7 +10,12 @@ import { z } from "zod";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { localLogin } from "./helpers/cms-local-login";
-import { siteOf, writeHeaders } from "./helpers/web-studio";
+import {
+  deleteDocument,
+  NO_IDLE_CONNECTION,
+  siteOf,
+  writeHeaders,
+} from "./helpers/web-studio";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const tenantHeaders = {
@@ -706,7 +711,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const draft = await page.request.post(
       `${adminBaseURL}/web-studio/api/pages?draft=true`,
       {
-        headers: await writeHeaders(page, adminBaseURL),
+        headers: {
+          ...(await writeHeaders(page, adminBaseURL)),
+          ...NO_IDLE_CONNECTION,
+        },
         data: {
           title: `Preview ${stamp}`,
           slug: `preview-${Date.now()}`,
@@ -755,12 +763,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await page.getByRole("button", { name: /^Save$/ }).click();
     expect((await saved).status()).toBe(200);
 
-    await page.request.delete(
-      `${adminBaseURL}/web-studio/api/pages/${pageId}`,
-      {
-        headers: await writeHeaders(page, adminBaseURL),
-      },
-    );
+    const deleted = await deleteDocument(page, adminBaseURL, "pages", pageId);
+
+    expect(deleted.status()).toBe(200);
     await page.getByRole("button", { name: "Delete image" }).click();
     await page
       .getByRole("alertdialog", { name: "Delete this image?" })
