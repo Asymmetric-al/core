@@ -431,6 +431,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(mint.code).toBe("42501");
 
+        await inviteViaRpc(
+          i.tenantB,
+          i.adminB,
+          i.mAdminB2,
+          i.emailB,
+          "missionary",
+          null,
+          false,
+          "Another organization's invitation",
+        );
+
         const listed = await runAs(
           db,
           "authenticated",
