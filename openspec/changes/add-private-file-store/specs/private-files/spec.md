@@ -15,6 +15,17 @@ The system MUST serve a private file only through Core, and MUST check the reade
 - **WHEN** a visitor, a reader or the person who added a file asks Storage for it, for a link to it or for a list
 - **THEN** Storage gives none of them
 
+#### Scenario: Server code passes something else than the request's own session
+
+- **WHEN** code asks for a file with a client that Core did not make for the request, or the answer names another bucket or another file
+- **THEN** Core refuses before it uses its Storage key
+
+#### Scenario: Storage does not work
+
+- **WHEN** Storage refuses Core, is busy or stops in the middle
+- **THEN** Core says that it is unavailable and reports the failure
+- **AND** it does not tell the person that they lack permission or must upload again
+
 ### Requirement: Each kind of file has its own rule
 
 The system MUST hold for each kind who may add, read and remove its files, its size limit and its types, in one place in code and in a matching database rule.
@@ -58,6 +69,12 @@ The system MUST never replace a file. It MUST refuse to remove a file in use, an
 - **WHEN** someone uses an upload link a second time
 - **THEN** a stored file does not change
 - **AND** bytes sent after a removal belong to no file, nobody can open them, and the worker deletes them
+
+#### Scenario: The last answer of an upload is lost
+
+- **GIVEN** a person whose document was added but whose browser got no answer
+- **WHEN** they send the same title for the same file again
+- **THEN** Core says yes, and there is still one document
 
 #### Scenario: An upload is not finished
 
