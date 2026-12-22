@@ -35,7 +35,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.accounting_roots') IS NOT NULL;
--- Down: rollback_20270268050000_al1041_accounting_doorway.sql, which refuses
+-- Down: rollback_20270268113000_al1041_accounting_doorway.sql, which refuses
 -- while any root exists.
 
 BEGIN;

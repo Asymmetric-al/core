@@ -1,4 +1,4 @@
--- Rollback of 20270268050000_al1041_accounting_doorway.sql. Operator use only;
+-- Rollback of 20270268113000_al1041_accounting_doorway.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is
 -- the newest applied and after the application that calls these functions is
 -- rolled back. It refuses while any accounting root exists.
