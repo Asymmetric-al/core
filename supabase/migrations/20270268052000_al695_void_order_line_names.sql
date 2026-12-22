@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: Replaces private.write_posted_correction, private.receipt_fact_lines and public.donor_annual_activity in place from their definitions in force, keeping signature, answer, owner, marks, grants and search_path, so the running release calls them as before. The entry kind check is replaced by a wider one. Everything else is added, and the REVOKEs only clear the default grant of the new functions. issue=AL-695
+-- EXPAND-EXCEPTION: Replaces private.write_posted_correction, private.receipt_fact_lines and public.donor_annual_activity in place from their definitions in force, keeping signature, answer, owner, marks, grants and search_path, so the running release calls them as before. The entry kind check is replaced by a wider one. SELECT on posted_gift_lines becomes SELECT on each of its eleven earlier columns for authenticated, service_role and tenant_guard, so only the new column stays closed and only a read of the whole row would fail: no application code names the table, no function that runs as its caller or view with security_invoker reads it for authenticated or service_role, and the functions of tenant_guard name single earlier columns. Everything else is added, and the other REVOKEs only clear the default grant of the new functions. issue=AL-695
 -- LOCK-REVIEWED: issue=AL-695 CREATE UNIQUE INDEX on posted_gift_entries reads that table once under lock. The index is partial and every row already there is outside it (the new column is NULL), so nothing is written for them. This pre-launch exception assumes an empty or small ledger. lock_timeout is 5s.
 -- AL-695, "What is left", items 1 to 3: voids and write-offs as kinds of their
 -- own, a fixed order for the entries of a gift, and the name a gift line was
@@ -11,9 +11,11 @@
 --    each line, fee cover included, and writes one 'void' entry for each line
 --    that is not at zero. Before, it wrote one 'correction_delta' entry that
 --    named no line. It refuses a void whose lines do not add up to the gift
---    (23514). A void or write-off that would take its line below zero is
---    refused where it is written (23514), so every later staff action (AL-700,
---    AL-762) has the same limit. No command writes a write-off yet.
+--    (23514). A void or write-off that would take its line, or the gift as a
+--    whole, below zero is refused where it is written (23514), so every later
+--    staff action (AL-700, AL-762) has the same limit. The gift counts too
+--    because an older void named no line: its fee cover line alone would still
+--    show money. No command writes a write-off yet.
 --    Both kinds only take money away, so their amount is negative (23514).
 --    public.donor_annual_activity counts both kinds with the corrections: they
 --    lower what the donor gave and are not shown as refunds.
@@ -32,6 +34,13 @@
 --    gift_receipt_facts.lines_snapshot at posting, now takes the label from
 --    the posted line, so the receipt and the ledger cannot differ, also when
 --    the fund is renamed while the gift is being posted.
+--    A saved name can outlive the worker's consent to show it, so nobody reads
+--    the column directly: only its owner, postgres, may, as with
+--    private.posted_gift_line_targets. authenticated, service_role and
+--    tenant_guard keep SELECT on the earlier columns alone. The commands that
+--    post a gift only insert lines, and private.receipt_fact_lines runs as
+--    postgres. A later reader that serves the name must first check that it may
+--    still be shown.
 -- 4. Every new entry names its gift line. A limit for each line cannot hold
 --    while an entry may name none.
 --
@@ -53,8 +62,8 @@
 -- saved numbers and names with it, and they must not be worked out again.
 --
 -- Field policies: five baseline rows for each new column
--- (docs/security/field-policies/manifest.json), visible to staff in Mission
--- Control and nowhere else.
+-- (docs/security/field-policies/manifest.json). entry_number is visible to
+-- staff in Mission Control and nowhere else, posted_name on no surface.
 --
 -- Locks: brief ACCESS EXCLUSIVE locks on posted_gift_lines and
 -- posted_gift_entries, held until COMMIT: nullable columns without a default,
@@ -74,6 +83,22 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.posted_gift_lines ADD COLUMN posted_name TEXT;
+
+REVOKE SELECT ON TABLE public.posted_gift_lines
+  FROM authenticated, service_role, tenant_guard;
+GRANT SELECT (
+  id,
+  tenant_id,
+  posted_gift_id,
+  legal_entity_id,
+  currency,
+  line_number,
+  fund_id,
+  missionary_id,
+  is_fee_cover,
+  amount,
+  created_at
+) ON TABLE public.posted_gift_lines TO authenticated, service_role, tenant_guard;
 
 ALTER TABLE public.posted_gift_entries
   ADD COLUMN entry_number INTEGER,
@@ -99,7 +124,7 @@ CREATE UNIQUE INDEX posted_gift_entries_gift_number_key
   WHERE entry_number IS NOT NULL;
 
 COMMENT ON COLUMN public.posted_gift_lines.posted_name IS
-  'The public fund name or worker alias at posting, the same text as the label in the receipt facts; NULL when the worker had no public name, and on lines posted before AL-695.';
+  'The public fund name or worker alias at posting, the same text as the label in the receipt facts; NULL when the worker had no public name, and on lines posted before AL-695. Only postgres reads it: the worker may since have been restricted, so a reader that serves it checks that first.';
 COMMENT ON COLUMN public.posted_gift_entries.entry_number IS
   'The entry''s place within its gift, given out by the table under the gift''s lock; NULL on entries from before AL-695, which later numbers count.';
 
@@ -152,29 +177,38 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_entries BIGINT;
   v_left BIGINT;
 BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.posted_gift_id::TEXT, 2681));
 
-  SELECT pg_catalog.count(*) + 1
-    INTO NEW.entry_number
+  SELECT pg_catalog.count(*) + 1, COALESCE(pg_catalog.sum(e.amount_delta_cents), 0)
+    INTO NEW.entry_number, v_entries
     FROM public.posted_gift_entries AS e
    WHERE e.tenant_id = NEW.tenant_id
      AND e.posted_gift_id = NEW.posted_gift_id;
 
   IF NEW.entry_kind IN ('void', 'write_off') THEN
     -- What is left is what the readers show: a refund from before entries
-    -- named their line counts against the lines it was shared over.
-    SELECT CASE
-             WHEN l.is_fee_cover THEN private.refund_fee_balance(l.tenant_id, l.posted_gift_id)
-             ELSE (
-               SELECT b.cents
-                 FROM private.historic_designated_balances(l.tenant_id, l.posted_gift_id) AS b
-                WHERE b.line_id = l.id
-             )
-           END
+    -- named their line counts against the lines it was shared over. It is never
+    -- more than the whole gift has left: a void from that time took the fee
+    -- cover too, and the balance of the fee line alone does not show it.
+    SELECT LEAST(
+             g.amount + v_entries,
+             CASE
+               WHEN l.is_fee_cover THEN private.refund_fee_balance(l.tenant_id, l.posted_gift_id)
+               ELSE (
+                 SELECT b.cents
+                   FROM private.historic_designated_balances(l.tenant_id, l.posted_gift_id) AS b
+                  WHERE b.line_id = l.id
+               )
+             END
+           )
       INTO v_left
       FROM public.posted_gift_lines AS l
+      JOIN public.posted_gifts AS g
+        ON g.tenant_id = l.tenant_id
+       AND g.id = l.posted_gift_id
      WHERE l.tenant_id = NEW.tenant_id
        AND l.posted_gift_id = NEW.posted_gift_id
        AND l.id = NEW.posted_gift_line_id;
@@ -669,7 +703,7 @@ INSERT INTO public.field_policies (
   record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category
 )
 VALUES
-  ('posted_gift_lines', 'posted_name', 'mission_control', NULL, TRUE, FALSE, FALSE, 'financial'),
+  ('posted_gift_lines', 'posted_name', 'mission_control', NULL, FALSE, FALSE, FALSE, 'financial'),
   ('posted_gift_lines', 'posted_name', 'donor', NULL, FALSE, FALSE, FALSE, 'financial'),
   ('posted_gift_lines', 'posted_name', 'missionary', NULL, FALSE, FALSE, FALSE, 'financial'),
   ('posted_gift_lines', 'posted_name', 'public', NULL, FALSE, FALSE, FALSE, 'financial'),

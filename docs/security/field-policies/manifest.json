@@ -8288,7 +8288,7 @@
         "type": "text",
         "nullable": true,
         "category": "financial",
-        "mission_control": "v--",
+        "mission_control": "---",
         "donor": "---",
         "missionary": "---",
         "public": "---",

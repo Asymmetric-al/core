@@ -41,9 +41,6 @@ const MIGRATION =
 const ADJUSTMENTS =
   "supabase/migrations/20270171010000_al2681_annual_activity_adjustments.sql";
 
-const LATER_DOWN =
-  "supabase/migrations/rollback_20270268052000_al695_void_order_line_names.sql";
-
 const FUNCTION = "public.donor_annual_activity(integer)";
 
 const sql =
@@ -530,7 +527,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeLessThanOrEqual(40 * large.inputs);
       }));
 
-    it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly (AL-695: the later definition, which also counts voids and write-offs, is rolled back first)", () =>
+    it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly (AL-695: a later definition also counts voids and write-offs, so this one is applied first)", () =>
       inTx(db, async () => {
         const definition = async () =>
           readRow(
@@ -545,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
         const check = async () =>
           readRow((await db.query(block("Check", ADJUSTMENTS))).rows[0]);
 
-        await db.query(transactionBody(readFileSync(LATER_DOWN, "utf-8")));
+        await db.query(transactionBody(readFileSync(ADJUSTMENTS, "utf-8")));
 
         const deployed = await definition();
         await expect(check()).resolves.toEqual({

@@ -20,11 +20,15 @@ import {
   inTx,
   pidOf,
   role,
+  staff,
   worker,
 } from "./wp8a-rest2a-harness";
-import type { Side } from "./wp8a-rest2a-harness";
+import type { Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270268052000_al695_void_order_line_names.sql";
+
+const OLDER_LINE_COLUMNS =
+  "id,tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,missionary_id,is_fee_cover,amount,created_at";
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
@@ -93,6 +97,91 @@ describe.skipIf(!ADMIN_URL)(
           key,
         ],
       );
+
+    const backToOlderSchema = async () => {
+      await db.query(transactionBody(`rollback_${MIGRATION}`));
+      await db.query(`
+        alter table public.posted_gift_lines drop column posted_name;
+        alter table public.posted_gift_entries drop column entry_number,
+          drop constraint posted_gift_entries_kind_check,
+          add constraint posted_gift_entries_kind_check check (entry_kind in
+            ('correction_delta','refund_reversal','refund_reinstatement','dispute_reversal','dispute_reinstatement')) not valid;
+        delete from public.field_policies where field_key in ('posted_name','entry_number');
+        grant select on public.posted_gift_lines to authenticated, service_role, tenant_guard;
+      `);
+    };
+
+    const yearOf = async (donor: Staff, gift: string) => {
+      const [given] = await kit.rows(
+        "select extract(year from gift_date)::int as year from public.posted_gifts where id=$1",
+        [gift],
+      );
+
+      const answer = await asCaller(
+        db,
+        donor,
+        `select (x->>'gross')::int gross, (x->>'refunded')::int refunded
+           from public.donor_annual_activity($1) a
+           cross join jsonb_array_elements(a.gifts) x`,
+        [readRow(given).year],
+      );
+
+      expect(answer.ok, answer.message).toBe(true);
+
+      return readRows(answer.rows);
+    };
+
+    const postedToWorker = async (
+      side: Side,
+      who: Staff,
+      missionary: string,
+    ) => {
+      const stage = await kit.stage(side, who, {
+        lines: [{ amount: 3000, missionary }],
+      });
+
+      await kit.clearHolds(who, stage.stageId);
+      const { posted_gift_id: gift } = await kit.approve(stage);
+
+      return { gift, giver: stage.giver.id };
+    };
+
+    const postedThenRestricted = async () => {
+      const { A, admin } = await fresh();
+      const missionary = await worker(db, A, "standard");
+
+      const party = (change: string) =>
+        kit.rows(
+          `update public.parties set ${change}
+            where id=(select party_id from public.missionaries where id=$1)`,
+          [missionary],
+        );
+
+      await party("public_alias=null");
+      const { gift, giver } = await postedToWorker(A, admin, missionary);
+      await expect(kit.names(gift)).resolves.toEqual(["Rest1 worker"]);
+      await party(
+        "public_alias='Second alias', security_level='restricted', security_level_source='manual'",
+      );
+
+      return { A, admin, missionary, gift, giver };
+    };
+
+    const expectNameRefused = async (
+      ask: (sql: string) => ReturnType<typeof attempt>,
+    ) => {
+      for (const sql of [
+        "select posted_name from public.posted_gift_lines where posted_gift_id=$1",
+        "select id from public.posted_gift_lines where posted_gift_id=$1 and posted_name is not null",
+        "select * from public.posted_gift_lines where posted_gift_id=$1",
+        "select to_jsonb(l) from public.posted_gift_lines l where posted_gift_id=$1",
+      ]) {
+        await expect(ask(sql), sql).resolves.toMatchObject({
+          ok: false,
+          code: "42501",
+        });
+      }
+    };
 
     it("voids every line at its own balance, fee cover included, under the void kind, and leaves the first posting unchanged", () =>
       inTx(db, async () => {
@@ -228,27 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         const { A, stage, gift } = await postedWithFee();
         const donor = await kit.login(A, stage.giver.id);
         const posted = await kit.firstPosting(gift);
-
-        const [given] = await kit.rows(
-          "select extract(year from gift_date)::int as year from public.posted_gifts where id=$1",
-          [gift],
-        );
-
-        const year = async () => {
-          const answer = await asCaller(
-            db,
-            donor,
-            `select (x->>'gross')::int gross, (x->>'refunded')::int refunded
-               from public.donor_annual_activity($1) a
-               cross join jsonb_array_elements(a.gifts) x`,
-            [readRow(given).year],
-          );
-
-          expect(answer.ok, answer.message).toBe(true);
-
-          return readRows(answer.rows);
-        };
-
+        const year = () => yearOf(donor, gift);
         await expect(year()).resolves.toEqual([{ gross: 11_000, refunded: 0 }]);
         await kit.event(stage, "refund", "succeeded", 5500);
         await expect(
@@ -321,6 +390,40 @@ describe.skipIf(!ADMIN_URL)(
           ok: false,
           message: "posted_gift_line_below_zero",
         });
+      }));
+
+    it("refuses a void or a write-off on every line of a gift that an older void brought to zero, fee cover included, and still voids a new gift", () =>
+      inTx(db, async () => {
+        await backToOlderSchema();
+        const { A, admin } = await fresh();
+        const older = await kit.importedGift(A, [6000, 4000], { fee: 1000 });
+        await kit.correct(admin, older.id, "imported_void", {});
+        await expect(kit.entries(older.id)).resolves.toEqual([
+          { line: null, kind: "correction_delta", cents: -11_000 },
+        ]);
+        await db.query("set constraints all immediate");
+        await db.query(transactionBody(MIGRATION));
+
+        for (const kind of ["void", "write_off"]) {
+          for (const line of [1, 2, 3]) {
+            await expect(
+              addEntry(A, older.id, line, kind, -1, kind),
+              `${kind} on line ${line}`,
+            ).resolves.toMatchObject({
+              ok: false,
+              code: "23514",
+              message: "posted_gift_line_below_zero",
+            });
+          }
+        }
+
+        const next = await kit.importedGift(A, [6000, 4000], { fee: 1000 });
+        await kit.correct(admin, next.id, "imported_void", {});
+        await expect(kit.entries(next.id)).resolves.toEqual([
+          { line: 1, kind: "void", cents: -6000 },
+          { line: 2, kind: "void", cents: -4000 },
+          { line: 3, kind: "void", cents: -1000 },
+        ]);
       }));
 
     it.each(["void", "write_off"])(
@@ -495,6 +598,86 @@ describe.skipIf(!ADMIN_URL)(
         expect((await kit.names(gift.id)).at(-1)).toBe("Field partner");
       }));
 
+    it("refuses the saved name to every staff role, to a donor and to both server roles after its worker is restricted, and answers the older columns as before", () =>
+      inTx(db, async () => {
+        const { A, gift, giver } = await postedThenRestricted();
+        const older = `select ${OLDER_LINE_COLUMNS} from public.posted_gift_lines where posted_gift_id=$1`;
+        const lines = await kit.rows(older, [gift]);
+        expect(lines).toHaveLength(1);
+
+        for (const [who, seen] of [
+          [await staff(db, A, "finance"), lines],
+          [await staff(db, A, "development"), lines],
+          [await staff(db, A, "member_care"), lines],
+          [await staff(db, A, "admin"), lines],
+          [await kit.login(A, giver), []],
+        ] as const) {
+          await expect(
+            asCaller(
+              db,
+              who,
+              "select count(*)::int lines from public.posted_gift_lines",
+            ),
+          ).resolves.toMatchObject({
+            ok: true,
+            rows: [{ lines: seen.length }],
+          });
+          await expectNameRefused((sql) => asCaller(db, who, sql, [gift]));
+          await expect(asCaller(db, who, older, [gift])).resolves.toMatchObject(
+            {
+              ok: true,
+              rows: seen,
+            },
+          );
+        }
+
+        await role(db, null);
+        await db.query("select set_config('app.current_tenant_id',$1,true)", [
+          A.tenant,
+        ]);
+
+        for (const server of ["service_role", "tenant_guard"]) {
+          await role(db, server);
+          await expectNameRefused((sql) => attempt(db, sql, [gift]));
+          await expect(attempt(db, older, [gift])).resolves.toMatchObject({
+            ok: true,
+            rows: lines,
+          });
+        }
+      }));
+
+    it("still labels the receipt from the saved name when a worker is restricted between two gifts", () =>
+      inTx(db, async () => {
+        const { A, admin, missionary, gift } = await postedThenRestricted();
+        const { gift: next } = await postedToWorker(A, admin, missionary);
+
+        for (const [id, name] of [
+          [gift, "Rest1 worker"],
+          [next, "Second alias"],
+        ] as const) {
+          await expect(kit.names(id)).resolves.toEqual([name]);
+          await expect(kit.receiptLabels(id)).resolves.toEqual([name]);
+        }
+      }));
+
+    it("keeps the saved name from staff and a write-off in the donor's year after the rollback", () =>
+      inTx(db, async () => {
+        const { A, gift, giver } = await postedThenRestricted();
+        const donor = await kit.login(A, giver);
+        await expect(
+          addEntry(A, gift, 1, "write_off", -2000, "uncollected"),
+        ).resolves.toMatchObject({ ok: true });
+        await db.query("set constraints all immediate");
+        await db.query(transactionBody(`rollback_${MIGRATION}`));
+
+        await expect(yearOf(donor, gift)).resolves.toEqual([
+          { gross: 1000, refunded: 0 },
+        ]);
+
+        const finance = await staff(db, A, "finance");
+        await expectNameRefused((sql) => asCaller(db, finance, sql, [gift]));
+      }));
+
     it("refuses to change or delete a saved name, a number or an entry, with the service role and as the owner", () =>
       inTx(db, async () => {
         const { A, admin } = await fresh();
@@ -590,16 +773,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("leaves rows from before the migration as they were, valid and readable, and counts them in the next number", () =>
       inTx(db, async () => {
-        await db.query(transactionBody(`rollback_${MIGRATION}`));
-        await db.query(`
-          alter table public.posted_gift_lines drop column posted_name;
-          alter table public.posted_gift_entries drop column entry_number,
-            drop constraint posted_gift_entries_kind_check,
-            add constraint posted_gift_entries_kind_check check (entry_kind in
-              ('correction_delta','refund_reversal','refund_reinstatement','dispute_reversal','dispute_reinstatement')) not valid;
-          delete from public.field_policies where field_key in ('posted_name','entry_number');
-        `);
-
+        await backToOlderSchema();
         const { A, admin, stage, gift } = await postedWithFee();
         await kit.event(stage, "refund", "succeeded", 5500);
         const voided = await kit.importedGift(A, [6000, 4000]);
