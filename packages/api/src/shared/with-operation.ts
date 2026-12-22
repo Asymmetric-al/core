@@ -346,7 +346,10 @@ type OperationHandler<Context, RouteContext extends OperationRouteContext> = (
 
 type CallerSession =
   | { readonly refusal: NextResponse }
-  | { readonly refusal: null; readonly sessionClient: RequestSessionClient };
+  | {
+      readonly refusal?: undefined;
+      readonly sessionClient: RequestSessionClient;
+    };
 
 async function openCallerSession(
   context: BaseOperationContext,
@@ -392,7 +395,7 @@ async function openCallerSession(
     }
   }
 
-  return { refusal: null, sessionClient };
+  return { sessionClient };
 }
 
 export function withOperation<

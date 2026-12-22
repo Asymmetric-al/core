@@ -612,6 +612,7 @@ describe("withOperation", () => {
         expect(body.code).toBe("SESSION_REQUIRED");
         expectBodyHasRequestId(body);
         expect(refused.headers.get("cache-control")).toContain("no-store");
+        expect(refused.headers.get("pragma")).toBe("no-cache");
         expect(run).not.toHaveBeenCalled();
         expect(getAdminClient).not.toHaveBeenCalled();
         expect(calls).toEqual([]);
@@ -630,6 +631,7 @@ describe("withOperation", () => {
           "Active assignment required",
         );
         expect(refused.headers.get("cache-control")).toContain("no-store");
+        expect(refused.headers.get("pragma")).toBe("no-cache");
         expect(run).not.toHaveBeenCalled();
         expect(getAdminClient).not.toHaveBeenCalled();
         expect(calls).toEqual([]);
@@ -660,6 +662,10 @@ describe("withOperation", () => {
             expect("supabaseAdmin" in context).toBe(name === "platform");
             expect("sessionClient" in context).toBe(name === "caller");
 
+            if ("sessionClient" in context) {
+              await context.sessionClient.rpc("current_user_assignments");
+            }
+
             return NextResponse.json({ ok: true });
           },
         );
@@ -668,7 +674,11 @@ describe("withOperation", () => {
 
         expect(response.status).toBe(200);
         expect(run).toHaveBeenCalledOnce();
-        expect(calls).toEqual(["check_staff_session"]);
+        expect(calls).toEqual(
+          name === "caller"
+            ? ["check_staff_session", "current_user_assignments"]
+            : ["check_staff_session"],
+        );
       });
 
       it("asks for no proof when the route does not", async () => {
@@ -684,6 +694,19 @@ describe("withOperation", () => {
       });
     },
   );
+
+  it("asks a platform route for a session only when the route asks for a fresh proof", async () => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    const run = vi.fn(async () => NextResponse.json({ ok: true }));
+
+    const response = await withPlatformOperation(run)(
+      new NextRequest("http://localhost/api/test"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(run).toHaveBeenCalledOnce();
+    expect(calls).toEqual([]);
+  });
 
   it("adds requestId to handler-returned JSON error responses", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
