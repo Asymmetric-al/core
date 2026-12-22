@@ -20,7 +20,9 @@ funds. Gifts arrive through several rails, may settle or be corrected at
 different times, may carry administrative assessments, and may later support
 compensation, approved ministry expenses, reallocations, or other
 organization-authorized purposes. Finance normally closes this activity on a
-monthly or biweekly cadence, completes bookkeeping in QBO or Xero, and sends
+monthly or biweekly cadence, completes bookkeeping in QBO, Xero or, where the
+organization chooses it, Core's own fund accounting
+([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md)), and sends
 compensation or reimbursement through external payroll or accounts-payable
 processes.
 
