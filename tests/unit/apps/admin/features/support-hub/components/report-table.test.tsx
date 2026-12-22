@@ -241,6 +241,75 @@ describe("Support report table", () => {
     expect(bodyRowLabels(table)).toHaveLength(31);
   });
 
+  it("collapses a range with no activity on any day, says so, and the switch lists every day", () => {
+    const days: SupportReportSeries = {
+      ...series,
+      slice: "volume",
+      total: 0,
+      buckets: Array.from({ length: 31 }, (_, index) => ({
+        key: `day-${index + 1}`,
+        label: `Day ${index + 1}`,
+        value: 0,
+        secondaryValue: null,
+      })),
+    };
+
+    render(
+      <ReportTable
+        series={days}
+        caption="Conversations created"
+        columns={["Period", "Conversations"]}
+        periodUnit="day"
+      />,
+    );
+
+    const region = screen.getByRole("region", {
+      name: "Conversations created",
+    });
+
+    const table = within(region).getByRole("table");
+
+    const toggle = within(region).getByRole("switch", {
+      name: "Hide days with no activity",
+    });
+
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(within(table).queryByText("Day 1")).toBeNull();
+    expect(table.textContent).toContain(
+      "All 31 days in this range had no activity.",
+    );
+    expect(region.textContent).toContain("31 days with no activity hidden");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(bodyRowLabels(table)).toHaveLength(31);
+    expect(bodyRowLabels(table).at(-1)).toBe("Day 31");
+  });
+
+  it("leaves a ranking's zero rows listed, with no hide switch", () => {
+    const ranking: SupportReportSeries = {
+      ...series,
+      buckets: [
+        { key: "agent-1", label: "Dana Reyes", value: 0, secondaryValue: null },
+        { key: "agent-2", label: "Alex Moore", value: 0, secondaryValue: null },
+      ],
+    };
+
+    render(
+      <ReportTable
+        series={ranking}
+        caption="Conversations per agent"
+        columns={["Agent", "Conversations"]}
+      />,
+    );
+
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(bodyRowLabels(screen.getByRole("table"))).toEqual([
+      "Dana Reyes",
+      "Alex Moore",
+    ]);
+  });
+
   it("offers no hide switch when every period has activity, or none is asked for", () => {
     render(
       <ReportTable
