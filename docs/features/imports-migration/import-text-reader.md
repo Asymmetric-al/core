@@ -41,7 +41,9 @@ it is a fault in the caller and not in the file.
 | `maxColumns`   | The cells in any one record                                                                |
 
 The file's own size limit belongs to the caller, before the bytes reach the
-reader. The reader holds the whole file in memory.
+reader. The reader holds the whole file in memory, and the decoded text must fit
+in one JavaScript string: about 536 million characters on Node. A larger file
+throws instead of returning a code, so the caller's limit must stay below that.
 
 ## Codes
 
@@ -69,12 +71,20 @@ no effects:
 - `conflicting_value`: two columns give one single-value field different values.
 - `extra_cell`: the row has data beyond the last header column.
 - `merged_cell`: one email or phone cell holds more than one address or number.
-- `malformed_quote`: a quote never closes, or text follows a closing quote.
+  For a phone, that is two or more parts of at least seven digits, or one run of
+  more than 19 digits. Two short numbers with only a space between them look like
+  one number and are not caught. This is not about merged worksheet ranges.
+- `malformed_quote`: a quote never closes, text follows a closing quote, or a
+  space stands before the opening quote. When a quote never closes, the rest of
+  the file is read as that one cell, and the problem's `value` holds it.
+
+A row with fewer cells than the header is accepted, and its missing cells count
+as blank.
 
 Values are kept as typed. Nothing is trimmed, split, filled down or completed.
 A warning does not stop a row: `scientific_notation`, `decimal_whole_number`
 (such as `94105.0`) and `shorter_than_column` (a digits-only phone or postal
-value shorter than the longest value in its column).
+value shorter than the longest value in its column, excluded rows included).
 
 The reader gives a meaning to three field kinds: `email`, `phone` and
 `postal_code`. Any other kind is plain text.
@@ -83,4 +93,6 @@ The reader gives a meaning to three field kinds: `email`, `phone` and
 
 - Whether a row has enough to be useful, such as a name, an email or a phone.
 - The age of a plan. The module has no clock.
-- Custody and the File safety check.
+- Custody and the File safety check. A plan holds values from the file, and a
+  problem can hold text from a column that was left out, so a stored plan is as
+  private as the file.

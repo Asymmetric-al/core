@@ -163,6 +163,8 @@ describe("B1 records", () => {
   it.each([
     ["is past the end", "A,B\n1,2\n", 9],
     ["is a blank line", "\nA,B\n1,2\n", 1],
+    ["has only blank cells", ", ,\nA,B,C\n1,2,3\n", 1],
+    ["has a space before a quote", 'A, "B"\n1,2\n', 1],
     ["has a quote that never closes", 'A,"B\n1,2\n', 1],
     ["is an empty file", "", 1],
   ])("resolves no columns when the header row %s", (_name, content, row) => {

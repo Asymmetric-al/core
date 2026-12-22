@@ -15,23 +15,31 @@ export interface MappedColumn {
 
 const DIGIT_KINDS = new Set(["phone", "postal_code"]);
 
-const PHONE_BREAK = /[;,/|\r\n]/u;
+const PHONE_BREAK = /[^\p{Nd}\s().+\-\u2010-\u2015]+|[\r\n]+|(?=\+)/u;
+
+const PHONE_DIGITS = { shortest: 7, longest: 19 };
 
 const SCIENTIFIC_NOTATION = /^[+-]?\d+(?:[.,]\d+)?e[+-]?\d+$/iu;
 
-const DECIMAL_WHOLE_NUMBER = /^[+-]?\d+\.0+$/u;
+const DECIMAL_WHOLE_NUMBER = /^[+-]?\d+(?:\.0+|,0{1,2})$/u;
+
+function holdsSeveralPhones(value: string): boolean {
+  const lengths = value
+    .split(PHONE_BREAK)
+    .map((part) => part.replaceAll(/\P{Nd}/gu, "").length);
+
+  return (
+    lengths.filter((length) => length >= PHONE_DIGITS.shortest).length > 1 ||
+    lengths.some((length) => length > PHONE_DIGITS.longest)
+  );
+}
 
 function holdsSeveral(kind: string, value: string): boolean {
   if (kind === "email") {
     return value.split("@").length > 2;
   }
 
-  return (
-    kind === "phone" &&
-    value
-      .split(PHONE_BREAK)
-      .filter((part) => part.replaceAll(/\D/gu, "").length >= 7).length > 1
-  );
+  return kind === "phone" && holdsSeveralPhones(value);
 }
 
 function warningCode(

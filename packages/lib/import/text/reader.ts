@@ -129,7 +129,11 @@ export function readText(
     }
   }
 
-  if (header === undefined || header.malformedColumns.length > 0) {
+  if (
+    header === undefined ||
+    header.malformedColumns.length > 0 ||
+    header.cells.every((cell) => isBlank(cell))
+  ) {
     return { ok: false, code: "columns_unresolved" };
   }
 

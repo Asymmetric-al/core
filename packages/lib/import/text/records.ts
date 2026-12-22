@@ -37,18 +37,31 @@ function closingQuote(content: string, start: number): number {
   return quote;
 }
 
+function openingQuote(content: string, start: number): number {
+  let position = start;
+
+  while (content[position] === " ") {
+    position += 1;
+  }
+
+  return content[position] === '"' ? position : -1;
+}
+
 function readCell(
   content: string,
   start: number,
   separator: ImportTextSeparator,
 ) {
-  if (content[start] !== '"') {
+  const open = openingQuote(content, start);
+
+  if (open === -1) {
     const end = cellEnd(content, start, separator);
 
     return { value: content.slice(start, end), end, malformed: false };
   }
 
-  const quote = closingQuote(content, start + 1);
+  const leading = content.slice(start, open);
+  const quote = closingQuote(content, open + 1);
   const close = quote === -1 ? content.length : quote;
 
   const end =
@@ -56,10 +69,12 @@ function readCell(
 
   const trailing = content.slice(close + 1, end);
 
+  const quoted = content.slice(open + 1, close).replaceAll('""', '"');
+
   return {
-    value: content.slice(start + 1, close).replaceAll('""', '"') + trailing,
+    value: leading + quoted + trailing,
     end,
-    malformed: quote === -1 || trailing !== "",
+    malformed: quote === -1 || leading !== "" || trailing !== "",
   };
 }
 

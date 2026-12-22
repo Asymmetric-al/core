@@ -161,6 +161,13 @@ describe("B2 whole-file mapping", () => {
     ["Email", "email", "a@x.org; b@x.org"],
     ["Phone", "phone", "555 010 0001 / 555 010 0002"],
     ["Phone", "phone", '"555 010 0001\n555 010 0002"'],
+    ["Phone", "phone", "555 010 0001 ::: 555 010 0002"],
+    ["Phone", "phone", "555-0001 or 555-0002"],
+    ["Phone", "phone", "555 010 0001 & 555 010 0002"],
+    ["Phone", "phone", "H: 555 010 0001 W: 555 010 0002"],
+    ["Phone", "phone", "+1 555 010 0001 +1 555 010 0002"],
+    ["Phone", "phone", "555 010 0001 555 010 0002"],
+    ["Phone", "phone", "٠٢٠٧٩٤٦٠٠٠٠ / ٠٢٠٧٩٤٦٠٠٠١"],
   ])("sends merged %s cells to correction", (header, key, cell) => {
     expect(
       plan(`${header}\n${cell}\n`, review([field(1, key)])).rows[0],
@@ -173,6 +180,12 @@ describe("B2 whole-file mapping", () => {
 
   it.each([
     ["phone", "+1 (555) 010-0001 ext. 12"],
+    ["phone", "+44 (0)20 7946 0000"],
+    ["phone", "(+44) 20 7946 0000"],
+    ["phone", "011 49 1512 3456789 ext 12345"],
+    ["phone", "030/1234567-89"],
+    ["phone", "1-800-FLOWERS"],
+    ["phone", "tel:+15550100001"],
     ["email", "a+b@x.org"],
   ])("does not call one %s value merged", (key, cell) => {
     expect(
@@ -191,6 +204,50 @@ describe("B2 whole-file mapping", () => {
       ).rows[0]?.problems.map(({ code, column }) => [code, column]),
     ).toEqual([["malformed_quote", 2]]);
   });
+
+  it.each([
+    [
+      "holds the separator",
+      'Name,Address,Phone\nAda, "12 Main St, Springfield",\n',
+      '"12 Main St, Springfield"',
+    ],
+    [
+      "holds a line break",
+      'Name,Address,Phone\nAda, "12 Main St\nSpringfield",\n',
+      '"12 Main St\nSpringfield"',
+    ],
+    ["holds neither", 'Name,Address\nAda, "Oslo"\n', '"Oslo"'],
+  ])(
+    "keeps a quoted cell whole after a space and asks for correction when it %s",
+    (_name, content, cell) => {
+      const { rows } = plan(
+        content,
+        review([field(1, "label"), field(2, "postal")]),
+      );
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        disposition: "needs_correction",
+        effects: [],
+        problems: [
+          {
+            code: "malformed_quote",
+            column: 2,
+            value: ` ${cell.slice(1, -1)}`,
+          },
+        ],
+      });
+    },
+  );
+
+  it.each(['Robert "Bob" Smith', '6" pipe'])(
+    "takes a quote inside an unquoted cell as typed: %s",
+    (cell) => {
+      expect(
+        plan(`Name\n${cell}\n`, review([field(1, "label")])).rows[0]?.effects,
+      ).toEqual([{ field: "label", column: 1, value: cell }]);
+    },
+  );
 
   it("never fills a blank cell from the row above", () => {
     const { rows } = plan(
@@ -270,6 +327,27 @@ describe("B3 immutable plan", () => {
         bounds: d17Profile.bounds,
       },
       revisions,
+    });
+  });
+
+  it("records the reading, not what the review says about the reading", () => {
+    const other: ImportPlanInputs = {
+      ...current,
+      sourceDigest: "digest-2",
+      encoding: "utf-16le",
+      separator: ";",
+      headerRow: 7,
+      target: { ...d17Profile, version: "9" },
+    };
+
+    const made = plan(contacts, other);
+
+    expect(JSON.stringify(made)).toBe(
+      JSON.stringify(plan(contacts, contactReview)),
+    );
+    expect(assertPlanCurrent(made, other)).toEqual({
+      ok: false,
+      code: "review_stale",
     });
   });
 
@@ -437,6 +515,18 @@ describe("B4 meaning", () => {
       effects: [{ value }],
       warnings: [{ code, column: 1, field: key, value }],
     });
+  });
+
+  it("warns about a whole number with a decimal comma, not a thousands comma", () => {
+    const { rows } = plan(
+      'Postal\n"94105,0"\n"1,000"\n',
+      review([field(1, "postal")]),
+    );
+
+    expect(rows.map((row) => row.warnings.map(({ code }) => code))).toEqual([
+      ["decimal_whole_number"],
+      [],
+    ]);
   });
 
   it("warns about digits shorter than the longest phone or postal value", () => {

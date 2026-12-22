@@ -103,7 +103,7 @@ export function buildPlan(
   text: ImportText,
   review: ImportPlanReview,
 ): ImportTextResult<ImportPlan> {
-  const inputs = planInputs({ ...text, ...review });
+  const inputs = planInputs({ ...review, ...text });
   const mapped = mapColumns(text, inputs.mapping);
 
   if (mapped === null) {
