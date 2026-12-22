@@ -367,7 +367,7 @@ describe("SettingsListState", () => {
 
 describe("Support settings that are stored but not applied yet", () => {
   const OVERCLAIMS =
-    /Drives SLA timers|enable SLA timers|used by SLA timers|append the default signature|override the workspace default|Applied to (new conversations|inboxes)|fall back to the default/i;
+    /Drives SLA timers|enable SLA timers|used by SLA timers|append the default signature|override the workspace default|takes priority over|override per agent|Applied to (new conversations|inboxes)|fall back to the default/i;
 
   it.each([
     {

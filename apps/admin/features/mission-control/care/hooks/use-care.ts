@@ -1,5 +1,6 @@
 export {
   useMemberCareDetailQuery,
+  useMemberCareHistory,
   useCareDashboard,
   useCarePersonnel,
   useCreateCareThreadPost,

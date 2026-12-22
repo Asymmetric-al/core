@@ -92,7 +92,7 @@ const COLUMNS: ColumnDescriptor[] = [
   {
     status: "open",
     label: "Open",
-    description: "Donor messages waiting on a first reply.",
+    description: "New and ongoing conversations.",
   },
   {
     status: "pending",
