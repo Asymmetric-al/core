@@ -55,7 +55,7 @@ describe("loopbackDatabaseUrl", () => {
 
 describe("strictLocalE2eUrls", () => {
   it("keeps today's addresses without any setting", () => {
-    expect(strictLocalE2eUrls({})).toEqual({
+    expect(strictLocalE2eUrls({ NODE_ENV: "test" })).toEqual({
       admin: "http://localhost:3030",
       donor: "http://localhost:3005",
     });
@@ -64,6 +64,7 @@ describe("strictLocalE2eUrls", () => {
   it("follows the worktree's Playwright ports", () => {
     expect(
       strictLocalE2eUrls({
+        NODE_ENV: "test",
         PLAYWRIGHT_ADMIN_PORT: "3130",
         PLAYWRIGHT_PORT: "3105",
       }),
@@ -76,6 +77,7 @@ describe("strictLocalE2eUrls", () => {
   it("prefers the configured base URLs, PLAYWRIGHT_BASE_URL first", () => {
     expect(
       strictLocalE2eUrls({
+        NODE_ENV: "test",
         PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3131",
         PLAYWRIGHT_BASE_URL: "http://localhost:3106",
         PLAYWRIGHT_DONOR_BASE_URL: "http://localhost:3107",
@@ -85,14 +87,17 @@ describe("strictLocalE2eUrls", () => {
       donor: "http://localhost:3106",
     });
     expect(
-      strictLocalE2eUrls({ PLAYWRIGHT_DONOR_BASE_URL: "http://localhost:3107" })
-        .donor,
+      strictLocalE2eUrls({
+        NODE_ENV: "test",
+        PLAYWRIGHT_DONOR_BASE_URL: "http://localhost:3107",
+      }).donor,
     ).toBe("http://localhost:3107");
   });
 
   it("never sends the strict local run to a remote address", () => {
     expect(
       strictLocalE2eUrls({
+        NODE_ENV: "test",
         PLAYWRIGHT_ADMIN_BASE_URL: "https://admin.example.invalid",
         PLAYWRIGHT_BASE_URL: "https://preview.example.invalid",
         PLAYWRIGHT_PORT: "not-a-port",
@@ -125,6 +130,7 @@ describe("the local constants", () => {
         encoding: "utf-8",
         timeout: 10_000,
         env: {
+          NODE_ENV: "test",
           PATH: process.env.PATH ?? "",
           ...env,
         },

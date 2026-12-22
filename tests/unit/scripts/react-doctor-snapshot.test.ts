@@ -176,7 +176,11 @@ describe("React Doctor disposable source snapshots", () => {
     mkdirSync(output);
     writeFileSync(path.join(output, "scans.json"), "previous evidence");
     expect(() =>
-      runReactDoctorAudit({ root, outputDirectory: output }),
+      runReactDoctorAudit({
+        changedSince: undefined,
+        root,
+        outputDirectory: output,
+      }),
     ).toThrow(/fresh|empty|already/i);
     expect(readFileSync(path.join(output, "scans.json"), "utf-8")).toBe(
       "previous evidence",

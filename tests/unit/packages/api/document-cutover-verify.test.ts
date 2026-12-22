@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   CLEAN_ENVIRONMENT,
@@ -99,6 +99,7 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
 
   it("fails when one byte of the plan changes", async () => {
     const proof = structuredClone(await cleanProof());
+    assert.isDefined(proof.plan.surfaces[0]);
     proof.plan.surfaces[0].surfaceId = `${proof.plan.surfaces[0].surfaceId}x`;
 
     const result = await verifyDocumentCutoverEnvironmentProof(proof);
@@ -110,6 +111,7 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
 
   it("fails when one byte of any evidence record changes", async () => {
     const proof = structuredClone(await cleanProof());
+    assert.isDefined(proof.evidence[3]);
     proof.evidence[3].detectorQuery = `${proof.evidence[3].detectorQuery} `;
 
     const result = await verifyDocumentCutoverEnvironmentProof(proof);
@@ -156,6 +158,8 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
     const proof = structuredClone(await cleanProof());
 
     // Forge: inject reliance, then recompute every digest so byte checks pass.
+    assert.isDefined(proof.evidence[0]);
+
     const forgedEvidenceBody = {
       surfaceKind: proof.evidence[0].surfaceKind,
       surfaceId: proof.evidence[0].surfaceId,
@@ -198,7 +202,7 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
 describe("clean-proof coverage and freshness verification", () => {
   it("rejects a digest-consistent clean proof whose evidence was emptied", async () => {
     const proof = structuredClone(await cleanProof());
-    (proof as { evidence: unknown[] }).evidence = [];
+    proof.evidence = [];
     const { digest: _old, ...body } = proof;
     proof.digest = await digestCanonicalValue(body);
 
@@ -287,6 +291,8 @@ describe("clean-proof coverage and freshness verification", () => {
 
   it("rejects a digest-consistent clean proof that hides reliance behind negative counts", async () => {
     const proof = structuredClone(await cleanProof());
+
+    assert.isDefined(proof.evidence[0]);
 
     const forgedEvidenceBody = {
       surfaceKind: proof.evidence[0].surfaceKind,

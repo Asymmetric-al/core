@@ -45,12 +45,6 @@ import { isObject, isString } from "../../helpers/workflow-values";
 import * as E from "../../helpers/github-expression";
 import * as W from "../../helpers/workflow-yaml";
 
-export const SPEC_URL =
-  "https://github.com/Asymmetric-al/core/issues/2221#issuecomment-6375001482";
-
-export const RULINGS_URL =
-  "https://github.com/Asymmetric-al/core/issues/2221#issuecomment-6375027774";
-
 export const CI = ".github/workflows/ci.yml";
 export const CII = ".github/workflows/ci-integration.yml";
 export const DOC = "docs/ci.md";

@@ -823,6 +823,7 @@ describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD total
         {
           tenant_id: TENANT,
           posted_gift_id: "pg-ready",
+          posted_at: "2026-08-01T00:00:00.000Z",
           donation_id: "don-ready",
           donor_id: "donor-1",
           legal_entity_id: "le-1",
@@ -838,6 +839,7 @@ describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD total
         {
           tenant_id: TENANT,
           posted_gift_id: "pg-pending",
+          posted_at: "2026-08-02T00:00:00.000Z",
           donation_id: "don-pending",
           donor_id: "donor-1",
           legal_entity_id: "le-1",
@@ -853,6 +855,7 @@ describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD total
         {
           tenant_id: TENANT,
           posted_gift_id: "pg-reissuing",
+          posted_at: "2026-08-03T00:00:00.000Z",
           donation_id: "don-reissuing",
           donor_id: "donor-1",
           legal_entity_id: "le-1",

@@ -20,7 +20,9 @@ import {
   vi,
 } from "vitest";
 
+import { isValidElement } from "react";
 import type { ReactElement } from "react";
+import { resolveAsyncElement } from "../helpers/resolve-async-element";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -222,18 +224,11 @@ async function streamedPart(
   Page: Page,
   params: Record<string, string>,
 ): Promise<ReactElement> {
-  const element = Page({ searchParams: Promise.resolve(params) }) as {
-    props: {
-      children: {
-        type: (p: unknown) => Promise<ReactElement>;
-        props: unknown;
-      };
-    };
-  };
+  const element = Page({ searchParams: Promise.resolve(params) });
+  const choices = await chooserRequest(() => resolveAsyncElement(element));
+  assert(isValidElement(choices));
 
-  const choices = element.props.children;
-
-  return await chooserRequest(() => choices.type(choices.props));
+  return choices;
 }
 
 async function redirectOf(promise: Promise<unknown>) {

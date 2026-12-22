@@ -16,9 +16,14 @@ import {
   useLoadRetry,
 } from "../../../../packages/ui/hooks/load-retry";
 
+interface LoadState {
+  error: string | null;
+  loading: boolean;
+}
+
 // Like a query store: the page reads the load's state when it renders, and a
 // test changes it before the page next renders.
-const load = { error: null as string | null, loading: false };
+const load: LoadState = { error: null, loading: false };
 
 type Landing = (from: HTMLElement | null) => HTMLElement | null | undefined;
 
