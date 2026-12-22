@@ -1640,6 +1640,14 @@ describe("AL-2671 FR-27: an expand header waives findings it names, never unseen
         "BEGIN; REVOKE USAGE ON SCHEMA private FROM authenticated;",
       ],
     ],
+    [
+      "a bare grant and revoke run outside any transaction",
+      [
+        "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;",
+        "REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+      ],
+      [],
+    ],
   ])("still reports the revoke when %s", (_case, lines, earlierSql) => {
     expect(
       findDestructiveStatements(lines.join("\n"), { earlierSql }),

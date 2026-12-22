@@ -23,7 +23,9 @@ import {
   stripCommentsAndLiteralsFromSql,
 } from "../../../scripts/lib/migration-sql.mjs";
 import {
+  IDENTIFIER_SOURCE,
   QUALIFIED_NAME_SOURCE,
+  normalizeQualifiedName,
   splitTopLevelCommas,
 } from "../../../scripts/lib/sql-signature.mjs";
 
@@ -191,6 +193,13 @@ describe("the large-table list", () => {
       "gi",
     );
 
+    const renameTo = new RegExp(`^RENAME\\s+TO\\s+(${IDENTIFIER_SOURCE})`, "i");
+
+    const setSchema = new RegExp(
+      `^SET\\s+SCHEMA\\s+(${IDENTIFIER_SOURCE})`,
+      "i",
+    );
+
     const doBody = z.array(z.object({ text: z.string() }));
 
     for (const file of readdirSync(dir)
@@ -217,7 +226,51 @@ describe("the large-table list", () => {
       });
 
       for (const { text } of pieces) {
-        const owner = holder.exec(text);
+        const trimmed = text.trim();
+
+        const drop =
+          /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+(?:CASCADE|RESTRICT))?$/i.exec(
+            trimmed,
+          );
+
+        if (drop) {
+          for (const name of splitTopLevelCommas(drop[1])) {
+            holders.delete(tableName(name));
+          }
+
+          continue;
+        }
+
+        const alter = ALTER_TABLE_RE.exec(trimmed);
+
+        if (alter?.[1] && alter[2]) {
+          const oldName = tableName(alter[1]);
+          const renamed = renameTo.exec(alter[2]);
+
+          if (renamed?.[1]) {
+            if (holders.has(oldName)) {
+              const [schema] = oldName.split(".");
+              holders.delete(oldName);
+              holders.add(`${schema}.${normalizeQualifiedName(renamed[1])}`);
+            }
+
+            continue;
+          }
+
+          const moved = setSchema.exec(alter[2]);
+
+          if (moved?.[1]) {
+            if (holders.has(oldName)) {
+              const [, bare] = oldName.split(".");
+              holders.delete(oldName);
+              holders.add(`${normalizeQualifiedName(moved[1])}.${bare}`);
+            }
+
+            continue;
+          }
+        }
+
+        const owner = holder.exec(trimmed);
 
         if (!owner?.[1]) {
           continue;
@@ -225,7 +278,7 @@ describe("the large-table list", () => {
 
         const table = tableName(owner[1]);
 
-        for (const [, referenced = ""] of text
+        for (const [, referenced = ""] of trimmed
           .slice(owner.index)
           .matchAll(references)) {
           const parent = tableName(referenced);
@@ -237,11 +290,7 @@ describe("the large-table list", () => {
       }
     }
 
-    const { dropped, renamed } = tableChanges(root);
-
-    return [...holders]
-      .filter((table) => !dropped.has(table) && !renamed.includes(table))
-      .toSorted();
+    return [...holders].toSorted();
   }
 
   it("lists every table that holds a foreign key to a donor or a posted gift, or names why it stays small", () => {
@@ -289,6 +338,21 @@ describe("the large-table list", () => {
       "public.funds",
       "public.gift_tags",
     ]);
+  });
+
+  it("tracks renamed and dropped-then-recreated foreign-key holders in migration order", () => {
+    const { dir } = migrationsRepo({
+      "20270301010000_create.sql":
+        "CREATE TABLE private.donor_notes (id uuid, donor_id uuid REFERENCES public.donors (id));\nCREATE TABLE public.gift_tags (id uuid, posted_gift_id uuid REFERENCES public.posted_gifts (id));\nCREATE TABLE public.dropped_only (id uuid, donor_id uuid REFERENCES public.donors (id));",
+      "20270301020000_rename_and_drop.sql":
+        "ALTER TABLE private.donor_notes RENAME TO donor_notes_archive;\nDROP TABLE public.gift_tags, public.dropped_only;",
+      "20270301030000_recreate.sql":
+        "CREATE TABLE public.gift_tags (id uuid, posted_gift_id uuid REFERENCES public.posted_gifts (id));",
+    });
+
+    expect(
+      foreignKeyHolders(dir, ["public.donors", "public.posted_gifts"]),
+    ).toEqual(["private.donor_notes_archive", "public.gift_tags"]);
   });
 
   it.each([" ", "\n"])("recognizes a table rename across %j", (space) => {

@@ -262,6 +262,10 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
       "a second lock_timeout assignment on the same line that tightens 0 to 5s",
       "BEGIN; SET LOCAL lock_timeout = '0'; SET LOCAL lock_timeout = '5s'; ALTER TABLE public.gifts ADD COLUMN note text; COMMIT;\n",
     ],
+    [
+      "one millisecond and a quoted lock_timeout identifier",
+      "BEGIN;\nSET LOCAL \"lock_timeout\" = '1ms';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+    ],
   ])("accepts %s", (_case, sql) => {
     expect(lockTimeout(sql)).toEqual([]);
   });
@@ -336,6 +340,31 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
       "a block comment with an earlier lock_timeout on the same line as an unbounded SET",
       "BEGIN;\n/* SET LOCAL lock_timeout = '5s' */ SET LOCAL lock_timeout = '0';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
       3,
+    ],
+    [
+      "unquoted identifiers containing $tag$ before an unbounded lock_timeout and DDL",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT 1 AS a$tag$;\nSET LOCAL lock_timeout = 0;\nALTER TABLE public.donors ADD COLUMN note text;\nSELECT 1 AS b$tag$;\nCOMMIT;\n",
+      5,
+    ],
+    [
+      "a sub-millisecond timeout that Postgres rounds to zero",
+      "BEGIN;\nSET LOCAL lock_timeout = '0.1ms';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      3,
+    ],
+    [
+      "a half-millisecond timeout that Postgres rounds to zero",
+      "BEGIN;\nSET LOCAL lock_timeout = '500us';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      3,
+    ],
+    [
+      "a quoted SET LOCAL lock_timeout = 0 after a bounded lock_timeout",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSET LOCAL \"lock_timeout\" = '0';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+    [
+      "a quoted RESET lock_timeout after a bounded lock_timeout",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nRESET \"lock_timeout\";\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
     ],
   ])("refuses %s", (_case, sql, line) => {
     const problem = only(lockTimeout(sql));

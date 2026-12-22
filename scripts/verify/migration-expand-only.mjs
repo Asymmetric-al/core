@@ -748,7 +748,13 @@ function schemaPrivilegeNames(privileges) {
   );
 }
 
-function trackTemporarySchemaGrants(access, state, revoke, possible) {
+function trackTemporarySchemaGrants(
+  access,
+  state,
+  revoke,
+  possible,
+  inTransaction,
+) {
   const { bulk, kind, objects, roles, privileges, optionOnly, cascade } =
     access;
 
@@ -768,6 +774,17 @@ function trackTemporarySchemaGrants(access, state, revoke, possible) {
         const held = state.held.has(key)
           ? state.held.get(key)
           : heldInEarlierSql(target, role, name, state.earlierSql);
+
+        if (!inTransaction) {
+          if (!revoke) {
+            state.held.set(key, true);
+          } else if (!possible && !optionOnly) {
+            state.held.set(key, false);
+            state.temporary.delete(key);
+          }
+
+          continue;
+        }
 
         if (possible) {
           if (!revoke) {
@@ -810,14 +827,14 @@ function isTemporarySchemaGrant(state, kind, target, role, privilege) {
   );
 }
 
-function trackPrivileges(tokens, state, line, revoke, possible) {
+function trackPrivileges(tokens, state, line, revoke, possible, inTransaction) {
   const access = readAccess(tokens, state, revoke);
 
   if (!access) {
     return;
   }
 
-  trackTemporarySchemaGrants(access, state, revoke, possible);
+  trackTemporarySchemaGrants(access, state, revoke, possible, inTransaction);
 
   if (!revoke && possible) {
     return;
@@ -1117,7 +1134,14 @@ function findObjectChanges(statements, bodies, earlierSql) {
     const verb = tokens.shift();
 
     if (verb === "revoke" || verb === "grant") {
-      trackPrivileges(tokens, state, line, verb === "revoke", possible);
+      trackPrivileges(
+        tokens,
+        state,
+        line,
+        verb === "revoke",
+        possible,
+        transaction.active,
+      );
 
       return;
     }

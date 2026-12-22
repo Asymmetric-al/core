@@ -162,6 +162,18 @@ function stripCommentsAndCaptureLiterals(sql) {
       continue;
     }
 
+    if (/[A-Za-z_\u0080-\uFFFF]/.test(ch)) {
+      const start = i;
+      i += 1;
+
+      while (i < n && /[A-Za-z0-9_$\u0080-\uFFFF]/.test(sql[i])) {
+        i += 1;
+      }
+
+      out += sql.slice(start, i);
+      continue;
+    }
+
     if (ch === "$") {
       DOLLAR_TAG_RE.lastIndex = i;
       const tagMatch = DOLLAR_TAG_RE.exec(sql);
@@ -398,7 +410,7 @@ const DURATION_UNITS = {
 };
 
 const SET_LOCK_TIMEOUT_RE =
-  /^SET\s+(?:(?:LOCAL|SESSION)\s+)?lock_timeout\s*(?:=|\bTO\b)\s*(?:'(\d+)'|([0-9.]+)|(\w+))$/i;
+  /^SET\s+(?:(?:LOCAL|SESSION)\s+)?(?:lock_timeout|"lock_timeout")\s*(?:=|\bTO\b)\s*(?:'(\d+)'|([0-9.]+)|(\w+))$/i;
 
 function lockTimeoutMs(statementText, literals) {
   const value = SET_LOCK_TIMEOUT_RE.exec(statementText);
@@ -422,7 +434,7 @@ function lockTimeoutMs(statementText, literals) {
 }
 
 function bounded(ms) {
-  return ms !== null && ms > 0 && ms <= MAX_LOCK_TIMEOUT_MS;
+  return ms !== null && ms >= 1 && ms <= MAX_LOCK_TIMEOUT_MS;
 }
 
 function findSavepoint(savepoints, name) {
@@ -523,7 +535,11 @@ export function lockTimeoutProblems(sql) {
       continue;
     }
 
-    if (/^SET\s+(?:(?:LOCAL|SESSION)\s+)?lock_timeout\b/i.test(text)) {
+    if (
+      /^SET\s+(?:(?:LOCAL|SESSION)\s+)?(?:lock_timeout\b|"lock_timeout"(?=\s|=|$))/i.test(
+        text,
+      )
+    ) {
       const ms = lockTimeoutMs(text, literals);
 
       if (/^SET\s+LOCAL\b/i.test(text)) {
@@ -538,7 +554,9 @@ export function lockTimeoutProblems(sql) {
       continue;
     }
 
-    if (/^RESET\s+(?:lock_timeout|ALL)\b/i.test(text)) {
+    if (
+      /^RESET\s+(?:lock_timeout\b|"lock_timeout"(?=\s|$)|ALL\b)/i.test(text)
+    ) {
       session = false;
       local = inTransaction ? false : null;
       continue;
