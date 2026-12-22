@@ -37,6 +37,9 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
     ...overrides,
   };
 }
@@ -288,7 +291,7 @@ test("The file goes straight to storage and its rejected rows block the import",
   await page.goto(imports.toString());
   await expect(
     page.getByText(
-      "Use demo data only. The uploaded file is deleted 14 days after it is checked, or 30 days after it is imported.",
+      "Use demo data only. The uploaded file is deleted 24 hours after the last upload attempt if it is never checked, 14 days after it is checked, or 30 days after it is imported.",
     ),
   ).toBeVisible();
 

@@ -10,6 +10,7 @@ import {
 import type {
   Claim,
   ImportStore,
+  PurgeDue,
   PurgeImports,
   WorkerImports,
 } from "../../../../../packages/api/src/admin/crm/imports/contract";
@@ -138,6 +139,9 @@ function ports() {
     stage_import_chunk: vi.fn(async () => tick),
     apply_import_chunk: vi.fn(async () => tick),
     reverse_import_chunk: vi.fn(async () => tick),
+    report_import_purge: vi.fn<PurgeImports["report_import_purge"]>(
+      async () => ({ deletes: true, total: 0, due: [] }),
+    ),
     claim_import_purge: vi.fn<PurgeImports["claim_import_purge"]>(
       async () => null,
     ),
@@ -396,7 +400,7 @@ describe("expired import purge", () => {
     const { db, store } = ports();
     vi.mocked(db.claim_import_purge).mockImplementation(async () => expired());
 
-    await expect(purgeImports(db, store)).resolves.toEqual({
+    await expect(purgeImports(db, store)).resolves.toMatchObject({
       chunks: 10,
       unremoved: 0,
       failed: 0,
@@ -416,7 +420,7 @@ describe("expired import purge", () => {
       .mockResolvedValueOnce(due)
       .mockResolvedValue(null);
 
-    await expect(purgeImports(db, store)).resolves.toEqual({
+    await expect(purgeImports(db, store)).resolves.toMatchObject({
       chunks: 1,
       unremoved: 0,
       failed: 0,
@@ -444,7 +448,7 @@ describe("expired import purge", () => {
 
     const result = await purgeImports(db, store);
 
-    expect(result).toEqual({ chunks: 1, unremoved: 1, failed: 0 });
+    expect(result).toMatchObject({ chunks: 1, unremoved: 1, failed: 0 });
     expect(JSON.stringify(result)).not.toContain("raw provider");
     expect(vi.mocked(db.purge_import_chunk).mock.calls).toEqual([
       [
@@ -463,7 +467,7 @@ describe("expired import purge", () => {
     vi.mocked(db.claim_import_purge).mockImplementation(async () => expired());
     vi.mocked(db.purge_import_chunk).mockRejectedValue(new Error("raw"));
 
-    await expect(purgeImports(db, store)).resolves.toEqual({
+    await expect(purgeImports(db, store)).resolves.toMatchObject({
       chunks: 0,
       unremoved: 0,
       failed: 3,
@@ -478,7 +482,7 @@ describe("expired import purge", () => {
       phase: "validate",
     }));
 
-    await expect(purgeImports(db, store)).resolves.toEqual({
+    await expect(purgeImports(db, store)).resolves.toMatchObject({
       chunks: 0,
       unremoved: 0,
       failed: 3,
@@ -490,7 +494,7 @@ describe("expired import purge", () => {
   it("stops at an empty queue and when no time is left to write", async () => {
     const { db, store } = ports();
 
-    await expect(purgeImports(db, store)).resolves.toEqual({
+    await expect(purgeImports(db, store)).resolves.toMatchObject({
       chunks: 0,
       unremoved: 0,
       failed: 0,
@@ -505,11 +509,96 @@ describe("expired import purge", () => {
       return expired();
     });
 
-    await expect(purgeImports(db, store)).resolves.toEqual({
+    await expect(purgeImports(db, store)).resolves.toMatchObject({
       chunks: 1,
       unremoved: 0,
       failed: 0,
     });
     expect(db.claim_import_purge).toHaveBeenCalledOnce();
+  });
+
+  it("reports what it would purge and claims nothing until the owner turns deletion on", async () => {
+    const { db, store } = ports();
+
+    const due: PurgeDue[] = [
+      {
+        batch_id: randomUUID(),
+        tenant_id: randomUUID(),
+        state: "committed",
+        purge_at: "2027-01-01T00:00:00.000Z",
+        problem: null,
+      },
+    ];
+
+    vi.mocked(db.report_import_purge).mockResolvedValue({
+      deletes: false,
+      total: 1,
+      due,
+    });
+    vi.mocked(db.claim_import_purge).mockImplementation(async () => expired());
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      deletes: false,
+      total: 1,
+      due,
+      chunks: 0,
+      unremoved: 0,
+      failed: 0,
+    });
+    expect(db.claim_import_purge).not.toHaveBeenCalled();
+    expect(store.remove).not.toHaveBeenCalled();
+    expect(db.purge_import_chunk).not.toHaveBeenCalled();
+  });
+
+  it("purges once deletion is on and returns the report it started from", async () => {
+    const { db, store } = ports();
+    const first = expired();
+
+    const due: PurgeDue[] = [
+      {
+        batch_id: first.batch_id,
+        tenant_id: randomUUID(),
+        state: "rejected",
+        purge_at: "2027-01-01T00:00:00.000Z",
+        problem: null,
+      },
+    ];
+
+    vi.mocked(db.report_import_purge).mockResolvedValue({
+      deletes: true,
+      total: 1,
+      due,
+    });
+    vi.mocked(db.claim_import_purge)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValue(null);
+
+    await expect(purgeImports(db, store)).resolves.toEqual({
+      deletes: true,
+      total: 1,
+      due,
+      chunks: 1,
+      unremoved: 0,
+      failed: 0,
+    });
+    expect(store.remove).toHaveBeenCalledExactlyOnceWith(first);
+  });
+
+  it("claims nothing and keeps the tick when the report cannot be read", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.report_import_purge).mockRejectedValue(new Error("raw"));
+
+    const result = await purgeImports(db, store);
+
+    expect(result).toEqual({
+      deletes: false,
+      total: 0,
+      due: [],
+      chunks: 0,
+      unremoved: 0,
+      failed: 1,
+    });
+    expect(JSON.stringify(result)).not.toContain("raw");
+    expect(db.claim_import_purge).not.toHaveBeenCalled();
   });
 });

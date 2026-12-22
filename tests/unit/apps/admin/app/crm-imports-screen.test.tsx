@@ -49,6 +49,9 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
     ...overrides,
   };
 }
@@ -347,6 +350,43 @@ describe("AL-2686 the import screen", () => {
       screen.queryByRole("button", { name: "Import these records" }),
     ).toBeNull();
     expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
+  });
+
+  it("tells staff the date a draft and its file will be discarded", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({ discard_at: "2027-01-05T10:00:00.000Z" })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      screen.getByText(
+        "This draft and its file will be discarded on or after January 5, 2027.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says Discarded once a draft's file and checked rows are gone, and offers nothing to do with it", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            problem: "expired",
+            discarded: true,
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("Discarded")).toBeTruthy();
+    expect(screen.queryByText("File rejected")).toBeNull();
+    expect(screen.queryByText(/will be discarded/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Import these records" }),
+    ).toBeNull();
   });
 
   it("counts an unchanged gift as processed without claiming it was written again", () => {

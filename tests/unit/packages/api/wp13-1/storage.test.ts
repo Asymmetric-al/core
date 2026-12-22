@@ -15,6 +15,7 @@ import {
   changeImport,
   readImport,
 } from "../../../../../packages/api/src/admin/crm/imports/service";
+import { IMPORT_REMOVE_TIMEOUT_MS } from "../../../../../packages/api/src/admin/crm/imports/run";
 import {
   importStore,
   signImportUpload,
@@ -356,6 +357,50 @@ describe("expired import files", () => {
     );
     expect(calls.map((call) => call.method)).toEqual(["DELETE"]);
   });
+
+  it.each([
+    ["DELETE", "import_remove_failed"],
+    ["HEAD", "import_remove_unverified"],
+  ])(
+    "gives up on a %s that Storage never answers, aborts it at the time limit, and counts the file as not removed",
+    async (stall, code) => {
+      vi.useFakeTimers();
+
+      try {
+        const aborted: string[] = [];
+
+        vi.stubGlobal(
+          "fetch",
+          vi.fn<typeof fetch>(async (_input, init) => {
+            const method = init?.method ?? "GET";
+
+            if (method === stall) {
+              return await new Promise<Response>((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => {
+                  aborted.push(method);
+                  reject(new Error("aborted"));
+                });
+              });
+            }
+
+            return method === "DELETE"
+              ? Response.json([{ name: object_key }])
+              : new Response(null, { status: 404 });
+          }),
+        );
+
+        const removal = Promise.allSettled([importStore.remove(purge)]);
+
+        await vi.advanceTimersByTimeAsync(IMPORT_REMOVE_TIMEOUT_MS);
+        await expect(removal).resolves.toMatchObject([
+          { status: "rejected", reason: { message: code } },
+        ]);
+        expect(aborted).toEqual([stall]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("refuses a claim that is not a purge or names another batch's file", async () => {
     await expect(importStore.remove(claim)).rejects.toThrow(

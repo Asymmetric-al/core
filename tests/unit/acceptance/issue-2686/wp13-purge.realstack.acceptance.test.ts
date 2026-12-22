@@ -6,6 +6,7 @@ import {
   afterEach,
   assert,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -39,10 +40,12 @@ import {
   issueImportUploadRpc,
   purgeImportChunkRpc,
   readImportBatchRpc,
+  reportImportPurgeRpc,
   resetRole,
   reverseImportChunkRpc,
   reverseImportRpc,
   seedImportWorld,
+  setImportPurgeDeletes,
   stageImportChunkRpc,
   startImportDryRunRpc,
 } from "./wp13-0-harness";
@@ -61,7 +64,21 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     const createdTenants: string[] = [];
 
-    beforeAll(() => connectImportSuite(db));
+    let shipped: { deletes: boolean } | undefined;
+
+    beforeAll(async () => {
+      await connectImportSuite(db);
+      await resetRole(db);
+      shipped = (
+        await db.query<{ deletes: boolean }>(
+          "SELECT deletes FROM private.import_purge_settings",
+        )
+      ).rows[0];
+    });
+
+    beforeEach(() =>
+      setImportPurgeDeletes(db, true, "Test: the owner turned deletion on"),
+    );
 
     afterEach(async () => {
       await deactivateTestBatches(db, createdTenants);
@@ -70,6 +87,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       try {
         await deactivateTestBatches(db, createdTenants);
+        await setImportPurgeDeletes(db, false, "Test: back to report-only");
       } finally {
         await db.end();
       }
@@ -91,6 +109,7 @@ describe.skipIf(!ADMIN_URL)(
         ok(await applyImportChunkRpc(db, args)),
       reverse_import_chunk: async (args) =>
         ok(await reverseImportChunkRpc(db, args)),
+      report_import_purge: async () => ok(await reportImportPurgeRpc(db)),
       claim_import_purge: async () => ok(await claimImportPurgeRpc(db)),
       purge_import_chunk: async (args) =>
         ok(await purgeImportChunkRpc(db, args)),
@@ -136,6 +155,37 @@ describe.skipIf(!ADMIN_URL)(
             new Error("worker stopped after the file was removed"),
           ),
       };
+    }
+
+    async function isolate(w: ImportWorld) {
+      await resetRole(db);
+      await db.query(
+        `UPDATE private.import_batches
+            SET held = TRUE
+          WHERE NOT held
+            AND purged_at IS NULL
+            AND tenant_id <> ALL($1::uuid[])`,
+        [[w.A.tenant, w.B.tenant]],
+      );
+    }
+
+    async function afterAnHour(batchId: string) {
+      await resetRole(db);
+      await db.query(
+        "UPDATE private.import_batches SET purge_tried_at = purge_tried_at - INTERVAL '61 minutes' WHERE id = $1",
+        [batchId],
+      );
+    }
+
+    async function batchJson(batchId: string) {
+      await resetRole(db);
+
+      const res = await db.query<{ row: unknown }>(
+        "SELECT to_jsonb(b) AS row FROM private.import_batches AS b WHERE b.id = $1",
+        [batchId],
+      );
+
+      return res.rows[0]?.row;
     }
 
     async function expireLease(batchId: string) {
@@ -312,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const res = await db.query<{ snapshot: unknown }>(
         `SELECT jsonb_build_object(
-           'batch', (SELECT to_jsonb(b) - 'purged_at' - 'attempt' - 'lease_until' - 'next_at'
+           'batch', (SELECT to_jsonb(b) - 'purged_at' - 'purge_tried_at' - 'attempt' - 'lease_until' - 'next_at'
                        FROM private.import_batches AS b WHERE b.id = $1),
            'outcomes', (SELECT jsonb_agg(to_jsonb(o) ORDER BY o.phase, o.row_no)
                           FROM private.import_outcomes AS o WHERE o.batch_id = $1),
@@ -475,14 +525,14 @@ describe.skipIf(!ADMIN_URL)(
       const disk = storage(a.objectKey);
       await age(a.batchId, 31);
 
-      await expect(purgeImports(stoppingWorker(), disk.store)).resolves.toEqual(
-        { chunks: 0, unremoved: 0, failed: 1 },
-      );
+      await expect(
+        purgeImports(stoppingWorker(), disk.store),
+      ).resolves.toMatchObject({ chunks: 0, unremoved: 0, failed: 1 });
       expect(disk.files).toEqual(new Set());
       await expect(staged(a.batchId)).resolves.toEqual({ rows: 4, deltas: 1 });
       await expect(purgedAt(a.batchId)).resolves.toBeNull();
 
-      await expect(tick(disk.store)).resolves.toEqual({
+      await expect(tick(disk.store)).resolves.toMatchObject({
         chunks: 0,
         unremoved: 0,
         failed: 0,
@@ -490,7 +540,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(staged(a.batchId)).resolves.toEqual({ rows: 4, deltas: 1 });
 
       await expireLease(a.batchId);
-      await expect(tick(disk.store)).resolves.toEqual({
+      await expect(tick(disk.store)).resolves.toMatchObject({
         chunks: 1,
         unremoved: 0,
         failed: 0,
@@ -509,7 +559,7 @@ describe.skipIf(!ADMIN_URL)(
       await age(b.batchId, 31);
       disk.failing.add(a.objectKey);
 
-      await expect(tick(disk.store)).resolves.toEqual({
+      await expect(tick(disk.store)).resolves.toMatchObject({
         chunks: 1,
         unremoved: 1,
         failed: 0,
@@ -528,12 +578,24 @@ describe.skipIf(!ADMIN_URL)(
             p_after: 0,
           }),
         ),
-      ).toMatchObject({ state: "committed", problem: "file_not_removed" });
+      ).toMatchObject({
+        state: "committed",
+        problem: null,
+        purge_problem: "file_not_removed",
+      });
       expect((await batchRow(db, a.batchId)).problem).toBeNull();
 
       disk.failing.clear();
       await expireLease(a.batchId);
-      await expect(tick(disk.store)).resolves.toEqual({
+      await expect(tick(disk.store)).resolves.toMatchObject({
+        chunks: 0,
+        unremoved: 0,
+        failed: 0,
+      });
+      await expect(purgedAt(a.batchId)).resolves.toBeNull();
+
+      await afterAnHour(a.batchId);
+      await expect(tick(disk.store)).resolves.toMatchObject({
         chunks: 1,
         unremoved: 0,
         failed: 0,
@@ -553,6 +615,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("deletes a large file's staged rows 1,000 at a time and records purged_at with the last step", async () => {
       const w = await world();
+      await isolate(w);
 
       const rows: FileRow[] = Array.from({ length: 1001 }, (_, i) => ({
         kind: "donor",
@@ -719,6 +782,25 @@ describe.skipIf(!ADMIN_URL)(
       await tick(disk.store);
       expect(disk.files.size).toBe(2);
 
+      const waiting = ok(
+        await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: unfinished.batch_id,
+          p_after: 0,
+        }),
+      );
+
+      await resetRole(db);
+
+      const uploadDate = await db.query<{ purge_at: Date }>(
+        "SELECT purge_at FROM private.import_batches WHERE id = $1",
+        [unfinished.batch_id],
+      );
+
+      expect(waiting).toMatchObject({ state: "uploading", discarded: false });
+      expect(Date.parse(waiting.discard_at ?? "")).toBe(
+        uploadDate.rows[0]?.purge_at.getTime(),
+      );
+
       await age(draft.batchId, 2);
       await db.query(
         "UPDATE private.import_batches SET purge_at = purge_at - INTERVAL '2 hours' WHERE id = $1",
@@ -738,6 +820,14 @@ describe.skipIf(!ADMIN_URL)(
           state: "rejected",
           problem: "expired",
         });
+        expect(
+          ok(
+            await readImportBatchRpc(db, w.A.admin, {
+              p_batch_id: id,
+              p_after: 0,
+            }),
+          ),
+        ).toMatchObject({ discarded: true, discard_at: null });
       }
 
       const commit = await commitImportRpc(db, w.A.admin, {
@@ -765,6 +855,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses every other way to delete staged rows or run the purge step", async () => {
       const w = await world();
+      await isolate(w);
       const a = await committed(w.A, "g1");
       const b = await committed(w.B, "g2");
       await age(b.batchId, 31);
@@ -866,6 +957,302 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
       await expect(purgedAt(b.batchId)).resolves.toBeInstanceOf(Date);
+    });
+
+    it("deletes only its own batch's staged rows while its organization has other staged batches", async () => {
+      const w = await world();
+      await isolate(w);
+      const due = await committed(w.A, "n1");
+      const failing = await committed(w.A, "n2");
+      const notDue = await committed(w.A, "n3");
+      const disk = storage(due.objectKey, failing.objectKey, notDue.objectKey);
+      await age(due.batchId, 32);
+      await age(failing.batchId, 31);
+      disk.failing.add(failing.objectKey);
+
+      await expect(tick(disk.store)).resolves.toMatchObject({
+        chunks: 1,
+        unremoved: 1,
+        failed: 0,
+      });
+
+      await expect(purgedAt(due.batchId)).resolves.toBeInstanceOf(Date);
+      await expect(staged(due.batchId)).resolves.toEqual({
+        rows: 0,
+        deltas: 0,
+      });
+      await expect(staged(failing.batchId)).resolves.toEqual({
+        rows: 4,
+        deltas: 1,
+      });
+      await expect(staged(notDue.batchId)).resolves.toEqual({
+        rows: 4,
+        deltas: 1,
+      });
+      expect(disk.files).toEqual(
+        new Set([failing.objectKey, notDue.objectKey]),
+      );
+    });
+
+    it("tells staff from 7 days ahead the date a draft and its file will be discarded, and says Discarded from then on, while its file waits to be removed and after", async () => {
+      const w = await world();
+      await isolate(w);
+      const draft = await dryRun(w.A, fileRows("v1"));
+      const done = await committed(w.B, "v2");
+      const disk = storage(draft.objectKey, done.objectKey);
+
+      const read = async (t: ImportTenantFixture, batchId: string) =>
+        ok(
+          await readImportBatchRpc(db, t.admin, {
+            p_batch_id: batchId,
+            p_after: 0,
+          }),
+        );
+
+      await expect(read(w.A, draft.batchId)).resolves.toMatchObject({
+        state: "ready",
+        discard_at: null,
+        discarded: false,
+      });
+
+      await age(draft.batchId, 6);
+      await expect(read(w.A, draft.batchId)).resolves.toMatchObject({
+        discard_at: null,
+      });
+
+      await age(draft.batchId, 2);
+      await resetRole(db);
+
+      const dated = await db.query<{ purge_at: Date }>(
+        "SELECT purge_at FROM private.import_batches WHERE id = $1",
+        [draft.batchId],
+      );
+
+      const soon = await read(w.A, draft.batchId);
+
+      expect(soon.discard_at).not.toBeNull();
+      expect(Date.parse(soon.discard_at ?? "")).toBe(
+        dated.rows[0]?.purge_at.getTime(),
+      );
+
+      await hold(draft.batchId, true);
+      await expect(read(w.A, draft.batchId)).resolves.toMatchObject({
+        discard_at: null,
+      });
+      await hold(draft.batchId, false);
+
+      await age(draft.batchId, 7);
+      await age(done.batchId, 31);
+      disk.failing.add(draft.objectKey);
+      await tick(disk.store);
+
+      await expect(read(w.A, draft.batchId)).resolves.toMatchObject({
+        state: "rejected",
+        problem: "expired",
+        purge_problem: "file_not_removed",
+        discarded: true,
+        discard_at: null,
+      });
+
+      disk.failing.clear();
+      await afterAnHour(draft.batchId);
+      await tick(disk.store);
+
+      await expect(read(w.A, draft.batchId)).resolves.toMatchObject({
+        state: "rejected",
+        problem: "expired",
+        purge_problem: null,
+        discarded: true,
+        discard_at: null,
+      });
+      await expect(read(w.B, done.batchId)).resolves.toMatchObject({
+        state: "committed",
+        discarded: false,
+        discard_at: null,
+      });
+      expect(disk.files).toEqual(new Set());
+    });
+
+    describe("before the owner turns deletion on", () => {
+      beforeEach(() =>
+        setImportPurgeDeletes(db, false, "Test: report-only, as shipped"),
+      );
+
+      it("ships report-only", () => {
+        expect(shipped).toEqual({ deletes: false });
+      });
+
+      it("reports the batches it would purge and deletes nothing, then with deletion on purges exactly those", async () => {
+        const w = await world();
+        await isolate(w);
+        const a = await committed(w.A, "r1");
+        const b = await committed(w.B, "r2");
+        const draft = await dryRun(w.A, fileRows("r3"));
+        const later = await committed(w.B, "r4");
+
+        const disk = storage(
+          a.objectKey,
+          b.objectKey,
+          draft.objectKey,
+          later.objectKey,
+        );
+
+        await age(a.batchId, 31);
+        await age(b.batchId, 32);
+        await age(draft.batchId, 15);
+
+        const ids = [a.batchId, b.batchId, draft.batchId, later.batchId];
+        const before = await Promise.all(ids.map((id) => batchJson(id)));
+        const reported = await tick(disk.store);
+
+        expect(reported).toMatchObject({
+          deletes: false,
+          total: 3,
+          chunks: 0,
+          unremoved: 0,
+          failed: 0,
+        });
+        expect(new Set(reported.due.map((due) => due.batch_id))).toEqual(
+          new Set([a.batchId, b.batchId, draft.batchId]),
+        );
+        expect(disk.store.remove).not.toHaveBeenCalled();
+        expect(disk.files.size).toBe(4);
+        await expect(
+          Promise.all(ids.map((id) => batchJson(id))),
+        ).resolves.toEqual(before);
+
+        for (const id of [a.batchId, b.batchId, draft.batchId]) {
+          await expect(staged(id)).resolves.toEqual({ rows: 4, deltas: 1 });
+        }
+
+        await expect(claimImportPurgeRpc(db)).resolves.toEqual({
+          ok: true,
+          value: null,
+        });
+        await expect(
+          purgeImportChunkRpc(db, {
+            p_batch_id: a.batchId,
+            p_attempt: 1,
+            p_problem: null,
+          }),
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
+        await expect(
+          Promise.all(ids.map((id) => batchJson(id))),
+        ).resolves.toEqual(before);
+
+        await setImportPurgeDeletes(db, true, "Reviewed the report-only runs");
+        const purged = await tick(disk.store);
+
+        expect(purged).toMatchObject({
+          deletes: true,
+          total: 3,
+          chunks: 3,
+          unremoved: 0,
+          failed: 0,
+        });
+        expect(new Set(disk.removed)).toEqual(
+          new Set([a.objectKey, b.objectKey, draft.objectKey]),
+        );
+        expect(disk.files).toEqual(new Set([later.objectKey]));
+
+        for (const id of [a.batchId, b.batchId, draft.batchId]) {
+          await expect(purgedAt(id)).resolves.toBeInstanceOf(Date);
+        }
+
+        await expect(purgedAt(later.batchId)).resolves.toBeNull();
+      });
+
+      it("lets only the owner turn deletion on, and records who did it, when and why", async () => {
+        const w = await world();
+
+        for (const sql of [
+          "SELECT private.set_import_purge_deletes(true, 'a staff member')",
+          "UPDATE private.import_purge_settings SET deletes = true",
+        ]) {
+          await expect(
+            callAsActor(db, w.A.admin, sql, []),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(callAsService(db, sql, [])).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+        }
+
+        await resetRole(db);
+
+        const privileges = await db.query<{ role: string; held: boolean }>(
+          `SELECT r.role,
+                  has_function_privilege(r.role, 'private.set_import_purge_deletes(boolean,text)', 'EXECUTE')
+                  OR has_table_privilege(r.role, 'private.import_purge_settings', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+                  OR has_table_privilege(r.role, 'tenant_guard.import_purge_mode', 'INSERT, UPDATE, DELETE, TRUNCATE') AS held
+             FROM unnest(ARRAY['public', 'anon', 'authenticated', 'service_role', 'tenant_guard']) AS r(role)
+            ORDER BY 1`,
+        );
+
+        expect(
+          privileges.rows.filter((row) => row.held).map((row) => row.role),
+        ).toEqual([]);
+
+        const settings = async () => {
+          await resetRole(db);
+
+          return (
+            await db.query<{
+              deletes: boolean;
+              changed_by: string;
+              reason: string;
+              changed_at: Date;
+            }>(
+              "SELECT deletes, changed_by, reason, changed_at FROM private.import_purge_settings",
+            )
+          ).rows;
+        };
+
+        await expect(settings()).resolves.toMatchObject([{ deletes: false }]);
+
+        const since = new Date();
+        await setImportPurgeDeletes(
+          db,
+          true,
+          "Reviewed the report of the week",
+        );
+        const [on] = await settings();
+
+        expect(on).toMatchObject({
+          deletes: true,
+          changed_by: "postgres",
+          reason: "Reviewed the report of the week",
+        });
+        expect(on?.changed_at.getTime()).toBeGreaterThanOrEqual(
+          since.getTime() - 5000,
+        );
+
+        const audit = await db.query<{
+          tenant_id: string | null;
+          details: unknown;
+        }>(
+          `SELECT tenant_id, details
+             FROM public.audit_logs
+            WHERE action = 'import.purge_deletes_changed'
+            ORDER BY created_at DESC
+            LIMIT 1`,
+        );
+
+        expect(audit.rows).toEqual([
+          {
+            tenant_id: null,
+            details: {
+              deletes: true,
+              changed_by: "postgres",
+              reason: "Reviewed the report of the week",
+            },
+          },
+        ]);
+
+        await expect(
+          setImportPurgeDeletes(db, true, " "),
+        ).rejects.toMatchObject({ code: "22023" });
+      });
     });
   },
 );
