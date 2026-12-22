@@ -378,6 +378,7 @@ jobs:
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: >-
           bun run test:e2e:auth-mail
+          tests/e2e/auth-accounting-doorway.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-members-invitations.spec.ts

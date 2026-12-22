@@ -108,6 +108,8 @@
     "./domains/operator-routes": "./src/domains/operator-routes.ts",
     "./domains/operator-answers": "./src/domains/operator-answers.ts",
     "./domains/website-name": "./src/domains/website-name.ts",
+    "./admin/accounting": "./src/admin/accounting/index.ts",
+    "./admin/accounting/answer": "./src/admin/accounting/answer.ts",
     "./admin/contribution-shared": "./src/admin/contribution-shared/index.ts",
     "./admin/contribution-operations": "./src/admin/contribution-operations/index.ts",
     "./admin/contribution-operations/answers": "./src/admin/contribution-operations/answers.ts",

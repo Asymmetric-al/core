@@ -8,6 +8,9 @@
  * per staff sub-role (B05), the tenant administrator's bundle, and
  * `platform_admin` retired: its contribution-settings bundle moves to
  * `tenant_admin`, and approving a widening has no holder until Phase 12.
+ *
+ * Amended by AL-1041 (Phase 20, P20-01): two accounting capabilities, held by
+ * finance staff and the tenant administrator.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -58,6 +61,8 @@ export const TENANT_ADMINISTRATION = words(`people.manage_members people.erase
   sites.manage payments.manage_account web_studio.publish
   safety.restrict_publication imports.commit`);
 
+export const ACCOUNTING = words("accounting.view accounting.manage_setup");
+
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
 export const HELD_BY_NO_BUNDLE = ["eve.manage"];
@@ -67,6 +72,7 @@ export const ALL = [
   ...STAFF,
   ...PERMS,
   ...NEW,
+  ...ACCOUNTING,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
 ];
@@ -89,7 +95,7 @@ export const BUNDLES = {
   finance_staff: CONTRIB.slice(0, 5),
   finance_approver: CONTRIB.slice(0, 8),
   contribution_admin: CONTRIB,
-  staff_finance: [...STAFF_CONTENT, ...CONTRIB.slice(0, 5)],
+  staff_finance: [...STAFF_CONTENT, ...CONTRIB.slice(0, 5), ...ACCOUNTING],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_development: [
     ...STAFF_CONTENT,
@@ -98,7 +104,7 @@ export const BUNDLES = {
   ],
   staff_hr: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_member_care: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3), "care.access"],
-  tenant_administration: TENANT_ADMINISTRATION,
+  tenant_administration: [...TENANT_ADMINISTRATION, ...ACCOUNTING],
   permissions_viewer: [VIEW],
   permissions_proposer: [VIEW, PROPOSE],
   permissions_approver: PERMS,

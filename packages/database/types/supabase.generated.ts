@@ -137,6 +137,55 @@ export type Database = {
           },
         ];
       };
+      accounting_roots: {
+        Row: {
+          environment: string;
+          legal_entity_id: string;
+          revision: number;
+          start_command_id: string;
+          started_at: string;
+          started_by: string;
+          started_by_assignment_id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          legal_entity_id: string;
+          revision?: number;
+          start_command_id: string;
+          started_at?: string;
+          started_by: string;
+          started_by_assignment_id: string;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          legal_entity_id?: string;
+          revision?: number;
+          start_command_id?: string;
+          started_at?: string;
+          started_by?: string;
+          started_by_assignment_id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "accounting_roots_legal_entity_same_tenant_fk";
+            columns: ["tenant_id", "legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "legal_entities";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "accounting_roots_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       assets: {
         Row: {
           created_at: string | null;
@@ -20269,6 +20318,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_accounting_doorway: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
@@ -21695,6 +21748,16 @@ export type Database = {
         Returns: Json;
       };
       start_account_claim: { Args: { p_tenant_id: string }; Returns: Json };
+      start_accounting_setup: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       start_backfill_donor_avatar: {
         Args: {
           p_byte_size: number | null;
