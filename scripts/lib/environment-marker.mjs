@@ -122,7 +122,7 @@ export function requireDisposableTarget({
 export function requireDisposableDatabase({
   databaseUrl,
   action = "reset or reseed",
-  psqlBin,
+  psqlBin = process.env.PSQL_BIN?.trim() || "psql",
 }) {
   if (!databaseUrl) {
     throw new Error(`refusing to ${action}: no database URL`);

@@ -73,15 +73,9 @@ test("names the actual task page's icon-only view and refresh controls", async (
     render(<TasksPage />);
   });
 
-  expect(
-    screen.getByRole("button", { name: "Board view", exact: true }),
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "List view", exact: true }),
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "Refresh tasks", exact: true }),
-  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Board view" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "List view" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Refresh tasks" })).toBeTruthy();
 });
 
 test("exposes the selected view while switching the actual task page content", async () => {
@@ -179,9 +173,7 @@ test("keeps the named refresh control connected to the existing task refresh", a
   });
 
   await act(async () => {
-    fireEvent.click(
-      screen.getByRole("button", { name: "Refresh tasks", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh tasks" }));
   });
 
   expect(reads).toHaveBeenCalledTimes(2);
@@ -256,7 +248,7 @@ test("opens on the list on phones, where the board would scroll sideways", async
   });
   expect(
     screen
-      .getByRole("button", { name: "List view", exact: true })
+      .getByRole("button", { name: "List view" })
       .getAttribute("aria-pressed"),
   ).toBe("true");
   media.phone = false;

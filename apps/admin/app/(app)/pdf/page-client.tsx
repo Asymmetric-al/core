@@ -1152,14 +1152,15 @@ function PDFDeleteDialogSection({
             </span>
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Archive &ldquo;{templateName}&rdquo;? It will disappear from the
-            active template list without deleting historical database rows.
+            Archiving removes &ldquo;{templateName}&rdquo; from the active list
+            and discards any unsaved changes. We keep the saved copy, but you
+            can’t reopen or restore it in PDF Studio.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction onClick={onDelete} variant="destructive">
-            Archive
+            Archive template
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

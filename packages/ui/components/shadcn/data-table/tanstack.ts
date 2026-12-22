@@ -172,23 +172,7 @@ export interface TableSelectionSource<TValue> {
   };
 }
 
-/**
- * `useSelector` subscribes a component to an atom or store and returns the
- * (optionally selected) value — the focused-subscription primitive for table
- * chrome. The selector, when provided, should be pure; pass
- * `UseSelectorOptions.compare` to skip re-renders on compare-equal
- * selections.
- *
- * Re-exported from `@tanstack/react-store` (a direct dependency, matching
- * the store version `@tanstack/react-table` itself uses) so components keep
- * importing it from this boundary module rather than the package.
- *
- * @example
- * const pagination = useSelector(table.atoms.pagination);
- */
 export { useSelector } from "@tanstack/react-store";
-
-export type { UseSelectorOptions } from "@tanstack/react-store";
 
 export {
   columnFacetingFeature,

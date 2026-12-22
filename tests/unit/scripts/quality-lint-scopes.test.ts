@@ -212,6 +212,7 @@ const cases: Case[] = [
   })),
   ...[
     "tests/e2e",
+    "tests/perf",
     "tests/fixtures/base-ui-compliance/specs",
     "apps/factory-console/tests/e2e",
   ].map((directory) => ({
@@ -592,6 +593,26 @@ describe("lint scopes through the real root config", () => {
       removeFixture(tmpdir(), directory);
     }
   });
+
+  it(
+    "checks inferred JavaScript promises even when discarded with void",
+    () => {
+      const file = "scripts/promises.mjs";
+
+      const result = lintRootFiles({
+        [file]:
+          "void Promise.resolve(1);\n\n[1].forEach(async (n) => { await Promise.resolve(n); });\n",
+      });
+
+      expect(result.findings).toEqual(
+        expect.arrayContaining([
+          { file, line: 1, rule: "typescript/no-floating-promises" },
+          { file, line: 3, rule: "typescript/no-misused-promises" },
+        ]),
+      );
+    },
+    timeout,
+  );
 
   it(
     "rejects a plain object in place of a class instance under typed lint",
@@ -1730,9 +1751,16 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces all 13 playwright rules and 4 additional rules RS-playwright enabled (VR-4)",
+    "enforces the scoped Playwright rules including returned test values (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
+        {
+          rule: "playwright/no-test-return-statement",
+          file: "tests/e2e/returned-value.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => { return expect(1).toBe(1); });\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => { expect(1).toBe(1); });\n',
+        },
         {
           rule: "playwright/consistent-spacing-between-blocks",
           file: "tests/e2e/rs-playwright-spacing.spec.ts",

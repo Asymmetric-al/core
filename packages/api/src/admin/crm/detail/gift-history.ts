@@ -99,6 +99,7 @@ export function buildCrmGiftHistoryRow(
           receiptStatus: stagedGift.receipt_status,
         }
       : null,
+    donorId: donation.donor_id,
     paymentStatus: donation.status,
     isLineBasedGift: input.isLineBasedGift,
     isPostedLineBasedGift: input.isPostedLineBasedGift,

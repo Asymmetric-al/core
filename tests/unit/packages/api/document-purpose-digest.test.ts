@@ -155,6 +155,7 @@ describe("canonical serialization and the catalog digest", () => {
       );
 
     const mutated = structuredClone(entries);
+    assert.isDefined(mutated[0]);
     mutated[0].review_floor = "standard";
 
     const base = digestDocumentPurposeValue({
@@ -217,7 +218,7 @@ describe("canonical serialization and the catalog digest", () => {
     const contract = getDocumentPurposeContract("tribute.notification@1");
 
     expect(() => {
-      (contract as { review_floor: string }).review_floor = "protected";
+      contract.review_floor = "protected";
     }).toThrow(TypeError);
     expect(() => {
       Array.prototype.push.call(contract.forbidden_facts.facts, "nothing");
@@ -260,7 +261,7 @@ function runThisFileUnder(
   lang: string,
   reportPath: string,
 ): Promise<{ status: number | null; output: string }> {
-  const env: NodeJS.ProcessEnv = {};
+  const env: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV };
 
   for (const [key, value] of Object.entries(process.env)) {
     if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) {
