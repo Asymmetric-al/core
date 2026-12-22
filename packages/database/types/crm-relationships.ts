@@ -4,8 +4,7 @@ export type CrmRelationshipDomain =
   | "churches"
   | "organizations"
   | "households"
-  | "pledges"
-  | "activity";
+  | "pledges";
 
 export type CrmRelationshipSortField =
   | "updatedAt"
@@ -25,24 +24,16 @@ export type CrmRelationshipRecordKind =
   | "church"
   | "organization"
   | "household"
-  | "commitment"
-  | "activity";
+  | "commitment";
 
 export type CrmRelationshipAuthorityScope =
   | "crm_relationship"
-  | "finance_summary"
-  | "member_care"
-  | "care_excluded";
+  | "finance_summary";
 
 export type CrmRelationshipRow = {
   id: string;
   recordKind: CrmRelationshipRecordKind;
   recordId: string;
-  /**
-   * The CRM donor record this row opens: the donor itself for people,
-   * churches, organizations and households, the pledging donor for a pledge,
-   * and null for missionaries and activity (no donor record).
-   */
   donorId: string | null;
   domain: CrmRelationshipDomain;
   displayName: string;
@@ -50,7 +41,7 @@ export type CrmRelationshipRow = {
   relationshipKind: string;
   status: string | null;
   location: string | null;
-  sourceSystem: "Asym CRM" | "Asym finance summary" | "Asym member care";
+  sourceSystem: "Asym CRM" | "Asym finance summary";
   authorityScope: CrmRelationshipAuthorityScope;
   authorityLabel: string;
   memberCount: number | null;
@@ -102,10 +93,8 @@ export type CrmRelationshipReport = {
   };
   activeCommitments: CrmRelationshipActiveCommitments;
   householdCount: number;
-  recentActivityCount: number;
   duplicateCompanyCandidates: number;
   duplicatePersonCandidates: number;
-  excludedCareActivityCount: number;
 };
 
 /**

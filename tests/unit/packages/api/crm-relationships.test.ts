@@ -19,16 +19,6 @@ import type {
   CrmRelationshipDomain,
   CrmRelationshipRow,
 } from "../../../../packages/database/types/crm-relationships";
-/**
- * AL-2678 (WP5 rest, r6; ruling WP5 part 2 Q11): the relationships list is
- * one answer of public.crm_relationships_page on the caller's token, which
- * builds, filters, counts, sorts and pages the rows and reports over the
- * whole authorized set in Postgres. What the Node model guaranteed before
- * (people, households, churches, organizations, workers, pledges, care
- * activity, duplicates, commitments) is proved on the real stack in
- * tests/unit/acceptance/issue-2678/crm-pages.realstack.acceptance.test.ts,
- * the routes' paging past 1,000 and the care gate in its PostgREST suite.
- */
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "33333333-3333-4333-8333-333333333333";
@@ -61,7 +51,6 @@ const REPORT = {
     unknownFrequencyCount: 0,
   },
   domainCounts: {
-    activity: 0,
     churches: 0,
     households: 0,
     organizations: 0,
@@ -70,9 +59,7 @@ const REPORT = {
   },
   duplicateCompanyCandidates: 0,
   duplicatePersonCandidates: 0,
-  excludedCareActivityCount: 0,
   householdCount: 0,
-  recentActivityCount: 0,
   totalRows: 2,
 };
 
@@ -178,11 +165,69 @@ describe("CRM relationships through crm_relationships_page", () => {
     expect(result.report).toMatchObject(REPORT);
     expect(result.report.sourceSystems.crm).toContain("Asym Postgres");
     expect(result.report.sourceSystems.crm).not.toContain("Twenty");
-    expect(result.report.sourceSystems.care).toMatch(/always left out/i);
+    expect(result.report.sourceSystems.care).toBe(
+      "Member Care records stay in Member Care and are never listed or counted here.",
+    );
     expect(result.filters).toEqual({
       domains: ["people", "pledges"],
       search: "jordan",
     });
+  });
+
+  it("offers no activity filter and answers no care count, whatever the database sends (AL-2899 criterion 3)", async () => {
+    expect(
+      parseAdminCrmRelationshipsParams(
+        new URLSearchParams("domain=activity,people"),
+      ).domains,
+    ).toEqual(["people"]);
+
+    const { supabase } = pageClient({
+      data: {
+        totalCount: 1,
+        rows: [relationshipRow()],
+        report: {
+          ...REPORT,
+          domainCounts: { ...REPORT.domainCounts, activity: 4 },
+          excludedCareActivityCount: 3,
+          recentActivityCount: 4,
+        },
+      },
+      error: null,
+    });
+
+    const { report } = await listMissionControlCrmRelationships({
+      actor: actor(),
+      supabase,
+      params,
+    });
+
+    const { sourceSystems, ...figures } = report;
+    expect(sourceSystems.care).toContain("stay in Member Care");
+    expect(figures).toEqual(REPORT);
+  });
+
+  it("answers 500 when the page holds a Member Care row, so none can reach the list (AL-2899 criterion 3)", async () => {
+    for (const careRow of [
+      { domain: "activity" },
+      { recordKind: "activity" },
+      { sourceSystem: "Asym member care" },
+      { authorityScope: "member_care" },
+    ]) {
+      await expect(
+        listMissionControlCrmRelationships({
+          actor: actor(),
+          supabase: pageClient({
+            data: {
+              totalCount: 1,
+              rows: [{ ...relationshipRow(), ...careRow }],
+              report: REPORT,
+            },
+            error: null,
+          }).supabase,
+          params,
+        }),
+      ).rejects.toMatchObject({ status: 500 });
+    }
   });
 
   it("ends the list at the filtered total", async () => {

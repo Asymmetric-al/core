@@ -197,6 +197,29 @@ describe("Member Care personnel grid", () => {
     expect(within(grid).queryByText("Grace Mwangi")).toBeNull();
   });
 
+  it("shows all open care needs in a tooltip on the shortened cell, as text and not as an attribute", async () => {
+    const needs = ["Family support", "Monthly video call", "Sabbatical plan"];
+    renderCare(
+      <CarePersonnelGrid personnel={[{ ...PEOPLE[0], careGaps: needs }]} />,
+    );
+    const grid = screen.getByRole("table");
+    const cell = within(grid).getByText("Family support");
+    expect(cell.textContent).toBe("Family support +2");
+    expect(screen.queryByText(needs.join(", "))).toBeNull();
+
+    fireEvent.mouseEnter(cell);
+    fireEvent.mouseMove(cell);
+    await expect(screen.findByText(needs.join(", "))).resolves.toBeTruthy();
+
+    const attributes = [...document.querySelectorAll("*")].flatMap((element) =>
+      [...element.attributes].map((attribute) => attribute.value),
+    );
+
+    for (const need of needs) {
+      expect(attributes.filter((value) => value.includes(need))).toEqual([]);
+    }
+  });
+
   it("opens each person's profile from a link named by the person", () => {
     renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     const link = screen.getByRole("link", { name: /Grace Mwangi/ });

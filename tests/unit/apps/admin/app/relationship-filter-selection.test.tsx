@@ -78,7 +78,6 @@ test("is one shared toggle group: a single tab stop, arrow keys, and All clearin
     "Not known",
     "Households",
     "Pledges",
-    "Activity",
   ]);
   expect(chips.filter((chip) => chip.tabIndex === 0)).toEqual([chips[0]]);
   const chip1 = chips[0];

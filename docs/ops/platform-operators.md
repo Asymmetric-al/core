@@ -6,7 +6,7 @@ A platform operator is a person who may run platform commands: the commands that
 
 - The list is `authz.platform_operators`. Row security is forced, it has no policy, and signed-in, anonymous and service users hold no privilege on it. Only its owner reads it, inside the database functions below.
 - Every platform command starts with one shared check, `platform.require_operator()`. It refuses a request with no signed-in caller, a caller who is not on the list, and a session that did not pass a second factor (the token's `aal` claim is not `aal2`). It reads the caller and the claims through the guard's helpers and names nothing in `auth` ([tenant guard, "Platform commands"](../security/tenant-guard.md#platform-commands)).
-- `public.platform_operator_session()` runs the shared check alone and returns the operator's login id. Server code that acts for an operator outside the database calls it on the operator's own token first: the assistant runtime's platform gates (`withPlatformOperation(…, { platformOperator: true })`, and `isPlatformOperator()` in the handler context), and later the Auth admin module (plan 5.5). The operator area calls it from the browser, on the operator's own token, and shows the area as verified only when it returns the operator's own id.
+- `public.platform_operator_session()` runs the shared check alone and returns the operator's login id. Server code that acts for an operator outside the database calls it on the operator's own token first: the assistant runtime's platform gates (`withPlatformOperation(…, { platformOperator: true })`, and `isPlatformOperator()` in the handler context), and later the Auth admin module (plan 5.5). The operator area calls it on Core's server, on the operator's own session, and shows the area as verified only when it returns the operator's own id.
 - `public.caller_is_platform_operator()` answers whether the signed-in caller is on the list. It never raises and does not ask for the second factor. The admin proxy and the operator page both use it to admit the operator area (`/operator`, WP2c part 2a): the proxy before the page renders, the page again before it renders anything.
 - The second factor is TOTP, switched on in `supabase/config.toml` (`[auth.mfa.totp]`). An operator enrols a factor and passes the challenge in the operator area (WP2c, part 2).
 - Two platform commands read for operators and write nothing (WP2c rest, `20261127035000`). `public.tenant_operators(uuid)` lists the platform operators who hold a live row in an organization, the people the assistant runtime's launch-permission grant accepts there; the launch-readiness settings' picker asks it through `GET /api/admin/eve/launch-readiness/operators`, on the caller's token, for an administrator of that organization who passes the shared check and holds a live staff row there, and only for the request's own organization while it is active. `public.platform_eve_history(integer)` returns the assistant runtime's changes recorded with no organization (a global kill switch or model-policy change), whoever made them, and never a row of an organization; the operator area shows them once the session is confirmed. Both refuse at the next call a person taken off the list.
@@ -103,6 +103,407 @@ The coordinator's and the owner's, by hand, before the release that carries the 
 - The staff Vercel project: `OPERATIONS_NAMES` as bare `host[:port]` entries, no scheme, for Production and for the development environment; unset for Preview; redeploy after setting it. Any custom operations host outside the platform suffixes seeded in `private.reserved_domain_hosts` (`asymmetric.al`, `asymmetrical.org`, `vercel.app`, `supabase.co`, and RFC reserved TLDs) must also be inserted into `private.reserved_domain_hosts` by the database owner so SQL domain onboarding writers refuse it directly.
 
 Without `OPERATIONS_NAMES` the area answers `404` everywhere (`403` to a request without a front header while `CORE_SERVE_UNDER_PATHS=1`); without TOTP the enrolment screen says two-step sign-in is switched off. Both fail closed.
+
+## Organization lifecycle: provision, invite, suspend, reactivate, close
+
+No screen lists organizations or changes an organization's status yet, and none provisions an organization or issues its first administrator's invitation. Until one is built, an operator uses the paths in this section.
+
+| Step                          | Path                                                                        | Session it needs |
+| ----------------------------- | --------------------------------------------------------------------------- | ---------------- |
+| Provision                     | `POST /rest/v1/rpc/provision_tenant` on the project's Supabase origin       | API session      |
+| Reissue the first invitation  | `POST /rest/v1/rpc/issue_admin_invitation` on the project's Supabase origin | API session      |
+| Hand the invitation over      | `POST /api/operator/core-handoff` on the operations address                 | Operator area    |
+| Suspend, reactivate, close    | `POST /api/operator/tenants/{tenantId}/status` on the operations address    | Operator area    |
+| The same, without the browser | `POST /rest/v1/rpc/set_tenant_status` on the project's Supabase origin      | API session      |
+
+### Before you start
+
+- You are on the list, `authz.platform_operators`, and your session passed a TOTP challenge (`aal2`). Every command checks both at each call.
+- Never change an organization with the database superuser, the service key or a direct `UPDATE`. That skips the operator check, the closure check and the audit row.
+- Keep passwords, tokens, codes, invitation secrets and handoff links out of shell history, URLs you type, tickets, screenshots and logs.
+- Confirm the project (development or production) and the organization's ID against the release inventory before each command. Get the ID from the provisioning answer or from [the lookup below](#check-the-result).
+- Write each reason for the organization's own staff: those who may read its audit log can read the reason. Leave out personal details and incident notes.
+
+### The two sessions
+
+The operator area and Supabase Auth hold separate sessions. Verifying one does not raise the other.
+
+**Operator area session**, for the `/api/operator/…` paths. Sign in at `/operator` on an operations address and enter the current code. Core's server sends the challenge and keeps the session in `HttpOnly` cookies, so neither the page nor the console can read the token. These paths read only those cookies: a bearer token alone gets `401`. They also need the browser's own `Origin`, so call them from the browser console of the verified `/operator` page. The request holds no secret:
+
+```js
+const response = await fetch("/api/operator/tenants/<organization ID>/status", {
+  method: "POST",
+  credentials: "same-origin",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ status: "suspended", reason: "<reason>" }),
+});
+console.log(response.status, await response.text());
+```
+
+While `CORE_SERVE_UNDER_PATHS=1`, the page is `/admin/operator` and each path starts with `/admin/api/operator/`.
+
+**API session**, for the `/rest/v1/rpc/…` paths. Follow the [Recovery](#recovery) section's break-glass client rules and its steps 1 and 2: sign in with the password, then challenge and verify the TOTP factor. The verify response's `access_token` is the `aal2` token. The live staff assignment that section asks for is only for its step 4; the commands here do not need one. Send every call with these headers, and discard the token when you finish:
+
+```text
+apikey: <the project's publishable key>
+Authorization: Bearer <the aal2 access token>
+Content-Type: application/json
+```
+
+Before the first command, `POST /rest/v1/rpc/platform_operator_session` with `{}` must answer `{"operator_id":"<your own login ID>"}`. On a refusal, read `code` and `message` in the JSON answer rather than the HTTP status. An expired or malformed token is refused before the command runs: repeat the steps above. The operator refusals all carry `42501`:
+
+| Message                                                                                        | Meaning                                                              |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `permission denied for function …`, or `platform: a platform command needs a signed-in caller` | The bearer token is missing, so the call ran as an anonymous visitor |
+| `platform: the caller is not a platform operator`                                              | The login is not on the list                                         |
+| `platform: a platform command needs a session verified with a second factor`                   | The token is `aal1`: pass the TOTP challenge                         |
+
+### Provision an organization
+
+`POST /rest/v1/rpc/provision_tenant` with an API session. Send every key; none has a default.
+
+```json
+{
+  "p_provisioning_key": "<a key you choose and record>",
+  "p_name": "<organization name>",
+  "p_slug": "<slug>",
+  "p_admin_email": "<first administrator's address>",
+  "p_staff_role": "development",
+  "p_reason": "<reason>",
+  "p_tax_time_zone": "America/Chicago"
+}
+```
+
+| Parameter            | Type   | Rule                                                                                                                 |
+| -------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
+| `p_provisioning_key` | `text` | 1 to 200 characters, no space at either end. Record it before you send: it makes a retry safe                        |
+| `p_name`             | `text` | 1 to 160 characters, no space at either end                                                                          |
+| `p_slug`             | `text` | 1 to 63 lower-case letters, digits and hyphens; no hyphen at either end                                              |
+| `p_admin_email`      | `text` | A valid address                                                                                                      |
+| `p_staff_role`       | `text` | `finance`, `mobilizer`, `development`, `hr` or `member_care`; `null` means `development`                             |
+| `p_reason`           | `text` | Required                                                                                                             |
+| `p_tax_time_zone`    | `text` | The issuer's IANA zone, or `null`. Leaving the key out calls the six-argument form, which also leaves the zone unset |
+
+The answer to a first run:
+
+```json
+{
+  "tenant_id": "…",
+  "site_id": "…",
+  "home_id": "…",
+  "legal_entity_id": "…",
+  "fund_id": "…",
+  "starter_fund_id": "…",
+  "created": true,
+  "invitation": {
+    "invitation_id": "…",
+    "tenant_id": "…",
+    "selector": "…",
+    "verifier": "…",
+    "expires_at": "…",
+    "staff_role": "development"
+  }
+}
+```
+
+One transaction creates the organization as `active`, with its United States legal entity in US dollars, two funds, approval policy, default Site, home record, brand and first administrator's invitation. It sends no mail and claims no website name. Record `tenant_id`, `invitation_id` and `expires_at`. `selector` and `verifier` are the invitation's secret: do not copy them anywhere. The handoff below does not need them.
+
+| `code`  | Meaning                                                                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `22023` | An input breaks a rule above; the message names it. Nothing was created                                                   |
+| `23505` | `platform: the slug is taken`, or `platform: this provisioning key was used for a different request`. Nothing was created |
+| `42501` | An operator refusal (above)                                                                                               |
+
+**If the answer is lost**, send the same request with the same key. It answers `{"tenant_id":"…","created":false}` and writes nothing. It does not return the invitation again; reissue it as below.
+
+After provisioning:
+
+1. Hand the invitation over (next section). It expires after 24 hours.
+2. If you sent no tax time zone, the new administrator sets it in Mission Control, **Administration → Payment accounts**, field **Tax time zone**. Until then no online gift posts ([release job](release-job.md#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)).
+3. The default Site gets its content records from the next release's sweep ([release job](release-job.md#site-presentations-wp6-rest-pull-request-1)). Until then Web Studio cannot create its pages.
+4. Attach the website name as [Organization website cutover](website-cutover.md) says.
+
+### Invite the first administrator
+
+Hand over the invitation that provisioning created. Verify the person first, through a channel you already trust. From the verified `/operator` page, send this to `POST /api/operator/core-handoff`, in the same form as the console call above:
+
+```json
+{
+  "kind": "invitation",
+  "tenantId": "<organization ID>",
+  "targetId": "<invitation ID>",
+  "email": "<invited address>"
+}
+```
+
+It answers `201` with `{"url":"…"}`. Clear the console afterwards. Give the whole link, with the part after `#`, to that person in private. It works for 15 minutes, or until the invitation expires if that is sooner; sending the request again replaces the earlier link. [Organization website cutover](website-cutover.md#first-administrator-and-pre-mail-recovery) has the handling rules and the `recovery` kind.
+
+| Answer       | Meaning                                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`        | A field is missing, extra or malformed                                                                                                                                                                                                                                                                                                               |
+| `401`, `403` | The session or the `Origin` is refused, or `Handoff refused.`: the organization is not active, already has a live administrator or was not provisioned by the command, the invitation is not the live one or has under a minute left, the email is not the invited address, or the project has no staff sign-in name in `private.core_surface_hosts` |
+| `409`        | Another link for that address is being issued. Wait, then try again                                                                                                                                                                                                                                                                                  |
+| `503`        | Auth or the database did not answer as expected. Try again                                                                                                                                                                                                                                                                                           |
+
+**Reissue the invitation** when it expired, or when provisioning answered `"created": false`. With an API session, `POST /rest/v1/rpc/issue_admin_invitation`:
+
+```json
+{
+  "p_tenant_id": "<organization ID>",
+  "p_email": "<first administrator's address>",
+  "p_staff_role": "development",
+  "p_reason": "<reason>"
+}
+```
+
+`p_tenant_id` is a `uuid`; the rest are `text`, with the rules above. It revokes every earlier first-administrator invitation of that organization and answers the same `invitation` object as provisioning, valid for 24 hours. It sends no mail. Hand over the new `invitation_id`.
+
+| `code`  | Meaning                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `22004` | `p_tenant_id` is `null`                                                                                                                                 |
+| `22023` | The email, staff role or reason is refused                                                                                                              |
+| `42501` | `Organization already has a live administrator`: that administrator invites everyone else, in Mission Control. Any other message is an operator refusal |
+| `55000` | The organization is suspended or closed                                                                                                                 |
+| `P0002` | No organization has that ID                                                                                                                             |
+
+### Change the status
+
+Suspending, reactivating and closing are one command. From the verified `/operator` page, send this to `POST /api/operator/tenants/{tenantId}/status`:
+
+```json
+{ "status": "suspended", "reason": "<1 to 500 characters>" }
+```
+
+`status` is `active`, `suspended` or `closed`. It answers `200`:
+
+```json
+{
+  "tenantId": "…",
+  "previousStatus": "active",
+  "status": "suspended",
+  "changed": true,
+  "updatedAt": "…"
+}
+```
+
+Sending the status the organization already has answers `"changed": false` and writes nothing. If a `suspended` or `active` answer is lost, you can read the status or retry the same request; for `closed`, read the status first before retrying so an earlier failed request is not turned into an unintended close.
+
+Route refusals carry `error`, `code` and `requestId` (proxy-level `401` omits `requestId`, and proxy-level `503` has an empty body):
+
+| Answer                              | Meaning                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------- |
+| `400 INVALID_INPUT`                 | The ID, status, reason or JSON is refused                                       |
+| `401 UNAUTHENTICATED`               | No operator area session                                                        |
+| `403 FORBIDDEN`                     | The session has no second factor, or the login left the list                    |
+| `403`, no `code`                    | `Mutation origin not accepted.`: call it from the operations address's own page |
+| `404`, empty                        | Not an operations address, or a signed-in person who is not on the list         |
+| `404 NOT_FOUND`                     | No organization has that ID                                                     |
+| `409 TENANT_HAS_ACTIVE_OBLIGATIONS` | Closing is blocked ([Close](#close))                                            |
+| `409 TENANT_CLOSED_IS_TERMINAL`     | The organization is closed; no status can follow                                |
+| `409 CONFLICT`                      | The change met another one. Read the status, then try again                     |
+| `415`, no `code`                    | The `content-type` is not `application/json`                                    |
+| `500`, `503`                        | The change may or may not have happened. Read the status before trying again    |
+
+When the operator area cannot be reached, `POST /rest/v1/rpc/set_tenant_status` with an API session runs the same command:
+
+```json
+{
+  "p_tenant_id": "<organization ID>",
+  "p_status": "suspended",
+  "p_reason": "<1 to 500 characters>"
+}
+```
+
+`p_tenant_id` is a `uuid`; the others are `text`. The answer is the same object. Its refusals carry `22023` (input), `P0002` (no such organization), `42501` (operator refusal) and `40001` with the message `tenant_has_active_obligations` or `tenant_closed_is_terminal`.
+
+### Suspend
+
+Suspension is reversible and takes effect at the next request. It removes no membership, session, page or record.
+
+| Who or what              | While suspended                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Staff and missionaries   | No access to the organization. Screens lead to `/no-access`. Their other organizations keep working                                                      |
+| Donors                   | No portal, with one exception: at `/auth/monthly-gifts` on the donor application a signed-in donor still sees their live monthly gifts and can stop them |
+| Public website, checkout | Pages, images and giving answer `404`. No new gift can start                                                                                             |
+| Existing monthly gifts   | **Suspension does not stop them.** The payment provider keeps charging donors until each gift is stopped                                                 |
+| Payments already started | Payments, refunds and disputes the provider reports are still recorded. Gifts do not post, and staff cannot approve, correct, refund or stop anything    |
+| Invitations              | None can be issued, handed over or accepted, and their expiry keeps running (24 hours for the first administrator's, 7 days for staff and workers)       |
+
+A donor who also gives to an active organization has to open `/auth/monthly-gifts` directly. A donor with accounts in two suspended organizations cannot use that page until one of the two is active again.
+
+After suspending, check that the public website answers `404`. If the suspension will last, decide with the organization what happens to its monthly gifts: while it is suspended, only donors can stop active, past-due or retryable monthly gifts (a gift still in setup has no stop action until setup finishes).
+
+### Reactivate
+
+Send `"status": "active"`. Access, pages and images return without publishing again, and held gifts and provider work continue. Then:
+
+1. Check the public website and one staff sign-in.
+2. Reissue any first-administrator invitation that expired, and have staff resend theirs.
+
+A closed organization cannot be reactivated.
+
+### Close
+
+Closing is final. No command reopens the organization, and donors lose `/auth/monthly-gifts` too. It deletes nothing and exports nothing.
+
+**Suspend before you close an organization that has traffic.** The command also accepts a close from `active`, but new gifts can keep arriving while you settle the old ones. Work in this order, because staff can settle nothing once the organization is suspended:
+
+1. While it is still **active**, staff stop every live monthly gift (Mission Control, Contributions) and wait until none says **Stop pending**. A gift still in setup (**Starting**) has no stop action for staff or donors; wait until the provider finishes setup, then stop it. They post or resolve waiting gifts, finish corrections, refunds and disputes, and clear **Review parked payments**.
+2. **Suspend** it. The website and checkout stop, and payments already started finish.
+3. **Close** it.
+4. On `409 TENANT_HAS_ACTIVE_OBLIGATIONS`, something below is unsettled. If the provider still has to report it, wait and close again. If a gift has to post or staff must act, that needs an active organization: reactivate, settle it, suspend and close again.
+
+These block closing:
+
+- a monthly gift that is pending, active, past due or waiting to stop, or whose provider subscription is not confirmed ended;
+- a pledge that is active, past due or paused;
+- a payment that is pending or processing, or a gift that is received, in review or ready to post;
+- an unpaid or unreconciled monthly invoice;
+- a provider request that is queued, running, parked, failed or of unknown outcome;
+- a provider event that is not fully processed;
+- a refund or correction in progress, or a confirmed refund that is not posted;
+- a dispute that is open, or lost and not posted;
+- an open payment, event or invoice case.
+
+The refusal does not say which one. This read-only query counts them; run it as [the release job connects](release-job.md#connecting-as-the-job-does). It is a guide, and the command decides: the lines marked `*` can count a row that the command accepts as settled.
+
+```sql
+BEGIN READ ONLY;
+WITH org AS (SELECT '<organization ID>'::uuid AS id)
+SELECT 'monthly gifts' AS blocker, count(*)
+  FROM public.recurring_groups AS r, org
+ WHERE r.tenant_id = org.id
+   AND r.commitment_status IN ('pending', 'active', 'past_due', 'stop_pending')
+UNION ALL
+SELECT 'provider subscriptions', count(*)
+  FROM public.recurring_execution_legs AS r, org
+ WHERE r.tenant_id = org.id AND r.sub_id IS NOT NULL
+   AND (r.p_status IN ('canceled', 'incomplete_expired')) IS NOT TRUE
+UNION ALL
+SELECT 'monthly provider requests *', count(*)
+  FROM public.recurring_provider_ops AS r, org
+ WHERE r.tenant_id = org.id
+   AND (r.unknown_out OR r.status IN ('queued', 'sending', 'retry_wait', 'parked', 'dead_letter'))
+UNION ALL
+SELECT 'monthly invoice cases', count(*)
+  FROM public.recurring_invoice_cases AS r, org
+ WHERE r.tenant_id = org.id AND r.resolved_at IS NULL
+UNION ALL
+SELECT 'monthly invoices', count(*)
+  FROM public.recurring_invoices AS r, org
+ WHERE r.tenant_id = org.id
+   AND (r.invoice_status = 'reconciliation_needed'
+        OR (r.invoice_status IN ('draft', 'open', 'payment_failed') AND r.due_cents > r.paid_cents))
+UNION ALL
+SELECT 'pledges', count(*)
+  FROM public.donor_pledges AS r, org
+ WHERE r.tenant_id = org.id AND r.status IN ('active', 'past_due', 'paused')
+UNION ALL
+SELECT 'payments', count(*)
+  FROM public.donations AS r, org
+ WHERE r.tenant_id = org.id AND r.status IN ('pending', 'processing')
+UNION ALL
+SELECT 'payment requests', count(*)
+  FROM public.donation_saga_outbox AS r, org
+ WHERE r.tenant_id = org.id
+   AND ((r.kind = 'legacy_saga' AND r.status <> 'completed')
+        OR (r.kind = 'provider_request'
+            AND (r.outcome_unknown
+                 OR r.status IN ('queued', 'sending', 'retry_wait', 'parked', 'dead_letter'))))
+UNION ALL
+SELECT 'provider events', count(*)
+  FROM public.stripe_connect_events AS r, org
+ WHERE r.tenant_id = org.id
+   AND r.processing_status IN ('received', 'processing', 'failed', 'dead_letter', 'deferred')
+UNION ALL
+SELECT 'raw provider events', count(*)
+  FROM public.stripe_raw_events AS r, org
+ WHERE r.tenant_id = org.id
+   AND r.processing_status IN ('received', 'processing', 'failed', 'dead_letter')
+UNION ALL
+SELECT 'gifts not posted', count(*)
+  FROM public.staged_gifts AS r, org
+ WHERE r.tenant_id = org.id AND r.status IN ('received', 'needs_review', 'ready_to_post')
+UNION ALL
+SELECT 'corrections', count(*)
+  FROM public.contribution_correction_requests AS r, org
+ WHERE r.tenant_id = org.id AND r.status IN ('pending', 'decision_pending')
+UNION ALL
+SELECT 'refund attempts *', count(*)
+  FROM public.contribution_refund_attempts AS r, org
+ WHERE r.tenant_id = org.id
+   AND (r.state = 'claimed'
+        OR r.provider_outcome ->> 'status' IN ('pending', 'requires_action', 'local_update_failed'))
+UNION ALL
+SELECT 'refunds *', count(*)
+  FROM private.gift_refunds AS r, org
+ WHERE r.tenant_id = org.id
+   AND (r.state = 'pending' OR (r.state = 'confirmed' AND NOT r.posted))
+UNION ALL
+SELECT 'refund reservations', count(*)
+  FROM private.posted_refund_reservations AS r, org
+ WHERE r.tenant_id = org.id AND r.state = 'held'
+UNION ALL
+SELECT 'disputes *', count(*)
+  FROM public.gift_disputes AS r, org
+ WHERE r.tenant_id = org.id
+   AND (r.status IN ('warning', 'open') OR (r.status = 'lost' AND NOT r.loss_posted))
+UNION ALL
+SELECT 'payment cases', count(*)
+  FROM public.payment_repair_cases AS r, org
+ WHERE r.tenant_id = org.id AND r.resolved_at IS NULL
+UNION ALL
+SELECT 'event cases', count(*)
+  FROM public.payment_event_cases AS r, org
+ WHERE r.tenant_id = org.id AND r.resolved_at IS NULL;
+ROLLBACK;
+```
+
+### Check the result
+
+Use a read-only database query to verify status or resolve an ambiguous response — never resend `closed` (or another status mutation) as a status check, because if the earlier request never reached the database a repeated `closed` call irreversibly closes the organization. Connect as [the release job does](release-job.md#connecting-as-the-job-does) and read only. The first query finds an organization, the second its first-administrator invitations, the third the audit rows these steps write:
+
+```sql
+BEGIN READ ONLY;
+
+SELECT id, name, slug, status, updated_at
+  FROM public.tenants
+ WHERE slug = '<slug>';
+
+SELECT id, status, expires_at, accepted_at, revoked_at
+  FROM public.membership_invitations
+ WHERE tenant_id = '<organization ID>'::uuid
+   AND purpose = 'operator_admin_invite'
+ ORDER BY created_at, id;
+
+SELECT created_at, action, user_id, resource_type, resource_id,
+       details ->> 'previous_status' AS previous_status,
+       details ->> 'new_status' AS new_status,
+       details ->> 'reason' AS reason
+  FROM public.audit_logs
+ WHERE tenant_id = '<organization ID>'::uuid
+   AND action IN ('tenant_provisioned', 'operator_admin_invitation_issued',
+                  'membership_invitation_revoked', 'operator_handoff_issued',
+                  'membership_invitation_accepted', 'tenant_status_changed')
+ ORDER BY created_at, id;
+
+ROLLBACK;
+```
+
+| `action`                           | Written when                                                                                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenant_provisioned`               | The organization was created. A replay writes none                                                                                                                           |
+| `operator_admin_invitation_issued` | The first administrator's invitation was issued, by provisioning or by a reissue                                                                                             |
+| `membership_invitation_revoked`    | A reissue replaced an earlier invitation, staff revoked one of their own, or an automatic revoke fired when an issuer lost administrator access (`details.automatic = true`) |
+| `operator_handoff_issued`          | A handoff link was issued                                                                                                                                                    |
+| `membership_invitation_accepted`   | A person accepted an invitation, this one or a later one                                                                                                                     |
+| `tenant_status_changed`            | The status changed. `details` holds the operator, both statuses and the reason                                                                                               |
+
+### Where this is proven
+
+- `tests/unit/acceptance/issue-2676/`: `tenant-provisioning.realstack.acceptance.test.ts` and `tenant-provisioning.localstack.test.ts` (provisioning), `operator-admin-invite.localstack.test.ts` (the invitation), `wp3a2b-set-tenant-status.realstack.acceptance.test.ts`, `set-tenant-status.localstack.test.ts` and `a4-tenant-close-guards.realstack.acceptance.test.ts` (status and closing).
+- `tests/unit/packages/api/operator-tenant-status-route.test.ts` and `operator-core-handoff.test.ts` (the two operator area paths).
+- `tests/unit/acceptance/issue-2685/wp12-suspended-stop.realstack.acceptance.test.ts` (a donor of a suspended organization stops a monthly gift).
 
 ## Recovery
 
