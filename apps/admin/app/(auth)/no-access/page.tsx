@@ -22,9 +22,8 @@ export default function NoAccessPage() {
             <h1 className="text-xl font-semibold tracking-tight">No access</h1>
           </CardTitle>
           <CardDescription>
-            Your account does not have permission to view this page. Sign in
-            with a different account, or go to home if this account uses Mission
-            Control.
+            You need permission to view this page. Use “Switch account” to sign
+            in, or try Home if you already have access to Mission Control.
           </CardDescription>
         </CardHeader>
         {/*

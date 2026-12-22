@@ -1,6 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { donorPortalLinkRedirect } from "../../../packages/api/src/auth/donor-portal-admission";
+import {
+  donorPortalLinkRedirect,
+  unassignedDonorRedirect,
+} from "../../../packages/api/src/auth/donor-portal-admission";
 
 const state = vi.hoisted(() => ({
   client: vi.fn(),
@@ -91,4 +94,42 @@ test("refuses an unreadable donor record or an unlinked operator", async () => {
   await expect(donorPortalLinkRedirect(scope)).resolves.toBe("/no-access");
   await expect(donorPortalLinkRedirect(scope)).resolves.toBe("/no-access");
   expect(state.operator.mock.calls).toEqual([["caller_is_platform_operator"]]);
+});
+
+test("sends the dashboard's suspended-organization donor to the one monthly-gifts page (AL-2671 FR-02)", async () => {
+  const donorRow = {
+    id: "assignment",
+    user_id: "giver",
+    tenant_id: "org",
+    role: "donor",
+    staff_role: null,
+    is_tenant_admin: false,
+    updated_at: "2026-12-22T09:00:00Z",
+  };
+
+  for (const [suspended, history, expected] of [
+    [[donorRow], true, "/auth/monthly-gifts"],
+    [[], true, "/no-access"],
+    [[], false, "/auth/claim"],
+    [null, true, "/no-access"],
+  ] as const) {
+    state.operator.mockImplementation(async (name: string) => {
+      if (name === "current_user_suspended_donor_assignments") {
+        return suspended === null
+          ? { data: null, error: { message: "offline" } }
+          : { data: suspended, error: null };
+      }
+
+      if (name === "current_user_assignments") {
+        return { data: [], error: null };
+      }
+
+      return {
+        data: name === "caller_has_donor_history" ? history : false,
+        error: null,
+      };
+    });
+
+    await expect(unassignedDonorRedirect()).resolves.toBe(expected);
+  }
 });

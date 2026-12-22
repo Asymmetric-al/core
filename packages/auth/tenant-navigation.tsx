@@ -30,12 +30,14 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { isText } from "./guards";
 import {
   isOutsideTenantSegment,
   nameAddressSegmentOf,
+  parseSubRoleAddress,
   parseTenantAddress,
   stripTenantAddress,
   withTenantAddress,
@@ -98,6 +100,39 @@ function addressPathname(): string | undefined {
   }
 
   return appPathname(window.location.pathname);
+}
+
+const emptySubscribe = () => () => undefined;
+
+export function TenantRecoveryLink({
+  surface,
+  className,
+  children,
+}: {
+  surface: "admin" | "missionary";
+  className: string;
+  children: ReactNode;
+}) {
+  const pathname =
+    useSyncExternalStore(emptySubscribe, addressPathname, () => undefined) ??
+    "/";
+
+  const address = isServeUnderPathsEnabled()
+    ? parseSubRoleAddress(pathname)
+    : parseTenantAddress(pathname);
+
+  const home =
+    address &&
+    (surface === "admin" || !address.subRole) &&
+    !isOutsideTenantSegment(address.innerPathname)
+      ? address.prefix
+      : "/";
+
+  return (
+    <a href={withAppBasePath(home)} className={className}>
+      {children}
+    </a>
+  );
 }
 
 type SegmentBoundary = {

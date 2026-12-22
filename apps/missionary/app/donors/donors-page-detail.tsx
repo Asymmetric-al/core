@@ -58,12 +58,7 @@ import {
 import * as React from "react";
 
 import { DonorTasks } from "./donor-tasks";
-import {
-  formatCurrency,
-  getStatusBadge,
-  getTagLabel,
-  getTagVariant,
-} from "./donors-model";
+import { getStatusBadge, getTagLabel, getTagVariant } from "./donors-model";
 import { createGivingHistoryColumns } from "./donors-page-columns";
 import { parseDisplayDate } from "./donors-page-dates";
 import { DonorsPageDetailContact } from "./donors-page-detail-contact";
@@ -484,18 +479,16 @@ function DonorDetailStats({
       variants={staggerContainer}
       initial="initial"
       animate="animate"
-      className="grid grid-cols-2 gap-3 mt-4 @2xl/partner:grid-cols-4 @sm/partner:mt-6"
+      className="grid grid-cols-2 gap-3 mt-4 *:last:@max-2xl/partner:col-span-2 @2xl/partner:grid-cols-3 @sm/partner:mt-6"
     >
       {[
         {
-          label: "Lifetime",
-          value: formatCurrency(selectedDonor.total_given, null),
-          extra: "Currency is not established for this total.",
-        },
-        {
           label: "Last gift",
           value: selectedDonor.last_gift_date
-            ? formatCurrency(selectedDonor.last_gift_amount, null)
+            ? format(
+                parseDisplayDate(selectedDonor.last_gift_date),
+                "MMM d, yyyy",
+              )
             : "—",
           extra: selectedDonor.last_gift_date
             ? formatDistanceToNow(
