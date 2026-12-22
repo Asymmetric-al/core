@@ -3,6 +3,7 @@ import {
   isCoreDevelopmentHost,
   isCoreName,
 } from "@asym/auth/core-names";
+import { safeNextParam } from "@asym/auth/demo-login";
 import {
   isOrganizationNameRequest,
   isSessionRootPath,
@@ -23,6 +24,7 @@ import {
 import { z } from "zod";
 
 export const ENTRY_SITE_COOKIE = "asym-entry-site";
+const ENTRY_GIFT_COOKIE = "asym-entry-gift";
 
 const ENTRY_SECONDS = 60 * 60;
 const VERSION = "v1";
@@ -238,10 +240,13 @@ async function checkHandOff(
   }
 }
 
-function coreRedirect(location: string, cookie?: string): Response {
+function coreRedirect(
+  location: string,
+  cookies: readonly string[] = [],
+): Response {
   const headers = new Headers({ location, "cache-control": "no-store" });
 
-  if (cookie) {
+  for (const cookie of cookies) {
     headers.append("set-cookie", cookie);
   }
 
@@ -252,15 +257,17 @@ function entryCookieValue(siteId: string, returnUrl: string | null): string {
   return `${VERSION}.${siteId}.${Buffer.from(returnUrl ?? "").toString("base64url")}`;
 }
 
-function entryCookie(value: string): string {
-  return `${ENTRY_SITE_COOKIE}=${value}; Path=/; Max-Age=${ENTRY_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
+function entryCookie(name: string, value: string, seconds: number): string {
+  return `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-function readCookieValue(request: Request): string | null {
+export const endEntryGift = () => entryCookie(ENTRY_GIFT_COOKIE, "", 0);
+
+function readCookieValue(request: Request, name: string): string | null {
   const found = (request.headers.get("cookie") ?? "")
     .split(";")
     .map((part) => part.trim())
-    .filter((part) => part.startsWith(`${ENTRY_SITE_COOKIE}=`));
+    .filter((part) => part.startsWith(`${name}=`));
 
   const [entry] = found;
 
@@ -268,13 +275,13 @@ function readCookieValue(request: Request): string | null {
     return null;
   }
 
-  return entry.slice(ENTRY_SITE_COOKIE.length + 1);
+  return entry.slice(name.length + 1);
 }
 
 function readBinding(
   request: Request,
 ): { siteId: string; returnUrl: string | null } | null {
-  const value = readCookieValue(request);
+  const value = readCookieValue(request, ENTRY_SITE_COOKIE);
 
   if (!value) {
     return null;
@@ -323,17 +330,19 @@ export async function readEntrySite(
 
 type Binding = { siteId: string; returnUrl: string | null };
 
+const giftTarget = (params: URLSearchParams) =>
+  readCheckoutTarget(
+    Object.fromEntries(
+      GIFT_TARGET_KEYS.map((key) => [key, params.getAll(key)]),
+    ),
+  );
+
 function checkoutDestination(
   params: URLSearchParams,
   binding: Binding | null,
 ): string {
   const gift = new URLSearchParams();
-
-  const target = readCheckoutTarget(
-    Object.fromEntries(
-      GIFT_TARGET_KEYS.map((key) => [key, params.getAll(key)]),
-    ),
-  );
+  const target = giftTarget(params);
 
   if (target) {
     gift.set(target.kind === "fund" ? "fund_id" : "missionary_id", target.id);
@@ -360,6 +369,70 @@ function checkoutDestination(
   }
 
   return `/checkout?${gift.toString()}`;
+}
+
+function giftTerms(path: string | null | undefined): URLSearchParams | null {
+  const next = safeNextParam(path ?? null);
+
+  if (next === null) {
+    return null;
+  }
+
+  const { pathname, searchParams } = new URL(next, "http://localhost");
+
+  return pathname === "/checkout" && giftTarget(searchParams)
+    ? searchParams
+    : null;
+}
+
+export function keepEntryGift(next: string | undefined): string | null {
+  const terms = giftTerms(next);
+
+  return terms
+    ? entryCookie(
+        ENTRY_GIFT_COOKIE,
+        Buffer.from(checkoutDestination(terms, null)).toString("base64url"),
+        ENTRY_SECONDS,
+      )
+    : null;
+}
+
+function readEntryGift(request: Request): URLSearchParams | null {
+  const value = readCookieValue(request, ENTRY_GIFT_COOKIE);
+
+  return giftTerms(value && Buffer.from(value, "base64url").toString("utf-8"));
+}
+
+export function entryGiftCheckout(request: Request): string | null {
+  const terms = readEntryGift(request);
+
+  return terms && checkoutDestination(terms, readBinding(request));
+}
+
+export async function readEntryGiving(
+  request: Request,
+): Promise<{ host: string; href: string } | null> {
+  const binding = readBinding(request);
+
+  if (!binding?.returnUrl) {
+    return null;
+  }
+
+  const { host } = new URL(binding.returnUrl);
+  const check = await checkHandOff(binding.siteId, host);
+
+  if (check.kind !== "bound" || !check.hostAdmitted) {
+    return null;
+  }
+
+  const terms = readEntryGift(request);
+
+  return {
+    host,
+    href: terms
+      ? `https://${host}${checkoutDestination(terms, null)}`
+      : binding.returnUrl,
+  };
 }
 
 export async function handOffGET(request: Request): Promise<Response> {
@@ -402,10 +475,14 @@ export async function handOffGET(request: Request): Promise<Response> {
   const returnUrl =
     to !== "claim" && returns.length === 1 ? publicReturnUrl(returns[0]) : null;
 
-  return coreRedirect(
-    destination({ siteId, returnUrl }),
-    entryCookie(entryCookieValue(siteId, returnUrl)),
-  );
+  return coreRedirect(destination({ siteId, returnUrl }), [
+    entryCookie(
+      ENTRY_SITE_COOKIE,
+      entryCookieValue(siteId, returnUrl),
+      ENTRY_SECONDS,
+    ),
+    endEntryGift(),
+  ]);
 }
 
 function configuredDonorAddress(env: Env): string | null {

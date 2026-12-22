@@ -431,6 +431,27 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
   });
 });
 
+describe("a new hand-off ends the gift an earlier registration kept (FR-102)", () => {
+  it.each(["login", "portal", "claim", "checkout"])("to=%s", async (to) => {
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, RETURN, to)),
+    );
+
+    expect(response.headers.getSetCookie()).toHaveLength(2);
+    expect(response.headers.getSetCookie()[1]).toBe(
+      "asym-entry-gift=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
+    );
+  });
+
+  it("a refused hand-off ends nothing", async () => {
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_B, RETURN)),
+    );
+
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+});
+
 describe("GET /auth/hand-off keeps an earlier binding", () => {
   async function bind(ret: string, site = SITE_A) {
     const response = await handOff.handOffGET(

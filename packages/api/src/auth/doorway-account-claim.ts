@@ -24,6 +24,7 @@ import {
 } from "./doorway-password";
 import type { Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
+import { endEntryGift, entryGiftCheckout } from "./website-hand-off";
 import {
   advanceLoginLinkEpoch,
   confirmProtectedLanding,
@@ -186,10 +187,16 @@ async function claim(
 
   await spendLanding(context, route.recipientUserId);
 
-  return doorwayRedirect(defaultHome(context.surface), [
-    clearLanding(context.path),
-    sharedOriginChanged(),
-  ]);
+  const gift = entryGiftCheckout(context.request);
+
+  return doorwayRedirect(
+    gift ? `${appBasePath()}${gift}` : defaultHome(context.surface),
+    [
+      clearLanding(context.path),
+      sharedOriginChanged(),
+      ...(gift ? [endEntryGift()] : []),
+    ],
+  );
 }
 
 export const accountClaimProducer: DoorwayProducer = {

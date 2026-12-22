@@ -22,6 +22,7 @@ import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { cn } from "@asym/ui/lib/utils";
 import {
   Elements,
   PaymentElement,
@@ -2546,21 +2547,32 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         })
       : null;
 
-  let giveSignedInLink: React.ReactNode = null;
-
-  if (giveSignedInHref) {
-    giveSignedInLink = (
-      <a className="self-start text-sm underline" href={giveSignedInHref}>
-        Give signed in
-      </a>
-    );
-  } else if (handOffOffered) {
-    giveSignedInLink = (
-      <span aria-hidden="true" className="invisible self-start text-sm">
-        Give signed in
-      </span>
-    );
-  }
+  const giveSignedInLink = handOffOffered ? (
+    <div className="flex flex-col items-start gap-1">
+      {giveSignedInHref ? (
+        <a
+          className="text-sm underline"
+          href={giveSignedInHref}
+          aria-describedby="checkout-signed-in-for"
+        >
+          Give signed in
+        </a>
+      ) : (
+        <span aria-hidden="true" className="invisible text-sm">
+          Give signed in
+        </span>
+      )}
+      <p
+        id="checkout-signed-in-for"
+        className={cn(
+          "text-sm text-muted-foreground",
+          giveSignedInHref ? null : "invisible",
+        )}
+      >
+        {CHECKOUT_WORDS.signedInOnWebsite}
+      </p>
+    </div>
+  ) : null;
 
   let unavailableWords: string;
 
@@ -2597,9 +2609,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     props.accountLinks &&
     signInFirst &&
     (config.state === "ready" || config.state === "sign_in") ? (
-      <TenantLink className="self-start text-sm underline" href={signInHref}>
-        Sign in to give from your account
-      </TenantLink>
+      <div className="flex flex-col items-start gap-1">
+        <TenantLink
+          className="text-sm underline"
+          href={signInHref}
+          aria-describedby="checkout-sign-in-for"
+        >
+          Sign in to give from your account
+        </TenantLink>
+        <p id="checkout-sign-in-for" className="text-sm text-muted-foreground">
+          {CHECKOUT_WORDS.signedInOnCore}
+        </p>
+      </div>
     ) : null;
 
   const configPending = config.state === "loading";

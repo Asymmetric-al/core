@@ -345,6 +345,35 @@ link of the same kind for the address replaced it as any other.
    nothing live, is logged as `<kind>_link_not_ended`, and the record then
    ends at its expiry as before.
 
+## Amendment of 2026-12-22: the screens say the route's words, and a registration keeps the gift it interrupted
+
+1. **Words.** The registration and recovery screens show the message the route
+   answers, which directs the person to their organization's website, and add
+   only the address that was typed. Before this they showed words of their own,
+   and they looked for error codes no route sends. Nothing on either screen
+   depends on whether the address is registered. A donor registration page
+   opened without an entry Site shows no form: it says that registration starts
+   from the organization's website.
+
+2. **The kept gift.** When registration is asked for from a sign-in that would
+   have returned to Core's checkout, the "sent" answer also sets
+   `asym-entry-gift`, an `HttpOnly` cookie on Core's donor name that lasts one
+   hour. It holds only a checkout path that `safeNextParam` accepts and that
+   names a fund or a missionary, rebuilt from the terms Core knows, and it is
+   read back through the same check. The claim page then offers that gift as a
+   guest gift on the entry Site's website, and a claim that links the account
+   returns to it and ends the cookie. A new website hand-off ends it too.
+
+3. **Not in the link.** Anyone may ask for a registration link for any address,
+   so a gift carried in the mailed link would let a stranger choose what the
+   recipient is asked to give. The cookie stays in the browser that asked; a
+   link opened in another browser has no kept gift.
+
+4. **The way back to the website.** The entry Site's return URL can be written
+   by anyone who writes a hand-off link, so the claim page shows it only when
+   `check_website_hand_off` answers that its host is an active website name of
+   the same organization.
+
 ## Consequences
 
 The provider's own mail for public sign-up and recovery stays on until the

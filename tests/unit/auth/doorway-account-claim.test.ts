@@ -63,11 +63,11 @@ const TOKEN = "t".repeat(43);
 const SELECTOR = "s".repeat(43);
 const LANDING = newLandingId();
 
-function context() {
+function context(cookie = "") {
   return {
     request: new Request(`https://donor.example.test/auth/link/${SELECTOR}`, {
       method: "POST",
-      headers: { "x-asym-front-visitor": "198.51.100.40" },
+      headers: { "x-asym-front-visitor": "198.51.100.40", cookie },
     }),
     selector: SELECTOR,
     path: `/auth/link/${SELECTOR}`,
@@ -371,6 +371,60 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/donor-dashboard");
     expect(clearsLanding(response)).toBe(true);
+  });
+
+  describe("with a gift kept from registration (FR-102)", () => {
+    const FUND = "40000000-0000-4000-8000-000000000001";
+    const SITE = "a1a1a1a1-0000-4000-8000-000000000001";
+    const encoded = (text: string) => Buffer.from(text).toString("base64url");
+
+    it("goes back to that gift, for the entry Site, and ends the kept gift", async () => {
+      const response = await producer().act(
+        context(
+          `asym-entry-site=v1.${SITE}.; asym-entry-gift=${encoded(`/checkout?fund_id=${FUND}&amount=25.00&coverFees=1`)}`,
+        ),
+        form({ step: "claim" }),
+      );
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        `/checkout?fund_id=${FUND}&amount=25.00&coverFees=1&sourceSiteId=${SITE}`,
+      );
+      expect(clearsLanding(response)).toBe(true);
+      expect(response.headers.getSetCookie()).toContain(
+        "asym-entry-gift=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
+      );
+    });
+
+    it.each([
+      `https://evil.test/checkout?fund_id=${FUND}`,
+      `//evil.test/checkout?fund_id=${FUND}`,
+      ["javascript", "alert(1)"].join(":"),
+      "/no-access",
+    ])("ignores a kept value it would not have written: %s", async (value) => {
+      const response = await producer().act(
+        context(`asym-entry-gift=${encoded(value)}`),
+        form({ step: "claim" }),
+      );
+
+      expect(response.headers.get("location")).toBe("/donor-dashboard");
+    });
+
+    it("a refused redemption goes nowhere and keeps the gift", async () => {
+      h.answer.mockReturnValue({ data: { status: "refused" }, error: null });
+
+      const response = await producer().act(
+        context(
+          `asym-entry-gift=${encoded(`/checkout?fund_id=${FUND}&coverFees=0`)}`,
+        ),
+        form({ step: "claim" }),
+      );
+
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.getSetCookie().join("\n")).not.toContain(
+        "asym-entry-gift",
+      );
+    });
   });
 
   it.each(["expired", "unavailable"])(

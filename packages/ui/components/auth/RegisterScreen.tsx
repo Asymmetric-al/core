@@ -6,7 +6,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
 
-import { hasCodeText, hasErrorText } from "../../lib/api-body";
+import { hasCodeText, hasErrorText, hasMessageText } from "../../lib/api-body";
 import { runDetached } from "../../lib/detached";
 import {
   AuthButton,
@@ -28,29 +28,41 @@ export interface RegisterScreenProps {
   title?: string;
   subtitle?: string;
   loginHref?: string;
+  nextPath?: string | null;
+  disabledNote?: string;
 }
 
 const REGISTRATION_FAILED_MESSAGE =
   "Your account couldn’t be created. Try again in a moment.";
 
-async function askCoreToRegister(address: string): Promise<string | null> {
+type RegistrationAnswer = { sent: string } | { refused: string };
+
+async function askCoreToRegister(
+  address: string,
+  nextPath: string | null,
+): Promise<RegistrationAnswer> {
   const response = await ownApiFetch("/api/auth/registration", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: address }),
+    body: JSON.stringify(
+      nextPath ? { email: address, next: nextPath } : { email: address },
+    ),
   });
-
-  if (response.ok) {
-    return null;
-  }
 
   const { body } = await readJsonBody(response);
 
-  return hasCodeText(body) &&
-    body.code === "REGISTRATION_MAIL_UNAVAILABLE" &&
-    hasErrorText(body)
-    ? body.error
-    : REGISTRATION_FAILED_MESSAGE;
+  if (response.ok && hasMessageText(body)) {
+    return { sent: body.message };
+  }
+
+  return {
+    refused:
+      hasCodeText(body) &&
+      body.code === "REGISTRATION_UNAVAILABLE" &&
+      hasErrorText(body)
+        ? body.error
+        : REGISTRATION_FAILED_MESSAGE,
+  };
 }
 
 export function RegisterScreen({
@@ -58,10 +70,17 @@ export function RegisterScreen({
   title = "Create account",
   subtitle = "Create your account to continue",
   loginHref = "/login",
+  nextPath = null,
+  disabledNote = "Self-service registration is not available for this portal. Please contact your administrator for access.",
 }: RegisterScreenProps) {
   const [email, setEmail] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
+
+  const [sent, setSent] = React.useState<{
+    address: string;
+    message: string;
+  } | null>(null);
+
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submissionInFlight = React.useRef(false);
   const emailId = React.useId();
@@ -79,19 +98,17 @@ export function RegisterScreen({
 
       try {
         setError(null);
-        setNotice(null);
+        setSent(null);
         const address = email.trim().toLowerCase();
-        const refusal = await askCoreToRegister(address);
+        const answer = await askCoreToRegister(address, nextPath);
 
-        if (refusal) {
-          setError(refusal);
+        if ("refused" in answer) {
+          setError(answer.refused);
 
           return;
         }
 
-        setNotice(
-          `If ${address} can register here, we’ve sent it a link to choose your password and finish creating your account. It works once, in whichever browser you open it in. If nothing arrives in a few minutes, you may already have an account: sign in, or reset your password.`,
-        );
+        setSent({ address, message: answer.sent });
       } catch {
         setError(REGISTRATION_FAILED_MESSAGE);
       } finally {
@@ -99,7 +116,7 @@ export function RegisterScreen({
         setIsSubmitting(false);
       }
     },
-    [email, enabled],
+    [email, enabled, nextPath],
   );
 
   return (
@@ -135,14 +152,19 @@ export function RegisterScreen({
               </AuthButton>
             </form>
           ) : (
-            <AuthMessage tone="info">
-              Self-service registration is not available for this portal. Please
-              contact your administrator for access.
-            </AuthMessage>
+            <AuthMessage tone="info">{disabledNote}</AuthMessage>
           )}
 
           {error ? <AuthMessage tone="error">{error}</AuthMessage> : null}
-          {notice ? <AuthMessage tone="success">{notice}</AuthMessage> : null}
+          {sent ? (
+            <AuthMessage tone="success">
+              <p>{sent.message}</p>
+              <p>
+                Any link goes to {sent.address} and lets you choose your
+                password. It works once, in whichever browser you open it in.
+              </p>
+            </AuthMessage>
+          ) : null}
 
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{" "}

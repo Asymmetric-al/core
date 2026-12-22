@@ -4834,6 +4834,45 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     ]);
   });
 
+  it("beside 'Give signed in', says before anyone leaves that it is for people who already have a donor account here, and that others give on this page as a guest (FR-102)", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+        })}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "Give signed in" });
+    const id = link.getAttribute("aria-describedby");
+    assert.isNotNull(id);
+    const words = document.querySelector(`#${id}`);
+    assert.isNotNull(words);
+    expect(words.textContent).toBe(
+      "For people who already have a donor account with this ministry. New here? Give as a guest on this page: you don't need an account.",
+    );
+    expect(words.className).not.toContain("invisible");
+  });
+
+  it("beside 'Sign in to give from your account' on Core, says the same before anyone signs in, and points others to the ministry's website (FR-102)", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({ surface: "donor_account", accountLinks: true })}
+      />,
+    );
+
+    const link = await screen.findByRole("link", {
+      name: "Sign in to give from your account",
+    });
+
+    const id = link.getAttribute("aria-describedby");
+    assert.isNotNull(id);
+    expect(document.querySelector(`#${id}`)?.textContent).toBe(
+      "For people who already have a donor account with this ministry. New here? Go back to the ministry's website and give as a guest: you don't need an account.",
+    );
+  });
+
   it("on the website with a monthly link, the monthly notice offers 'Give signed in', and it keeps monthly", async () => {
     render(
       <CheckoutPageClient
@@ -5365,6 +5404,10 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     expect(standIn.getAttribute("aria-hidden")).toBe("true");
     expect(standIn.className).toContain("invisible");
     expect(standIn.closest("a")).toBeNull();
+    expect(
+      screen.getByText(/^For people who already have a donor account/)
+        .className,
+    ).toContain("invisible");
   });
 
   it("N17: on the website, 'Give signed in' keeps the page's public return on the website, and falls back to the website's checkout for a return elsewhere", async () => {

@@ -72,3 +72,77 @@ test.each(["/auth/claim", "/no-access"])(
     expect(markup).not.toContain("Go to your giving");
   },
 );
+
+const WEBSITE = "www.hope-mission.org";
+const FUND = "40000000-0000-4000-8000-000000000001";
+
+const givingLink = (markup: string) =>
+  [
+    ...markup.matchAll(/<a [^>]*href="(https?:[^"]*|\/\/[^"]*)"[^>]*>([^<]*)/g),
+  ].map(([, href, words]) => ({ href: href?.replaceAll("&amp;", "&"), words }));
+
+const keptGift = (path: string) =>
+  `asym-entry-gift=${Buffer.from(path).toString("base64url")}`;
+
+test("a signed-in person with no membership gets the claim and a link to giving on the entry Site's website (FR-111; plan 5.2)", async () => {
+  portal.state.claimed = false;
+  portal.state.website = WEBSITE;
+  portal.state.entryReturn = `https://${WEBSITE}/`;
+  const { errors, markup } = await renderPage();
+  expect(errors).toEqual([]);
+  expect(markup).toContain("Email me a link");
+  expect(markup).toContain("Switch account");
+  expect(givingLink(markup)).toEqual([
+    { href: `https://${WEBSITE}/`, words: `Give on ${WEBSITE}` },
+  ]);
+});
+
+test("the link carries the gift a registration interrupted, as a guest gift on the website (FR-102)", async () => {
+  portal.state.claimed = false;
+  portal.state.website = WEBSITE;
+  portal.state.entryReturn = `https://${WEBSITE}/about-us`;
+  portal.state.cookies = [
+    keptGift(`/checkout?fund_id=${FUND}&amount=40.00&coverFees=1`),
+  ];
+  const { markup } = await renderPage();
+  expect(givingLink(markup)).toEqual([
+    {
+      href: `https://${WEBSITE}/checkout?fund_id=${FUND}&amount=40.00&coverFees=1`,
+      words: `Give on ${WEBSITE}`,
+    },
+  ]);
+});
+
+test.each([
+  ["a return no website of the organization serves", "https://evil.test/give"],
+  ["a return that is a script", ["javascript", "alert(1)"].join(":")],
+  ["a protocol-relative return", "//evil.test/"],
+  ["no return", ""],
+])(
+  "offers the claim and no giving link for %s",
+  async (_label, entryReturn) => {
+    portal.state.claimed = false;
+    portal.state.website = WEBSITE;
+    portal.state.entryReturn = entryReturn;
+    portal.state.cookies = [keptGift(`/checkout?fund_id=${FUND}&coverFees=0`)];
+    const { errors, markup } = await renderPage();
+    expect(errors).toEqual([]);
+    expect(markup).toContain("Email me a link");
+    expect(givingLink(markup)).toEqual([]);
+    expect(markup).not.toContain("evil.test");
+  },
+);
+
+test.each([
+  "https://evil.test/checkout",
+  `//evil.test/checkout?fund_id=${FUND}`,
+])("a kept gift that names another address is ignored: %s", async (path) => {
+  portal.state.claimed = false;
+  portal.state.website = WEBSITE;
+  portal.state.entryReturn = `https://${WEBSITE}/`;
+  portal.state.cookies = [keptGift(path)];
+  const { markup } = await renderPage();
+  expect(givingLink(markup).map(({ href }) => href)).toEqual([
+    `https://${WEBSITE}/`,
+  ]);
+});

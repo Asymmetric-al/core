@@ -12,7 +12,12 @@ async function portalHref(): Promise<string | null> {
   const host = (await headers()).get("host")?.trim() ?? "";
   const siteId = isCoreName(host) ? null : await readWebsiteSiteId(host);
 
-  return websiteAccountHref({ host, siteId, to: "portal" });
+  return websiteAccountHref({
+    host,
+    siteId,
+    to: "portal",
+    returnUrl: `https://${host}/`,
+  });
 }
 
 export async function FooterPortalSection() {
