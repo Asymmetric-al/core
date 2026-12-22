@@ -41,6 +41,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
+import { z } from "zod";
 
 import { ImportBatchPanel } from "./import-batch-panel";
 import {
@@ -57,7 +58,7 @@ const TITLE = "Import";
 const DESCRIPTION =
   "Bring donors, workers, funds and past gifts from your previous system. Nothing is written until you confirm the checked file.";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const batchIdSchema = z.uuid().toLowerCase();
 
 function ImportsNoAccess() {
   return (
@@ -211,10 +212,11 @@ export function BatchView({
   batchId: string;
   onReset: () => void;
 }) {
-  const batch = useImportBatch(batchId);
+  const validBatchId = batchIdSchema.safeParse(batchId).data ?? null;
+  const batch = useImportBatch(validBatchId);
   let body;
 
-  if (importNotFound(batch.error?.status)) {
+  if (validBatchId === null || importNotFound(batch.error?.status)) {
     body = (
       <Alert role="note">
         <AlertTitle>This import was not found</AlertTitle>
@@ -262,8 +264,7 @@ function ImportsScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const param = searchParams.get("batch");
-  const batchId = param && UUID.test(param) ? param.toLowerCase() : null;
+  const batchId = searchParams.get("batch");
 
   function showBatch(next: string | null) {
     const params = new URLSearchParams(searchParams.toString());
@@ -280,10 +281,10 @@ function ImportsScreen() {
     });
   }
 
-  return batchId ? (
-    <BatchView batchId={batchId} onReset={() => showBatch(null)} />
-  ) : (
+  return batchId === null ? (
     <StartImport onStarted={showBatch} />
+  ) : (
+    <BatchView batchId={batchId} onReset={() => showBatch(null)} />
   );
 }
 
