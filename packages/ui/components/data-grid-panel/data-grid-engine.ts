@@ -8,11 +8,9 @@
  */
 import type { DataGridFeatures } from "../reui/data-grid/data-grid";
 import type {
-  CellContext,
   CellData,
   ColumnDef,
   ColumnVisibilityState,
-  HeaderContext,
   Row,
   RowData,
   Table,
@@ -30,16 +28,6 @@ export type DataGridColumnDef<
   TData extends RowData,
   TValue extends CellData = CellData,
 > = ColumnDef<DataGridFeatures, TData, TValue>;
-
-export type DataGridCellContext<
-  TData extends RowData,
-  TValue extends CellData = CellData,
-> = CellContext<DataGridFeatures, TData, TValue>;
-
-export type DataGridHeaderContext<
-  TData extends RowData,
-  TValue extends CellData = CellData,
-> = HeaderContext<DataGridFeatures, TData, TValue>;
 
 export type DataGridRow<TData extends RowData> = Row<DataGridFeatures, TData>;
 

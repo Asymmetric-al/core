@@ -17,10 +17,16 @@ import {
   vi,
 } from "vitest";
 
-const state = {
+type LoginFixture = {
+  headers: Headers;
+  screen: { nextPath: string | null; demoOnly: boolean }[];
+  forgotPasswordHref: (string | null | undefined)[];
+};
+
+const state: LoginFixture = {
   headers: new Headers(),
-  screen: [] as { nextPath: string | null; demoOnly: boolean }[],
-  forgotPasswordHref: [] as (string | null | undefined)[],
+  screen: [],
+  forgotPasswordHref: [],
 };
 
 const requests = createAuthRequests();

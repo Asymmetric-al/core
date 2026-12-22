@@ -20,7 +20,7 @@ const detail: CrmDonorDetailResponse = {
     status: null,
     type: null,
     profileId: null,
-    missionaryId: null,
+    ownerAssignmentId: null,
     notesPreview: null,
     tags: [],
     avatarUrl: null,
@@ -68,6 +68,7 @@ const detail: CrmDonorDetailResponse = {
     },
   ],
   giftHistoryTruncated: false,
+  timelineActivityTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {

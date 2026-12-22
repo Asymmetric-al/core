@@ -56,7 +56,7 @@ describe("auth permissions: membership is the only authority (AL-2675)", () => {
     const snapshot = {
       profileRole: "admin",
       memberships: [membership({ isActive: false, isTenantAdmin: true })],
-    } as RoleSnapshot;
+    };
 
     expect(hasRole(snapshot, "staff")).toBe(false);
     expect(hasRole(snapshot, "admin")).toBe(false);
@@ -67,7 +67,7 @@ describe("auth permissions: membership is the only authority (AL-2675)", () => {
     const snapshot = {
       profileRole: "super_admin",
       memberships: [],
-    } as RoleSnapshot;
+    };
 
     expect(hasRole(snapshot, "super_admin")).toBe(false);
     expect(hasRole(snapshot, "admin")).toBe(false);

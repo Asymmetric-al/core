@@ -10,16 +10,23 @@ import {
 } from "@testing-library/react";
 
 import type { ComponentType } from "react";
+import type { Mock } from "vitest";
 import { assert, afterEach, beforeAll, expect, test, vi } from "vitest";
 
 const loaded = { recurringGifts: [], recurringGiftsComplete: true };
 
-const state = vi.hoisted(() => ({
+const state = vi.hoisted<{
+  isLoading: boolean;
+  isPaused: boolean;
+  error: Error | null;
+  data: typeof loaded | undefined;
+  refetch: Mock<() => Promise<Response>>;
+}>(() => ({
   isLoading: false,
   // Offline, a load waits for the connection without fetching.
   isPaused: false,
-  error: null as Error | null,
-  data: undefined as unknown,
+  error: null,
+  data: undefined,
   refetch: vi.fn<() => Promise<Response>>(),
 }));
 

@@ -1066,7 +1066,7 @@ describe.skipIf(!ADMIN_URL)(
               ["UMIS", "mMis"],
               ["USG", "mSGd"],
               ["UMG", "mMGm"],
-            ] as [User, string][]) {
+            ] satisfies [User, string][]) {
               const r = await as(
                 "authenticated",
                 { sub: u, headers: under(m) },
@@ -1131,7 +1131,7 @@ describe.skipIf(!ADMIN_URL)(
           for (const [u, m] of [
             ["UDON", "mDon"],
             ["UMIS", "mMis"],
-          ] as [User, string][]) {
+          ] satisfies [User, string][]) {
             const r = await as(
               "authenticated",
               { sub: u, headers: under(m) },
@@ -1331,7 +1331,7 @@ describe.skipIf(!ADMIN_URL)(
             ["UP", "TB"],
             ["USG", "TA"],
             ["UFC", "TA"],
-          ] as [User, string][]) {
+          ] satisfies [User, string][]) {
             const avatar = await upload(
               u,
               "profiles",
@@ -1355,7 +1355,7 @@ describe.skipIf(!ADMIN_URL)(
             ["UB", "TA"],
             ["UREV", "TA"],
             ["UX", "TA"],
-          ] as [User, string][]) {
+          ] satisfies [User, string][]) {
             const refused = await upload(
               u,
               "profiles",
@@ -1416,7 +1416,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return {
             rows: readRows(r.rows),
-            code: null as string | null,
+            code: null,
           };
         } catch (error) {
           return { rows: [], code: readText(readRow(error).code ?? "?") };
@@ -1448,7 +1448,7 @@ describe.skipIf(!ADMIN_URL)(
               ["UMIS", "mMis"],
               ["USG", "mSGd"],
               ["UMG", "mMGm"],
-            ] as [User, string][]) {
+            ] satisfies [User, string][]) {
               const r = await asClaims(
                 u,
                 under(m),
@@ -1579,7 +1579,7 @@ describe.skipIf(!ADMIN_URL)(
             ["UP", under("mPB"), ["TB"], ["bFollowers"]],
             ["UDON", under("mDon"), ["TA"], ["aPublic"]],
             ["UX", undefined, [], []],
-          ] as [
+          ] satisfies [
             User,
             Record<string, string> | undefined,
             string[],
@@ -1959,7 +1959,7 @@ describe.skipIf(!ADMIN_URL)(
 
             // A blank header answers exactly as an omitted one, for a caller
             // with one row there and for one with two.
-            for (const sub of ["UP", "USG"] as User[]) {
+            for (const sub of ["UP", "USG"] satisfies User[]) {
               const blank = await outcome(
                 sub,
                 { "x-asym-tenant": id.TA, "x-asym-assignment": "   " },
@@ -1993,7 +1993,7 @@ describe.skipIf(!ADMIN_URL)(
             (await outcome("UP", { "x-asym-tenant": "garbage" }, donors)).code,
           ).toBe("22P02");
 
-          for (const sub of ["UP", "USG"] as User[]) {
+          for (const sub of ["UP", "USG"] satisfies User[]) {
             const blank = await outcome(sub, { "x-asym-tenant": " " }, donors);
             const omitted = await outcome(sub, undefined, donors);
             expect(blank, sub).toEqual(omitted);
@@ -3041,7 +3041,7 @@ describe.skipIf(!ADMIN_URL)(
     // transaction that is rolled back.
     describe("the catalog gate", () => {
       const json = (file: string) =>
-        JSON.parse(readFileSync(file, "utf-8")) as unknown;
+        readRow(JSON.parse(readFileSync(file, "utf-8")));
 
       async function judge(sql: string) {
         await db.query("begin");
@@ -3069,11 +3069,11 @@ describe.skipIf(!ADMIN_URL)(
             undefined,
             undefined,
             json(SESSION_CLAIM_REVIEW_PATH),
-          ) as {
-            failures: { code: string; table?: string; function?: string }[];
-          };
+          );
 
-          return failures.map((f) => `${f.code} ${f.function ?? f.table}`);
+          return readRows(failures).map(
+            (f) => `${readText(f.code)} ${readText(f.function ?? f.table)}`,
+          );
         } finally {
           await db.query("rollback");
         }

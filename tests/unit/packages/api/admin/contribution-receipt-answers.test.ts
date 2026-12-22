@@ -497,7 +497,7 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
   const cases = Object.entries(TABLE_RULES)
     .filter(([table]) => STORED.has(table))
     .flatMap(([table, rules]) =>
-      rules.unique.map((key) => [table, key] as [string, string[]]),
+      rules.unique.map((key): [string, string[]] => [table, key]),
     );
 
   it.each(cases)(

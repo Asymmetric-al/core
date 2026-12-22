@@ -142,7 +142,7 @@ export function selectByView(
     }
 
     default: {
-      const _exhaustive: never = view;
+      view satisfies never;
 
       return rows;
     }
