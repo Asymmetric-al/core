@@ -14,6 +14,7 @@ import {
   SheetTitle,
 } from "@asym/ui/components/shadcn/sheet";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -84,10 +85,14 @@ const editorHandle = vi.hoisted(() => {
 
 const editorMount = vi.hoisted(() => ({ count: 0 }));
 
-const editorReadyControl = vi.hoisted(() => ({
+const editorReadyControl = vi.hoisted<{
+  defer: boolean;
+  nestedReady: boolean;
+  fireReady: null | (() => void);
+}>(() => ({
   defer: false,
   nestedReady: false,
-  fireReady: null as null | (() => void),
+  fireReady: null,
 }));
 
 let toastStart = 0;
@@ -1262,7 +1267,9 @@ describe("EmailStudio page", () => {
     await dismissDialog();
     expect(screen.queryByText("Save email template")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    });
 
     const preview = await screen.findByRole("dialog", {
       name: "Email preview",

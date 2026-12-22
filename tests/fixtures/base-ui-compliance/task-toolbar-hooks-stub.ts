@@ -16,10 +16,17 @@ const task: Task = {
 
 export type FixtureDeleteMode = "success" | "false" | "throw" | "deferred";
 
-let snapshot = {
+interface TaskSnapshot {
+  tasks: Task[];
+  loading: boolean;
+  deleteMode: FixtureDeleteMode;
+  deletePending: boolean;
+}
+
+let snapshot: TaskSnapshot = {
   tasks: [task],
   loading: false,
-  deleteMode: "success" as FixtureDeleteMode,
+  deleteMode: "success",
   deletePending: false,
 };
 
@@ -28,7 +35,7 @@ const listeners = new Set<() => void>();
 let pendingDelete: { id: string; resolve: (success: boolean) => void } | null =
   null;
 
-function publish(next: typeof snapshot) {
+function publish(next: TaskSnapshot) {
   snapshot = next;
 
   for (const listener of listeners) {
@@ -141,7 +148,7 @@ export function useTasks() {
       if (snapshot.deleteMode === "deferred") {
         publish({ ...snapshot, deletePending: true });
 
-        return new Promise<boolean>((resolve) => {
+        return await new Promise<boolean>((resolve) => {
           pendingDelete = { id, resolve };
         });
       }

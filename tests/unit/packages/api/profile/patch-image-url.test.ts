@@ -58,7 +58,7 @@ const caller: Caller = {
 
 const m = {
   sessionRpc: vi.fn<(name: string, args: unknown) => void>(),
-  writes: [] as { table: string; values: Row }[],
+  writes: new Array<{ table: string; values: Row }>(),
 };
 
 const profiles = { id: caller.profileId, avatar_url: STORED_AVATAR };

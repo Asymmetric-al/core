@@ -6,7 +6,7 @@ import { z } from "zod";
 
 const repoRoot = nodePath.join(import.meta.dirname, "../../..");
 
-const boneyardApps = ["admin", "donor", "missionary"] as const;
+const boneyardApps = ["admin", "missionary"] as const;
 
 const expectedBoneyardBuildScriptOrigins = {
   "boneyard:admin": "http://localhost:3030",
@@ -49,7 +49,6 @@ describe("boneyard maintenance contract", () => {
   it("pins boneyard-js at 1.10.0 in app and UI packages", () => {
     for (const relativePath of [
       "apps/admin/package.json",
-      "apps/donor/package.json",
       "apps/missionary/package.json",
       "packages/ui/package.json",
     ]) {
@@ -114,6 +113,19 @@ describe("boneyard maintenance contract", () => {
         /import\s+{\s*configureBoneyard\s*}\s+from\s+['"]boneyard-js\/react['"]/,
       );
     }
+  });
+
+  it("keeps no Boneyard bones or runtime dependency in the donor app (AL-2676: the donor capture route is gone)", () => {
+    expect(existsSync(nodePath.join(repoRoot, "apps/donor/bones"))).toBe(false);
+
+    const donorPackage = z
+      .object({ dependencies: z.record(z.string(), z.string()).optional() })
+      .parse(JSON.parse(readRepoFile("apps/donor/package.json")));
+
+    expect(donorPackage.dependencies?.["boneyard-js"]).toBeUndefined();
+    expect(readRepoFile("apps/donor/next.config.ts")).not.toContain(
+      "boneyard-js",
+    );
   });
 
   it("marks public boneyard capture routes as noindex (AL-2676: donor capture route removed)", () => {

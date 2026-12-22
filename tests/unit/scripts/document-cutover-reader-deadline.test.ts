@@ -1,12 +1,3 @@
-/**
- * #2067 PR #2169 review r4340210576, Builder-owned: every reader query is
- * bounded. A mocked `pg` driver answers connect and the identity check, then
- * never replies to the query named by `stallOn`. The gate's deadline is
- * shortened to 200ms through the command dependencies (the library's own
- * detector deadline stays 30s), so a run that is only bounded by the library
- * would exceed the per-test timeout.
- */
-
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -40,11 +31,18 @@ const TEST_DEADLINE_MS = 200;
 
 const READER = "document_cutover_reader";
 
-const fakePg = vi.hoisted(() => ({
+type ReaderCalls = {
+  stallOn: RegExp | null;
+  queries: string[];
+  configs: PgClientConfig[];
+  ended: number;
+};
+
+const fakePg = vi.hoisted((): ReaderCalls => ({
   /** Queries matching this never settle. */
-  stallOn: null as RegExp | null,
-  queries: [] as string[],
-  configs: new Array<PgClientConfig>(),
+  stallOn: null,
+  queries: [],
+  configs: [],
   ended: 0,
 }));
 

@@ -10,7 +10,11 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { dataTableFeatures, useTable } from "./tanstack";
 import type { ColumnDef, Row, RowData, Table } from "./tanstack";
-import { DataTableCardView } from "./data-table-card-view";
+import {
+  DataTableCardEmptyState,
+  DataTableCardView,
+} from "./data-table-card-view";
+import { dataTableEmptyMessage } from "./data-table-empty-message";
 import { Checkbox } from "../checkbox";
 import { DataTableFloatingBar } from "./data-table-floating-bar";
 import { DataTablePagination } from "./data-table-pagination";
@@ -114,17 +118,13 @@ function resolveResponsiveViewMode(
   }
 }
 
-function DataTableResponsiveEmptyState() {
+function DataTableResponsiveEmptyState({ message }: { message: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 text-center">
       <div className="rounded-2xl bg-muted/50 p-4 mb-4">
         <Inbox className="size-10 text-muted-foreground" />
       </div>
-      <h3 className="text-lg font-semibold">No results found</h3>
-      <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-        Try adjusting your search or filter criteria to find what you&apos;re
-        looking for.
-      </p>
+      <h3 className="text-lg font-semibold">{message}</h3>
     </div>
   );
 }
@@ -138,6 +138,7 @@ function DataTableResponsiveResults<TData extends RowData>({
   onRowClick,
   tableClassName,
   emptyState,
+  emptyMessage,
   virtualization,
   enableVirtualization,
   virtualRowHeight,
@@ -161,6 +162,7 @@ function DataTableResponsiveResults<TData extends RowData>({
   onRowClick?: (row: Row<TData>) => void;
   tableClassName?: string;
   emptyState?: React.ReactNode;
+  emptyMessage: string;
   virtualization?: DataTableConfig["virtualization"];
   enableVirtualization?: boolean;
   virtualRowHeight?: number;
@@ -193,7 +195,9 @@ function DataTableResponsiveResults<TData extends RowData>({
           onRowClick={onRowClick}
           tableClassName={tableClassName}
           emptyState={emptyState}
-          defaultEmptyState={<DataTableResponsiveEmptyState />}
+          defaultEmptyState={
+            <DataTableResponsiveEmptyState message={emptyMessage} />
+          }
           virtualization={virtualization}
           enableVirtualization={enableVirtualization}
           virtualRowHeight={virtualRowHeight}
@@ -218,7 +222,9 @@ function DataTableResponsiveResults<TData extends RowData>({
           rowActions={rowActions}
           getRowActionAriaLabel={getRowActionAriaLabel}
           renderCard={mobileCardConfig?.renderCard}
-          emptyState={emptyState}
+          emptyState={
+            emptyState ?? <DataTableCardEmptyState message={emptyMessage} />
+          }
         />
       )}
     </div>
@@ -471,6 +477,11 @@ export function DataTableResponsiveInner<TData extends RowData>({
         onRowClick={onRowClick}
         tableClassName={tableClassName}
         emptyState={emptyState}
+        emptyMessage={dataTableEmptyMessage(
+          table,
+          searchColumnId,
+          advancedFilterFn !== null,
+        )}
         virtualization={config.virtualization}
         enableVirtualization={resolvedEnableVirtualization}
         virtualRowHeight={virtualRowHeight}
