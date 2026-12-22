@@ -77,6 +77,16 @@ beforeEach(() => {
       score: 0,
       activities: [
         {
+          id: "giving-fixture-euro",
+          type: "gift",
+          title: "Euro gift fixture",
+          date: "2026-04-09T12:00:00Z",
+          gift_type: "Check",
+          amount: 8125,
+          currency: "EUR",
+          status: "Refunded",
+        },
+        {
           id: "giving-fixture-bank",
           type: "gift",
           title: "Bank gift fixture",
@@ -163,6 +173,7 @@ test.each([1440, 390])(
     expect(
       giving.queryByText("Non-gift fixture must stay outside giving"),
     ).toBeNull();
+    expect(giving.getByText("€81.25")).toBeTruthy();
 
     await waitFor(() =>
       expect(screen.queryByRole("tabpanel", { name: "Overview" })).toBeNull(),

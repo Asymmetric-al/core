@@ -215,6 +215,63 @@ describe("Members screen", () => {
     expect(view.getByRole("button", { name: /give up admin/i })).toBeTruthy();
   });
 
+  it.each([
+    [
+      "an administrator",
+      { role: "admin", canManageMembers: true, currentMembershipId: "m-self" },
+      ["Change role", "Revoke"],
+    ],
+    [
+      "a finance member",
+      {
+        role: "finance",
+        canManageMembers: false,
+        currentMembershipId: "m-fin",
+      },
+      [],
+    ],
+  ])(
+    "on a phone, offers %s only the member controls they may use",
+    async (_who, viewer, controls) => {
+      vi.stubGlobal("innerWidth", 390);
+      Object.assign(workspace, viewer);
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/admin/members/invitations")) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+
+        return {
+          ok: true,
+          json: async () => ({
+            users: [
+              {
+                id: "u-1",
+                membership_id: "m-1",
+                user_id: "u-1",
+                tenant_id: "t-1",
+                display_name: "Zoe Staff",
+                email: "zoe@example.org",
+                role: "staff",
+                staff_role: "development",
+                is_tenant_admin: false,
+                updated_at: "2026-11-23T09:00:00.000Z",
+              },
+            ],
+          }),
+        };
+      });
+
+      const view = show();
+      await expect(view.findByText("Zoe Staff")).resolves.toBeTruthy();
+      expect(view.getByRole("combobox", { name: "Sort people" })).toBeTruthy();
+      expect(
+        view
+          .queryAllByRole("button", { name: /change role|revoke/i })
+          .map((button) => button.textContent),
+      ).toEqual(controls);
+    },
+  );
+
   it("R3: lets a non-administrator staff member view the Members list read-only with zero management controls and zero invitation fetches", async () => {
     workspace.role = "finance";
     workspace.canManageMembers = false;

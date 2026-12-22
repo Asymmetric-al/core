@@ -86,16 +86,16 @@ const NO_INVITATION = "Activity isn’t shown or logged for anonymous partners";
 function donor(id: string, anonymous: boolean): Donor {
   return {
     id,
-    name: anonymous ? "Anonymous partner" : "Partner One",
-    initials: anonymous ? "AP" : "PO",
+    name: anonymous ? "Jane Secret" : "Partner One",
+    initials: anonymous ? "JS" : "PO",
     type: "Individual",
     status: "Active",
     total_given: anonymous ? null : 100,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",
-    email: anonymous ? "" : "partner@example.test",
-    phone: "",
+    email: anonymous ? "jane@secret.test" : "partner@example.test",
+    phone: anonymous ? "555-0199" : "",
     preferred_contact: "email",
     location: "",
     address: {},
@@ -295,6 +295,18 @@ afterEach(() => {
 });
 
 describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anonymous partner, whose write answers 404", () => {
+  it("the page never shows the real name, initials, email or phone an anonymous row carries", async () => {
+    await renderPage(<DonorsPageDetail />, "anon");
+    expect(
+      screen.getByRole("heading", { name: "Anonymous partner" }),
+    ).toBeTruthy();
+    const identity = /Jane|Secret|\bJS\b|jane@secret\.test|555-0199/;
+    expect(document.body.innerHTML).not.toMatch(identity);
+    fireEvent.click(screen.getByRole("tab", { name: "Contact" }));
+    await screen.findByRole("heading", { name: "Contact information" });
+    expect(document.body.innerHTML).not.toMatch(identity);
+  });
+
   it("the top bar's Note button is disabled, stays focusable and says why", async () => {
     await renderPage(<DonorsPageDetail />, "anon");
     expectFocusableWithReason(topBarNoteButton());
