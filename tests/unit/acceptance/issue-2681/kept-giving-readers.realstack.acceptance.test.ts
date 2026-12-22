@@ -926,6 +926,29 @@ describe.skipIf(!ADMIN_URL)(
         await compare("one bucket not ready", false);
         await expect(newTrend(must(f.roles[0]))).resolves.toEqual(NOT_READY);
 
+        await role(db, null);
+        await db.query(
+          "ALTER TABLE private.giving_month RENAME TO giving_month_aside",
+        );
+
+        for (const who of [...f.roles, f.financeB]) {
+          const old = await oldSummary(who);
+
+          await expect(
+            newSummary(who),
+            "no month table: summary",
+          ).resolves.toEqual(old);
+          await expect(
+            newTrend(who),
+            "no month table: the trend's months are not ready",
+          ).resolves.toEqual(NOT_READY);
+        }
+
+        await role(db, null);
+        await db.query(
+          "ALTER TABLE private.giving_month_aside RENAME TO giving_month",
+        );
+
         for (const [membership, staffRole] of [
           ["donor", null],
           ["missionary", null],

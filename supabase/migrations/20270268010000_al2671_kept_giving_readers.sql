@@ -22,7 +22,8 @@
 --    (20270211010000's upkeep fills a missing bucket from the ledger). The
 --    row names the month table it checked by OID: a Down and second Up of
 --    20270211010000 recreates private.giving_month empty under a new OID, and
---    the old row no longer counts. Owner only, forced row security, no
+--    the old row no longer counts; while the table is gone no row counts and
+--    the reader answers ready = false. Owner only, forced row security, no
 --    policy, no request-role privilege.
 -- 2. private.record_giving_month_coverage(uuid): the owner's check. It runs
 --    the bucket law and writes the organization's row when it answers
@@ -165,9 +166,14 @@ BEGIN
        SELECT 1
          FROM private.giving_month_coverage AS c
         WHERE c.tenant_id = v_tenant_id
-          AND c.month_table = 'private.giving_month'::regclass
-     )
-     OR EXISTS (
+          AND c.month_table = pg_catalog.to_regclass('private.giving_month')
+     ) THEN
+    ready := false;
+    RETURN NEXT;
+    RETURN;
+  END IF;
+
+  IF EXISTS (
        SELECT 1
          FROM private.giving_month AS gm
         WHERE gm.tenant_id = v_tenant_id
