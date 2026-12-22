@@ -304,7 +304,8 @@ An Approved Expense Snapshot freezes only the approved source fact. A
 Reimbursement Obligation, Field Account Funding Coverage, Expense Settlement
 Determination, Expense Field Account Effect Basis/Coverage/Effect,
 Reimbursement Handoff, External Payment Occurrence, Phase 20 source handoff,
-and QBO/Xero result are independent successor authorities.
+and the result in the Legal Entity's books of record are independent successor
+authorities.
 
 The claimant-reimbursement Expense Settlement Determination is a core command.
 Optional Advance and Claimant Repayment policy activation may add only its own

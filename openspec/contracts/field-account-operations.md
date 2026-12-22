@@ -1052,6 +1052,56 @@ visible deficit with smallest-scope containment.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-ca4c12c52c10f2ed2404"></a>
+
+## D1 Finance-closed Support Cycles Preserve Independent Financial Truth
+
+<!-- BEGIN CONTRACT {"id":"ca4c12c52c10f2ed2404","name":"D1 Finance-closed Support Cycles Preserve Independent Financial Truth"} -->
+
+The product MUST expose one tenant-, actor-, environment-, and Legal-Entity-scoped `FieldAccountOperationsService` as the public business boundary for Phase 21 commands and queries.
+
+The product MUST expose one tenant-, actor-, environment-, and Legal-Entity-
+scoped `FieldAccountOperationsService` as the public business boundary for
+Phase 21 commands and queries. Routes, server actions, jobs, callbacks, UI
+mutations, imports, and provider adapters MUST delegate to this service and
+MUST NOT independently infer scope, authorization, financial meaning, or retry
+safety.
+
+Under the 2026-11-30 founder amendment, each Field Account MUST maintain one
+live organization-controlled support balance per ISO currency rather than a
+provisional-vs-Finance-confirmed balance split. Approved monetary gifts
+(card/wallet succeeded, ACH cleared/succeededâ€”never while `processing`â€”
+Finance-posted Phase 15 offline gift batches, or finalized D21 noncash proceeds
+manifests) MUST credit the live Field Account balance immediately as immutable
+Gross Support Allocation occurrences. Refunds, chargebacks, ACH returns,
+bounced checks/NSF, voids, and write-offs MUST append immediately as clearly
+labeled **Gift reversal** occurrences that reduce the live balance
+transparently without erasing the original gift. Administrative assessments
+(when enabled), approved expenses, reallocations, and compensation/payout
+transfers MUST remain separate, clearly labeled append-only entries on the same
+account.
+
+Each Tenant MUST use one supported Support Cycle cadence, with monthly as the
+guided default and biweekly as the bounded alternative. A Support Cycle MUST
+progress through `Collecting`, `Finance review`, and `Closed`. An immutable
+Support Cycle Close backed by a fresh Support Cycle Integrity Manifest MUST
+lock immutable period statements, assessment-period determinations, and finance
+bookkeeping/tie-out evidence rather than withholding approved gifts from the
+missionary's live balance.
+
+Phase 13 contribution truth, Phase 21 Field Account truth, Expense Claim and
+Reimbursement Obligation truth, reimbursement-handoff truth, Phase 20
+accounting truth, tenant payroll/AP execution, External Payment Occurrences,
+and the Legal Entity's books of record and their final reconciliation MUST
+remain independently authoritative. The system MUST NOT collapse them into one mutable `available`,
+`paid`, `exported`, `synced`, `reconciled`, or `complete` flag.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-cd700279e3ed90013ec8"></a>
 
 ## D22 Prospective Expense Authorization Is Optional Exact And Separate From Actual Expense Truth
