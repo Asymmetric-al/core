@@ -117,6 +117,16 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
   it.each([
     ["the prose form", PROSE_RECOVERY],
     ["the Check begins ... Check ends form", BLOCK_RECOVERY],
+    [
+      "a prose read-only CTE",
+      [
+        "-- Recovery. A second run stops at its first ALTER TABLE (42701).",
+        "-- Committed when: WITH present AS (SELECT 1 FROM pg_catalog.pg_attribute",
+        "-- WHERE attrelid = 'public.gifts'::regclass AND attname = 'note')",
+        "-- SELECT EXISTS (SELECT 1 FROM present); follow docs/ops/release-job.md",
+        `-- with this file's version, ${VERSION}.`,
+      ],
+    ],
   ])("accepts %s", (_case, header) => {
     expect(
       recovery(file(["-- A migration.", "--"], header, [""], BODY)),
@@ -189,6 +199,17 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
     expect(only(recovery(file(selectThenWrite, BODY))).detail).toContain(
       "read-only check",
     );
+
+    const proseCteWrite = [
+      "-- Recovery. A second run stops at its first ALTER TABLE (42701).",
+      "-- Committed when: WITH cleared AS (DELETE FROM public.gifts RETURNING id)",
+      "-- SELECT count(*) = 0 FROM cleared; follow docs/ops/release-job.md with",
+      `-- this file's version, ${VERSION}.`,
+    ];
+
+    expect(only(recovery(file(proseCteWrite, BODY))).detail).toContain(
+      "writes or locks",
+    );
   });
 
   it("reads the paragraph only in the header, before the first statement", () => {
@@ -232,6 +253,14 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
     [
       "a concurrent index file, whose lock blocks no reader or writer",
       "DROP INDEX CONCURRENTLY IF EXISTS public.i;\nCREATE INDEX CONCURRENTLY i ON public.gifts (a);\n",
+    ],
+    [
+      "a ROLLBACK TO SAVEPOINT that restores a bounded lock_timeout",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSAVEPOINT s;\nSET LOCAL lock_timeout = '0';\nROLLBACK TO s;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+    ],
+    [
+      "a second lock_timeout assignment on the same line that tightens 0 to 5s",
+      "BEGIN; SET LOCAL lock_timeout = '0'; SET LOCAL lock_timeout = '5s'; ALTER TABLE public.gifts ADD COLUMN note text; COMMIT;\n",
     ],
   ])("accepts %s", (_case, sql) => {
     expect(lockTimeout(sql)).toEqual([]);
@@ -277,6 +306,36 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
       "a RESET that lifts the bound",
       "BEGIN;\nSET LOCAL lock_timeout = '5s';\nRESET lock_timeout;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
       4,
+    ],
+    [
+      "a SAVEPOINT whose SET LOCAL is rolled back before the DDL",
+      "BEGIN;\nSAVEPOINT s;\nSET LOCAL lock_timeout = '5s';\nROLLBACK TO SAVEPOINT s;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      5,
+    ],
+    [
+      "a session SET inside a transaction that rolls back before later DDL",
+      "BEGIN;\nSET lock_timeout = '5s';\nROLLBACK;\nALTER TABLE public.gifts ADD COLUMN note text;\n",
+      4,
+    ],
+    [
+      "a session SET inside a transaction that rolls back with CHAIN",
+      "BEGIN;\nSET lock_timeout = '5s';\nROLLBACK AND CHAIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      4,
+    ],
+    [
+      "a released savepoint that leaves an unbounded SET LOCAL in force",
+      "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSAVEPOINT s;\nSET LOCAL lock_timeout = '0';\nRELEASE SAVEPOINT s;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      6,
+    ],
+    [
+      "a second lock_timeout assignment on the same line that sets 0",
+      "BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL lock_timeout = '0'; ALTER TABLE public.gifts ADD COLUMN note text; COMMIT;\n",
+      1,
+    ],
+    [
+      "a block comment with an earlier lock_timeout on the same line as an unbounded SET",
+      "BEGIN;\n/* SET LOCAL lock_timeout = '5s' */ SET LOCAL lock_timeout = '0';\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n",
+      3,
     ],
   ])("refuses %s", (_case, sql, line) => {
     const problem = only(lockTimeout(sql));

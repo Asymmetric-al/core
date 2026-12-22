@@ -153,6 +153,8 @@ describe("the large-table list", () => {
   }
 
   const SMALL_DONOR_AND_GIFT_CHILDREN = {
+    "public.account_claim_requests":
+      "schema-only until the account claim flow writes to it; move to LARGE_TABLES when a writer lands",
     "public.campaigns":
       "one row per campaign a tenant runs; creator_donor_id only names who started it",
     "public.contribution_correction_requests":

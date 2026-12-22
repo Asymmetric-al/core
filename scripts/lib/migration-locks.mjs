@@ -93,8 +93,6 @@ export const LARGE_TABLES = Object.freeze({
     "one row per person's role in a tenant, added for every donor who signs in",
   "public.profiles":
     "one row per sign-in account, added for every donor who signs in",
-  "public.account_claim_requests":
-    "one row per request to claim a donor record when a donor signs in",
   "public.contribution_notification_events":
     "one row per notification sent about a contribution",
   "public.donor_activities":

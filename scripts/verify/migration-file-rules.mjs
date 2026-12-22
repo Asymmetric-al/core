@@ -19,8 +19,22 @@ const TRANSACTION_START_RE = /^(?:BEGIN|START\s+TRANSACTION)\b/i;
 const TRANSACTION_END_RE =
   /^(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(NO\s+)?CHAIN)?$/i;
 
-const SAVEPOINT_RE =
-  /^(?:SAVEPOINT|RELEASE|ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO)\b/i;
+const SAVEPOINT_IDENT = '(?:[A-Za-z_][\\w$]*|"(?:[^"]|"")+")';
+
+const SAVEPOINT_CREATE_RE = new RegExp(
+  `^SAVEPOINT\\s+(${SAVEPOINT_IDENT})$`,
+  "i",
+);
+
+const SAVEPOINT_ROLLBACK_RE = new RegExp(
+  `^ROLLBACK(?:\\s+(?:WORK|TRANSACTION))?\\s+TO(?:\\s+SAVEPOINT)?\\s+(${SAVEPOINT_IDENT})$`,
+  "i",
+);
+
+const SAVEPOINT_RELEASE_RE = new RegExp(
+  `^RELEASE(?:\\s+SAVEPOINT)?\\s+(${SAVEPOINT_IDENT})$`,
+  "i",
+);
 
 const NOTIFY_RE =
   /^(?:NOTIFY\b|SELECT\s+(?:pg_catalog\s*\.\s*)?pg_notify\s*\([^;]*\)$)/i;
@@ -34,10 +48,167 @@ const SECOND_RUN_RE =
 const WRITE_RE =
   /\b(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE|ALTER|CREATE|DROP|GRANT|REVOKE|CALL|COPY|LOCK|VACUUM|REINDEX|CLUSTER|NEXTVAL|SETVAL|SET_CONFIG|PG_ADVISORY_LOCK)\b/i;
 
+const PROSE_CTE_RE =
+  /\bWITH\s+(?:RECURSIVE\s+)?(?:[A-Za-z_][\w$]*|"(?:[^"]|"")+")\s*(?:\([^)]*\)\s*)?AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\(/i;
+
+const DOLLAR_TAG_RE =
+  /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/y;
+
+function normalizeIdentifier(raw) {
+  return raw.startsWith('"') && raw.endsWith('"')
+    ? raw.slice(1, -1).replaceAll('""', '"')
+    : raw.toLowerCase();
+}
+
+function stripCommentsAndCaptureLiterals(sql) {
+  let out = "";
+  const literals = [];
+  let i = 0;
+  const n = sql.length;
+
+  while (i < n) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (ch === "-" && next === "-") {
+      while (i < n && sql[i] !== "\n") {
+        i += 1;
+      }
+
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+
+      while (i < n && depth > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") {
+          depth += 1;
+          i += 2;
+        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+          depth -= 1;
+          i += 2;
+        } else {
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
+          i += 1;
+        }
+      }
+
+      out += " ";
+      continue;
+    }
+
+    if (ch === '"') {
+      out += ch;
+      i += 1;
+
+      while (i < n) {
+        if (sql[i] === '"' && sql[i + 1] === '"') {
+          out += '""';
+          i += 2;
+        } else if (sql[i] === '"') {
+          out += '"';
+          i += 1;
+          break;
+        } else {
+          out += sql[i];
+          i += 1;
+        }
+      }
+
+      continue;
+    }
+
+    if (ch === "'") {
+      const escapes =
+        /[eE]/.test(sql[i - 1] ?? "") &&
+        !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
+
+      let value = "";
+      let newlines = 0;
+      i += 1;
+
+      while (i < n) {
+        if (escapes && sql[i] === "\\" && i + 1 < n) {
+          if (sql[i + 1] === "\n") {
+            newlines += 1;
+          }
+
+          value += sql[i + 1];
+          i += 2;
+        } else if (sql[i] === "'" && sql[i + 1] === "'") {
+          value += "'";
+          i += 2;
+        } else if (sql[i] === "'") {
+          i += 1;
+          break;
+        } else {
+          if (sql[i] === "\n") {
+            newlines += 1;
+          }
+
+          value += sql[i];
+          i += 1;
+        }
+      }
+
+      const index = literals.length;
+      literals.push(value);
+      out += `'${index}'${"\n".repeat(newlines)}`;
+      continue;
+    }
+
+    if (ch === "$") {
+      DOLLAR_TAG_RE.lastIndex = i;
+      const tagMatch = DOLLAR_TAG_RE.exec(sql);
+
+      if (tagMatch) {
+        const tag = tagMatch[0];
+        const end = sql.indexOf(tag, i + tag.length);
+
+        if (end !== -1) {
+          let newlines = 0;
+
+          for (let k = i; k < end + tag.length; k += 1) {
+            if (sql[k] === "\n") {
+              newlines += 1;
+            }
+          }
+
+          out += `${"\n".repeat(newlines)} `;
+          i = end + tag.length;
+          continue;
+        }
+      }
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return { text: out, literals };
+}
+
 function statements(sql) {
   return splitStatementsWithLines(stripCommentsAndLiteralsFromSql(sql)).map(
     ({ text, line }) => ({ text: text.trim(), line }),
   );
+}
+
+function statementsWithLiterals(sql) {
+  const { text, literals } = stripCommentsAndCaptureLiterals(sql);
+
+  return {
+    items: splitStatementsWithLines(text).map(({ text: body, line }) => ({
+      text: body.trim(),
+      line,
+    })),
+    literals,
+  };
 }
 
 export function runsOwnTransaction(sql) {
@@ -102,6 +273,47 @@ function recoveryParagraph(sql) {
   };
 }
 
+function extractProseSql(text, start) {
+  let out = "";
+  let depth = 0;
+
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+
+    if (ch === "'") {
+      i += 1;
+
+      while (i < text.length) {
+        if (text[i] === "'" && text[i + 1] === "'") {
+          i += 2;
+        } else if (text[i] === "'") {
+          break;
+        } else {
+          i += 1;
+        }
+      }
+
+      out += "''";
+      continue;
+    }
+
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (
+      depth === 0 &&
+      (ch === ";" || (ch === "." && /^(?:\s|$)/.test(text.slice(i + 1, i + 2))))
+    ) {
+      return out;
+    }
+
+    out += ch;
+  }
+
+  return out;
+}
+
 function committedCheck(text) {
   const block = /^\s*Check begins\b[^\n]*\n([\s\S]*?)^\s*Check ends\b/m.exec(
     text,
@@ -113,31 +325,21 @@ function committedCheck(text) {
       : null;
   }
 
-  const start = text.search(/\bSELECT\b/i);
+  const cteMatch = PROSE_CTE_RE.exec(text);
+  const selectMatch = /\bSELECT\b/i.exec(text);
+
+  const start =
+    cteMatch && (!selectMatch || cteMatch.index < selectMatch.index)
+      ? cteMatch.index
+      : (selectMatch?.index ?? -1);
 
   if (start === -1) {
     return null;
   }
 
-  const sql = text.slice(start).replaceAll(/'(?:[^']|'')*'/g, "''");
-  let depth = 0;
+  const sql = extractProseSql(text, start);
 
-  for (let i = 0; i < sql.length; i += 1) {
-    const ch = sql[i];
-
-    if (ch === "(") {
-      depth += 1;
-    } else if (ch === ")") {
-      depth = Math.max(0, depth - 1);
-    } else if (
-      depth === 0 &&
-      (ch === ";" || (ch === "." && /^(?:\s|$)/.test(sql.slice(i + 1, i + 2))))
-    ) {
-      return sql.slice(0, i);
-    }
-  }
-
-  return sql;
+  return /\bSELECT\b/i.test(sql) ? sql : null;
 }
 
 export function recoveryProblems(sql, version) {
@@ -196,16 +398,17 @@ const DURATION_UNITS = {
 };
 
 const SET_LOCK_TIMEOUT_RE =
-  /\bSET\s+(?:(?:LOCAL|SESSION)\s+)?lock_timeout\s*(?:=|\bTO\b)\s*(?:'([^']*)'|([0-9.]+)|(\w+))/i;
+  /^SET\s+(?:(?:LOCAL|SESSION)\s+)?lock_timeout\s*(?:=|\bTO\b)\s*(?:'(\d+)'|([0-9.]+)|(\w+))$/i;
 
-function lockTimeoutMs(textFromLine) {
-  const value = SET_LOCK_TIMEOUT_RE.exec(textFromLine);
+function lockTimeoutMs(statementText, literals) {
+  const value = SET_LOCK_TIMEOUT_RE.exec(statementText);
 
   if (!value || value[3]) {
     return null;
   }
 
-  const literal = /^\s*([0-9.]+)\s*([a-z]*)\s*$/i.exec(value[1] ?? value[2]);
+  const raw = value[1] === undefined ? value[2] : literals[Number(value[1])];
+  const literal = /^\s*([0-9.]+)\s*([a-z]*)\s*$/i.exec(raw ?? "");
 
   if (!literal) {
     return null;
@@ -222,33 +425,106 @@ function bounded(ms) {
   return ms !== null && ms > 0 && ms <= MAX_LOCK_TIMEOUT_MS;
 }
 
+function findSavepoint(savepoints, name) {
+  for (let i = savepoints.length - 1; i >= 0; i -= 1) {
+    if (savepoints[i].name === name) {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
 export function lockTimeoutProblems(sql) {
-  const lines = sql.split(/\r?\n/);
+  const { items, literals } = statementsWithLiterals(sql);
   let inTransaction = false;
   let session = false;
+  let txStartSession = false;
   let local = null;
+  const savepoints = [];
 
-  for (const { text, line } of statements(sql)) {
+  for (const { text, line } of items) {
     if (TRANSACTION_START_RE.test(text)) {
-      inTransaction = true;
-      local = null;
+      if (!inTransaction) {
+        inTransaction = true;
+        txStartSession = session;
+        local = null;
+        savepoints.length = 0;
+      }
+
       continue;
     }
 
-    if (SAVEPOINT_RE.test(text)) {
+    const createSavepoint = SAVEPOINT_CREATE_RE.exec(text);
+
+    if (createSavepoint) {
+      if (inTransaction) {
+        savepoints.push({
+          name: normalizeIdentifier(createSavepoint[1]),
+          session,
+          local,
+        });
+      }
+
+      continue;
+    }
+
+    const rollbackSavepoint = SAVEPOINT_ROLLBACK_RE.exec(text);
+
+    if (rollbackSavepoint) {
+      if (inTransaction) {
+        const index = findSavepoint(
+          savepoints,
+          normalizeIdentifier(rollbackSavepoint[1]),
+        );
+
+        if (index !== -1) {
+          ({ session, local } = savepoints[index]);
+          savepoints.length = index + 1;
+        }
+      }
+
+      continue;
+    }
+
+    const releaseSavepoint = SAVEPOINT_RELEASE_RE.exec(text);
+
+    if (releaseSavepoint) {
+      if (inTransaction) {
+        const index = findSavepoint(
+          savepoints,
+          normalizeIdentifier(releaseSavepoint[1]),
+        );
+
+        if (index !== -1) {
+          savepoints.length = index;
+        }
+      }
+
       continue;
     }
 
     const end = TRANSACTION_END_RE.exec(text);
 
     if (end) {
-      inTransaction = /\bCHAIN$/i.test(text) && !end[1];
+      if (inTransaction && /^(?:ROLLBACK|ABORT)\b/i.test(text)) {
+        session = txStartSession;
+      }
+
+      const chain = /\bCHAIN$/i.test(text) && !end[1];
+      inTransaction = chain;
+
+      if (chain) {
+        txStartSession = session;
+      }
+
       local = null;
+      savepoints.length = 0;
       continue;
     }
 
     if (/^SET\s+(?:(?:LOCAL|SESSION)\s+)?lock_timeout\b/i.test(text)) {
-      const ms = lockTimeoutMs(lines.slice(line - 1).join("\n"));
+      const ms = lockTimeoutMs(text, literals);
 
       if (/^SET\s+LOCAL\b/i.test(text)) {
         if (inTransaction) {
