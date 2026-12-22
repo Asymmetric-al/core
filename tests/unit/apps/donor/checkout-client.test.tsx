@@ -2697,13 +2697,15 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
   const notStarted = { status: 400, body: { error: "challenge_failed" } };
 
   it("this tab's own Give did not start; Give again with the same details does not start either: it says so again, never 'could not confirm'", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     donateAnswers = [notStarted, notStarted];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
     expect((await alerted()).textContent).toBe(NOT_STARTED);
-    await waitFor(() =>
-      expect(giveButton()).not.toHaveProperty("disabled", true),
-    );
+    const deliverChallenge = await refresh.promise;
+    await waitFor(() => expect(inert(giveButton())).toBe(false));
+    await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
     await waitFor(() => expect(donates()).toHaveLength(2));
     const entry18 = donates()[1];
