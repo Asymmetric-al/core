@@ -1,10 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { isTileAllowed } from "@asym/config/tiles";
-import { useMC } from "@asym/lib/mission-control/context";
 import { resolveMissionControlHref } from "@asym/lib/mission-control/routes";
-import { TILES, WORKFLOWS } from "@asym/lib/mission-control/tiles";
 import {
   Item,
   ItemActions,
@@ -16,20 +13,10 @@ import { useId } from "react";
 
 import { ChevronRight } from "../icons";
 
-export function WorkflowsPanel() {
-  const { role, capabilities } = useMC();
+import type { Workflow } from "@asym/lib/mission-control/types";
+
+export function WorkflowsPanel({ workflows }: { workflows: Workflow[] }) {
   const headingId = useId();
-
-  const permittedTiles = new Set(
-    TILES.filter(
-      (tile) =>
-        isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
-    ).map((tile) => tile.id),
-  );
-
-  const workflows = WORKFLOWS.filter((workflow) =>
-    permittedTiles.has(workflow.primaryTile),
-  );
 
   if (workflows.length === 0) {
     return null;
@@ -37,14 +24,9 @@ export function WorkflowsPanel() {
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 id={headingId} className="text-lg font-semibold text-foreground">
-          Common tasks
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Where each kind of work starts for your role.
-        </p>
-      </div>
+      <h2 id={headingId} className="text-lg font-semibold text-foreground">
+        Common tasks
+      </h2>
       <div className="grid gap-4 sm:grid-cols-2">
         {workflows.map((workflow) => (
           <Item
