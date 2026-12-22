@@ -256,8 +256,8 @@ changes because a tenant edits a mapping, Posting Profile, destination,
 credential grant, capability certificate, cadence, cost policy, currency lane,
 or provider books.
 
-Each configured Legal Entity and Accounting Destination has exactly one active
-Posting Profile bundle before work is admitted; activating a prospective
+Each configured Legal Entity and QuickBooks Online or Xero destination has exactly
+one active Posting Profile bundle before work is admitted; activating a prospective
 successor atomically supersedes the prior version rather than creating
 purpose-specific parallel bundles. That bundle owns one certified
 provider-native recipe and permitted grain for each supported source-purpose

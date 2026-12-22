@@ -6129,14 +6129,14 @@ Complete, built-in fund accounting in Core, as a **third choice of books** besid
 
 **Starting dependencies:** Phases 7, 12, 13 and 20. Core's ledger is a third kind of Accounting Destination on Phase 20's accounting root, so it needs that root, the accounting policy, the typed Posting Intent, the designation mapping, the release fence and the bank evidence. It does not need a QuickBooks or Xero connection. It has its own entry because Phase 20's scope is closed under D1–D20 and holds no general ledger.
 
-Phases 15, 16 and 21 feed it when they ship, with cash and check deposits, promises to give, and expenses and card evidence. Phase 31 is the ground for agents. None of them holds up the first release.
+Phases 15, 16 and 21 feed it when they ship, with offline gifts and their deposits, promises to give, and expenses and card evidence. Phase 31 is the ground for agents. None of them holds up the first release.
 
 <a id="phase-49-what-it-covers"></a>
 
 #### What it covers
 
 - **First release — one U.S. dollar entity's books for a year, closed in Core:** starting the ledger as an act of finance; a starter chart by account role, with Giving's Funds; fiscal periods, soft and hard close, year end and reopening with a reason; entries that balance for the entity and within every Fund and never change; gifts, refunds, disputes, fees and payouts through the shared release fence; opening, manual, reversing and imported entries; releases from restriction; exact bank reconciliation on Phase 20's imported statement rows; and the trial balance, Financial Position and Activities by Fund, with drill-down and an auditor's export.
-- **Later parts of the same change:** payables and withholding, card clearing on Phase 21's card rows, outgoing and foreign grants, promises to give, shared costs, Functional Expenses, Cash Flows, issued statements, mid-year openings, leaving and coming back, and what agents may prepare.
+- **Later parts of the same change:** payables and withholding, card clearing on Phase 21's card rows, outgoing and foreign grants, installments and discounts of promises to give, shared costs, Functional Expenses, Cash Flows, issued statements, mid-year openings, leaving and coming back, and what agents may prepare.
 
 <a id="phase-49-boundaries-and-guardrails"></a>
 
@@ -6146,7 +6146,7 @@ Phases 15, 16 and 21 feed it when they ship, with cash and check deposits, promi
 - Settlement and bank evidence is not books and runs for every Legal Entity.
 - No second register of books, bank import, card register, posting cutover or release path beside Phases 20 and 21.
 - One authorized approver is the default, as elsewhere in Core's finance work. Two people, or a threshold, is the organization's choice.
-- An entity that banks cash or checks cannot close a year in Native books until Phase 15 ships its deposits, and Core says so before the entity starts.
+- An entity that receives gifts by cash, check, wire, bank-direct ACH, church remittance or stock cannot close a year in Native books until Phase 15 ships them, and Core says so before the entity starts.
 
 ---
 

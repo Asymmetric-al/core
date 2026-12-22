@@ -25,9 +25,10 @@ Needs the accounting root (#1041).
 - [ ] 1.2 Make starting Native books an act of a person with finance authority, for
       one Legal Entity, and prove that its neighbours are untouched. Race approving
       a start against abandoning it, in both orders. Refuse an entity with foreign
-      items, an unconfirmed field office or another basis. Until group 16 ships, tell
-      the entity before it starts that it cannot yet move from Native books to other
-      books.
+      items, an unconfirmed field office or another basis, and until group 16 ships
+      also one whose current destination is a QuickBooks company or a Xero
+      organization. Until then, tell the entity before it starts that it cannot yet
+      move from Native books to other books.
 - [ ] 1.3 Let a release for Core's ledger pass the release fence (#1063) with no
       connection, Posting Profile, Carrier Plan, Provider Delivery Plan or lane.
       Prove that a QuickBooks and a Xero release still need all of them.
@@ -67,7 +68,8 @@ groups 5 to 8 book.
 - [ ] 3.1 Add the fiscal calendar, soft close and hard close. Hold a release dated in
       a soft-closed period until a person with that permission lets it post.
 - [ ] 3.2 Refuse a hard close for each reason in the requirements that applies to the
-      activity the books hold, with one test for each reason.
+      activity the books hold, with one test for each reason. Until group 11 ships,
+      take the attestation of what is owed on cards instead of the card tests.
 - [ ] 3.3 Race a late gift against a close, in both orders, with nothing lost or
       counted twice.
 - [ ] 3.4 Close a year without closing entries. Refuse the last period while a bank
@@ -77,7 +79,8 @@ groups 5 to 8 book.
       Correction Posting Policy (#1090) sets for a late first booking. That is no
       seventh Correction Cause and no second policy. Correct a material error in an
       earlier year in that year's own period, and book an immaterial one in the
-      current period.
+      current period. Adjust the opening net assets of the book for a material error
+      from before it, and reopen the years that have closed since.
 
 ## 4. Entries
 
@@ -100,7 +103,9 @@ and 6.1.
 
 - [ ] 5.1 Post gifts, refunds and corrections from their releases, each line with
       its Fund. Book a conditional gift, and money held only as an agent, as a
-      liability. Compare the result with the External effect of the same fact.
+      liability. Test a refund of each, and for a conditional gift before, halfway
+      and after its condition is met. Compare the result with the External effect of
+      the same fact.
 - [ ] 5.2 Follow the entity's release cadence (#1092), and hold a release that a rule
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,
@@ -108,12 +113,13 @@ and 6.1.
 - [ ] 5.3 Book fees by Fund (#1099, #1100), processor payouts and disputes, and a
       payout that fails, is cancelled or is reversed. Test a dispute after a partial
       refund, one over part of a gift, one won after it was lost, one on a gift that
-      moves to another Fund, and one that was open at the opening.
+      moves to another Fund, one on a conditional gift, and one that was open at the
+      opening.
 - [ ] 5.4 Share a payout that names no gifts (#1082), and move the exact rest when a
       payout sweeps everything.
-- [ ] 5.5 Keep cash and check gifts refused until Phase 15 ships them (#762, #780).
-      Tell an entity that banks them, before it starts, that it cannot close a year
-      until then.
+- [ ] 5.5 Keep gifts by cash, check, wire, bank-direct ACH, church remittance and
+      stock refused until Phase 15 ships them (#762, #780). Tell an entity that
+      receives them, before it starts, that it cannot close a year until then.
 
 ## 6. Openings, entries by hand and imports
 
@@ -123,9 +129,17 @@ and 6.1.
       group 10 ships, carry amounts owed to vendors at the opening in an ordinary
       accrued-expenses account, with the list of unpaid bills as evidence.
 - [ ] 6.2 Book once each: a payout that spans the opening, a refund of an earlier
-      gift, and a gift staged before the opening and approved after it.
+      gift, a gift staged before the opening and approved after it, and a gift dated
+      after the opening date that Giving posted before the opening was approved.
+      Refuse an opening while the former books hold anything dated on or after its
+      date. Prove that gift history imported after the opening gets no release and is
+      booked no second time.
 - [ ] 6.3 Add manual and reversing entries, with a preview. Book a gift in kind once,
-      by an entry that names it.
+      by an entry that names it. Record a promise as a journal entry with a
+      workpaper. Add the two entries that move a posted gift's amount: from its
+      liability to revenue when a condition is met, and from revenue to the
+      receivable of a promise. Refuse one that moves more than is there or crosses
+      Funds, and test a refund of a payment that was moved to a promise.
 - [ ] 6.4 Import payroll and other journals once each, so that payroll and ordinary
       expenses are in the books. Race an import against a release that books the same
       fact, in both orders.
@@ -158,16 +172,19 @@ Needs the bank statement import (#1086).
 - [ ] 9.2 Open any figure down to its sources.
 - [ ] 9.3 Export a closed year for the auditor, with the same result each time.
 
-**The later parts start here.**
+**The later parts start here.** Groups 10 to 12 each take over once what was booked
+by hand and is still owed, and prove that no expense is booked twice.
 
 ## 10. Payables and withholding
 
 - [ ] 10.1 Add bills, credits, aging, payments, voids and returns, with refusal of a
       repeated invoice. Approval follows the organization's approval policy. Enter
-      each opening bill that is still unpaid as a bill against the accrued-expenses
-      account of 6.1.
+      each bill still unpaid, from the opening or booked by hand since, as a bill
+      against the account in which it stands (6.1 for the opening), and never against
+      expense again.
 - [ ] 10.2 Add withholding decisions, the tax facts fixed on the day of payment, and
-      the yearly export for the tax preparer.
+      the yearly export for the tax preparer. For the year in which payables ship, the
+      export says from which date it is complete.
 
 ## 11. Card clearing and field work (needs Phase 21)
 
@@ -186,9 +203,8 @@ Needs the bank statement import (#1086).
 
 ## 13. Promises to give
 
-- [ ] 13.1 Record a promise as a journal entry with a workpaper until Phase 16 ships,
-      with installments, discount and later decreases. Add no pledge record to the
-      ledger.
+- [ ] 13.1 Add installments, discount and later decreases to the promises that 6.3
+      records by hand, until Phase 16 ships. Add no pledge record to the ledger.
 
 ## 14. Shared costs, budget and assets
 

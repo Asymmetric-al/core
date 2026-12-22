@@ -88,8 +88,8 @@ These feed Native books when they ship and do not hold up the first release:
 
 - **Phase 21** (`add-field-account-operations`) owns Field Accounts, expense claims,
   reimbursements and organization card evidence.
-- **Phase 15** owns deposits of cash and checks. Until it ships, Native books
-  refuse them.
+- **Phase 15** owns gifts by cash, check, wire, bank-direct ACH, church remittance
+  and stock, with their deposits. Until it ships, Native books refuse them.
 - **Phase 16** owns the pledge record. Until it ships, Finance records promises by
   hand, as journal entries.
 - **The record outside the database** (#2683) is platform work for all records that

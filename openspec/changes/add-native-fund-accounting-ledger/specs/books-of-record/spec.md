@@ -203,6 +203,23 @@ Each real-world amount MUST be booked at most once across all the real books an 
 - **THEN** one correction is accepted
 - **AND** the other is refused and shown the first one
 
+### Requirement: A Gift Imported As History Gets No Release
+
+A gift that Giving imported as history recorded outside Core MUST get no release, and neither MUST its imported refunds, as Phase 30 says, nor a later correction of it. The opening covers what is dated before it. Finance MUST book what is dated later by hand, by an entry that says which imported gifts it covers. At a close such a gift is excluded on that evidence.
+
+#### Scenario: Gift history is imported after the opening
+
+- **WHEN** gifts dated before the opening are imported as history after the Native books
+  have opened
+- **THEN** no release is made for them and nothing is booked a second time
+
+#### Scenario: The old system took a gift after the opening
+
+- **WHEN** the old system took a gift dated after the opening, and it is imported as
+  history
+- **THEN** Finance books the money it brought by an entry that names the imported gift
+- **AND** a second entry for that gift is refused
+
 ### Requirement: One Owner Posts Each Kind Of Fact
 
 For each kind of source fact, exactly one posting owner MUST post to an entity's current books: Core or a named outside process. Phase 20's rules on posting ownership and on changing the owner MUST hold as accepted for every kind of destination (ADR-0058 and Phase 20 D17), including ownership for each source account or instrument. Changing the owner MUST NOT move facts to other books or split one occurrence between two owners.
@@ -222,7 +239,7 @@ For each kind of source fact, exactly one posting owner MUST post to an entity's
 
 ### Requirement: A Booking By Hand Names Its Fact
 
-In Native books, a manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift for which Giving records an amount is the exception: it reaches Native books only through its release, never by hand or by import. A gift in kind has its own rule.
+In Native books, a manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift for which Giving records an amount is the exception: it reaches Native books only through its release, never by hand or by import. A gift in kind and a gift imported as history have their own rules.
 
 #### Scenario: A manual entry has already booked a payout
 
@@ -247,7 +264,7 @@ In Native books, a manual entry or an import that books a source fact MUST name 
 
 ### Requirement: A Gift In Kind Is Booked Once By Hand
 
-Giving keeps at most a private internal value for a gift in kind, and that value MUST NOT be released to the books. So Finance MUST book the gift once, by an entry that names it, at the value the entity's policy gives.
+Giving keeps at most a private internal value for a gift in kind, and that value MUST NOT be released to the books. So Finance MUST book the gift once, by an entry that names it, at the value the entity's policy gives. Until Giving can record a gift in kind, the entry carries its own evidence and reference instead. A record that Giving makes later MUST be linked to that entry and booked no second time.
 
 #### Scenario: Finance books a gift in kind
 
@@ -260,6 +277,13 @@ Giving keeps at most a private internal value for a gift in kind, and that value
 - **WHEN** Giving keeps an internal value for a gift in kind
 - **THEN** no release is made for it
 - **AND** the books take the value that Finance enters under the entity's policy
+
+#### Scenario: Giving cannot record the gift yet
+
+- **WHEN** Finance books a gift in kind before Giving can record one, and Giving records
+  it later
+- **THEN** the entry stands on its own evidence and is then linked to Giving's record
+- **AND** nothing further is booked
 
 ### Requirement: Only An Approved Record Moves An Entity To Or From Native Books
 
@@ -399,7 +423,7 @@ The organization's authorized accountant or finance authority MUST approve every
 
 ### Requirement: An Opening Is Never Plugged
 
-An opening MUST balance from evidence. Core MUST NOT add an amount to make it balance, and missing evidence for a donor restriction MUST stop the activation. A mid-year opening carries the balances on that date only. Gifts recorded before the opening MUST NOT create it or post again, and no statement MAY span the earlier books.
+An opening MUST balance from evidence. Core MUST NOT add an amount to make it balance, and missing evidence for a donor restriction MUST stop the activation. A mid-year opening carries the balances on that date only. Gifts dated before the opening date that Giving had posted when the opening was approved MUST NOT create it or post again, and no statement MAY span the earlier books.
 
 #### Scenario: A restriction has no evidence
 
@@ -412,6 +436,23 @@ An opening MUST balance from evidence. Core MUST NOT add an amount to make it ba
 - **WHEN** an entity opens Native books in the middle of its fiscal year
 - **THEN** that year's statements of activity and cash flow say that they cover
   part of the year
+
+### Requirement: Approving An Opening Releases What Came Since Its Date
+
+Approving an opening MUST make a release to the Native books for every fact dated on or after the opening date that Core recorded before the approval, unless the former books have booked it or it was imported as history. That is part of the opening and not the optional backfill of ADR-0058. An opening MUST NOT be approved while the former books hold anything dated on or after its date, because it would be missing here.
+
+#### Scenario: The opening is approved weeks after its date
+
+- **WHEN** Native books open as of 1 January, Giving posts a gift on 8 January, and the
+  opening is approved on 20 February
+- **THEN** the approval makes its release, and it is booked once with its true date
+- **AND** gifts of December stay in the opening and do not post again
+
+#### Scenario: The former books went on too long
+
+- **WHEN** the former books also hold gifts of January
+- **THEN** the opening is not approved until those entries are taken out there or its date
+  is later
 
 ### Requirement: Leaving Native Books Is Orderly
 

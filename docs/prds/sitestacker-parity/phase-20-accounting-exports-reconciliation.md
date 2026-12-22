@@ -2918,8 +2918,9 @@ ADR-0246 adds no condition to them. All three kinds share the accounting policy
 - An External release uses one delivery lane, as this document says. A Native
   release passes the same fence and is posted to Core's ledger. It has no
   connection, Posting Profile, Carrier Plan, Provider Delivery Plan, delivery lane
-  or provider operation, and does not wait for them. The Designation Mapping (D6)
-  gives it the program Fund of a missionary's gift, with no provider binding.
+  or provider operation, and does not wait for them. The Designation Mapping (D6),
+  with no provider binding, gives it the program Fund of a missionary's gift and, by a
+  fixed rule in the mapping version, Giving's own Fund for every other gift.
 - For Native books Core suggests D12's automatic release. A rule of the books, such
   as a closed period, can still hold a release, and Finance sees why.
 - Each destination derives its own balanced effect from the same source fact. A

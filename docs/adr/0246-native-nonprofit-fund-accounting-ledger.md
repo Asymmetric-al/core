@@ -121,7 +121,9 @@ Native books extend Phase 20. They do not stand beside it.
 - **Native** releases are posted as balanced journal entries. There is no
   connection, Posting Profile, Carrier Plan, Provider Delivery Plan, delivery lane
   or network call. Phase 20's Designation Mapping (#1055) gives the program Fund that
-  a missionary's gift posts to. Every other gift keeps Giving's own Fund.
+  a missionary's gift posts to. For every other gift a fixed rule in the mapping
+  version gives Giving's own Fund. So every Designation still resolves exactly once
+  (D6), and Finance assigns only missionaries.
 - **One schedule.** Phase 20's release cadence (D12) decides when a release goes
   out. For Native books Core suggests its first choice, automatic release, and the
   person who approves the opening confirms or changes that. A rule of the books can
@@ -155,9 +157,11 @@ every kind of destination.
 In Native books, a manual entry or an import that books a source fact names that
 fact, and not only the file it came in. It then counts as the one booking, and a
 second arrival is refused. A gift for which Giving records an amount is the
-exception: it reaches Native books only through its release. Giving keeps at most a
-private internal value for a gift in kind, and that value is never released. So
-Finance books the gift once, by an entry that names it.
+exception: it reaches Native books only through its release. One that Giving imported
+as history gets no release, as Phase 30 says: the opening covers it, or Finance books
+what it brought later by an entry that names it. Giving keeps at most a private
+internal value for a gift in kind, and that value is never released. So Finance
+books the gift once, by an entry that names it.
 
 ### 7. Changing books is a recorded decision
 
@@ -175,7 +179,9 @@ follows.
   moves to the new books only when Core has proved that the old books never
   received it.
 - A fact that arrives after the change goes to the current books and keeps its
-  true economic date. Past periods stay with the books of their time.
+  true economic date. So does a fact dated on or after the opening date that Core
+  recorded before the change was approved, unless the former books have booked it.
+  Past periods stay with the books of their time.
 - Former books stay readable and get no new work.
 - An opening rests on evidence and is never plugged. An entity with existing books
   brings an opening package. An entity that has gifts in Core but never kept books
@@ -209,9 +215,10 @@ dollars under U.S. GAAP.
   entries, releases from restriction, exact bank reconciliation, a trial balance,
   Financial Position and Activities by Fund, and an export for the auditor.
 - **Later parts of the same change.** Payables and withholding, card clearing,
-  Field Account expenses, outgoing and foreign grants, promises to give, shared
-  costs, Functional Expenses, Cash Flows, issued statements that reproduce exactly,
-  mid-year openings, leaving and coming back, and what agents may prepare.
+  Field Account expenses, outgoing and foreign grants, installments and discounts of
+  promises to give, shared costs, Functional Expenses, Cash Flows, issued statements
+  that reproduce exactly, mid-year openings, leaving and coming back, and what agents
+  may prepare.
 - **No foreign currency.** There are no exchange rates, no exchange gains or
   losses and no manual exchange adjustment. An entity that has its own
   foreign-currency bank account, or owes or is owed foreign currency, cannot
@@ -222,10 +229,11 @@ dollars under U.S. GAAP.
   invoices, a promises engine, a fixed-asset subledger, endowments, bank payment
   files and entities outside the United States. The proposal lists the rest.
 - **Waiting for their owner.** A kind of activity whose source has not shipped is
-  refused. Until Phase 15 ships (#762, #780), cash and check gifts are one of them.
-  An entity that banks them cannot close a year in Native books before then, and it
-  is told so before it starts. Spending is not refused: until its part of the ledger
-  ships, Finance books what was paid or owed by hand or by import.
+  refused. Until Phase 15 ships (#762, #780), gifts by cash, check, wire, bank-direct
+  ACH, church remittance and stock are among them. An entity that receives them
+  cannot close a year in Native books before then, and it is told so before it
+  starts. Spending is not refused: until its part of the ledger ships, Finance books
+  what was paid or owed by hand or by import.
 - **Never.** Core does not calculate or file payroll, issue cards, move money,
   file taxes, give tax or legal advice, keep consolidated books, import old
   desktop formats, show batches of personal card transactions, score donors'

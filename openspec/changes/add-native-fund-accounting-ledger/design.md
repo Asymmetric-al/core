@@ -131,7 +131,8 @@ disputed. Otherwise it could not end at zero in each Fund.
 - The accepted External behavior does not change, and nothing is added to it.
 - Phase 20's Bank Match keeps its meaning. Reconciliation of Native books is a
   separate feature with its own name.
-- Gifts posted before an opening never post again and never create the opening.
+- Gifts dated before the opening date that Giving had posted when it was approved
+  never post again and never create the opening.
 
 ## Migration
 
@@ -169,8 +170,9 @@ later parts, groups 10 to 17, belong to the same change and add the rest.
 - Payroll and ordinary expenses come in as imported or manual entries. Bills,
   reimbursements and card clearing come later.
 - Promises to give are journal entries with a workpaper.
-- An entity that banks cash or checks cannot close a year before Phase 15 ships
-  (#762, #780). Core says so before the entity starts.
+- An entity that receives gifts by cash, check, wire, bank-direct ACH, church
+  remittance or stock cannot close a year before Phase 15 ships (#762, #780). Core
+  says so before the entity starts.
 - Shadow books let an entity practise. No rehearsal is required.
 
 ## Open Questions

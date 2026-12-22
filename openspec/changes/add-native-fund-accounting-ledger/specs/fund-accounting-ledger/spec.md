@@ -123,17 +123,35 @@ Nothing MAY be added to, edited in or removed from a posted entry, and Core MUST
 
 ### Requirement: A Gift Reaches The Books Only Through Its Release
 
-A gift with an amount in Giving MUST be booked only from its accounting release, line for line, with Giving's own Fund (for a missionary's gift, the program Fund it maps to), gross amount and fee cover. The processor's fee MUST be its own cost, without donor restrictions, in the Fund that bears it. An entry that starts in the books MUST be a journal entry, not a release.
+A gift with an amount in Giving, other than one imported as history, MUST be booked only from its accounting release, line for line, with Giving's own Fund (for a missionary's gift, the program Fund it maps to), gross amount and fee cover. The processor's fee MUST be its own cost, without donor restrictions, in the Fund that bears it. An entry that starts in the books MUST be a journal entry, not a release.
 
 #### Scenario: Someone enters a gift by hand
 
-- **WHEN** Finance writes a journal entry that credits gift revenue for a gift
-  Giving has posted
+- **WHEN** Finance writes a journal entry to book a gift that Giving has posted
 - **THEN** Core refuses a second booking of that gift
+
+### Requirement: Moving An Amount Already Booked Is No Second Booking
+
+A later entry that moves an amount already booked for a gift, from its liability to revenue or from revenue to the receivable of a promise, MUST name the gift and is no second booking of it. It MUST keep the Fund and the donor's terms of that gift line. It MUST NOT move more than the gift line still has there, nor more than is still owed on the promise.
+
+#### Scenario: Half of a condition is met
+
+- **WHEN** half of the condition of a 100.00 gift is met
+- **THEN** an entry that names the gift moves 50.00 from the liability to revenue, in the
+  same Fund
+- **AND** a further entry for more than the 50.00 that is left is refused
+
+#### Scenario: The promise stands in another Fund
+
+- **WHEN** Finance moves a payment to the receivable of a promise that was recorded in
+  another Fund
+- **THEN** Core refuses the entry
+- **AND** Finance first corrects the Fund where it is wrong: the gift in Giving, or the
+  promise in the books
 
 ### Requirement: A Gift Is Revenue When Giving Posts It
 
-A gift MUST be revenue when Giving posts it, unless it was given with a condition or the organization holds it only as an agent. Then it MUST be a liability, as the confirmed policy or the person who settled its terms decides. A gift dated before the opening or in a hard-closed period MUST follow the Correction Posting Policy. Banking a gift later MUST create no revenue.
+A gift that is released MUST be revenue when Giving posts it, unless it was given with a condition or the organization holds it only as an agent. Then it MUST be a liability, as the confirmed policy or the person who settled its terms decides. A gift dated before the opening or in a hard-closed period MUST follow the Correction Posting Policy. Banking a gift later MUST create no revenue.
 
 #### Scenario: A payout arrives
 
@@ -144,13 +162,37 @@ A gift MUST be revenue when Giving posts it, unless it was given with a conditio
 
 - **WHEN** Giving posts a gift that was given with a condition
 - **THEN** its release books a liability and no revenue
-- **AND** once the condition is met or waived, one entry that names the gift moves it
-  from the liability to revenue
+- **AND** as the condition is met or waived, an entry that names the gift moves that
+  part from the liability to revenue
 
 #### Scenario: Money held only as an agent
 
 - **WHEN** Giving posts money that the organization holds only as an agent
 - **THEN** its release books a liability and no revenue
+
+### Requirement: A Reduction Of A Gift Follows Where Its Amount Stands
+
+A refund, a lost dispute or any other reduction from Giving MUST first reduce what is still a liability for that gift line, then what stands in revenue, and last what was moved to the receivable of a promise, which it restores. What a correction takes from a liability to another Fund MUST be a liability there too. An opening MUST carry each such liability by gift and Fund.
+
+#### Scenario: A conditional gift is refunded after half of its condition is met
+
+- **WHEN** 50.00 of a conditional gift of 100.00 has moved to revenue and 60.00 is
+  refunded
+- **THEN** the liability falls by 50.00 to zero and revenue falls by 10.00, in the same
+  Fund
+
+#### Scenario: Its dispute is lost after the opening
+
+- **WHEN** an opening carries 100.00 as a receivable from the processor for a disputed
+  gift and 50.00 of that gift as a liability, and the dispute is lost afterwards
+- **THEN** the loss takes 50.00 from the liability and 50.00 from revenue
+- **AND** the receivable and the liability are both zero
+
+#### Scenario: A payment on a promise is refunded
+
+- **WHEN** a gift that was moved to the receivable of a promise is refunded
+- **THEN** the promise is owed again, and its revenue stays counted once
+- **AND** if the donor also ends the promise, that is a decrease of the promise
 
 ### Requirement: Every Subledger Ties To Its Control Account
 
@@ -172,23 +214,30 @@ Payroll and other journals MUST be imported from a balanced file. This covers ho
 
 ### Requirement: Activity Waits For Its Owner
 
-A kind of activity whose source has not shipped MUST be refused in Native books. Until Phase 15 ships, this covers cash and check gifts with their deposits. It also covers donor-advised fund grants, pledge feeds, and paid events until their owners ship them. A monthly gift that Giving has posted is an ordinary gift. Core MUST NOT offer another way to post the cash of a refused activity meanwhile.
+A kind of activity whose source has not shipped MUST be refused in Native books. Until Phase 15 ships, this covers every gift that arrives without the online processor: cash and checks with their deposits, wires, bank-direct ACH, church remittances and stock. A gift in kind and one imported as history have their own rules. Donor-advised fund grants, pledge feeds and paid events wait for their owners. Core MUST NOT offer another way to post the cash of a refused activity.
 
 #### Scenario: A check deposit before Phase 15
 
 - **WHEN** Finance tries to post a deposit of gift checks before Phase 15 ships
 - **THEN** Core refuses it and says what it is waiting for
 
-#### Scenario: An entity that banks checks considers Native books
+#### Scenario: A church's wire before Phase 15
 
-- **WHEN** such an entity prepares to start Native books
+- **WHEN** a church sends its gifts by wire before Phase 15 ships
+- **THEN** Core refuses to book the wire in the same way
+- **AND** the bank statement stays unexplained by that amount, so a month can close only
+  on an accepted exception and the year cannot close
+
+#### Scenario: An entity that receives such gifts considers Native books
+
+- **WHEN** an entity that receives any of these gifts prepares to start Native books
 - **THEN** Core tells it, before it starts, that it cannot close a year until Phase 15
-  ships, because its deposits would stay unexplained
+  ships, because its bank account would stay unexplained
 
 #### Scenario: A monthly card gift
 
 - **WHEN** Giving posts the next gift of a monthly card giver
-- **THEN** it reaches the books through its release like any other gift
+- **THEN** it is an ordinary gift and reaches the books through its release
 
 ### Requirement: Spending Is Booked By Hand Until Its Part Ships
 
@@ -199,6 +248,29 @@ Spending is not refused. Until payables, card clearing, reimbursements and outgo
 - **WHEN** Finance books the rent it paid and payables have not shipped
 - **THEN** the entry posts to ordinary expense and cash accounts
 - **AND** the payables control account stays unused
+
+### Requirement: A Later Part Takes Over Once What Is Still Owed
+
+When a part such as payables ships, it MUST start on a date that Finance sets. What was booked by hand and is still owed on that date MUST be entered there once, against the account in which it stands, and MUST NOT be booked as an expense again. What was already paid stays as booked.
+
+#### Scenario: A bill booked by hand is still unpaid
+
+- **WHEN** payables start and a bill of 500.00 that Finance booked by hand is not paid
+  yet
+- **THEN** it is entered as a bill against the liability in which it stands, in the same
+  Fund
+- **AND** what the entity owes and its expense do not change
+
+### Requirement: Card Debt Is Attested Until Card Clearing Ships
+
+Until card clearing ships, what is owed on an organization card MUST be an ordinary liability. The person who attests at each hard close to what Core cannot count MUST also attest that it agrees with the card statement, with later charges accrued. The close tests of card accounts start when card clearing ships.
+
+#### Scenario: A year ends with a card balance
+
+- **WHEN** Finance closes a year before card clearing ships and owes 800.00 on its card
+- **THEN** a named person attests that the liability of 800.00 agrees with the card
+  statement and the later charges
+- **AND** the close does not wait for card rows that Core cannot import yet
 
 ### Requirement: Core Waits Where The Organization Has Confirmed No Policy
 
@@ -231,6 +303,13 @@ The books MUST use Giving's Funds and add only what accounting needs. There MUST
 - **THEN** it posts to the program Fund that Phase 20's Designation Mapping gives for
   that missionary
 - **AND** the line names the support assignment
+
+#### Scenario: A gift that is not toward a missionary
+
+- **WHEN** a gift that is not toward a missionary posts
+- **THEN** the mapping version resolves it to Giving's own Fund without an assignment by
+  Finance
+- **AND** the Mapping Coverage Manifest shows that result like any other
 
 ### Requirement: Donor Terms Come From Giving And Are Never Invented
 
@@ -358,7 +437,7 @@ A payout that names no gifts MUST be shared in proportion over the Funds with a 
 
 ### Requirement: An Open Dispute Is A Receivable From The Processor
 
-While a card dispute is open, the money the processor took MUST be a receivable from the processor and MUST NOT count as cash. It MUST be shared as Giving would share the loss: over what is left of each line of the gift, fee cover included. Revenue MUST NOT move until the dispute is lost. A loss clears the receivable against the reversal of revenue, and a win returns it. It MUST end at zero for each dispute and Fund. The dispute fee is a separate cost.
+While a card dispute is open, the money the processor took MUST be a receivable from the processor and MUST NOT count as cash. It MUST be shared as Giving would share the loss: over what is left of each line of the gift, fee cover included. An open dispute MUST NOT change the gift's revenue or liability. A loss clears the receivable against what a refund would reduce, and a win returns it. It MUST end at zero for each dispute and Fund. The dispute fee is a separate cost.
 
 #### Scenario: A dispute is won
 
@@ -368,12 +447,13 @@ While a card dispute is open, the money the processor took MUST be a receivable 
 #### Scenario: A dispute is lost
 
 - **WHEN** a dispute is lost
-- **THEN** the gift's revenue is reversed once and the receivable is zero
+- **THEN** the gift is reversed once, in its liability or in revenue, and the receivable
+  is zero
 
 #### Scenario: A lost dispute is won later
 
 - **WHEN** a dispute is won after it was lost
-- **THEN** Giving's reinstatement restores the revenue and the money once
+- **THEN** Giving's reinstatement restores once what the loss reduced, and the money
 - **AND** the receivable, already cleared by the loss, stays at zero
 
 #### Scenario: A dispute after a partial refund
@@ -773,7 +853,7 @@ An error that the organization's accountant or finance authority judges immateri
 
 ### Requirement: Material Errors In Earlier Years Are Restated Or Adjust The Opening
 
-A material error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements, and those of later years it changes, issued again as restated, with the originals kept. A material error from before the current book, former Native books included, MUST adjust the current opening balance on its own line, as neither activity nor cash flow. A person MUST approve either one. Where neither fits, statements MUST wait for a decision.
+A material error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements, and those of later years it changes, issued again as restated, with the originals kept. A material error from before the current book, former Native books included, MUST adjust the opening net assets of the current book on its own line, as neither activity nor cash flow. A person MUST approve either one. Where neither fits, statements MUST wait for a decision.
 
 #### Scenario: Last year was wrong
 
@@ -808,6 +888,18 @@ A material error in an earlier year of the current Native book MUST be corrected
   before its opening
 - **THEN** no statement it affects is issued until the organization's accountant or
   finance authority has decided
+
+### Requirement: An Adjusted Opening Reopens The Years After It
+
+When a material error from before the current book adjusts its opening net assets, each year of that book that is already closed MUST be reopened for it and its statements issued again as restated, with the originals kept.
+
+#### Scenario: Two years have closed since the opening
+
+- **WHEN** a material error from before the opening is found after two years of the
+  current book have closed
+- **THEN** a person reopens those years, the opening net assets of the book are adjusted,
+  and both years close again in order
+- **AND** their statements are issued again as restated
 
 ### Requirement: The Statements Tie To Each Other
 
