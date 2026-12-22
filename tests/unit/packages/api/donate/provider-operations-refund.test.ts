@@ -160,6 +160,12 @@ describe("connected refund dispatch", () => {
       refunded({ metadata: { ...metadata, asym_operation: intake } }),
     ],
     [
+      "a refund for another gift",
+      "unknown",
+      "stripe_unexpected_object",
+      refunded({ metadata: { ...metadata, asym_intake: operation } }),
+    ],
+    [
       "a request turned away by the rate limit",
       "not_performed",
       "stripe_rate_limited",
