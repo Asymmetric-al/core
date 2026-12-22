@@ -393,7 +393,7 @@ describe.skipIf(!READY)(
     it("never sends more than thirty guesses from one address to the provider, however many arrive at once", async () => {
       const noisy = addressToLimit();
 
-      const { grants } = await countingPasswordGrants(() =>
+      const { result, grants } = await countingPasswordGrants(() =>
         Promise.all(
           Array.from({ length: 40 }, () =>
             post(
@@ -404,11 +404,12 @@ describe.skipIf(!READY)(
                 password: WRONG,
               },
               noisy,
-            ),
+            ).then((response) => response.status),
           ),
         ),
       );
 
+      expect(result.every((status) => status === 401)).toBe(true);
       expect(grants).toBeLessThanOrEqual(30);
     });
 
