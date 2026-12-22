@@ -343,7 +343,7 @@ Not built yet, and must use the guard when they are: guest attribution and uncla
 Two files call the product with another organization's IDs (AL-2671, FR-62). Both seed two organizations with a row in every tenant table, and roll everything back.
 
 - `tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts` runs in this step. It reads the catalog and calls every function that `authenticated` or `anon` may execute, as staff, donor, missionary and visitor, in both directions. A platform operator calls the operator commands that act for one organization. A new function is swept without a change to the test.
-- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls twelve real API route handlers the same way. It runs in the `migrate-program-2670-2674` job.
+- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls twelve real API route handlers the same way. It runs in the `migrate-program-1` job.
 
 The sweep fails, and names the function, when a call with the other organization's IDs:
 
@@ -353,7 +353,7 @@ The sweep fails, and names the function, when a call with the other organization
 
 It also fails when a function does not reach the caller's own rows with the caller's own IDs, because a refusal of foreign IDs then proves nothing.
 
-It calls each function with one set of plain arguments. It does not find a leak that needs another option or another state of the row, a foreign ID that a command only stores in the caller's own row (FR-127), or a problem in a function that no signed-in or anonymous caller may execute.
+It calls each function with one set of plain arguments. It does not find a leak that needs another option or another state of the row, an unscoped total, status list or timestamp inside an otherwise checked function when foreign and made-up calls answer the same without another organization's names, IDs or marked amounts, a foreign ID that a command only stores in the caller's own row (FR-127), or a problem in a function that no signed-in or anonymous caller may execute.
 
 A new function can need one line of test data. The failing test lists what is missing. The files are beside the sweep:
 

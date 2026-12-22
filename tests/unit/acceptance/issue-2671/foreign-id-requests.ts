@@ -5,6 +5,7 @@ import type pg from "pg";
 const PROJECT_URL = "https://example.supabase.co";
 
 const answers = z.array(z.object({ answer: z.json() }));
+const totals = z.tuple([z.object({ total: z.number() })]);
 
 const commands = z.array(
   z.object({
@@ -115,6 +116,7 @@ async function readFrom(
   let columns = "result.*";
   let order = "";
   let page = "";
+  let offset = 0;
 
   for (const [key, value] of parameters) {
     if (key === "select") {
@@ -128,7 +130,13 @@ async function readFrom(
     } else if (key === "order") {
       order = `ORDER BY ${value.split(",").map(sortTerm).join(", ")}`;
     } else if (key === "limit" || key === "offset") {
-      page += ` ${key} ${Number(value)}`;
+      const numeric = Number(value);
+
+      if (key === "offset") {
+        offset = numeric;
+      }
+
+      page += ` ${key} ${numeric}`;
     } else if (key === "or") {
       const either = value
         .slice(1, -1)
@@ -145,9 +153,17 @@ async function readFrom(
     }
   }
 
-  return `SELECT to_jsonb(answer) AS answer
-            FROM (SELECT ${columns} FROM ${source} AS result
-                   WHERE ${conditions.join(" AND ")} ${order} ${page}) AS answer`;
+  const where = conditions.join(" AND ");
+
+  return {
+    offset,
+    query: `SELECT to_jsonb(answer) AS answer
+              FROM (SELECT ${columns} FROM ${source} AS result
+                     WHERE ${where} ${order} ${page}) AS answer`,
+    countQuery: `SELECT pg_catalog.count(*)::int AS total
+                   FROM ${source} AS result
+                  WHERE ${where}`,
+  };
 }
 
 async function commandSource(db: pg.Client, command: string, body: string) {
@@ -199,7 +215,10 @@ export function databaseRequests(db: pg.Client) {
       throw new Error("The request does not act as its caller");
     }
 
-    if (command === undefined && (!table || request.method !== "GET")) {
+    if (
+      command === undefined &&
+      (!table || (request.method !== "GET" && request.method !== "HEAD"))
+    ) {
       throw new Error("The request is neither a command nor a read");
     }
 
@@ -208,7 +227,16 @@ export function databaseRequests(db: pg.Client) {
         ? { source: `public.${name(table ?? "")}`, manyRows: true }
         : await commandSource(db, command, await request.text());
 
-    const query = await readFrom(db, source, url.searchParams);
+    const { query, countQuery, offset } = await readFrom(
+      db,
+      source,
+      url.searchParams,
+    );
+
+    const wantsCount =
+      request.method === "HEAD" ||
+      (request.headers.get("prefer")?.includes("count=") ?? false);
+
     await db.query("SAVEPOINT request");
 
     try {
@@ -220,6 +248,19 @@ export function databaseRequests(db: pg.Client) {
         [caller.claims, JSON.stringify(Object.fromEntries(request.headers))],
       );
       await db.query("SET LOCAL ROLE authenticated");
+
+      const total = wantsCount
+        ? totals.parse((await db.query(countQuery)).rows)[0].total
+        : null;
+
+      if (request.method === "HEAD") {
+        await db.query("RESET ROLE");
+
+        return new Response(null, {
+          headers: { "content-range": `*/${total ?? 0}` },
+        });
+      }
+
       const { rows } = await db.query(query);
       await db.query("RESET ROLE");
 
@@ -236,7 +277,17 @@ export function databaseRequests(db: pg.Client) {
       }
 
       if (!request.headers.get("accept")?.includes("pgrst.object")) {
-        return Response.json(found);
+        const headers =
+          total === null
+            ? undefined
+            : {
+                "content-range":
+                  found.length > 0
+                    ? `${offset}-${offset + found.length - 1}/${total}`
+                    : `*/${total}`,
+              };
+
+        return Response.json(found, headers ? { headers } : undefined);
       }
 
       return found.length === 1
