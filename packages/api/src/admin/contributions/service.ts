@@ -9,7 +9,7 @@ import type { ContributionGridRow } from "./model";
 import { encodeContributionCursor } from "./query";
 import type { AdminContributionsParams, ContributionSortField } from "./query";
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
-import { ApiHttpError } from "../../shared/http-errors";
+import { ApiHttpError, toApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../shared/queries";
 import {
@@ -158,13 +158,6 @@ const SORT_COLUMN_BY_FIELD = {
   source: "source",
 } satisfies Record<ContributionSortField, DonationColumn>;
 
-const NULLABLE_SORT_FIELDS: ReadonlySet<ContributionSortField> = new Set([
-  "createdAt",
-  "status",
-  "paymentMethod",
-  "source",
-]);
-
 function searchPattern(search: string) {
   return postgrestQuoted(likeContainsPattern(search));
 }
@@ -283,137 +276,60 @@ export function buildStaffFilteredContributionsArgs(
   return args;
 }
 
-interface ContributionQueryBuilder<TSelf> {
-  in: (
-    column: "status" | "donation_type" | "payment_method" | "source",
-    values: readonly string[],
-  ) => TSelf;
-  gte: (column: "gift_date" | "amount", value: string | number) => TSelf;
-  lte: (column: "gift_date" | "amount", value: string | number) => TSelf;
-  is: (column: "is_anonymous", value: boolean) => TSelf;
-  or: (filters: string) => TSelf;
-  order: (
-    column: DonationColumn | "id",
-    options?: { ascending?: boolean; nullsFirst?: boolean },
-  ) => TSelf;
-  limit: (count: number) => PromiseLike<{
-    data: DonationRow[] | null;
-    error: { message: string } | null;
-  }>;
+type StaffContributionListArgs =
+  Database["public"]["Functions"]["staff_contribution_list"]["Args"];
+
+function nonEmpty(values: readonly string[]) {
+  return values.length > 0 ? [...values] : undefined;
 }
 
-function createBaseContributionQuery(
+function buildStaffContributionListArgs(
+  params: AdminContributionsParams,
+  filteredArgs: StaffFilteredContributionsArgs | null,
+  searchDonorIds: readonly string[],
+  limit: number,
+): StaffContributionListArgs {
+  const { cursor, filters, search, sort } = params;
+
+  return {
+    ...filteredArgs,
+    p_statuses: nonEmpty(expandContributionStatusFilters(filters.statuses)),
+    p_donation_types: nonEmpty(filters.contributionTypes),
+    p_payment_methods: nonEmpty(filters.paymentMethods),
+    p_sources: nonEmpty(filters.sources),
+    p_gift_date_from: filters.dateFrom ?? undefined,
+    p_gift_date_to: filters.dateTo ?? undefined,
+    p_amount_min: filters.amountMin ?? undefined,
+    p_amount_max: filters.amountMax ?? undefined,
+    p_anonymous_only: filters.anonymousOnly,
+    p_search_pattern: search ? likeContainsPattern(search) : undefined,
+    p_search_donor_ids: search ? nonEmpty(searchDonorIds) : undefined,
+    p_sort: SORT_COLUMN_BY_FIELD[sort.field],
+    p_descending: sort.direction === "desc",
+    p_after_id: cursor?.id,
+    p_after_value:
+      cursor === null || cursor.value === null
+        ? undefined
+        : String(cursor.value),
+    p_limit: limit,
+  };
+}
+
+function createContributionPageQuery(
   sessionClient: SessionReader,
   tenantId: string,
-  filteredArgs: StaffFilteredContributionsArgs | null,
+  sort: AdminContributionsParams["sort"],
+  args: StaffContributionListArgs,
 ) {
+  const ascending = sort.direction === "asc";
+
   return sessionClient
-    .rpc("staff_contribution_list", filteredArgs ?? {})
+    .rpc("staff_contribution_list", args)
     .select(CONTRIBUTION_SELECT_COLUMNS)
     .eq("tenant_id", tenantId)
-    .or(COUNTED_INTAKE_FILTER);
-}
-
-function applyBaseFilters<TQuery extends ContributionQueryBuilder<TQuery>>(
-  query: TQuery,
-  params: AdminContributionsParams,
-  directSearchableDonorIds: string[],
-): TQuery {
-  const { filters, search } = params;
-  let filteredQuery = query;
-
-  if (filters.statuses.length > 0) {
-    filteredQuery = filteredQuery.in(
-      "status",
-      expandContributionStatusFilters(filters.statuses),
-    );
-  }
-
-  if (filters.contributionTypes.length > 0) {
-    filteredQuery = filteredQuery.in(
-      "donation_type",
-      filters.contributionTypes,
-    );
-  }
-
-  if (filters.paymentMethods.length > 0) {
-    filteredQuery = filteredQuery.in("payment_method", filters.paymentMethods);
-  }
-
-  if (filters.sources.length > 0) {
-    filteredQuery = filteredQuery.in("source", filters.sources);
-  }
-
-  if (filters.dateFrom) {
-    filteredQuery = filteredQuery.gte("gift_date", filters.dateFrom);
-  }
-
-  if (filters.dateTo) {
-    filteredQuery = filteredQuery.lte("gift_date", filters.dateTo);
-  }
-
-  if (filters.amountMin !== null) {
-    filteredQuery = filteredQuery.gte("amount", filters.amountMin);
-  }
-
-  if (filters.amountMax !== null) {
-    filteredQuery = filteredQuery.lte("amount", filters.amountMax);
-  }
-
-  if (filters.anonymousOnly) {
-    filteredQuery = filteredQuery.is("is_anonymous", true);
-  }
-
-  if (search) {
-    const pattern = searchPattern(search);
-
-    const searchConditions = [
-      `stripe_payment_intent_id.ilike.${pattern}`,
-      `stripe_charge_id.ilike.${pattern}`,
-    ];
-
-    const searchClause =
-      directSearchableDonorIds.length > 0
-        ? `donor_id.in.(${directSearchableDonorIds.join(",")}),${searchConditions.join(",")}`
-        : searchConditions.join(",");
-
-    filteredQuery = filteredQuery.or(searchClause);
-  }
-
-  return filteredQuery;
-}
-
-function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
-  query: TQuery,
-  params: AdminContributionsParams,
-): TQuery {
-  const { cursor, sort } = params;
-
-  if (!cursor) {
-    return query;
-  }
-
-  const column = SORT_COLUMN_BY_FIELD[sort.field];
-  const comparator = sort.direction === "desc" ? "lt" : "gt";
-  const afterId = `id.${comparator}.${cursor.id}`;
-
-  if (cursor.value === null) {
-    return query.or(`and(${column}.is.null,${afterId})`);
-  }
-
-  const parsedString = z.string().safeParse(cursor.value);
-
-  const literal = parsedString.success
-    ? postgrestQuoted(parsedString.data)
-    : String(cursor.value);
-
-  const laterNulls = NULLABLE_SORT_FIELDS.has(sort.field)
-    ? `,${column}.is.null`
-    : "";
-
-  return query.or(
-    `${column}.${comparator}.${literal},and(${column}.eq.${literal},${afterId})${laterNulls}`,
-  );
+    .or(COUNTED_INTAKE_FILTER)
+    .order(SORT_COLUMN_BY_FIELD[sort.field], { ascending, nullsFirst: false })
+    .order("id", { ascending });
 }
 
 function getCursorValue(row: DonationRow, field: ContributionSortField) {
@@ -550,30 +466,20 @@ async function fetchFilteredDonationRows(
     }
   }
 
-  const baseQuery = createBaseContributionQuery(
+  const { data, error } = await createContributionPageQuery(
     sessionClient,
     tenantId,
-    filteredArgs,
-  );
-
-  const sortColumn = SORT_COLUMN_BY_FIELD[params.sort.field];
-
-  const orderedQuery = applyCursor(
-    applyBaseFilters(baseQuery, params, matchingDonorIds)
-      .order(sortColumn, {
-        ascending: params.sort.direction === "asc",
-        nullsFirst: false,
-      })
-      .order("id", {
-        ascending: params.sort.direction === "asc",
-      }),
-    params,
-  );
-
-  const { data, error } = await orderedQuery.limit(limit);
+    params.sort,
+    buildStaffContributionListArgs(
+      params,
+      filteredArgs,
+      matchingDonorIds,
+      limit,
+    ),
+  ).limit(limit);
 
   if (error) {
-    throw new ApiHttpError(500, error.message);
+    throw toApiHttpError(error, "Failed to load contributions.");
   }
 
   return { rows: data ?? [], searchTruncated };

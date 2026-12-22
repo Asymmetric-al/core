@@ -21436,10 +21436,26 @@ export type Database = {
       };
       staff_contribution_list: {
         Args: {
+          p_after_id?: string | null;
+          p_after_value?: string | null;
+          p_amount_max?: number | null;
+          p_amount_min?: number | null;
+          p_anonymous_only?: boolean | null;
+          p_descending?: boolean | null;
           p_donation_ids?: string[] | null;
+          p_donation_types?: string[] | null;
           p_fund_ids?: string[] | null;
+          p_gift_date_from?: string | null;
+          p_gift_date_to?: string | null;
+          p_limit?: number | null;
           p_missionary_ids?: string[] | null;
+          p_payment_methods?: string[] | null;
           p_receipt_statuses?: string[] | null;
+          p_search_donor_ids?: string[] | null;
+          p_search_pattern?: string | null;
+          p_sort?: string | null;
+          p_sources?: string[] | null;
+          p_statuses?: string[] | null;
         };
         Returns: {
           amount: number;
