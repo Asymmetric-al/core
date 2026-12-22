@@ -382,7 +382,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("a partner added with no phone has no preferred channel wherever the missionary reads it, the list and the snapshot, and an edit that sends back the preference it read, as the edit form does, writes none (fix round F2 of 2859; red: both read email, and the edit stores email)", async () => {
+    it("a partner added with no phone has no preferred channel wherever the missionary reads it, the list and the snapshot, an empty preference sent back is refused 400, and an edit that leaves it out stores none (fix round F2 of 2859, AL-3535; red: both read email, and the edit stores email)", async () => {
       const name = `No Phone ${TA.slice(0, 6)}`;
 
       const response = await addPartner(

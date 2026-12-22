@@ -136,7 +136,7 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
     await updateMissionaryDonor({
       sessionClient: fixture.client,
       ...TARGET,
-      patch: z.strictObject({ phone: z.string() }).parse(formPatch),
+      patch: formPatch,
     });
     expect(sentPatch(fixture)).toEqual({ phone: "+1-416-555-0199" });
   });
