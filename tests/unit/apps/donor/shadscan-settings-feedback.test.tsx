@@ -421,7 +421,6 @@ test("starts the name switch off until the donor chooses to be named", async () 
   await waitFor(() =>
     expect(fixture.mutateAsync).toHaveBeenCalledWith({
       givingPreferences: {
-        causes: ["water"],
         defaultAnonymousToRecipient: false,
       },
     }),
@@ -526,7 +525,6 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
-      causes: ["water"],
       defaultAnonymousToRecipient: false,
     },
   });
@@ -534,7 +532,6 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(3));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
-      causes: ["water"],
       defaultAnonymousToRecipient: true,
     },
   });
@@ -565,7 +562,6 @@ test("saves email and privacy choices as soon as they change", async () => {
   await waitFor(() =>
     expect(fixture.mutateAsync).toHaveBeenCalledWith({
       givingPreferences: {
-        causes: ["water"],
         defaultAnonymousToRecipient: true,
       },
     }),
