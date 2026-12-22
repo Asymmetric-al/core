@@ -646,6 +646,16 @@ Receipts and updated receipts go through the mail gateway
 to the record only when the call returns. Each send carries one constant tag,
 `asym_record` with the value `1`, and no organization tag.
 
+The transaction that opens a delivery record also writes one row to
+`communication_events`, with the gift and receipt it concerns in
+`communication_event_relations`. The row names the donor's Party, or the login
+when no Party is linked, and holds no address. Test sends, registration,
+invitation and account-claim mail leave no row. A new mail purpose must be added
+to `private.record_mail_communication`; until then, opening its record fails.
+Business code cannot import the provider's send functions: the lint
+configuration (`oxlint.config.mts`) allows only the gateway and the two modules
+that hand it a send.
+
 - An outbound event whose message has a delivery record is governed by that
   record, marked or not: `mail_delivery_apply_event` writes the event and moves
   the record and its gift in one transaction, in the record's organization,
