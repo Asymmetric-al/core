@@ -1,4 +1,7 @@
-import { FAKE_SUPABASE_URL } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
@@ -40,6 +43,7 @@ import {
   mailGift,
   noAnswer,
   provider,
+  receiptAuditRequest,
   serviceClient,
 } from "./wp8b-3-p3-harness";
 import { createAuditLogger } from "@asym/lib/audit/logger";
@@ -61,6 +65,11 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "staff-receipt-service");
+});
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -186,6 +195,18 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const session: typeof fetch = async (input, init) => {
       try {
+        if (
+          postgrestRequestUrl(input).pathname ===
+          "/rest/v1/rpc/record_export_audit"
+        ) {
+          return await receiptAuditRequest(
+            replay.url,
+            "staff-receipt-service",
+            input,
+            init,
+          );
+        }
+
         return await receiptSessionRequest(
           replay.url,
           actor,
