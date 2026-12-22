@@ -101,11 +101,11 @@ Two limits:
 A failure on `develop` reaches a person through one GitHub issue, "Checks
 failing on develop". GitHub emails only whoever started a run, and the merge
 queue's bot starts these. Every hour `.github/workflows/develop-alert.yml` looks
-for failed runs on `develop` that the issue does not list yet, whatever started
-them. It opens or reopens the issue and adds one comment that mentions the owner
-and lists them. Close the issue when `develop` is green. It is silent about a
-cancelled run, and GitHub also reports a job that reached its time limit as
-cancelled.
+for runs that a push, a schedule or a manual start put on `develop` and that
+failed or could not start. It opens or reopens the issue and adds one comment
+that mentions the owner and lists those the bot has not listed there yet. Close
+the issue when `develop` is green. It is silent about a cancelled run, and
+GitHub also reports a run whose job reached its time limit as cancelled.
 
 The three workflows have no `develop` push trigger, rather than jobs that skip
 there, because GitHub counts a skipped job as a pass: on a release pull

@@ -30,16 +30,18 @@ const GH = String.raw`#!/usr/bin/env bash
 set -e
 shift
 method=GET
+page=100
 fields='{}'
 while [ $# -gt 0 ]; do
   case $1 in
     -X) method=$2; shift ;;
     -f)
       [ "$method" = GET ] && method=POST
-      fields=$(jq --arg key "${"$"}{2%%=*}" --arg value "${"$"}{2#*=}" '.[$key] = $value' <<< "$fields")
+      fields=$(jq --arg key "${"$"}{2%%=*}" --arg value "${"$"}{2#*=}" 'if $key | endswith("[]") then .[$key[:-2]] += [$value] else .[$key] = $value end' <<< "$fields")
       shift ;;
     --jq) filter=$2; shift ;;
-    --silent | --paginate) ;;
+    --paginate) page=null ;;
+    --silent) ;;
     *) url=$1 ;;
   esac
   shift
@@ -53,15 +55,17 @@ change() {
   mv "$STATE.new" "$STATE"
 }
 case "$method $route" in
-  "GET actions/runs?"*) answer=$(jq --argjson q "$query" '{ workflow_runs: [.runs[]
-    | select(.head_branch == $q.branch and .conclusion == $q.status and .created_at >= ($q.created | ltrimstr("%3E%3D")))] }' "$STATE") ;;
+  "GET actions/runs?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '{ workflow_runs: [.runs[]
+    | select(.head_branch == $q.branch and ($q.status == null or .conclusion == $q.status))
+    | select(.created_at >= ($q.created | ltrimstr("%3E%3D")))][:$page] }' "$STATE") ;;
   "GET issues?"*) answer=$(jq --argjson q "$query" '[.issues[]
     | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == $q.creator))]' "$STATE") ;;
-  "GET issues/"*"/comments?"*) answer=$(jq --argjson number "$number" '[.issues[] | select(.number == $number) | .comments[] | { body: . }]' "$STATE") ;;
+  "GET issues/"*"/comments?"*) answer=$(jq --argjson number "$number" --argjson page "$page" '[.issues[]
+    | select(.number == $number) | .comments[] | { user: { login: .author }, body }][:$page]' "$STATE") ;;
   "POST issues")
-    change '.issues = [{ number: ${NEW_ISSUE}, state: "open", creator: "app/github-actions", title: $fields.title, body: $fields.body, comments: [] }] + .issues'
+    change '.issues = [{ number: ${NEW_ISSUE}, state: "open", creator: "app/github-actions", comments: [] } + $fields] + .issues'
     answer='{"number":${NEW_ISSUE}}' ;;
-  "POST issues/"*"/comments") change '(.issues[] | select(.number == $number) | .comments) += [$fields.body]' ;;
+  "POST issues/"*"/comments") change '(.issues[] | select(.number == $number) | .comments) += [{ author: "github-actions[bot]", body: $fields.body }]' ;;
   "PATCH issues/"*) change '(.issues[] | select(.number == $number)) += $fields' ;;
   *) echo "not modelled: $method $url" >&2; exit 1 ;;
 esac
@@ -74,7 +78,8 @@ const issueSchema = z.object({
   creator: z.string(),
   title: z.string(),
   body: z.string().nullable(),
-  comments: z.array(z.string()),
+  labels: z.array(z.string()).optional(),
+  comments: z.array(z.object({ author: z.string(), body: z.string() })),
 });
 
 const stateSchema = z.object({
@@ -92,6 +97,8 @@ type WorkflowRun = {
   conclusion: string;
   created_at: string;
   html_url: string;
+  repository: { full_name: string };
+  head_repository: { full_name: string } | null;
 };
 
 const failedRun = (
@@ -105,14 +112,18 @@ const failedRun = (
   conclusion: "failure",
   created_at: new Date().toISOString(),
   html_url: `https://github.example/runs/${id}`,
+  repository: { full_name: REPOSITORY },
+  head_repository: { full_name: REPOSITORY },
   ...change,
 });
 
 const line = (id: number) =>
   `- CI Integration at sha${id}: https://github.example/runs/${id}`;
 
-const comment = (...ids: number[]) =>
-  `@cobmojo these runs failed on develop:\n\n${ids.map(line).join("\n")}`;
+const comment = (...ids: number[]) => ({
+  author: "github-actions[bot]",
+  body: `@cobmojo these runs failed on develop:\n\n${ids.map(line).join("\n")}`,
+});
 
 const alertIssue = (change: Partial<Issue> = {}): Issue => ({
   number: 3900,
@@ -174,13 +185,18 @@ function runAlert(state: {
 }
 
 describe("a failed run on develop reaches a person (AL-3537)", () => {
-  it("runs every hour, may read runs and write issues and nothing else, and runs no action or repository code", () => {
+  it("runs every hour and one at a time, may read runs and write issues and nothing else, and runs no action or repository code", () => {
     const { job, step } = alertJob();
+    const document = loadWorkflowDocument(WORKFLOW);
     expect(workflowTriggers(WORKFLOW)).toEqual({
       schedule: [{ cron: "41 * * * *" }],
       workflow_dispatch: null,
     });
-    expect(loadWorkflowDocument(WORKFLOW).permissions).toEqual({});
+    expect(document.concurrency).toEqual({
+      group: "develop-alert",
+      "cancel-in-progress": false,
+    });
+    expect(document.permissions).toEqual({});
     expect(job.permissions).toEqual({ actions: "read", issues: "write" });
     expect(job.env).toEqual({
       GH_TOKEN: `\${{ github.token }}`,
@@ -206,6 +222,7 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
           number: NEW_ISSUE,
           state: "open",
           title: `AL-${NEW_ISSUE}: Checks failing on develop`,
+          labels: ["type:bug", "complexity:medium", "status:todo"],
           comments: [comment(1)],
         },
         ...others,
@@ -219,16 +236,19 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
   });
 
   it.each(["open", "closed"] as const)(
-    "adds one comment with only the new failures to the %s issue, and leaves it open",
+    "adds one comment with only the new failures to the %s issue, and leaves it open with its number in the title",
     (state) => {
       const issue = alertIssue({ state, comments: [comment(1)] });
-      const runs = [failedRun(3), failedRun(2), failedRun(1)];
+      const untitled = { ...issue, title: "Checks failing on develop" };
+      const runs = [failedRun(12), failedRun(2), failedRun(1)];
 
-      expect(runAlert({ runs, issues: [shadscanIssue, issue] })).toMatchObject({
+      expect(
+        runAlert({ runs, issues: [shadscanIssue, untitled] }),
+      ).toMatchObject({
         status: 0,
         issues: [
           shadscanIssue,
-          { ...issue, state: "open", comments: [comment(1), comment(3, 2)] },
+          { ...issue, state: "open", comments: [comment(1), comment(12, 2)] },
         ],
       });
     },
@@ -245,10 +265,53 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     });
   });
 
+  it("reads past the first hundred runs and the first hundred comments", () => {
+    const hundred = Array.from({ length: 100 }, (_, index) => index + 1000);
+
+    const runs = [
+      ...hundred.map((id) => failedRun(id, { conclusion: "success" })),
+      failedRun(2),
+      failedRun(1),
+    ];
+
+    const comments = [...hundred.map((id) => comment(id)), comment(1)];
+
+    expect(
+      runAlert({ runs, issues: [alertIssue({ comments })] }),
+    ).toMatchObject({ issues: [{ comments: [...comments, comment(2)] }] });
+  });
+
+  it("knows a failure from an edited comment of its own, and trusts nobody else's", () => {
+    const edited = { ...comment(1), body: `seen\r\n${line(1)}\r\n` };
+    const stranger = { ...comment(2), author: "stranger" };
+    const issue = alertIssue({ comments: [edited, stranger] });
+
+    expect(
+      runAlert({ runs: [failedRun(2), failedRun(1)], issues: [issue] }),
+    ).toMatchObject({
+      issues: [{ comments: [edited, stranger, comment(2)] }],
+    });
+  });
+
+  it.each([
+    ["could not start", { conclusion: "startup_failure" }],
+    ["ran out of time", { conclusion: "timed_out" }],
+    ["was scheduled", { event: "schedule" }],
+    ["was started by hand", { event: "workflow_dispatch" }],
+  ])("reports a run that %s", (_, change) => {
+    expect(
+      runAlert({ runs: [failedRun(1, change)], issues: [alertIssue()] }),
+    ).toMatchObject({ issues: [{ comments: [comment(1)] }] });
+  });
+
   it.each([
     ["cancelled", { conclusion: "cancelled" }],
     ["green", { conclusion: "success" }],
     ["on a pull request from develop", { event: "pull_request" }],
+    ["on a pull request's target", { event: "pull_request_target" }],
+    ["a Dependabot update", { event: "dynamic" }],
+    ["from a fork", { head_repository: { full_name: "stranger/core" } }],
+    ["from a deleted fork", { head_repository: null }],
     ["on another branch", { head_branch: "production" }],
     ["days old", { created_at: "2026-01-01T00:00:00Z" }],
   ])("says nothing about a run that is %s", (_, change) => {

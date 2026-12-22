@@ -427,8 +427,12 @@ about 88 runner-minutes for each push that finished.
 - **One issue tells a person, within about an hour.** GitHub emails whoever
   started a run, and the queue's bot starts these, seven failed `develop` runs
   on 21 and 22 December 2026 among them. `develop-alert.yml` asks GitHub every
-  hour which runs failed in the last day and reports those its issue does not
-  list, so a late or missed hour loses nothing. It finds the issue by a marker
+  hour which runs failed in the last day and reports those its own comments do
+  not list, so a late or missed hour loses nothing. GitHub lists a pull request
+  under its head branch, a fork's too, so the alert names the events it reports
+  instead of those it leaves out. A run whose job reached its time limit stays
+  unreported: the run and its jobs both read `cancelled`, as a replaced run's
+  do, and telling them apart takes a call for each cancelled job. It finds the issue by a marker
   in the body, as the Shadscan report does, and needs no checkout. Two faster
   forms were rejected. The runner guard (rule R3) lets no `workflow_run`
   workflow write. A last job in each workflow that a push starts would give

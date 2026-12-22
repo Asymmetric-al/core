@@ -14,6 +14,11 @@ on:
 
 permissions: {}
 
+# Two at once could both open the issue.
+concurrency:
+  group: develop-alert
+  cancel-in-progress: false
+
 jobs:
   alert:
     runs-on: ubuntu-latest
@@ -27,8 +32,13 @@ jobs:
     steps:
       - name: Report new failures in the one issue
         run: |
-          # A release pull request also counts as develop, its head branch.
-          failed=$(gh api "repos/$GH_REPO/actions/runs?branch=develop&status=failure&created=%3E%3D$(date -u -d '1 day ago' +%F)&per_page=100" --jq '.workflow_runs[] | select(.event != "pull_request") | "- \(.name) at \(.head_sha): \(.html_url)"')
+          # Only what this repository runs on develop itself. A pull request
+          # whose branch is named develop, a fork's too, is also listed there.
+          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs?branch=develop&created=%3E%3D$(date -u -d '1 day ago' +%F)&per_page=100" --jq '.workflow_runs[]
+            | select(.event | IN("push", "schedule", "workflow_dispatch"))
+            | select(.head_repository.full_name == .repository.full_name)
+            | select(.conclusion | IN("failure", "startup_failure", "timed_out"))
+            | "- \(.name) at \(.head_sha): \(.html_url)"')
           [ -n "$failed" ] || exit 0
           marker='<!-- develop-alert -->'
           issues=$(gh api "repos/$GH_REPO/issues?creator=app/github-actions&state=all&per_page=100" --jq ".[] | select(.body // \"\" | contains(\"$marker\")) | .number")
@@ -36,9 +46,9 @@ jobs:
           if [ -z "$issue" ]; then
             body=$(printf '%s\nEach comment lists runs that failed on develop. Close this issue when develop is green. The next failure reopens it.' "$marker")
             issue=$(gh api "repos/$GH_REPO/issues" -f title='Checks failing on develop' -f body="$body" -f 'labels[]=type:bug' -f 'labels[]=complexity:medium' -f 'labels[]=status:todo' --jq .number)
-            gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f title="AL-$issue: Checks failing on develop" --silent
           fi
-          reported=$(gh api --paginate "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq '.[].body')
-          new=$(grep -vxFf <(printf '%s\n' "$reported") <<< "$failed") || exit 0
-          gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f state=open --silent
+          # Anyone may comment on the issue, so only the bot's own comments count.
+          known=$(gh api --paginate "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body | scan("/runs/([0-9]+)")[]')
+          new=$(grep -vwFf <(printf '%s\n' "${known:-none}") <<< "$failed") || exit 0
+          gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f state=open -f title="AL-$issue: Checks failing on develop" --silent
           gh api "repos/$GH_REPO/issues/$issue/comments" -f body="@cobmojo these runs failed on develop:"$'\n\n'"$new" --silent

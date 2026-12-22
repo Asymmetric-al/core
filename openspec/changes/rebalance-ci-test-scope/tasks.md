@@ -187,8 +187,8 @@
       that required it.
 - [x] 13.6 Add `develop-alert.yml`. `tests/unit/workflows/develop-alert.test.ts`
       runs it against a stand-in GitHub: a first failure, an open and a closed
-      issue, nothing new, runs it must ignore, and a failed read. Break each
-      rule once; all 18 breaks fail a test.
+      issue, nothing new, runs and comments it must ignore, and a failed read.
+      Break each rule once; all 32 breaks fail a test.
 - [ ] 13.7 After the merge, start `develop-alert.yml` by hand while a run of the
       last day has failed. Confirm that the issue opens, that its owner gets an
       email, and that a second start adds nothing.

@@ -147,10 +147,11 @@ SHALL fail the CI Integration run.
 
 ### Requirement: A failure on develop reaches a person
 
-Every hour CI SHALL report each failed run on `develop` that it has not
-reported yet, in one GitHub issue that all of them share. The alert SHALL run
-no repository code, SHALL write nothing but issues, and SHALL say nothing about
-a cancelled run or a pull request.
+Every hour CI SHALL report, in one GitHub issue that all of them share, each run
+that this repository started on `develop` by a push, a schedule or by hand, that
+failed or could not start, and that the alert has not reported yet. The alert
+SHALL run no repository code, SHALL write nothing but issues, and SHALL say
+nothing about a cancelled run or a pull request.
 
 #### Scenario: The first failure
 
@@ -163,6 +164,12 @@ a cancelled run or a pull request.
 - **WHEN** another run on `develop` failed and the issue exists, open or closed
 - **THEN** the alert leaves it open with one new comment that lists only the
   failures it did not list before, and opens no second issue
+
+#### Scenario: Someone outside the repository interferes
+
+- **WHEN** a fork's pull request from a branch named `develop` fails, or a
+  stranger writes a failed run's address in the issue
+- **THEN** the alert does not report the pull request, and still reports the run
 
 #### Scenario: Nothing new failed
 
