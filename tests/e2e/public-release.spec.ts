@@ -25,6 +25,7 @@ import {
   mendAdmission,
   onLocalServer,
   PUBLIC_RELEASE_PORT,
+  publicReadCounts,
   publishPlainPage,
   rawGet,
   releaseOrigin,
@@ -174,14 +175,7 @@ test.beforeAll(async () => {
 });
 
 async function siteReads() {
-  const { rows } = await db.query<{ calls: number }>(
-    `SELECT COALESCE(sum(calls), 0)::int AS calls
-       FROM extensions.pg_stat_statements
-      WHERE query LIKE '%read_public_site%'
-        AND query NOT LIKE '%pg_stat_statements%'`,
-  );
-
-  return requireValue(rows[0], "siteReads row").calls;
+  return (await publicReadCounts(db, ["read_public_site"])).read_public_site;
 }
 
 async function setMenu(status: "live" | "withdrawn") {

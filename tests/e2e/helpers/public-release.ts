@@ -434,12 +434,29 @@ export async function restrictWorker(db: pg.Client, world: ReleaseWorld) {
   return performance.now() - started;
 }
 
+const countedSince = new WeakMap<pg.Client, string>();
+
 export async function publicReadCounts<F extends string>(
   db: pg.Client,
   names: readonly [F, ...F[]],
 ): Promise<Record<F, number>> {
-  const { rows } = await db.query<{ fn: F; calls: number }>(
-    `SELECT fn, COALESCE(sum(s.calls), 0)::int AS calls
+  if (!countedSince.has(db)) {
+    const own = await db.query<{ stats_reset: string }>(
+      "SELECT extensions.pg_stat_statements_reset()::text AS stats_reset",
+    );
+
+    countedSince.set(db, firstRow(own.rows, "own reset").stats_reset);
+  }
+
+  const { rows } = await db.query<{
+    fn: F;
+    calls: number;
+    evictions: number;
+    stats_reset: string;
+  }>(
+    `SELECT fn, COALESCE(sum(s.calls), 0)::int AS calls,
+            (SELECT dealloc::int FROM extensions.pg_stat_statements_info) AS evictions,
+            (SELECT stats_reset::text FROM extensions.pg_stat_statements_info) AS stats_reset
        FROM unnest($1::text[]) AS fn
        LEFT JOIN extensions.pg_stat_statements AS s
          ON s.query LIKE '%' || fn || '%'
@@ -448,6 +465,18 @@ export async function publicReadCounts<F extends string>(
       GROUP BY fn`,
     [names],
   );
+
+  if (rows.some((row) => row.stats_reset !== countedSince.get(db))) {
+    throw new Error(
+      "The pg_stat_statements counts were reset by something else after this count began, so they are too low to compare.",
+    );
+  }
+
+  if (rows.some((row) => row.evictions !== 0)) {
+    throw new Error(
+      "pg_stat_statements dropped statements after it was reset, so its counts are too low to compare.",
+    );
+  }
 
   const byName = new Map(rows.map((row) => [row.fn, row.calls]));
 

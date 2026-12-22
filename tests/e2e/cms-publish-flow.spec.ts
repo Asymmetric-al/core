@@ -9,7 +9,9 @@ import {
   waitForWebStudioShellOrSkip,
 } from "./cms-skip-if-no-payload";
 import {
+  deleteDocument,
   fixturePerson,
+  NO_IDLE_CONNECTION,
   signInAs,
   signsInThroughStub,
   siteOf,
@@ -65,10 +67,14 @@ async function cleanupNavigation(page: Page, documentId: string | undefined) {
   }
 
   if (signsInThroughStub) {
-    await page.request.delete(
-      `${adminBaseURL}/web-studio/api/navigation/${documentId}`,
-      { headers: await writeHeaders(page, adminBaseURL) },
+    const deleted = await deleteDocument(
+      page,
+      adminBaseURL,
+      "navigation",
+      documentId,
     );
+
+    expect(deleted.status()).toBe(200);
 
     return;
   }
@@ -122,7 +128,10 @@ test.describe("@cms CMS publish flow guards", () => {
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/navigation`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: {
             label: originalLabel,
             site: siteId,
@@ -272,6 +281,7 @@ test.describe("@cms CMS publish flow guards", () => {
 
       const afterPublishRes = await page.request.get(
         `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
+        { headers: NO_IDLE_CONNECTION },
       );
 
       expect(afterPublishRes.ok()).toBe(true);
@@ -370,6 +380,7 @@ test.describe("@cms CMS publish flow guards", () => {
 
       const afterWithdrawRes = await page.request.get(
         `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
+        { headers: NO_IDLE_CONNECTION },
       );
 
       expect(afterWithdrawRes.ok()).toBe(true);
