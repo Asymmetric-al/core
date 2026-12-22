@@ -13,14 +13,14 @@ import { postgrestQuoted } from "../shared/postgrest-filter-values";
 
 import type { ModerationCommentsAnswer } from "../moderation-answers";
 
-const DATA_API_ROW_LIMIT = 1000;
+const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 50;
 
 function commentPageSize(value: string | null) {
   const parsed = Number.parseInt(value ?? "", 10);
 
   return Number.isFinite(parsed) && parsed > 0
-    ? Math.min(parsed, DATA_API_ROW_LIMIT - 1)
+    ? Math.min(parsed, MAX_PAGE_SIZE)
     : DEFAULT_PAGE_SIZE;
 }
 
@@ -77,8 +77,7 @@ export const GET = withOperation(
 
     let query = sessionClient
       .from("post_comments")
-      .select(
-        `
+      .select(`
         id,
         post_id,
         user_id,
@@ -88,9 +87,7 @@ export const GET = withOperation(
         updated_at,
         tenant_id,
         post:posts!post_comments_same_tenant_post_fkey!inner(id, content, ministry_assignment_id, tenant_id)
-      `,
-        { count: cursor ? undefined : "exact" },
-      )
+      `)
       .eq("post.tenant_id", auth.tenantId);
 
     if (postId) {
@@ -114,7 +111,7 @@ export const GET = withOperation(
       .order("id", { ascending: false })
       .limit(limit + 1);
 
-    const { data: rows, error, count } = await query;
+    const { data: rows, error } = await query;
 
     if (error) {
       logApiError("admin.comments.list", error);
@@ -156,7 +153,7 @@ export const GET = withOperation(
         ...comment,
         author: authors.get(comment.user_id ?? "") ?? null,
       })),
-      total: count ?? null,
+      total: cursor === null && nextCursor === null ? comments.length : null,
       nextCursor,
     } satisfies ModerationCommentsAnswer);
   },

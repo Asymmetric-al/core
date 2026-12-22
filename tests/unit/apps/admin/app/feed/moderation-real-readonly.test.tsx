@@ -168,6 +168,24 @@ test("loads server-authorized posts even when the shell identity is unresolved, 
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
 
+test("shows recent comments without claiming a total when another page exists", async () => {
+  serveFeed(
+    vi.fn(async (url: string) => {
+      const data = response(url);
+
+      return Response.json(
+        url.includes("comments")
+          ? { ...data, total: null, nextCursor: "more-comments" }
+          : data,
+      );
+    }),
+  );
+  mount();
+
+  await expect(screen.findByText("Real comment")).resolves.toBeTruthy();
+  expect(screen.getByText(/recent comments.*total unavailable/i)).toBeTruthy();
+});
+
 test("uses staff labels, semantic badges and the shared date formatter", async () => {
   serveFeed(
     vi.fn(async (url: string) => {

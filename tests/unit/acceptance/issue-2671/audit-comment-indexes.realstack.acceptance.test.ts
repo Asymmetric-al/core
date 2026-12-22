@@ -275,7 +275,7 @@ describe.skipIf(!ADMIN_URL)(
     const PLATFORM_POSTS = 8000;
     const COMMENTS_A_POST = 5;
     const A_COMMENTS = POST_COMMENTS + A_OTHER_POSTS * COMMENTS_A_POST;
-    const PAGE = 20;
+    const PAGE_WITH_LOOKAHEAD = 20 + 1;
 
     const notices: string[] = [];
 
@@ -677,9 +677,10 @@ describe.skipIf(!ADMIN_URL)(
         INNER JOIN LATERAL (
           SELECT post.id FROM public.posts AS post
            WHERE post.tenant_id = c.tenant_id AND post.id = c.post_id AND post.tenant_id = $1
+           LIMIT 1000 OFFSET 0
         ) AS post ON TRUE
         WHERE ${where}
-        ORDER BY c.created_at DESC, c.id DESC LIMIT ${PAGE}`;
+        ORDER BY c.created_at DESC, c.id DESC LIMIT ${PAGE_WITH_LOOKAHEAD}`;
 
     const firstPage = `WITH pgrst_source AS (${commentPage("TRUE")}),
       pgrst_source_count AS (
@@ -692,12 +693,12 @@ describe.skipIf(!ADMIN_URL)(
       SELECT (SELECT pg_catalog.count(*) FROM pgrst_source_count)::int AS total, s.id
         FROM pgrst_source AS s`;
 
-    it("the admin comment list's first page (admin/comments/index.ts), as PostgREST sends it with its exact count, reads the organization's comments through its indexes and never another organization's", async () => {
+    it("the earlier count query still uses tenant indexes on this fixture during rollout", async () => {
       const { answer, explained } = await planned(financeA, () =>
         explain<{ id: string; total: number }>(firstPage, [TA]),
       );
 
-      expect(answer).toHaveLength(PAGE);
+      expect(answer).toHaveLength(PAGE_WITH_LOOKAHEAD);
       expect(answer[0]?.total).toBe(A_COMMENTS);
       expectIndexedRead(
         "admin comment list, first page and its count (through the organization's comments or its posts' comments)",
@@ -717,6 +718,22 @@ describe.skipIf(!ADMIN_URL)(
         ["post_comments_tenant_created_idx"],
         /\btenant_id\b/,
         A_COMMENTS,
+      );
+    });
+
+    it("the admin comment list stops at the first page and one lookahead row when every post is visible", async () => {
+      const { answer, explained } = await planned(financeA, () =>
+        explain(commentPage("TRUE"), [TA]),
+      );
+
+      expect(answer).toHaveLength(PAGE_WITH_LOOKAHEAD);
+      expectIndexedRead(
+        "admin comment list, first page",
+        explained,
+        "post_comments",
+        ["post_comments_tenant_created_idx"],
+        /\btenant_id\b/,
+        PAGE_WITH_LOOKAHEAD,
       );
     });
 
@@ -746,15 +763,15 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(answer.map((row) => row.id)).toEqual(
-        ordered.slice(601, 601 + PAGE).map((row) => row.id),
+        ordered.slice(601, 601 + PAGE_WITH_LOOKAHEAD).map((row) => row.id),
       );
       expectIndexedRead(
-        "admin comment list, keyset page after 600 comments (at most the organization's comments from the cursor on; an offset reads the 621 before)",
+        "admin comment list, keyset page after 600 comments with unique timestamps",
         explained,
         "post_comments",
         ["post_comments_tenant_created_idx"],
         /\btenant_id\b[\s\S]*\bcreated_at <= /,
-        ordered.length - 600,
+        PAGE_WITH_LOOKAHEAD + 1,
       );
     });
 

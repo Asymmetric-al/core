@@ -503,17 +503,28 @@ const commentsPageSchema = z.object({
 });
 
 test.each([
-  ["1000", 999],
-  ["2000", 999],
+  ["100", 100],
+  ["1000", 100],
+  ["2000", 100],
   ["0", 50],
   ["-1", 50],
   ["invalid", 50],
 ] as const)(
-  "comment limit %s leaves room for a lookahead row within the Data API cap",
+  "comment limit %s leaves room for lookahead and fetches one batch of authors",
   async (limit, size) => {
     let requested = 0;
+    let authorRequests = 0;
 
     respond = async (url, request) => {
+      if (
+        request.method === "POST" &&
+        url.pathname === "/rest/v1/rpc/admin_comment_authors"
+      ) {
+        authorRequests += 1;
+
+        return Response.json([]);
+      }
+
       if (
         request.method !== "GET" ||
         url.pathname !== "/rest/v1/post_comments"
@@ -527,7 +538,7 @@ test.each([
         Array.from({ length: Math.min(requested, 1000) }, (_, index) => ({
           id: `00000000-0000-4000-8000-${String(9999 - index).padStart(12, "0")}`,
           created_at: "2026-12-20T10:00:00Z",
-          user_id: null,
+          user_id: `author-${index}`,
         })),
       );
     };
@@ -538,8 +549,9 @@ test.each([
 
     const page = commentsPageSchema.parse(await response.json());
 
-    expect(page.comments).toHaveLength(size);
     expect(page.nextCursor).toEqual(expect.any(String));
+    expect(authorRequests).toBe(1);
+    expect(page.comments).toHaveLength(size);
     expect(requested).toBe(size + 1);
   },
 );
@@ -611,13 +623,13 @@ test("FR-57 (AL-2671, plan 9.2 'keyset-paged, no unbounded read'): the comment l
     tenant: `eq.${staff.tenantId}`,
     from: null,
     after: null,
-    counted: true,
+    counted: false,
   });
 
   const first = commentsPageSchema.parse(await firstResponse.json());
 
   expect(first.comments.map(({ id }) => id)).toEqual([newest.id, middle.id]);
-  expect(first.total).toBe(7);
+  expect(first.total).toBeNull();
   expect(first.nextCursor).toEqual(expect.any(String));
 
   const second = commentsPageSchema.parse(
