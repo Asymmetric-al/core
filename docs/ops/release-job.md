@@ -3238,8 +3238,22 @@ then deletes up to 1,000 of the batch's staged rows. A call that runs out of
 time counts as not removed. The step that deletes the last row records
 `purged_at` and one `import.purged` audit row with no row content.
 
-To turn deletion on, the owner runs this in the production project's SQL
-editor, as `postgres`, with the reason:
+To turn deletion on, the owner first confirms each of these, then runs the
+statement below in the production project's SQL editor, as `postgres`, with
+the reason:
+
+1. At least 7 days have passed since the release that carries this migration
+   was applied and `apps/admin` promoted. From then on every draft's page has
+   shown the date from which it can be discarded, so a draft whose date passed
+   while the purge was report-only has had its full 7 days of notice
+   (ADR-IM-019 point 14) before the first run that deletes. Turning deletion
+   on sooner would discard such drafts with less notice.
+2. The hosted signed-upload link lifetime is comfortably under 24 hours (the
+   storage service's default is 7,200 seconds; see below).
+3. The report of the runs since the promotion has been reviewed: `purge.due`
+   lists what the first runs will delete, and `purge.failed` is 0. No command
+   places a hold yet, so any batch that must be kept is held first, by a
+   reviewed statement that sets its `held`.
 
 ```sql
 SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
@@ -3254,15 +3268,18 @@ staff or service session can read or change the setting. To read it:
 SELECT deletes, changed_at, changed_by, reason FROM private.import_purge_settings;
 ```
 
-The file and the staged rows are kept until the batch's `purge_at`, which the
-import commands set:
+The file and the staged rows are kept at least until the batch's `purge_at`,
+which the import commands set, and are deleted by the first run after it once
+deletion is on:
 
-| Batch                                 | File and staged rows are deleted                        |
-| ------------------------------------- | ------------------------------------------------------- |
-| An upload that was never checked      | 24 hours after the last upload attempt                  |
-| A checked file that was not committed | 14 days after the check finished                        |
-| A rejected or stopped batch           | 14 days after the check finished                        |
-| A committed batch, reversed or not    | 30 days after the commit, when its reversal window ends |
+| Batch                                                   | File and staged rows can be deleted from                |
+| ------------------------------------------------------- | ------------------------------------------------------- |
+| An upload that was never checked                        | 24 hours after the last upload attempt                  |
+| A checked file that was not committed                   | 14 days after the check finished                        |
+| A check paused during validation                        | 14 days after it last paused or resumed                 |
+| A rejected or stopped batch                             | 14 days after the check finished                        |
+| A committed batch, reversed or not                      | 30 days after the commit, when its reversal window ends |
+| A batch running, or paused while importing or reversing | Never, while it stays so                                |
 
 An upload attempt either issues the upload or retries it, and a retry signs a
 new upload link. Each link is valid for 7,200 seconds (2 hours, the storage
@@ -3270,12 +3287,20 @@ service's signed-upload lifetime; the owner confirms the hosted value), so an
 unchecked upload is purged at least 22 hours after every link it was given
 has expired, and within 24 hours and one run of its last attempt.
 
-An unchecked upload or an uncommitted checked file is first marked
-`rejected` with the problem `expired`, so nothing can check, commit or upload
-it again, and the Imports page shows it as Discarded. From 7 days before its
-date, the page shows the date on which it will be discarded. A paused or
-running batch is never purged. A batch whose `held` is set is never purged;
+An unchecked upload, an uncommitted checked file or a check paused during
+validation is first marked `rejected` with the problem `expired` (a paused
+check also loses its phase), so nothing can check, commit, resume or upload it
+again, and the Imports page shows it as Discarded. From 7 days before its
+date, the page shows the date from which it can be discarded if nothing
+changes; resuming a paused check restarts its 14 days. A running batch, and a
+batch paused while importing or reversing, is never purged: its file may still
+be needed to finish or reverse it. A batch whose `held` is set is never purged;
 once the hold is released the next run purges it. No command sets a hold yet.
+
+The Imports page says only when a file and its rows can be deleted at the
+earliest, that deletion may come later, and that a held import, or one paused
+while importing or reversing, keeps them. That stays true while the purge is
+report-only and after deletion is on.
 
 The purge keeps the batch record for the life of the account: its state,
 counts, digest, expected and actual totals, problem, who issued and committed
@@ -3302,7 +3327,8 @@ SELECT tenant_id, id, state, purge_at, purge_problem
    AND NOT held
    AND (purge_problem IS NOT NULL
         OR (purge_at < now() - INTERVAL '1 day'
-            AND state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')))
+            AND (state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+                 OR (state = 'paused' AND phase = 'validate'))))
  ORDER BY purge_at;
 ```
 
@@ -3314,8 +3340,9 @@ For a release that carries it:
 - After the promotion, every run reports and nothing is deleted until the
   owner turns deletion on.
 - Once deletion is on, batches whose date passed while the purge was
-  report-only are purged over the first runs, ten a run. Their drafts are
-  discarded then, without a further notice.
+  report-only are purged over the first runs, ten a run. With the first
+  precondition above met, each of their drafts has shown its date for at least
+  7 days by then.
 - Its committed-check, its locks, its Recovery and its Down are in the file's
   header.
 
