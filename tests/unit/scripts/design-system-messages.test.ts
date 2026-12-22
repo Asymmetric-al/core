@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
@@ -36,6 +36,7 @@ async function lint(
     filePath: path.join(root, workspace, relativeFile),
   });
 
+  assert.isDefined(result);
   expect(result.fatalErrorCount).toBe(0);
 
   return result.messages.filter((message) =>
@@ -109,6 +110,8 @@ describe("design-system lint messages for agents", () => {
       "shadcn/no-restyle",
     );
 
+    assert.isDefined(spacing);
+
     expect(spacing.message).toContain('"p-8"');
     expect(spacing.message).toContain("icon-xs");
   });
@@ -130,9 +133,9 @@ describe("design-system lint messages for agents", () => {
       expect(message.message).toMatch(/success, warning, info or destructive/);
     }
 
-    expect(messages[0].message).toContain("bg-emerald-600");
-    expect(messages[1].message).toContain("text-zinc-500");
-    expect(messages[1].message).toContain("text-muted-foreground");
+    expect(messages[0]?.message).toContain("bg-emerald-600");
+    expect(messages[1]?.message).toContain("text-zinc-500");
+    expect(messages[1]?.message).toContain("text-muted-foreground");
   });
 
   it("keeps currentColor guidance for raw SVG colors", async () => {
@@ -142,6 +145,8 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-raw-colors",
     );
+
+    assert.isDefined(message);
 
     expect(message.message).toContain('fill="#ff0000"');
     expect(message.message).toContain("currentColor");
@@ -224,6 +229,8 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-arbitrary-values",
     );
+
+    assert.isDefined(message);
 
     expect(message.message).toContain(
       'Use "max-w-50" instead (same value, on the scale).',

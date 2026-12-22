@@ -277,10 +277,6 @@ export const supportStore = {
         .min(1),
     }),
     deleteAutomationRule: z.object({ id: z.string().min(1) }),
-    toggleAutomationRule: z.object({
-      id: z.string().min(1),
-      enabled: z.boolean(),
-    }),
     saveNotificationPreferences: z.object({
       agentId: z.string().min(1),
       emailMentions: z.boolean(),
@@ -407,10 +403,6 @@ export type SaveAutomationRuleInput = z.input<
 
 export type DeleteAutomationRuleInput = z.input<
   typeof supportStore.inputs.deleteAutomationRule
->;
-
-export type ToggleAutomationRuleInput = z.input<
-  typeof supportStore.inputs.toggleAutomationRule
 >;
 
 export type SaveNotificationPreferencesInput = z.input<

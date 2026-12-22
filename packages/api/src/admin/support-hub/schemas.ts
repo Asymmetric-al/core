@@ -297,13 +297,3 @@ export const saveNotificationPreferencesSchema = z.object({
   inAppAssignments: z.boolean(),
   inAppSlaWarnings: z.boolean(),
 });
-
-export const conversationFilterQuerySchema = z.object({
-  inboxId: idSchema.nullable().optional(),
-  status: z
-    .union([z.enum(SUPPORT_CONVERSATION_STATUSES), z.literal("all")])
-    .optional(),
-  assigneeAgentId: idSchema.nullable().optional(),
-  q: z.string().optional(),
-  labelSlugs: z.array(z.string()).optional(),
-});

@@ -1,5 +1,3 @@
-// Typed controls for the central-test lint-context programs (TS-3, design L9, VR-7).
-//
 // For each program a passing and a failing twin are written into a directory the program owns and
 // linted together through the real launcher with `--typed`. Both twins import through the program's
 // aliases and assign the result to an annotated binding: if an alias did not resolve, the import would
@@ -14,7 +12,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isObject, isString } from "../helpers/workflow-values";
-import { listedPrograms } from "../../../scripts/verify/typescript-programs.mts";
+import { discoverPrograms } from "../../../scripts/verify/typescript-programs.mts";
 import {
   invoke,
   removeFixture,
@@ -193,15 +191,19 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
   });
 }
 
-describe("central-test lint-context programs", () => {
-  it("gives every lint-context program a control whose directory resolves to it", () => {
-    const lintContext = listedPrograms
-      .filter((program) => program.role === "lint-context")
+describe("central-test programs", () => {
+  it("gives every central test program a control whose directory resolves to it", () => {
+    const testPrograms = discoverPrograms()
+      .filter(
+        (program) =>
+          program.config === "tests/tsconfig.json" ||
+          program.config.startsWith("tests/unit/"),
+      )
       .map((program) => program.config)
       .sort();
 
     expect(controls.map((control) => control.program).sort()).toEqual(
-      lintContext,
+      testPrograms,
     );
 
     for (const control of controls) {

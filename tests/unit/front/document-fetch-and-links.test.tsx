@@ -97,15 +97,13 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
     );
 
     const sent: { url: string; headers: Headers }[] = [];
-    window.fetch = vi.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = input instanceof Request ? input.url : String(input);
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
 
-        sent.push({ url, headers: new Headers(init?.headers) });
+      sent.push({ url, headers: new Headers(init?.headers) });
 
-        return new Response("{}", { status: 200 });
-      },
-    ) as typeof fetch;
+      return new Response("{}", { status: 200 });
+    };
 
     const { DocumentScopeProvider, retireDocumentScope } =
       await import("../../../packages/database/document-scope");
@@ -183,6 +181,7 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
       {
         name: "http://localhost:3000/admin/~finance/crm",
         entryType: "navigation",
+        interactionId: 0,
         startTime: 0,
         duration: 0,
         toJSON() {

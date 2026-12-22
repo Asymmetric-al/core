@@ -30,12 +30,6 @@ export interface RunMacroResult {
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/**
- * Server-side macro runner. Mirrors the Phase 5 client-side runner
- * (`apps/admin/features/support-hub/lib/macro-runner.ts`) but talks to the
- * adapter directly instead of taking a React-side mutation bag. This is the
- * shape Phase 8 will reuse from the inbound webhook + automation runtime.
- */
 export async function runSupportMacroOnServer(
   input: RunMacroInput,
   supportHubAdapter = defaultAdapter,

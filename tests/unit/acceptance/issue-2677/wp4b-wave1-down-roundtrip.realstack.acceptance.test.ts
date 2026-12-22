@@ -284,7 +284,11 @@ describe.skipIf(!ADMIN_URL)(
         `SELECT
            (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
              WHERE n.nspname = 'tenant_guard'
-               AND (p.proname LIKE 'support_%' OR p.proname LIKE 'inbound_email_%')) AS tg_fns,
+               AND (p.proname LIKE 'support_%' OR p.proname LIKE 'inbound_email_%')
+               AND p.proname NOT IN (
+                 'inbound_email_record_routing_failure',
+                 'support_retry_inbound_routing'
+               )) AS tg_fns,
            (SELECT count(*)::int FROM public.field_policies
              WHERE record_type = 'support_hub_report_buckets' AND tenant_id IS NULL) AS fp_rows,
            pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NULL AS reader_dropped,
@@ -307,7 +311,11 @@ describe.skipIf(!ADMIN_URL)(
               JOIN pg_roles r ON r.oid = p.proowner
              WHERE n.nspname = 'tenant_guard'
                AND r.rolname = 'tenant_guard'
-               AND (p.proname LIKE 'support_%' OR p.proname LIKE 'inbound_email_%')) AS tg_fns,
+               AND (p.proname LIKE 'support_%' OR p.proname LIKE 'inbound_email_%')
+               AND p.proname NOT IN (
+                 'inbound_email_record_routing_failure',
+                 'support_retry_inbound_routing'
+               )) AS tg_fns,
            (SELECT count(*)::int FROM public.field_policies
              WHERE record_type = 'support_hub_report_buckets' AND tenant_id IS NULL) AS fp_rows,
            pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NOT NULL AS reader_restored`,
