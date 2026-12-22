@@ -58,7 +58,6 @@ Unlayer env vars are retained only because PDF Studio (and reading legacy `build
 NEXT_PUBLIC_UNLAYER_PROJECT_ID=
 NEXT_PUBLIC_UNLAYER_WHITE_LABEL=false
 NEXT_PUBLIC_UNLAYER_ALLOWED_DOMAINS=
-UNLAYER_API_KEY=
 ```
 
 ## Template Model

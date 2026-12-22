@@ -15,11 +15,16 @@ export function useAuth() {
     loading: true,
   });
 
-  useEffect(() => subscribeToClientAuthState(setState), []);
+  const [readFailed, setReadFailed] = useState(false);
+
+  useEffect(
+    () => subscribeToClientAuthState(setState, { onReadFailed: setReadFailed }),
+    [],
+  );
 
   const signOut = useCallback(async () => {
     await signOutClientSession();
   }, []);
 
-  return { ...state, signOut };
+  return { ...state, readFailed, signOut };
 }

@@ -4,11 +4,11 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  writes: [] as {
+  writes: new Array<{
     name: string;
     value: string;
     options?: { maxAge?: number };
-  }[],
+  }>(),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The recovery callback needs a request cookie jar that records exactly which session writes follow a valid or expired email code.

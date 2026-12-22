@@ -35,7 +35,7 @@ const params = {
   limit: 50,
   search: null,
   sort: { field: "updatedAt" as const, direction: "desc" as const },
-  domains: [] as CrmRelationshipDomain[],
+  domains: new Array<CrmRelationshipDomain>(),
 };
 
 function actor(overrides: Partial<ActorContext> = {}): ActorContext {

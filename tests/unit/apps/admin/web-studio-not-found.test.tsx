@@ -6,8 +6,11 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { WebStudioNotFoundView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/WebStudioNotFoundView";
 
-const fixture = vi.hoisted(() => ({
-  user: { id: 1 } as { id: number } | null,
+const fixture = vi.hoisted<{
+  user: { id: number } | null;
+  canAccessAdmin: boolean;
+}>(() => ({
+  user: { id: 1 },
   canAccessAdmin: true,
 }));
 
@@ -87,3 +90,18 @@ test.each(["anonymous", "denied"])(
     expect(screen.queryByTestId("web-studio-native-shell")).toBeNull();
   },
 );
+
+test("gives a missing preview the Studio recovery view in its own segment", async () => {
+  const { default: PreviewNotFound } =
+    await import("../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/not-found");
+
+  render(<PreviewNotFound />);
+  expect(
+    screen.getByRole("heading", { level: 1, name: "This page isn’t here" }),
+  ).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", { name: "Back to Web Studio" })
+      .getAttribute("href"),
+  ).toBe("/web-studio");
+});

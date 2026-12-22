@@ -299,13 +299,7 @@ function runCommand(args: string[], root: string, scanTarget: Scanner) {
     logError: (message: string) => {
       errors.push(message);
     },
-    runAudit: (options: {
-      root: string;
-      raw: boolean;
-      outputDirectory?: string;
-      changedSince?: string;
-      log: (message: string) => void;
-    }) => runReactDoctorAudit({ ...options, scanTarget }),
+    runAudit: (options) => runReactDoctorAudit({ ...options, scanTarget }),
   });
 
   return { exitCode, logs, errors };
@@ -594,9 +588,11 @@ describe("React Doctor changed-file view", () => {
     expect(report.findings.totals.byTarget["packages/ui"]).toBe(1);
     expect(report.findings.findings).toHaveLength(9);
     expect(
-      report.findings.findings
-        .filter((finding: { changed: boolean }) => finding.changed)
-        .map((finding: { file: string }) => finding.file),
+      z
+        .array(z.object({ changed: z.boolean(), file: z.string() }))
+        .parse(report.findings.findings)
+        .filter((finding) => finding.changed)
+        .map((finding) => finding.file),
     ).toEqual(changedFiles);
 
     for (const file of changedFiles) {

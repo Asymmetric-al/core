@@ -124,14 +124,14 @@ function ActiveDonorTasks({
             transition={{ delay: index * 0.03 }}
             className="group flex items-start gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:border-border"
           >
-            <motion.div whileTap={{ scale: 0.97 }} className="mt-0.5">
+            <div className="mt-0.5 press-feedback">
               <Checkbox
                 ref={(element) => onRegisterCheckbox(task.id, element)}
                 aria-label={`Mark ${task.title} complete`}
                 checked={false}
                 onCheckedChange={() => onComplete(task)}
               />
-            </motion.div>
+            </div>
             <div
               className={cn(
                 "flex size-9 shrink-0 items-center justify-center rounded-lg",
@@ -237,7 +237,7 @@ function CompletedDonorTasks({
             transition={{ delay: index * 0.03 }}
             className="group flex items-start gap-3 rounded-xl border border-transparent bg-muted/50 p-4"
           >
-            <motion.div whileTap={{ scale: 0.97 }} className="mt-0.5">
+            <div className="mt-0.5 press-feedback">
               {/* One name in both states: the checked state says it is done,
                   so unchecking is what reopens the task. */}
               <Checkbox
@@ -246,7 +246,7 @@ function CompletedDonorTasks({
                 checked
                 onCheckedChange={() => onComplete(task)}
               />
-            </motion.div>
+            </div>
             <div
               className={cn(
                 "flex size-9 shrink-0 items-center justify-center rounded-lg opacity-50",

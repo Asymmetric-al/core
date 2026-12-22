@@ -35,21 +35,6 @@ export const REPO_ROOT = path.resolve(
 /** develop tip the spec and these tests were written against. */
 export const SPEC_BASE_SHA = "cc568c92c1cd283d82a4ef9c6d4be7dabe4efee4";
 
-/**
- * The catalog digest at {@link SPEC_BASE_SHA}, computed by Acceptance through
- * `getDocumentPurposeCatalogDigest()` (and equal to
- * `buildDocumentPurposeCatalogManifest().digest`) before any implementation.
- * Done criterion 2 requires the PR's first pin to be exactly this value.
- */
-export const PRE_CHANGE_DIGEST =
-  "456b5091243a22a0a75defe19c3fd753dc6848ca5ec4bbcfdeef0551ebc6cde6";
-
-/** This directory (Acceptance-owned). */
-export const ACCEPTANCE_DIR = "tests/unit/acceptance/issue-2068/";
-
-export const CATALOG_DIR =
-  "packages/api/src/generated-documents/purpose-catalog";
-
 /** The test file In item 1 names for the new pinned-digest test. */
 export const DIGEST_TEST_FILE =
   "tests/unit/packages/api/document-purpose-digest.test.ts";
@@ -190,27 +175,6 @@ export function git(args: string[]) {
     stdout: result.stdout,
     stderr: result.stderr ?? "",
   };
-}
-
-/**
- * Runs `git` and returns its stdout, or throws when git exits non-zero. The
- * error names the git arguments, the exit status and git's stderr, so a bad
- * base ref, a shallow clone or an unknown commit is reported as a git failure
- * instead of surfacing as empty output.
- */
-export function gitChecked(args: string[]): string {
-  const result = git(args);
-
-  if (result.status !== 0) {
-    const stderr = result.stderr.trim();
-    throw new Error(
-      `git ${args.join(" ")} exited with status ${result.status}${
-        stderr ? `: ${stderr}` : " (no stderr)"
-      }`,
-    );
-  }
-
-  return result.stdout;
 }
 
 /** Every quoted 64-character hex literal in a source text, lowercased. */

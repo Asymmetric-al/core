@@ -21,25 +21,22 @@ import {
   TA,
 } from "./fixtures";
 
-import type { Answer } from "./fixtures";
+import type { AdmissionState } from "./fixtures";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 
 type Call = { fn: string; args: { p_host: string; p_path: string | null } };
 
-const state = {
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state: AdmissionState & { calls: Call[] } = {
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
-  calls: [] as Call[],
+  answer: () => ({ data: [], error: null }),
+  calls: [],
 };
 
 const donorModule = await import("../../../../apps/donor/proxy");

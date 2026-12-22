@@ -15,6 +15,7 @@ import { DataGridScrollArea } from "../reui/data-grid/data-grid-scroll-area";
 import { DataGridTable } from "../reui/data-grid/data-grid-table";
 import { DataGridTableVirtual } from "../reui/data-grid/data-grid-table-virtual";
 import { isEmptyNode } from "../../lib/react-node";
+import { Alert, AlertDescription, AlertTitle } from "../shadcn/alert";
 import { Button } from "../shadcn/button";
 import { Card } from "../shadcn/card";
 import {
@@ -114,6 +115,7 @@ export interface DataGridPanelProps<TData extends object> {
   isLoading?: boolean;
   /** Replaces the grid with an inline error and optional retry. */
   error?: DataGridPanelError | null;
+  refreshError?: DataGridPanelError | null;
   /** Empty state rendered inside the grid when there are no rows. */
   empty?: ReactNode;
   onRowClick?: (row: TData) => void;
@@ -212,6 +214,30 @@ function DataGridPanelErrorState({ error }: { error: DataGridPanelError }) {
           </EmptyContent>
         ) : null}
       </Empty>
+    </div>
+  );
+}
+
+export function DataGridRefreshNotice({
+  error,
+}: {
+  error: DataGridPanelError;
+}) {
+  return (
+    <div className="px-4">
+      <Alert variant="destructive">
+        <AlertCircle aria-hidden="true" />
+        <AlertTitle>{error.title ?? "Couldn't refresh records"}</AlertTitle>
+        <AlertDescription>
+          <p>{error.message}</p>
+          {error.onRetry ? (
+            <Button variant="outline" size="sm" onClick={error.onRetry}>
+              <RotateCw aria-hidden="true" />
+              {error.retryLabel ?? "Retry"}
+            </Button>
+          ) : null}
+        </AlertDescription>
+      </Alert>
     </div>
   );
 }
@@ -349,6 +375,7 @@ export function DataGridPanel<TData extends object>({
   selectionBar,
   isLoading = false,
   error,
+  refreshError,
   empty,
   onRowClick,
   pagination = false,
@@ -530,6 +557,9 @@ export function DataGridPanel<TData extends object>({
                 cardLayout={cardLayout}
               />
             </div>
+          ) : null}
+          {refreshError && !error ? (
+            <DataGridRefreshNotice error={refreshError} />
           ) : null}
           {gridBody}
           {showPagination ? (

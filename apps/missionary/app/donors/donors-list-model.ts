@@ -2,7 +2,7 @@ import { parseDisplayDate } from "./donors-page-dates";
 
 import type { Donor } from "./donor-types";
 
-export type SortOption = "name" | "last_gift" | "total_given" | "joined_date";
+export type SortOption = "name" | "last_gift" | "joined_date";
 
 interface DonorListFilters {
   searchTerm: string;
@@ -60,12 +60,6 @@ function matchesPledge(donor: Donor, pledgeFilter: string): boolean {
   return pledgeFilter === "Inactive" && !donor.has_active_pledge;
 }
 
-function numericTotal(value: number | null | undefined): number {
-  return value !== null && value !== undefined && !Number.isNaN(value)
-    ? value
-    : 0;
-}
-
 function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
   switch (sortBy) {
     case "name": {
@@ -82,10 +76,6 @@ function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
         : 0;
 
       return dateA - dateB;
-    }
-
-    case "total_given": {
-      return numericTotal(a.total_given) - numericTotal(b.total_given);
     }
 
     case "joined_date": {

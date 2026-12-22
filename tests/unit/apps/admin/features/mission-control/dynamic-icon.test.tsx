@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   DynamicIcon,
-  Globe,
   Settings,
 } from "../../../../../../apps/admin/features/mission-control/components/icons";
+import { Globe } from "../../../../../../apps/admin/node_modules/lucide-react";
 
 afterEach(() => {
   cleanup();
