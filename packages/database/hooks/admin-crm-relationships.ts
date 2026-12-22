@@ -9,6 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import type {
   CrmRelationshipRow,
@@ -290,6 +291,8 @@ async function fetchCrmRelationships({
   return pageSchema.parse(await response.json());
 }
 
+const NO_RELATIONSHIPS: CrmRelationshipRow[] = [];
+
 export function useAdminCrmRelationshipsGrid() {
   const [search, setSearch] = React.useState("");
   const [domains, setDomains] = React.useState<CrmRelationshipDomain[]>([]);
@@ -309,6 +312,7 @@ export function useAdminCrmRelationshipsGrid() {
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_RELATIONSHIPS_QUERY_KEY),
     queryKey: [
       ...CRM_RELATIONSHIPS_QUERY_KEY,
       { domains: selectedDomains, search: debouncedSearch, sorting },
@@ -357,6 +361,14 @@ export function useAdminCrmRelationshipsGrid() {
       : { relationships, hasIncompleteRows: true as const };
   }, [relationshipsQuery.data]);
 
+  const failure = readLoadFailure(relationshipsQuery.error, {
+    hasRows: grid.relationships.length > 0,
+  });
+
+  const shownGrid = failure.blocking
+    ? { relationships: NO_RELATIONSHIPS, hasIncompleteRows: false as const }
+    : grid;
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
 
   const loadMore = React.useCallback(() => {
@@ -378,16 +390,19 @@ export function useAdminCrmRelationshipsGrid() {
     onDomainToggle: toggleDomain,
     onRefresh: relationshipsQuery.refetch,
     onSearchChange: setSearch,
+    onRetry: relationshipsQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(relationshipsQuery.refetch()),
     onSortingChange: setSorting,
-    ...grid,
-    report: firstPage?.report ?? null,
+    ...shownGrid,
+    refreshError: failure.retained,
+    report: failure.blocking ? null : (firstPage?.report ?? null),
     rollback: firstPage?.rollback,
     search,
     sorting,
-    tableError:
-      relationshipsQuery.error instanceof Error
-        ? relationshipsQuery.error
-        : null,
-    totalCount: relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null,
+    tableError: failure.blocking,
+    totalCount: failure.blocking
+      ? null
+      : (relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null),
   };
 }

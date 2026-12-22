@@ -164,12 +164,12 @@ function SupportTicketContactCard({
 
 function assignmentMessage(ticket: SupportTicket) {
   if (ticket.assignedToName) {
-    return `${ticket.assignedToName} is responsible for the next response.`;
+    return `Assigned to ${ticket.assignedToName}.`;
   }
 
   return ticket.assignedTo
     ? "A teammate is assigned. Name unavailable."
-    : "No one is assigned to respond.";
+    : "Unassigned.";
 }
 
 export default async function SupportTicketDetailPage({
@@ -240,7 +240,7 @@ export default async function SupportTicketDetailPage({
       <div className="mt-6 grid grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)]">
         <Card className="min-w-0 rounded-3xl">
           <CardHeader>
-            <CardTitle>Thread summary</CardTitle>
+            <CardTitle>Request summary</CardTitle>
             <CardDescription>{ticket.summary}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -253,7 +253,7 @@ export default async function SupportTicketDetailPage({
             </div>
 
             <div className="rounded-2xl border border-border p-4">
-              <p className="text-sm font-bold">Latest activity</p>
+              <p className="text-sm font-bold">Assignment and tags</p>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 {assignmentMessage(ticket)} Tags:{" "}
                 {ticket.tags.join(", ") || "none"}.

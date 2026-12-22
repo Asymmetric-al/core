@@ -71,7 +71,7 @@ describe("CRM donation link parent-scope contract", () => {
   it("keeps CRM detail and report leftover gift-link readers scoped to parent links", () => {
     const detail = sourceSection(
       crmDetailSource,
-      "const [linkResult, sharedInputs] =",
+      "const [linkResult, sharedInputs, receiptStates] =",
       "assertNoError(linkResult.error",
     );
 
