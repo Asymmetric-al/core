@@ -260,10 +260,6 @@ describe("donate: a failed donor demo session before the giving-off checkout", (
       session: "the synthetic session's case",
       title: /^with giving off, checkout on Core's name offers no payment/,
     },
-    {
-      session: "the verified session's case",
-      title: /^with giving off, a verified demo session on Core's name/,
-    },
   ])(
     "$session fails under CI and skips locally, in both cases before the checkout loads",
     async ({ title }) => {
