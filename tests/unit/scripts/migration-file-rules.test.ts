@@ -77,6 +77,17 @@ function lockTimeout(sql: string) {
   return problems.parse(lockTimeoutProblems(sql));
 }
 
+function only(found: z.infer<typeof problems>) {
+  expect(found).toHaveLength(1);
+  const [problem] = found;
+
+  if (!problem) {
+    throw new Error("expected exactly one problem");
+  }
+
+  return problem;
+}
+
 describe("AL-2671 FR-25: a migration that runs its own transaction names its recovery", () => {
   it("knows a file that runs its own BEGIN ... COMMIT from one that does not", () => {
     expect(runsOwnTransaction(file(BODY))).toBe(true);
@@ -113,9 +124,9 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
   });
 
   it("names each of the three facts that is missing", () => {
-    expect(recovery(file(["-- A migration."], BODY))).toMatchObject([
-      { line: 1, detail: expect.stringContaining('no "Recovery." paragraph') },
-    ]);
+    const missing = only(recovery(file(["-- A migration."], BODY)));
+    expect(missing.line).toBe(1);
+    expect(missing.detail).toContain('no "Recovery." paragraph');
 
     const withoutRerun = PROSE_RECOVERY.map((line) =>
       line
@@ -130,26 +141,26 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
         .replace("(the column exists, 42701).", "in place."),
     );
 
-    expect(recovery(file(withoutRerun, BODY))).toMatchObject([
-      { detail: expect.stringContaining("where a second run fails") },
-    ]);
+    expect(only(recovery(file(withoutRerun, BODY))).detail).toContain(
+      "where a second run fails",
+    );
 
     const withoutCheck = [
       "-- Recovery. A second run stops at its first ALTER TABLE (42701). Look at",
       `-- the table to see whether it committed; this file's version is ${VERSION}.`,
     ];
 
-    expect(recovery(file(withoutCheck, BODY))).toMatchObject([
-      { detail: expect.stringContaining("read-only check") },
-    ]);
+    expect(only(recovery(file(withoutCheck, BODY))).detail).toContain(
+      "read-only check",
+    );
 
     const withoutVersion = PROSE_RECOVERY.map((line) =>
       line.replace(`version, ${VERSION},`, "version"),
     );
 
-    expect(recovery(file(withoutVersion, BODY))).toMatchObject([
-      { detail: expect.stringContaining(VERSION) },
-    ]);
+    expect(only(recovery(file(withoutVersion, BODY))).detail).toContain(
+      VERSION,
+    );
   });
 
   it("refuses another file's version and a check that writes", () => {
@@ -157,9 +168,7 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
       line.replace(VERSION, "20270201010000"),
     );
 
-    expect(recovery(file(copied, BODY))).toMatchObject([
-      { detail: expect.stringContaining(VERSION) },
-    ]);
+    expect(only(recovery(file(copied, BODY))).detail).toContain(VERSION);
 
     const writing = BLOCK_RECOVERY.map((line) =>
       line.startsWith("--   SELECT")
@@ -167,9 +176,9 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
         : line,
     );
 
-    expect(recovery(file(writing, BODY))).toMatchObject([
-      { detail: expect.stringContaining("read-only check") },
-    ]);
+    expect(only(recovery(file(writing, BODY))).detail).toContain(
+      "read-only check",
+    );
 
     const selectThenWrite = BLOCK_RECOVERY.map((line) =>
       line.startsWith("--   SELECT")
@@ -177,17 +186,15 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
         : line,
     );
 
-    expect(recovery(file(selectThenWrite, BODY))).toMatchObject([
-      { detail: expect.stringContaining("read-only check") },
-    ]);
+    expect(only(recovery(file(selectThenWrite, BODY))).detail).toContain(
+      "read-only check",
+    );
   });
 
   it("reads the paragraph only in the header, before the first statement", () => {
     expect(
-      recovery(file(["-- A migration."], BODY, PROSE_RECOVERY)),
-    ).toMatchObject([
-      { detail: expect.stringContaining('no "Recovery." paragraph') },
-    ]);
+      only(recovery(file(["-- A migration."], BODY, PROSE_RECOVERY))).detail,
+    ).toContain('no "Recovery." paragraph');
   });
 
   it("does not judge a file that runs no transaction of its own", () => {
@@ -272,9 +279,9 @@ describe("AL-2671 FR-56 (SC-13): a new migration bounds its lock waits", () => {
       4,
     ],
   ])("refuses %s", (_case, sql, line) => {
-    expect(lockTimeout(sql)).toMatchObject([
-      { line, detail: expect.stringContaining("lock_timeout") },
-    ]);
+    const problem = only(lockTimeout(sql));
+    expect(problem.line).toBe(line);
+    expect(problem.detail).toContain("lock_timeout");
   });
 });
 

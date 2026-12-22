@@ -1811,12 +1811,18 @@ export function verifyMigrationExpandOnly({
     }
 
     for (const finding of findings) {
-      (annotation ? waived : violations).push({
+      const entry = {
         file,
         line: finding.line,
         kind: finding.kind,
         detail: finding.detail,
-      });
+      };
+
+      if (annotation) {
+        waived.push(entry);
+      } else {
+        violations.push(entry);
+      }
     }
 
     earlierSql.push(sql);
