@@ -33,6 +33,13 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 
 ### CI gate
 
+- During a coordinated `develop` intake trial, record when a revision is
+  ready **before** waiting for a place. Check with the delivery coordinator
+  before opening a PR (including a draft), pushing an update to an open PR
+  or restarting checks. Use the [delivery runbook](../../delivery-pilot.md).
+  Continue independent review and local work while waiting. A snapshot
+  never grants authority to enqueue, cancel or retry work.
+
 - **Required CI is the whole-suite gate.** Every push to a same-repository
   pull request runs the whole unit suite, the whole acceptance suite, the
   `migrate` job, the browser smoke and the API contract check on clean
@@ -168,6 +175,13 @@ classifier, [protected paths and terms](review-risk.json), and workflow and pack
 scripts used to identify dependencies. Workflow edits, unknown changes, and other
 base branches receive High. The rule above decides the class and may assign a
 lower class than the classifier recommends.
+
+During the pilot, record the classifier's reason separately from the
+independent reader's risk decision. Identify the protected effect or mark
+the impact unknown. Keep unknown impact High pending review. Combine
+accepted feedback and actionable test failures into one repair when
+practical. Confirm the repair against the new head. The review depth,
+base refresh and discussion requirements above still apply.
 
 ### File hygiene
 

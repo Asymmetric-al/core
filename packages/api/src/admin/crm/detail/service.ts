@@ -9,6 +9,7 @@ import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gif
 import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/operations";
+import { loadStaffReceiptDeliveryStates } from "../../contribution-shared/receipt-delivery-state";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
 
@@ -20,6 +21,7 @@ import type {
 } from "@asym/database/types";
 
 const GIFT_HISTORY_LIMIT = 100;
+const TIMELINE_ACTIVITY_LIMIT = 50;
 
 interface DonorRow {
   id: string;
@@ -443,7 +445,7 @@ export async function getAdminCrmDonorDetail(input: {
       .select("id, type, title, description, amount, date, created_at")
       .eq("donor_id", donor.id)
       .order("date", { ascending: false })
-      .limit(50),
+      .limit(TIMELINE_ACTIVITY_LIMIT + 1),
     input.sessionClient
       .from("donor_pledges")
       .select(
@@ -474,12 +476,17 @@ export async function getAdminCrmDonorDetail(input: {
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(pledgeResult.error, "Failed to load donor commitments.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
+  const activityRows = activityResult.data ?? [];
+
+  const timelineActivityTruncated =
+    activityRows.length > TIMELINE_ACTIVITY_LIMIT;
+
   const stagedGifts = stagedGiftResult.data ?? [];
   const pledges = pledgeResult.data ?? [];
 
   const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
 
-  const [linkResult, sharedInputs] = await Promise.all([
+  const [linkResult, sharedInputs, receiptStates] = await Promise.all([
     stagedGiftIds.length > 0
       ? input.sessionClient
           .from("donation_crm_links")
@@ -506,6 +513,7 @@ export async function getAdminCrmDonorDetail(input: {
         donor.ministry_assignment_id,
       ],
     }),
+    loadStaffReceiptDeliveryStates(input.sessionClient, donationIds),
   ]);
 
   assertNoError(linkResult.error, "Failed to load donation CRM links.");
@@ -608,6 +616,7 @@ export async function getAdminCrmDonorDetail(input: {
       },
       viewerCapabilities: input.viewerCapabilities ?? [],
       approvalPolicy,
+      currentReceipt: receiptStates.get(donation.id),
       isLineBasedGift: donation.intake_format === "line_based",
       isPostedLineBasedGift:
         sharedInputs.postedDonationIds.has(donation.id) ||
@@ -636,7 +645,7 @@ export async function getAdminCrmDonorDetail(input: {
         visibility: "standard" as const,
       };
     }),
-    ...(activityResult.data ?? []).map((activity) => ({
+    ...activityRows.slice(0, TIMELINE_ACTIVITY_LIMIT).map((activity) => ({
       amountCents: optionalCents(activity.amount),
       currencyCode: null,
       paymentStatus: null,
@@ -733,5 +742,6 @@ export async function getAdminCrmDonorDetail(input: {
       pledges,
     }),
     timeline,
+    timelineActivityTruncated,
   };
 }
