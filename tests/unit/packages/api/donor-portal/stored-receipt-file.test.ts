@@ -63,7 +63,7 @@ const donor = {
   do_not_contact: null,
   do_not_email: null,
   has_active_pledge: null,
-  stripe_customer_id: null,
+  stripe_customer_configured: false,
 };
 
 const row = (

@@ -13,7 +13,7 @@ import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
-import { findOwnDonor } from "../shared/queries";
+import { findOwnDonorRecord } from "../shared/queries";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { Json, JsonObject } from "@asym/database/types";
@@ -27,35 +27,6 @@ type SupabaseResult<T> = {
   data: T | null;
   error: SupabaseError | null;
 };
-
-const DONOR_SELECT = `
-  id,
-  tenant_id,
-  name,
-  email,
-  phone,
-  mobile,
-  preferred_contact,
-  avatar_url,
-  location,
-  status,
-  giving_preferences,
-  total_given,
-  first_gift_date,
-  last_gift_date,
-  last_gift_amount,
-  gift_count,
-  frequency,
-  joined_date,
-  receipt_email_frequency,
-  default_update_frequency,
-  preferred_language,
-  do_not_contact,
-  do_not_email,
-  has_active_pledge,
-  stripe_customer_id,
-  address
-`;
 
 const PROFILE_SELECT =
   "id, email, first_name, last_name, full_name, display_name, phone, avatar_url";
@@ -249,7 +220,7 @@ export async function readCurrentDonorAvatarState(
 }
 
 export async function resolveDonorPortalContext(
-  client: Pick<RequestSessionClient, "from">,
+  client: Pick<RequestSessionClient, "from" | "rpc">,
   profileId: string,
   tenantId: string,
 ): Promise<DonorPortalContext> {
@@ -264,14 +235,10 @@ export async function resolveDonorPortalContext(
     "Donor profile not found",
   );
 
-  let lookup: Awaited<ReturnType<typeof findOwnDonor<typeof DONOR_SELECT>>>;
+  let lookup: Awaited<ReturnType<typeof findOwnDonorRecord>>;
 
   try {
-    lookup = await findOwnDonor(
-      client,
-      { userId: loginId, tenantId },
-      DONOR_SELECT,
-    );
+    lookup = await findOwnDonorRecord(client, { userId: loginId, tenantId });
   } catch (error) {
     if (error instanceof ApiHttpError) {
       throw error;
@@ -771,10 +738,7 @@ export async function getDonorPortalSnapshot(input: {
     giving_preferences: approvedGivingPreferences(
       rawDonor.giving_preferences ?? undefined,
     ),
-    stripe_customer_configured: Boolean(
-      rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
-    ),
-    stripe_customer_id: null,
+    stripe_customer_configured: Boolean(rawDonor.stripe_customer_configured),
   };
 
   if (assignment && donorPolicies) {
@@ -801,9 +765,7 @@ export async function getDonorPortalSnapshot(input: {
         rawDonor.giving_preferences ?? undefined,
       ),
       address: projected.address ?? null,
-      stripe_customer_configured: Boolean(
-        rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
-      ),
+      stripe_customer_configured: Boolean(rawDonor.stripe_customer_configured),
       name: projected.name ?? null,
       email: projected.email ?? null,
       phone: projected.phone ?? null,

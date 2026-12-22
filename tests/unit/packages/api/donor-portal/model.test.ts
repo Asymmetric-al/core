@@ -273,7 +273,7 @@ describe("donor portal model", () => {
         do_not_contact: false,
         do_not_email: false,
         has_active_pledge: true,
-        stripe_customer_id: "cus_123",
+        stripe_customer_configured: true,
       },
       donations: [
         {
@@ -533,7 +533,7 @@ describe("donor portal model", () => {
         do_not_contact: false,
         do_not_email: false,
         has_active_pledge: false,
-        stripe_customer_id: null,
+        stripe_customer_configured: false,
       },
       donations: [],
       pledges: [],

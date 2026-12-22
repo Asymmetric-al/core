@@ -548,7 +548,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
             return jsonResponse([{ party_id: "party-1" }]);
           }
 
-          case "/rest/v1/donors": {
+          case "/rest/v1/rpc/donor_own_record": {
             return jsonResponse([
               {
                 id: "donor-1",
@@ -604,17 +604,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
             user_id: "eq.login-1",
           },
         ],
-        [
-          "GET",
-          "/rest/v1/donors",
-          {
-            select:
-              "id,tenant_id,name,email,phone,mobile,preferred_contact,avatar_url,location,status,giving_preferences,total_given,first_gift_date,last_gift_date,last_gift_amount,gift_count,frequency,joined_date,receipt_email_frequency,default_update_frequency,preferred_language,do_not_contact,do_not_email,has_active_pledge,stripe_customer_id,address",
-            tenant_id: "eq.tenant-1",
-            party_id: "eq.party-1",
-            limit: "2",
-          },
-        ],
+        ["POST", "/rest/v1/rpc/donor_own_record", {}],
       ]);
     });
 

@@ -37,25 +37,14 @@ export function profileTransport(input: {
           return Response.json({ ...profile, user_id: userId });
         }
 
-        if (params.get("tenant_id") === `eq.${tenantId}`) {
-          if (
-            url.pathname === "/rest/v1/account_links" &&
-            params.size === 3 &&
-            params.get("select") === "party_id" &&
-            params.get("user_id") === `eq.${userId}`
-          ) {
-            return Response.json([{ party_id: "party-1" }]);
-          }
-
-          if (
-            url.pathname === "/rest/v1/donors" &&
-            params.size === 4 &&
-            params.get("party_id") === "eq.party-1" &&
-            params.get("limit") === "2" &&
-            params.get("select")?.startsWith("id,tenant_id,")
-          ) {
-            return Response.json([{ ...donor, tenant_id: tenantId }]);
-          }
+        if (
+          url.pathname === "/rest/v1/account_links" &&
+          params.size === 3 &&
+          params.get("select") === "party_id" &&
+          params.get("tenant_id") === `eq.${tenantId}` &&
+          params.get("user_id") === `eq.${userId}`
+        ) {
+          return Response.json([{ party_id: "party-1" }]);
         }
       }
 
@@ -65,6 +54,14 @@ export function profileTransport(input: {
         url.pathname === "/rest/v1/rpc/donor_own_avatar_state"
       ) {
         return Response.json([]);
+      }
+
+      if (
+        request.method === "POST" &&
+        !url.search &&
+        url.pathname === "/rest/v1/rpc/donor_own_record"
+      ) {
+        return Response.json([{ ...donor, tenant_id: tenantId }]);
       }
 
       return await command(request);

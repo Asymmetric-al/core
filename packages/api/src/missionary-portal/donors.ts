@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { knownCurrency } from "./currency";
+import { byNewestPledge, readOwnPledges } from "./own-pledges";
 import { isAnonymousToRecipient } from "./redaction";
 import type { GivingPreferences } from "./redaction";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
@@ -526,9 +527,9 @@ export function buildMissionaryDonorRows(input: {
         frequency: normalizeFrequency(donor.frequency),
         score: donor.score ?? 0,
         recurring_donations: pledges,
-        has_active_pledge: pledges.some(
-          (pledge) => pledge.status.toLowerCase() === "active",
-        ),
+        has_active_pledge:
+          pledges.some((pledge) => pledge.status.toLowerCase() === "active") ||
+          (anonymous && donor.has_active_pledge === true),
         joined_date: earliestDate([
           donor.joined_date ?? donor.first_gift_date ?? donor.created_at,
           ...pledges.map((pledge) => pledge.start_date),
@@ -731,24 +732,16 @@ export async function getMissionaryDonorRows(input: {
           .range(from, to),
       "Unable to load donor activities",
     ),
-    readRelatedRows<DonorPledgeSourceRow>(
-      (from, to) =>
-        input.sessionClient
-          .from("donor_pledges")
-          .select(
-            "id, donor_id, missionary_id, amount, currency, frequency, status, start_date, created_at, end_date, next_payment_date, total_paid, total_expected, payments_completed, payments_remaining, payment_method",
-          )
-          .eq("tenant_id", input.tenantId)
-          .eq("missionary_id", workerId)
-          .in("donor_id", donorIds)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to),
+    readOwnPledges(
+      input.sessionClient,
+      { donorIds },
       "Unable to load recurring donations",
     ),
     loadPostedEffectiveLinesForMissionary(input.sessionClient),
     loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
   ]);
+
+  pledges.sort((a, b) => byNewestPledge(a, b) || a.id.localeCompare(b.id));
 
   const postedGifts = new Map<
     string,

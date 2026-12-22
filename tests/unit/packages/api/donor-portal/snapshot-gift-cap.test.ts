@@ -19,6 +19,10 @@ function fakeAdmin(
 
   const client = portalClient(
     (fn, args, params) => {
+      if (fn === "donor_own_record") {
+        return Promise.resolve({ data: [{ id: "d-1", tenant_id: "t-1" }] });
+      }
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         return Promise.resolve({
           data: pages
@@ -107,10 +111,6 @@ function fakeAdmin(
         return Response.json([{ party_id: "party-1" }]);
       }
 
-      if (table === "donors") {
-        return Response.json([{ id: "d-1", tenant_id: "t-1" }]);
-      }
-
       if (table === "gift_receipt_facts" || table === "gift_receipt_files") {
         return Response.json([]);
       }
@@ -150,7 +150,7 @@ function gifts(count: number): Row[] {
   }));
 }
 
-describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answers the person's account link and a list of at most two donors on its Party; D-18, AL-2681: the fake answers .or, the filter that keeps the person's own and counted gifts, and the read of the login's gifts without a donor, none (fix round F2))", () => {
+describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answers the person's account link and their own donor record; D-18, AL-2681: the fake answers .or, the filter that keeps the person's own and counted gifts, and the read of the login's gifts without a donor, none (fix round F2))", () => {
   it("carries the newest 250 gifts and says when older gifts were left out", async () => {
     const { client } = fakeAdmin(gifts(300));
 
@@ -266,6 +266,12 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
     }) =>
       portalClient(
         (fn, args) => {
+          if (fn === "donor_own_record") {
+            return Promise.resolve({
+              data: [{ id: caller.donorId, tenant_id: "t-1" }],
+            });
+          }
+
           if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
             const visible =
               caller.donorId === giftDonorId && holdResolvedAt !== null;
@@ -332,10 +338,6 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
 
           if (table === "account_links") {
             return Response.json([{ party_id: caller.partyId }]);
-          }
-
-          if (table === "donors") {
-            return Response.json([{ id: caller.donorId, tenant_id: "t-1" }]);
           }
 
           if (table === "donor_pledges") {

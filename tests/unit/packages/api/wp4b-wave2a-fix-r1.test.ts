@@ -288,7 +288,14 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (table === "donors") {
+        if (table === "donor_feed_preferences") {
+          return { data: null, error: null };
+        }
+
+        return { data: [], error: null };
+      },
+      rpc(fn: string) {
+        if (fn === "donor_own_record") {
           return {
             data: [
               {
@@ -329,13 +336,6 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (table === "donor_feed_preferences") {
-          return { data: null, error: null };
-        }
-
-        return { data: [], error: null };
-      },
-      rpc(fn: string) {
         if (fn === "donor_own_profile") {
           return {
             data: {

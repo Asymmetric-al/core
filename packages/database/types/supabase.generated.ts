@@ -18307,6 +18307,37 @@ export type Database = {
           template_version: number;
         }[];
       };
+      donor_own_record: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          address: Json;
+          avatar_url: string;
+          default_update_frequency: string;
+          do_not_contact: boolean;
+          do_not_email: boolean;
+          email: string;
+          first_gift_date: string;
+          frequency: string;
+          gift_count: number;
+          giving_preferences: Json;
+          has_active_pledge: boolean;
+          id: string;
+          joined_date: string;
+          last_gift_amount: number;
+          last_gift_date: string;
+          location: string;
+          mobile: string;
+          name: string;
+          phone: string;
+          preferred_contact: string;
+          preferred_language: string;
+          receipt_email_frequency: string;
+          status: string;
+          stripe_customer_configured: boolean;
+          tenant_id: string;
+          total_given: number;
+        }[];
+      };
       donor_own_refund_entry_count: {
         Args: { p_posted_gift_ids: string[] | null };
         Returns: number;
@@ -19378,6 +19409,33 @@ export type Database = {
           updated_at: string;
           website: string;
           work_phone: string;
+        }[];
+      };
+      missionary_own_pledge_rows: {
+        Args: {
+          p_active_only?: boolean | null;
+          p_after_id?: string | null;
+          p_donor_ids?: string[] | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          amount: number;
+          created_at: string;
+          currency: string;
+          donor_id: string;
+          end_date: string;
+          frequency: string;
+          id: string;
+          is_current_commitment: boolean;
+          missionary_id: string;
+          next_payment_date: string;
+          payment_method: string;
+          payments_completed: number;
+          payments_remaining: number;
+          start_date: string;
+          status: string;
+          total_expected: number;
+          total_paid: number;
         }[];
       };
       missionary_own_record: {

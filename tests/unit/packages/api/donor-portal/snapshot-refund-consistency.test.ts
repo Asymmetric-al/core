@@ -291,9 +291,6 @@ function refundLandsAfterFirstPostedRead() {
       account_links: [
         { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
       ],
-      donors: [
-        { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
-      ],
       donations,
       staged_gifts: [
         { tenant_id: TENANT, donation_id: "don-recent", status: "posted" },
@@ -306,6 +303,10 @@ function refundLandsAfterFirstPostedRead() {
 
   const client = portalClient(
     async (fn, args) => {
+      if (fn === "donor_own_record") {
+        return { data: [{ id: DONOR, tenant_id: TENANT, name: "Ada" }] };
+      }
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,
@@ -450,9 +451,6 @@ function racingLedger(input: {
       account_links: [
         { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
       ],
-      donors: [
-        { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
-      ],
       donations,
       posted_gift_entries: entries,
       staged_gifts: [
@@ -483,6 +481,10 @@ function racingLedger(input: {
 
   const client = portalClient(
     async (fn, args) => {
+      if (fn === "donor_own_record") {
+        return { data: [{ id: DONOR, tenant_id: TENANT, name: "Ada" }] };
+      }
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,

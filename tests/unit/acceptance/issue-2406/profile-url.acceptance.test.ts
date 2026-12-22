@@ -164,6 +164,17 @@ function profileRpc(
     return { data: [], error: null };
   }
 
+  if (name === "donor_own_record") {
+    return {
+      data: tableRows("donors").filter(
+        (record) =>
+          record.profile_id === auth.profileId &&
+          record.tenant_id === auth.tenantId,
+      ),
+      error: null,
+    };
+  }
+
   if (name === "donor_own_avatar_state") {
     return {
       data: [{ ...m.donorAvatarState }],

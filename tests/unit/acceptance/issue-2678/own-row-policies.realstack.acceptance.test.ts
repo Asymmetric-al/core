@@ -313,7 +313,7 @@ describe.skipIf(!ADMIN_URL)(
           /profile_id|caller_profile_ids/,
         );
         expect(p.text, p.policyname).toMatch(
-          /account_links|caller_missionary_ids/,
+          /account_links|caller_missionary_ids|caller_donor_ids/,
         );
       }
     });

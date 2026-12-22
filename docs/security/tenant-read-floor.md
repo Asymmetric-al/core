@@ -80,7 +80,7 @@ AND (
 - **Own:** the caller is the follower. The row's `donor_id` is a `donors` row in the same tenant whose profile belongs to `auth.uid()`, by `user_id` or by `id`, as in every existing owner policy. A donor row in another tenant never owns a follow.
 - **Staff:** an active `staff` membership in the row's tenant, any staff role (`authz.has_staff_membership`, `SECURITY DEFINER`).
 - **Not an owner:** the followed missionary (`follows.missionary_id`, a profile id). Missionary follower lists are served by the admin client.
-- **Dependency:** the own term reads `donors` and `profiles` as the caller. It relies on the owner branch of `"donors owner or staff select"` and on `"profiles select own authenticated"` (both `20260625002117`), and on `authenticated` keeping SELECT on both tables. Narrowing either policy breaks the own term.
+- **Dependency:** the own term reads `donors` and `profiles` as the caller. It relies on the owner branch of `"donors owner or staff select"` and on `"profiles select own authenticated"` (both `20260625002117`), and on `authenticated` keeping SELECT on both tables. Narrowing either policy breaks the own term. Since `20270324010000` (AL-2671) the own term instead calls `authz.caller_donor_ids()`, which returns the donors of the request's tenant the caller is linked to in `account_links`.
 
 NULL-tenant rows are hidden from every user JWT. With no tenant context, or one that does not resolve to a live row of the caller's, `authz.current_tenant_id()` is NULL and nothing matches. A malformed tenant header (anything but a hyphenated UUID) is not read as none: it raises `22P02` wherever a policy evaluates the lookup, and only where no lookup runs (an empty scan) does the read come back empty.
 

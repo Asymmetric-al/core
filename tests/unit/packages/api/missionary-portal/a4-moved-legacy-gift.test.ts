@@ -192,6 +192,7 @@ function fakeClient(calls: string[], named = true) {
         "missionary_posted_effective_lines",
         "crm_missionary_labels",
         "missionary_own_tasks",
+        "missionary_own_pledge_rows",
       ].includes(name)
     ) {
       throw new Error(`Unexpected RPC ${name}`);

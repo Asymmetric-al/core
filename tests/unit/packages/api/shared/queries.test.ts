@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   findWorkspaceRecord,
   findOwnDonor,
+  findOwnDonorRecord,
   findProfileByUserId,
   linkedLoginsByParty,
   missionariesWithLoginProfiles,
@@ -309,6 +310,96 @@ describe("api/shared/queries", () => {
         person,
       ),
     ).rejects.toThrow("donors down");
+  });
+
+  function ownRecordReader(answers: {
+    link: object[] | { message: string };
+    donor?: object[] | { code: string; message: string };
+  }) {
+    const requests: string[] = [];
+
+    const client = createFakeSupabaseClient(
+      checkedFetch(async (input, init) => {
+        const { pathname, search } = postgrestRequestUrl(input);
+        requests.push(`${init?.method} ${pathname}${search}`);
+
+        const answer = pathname.endsWith("/account_links")
+          ? answers.link
+          : answers.donor;
+
+        if (answer === undefined) {
+          throw new Error(`Unexpected donor record request ${pathname}`);
+        }
+
+        return Response.json(answer, {
+          status: Array.isArray(answer) ? 200 : 400,
+        });
+      }),
+    );
+
+    return { client, requests };
+  }
+
+  const LINK_READ =
+    "GET /rest/v1/account_links?select=party_id&tenant_id=eq.tenant-1&user_id=eq.user-1";
+
+  it("finds the signed-in person's own donor record through donor_own_record, sending no id for the database to trust", async () => {
+    const donor = { id: "donor-1", stripe_customer_configured: true };
+
+    const reader = ownRecordReader({
+      link: [{ party_id: "party-1" }],
+      donor: [donor],
+    });
+
+    await expect(findOwnDonorRecord(reader.client, person)).resolves.toEqual({
+      status: "found",
+      donor,
+    });
+    expect(reader.requests).toEqual([
+      LINK_READ,
+      "POST /rest/v1/rpc/donor_own_record",
+    ]);
+  });
+
+  it("answers none, asking for no donor record, for a login with no account link in the tenant", async () => {
+    const reader = ownRecordReader({ link: [] });
+
+    await expect(findOwnDonorRecord(reader.client, person)).resolves.toEqual({
+      status: "none",
+    });
+    expect(reader.requests).toEqual([LINK_READ]);
+  });
+
+  it.each<[string, object[] | { code: string; message: string }]>([
+    ["none", []],
+    ["multiple", { code: "21000", message: "More than one donor record" }],
+  ])("answers %s when donor_own_record says so", async (status, donor) => {
+    const reader = ownRecordReader({
+      link: [{ party_id: "party-1" }],
+      donor,
+    });
+
+    await expect(findOwnDonorRecord(reader.client, person)).resolves.toEqual({
+      status,
+    });
+  });
+
+  it("throws when the link or the donor record cannot be read", async () => {
+    await expect(
+      findOwnDonorRecord(
+        ownRecordReader({ link: { message: "link down" } }).client,
+        person,
+      ),
+    ).rejects.toThrow("link down");
+    await expect(
+      findOwnDonorRecord(
+        ownRecordReader({
+          link: [{ party_id: "party-1" }],
+          donor: { code: "42501", message: "refused" },
+        }).client,
+        person,
+      ),
+    ).rejects.toThrow("refused");
   });
 
   it("reads the caller's worker row through caller-token missionary_own_workspace_record (AL-2677 WP4b Wave 2A)", async () => {

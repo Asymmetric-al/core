@@ -124,6 +124,14 @@ After the migration, on any database whatever its default privileges:
   It is owned by `postgres`, has an empty search path, is revoked from
   `PUBLIC`, `anon`, `authenticated` and `service_role` by name, and is
   executable by `authenticated` and `service_role` only.
+- The gated readers (AL-2671,
+  `20270324010000_al2671_donor_and_missionary_gated_readers.sql`) add its
+  donor counterpart, `authz.caller_donor_ids()`: the donors the signed-in
+  caller is linked to through `account_links` in the request's tenant, for the
+  own-donor branches of the `donor_feed_preferences`, `follows` and `posts`
+  policies. It is owned by `postgres`, has an empty search path, is revoked
+  from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` by
+  name, and is executable by `authenticated` only.
 - The 8 `authz staff tenant …` policies on `crm_command_logs`,
   `crm_record_links` and `crm_merge_candidates` were `TO public` and call these
   helpers. They are now `TO authenticated`, with USING and WITH CHECK

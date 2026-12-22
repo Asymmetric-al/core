@@ -247,6 +247,7 @@ const functions = new Set([
   "missionary_own_tasks",
   "missionary_own_follower_requests",
   "missionary_own_donor_activities",
+  "missionary_own_pledge_rows",
   "missionary_tenant_directory",
   "missionary_posted_effective_lines",
   "write_missionary_task",
@@ -599,10 +600,6 @@ beforeEach(() => {
         return query(null);
       }
 
-      if (table === "donor_pledges") {
-        return query([]);
-      }
-
       if (table === "donor_avatar_uploads" || table === "donor_avatar_clears") {
         return query(null);
       }
@@ -635,6 +632,7 @@ beforeEach(() => {
       case "missionary_own_tasks":
       case "missionary_own_follower_requests":
       case "missionary_own_donor_activities":
+      case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
       case "missionary_posted_effective_lines": {
         return query([]);

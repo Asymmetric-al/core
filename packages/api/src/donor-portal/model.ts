@@ -56,7 +56,6 @@ export type DonorPortalDonorRow = {
   do_not_contact: boolean | null;
   do_not_email: boolean | null;
   has_active_pledge: boolean | null;
-  stripe_customer_id?: string | null;
   stripe_customer_configured?: boolean;
   address?: Json;
 };
@@ -1120,10 +1119,7 @@ export function buildDonorPortalSnapshot(input: {
       doNotContact: Boolean(input.donor.do_not_contact),
       doNotEmail: Boolean(input.donor.do_not_email),
       givingPreferences: input.donor.giving_preferences ?? {},
-      stripeCustomerConfigured: Boolean(
-        input.donor.stripe_customer_configured ??
-        input.donor.stripe_customer_id,
-      ),
+      stripeCustomerConfigured: Boolean(input.donor.stripe_customer_configured),
       address: donorAddressFromRow(input.donor.address),
     },
     summary: {

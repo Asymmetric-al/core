@@ -16,6 +16,12 @@ export const PORTAL_DONOR = "00000000-0000-4000-8000-000000000001";
 export const receiptFixtureId = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
+const PORTAL_DONORS = [
+  { id: PORTAL_DONOR, tenant_id: "t-1", party_id: "party-1" },
+  { id: receiptFixtureId(2), tenant_id: "t-2", party_id: "party-2" },
+  { id: receiptFixtureId(3), tenant_id: "t-1", party_id: "party-3" },
+];
+
 export type Row = JsonObject & {
   status?: string;
   receipt_file_reissue_pending?: boolean;
@@ -198,8 +204,16 @@ export function fakeAdmin(input: {
     lists: Record<string, string[]>;
   }[] = [];
 
+  let linkedParty: Row["party_id"];
+
   const client = portalClient(
     (fn, args) => {
+      if (fn === "donor_own_record") {
+        return Promise.resolve({
+          data: PORTAL_DONORS.filter((row) => row.party_id === linkedParty),
+        });
+      }
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const donations = input.donations.filter(
           (r) =>
@@ -344,11 +358,6 @@ export function fakeAdmin(input: {
             { tenant_id: "t-2", user_id: "u-1", party_id: "party-2" },
             { tenant_id: "t-1", user_id: "u-2", party_id: "party-3" },
           ],
-          donors: [
-            { id: PORTAL_DONOR, tenant_id: "t-1", party_id: "party-1" },
-            { id: receiptFixtureId(2), tenant_id: "t-2", party_id: "party-2" },
-            { id: receiptFixtureId(3), tenant_id: "t-1", party_id: "party-3" },
-          ],
         }),
       );
 
@@ -383,6 +392,8 @@ export function fakeAdmin(input: {
       }
 
       if (table === "account_links") {
+        linkedParty = rows?.[0]?.party_id;
+
         return Response.json(rows?.slice(0, 1) ?? []);
       }
 

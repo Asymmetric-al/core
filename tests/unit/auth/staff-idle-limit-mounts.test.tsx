@@ -345,11 +345,7 @@ function sendFor(surface: string) {
           return Response.json([{ party_id: PARTY }]);
         }
 
-        if (
-          donor &&
-          endpoint ===
-            `GET ${ROOT}/rest/v1/donors?select=id&tenant_id=eq.${TENANT}&party_id=eq.${PARTY}&limit=2`
-        ) {
+        if (donor && endpoint === `POST ${ROOT}/rest/v1/rpc/donor_own_record`) {
           return Response.json([{ id: PARTY }]);
         }
       }
