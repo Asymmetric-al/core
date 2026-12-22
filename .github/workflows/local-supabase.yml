@@ -88,6 +88,11 @@ jobs:
         run: |
           echo "fork PRs need a maintainer to run CI"
           exit 1
+      # The stack listens on 54320-54329. Linux may give those ports to an
+      # outgoing download first, and then the stack cannot start (AL-3537).
+      - &reserve-ports
+        name: Reserve the stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -310,6 +315,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - *reject-forks
+      - *reserve-ports
       - *checkout
       - *node
       - *cli-pin
@@ -357,6 +363,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - *reject-forks
+      - *reserve-ports
       - *checkout
       - *node
       - *cli-pin
