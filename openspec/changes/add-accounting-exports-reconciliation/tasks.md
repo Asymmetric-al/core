@@ -116,8 +116,8 @@
       distinctions, and one short atomic Accounting Release fence with no
       network I/O, artifact-byte generation, or queue call.
 - [ ] 3.2 Add prospective accountant-confirmed accounting-policy versions and
-      one active goal-based Posting Profile bundle per Legal Entity and
-      Accounting Destination, with one certified recipe and permitted grain per
+      one active goal-based Posting Profile bundle per Legal Entity and QuickBooks
+      Online or Xero destination, with one certified recipe and permitted grain per
       supported source-purpose family; guided online fund-summary, offline
       gift-detail, and approved-expense approved-line-detail defaults; envelope-
       gated alternate grains; original-recipe-derived corrections/reversals;

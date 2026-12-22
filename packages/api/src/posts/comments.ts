@@ -118,10 +118,12 @@ export async function GET(
   );
 }
 
-/** Read-only demo: no-op so UI does not break; comments are client-only. */
 export async function POST(
   _request: NextRequest,
   _context: { params: Promise<{ postId: string }> },
 ) {
-  return NextResponse.json({ success: true, readOnlyDemo: true });
+  return NextResponse.json(
+    { error: "Comments can’t be saved yet. Nothing was posted." },
+    { status: 403 },
+  );
 }

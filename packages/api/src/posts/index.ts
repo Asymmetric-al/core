@@ -129,14 +129,13 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     posts.map((post) => post.id),
   );
 
-  const { likedPostIds, prayedPostIds, firedPostIds } =
+  const { likedPostIds, prayedPostIds } =
     toUserPostInteractionSets(interactionRows);
 
   const postsWithStatus = posts.map((post) => ({
     ...forReader(post, ctx.userId),
     user_liked: likedPostIds.has(post.id),
     user_prayed: prayedPostIds.has(post.id),
-    user_fired: firedPostIds.has(post.id),
   }));
 
   return NextResponse.json({ posts: postsWithStatus }, { headers: NO_STORE });

@@ -27,9 +27,10 @@ table.
    (`refund`) as the signed-in API role with real staff assignments, never as
    a superuser. A finance member without `contributions.run_refunds` is
    refused `42501` under `no_approval_required` with nothing reserved, queued
-   or itemized; an administrator under the default policy and under
-   `separation_of_duties` gets `approval_required` with nothing reserved; an
-   open dispute refuses both commands. Each case has a positive control on
+   or itemized; an administrator under the default policy (one approver since
+   AL-2896) gets the refund queued at once; under `separation_of_duties` the
+   answer is `approval_required` with nothing reserved; an open dispute
+   refuses both commands. Each case has a positive control on
    the same gift. The local reconciliation check reports its findings while
    a digest of every row of the organization, with each row's `xmin`, stays
    the same inside the check's own transaction. The digest covers every table
