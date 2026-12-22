@@ -235,12 +235,12 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
   });
 });
 
-test("reserves every high port of the stack before anything downloads (AL-3537)", () => {
+test("reserves every high port of the stack before any other step downloads (AL-3537)", () => {
   const firstPortLinuxHandsOut = 32_768;
 
   const configuredPorts = Array.from(
     readFileSync("supabase/config.toml", "utf-8").matchAll(
-      /^(?:[a-z]+_)?port = (\d+)$/gm,
+      /^\s*(?:[a-z]+_)?port\s*=\s*(\d+)/gm,
     ),
     ([, port]) => Number(port),
   );
@@ -253,9 +253,10 @@ test("reserves every high port of the stack before anything downloads (AL-3537)"
 
   const reservation = named("Reserve the stack's ports");
 
-  const range = /ip_local_reserved_ports=(\d+)-(\d+)$/.exec(
-    String(reservation.run).trim(),
-  );
+  const range =
+    /^sudo sysctl -w net\.ipv4\.ip_local_reserved_ports=(\d+)-(\d+)$/.exec(
+      String(reservation.run).trim(),
+    );
 
   const [first, last] = [Number(range?.[1]), Number(range?.[2])];
 
