@@ -147,6 +147,24 @@ test.each([
   await expect(residual.isPathIgnored(file)).resolves.toBe(true);
 });
 
+test.each(["admin", "donor", "missionary", "factory-console"])(
+  "checks Turbo inputs in the %s build config and leaves runtime reads alone",
+  async (app) => {
+    const file = `apps/${app}/next.config.ts`;
+    const missing = "export const flag = process.env.UNDECLARED_BUILD_PROBE;";
+
+    await expect(errors(residual, file, missing)).resolves.toEqual([
+      "turbo/no-undeclared-env-vars",
+    ]);
+    await expect(
+      errors(residual, file, readFileSync(path.join(root, file), "utf-8")),
+    ).resolves.toEqual([]);
+    await expect(
+      errors(residual, `apps/${app}/src/runtime.ts`, missing),
+    ).resolves.toEqual([]);
+  },
+);
+
 test("annotation mode is independent of the two compiler lint options", async () => {
   for (const app of ["admin", "donor", "missionary"]) {
     const source = readFileSync(

@@ -168,8 +168,7 @@ test("2884 F8: when the notice replaces a page in use, the notice takes focus an
   expect(region.textContent).toBe("");
 });
 
-test("2884 F8: a delete refused as not set up leaves no stale delete error behind (red: the error came back with the page)", async () => {
-  await openPage();
+async function openDelete() {
   fireEvent.click(screen.getByLabelText("List view"));
 
   const entry = screen.getAllByRole("button", {
@@ -180,6 +179,50 @@ test("2884 F8: a delete refused as not set up leaves no stale delete error behin
   fireEvent.click(entry);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete task" }));
   await screen.findByRole("alertdialog");
+}
+
+test("pauses an edit when the session becomes unavailable and keeps the title for recovery", async () => {
+  serveTasks(() => taskList([task]));
+  const { result } = await act(async () => renderHook(() => useTasks()));
+  const page = render(<TasksPageView source={result.current} />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit Call partner" }));
+  await screen.findByRole("dialog", { name: "Edit Task" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
+    target: { value: "Call the Lees" },
+  });
+
+  page.rerender(
+    <TasksPageView
+      source={{ ...result.current, unavailable: true, sessionReadFailed: true }}
+    />,
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+
+  page.rerender(<TasksPageView source={result.current} />);
+  await screen.findByRole("dialog", { name: "Edit Task" });
+  expect(titleValue()).toBe("Call the Lees");
+});
+
+test("hides the delete confirmation while the session is unavailable", async () => {
+  serveTasks(() => taskList([task]));
+  const { result } = await act(async () => renderHook(() => useTasks()));
+  const page = render(<TasksPageView source={result.current} />);
+  await openDelete();
+
+  page.rerender(
+    <TasksPageView source={{ ...result.current, unavailable: true }} />,
+  );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
+  expect(
+    screen.getByText("Your tasks are unavailable in this account."),
+  ).toBeTruthy();
+});
+
+test("2884 F8: a delete refused as not set up leaves no stale delete error behind (red: the error came back with the page)", async () => {
+  await openPage();
+  await openDelete();
   fireEvent.click(screen.getByRole("button", { name: /^Delete/ }));
   await screen.findByTestId("worker-record-not-set-up");
   await recover();
@@ -192,16 +235,17 @@ test("2884 F8: a delete refused as not set up leaves no stale delete error behin
   ).toBeNull();
 });
 
-test("the mounted Tasks page focuses the refusal after the session check has exposed the empty page", async () => {
+test("the mounted Tasks page stays loading through the session check and announces a first-read refusal, with no empty page in between (AL-3338 UI-010; was: the session check exposed an empty page)", async () => {
   const { first, read } = startFirstRead();
   const page = render(<TasksPage />);
   const region = screen.getByTestId("worker-record-status");
   expect(region.textContent).toBe("");
   await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  expect(screen.queryByText("No tasks yet")).toBeNull();
   await act(async () => first.resolve(refusal()));
   const notice = await screen.findByTestId("worker-record-not-set-up");
-  await waitFor(() => expect(document.activeElement).toBe(notice));
+  expect(document.activeElement).not.toBe(notice);
   expect(screen.getByTestId("worker-record-status")).toBe(region);
-  expect(region.textContent).toBe("");
+  expect(region.textContent).not.toBe("");
   expect(page.getAllByTestId("worker-record-status")).toHaveLength(1);
 });

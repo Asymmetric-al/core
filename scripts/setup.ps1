@@ -157,12 +157,22 @@ $ok = (Require-Command 'git' 'Install Git for Windows and ensure it is on PATH: 
 if (-not $ok) { exit 1 }
 
 Write-Log 'Verifying approved Node.js runtime...'
-& bun run verify:node-version
+& node scripts/verify/node-version.mjs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Log 'Verifying Bun version...'
-& bun run verify:bun-version
+$bunExecutable = & bun --print 'process.execPath'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ([string]::IsNullOrWhiteSpace($bunExecutable)) { exit 1 }
+& node scripts/verify/bun-version.mjs --runtime $bunExecutable
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& node scripts/verify/bun-version.mjs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+if (-not $SkipInstall) {
+  & node scripts/verify/bun-lock-drift.mjs
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 Write-SupabaseCliGuidance
 
@@ -207,21 +217,21 @@ if ($missing) {
 
 if (-not $SkipInstall) {
   Write-Log 'Installing dependencies...'
-  & bun install
+  & $bunExecutable install --frozen-lockfile
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
   Write-Log 'Skipping dependency install (-SkipInstall set)'
 }
 
 Write-Log 'Verifying repo skill mirrors...'
-& bun run skills:verify
+& $bunExecutable run skills:verify
 $code = $LASTEXITCODE
 if ($code -ne 0) {
   exit $code
 }
 
 Write-Log 'Running setup verification...'
-& bun run setup:verify
+& $bunExecutable run setup:verify
 $code = $LASTEXITCODE
 if ($code -eq 0) {
   Write-Log 'Setup complete'

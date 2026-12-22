@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   DocumentEnvironmentFixture,
@@ -50,6 +50,7 @@ describe("the Phase 18 destructive cutover plan contract", () => {
       PHASE_18_DESTRUCTIVE_CUTOVER_PLAN,
     );
 
+    assert.isDefined(duplicated.surfaces[0]);
     duplicated.surfaces.push({ ...duplicated.surfaces[0] });
     expect(
       validateDestructiveCutoverPlan(duplicated).map((reason) => reason.code),

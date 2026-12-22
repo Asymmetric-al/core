@@ -2,11 +2,10 @@
 
 ## Context
 
-ESLint is the live linter. Each workspace under `apps/` and `packages/` runs
-its own configuration, all built on `tooling/eslint-config/base.mjs`.
-`bun run lint` does not lint `scripts/`, `tests/` or the root files, which
-hold 58% of the comments. The move to Oxlint is planned and paused
-(`adopt-ultracite-quality-toolchain`).
+Core runs the shared `core/no-comments` rule from the root Oxlint policy.
+The source classifier and per-file allowance remain in `tooling/eslint-config`.
+The separate Git comparison also covers tracked files outside local editor
+and staged-file selections.
 
 The repository already keeps count-based suppressions for six design-system
 rules in `tooling/eslint-config/suppressions.json`, guarded so that no other
@@ -18,8 +17,8 @@ rule and no other workspace can use them.
 
 - One definition of "a banned comment", used by the lint rule, the gate and
   the removal script.
-- A ratchet that holds for every first-party source tree, including the ones
-  ESLint does not lint, and that a hand-edited baseline cannot defeat.
+- A ratchet that holds for every first-party source tree, including files outside
+  local lint selections, and that a hand-edited baseline cannot defeat.
 - Comment removal that cannot change code.
 
 **Non-Goals:**
@@ -30,19 +29,16 @@ rule and no other workspace can use them.
 
 ## Decisions
 
-### D1. An ESLint rule plus a standalone gate
+### D1. An Oxlint rule and an independent tree comparison
 
-The rule gives feedback where ESLint already runs: the editor, the agent edit
-hook, pre-commit and each workspace's `lint`. It cannot be the whole ratchet,
-because ESLint does not lint `scripts/`, `tests/` or the root files, and
-because a rule sees one file at one moment and cannot tell whether a count
-went up.
+The lint rule checks a file against its current allowance. The independent
+gate compares the comments themselves with the base so a replacement cannot
+hide behind a deletion.
 
 `scripts/verify/comment-ratchet.mjs` parses every tracked source file in
 scope with the same parser and the same definition
 (`bannedComments` in `tooling/eslint-config/no-comments.mjs`). It does not
-depend on ESLint's configuration, so it keeps working when the linter
-changes.
+depend on the active lint configuration.
 
 Alternative considered: ESLint's native bulk suppressions. Rejected. They
 exist only where ESLint runs, the shared file is guarded for six other rules,
@@ -50,8 +46,8 @@ and the mechanism is part of what the Oxlint migration replaces.
 
 ### D2. The ratchet compares trees, not baselines
 
-For each file changed since the base, the gate counts the banned comments in
-the file now and in its base version. The count must not be higher. A renamed
+For each file changed since the base, the gate compares ordinary comments with
+their base text and multiplicity. No new text or extra copy is permitted. A renamed
 file is compared with the file it was renamed from, so a rename keeps its
 comments. A new file must have none.
 

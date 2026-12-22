@@ -65,7 +65,7 @@ const keys = [
 
 function serializeAdminCrmReportCsv(
   report: ReturnType<typeof buildReportResponse>,
-  tenantId = assignment.tenantId as string,
+  tenantId: string = assignment.tenantId,
   fields = keys,
 ) {
   return serialize(

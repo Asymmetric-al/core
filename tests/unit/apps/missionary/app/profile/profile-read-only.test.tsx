@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 
-import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
-import pagesRouter from "next/router";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -18,7 +15,6 @@ import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
 
 // The real uploader renders its trigger; only its storage client is stubbed.
 
-// The live preview's give button reads the router.
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
 
@@ -92,11 +88,9 @@ function describedBy(element: HTMLElement) {
 async function loseWriteAccess() {
   render(
     <DraftTestProvider>
-      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
-        <QueryProvider>
-          <ProfilePageClient />
-        </QueryProvider>
-      </AppRouterContext>
+      <QueryProvider>
+        <ProfilePageClient />
+      </QueryProvider>
     </DraftTestProvider>,
   );
 
@@ -169,4 +163,36 @@ test("keeps the photo uploads focusable but unusable, and says why", async () =>
   expect(describedBy(withdraw)).toContain(notice.id);
 
   await waitFor(() => expect(openPicker).not.toHaveBeenCalled());
+});
+
+test("keeps the giving page header and preview to what the public page shows", async () => {
+  render(
+    <DraftTestProvider>
+      <QueryProvider>
+        <ProfilePageClient />
+      </QueryProvider>
+    </DraftTestProvider>,
+  );
+
+  await screen.findByRole("textbox", { name: "Phone" });
+  expect(
+    screen.getByText("Edit what supporters can see on your giving page."),
+  ).toBeTruthy();
+  expect(screen.queryAllByText(/isn’t live|isn't live|not live/i)).toHaveLength(
+    0,
+  );
+
+  const preview = document.querySelector<HTMLElement>(
+    "[data-giving-page-preview]",
+  );
+
+  assert.isNotNull(preview);
+  expect(within(preview).getByRole("heading", { level: 2 }).textContent).toBe(
+    "Support this work",
+  );
+  expect(preview.textContent).not.toMatch(/Ada|Lovelace|AL|London/);
+  expect(within(preview).getByText("Analytical engines")).toBeTruthy();
+  expect(preview.hasAttribute("inert")).toBe(true);
+  expect(preview.querySelector("input, button, a, form")).toBeNull();
+  expect(preview.textContent).not.toMatch(/USD|Give|Updates/);
 });
