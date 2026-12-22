@@ -1586,6 +1586,155 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("shows a run's dispatch state until it is dispatched, then the state of the organization's own record", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave3 run states A");
+        const B = await eveOrg(db, "Wave3 run states B");
+        const staff = await caller(db, A, "staff");
+
+        const run = async (
+          status: string,
+          subjectType: string,
+          subjectId: string = randomUUID(),
+        ) => {
+          await db.query(
+            `INSERT INTO public.workflow_dispatch_requests
+               (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status)
+             VALUES ($1, 'giving', 'giving/test', $2, $3, $4, $5)`,
+            [A, subjectType, subjectId, `wave3-${randomUUID()}`, status],
+          );
+
+          return subjectId;
+        };
+
+        const saga = async (tenant: string, status: string) => {
+          const id = randomUUID();
+          await db.query(
+            `INSERT INTO public.donation_saga_outbox
+               (id, tenant_id, donation_id, donor_id, amount, idempotency_key, status, kind)
+             VALUES ($1, $2, $3, $4, 100, $5, $6, 'legacy_saga')`,
+            [id, tenant, randomUUID(), randomUUID(), `wave3-${id}`, status],
+          );
+
+          return id;
+        };
+
+        const stripeEvent = async (status: string) => {
+          const id = randomUUID();
+          await db.query(
+            `INSERT INTO public.stripe_raw_events
+               (id, tenant_id, stripe_event_id, event_type, payload_sha256, processing_status)
+             VALUES ($1, $2, $3, 'fixture', 'fixture', $4)`,
+            [id, A, `evt_${id}`, status],
+          );
+
+          return id;
+        };
+
+        const email = async (bodyStatus: string, messageId: string | null) => {
+          const id = randomUUID();
+          await db.query(
+            `INSERT INTO public.email_inbound_messages
+               (id, tenant_id, resend_email_id, event_type, from_email, payload, body_retrieval_status, support_message_id)
+             VALUES ($1, $2, $3, 'email.received', 'giver@example.test', '{}'::jsonb, $4, $5)`,
+            [id, A, `re_${id}`, bodyStatus, messageId],
+          );
+
+          return id;
+        };
+
+        await db.query("SET LOCAL session_replication_role = replica");
+
+        const held = await email("available", null);
+        const released = await email("available", null);
+        const delivered = await email("available", "message-1");
+        await db.query(
+          `INSERT INTO public.support_inbound_routing_reviews
+             (tenant_id, inbound_email_id, status, reason, candidate_inbox_ids)
+           VALUES ($1, $2, 'pending', 'no_route', '{}'),
+                  ($1, $3, 'resolved', 'no_route', '{}'),
+                  ($1, $4, 'pending', 'no_route', '{}')`,
+          [A, held, released, delivered],
+        );
+
+        const outbox = "donation_saga_outbox";
+        const raw = "stripe_raw_event";
+        const inbound = "email_inbound_message";
+        const finished = await saga(A, "completed");
+
+        const expected = [
+          [await run("pending", outbox, finished), "dispatching"],
+          [await run("failed", "fixture"), "retrying"],
+          [await run("dead_letter", "fixture"), "dead_letter"],
+          [await run("dispatched", "fixture"), "processing"],
+          [
+            await run("dispatched", outbox, await saga(A, "completed")),
+            "completed",
+          ],
+          [
+            await run("dispatched", outbox, await saga(A, "failed")),
+            "retrying",
+          ],
+          [
+            await run("dispatched", outbox, await saga(A, "dead_letter")),
+            "dead_letter",
+          ],
+          [
+            await run("dispatched", outbox, await saga(A, "pending")),
+            "processing",
+          ],
+          [
+            await run("dispatched", outbox, await saga(B, "completed")),
+            "processing",
+          ],
+          [
+            await run("dispatched", raw, await stripeEvent("processed")),
+            "completed",
+          ],
+          [
+            await run("dispatched", raw, await stripeEvent("ignored")),
+            "completed",
+          ],
+          [
+            await run("dispatched", raw, await stripeEvent("failed")),
+            "retrying",
+          ],
+          [
+            await run("dispatched", raw, await stripeEvent("dead_letter")),
+            "dead_letter",
+          ],
+          [
+            await run("dispatched", raw, await stripeEvent("received")),
+            "processing",
+          ],
+          [await run("dispatched", inbound, delivered), "completed"],
+          [await run("dispatched", inbound, held), "action_required"],
+          [await run("dispatched", inbound, released), "processing"],
+          [
+            await run("dispatched", inbound, await email("failed", null)),
+            "failed",
+          ],
+        ];
+
+        await db.query("SET LOCAL session_replication_role = origin");
+
+        const summaries = await asCaller(
+          db,
+          staff,
+          "SELECT subject_id, state FROM public.admin_workflow_run_summaries()",
+        );
+
+        expect(summaries.ok, summaries.message ?? "").toBe(true);
+        expect(
+          new Map(
+            summaries.rows.map((row) => [
+              readText(readColumn(row, "subject_id")),
+              readText(readColumn(row, "state")),
+            ]),
+          ),
+        ).toEqual(new Map(expected.map(([id, state]) => [id, state])));
+      }));
+
     it("W4 (review N5): the workflow summary reader gates on the admin.dashboard.access capability", () =>
       inTx(db, async () => {
         const body = await db.query(
