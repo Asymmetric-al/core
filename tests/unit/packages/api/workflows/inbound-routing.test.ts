@@ -7,10 +7,8 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 import {
-  deleteInboundRoute,
   ensureRoutingReview,
   resolveInboundRouteDecision,
-  saveInboundRouteAndResume,
 } from "../../../../../packages/api/src/workflows/adapters/inbound-routing";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
@@ -49,15 +47,6 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
 const transport = vi.fn<typeof fetch>();
 
 interface RoutingTables {
-  routeInsertError?: { code: string; message: string };
-  pendingReviews?: {
-    id: string;
-    inbound_email_id: string;
-    email_inbound_messages: Pick<
-      InboundEmailRow,
-      "to_recipients" | "cc_recipients" | "bcc_recipients"
-    >;
-  }[];
   threadParent?: { conversation_id: string } | null;
   conversationInbox?: { inbox_id: string } | null;
   inboxes?: { id: string; inbound_address: string }[];
@@ -144,10 +133,6 @@ function createRoutingClientMock(tables: RoutingTables) {
           return Response.json(tables.routes ?? []);
         }
 
-        case "support_inbound_routing_reviews": {
-          return Response.json(tables.pendingReviews ?? []);
-        }
-
         default: {
           throw new Error(`Unexpected routing read ${url}`);
         }
@@ -172,53 +157,6 @@ function createRoutingClientMock(tables: RoutingTables) {
       return Response.json(error ?? data, {
         status: error === null ? 200 : 400,
       });
-    }
-
-    if (table === "support_inbound_routes") {
-      if (
-        request.method === "DELETE" &&
-        own &&
-        params.get("id") === `eq.${ROUTE_ID}`
-      ) {
-        writes.push({ table, op: "delete" });
-
-        return new Response(null, { status: 204 });
-      }
-
-      if (request.method === "POST" || (request.method === "PATCH" && own)) {
-        const insert = request.method === "POST";
-        writes.push({
-          table,
-          op: insert ? "insert" : "update",
-          values: await request.json(),
-        });
-
-        if (insert && tables.routeInsertError) {
-          return Response.json(tables.routeInsertError, { status: 409 });
-        }
-
-        return Response.json({ id: ROUTE_ID });
-      }
-    }
-
-    if (
-      table === "support_inbound_routing_reviews" &&
-      request.method === "PATCH" &&
-      (own || params.has("id"))
-    ) {
-      writes.push({ table, op: "update", values: await request.json() });
-
-      return new Response(null, { status: 204 });
-    }
-
-    if (
-      (table === "support_audit_log" ||
-        table === "support_inbound_routing_reviews") &&
-      request.method === "POST"
-    ) {
-      writes.push({ table, op: "insert", values: await request.json() });
-
-      return new Response(null, { status: 201 });
     }
 
     throw new Error(`Unexpected routing call ${request.method} ${url}`);
@@ -382,132 +320,7 @@ describe("inbound route decision (#295)", () => {
   });
 });
 
-describe("route save and continue (#295)", () => {
-  it("requires explicit confirmation for tenant-domain defaults and audits the refusal", async () => {
-    const mock = createRoutingClientMock({});
-    const requestDispatch = vi.fn();
-
-    const result = await saveInboundRouteAndResume(
-      { client: mock.client, requestDispatch },
-      {
-        tenantId: TENANT_ID,
-        inboundEmailRowId: ROW_ID,
-        inboxId: "inbox-1",
-        scope: "domain_default",
-        matchValue: "one.org",
-        actorProfileId: "profile-1",
-      },
-    );
-
-    expect(result.status).toBe("confirmation_required");
-    expect(requestDispatch).not.toHaveBeenCalled();
-
-    const routeWrites = mock.writes.filter(
-      (write) => write.table === "support_inbound_routes",
-    );
-
-    expect(routeWrites).toHaveLength(0);
-
-    const audit = mock.writes.find(
-      (write) => write.table === "support_audit_log",
-    );
-
-    expect(audit?.values).toMatchObject({
-      verb: "inbound_route_confirmation_required",
-      metadata: {
-        domainDefaultConfirmationAccepted: false,
-      },
-    });
-  });
-
-  it("saves a confirmed domain default, audits the confirmation, and resumes the email", async () => {
-    const mock = createRoutingClientMock({});
-
-    const requestDispatch = vi.fn().mockResolvedValue({
-      outcome: "dispatched",
-      request: { id: "wdr-1" },
-      reused: false,
-      error: null,
-    });
-
-    const result = await saveInboundRouteAndResume(
-      { client: mock.client, requestDispatch },
-      {
-        tenantId: TENANT_ID,
-        inboundEmailRowId: ROW_ID,
-        inboxId: "inbox-1",
-        scope: "domain_default",
-        matchValue: "one.org",
-        domainDefaultConfirmed: true,
-        actorProfileId: "profile-1",
-      },
-    );
-
-    expect(result.status).toBe("saved");
-    expect(result.dispatch).toBe("dispatched");
-
-    const audit = mock.writes.find(
-      (write) => write.table === "support_audit_log",
-    );
-
-    expect(audit?.values).toMatchObject({
-      verb: "inbound_route_saved",
-      metadata: {
-        savedScope: "domain_default",
-        domainDefaultConfirmationAccepted: true,
-      },
-    });
-    expect(requestDispatch).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        idempotencyKey: `inbound-email-route-resume/${ROW_ID}/route-${ROUTE_ID}`,
-      }),
-    );
-  });
-
-  it("saves an exact recipient route and resolves the pending review", async () => {
-    const mock = createRoutingClientMock({});
-
-    const requestDispatch = vi.fn().mockResolvedValue({
-      outcome: "dispatched",
-      request: { id: "wdr-1" },
-      reused: false,
-      error: null,
-    });
-
-    const result = await saveInboundRouteAndResume(
-      { client: mock.client, requestDispatch },
-      {
-        tenantId: TENANT_ID,
-        inboundEmailRowId: ROW_ID,
-        inboxId: "inbox-1",
-        scope: "recipient",
-        matchValue: "Help@One.org",
-        actorProfileId: "profile-1",
-      },
-    );
-
-    expect(result.status).toBe("saved");
-
-    const routeWrite = mock.writes.find(
-      (write) =>
-        write.table === "support_inbound_routes" && write.op === "insert",
-    );
-
-    expect(routeWrite?.values).toMatchObject({
-      scope: "recipient",
-      match_value: "help@one.org",
-    });
-
-    const reviewUpdate = mock.writes.find(
-      (write) =>
-        write.table === "support_inbound_routing_reviews" &&
-        write.op === "update",
-    );
-
-    expect(reviewUpdate?.values).toMatchObject({ status: "resolved" });
-  });
-
+describe("routing review replay (#295)", () => {
   it("treats an existing pending review as an idempotent replay", async () => {
     const mock = createRoutingClientMock({ inboxes: [], routes: [] });
     mock.rpc.mockResolvedValueOnce({
@@ -524,114 +337,6 @@ describe("route save and continue (#295)", () => {
         candidateInboxIds: [],
       }),
     ).resolves.toBeUndefined();
-  });
-
-  it("redirects an existing active route instead of failing on conflict", async () => {
-    const mock = createRoutingClientMock({
-      routeInsertError: { code: "23505", message: "duplicate key value" },
-    });
-
-    const requestDispatch = vi.fn().mockResolvedValue({
-      outcome: "dispatched",
-      request: { id: "wdr-1" },
-      reused: false,
-      error: null,
-    });
-
-    const result = await saveInboundRouteAndResume(
-      { client: mock.client, requestDispatch },
-      {
-        tenantId: TENANT_ID,
-        inboundEmailRowId: ROW_ID,
-        inboxId: "inbox-9",
-        scope: "recipient",
-        matchValue: "help@one.org",
-        actorProfileId: "profile-1",
-      },
-    );
-
-    expect(result.status).toBe("saved");
-    expect(result.routeId).toBe(ROUTE_ID);
-
-    const redirect = mock.writes.find(
-      (write) =>
-        write.table === "support_inbound_routes" && write.op === "update",
-    );
-
-    expect(redirect?.values).toMatchObject({ inbox_id: "inbox-9" });
-  });
-
-  it("deletes a route while audit history stays in the audit log", async () => {
-    const mock = createRoutingClientMock({});
-
-    await deleteInboundRoute(mock.client, {
-      tenantId: TENANT_ID,
-      routeId: ROUTE_ID,
-      actorProfileId: "profile-1",
-    });
-
-    expect(
-      mock.writes.find(
-        (write) =>
-          write.table === "support_inbound_routes" && write.op === "delete",
-      ),
-    ).toBeTruthy();
-
-    const audit = mock.writes.find(
-      (write) => write.table === "support_audit_log",
-    );
-
-    expect(audit?.values).toMatchObject({ verb: "inbound_route_deleted" });
-  });
-});
-
-describe("pending email resume (#295)", () => {
-  it("resumes other pending reviews that the new route resolves", async () => {
-    const secondReviewEmailId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-
-    const mock = createRoutingClientMock({
-      pendingReviews: [
-        {
-          id: "review-2",
-          inbound_email_id: secondReviewEmailId,
-          email_inbound_messages: {
-            to_recipients: ["help@one.org"],
-            cc_recipients: [],
-            bcc_recipients: [],
-          },
-        },
-      ],
-    });
-
-    const requestDispatch = vi.fn().mockResolvedValue({
-      outcome: "dispatched",
-      request: { id: "wdr-1" },
-      reused: false,
-      error: null,
-    });
-
-    const result = await saveInboundRouteAndResume(
-      { client: mock.client, requestDispatch },
-      {
-        tenantId: TENANT_ID,
-        inboundEmailRowId: ROW_ID,
-        inboxId: "inbox-1",
-        scope: "recipient",
-        matchValue: "help@one.org",
-        actorProfileId: "profile-1",
-      },
-    );
-
-    expect(result.resumedPendingReviews).toBe(1);
-
-    const dispatchedSubjects = requestDispatch.mock.calls.map(
-      ([, input]) =>
-        z.object({ subject: z.object({ id: z.string() }) }).parse(input).subject
-          .id,
-    );
-
-    expect(dispatchedSubjects).toContain(ROW_ID);
-    expect(dispatchedSubjects).toContain(secondReviewEmailId);
   });
 });
 

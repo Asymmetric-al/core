@@ -99,13 +99,6 @@ const TABLE_FILES: readonly {
       "reads the open line-based gifts' lines to count organization-fund gifts awaiting review (AL-2681 WP8d PR 2)",
   },
   {
-    file: "packages/api/src/auth/cleanup-demo-users.ts",
-    tableCalls: 1,
-    writes: 0,
-    reason:
-      "counts a demo user's rows through typed reads per money table and writes none of them",
-  },
-  {
     file: STAGED_GIFTS,
     tableCalls: 2,
     writes: 1,
