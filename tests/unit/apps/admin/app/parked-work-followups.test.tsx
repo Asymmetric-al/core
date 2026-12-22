@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
 const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -33,6 +34,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
+
+const recordGift = { name: "Record verified payment as a gift" };
 
 const operation = {
   id: "create",
@@ -72,31 +75,42 @@ test("offers adoption on the owning operation and independent case only", async 
     decisionOperationId: undefined,
   };
 
-  request.mockImplementation(async () =>
-    Response.json({ items: [operation, linked, independent], next: null }),
+  const cancellation = {
+    ...operation,
+    id: "cancel",
+    requestKind: "cancel_payment",
+    evidenceStatus: "canceled",
+  };
+
+  request.mockResolvedValue(
+    Response.json({
+      items: [operation, linked, independent, cancellation],
+      next: null,
+    }),
   );
 
   const ui = show();
-  const rows = await ui.findAllByRole("listitem");
 
-  const row = rows[0];
-  assert.isDefined(row);
+  const [owner, duplicate, separate, canceled] =
+    await ui.findAllByRole("listitem");
+
+  assert.isDefined(owner);
+  assert.isDefined(duplicate);
+  assert.isDefined(separate);
+  assert.isDefined(canceled);
+  expect(within(owner).getByRole("button", recordGift)).toBeTruthy();
+  expect(within(duplicate).queryByRole("button")).toBeNull();
+  expect(within(duplicate).getByText(/linked.*operation/i)).toBeTruthy();
+  expect(within(separate).getByRole("button", recordGift)).toBeTruthy();
+  expect(within(canceled).queryByRole("button", recordGift)).toBeNull();
+  fireEvent.click(
+    within(canceled).getByRole("button", { name: "Confirm cancellation" }),
+  );
   expect(
-    within(row).getByRole("button", { name: "Adopt collection" }),
+    within(canceled).getByRole("group", { name: "Confirm cancellation" }),
   ).toBeTruthy();
-  const row1 = rows[1];
-  assert.isDefined(row1);
-  expect(
-    within(row1).queryByRole("button", { name: "Adopt collection" }),
-  ).toBeNull();
-  const row2 = rows[1];
-  assert.isDefined(row2);
-  expect(within(row2).getByText(/linked.*operation/i)).toBeTruthy();
-  const row3 = rows[2];
-  assert.isDefined(row3);
-  expect(
-    within(row3).getByRole("button", { name: "Adopt collection" }),
-  ).toBeTruthy();
+  fireEvent.click(within(separate).getByRole("button", recordGift));
+  expect(within(separate).getByRole("group", recordGift)).toBeTruthy();
 });
 
 test("shows only eligible directory options for this parked collection", async () => {
@@ -130,7 +144,7 @@ test("shows only eligible directory options for this parked collection", async (
     return Response.json({ items: [held], next: null });
   });
   const ui = show();
-  fireEvent.click(await ui.findByRole("button", { name: "Adopt collection" }));
+  fireEvent.click(await ui.findByRole("button", recordGift));
   fireEvent.click(await ui.findByRole("combobox", { name: "Fund" }));
   await ui.findByRole("option", { name: "Field education" });
   expect(ui.queryByRole("option", { name: "Closed fund" })).toBeNull();
@@ -184,9 +198,7 @@ test.each(["generation drift", "already decided", "evidence refusal"])(
       });
     });
     const ui = show();
-    fireEvent.click(
-      await ui.findByRole("button", { name: "Adopt collection" }),
-    );
+    fireEvent.click(await ui.findByRole("button", recordGift));
     fireEvent.change(ui.getByLabelText("Decision reason"), {
       target: { value: "Reviewed evidence" },
     });
@@ -205,7 +217,7 @@ test.each(["generation drift", "already decided", "evidence refusal"])(
     expect(ui.queryByLabelText("Decision reason") === null).toBe(stale);
 
     if (scenario === "generation drift") {
-      fireEvent.click(ui.getByRole("button", { name: "Adopt collection" }));
+      fireEvent.click(ui.getByRole("button", recordGift));
     }
 
     const reason = ui.queryByLabelText("Decision reason");
@@ -403,3 +415,228 @@ test.each(["adopted", "failed"] as const)(
     }
   },
 );
+
+function sentDecisions() {
+  return request.mock.calls
+    .filter(([, options]) => options?.method === "POST")
+    .map(([, options]) =>
+      z.json().parse(JSON.parse(z.string().parse(options?.body))),
+    );
+}
+
+type Queue = ReturnType<typeof show>;
+
+async function openDecision(ui: Queue, name?: string) {
+  const item = within(await ui.findByRole("listitem"));
+  fireEvent.click(item.getByRole("button", { name }));
+  fireEvent.change(item.getByLabelText("Decision reason"), {
+    target: { value: "Reviewed the signed evidence" },
+  });
+  fireEvent.click(
+    item.getByRole("checkbox", { name: "Confirm this decision" }),
+  );
+}
+
+function holdCollection(collectedAmount: number, collectedCurrency: string) {
+  request.mockImplementation(async (url, options) => {
+    const path = new URL(url, "http://localhost");
+
+    if (options?.method === "POST") {
+      return Response.json({ outcome: "adopted" });
+    }
+
+    if (path.pathname === "/api/admin/funds") {
+      return Response.json({
+        funds: [
+          { id: "field", name: "Field education" },
+          { id: "water", name: "Clean water" },
+        ],
+      });
+    }
+
+    if (path.pathname === "/api/admin/missionaries") {
+      return Response.json({
+        missionaries: [{ id: "ada", profile: { full_name: "Ada Field" } }],
+      });
+    }
+
+    if (path.searchParams.has("target")) {
+      return Response.json(["field", "water", "ada"]);
+    }
+
+    return Response.json({
+      items: [
+        {
+          ...operation,
+          requiresLines: true,
+          amount: 10_300,
+          currency: "usd",
+          collectedAmount,
+          collectedCurrency,
+        },
+      ],
+      next: null,
+    });
+  });
+}
+
+function allocate(ui: Queue, index: number, amount: string) {
+  const field = ui.getAllByLabelText(/^Amount \(/)[index];
+  assert.isDefined(field);
+  fireEvent.change(field, { target: { value: amount } });
+}
+
+async function choose(ui: Queue, index: number, label: string, name: string) {
+  const select = ui.getAllByRole("combobox", { name: label })[index];
+  assert.isDefined(select);
+  fireEvent.click(select);
+  fireEvent.click(await ui.findByRole("option", { name }));
+}
+
+test("keeps Save disabled until the allocations equal the verified capture, then sends those lines", async () => {
+  holdCollection(7805, "usd");
+  const ui = show();
+  await openDecision(ui);
+  expect(ui.getByText("Verified collection $78.05")).toBeTruthy();
+  const save = ui.getByRole("button", { name: "Save decision" });
+  await choose(ui, 0, "Fund", "Field education");
+
+  for (const amount of ["103.00", "78.06", "78.04", "50.00"]) {
+    allocate(ui, 0, amount);
+    expect(save, amount).toHaveProperty("disabled", true);
+  }
+
+  fireEvent.click(ui.getByRole("button", { name: "Add allocation" }));
+  allocate(ui, 1, "28.05");
+  expect(save, "no destination").toHaveProperty("disabled", true);
+  await choose(ui, 1, "Fund", "Clean water");
+  expect(save).toHaveProperty("disabled", false);
+
+  for (const [first, second] of [
+    ["50.00", "28.04"],
+    ["78.05", "0.00"],
+    ["100.00", "-21.95"],
+    ["78.05", ""],
+  ] as const) {
+    allocate(ui, 0, first);
+    allocate(ui, 1, second);
+    expect(save, `${first} and "${second}"`).toHaveProperty("disabled", true);
+  }
+
+  allocate(ui, 0, "50.00");
+  allocate(ui, 1, "28.05");
+  fireEvent.click(save);
+  await ui.findByText("Verified outcome recorded.");
+  expect(sentDecisions()).toEqual([
+    {
+      kind: "operation",
+      id: "create",
+      generation: 1,
+      action: "adopt",
+      reason: "Reviewed the signed evidence",
+      confirmed: true,
+      eventId: "event",
+      lines: [
+        { fund_id: "field", amount: 5000 },
+        { fund_id: "water", amount: 2805 },
+      ],
+    },
+  ]);
+});
+
+test("reads a yen collection in whole yen and sends a missionary's line as a missionary's", async () => {
+  holdCollection(7805, "jpy");
+  const ui = show();
+  await openDecision(ui);
+  expect(ui.getByText("Verified collection ¥7,805")).toBeTruthy();
+  expect(ui.getByLabelText("Amount (JPY)")).toBeTruthy();
+  const save = ui.getByRole("button", { name: "Save decision" });
+  await choose(ui, 0, "Fund", "Field education");
+  allocate(ui, 0, "78.05");
+  expect(save, "read as dollars").toHaveProperty("disabled", true);
+  allocate(ui, 0, "7805");
+  expect(save).toHaveProperty("disabled", false);
+  await choose(ui, 0, "Destination type", "Missionary");
+  expect(save, "the fund is no longer the destination").toHaveProperty(
+    "disabled",
+    true,
+  );
+  await choose(ui, 0, "Missionary", "Ada Field");
+  fireEvent.click(save);
+  await ui.findByText("Verified outcome recorded.");
+  expect(sentDecisions()).toMatchObject([
+    { lines: [{ missionary_id: "ada", amount: 7805 }] },
+  ]);
+});
+
+test("sends the same reviewed retry again after a refusal", async () => {
+  request.mockImplementation(async (_url, options) => {
+    if (options?.method === "POST") {
+      return sentDecisions().length === 1
+        ? Response.json({ error: "Review the evidence." }, { status: 409 })
+        : Response.json({ outcome: "retried" });
+    }
+
+    return Response.json({
+      items: [
+        {
+          ...operation,
+          state: "dead_letter",
+          generation: 3,
+          evidenceStatus: undefined,
+          evidenceEventId: undefined,
+        },
+      ],
+      next: null,
+    });
+  });
+  const ui = show();
+  await openDecision(ui, "Retry operation");
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+  await ui.findByText("Review the evidence.");
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+  await ui.findByText("Operation queued for retry.");
+
+  const decision = {
+    kind: "operation",
+    id: "create",
+    generation: 3,
+    action: "retry",
+    reason: "Reviewed the signed evidence",
+    confirmed: true,
+  };
+
+  expect(sentDecisions()).toEqual([decision, decision]);
+});
+
+test("abandons a cancellation with the signed payment that overtook it", async () => {
+  request.mockImplementation(async (_url, options) =>
+    options?.method === "POST"
+      ? Response.json({ outcome: "abandoned" })
+      : Response.json({
+          items: [
+            {
+              ...operation,
+              state: "dead_letter",
+              requestKind: "cancel_payment",
+            },
+          ],
+          next: null,
+        }),
+  );
+  const ui = show();
+  await openDecision(ui);
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+  await ui.findByText("Operation abandoned.");
+  expect(sentDecisions()).toEqual([
+    {
+      kind: "operation",
+      id: "create",
+      generation: 1,
+      action: "abandon",
+      reason: "Reviewed the signed evidence",
+      confirmed: true,
+      eventId: "event",
+    },
+  ]);
+});

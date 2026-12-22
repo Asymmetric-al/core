@@ -2854,10 +2854,37 @@
   {
     "file": "packages/api/src/shared/with-operation.ts",
     "scope": "production",
-    "line": 376,
-    "column": 35,
+    "line": 354,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "openCallerSession",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/shared/with-operation.ts",
+    "scope": "production",
+    "line": 381,
+    "column": 31,
     "kind": "call",
     "name": "createRequestSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/shared/with-operation.ts",
+    "scope": "production",
+    "line": 410,
+    "column": 29,
+    "kind": "call",
+    "name": "openCallerSession",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/shared/with-operation.ts",
+    "scope": "production",
+    "line": 436,
+    "column": 35,
+    "kind": "call",
+    "name": "openCallerSession",
     "database": "generated"
   },
   {
@@ -6174,6 +6201,46 @@
     "scope": "test",
     "line": 2728,
     "column": 27,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 86,
+    "column": 14,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 106,
+    "column": 21,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 124,
+    "column": 29,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 209,
+    "column": 21,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",
@@ -13763,7 +13830,7 @@
   {
     "file": "tests/unit/packages/api/eve-operator-lockdown.test.ts",
     "scope": "test",
-    "line": 250,
+    "line": 273,
     "column": 42,
     "kind": "call",
     "name": "emptyAdminClient",

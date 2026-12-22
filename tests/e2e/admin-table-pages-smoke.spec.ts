@@ -131,7 +131,7 @@ async function verifyBypassCrmRefusal(
   }
 
   await expect(
-    page.getByText("A Supabase session is required.").first(),
+    page.getByRole("alert").filter({ hasText: "Access required" }),
   ).toBeVisible({ timeout: 120_000 });
 }
 

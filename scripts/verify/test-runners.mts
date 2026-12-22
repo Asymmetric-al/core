@@ -1,0 +1,201 @@
+import path from "node:path";
+
+import { z } from "zod";
+
+import {
+  inRootVitest,
+  isOracleFile,
+  isTestFile,
+} from "./tests-naming-changes.mjs";
+
+export const manualTestsFile = "tooling/quality/manual-tests.json";
+
+type ReadFile = (file: string) => string;
+
+type Filter = { tag?: string | undefined; leftOut?: string | undefined };
+
+type Collector = Filter & { glob: string };
+
+const SHARED_SPECS = "tests/e2e";
+
+const CHECKS_THAT_ONLY_NAME_TESTS = "scripts/verify/";
+
+const DEFAULT_CONFIGS = new Set(["playwright.config.ts", "vitest.config.mts"]);
+
+const START_OF_A_JOB = /^(?= {2}[\w-]+:)/m;
+
+const JOB_THAT_MAY_NEVER_RUN =
+  /^ {4}if: (?:>-?\n(?: {6,}.*\n)*? {6,})?(?:.*\bvars\.|(?:\$\{\{ *)?false\b)/m;
+
+const RUN_STEP = /^( *)(?:- )?run: *(?:[|>][-+]?\n((?:\1 .*\n| *\n)+)|(.+))/gm;
+
+const COMMENT_LINE = /^\s*(?:#|\/\/|\/?\*).*$/gm;
+
+const PACKAGE_SCRIPT = /\bbun run ([\w:-]+)/g;
+
+const SCRIPT_FILE =
+  /\b(?:node|bun|bash)\s+(?:-\S+\s+)*((?:scripts|\.github)\/[\w./-]+)/g;
+
+const RUNNER_CONFIG =
+  /(?:[\w.-]+\/)*(?:playwright|vitest)[\w.-]*\.config\.m?ts/g;
+
+const TEST_GLOB = /[\w*{},./-]*\.(?:test|spec)\.[cm]?[jt]sx?\b/g;
+
+const TEMPLATE_VALUE = /\$\{\w+\}/g;
+
+const TAG = /--grep[= ]["']?(@[\w-]+)/;
+
+const LEFT_OUT = /--grep-invert[= ]["']([^"']+)/;
+
+const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
+
+const reasonsSchema = z.record(
+  z.string(),
+  z.string().min(20, "Say why CI leaves it out and how to run it"),
+);
+
+const found = (text: string, pattern: RegExp) =>
+  [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
+
+function ciCollectors(files: readonly string[], read: ReadFile) {
+  const { scripts } = scriptsSchema.parse(JSON.parse(read("package.json")));
+  const collectors: Collector[] = [];
+  const visited = new Set<string>();
+
+  const visit = (source: string, text: string, inherited: Filter = {}) => {
+    const visitKey = JSON.stringify([source, inherited]);
+
+    if (visited.has(visitKey)) {
+      return;
+    }
+
+    visited.add(visitKey);
+
+    for (const command of text
+      .replaceAll("\\\n", " ")
+      .replaceAll(COMMENT_LINE, "")
+      .split(/\n|&&|;/)) {
+      const own = TAG.exec(command)?.[1];
+
+      const filter = {
+        tag: own ?? inherited.tag,
+        leftOut: LEFT_OUT.exec(command)?.[1] ?? inherited.leftOut,
+      };
+
+      const globs = found(command, TEST_GLOB);
+
+      if (own && command.includes("cli.js test") && globs.length === 0) {
+        globs.push(`${SHARED_SPECS}/**`);
+      }
+
+      for (const name of found(command, PACKAGE_SCRIPT)) {
+        visit(name, scripts[name] ?? "", filter);
+      }
+
+      for (const file of [
+        ...found(command, SCRIPT_FILE),
+        ...found(command, RUNNER_CONFIG),
+      ]) {
+        if (
+          files.includes(file) &&
+          !DEFAULT_CONFIGS.has(file) &&
+          !file.startsWith(CHECKS_THAT_ONLY_NAME_TESTS)
+        ) {
+          const config = read(file).replaceAll(COMMENT_LINE, "");
+          const testDir = /\btestDir: "(.+)"/.exec(config)?.[1];
+          const directory = path.posix.join(file, "..", testDir ?? "");
+
+          if (testDir && directory !== SHARED_SPECS) {
+            const testMatch = found(
+              config.replaceAll(TEMPLATE_VALUE, "*"),
+              TEST_GLOB,
+            );
+
+            globs.push(
+              ...(testMatch.length > 0 ? testMatch : ["**"]).map((glob) =>
+                path.posix.join(directory, glob),
+              ),
+            );
+            visit(file, config.replaceAll(TEST_GLOB, ""), filter);
+          } else {
+            visit(file, config, filter);
+          }
+        }
+      }
+
+      collectors.push(...globs.map((glob) => ({ glob, ...filter })));
+    }
+  };
+
+  for (const file of files) {
+    const text = file.startsWith(".github/workflows/") ? read(file) : "";
+
+    for (const job of text.split(START_OF_A_JOB)) {
+      if (!JOB_THAT_MAY_NEVER_RUN.test(job)) {
+        for (const [step, , block, line] of job.matchAll(RUN_STEP)) {
+          visit(step, block ?? line ?? "");
+        }
+      }
+    }
+  }
+
+  return collectors;
+}
+
+export function testRunnerProblems(files: readonly string[], read: ReadFile) {
+  const tests = files.filter(
+    (file) => isTestFile(file) || file.endsWith(".oracle.ts"),
+  );
+
+  const collectors = ciCollectors(files, read);
+
+  const manual = Object.keys(
+    reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
+  );
+
+  const selects = (file: string, { tag, leftOut }: Filter) =>
+    tag === undefined ||
+    read(file)
+      .split("\n")
+      .some(
+        (line) =>
+          line.includes(tag) &&
+          !(leftOut && new RegExp(leftOut).test(`${file} ${line}`)),
+      );
+
+  const inCi = (file: string) =>
+    inRootVitest(file) ||
+    isOracleFile(file) ||
+    collectors.some(
+      ({ glob, ...filter }) =>
+        path.matchesGlob(file, path.posix.join("**", glob)) &&
+        selects(file, filter),
+    );
+
+  const unlisted = tests.filter(
+    (file) =>
+      !manual.some((glob) => path.matchesGlob(file, glob)) && !inCi(file),
+  );
+
+  return [
+    ...unlisted.map(
+      (file) =>
+        `${file}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
+    ),
+    ...manual.flatMap((glob) => {
+      const listed = tests.filter((file) => path.matchesGlob(file, glob));
+
+      if (listed.length === 0) {
+        return [
+          `${glob}: ${manualTestsFile} lists it, but no such test exists`,
+        ];
+      }
+
+      return listed.flatMap((file) =>
+        inCi(file)
+          ? [`${file}: CI runs it, so take it off ${manualTestsFile}`]
+          : [],
+      );
+    }),
+  ];
+}

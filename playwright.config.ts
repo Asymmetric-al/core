@@ -45,7 +45,6 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/missionary-account-frame.spec.ts",
   "**/upload-crop.spec.ts",
   "**/donor-giving-history.spec.ts",
-  "**/mc-contributions-live-query.spec.ts",
   "**/n2-on-*.spec.ts",
   "**/public-release.spec.ts",
   "**/public-site-frames.spec.ts",
@@ -54,9 +53,7 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
 const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([
   "**/admin-*.spec.ts",
   "**/auth-demo-admin.spec.ts",
-  "**/auth-login-screen-admin.spec.ts",
   "**/auth-demo-missionary.spec.ts",
-  "**/auth-login-screen-missionary.spec.ts",
   "**/boneyard-smoke.spec.ts",
   "**/cms-*.spec.ts",
   "**/cms-local-happy-path.spec.ts",
@@ -322,7 +319,6 @@ function resolveWebServer() {
 const webServer = resolveWebServer();
 
 const donorAuthState = path.join(repositoryRoot, ".auth", "donor.json");
-const adminAuthState = path.join(repositoryRoot, ".auth", "admin.json");
 
 const reportDirectory =
   process.env.PLAYWRIGHT_REPORT_DIR || "playwright-report";
@@ -383,15 +379,6 @@ const config: PlaywrightTestConfig = {
         storageState: donorAuthState,
       },
       testMatch: ["**/upload-crop.spec.ts", "**/donor-giving-history.spec.ts"],
-    },
-    {
-      name: "chromium-admin",
-      use: {
-        ...devices["Desktop Chrome"],
-        baseURL: adminBaseURL,
-        storageState: adminAuthState,
-      },
-      testMatch: ["**/mc-contributions-live-query.spec.ts"],
     },
   ],
 };
