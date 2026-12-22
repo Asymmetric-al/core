@@ -22,6 +22,7 @@ import { readBrowserStores } from "./helpers/browser-stores";
 import {
   operatorDocumentProblems,
   readFailedRequest,
+  readFinishedResponse,
 } from "./helpers/operator-reads";
 import type { OperatorNavigation, Read } from "./helpers/operator-reads";
 import { withOwner } from "./helpers/request-scope-reads";
@@ -614,26 +615,10 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
             return { where, named, text: null, reason: "none" };
           }
 
-          try {
-            const headers = JSON.stringify(await response.allHeaders());
-            const body = (await response.body()).toString("utf-8");
-
-            return {
-              where,
-              named,
-              navigation: documents.get(request),
-              documentStatus: response.status(),
-              text: `${headers}\n${body}`,
-              reason: "",
-            };
-          } catch (error) {
-            const reason =
-              error instanceof Error
-                ? (error.message.split("\n")[0] ?? "")
-                : "";
-
-            return { where, named, text: null, reason };
-          }
+          return {
+            ...(await readFinishedResponse(response, where, named)),
+            navigation: documents.get(request),
+          };
         })(),
       );
     });
@@ -739,6 +724,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     await page.reload();
     await expect(page.getByText(VERIFIED)).toBeVisible();
 
+    navigation = "sign-out";
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.waitForURL((url) => url.pathname === "/login");
 
@@ -824,7 +810,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         seen
           .flatMap((read) => (read.noBrowserResponse ? [read.navigation] : []))
           .join(",") || "none"
-      }), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
+      }; ${seen.filter((read) => read.named && read.redirected !== undefined).length} redirected), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
     );
     expect(namedUnread, "operator responses that could not be read").toEqual(
       [],

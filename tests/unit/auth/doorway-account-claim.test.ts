@@ -460,6 +460,26 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     expect(h.consume).not.toHaveBeenCalled();
   });
 
+  it("lets the recipient check the claim after a lost reply without accepting a refused retry", async () => {
+    h.answer
+      .mockReturnValueOnce({ data: null, error: { message: "Lost reply" } })
+      .mockReturnValueOnce({ data: { status: "refused" }, error: null });
+    const submit = () => producer().act(context(), form({ step: "claim" }));
+    const lost = await submit();
+    expect(lost.status).toBe(503);
+    expect(clearsLanding(lost)).toBe(false);
+
+    const retry = await submit();
+    expect(retry.status).toBe(410);
+    expect(clearsLanding(retry)).toBe(true);
+    expect(retry.headers.get("location")).toBeNull();
+    const html = await retry.text();
+    expect(html).toContain('href="/auth/claim">Check your request</a>');
+    expect(html).not.toMatch(/donor-dashboard|already_redeemed|verified/);
+    expect(h.order).toEqual(["redeem_account_claim", "redeem_account_claim"]);
+    expect(h.advance).not.toHaveBeenCalled();
+  });
+
   it("answers an outage as unavailable and keeps the landing for a retry", async () => {
     h.answer.mockReturnValue({
       data: null,

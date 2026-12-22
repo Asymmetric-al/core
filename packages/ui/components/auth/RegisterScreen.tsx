@@ -32,6 +32,14 @@ export interface RegisterScreenProps {
   disabledNote?: string;
 }
 
+const CLOSED_REGISTRATION_NOTICE: Record<AppId, string> = {
+  admin: "Ask your administrator for an invitation to Mission Control.",
+  missionary:
+    "Ask your administrator for an invitation to the missionary workspace.",
+  donor:
+    "Self-service registration is not available for this portal. Please contact your administrator for access.",
+};
+
 const REGISTRATION_FAILED_MESSAGE =
   "Your account couldn’t be created. Try again in a moment.";
 
@@ -66,12 +74,13 @@ async function askCoreToRegister(
 }
 
 export function RegisterScreen({
+  appId,
   enabled,
   title = "Create account",
-  subtitle = "Create your account to continue",
+  subtitle = enabled ? "Create your account to continue" : undefined,
   loginHref = "/login",
   nextPath = null,
-  disabledNote = "Self-service registration is not available for this portal. Please contact your administrator for access.",
+  disabledNote = CLOSED_REGISTRATION_NOTICE[appId],
 }: RegisterScreenProps) {
   const [email, setEmail] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -125,7 +134,9 @@ export function RegisterScreen({
         <AuthCardHeader>
           <AuthMark />
           <AuthCardTitle>{title}</AuthCardTitle>
-          <AuthCardDescription>{subtitle}</AuthCardDescription>
+          {subtitle ? (
+            <AuthCardDescription>{subtitle}</AuthCardDescription>
+          ) : null}
         </AuthCardHeader>
         <AuthCardContent>
           {enabled ? (

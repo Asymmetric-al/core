@@ -1374,6 +1374,8 @@ describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a se
     "after a %s answer the next Give carries a new challenge token, never the spent one",
     async (status, body) => {
       donateAnswers = [{ status, body }, created()];
+      const refresh = Promise.withResolvers<() => void>();
+      turnstile.onRefresh = refresh.resolve;
       render(
         <CheckoutPageClient
           {...props(
@@ -1393,7 +1395,9 @@ describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a se
       }
 
       await waitFor(() => expect(donates()).toHaveLength(1));
-      await waitFor(() => expect(turnstile.resets).toBe(1));
+      const deliverChallenge = await refresh.promise;
+      await waitFor(() => expect(inert(giveButton())).toBe(false));
+      await act(async () => deliverChallenge());
       fireEvent.click(giveButton());
       await waitFor(() => expect(donates()).toHaveLength(2));
       expect(donates().map((c) => c.body.challengeToken)).toEqual([
@@ -1465,13 +1469,17 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
   it("a decline, then a corrected e-mail, then a second card: the card is tried under a new key", async () => {
     stripe.outcomes = ["decline", "succeed"];
     donateAnswers = [created(SECRET), created("pi_2_secret_def")];
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive("gail@exmaple.test");
     await screen.findByText(/Your card was declined/);
     fireEvent.change(screen.getByLabelText("Email"), {
       target: { value: "gail@example.test" },
     });
-    await waitFor(() => expect(turnstile.resets).toBe(1));
+    const deliverChallenge = await refresh.promise;
+    await waitFor(() => expect(inert(giveButton())).toBe(false));
+    await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
     await screen.findByText("Your gift was received.");
     expect(donates()).toHaveLength(2);
@@ -2709,13 +2717,15 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
   const notStarted = { status: 400, body: { error: "challenge_failed" } };
 
   it("this tab's own Give did not start; Give again with the same details does not start either: it says so again, never 'could not confirm'", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     donateAnswers = [notStarted, notStarted];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
     expect((await alerted()).textContent).toBe(NOT_STARTED);
-    await waitFor(() =>
-      expect(giveButton()).not.toHaveProperty("disabled", true),
-    );
+    const deliverChallenge = await refresh.promise;
+    await waitFor(() => expect(inert(giveButton())).toBe(false));
+    await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
     await waitFor(() => expect(donates()).toHaveLength(2));
     const entry18 = donates()[1];
@@ -6544,6 +6554,8 @@ describe("AL-2681: signed-in checkout collects legal name only when needsLegalNa
     };
     stripe.outcomes = ["decline", "succeed"];
     donateAnswers = [created(SECRET), created("pi_2_secret_def")];
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     render(<CheckoutPageClient {...signedInProps()} />);
     fireEvent.change(await screen.findByLabelText("First name"), {
       target: { value: "Ada" },
@@ -6561,7 +6573,9 @@ describe("AL-2681: signed-in checkout collects legal name only when needsLegalNa
     fireEvent.change(screen.getByLabelText("Last name"), {
       target: { value: "Lovelace" },
     });
-    await waitFor(() => expect(turnstile.resets).toBe(1));
+    const deliverChallenge = await refresh.promise;
+    await waitFor(() => expect(inert(giveButton())).toBe(false));
+    await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
     await screen.findByText("Your gift was received.");
     expect(donates()).toHaveLength(2);

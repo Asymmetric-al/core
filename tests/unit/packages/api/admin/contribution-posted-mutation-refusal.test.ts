@@ -809,7 +809,10 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
       expect(entry?.available, `inline ${actionType}`).toBe(false);
       expect(entry?.blockedReason, `inline ${actionType}`).toMatch(
-        /allocation review/i,
+        /allocation review.*gift total must stay the same/i,
+      );
+      expect(entry?.nextStep, `inline ${actionType}`).toMatch(
+        /permission to apply corrections.*allocation review API/i,
       );
     }
 

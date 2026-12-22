@@ -618,6 +618,9 @@ describe.skipIf(!ADMIN_URL)(
       const held = await runSummary(db, leaver);
       straySummaries.push(held);
       await hold(db, a, "run_summary", held);
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        leaver,
+      ]);
       await db.query("DELETE FROM auth.users WHERE id = $1", [leaver]);
 
       await expect(rowOf(db, "eve_run_summaries", held)).resolves.toMatchObject(
@@ -657,6 +660,9 @@ describe.skipIf(!ADMIN_URL)(
       );
       const orphaned = await runSummary(db, leaver);
       straySummaries.push(orphaned);
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        leaver,
+      ]);
       await db.query("DELETE FROM auth.users WHERE id = $1", [leaver]);
       const ofB = await runSummary(db, b.profile);
       const who = await laneOperatorCaller(db, a.tenant, admin.profile);
@@ -1165,6 +1171,9 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({
         tenant_id: gone.tenant,
       });
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        gone.profile,
+      ]);
       await db.query("DELETE FROM auth.users WHERE id = $1", [gone.profile]);
       await expect(
         rowOf(db, "eve_run_summaries", goneSummary),

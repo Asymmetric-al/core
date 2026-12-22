@@ -185,7 +185,9 @@ test("a new address registers only after arriving from the organization's websit
     await pressing.clearCookies({ name: "asym-entry-site" });
     await press.goto(`${origin}/auth/claim`);
     await expect(
-      press.getByText(/Open this page from your organization’s website/),
+      press
+        .getByText(/Open this page from your organization’s website/)
+        .filter({ visible: true }),
     ).toBeVisible();
     await expect(
       press.getByRole("button", { name: "Switch account" }),

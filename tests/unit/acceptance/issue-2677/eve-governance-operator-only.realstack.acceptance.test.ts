@@ -24,6 +24,14 @@ import {
 } from "../issue-2681/eve-human-commands-harness";
 import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
 import {
+  callableEveReach,
+  eveCommands,
+  eveWorld,
+  rowsWritten,
+  tryAs,
+  viewsOverEve,
+} from "./eve-callers";
+import {
   readColumn,
   readInteger,
   readRequiredRow,
@@ -35,7 +43,24 @@ type Aal = "aal1" | "aal2";
 
 type Target = { stateVersion: number; policyVersion: number };
 
-const EVE_NAME = "(^|_)eve(_|$)";
+const PLATFORM_WIDE_COMMANDS = [
+  "platform.eve_history",
+  "platform.eve_retention_claim_artifact",
+  "platform.eve_retention_expire_audit_event",
+  "platform.eve_retention_expire_manifest",
+  "platform.eve_retention_expire_notification",
+  "platform.eve_retention_expire_run_summary",
+  "platform.eve_retention_expire_unowned",
+  "platform.eve_retention_finalize_artifact",
+  "platform.eve_retention_list_expired_artifacts",
+  "platform.eve_retention_list_expired_manifests",
+  "platform.eve_retention_list_expired_notifications",
+  "platform.eve_retention_list_expired_records",
+  "platform.eve_retention_release_artifact",
+]
+  .flatMap((name) => [name, name.replace("platform.", "public.platform_")])
+  .sort();
+
 const OPERATOR_REFUSAL = /^platform: /;
 const REVISION = "b".repeat(40);
 const POLICY_HASH = "d".repeat(64);
@@ -134,27 +159,6 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       return state;
-    }
-
-    async function eveCommands() {
-      return (
-        await db.query<{ name: string; call: string }>(
-          `SELECT p.proname AS name,
-                  pg_catalog.format('SELECT tenant_guard.%I(%s) AS r', p.proname,
-                    (SELECT pg_catalog.string_agg(
-                              CASE WHEN a.i = 1 THEN '$1::uuid'
-                                   ELSE 'NULL::' || pg_catalog.format_type(a.t, NULL) END,
-                              ', ' ORDER BY a.i)
-                       FROM pg_catalog.unnest(p.proargtypes::oid[]) WITH ORDINALITY AS a(t, i))) AS call
-             FROM pg_catalog.pg_proc AS p
-             JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
-            WHERE n.nspname = 'tenant_guard'
-              AND p.proname ~ $1
-              AND pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
-            ORDER BY p.proname, p.oid`,
-          [EVE_NAME],
-        )
-      ).rows;
     }
 
     function launchTarget(target: Target) {
@@ -301,88 +305,130 @@ describe.skipIf(!ADMIN_URL)(
         expect(held).not.toContain("eve.manage");
       }));
 
-    describe("every Eve command and read in the guard's schema, from the catalog", () => {
-      it("the sweep finds the release switches and the governance reads the ADR names", async () => {
-        const names = (await eveCommands()).map((c) => c.name);
+    describe("every Eve command and read a request can call, from the catalog", () => {
+      it("the sweep finds the release switches, the governance reads the ADR names, and the operator's own commands", async () => {
+        const names = (await eveCommands(db)).map(({ name }) => name);
         expect(names).toEqual(
           expect.arrayContaining([
-            "engage_eve_emergency_off",
-            "create_eve_launch_manifest",
-            "apply_eve_budget_emergency_override",
-            "read_eve_governance_snapshot_for_session",
-            "read_eve_model_policy_catalog",
-            "record_eve_governance_decision_for_session",
+            "tenant_guard.engage_eve_emergency_off",
+            "tenant_guard.create_eve_launch_manifest",
+            "tenant_guard.apply_eve_budget_emergency_override",
+            "tenant_guard.read_eve_governance_snapshot_for_session",
+            "tenant_guard.read_eve_model_policy_catalog",
+            "tenant_guard.record_eve_governance_decision_for_session",
+            "public.engage_eve_emergency_off",
+            "public.set_eve_notification_recipient",
+            "public.set_eve_kill_switch_for_operator",
+            "public.platform_eve_history",
+            "platform.set_eve_kill_switch",
+            "platform.eve_history",
           ]),
         );
-        expect(names.length).toBeGreaterThanOrEqual(34);
       });
 
-      it.each([
-        [
-          "a tenant administrator who is not an operator, aal1",
-          "admin",
-          "aal1",
-        ],
-        [
-          "a tenant administrator who is not an operator, aal2",
-          "admin",
-          "aal2",
-        ],
-        ["an operator whose session has one factor (aal1)", "operator", "aal1"],
-      ] as const)(
-        "refuses %s on every one (42501 from the operator check), and nothing changes",
-        (_label, kind, aal) =>
-          inTx(db, async () => {
-            const { A, adminA, opA } = await world();
-            const who = kind === "admin" ? adminA : opA;
-            const before = await eveState();
-            const governed = await governance();
-            const commands = await eveCommands();
+      it("every function a request can call that reaches an Eve row or command carries Eve's name, so the sweep tries it", async () => {
+        const reach = await callableEveReach(db);
+
+        expect(
+          reach.filter(({ named }) => !named).map(({ name }) => name),
+        ).toEqual([]);
+        expect([...new Set(reach.map(({ name }) => name))].sort()).toEqual(
+          [...new Set((await eveCommands(db)).map(({ name }) => name))].sort(),
+        );
+      });
+
+      it("no request role holds a grant on a view that reads an Eve row under a name of its own", async () => {
+        const views = await viewsOverEve(db);
+
+        expect(views.map(({ name }) => name)).toContain(
+          "tenant_guard.mail_gateway_anchors",
+        );
+        expect(
+          views.filter(({ open }) => open).map(({ name }) => name),
+        ).toEqual([]);
+      });
+
+      it("refuses everyone who is not a verified operator on every one (42501), and writes no row anywhere", () =>
+        inTx(db, async () => {
+          const { refused, tenant } = await eveWorld(db);
+          const commands = await eveCommands(db);
+          const before = await rowsWritten(db);
+
+          for (const who of refused) {
+            const denied =
+              who.role === "anon" ? /^permission denied for / : /^platform: /;
+
+            const admitted = [];
 
             for (const command of commands) {
-              const answer = await as(who, aal, command.call, [A]);
-              expect(
-                {
-                  name: command.name,
-                  ok: answer.ok,
-                  code: answer.code,
-                  operatorCheck: (answer.message ?? "").startsWith(
-                    "platform: ",
-                  ),
-                },
-                answer.message,
-              ).toEqual({
-                name: command.name,
-                ok: false,
-                code: "42501",
-                operatorCheck: true,
-              });
+              const { ok, code, message } = await tryAs(
+                db,
+                who,
+                command.call,
+                command.params(tenant),
+              );
+
+              if (ok || code !== "42501" || !denied.test(message ?? "")) {
+                admitted.push({ command: command.name, ok, code, message });
+              }
             }
 
-            await expect(governance()).resolves.toEqual(governed);
-            await expect(eveState()).resolves.toEqual(before);
-          }),
-      );
-
-      it("admits an aal2 operator to every one: no answer comes from the operator check or a missing grant", () =>
-        inTx(db, async () => {
-          const { A, opA } = await world();
-
-          for (const command of await eveCommands()) {
-            const answer = await as(opA, "aal2", command.call, [A]);
-            expect(
-              {
-                name: command.name,
-                operatorCheck: (answer.message ?? "").startsWith("platform: "),
-                privilege: /permission denied/i.test(answer.message ?? ""),
-              },
-              answer.message,
-            ).toEqual({
-              name: command.name,
-              operatorCheck: false,
-              privilege: false,
-            });
+            expect(admitted, who.name).toEqual([]);
           }
+
+          await expect(rowsWritten(db)).resolves.toEqual(before);
+        }));
+
+      it("refuses an operator with no assignment on every one except the pinned platform-wide commands, which ask only for the operator list and a second factor; with no record named, none writes a row", () =>
+        inTx(db, async () => {
+          const { unassigned, tenant } = await eveWorld(db);
+          const before = await rowsWritten(db);
+          const unrefused = [];
+
+          for (const command of await eveCommands(db)) {
+            const { code, message } = await tryAs(
+              db,
+              unassigned,
+              command.call,
+              command.params(tenant),
+            );
+
+            if (
+              code !== "42501" ||
+              !/^(?:eve|platform|tenant_guard): /.test(message ?? "")
+            ) {
+              unrefused.push(command.name);
+            }
+          }
+
+          expect(unrefused).toEqual(PLATFORM_WIDE_COMMANDS);
+          await expect(rowsWritten(db)).resolves.toEqual(before);
+        }));
+
+      it("admits an assigned aal2 operator to every one: no answer comes from an access check or a missing grant", () =>
+        inTx(db, async () => {
+          const { admitted, tenant } = await eveWorld(db);
+          const refusals = [];
+
+          for (const command of await eveCommands(db)) {
+            const { code, message } = await tryAs(
+              db,
+              admitted,
+              command.call,
+              command.params(tenant),
+            );
+
+            if (
+              code === "42501" &&
+              /^(?:eve|platform|tenant_guard): |^Staff verification required|permission denied/i.test(
+                message ?? "",
+              )
+            ) {
+              refusals.push({ command: command.name, message });
+            }
+          }
+
+          expect(refusals).toEqual([]);
         }));
     });
 

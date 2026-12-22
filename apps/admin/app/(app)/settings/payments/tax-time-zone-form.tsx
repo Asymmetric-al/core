@@ -24,8 +24,8 @@ import {
   isUnknownOutcome,
   UNKNOWN_CHANGE,
   UnknownOutcomeError,
-  writeRoute,
 } from "@/features/mission-control/route-answer";
+import type { writeRoute } from "@/features/mission-control/route-answer";
 
 const CURRENT_ZONE_NAMES = new Map([
   ["Africa/Asmera", "Africa/Asmara"],
@@ -68,6 +68,8 @@ export function TaxTimeZoneForm({
   draft,
   held,
   saving,
+  readOnly,
+  write,
   onSavingChange,
   onDraftChange,
   onSaved,
@@ -77,6 +79,8 @@ export function TaxTimeZoneForm({
   draft: string | null;
   held: boolean;
   saving: boolean;
+  readOnly: boolean;
+  write: typeof writeRoute;
   onSavingChange: (saving: boolean) => void;
   onDraftChange: (zone: string) => void;
   onSaved: () => void;
@@ -100,7 +104,7 @@ export function TaxTimeZoneForm({
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (saving || held) {
+    if (readOnly || saving || held) {
       return;
     }
 
@@ -126,7 +130,7 @@ export function TaxTimeZoneForm({
     onSavingChange(true);
 
     try {
-      const answer = await writeRoute(
+      const answer = await write(
         () =>
           ownApiFetch("/api/admin/payment-accounts/tax-time-zone", {
             method: "PATCH",
@@ -187,7 +191,7 @@ export function TaxTimeZoneForm({
                 onDraftChange(value);
               }
             }}
-            disabled={saving}
+            disabled={readOnly || saving}
             placeholder="Not set"
             searchLabel="Search time zones"
             aria-invalid={Boolean(error) || undefined}
@@ -211,7 +215,7 @@ export function TaxTimeZoneForm({
             aria-describedby={error ? errorId : undefined}
             onChange={(event) => setReason(event.target.value)}
             placeholder="e.g. The ministry files its tax returns in Chicago"
-            disabled={saving}
+            disabled={readOnly || saving}
           />
         </Field>
       </div>
@@ -223,7 +227,7 @@ export function TaxTimeZoneForm({
           type="submit"
           variant="outline"
           size="sm"
-          disabled={saving || held}
+          disabled={readOnly || saving || held}
         >
           {saving ? (
             <Loader2 aria-hidden="true" className="size-4 animate-spin" />
