@@ -601,7 +601,7 @@ export async function getAdminCrmDonorDetail(input: {
       ? input.sessionClient
           .from("staged_gifts")
           .select(
-            "id, donation_id, fund_id, missionary_id, receipt_status, crm_post_status, status, twenty_record_id, posted_at, created_at",
+            "id, donation_id, fund_id, missionary_id, receipt_status, crm_post_status, status, twenty_record_id, posted_at, created_at, gift_date, paid_at",
           )
           .eq("tenant_id", input.tenantId)
           .in("donation_id", donationIds)
@@ -764,6 +764,8 @@ export async function getAdminCrmDonorDetail(input: {
             crm_post_status: stagedGift.crm_post_status,
             twenty_record_id:
               stagedGift.twenty_record_id ?? link?.twenty_record_id ?? null,
+            gift_date: stagedGift.gift_date,
+            paid_at: stagedGift.paid_at,
           }
         : null,
       corrections: correctionsByDonationId.get(donation.id),

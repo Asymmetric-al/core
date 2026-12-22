@@ -4,7 +4,10 @@ import {
   crmRecordAvatarTransitionName,
   crmRecordTitleTransitionName,
 } from "@asym/lib/view-transitions";
-import { DataGridSearch } from "@asym/ui/components/data-grid-panel";
+import {
+  DataGridRefreshNotice,
+  DataGridSearch,
+} from "@asym/ui/components/data-grid-panel";
 import {
   Avatar,
   AvatarFallback,
@@ -37,7 +40,7 @@ import {
   CRM_LIFECYCLE_ORDER,
   CRM_RECORD_OPEN_ATTRIBUTE,
   crmInitials,
-  crmLoadErrorMessage,
+  crmPanelError,
   crmRecordOwner,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
@@ -46,6 +49,7 @@ import {
 import { crmRecordsCountLabel } from "./records-grid";
 
 import type { CrmGridRow } from "./types";
+import type { DataGridPanelError } from "@asym/ui/components/data-grid-panel";
 import type { ReactNode } from "react";
 
 const UNKNOWN_STATUS = "unknown";
@@ -362,6 +366,7 @@ export function KanbanView({
   onLoadMore,
   isLoading = false,
   error = null,
+  refreshError = null,
   onRetry,
   actions,
 }: {
@@ -378,6 +383,7 @@ export function KanbanView({
   onLoadMore?: () => void;
   isLoading?: boolean;
   error?: Error | null;
+  refreshError?: DataGridPanelError | null;
   onRetry?: () => void;
   /** Refresh and export, as the table's toolbar has them. */
   actions?: ReactNode;
@@ -400,7 +406,9 @@ export function KanbanView({
 
   let body;
 
-  if (error) {
+  const panelError = crmPanelError(error, { resource: "CRM records", onRetry });
+
+  if (panelError) {
     body = (
       <div role="alert" className="mx-4 rounded-lg border border-dashed">
         <Empty>
@@ -408,12 +416,12 @@ export function KanbanView({
             <EmptyMedia variant="icon">
               <AlertCircle aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>Couldn&apos;t load CRM records</EmptyTitle>
-            <EmptyDescription>{crmLoadErrorMessage(error)}</EmptyDescription>
+            <EmptyTitle>{panelError.title}</EmptyTitle>
+            <EmptyDescription>{panelError.message}</EmptyDescription>
           </EmptyHeader>
-          {onRetry ? (
+          {panelError.onRetry ? (
             <EmptyContent>
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" size="sm" onClick={panelError.onRetry}>
                 <RotateCw aria-hidden="true" />
                 Retry
               </Button>
@@ -525,6 +533,9 @@ export function KanbanView({
             {actions}
           </div>
         </div>
+        {refreshError && !error ? (
+          <DataGridRefreshNotice error={refreshError} />
+        ) : null}
         {body}
       </section>
     </Card>

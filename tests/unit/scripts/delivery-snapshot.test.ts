@@ -162,3 +162,43 @@ test.each([{ runAttempt: 2 }, { databaseId: 124 }])(
     );
   },
 );
+
+const deferred = checks.map((check) =>
+  check.name === "ci-gate" ? check : { ...check, conclusion: "SKIPPED" },
+);
+
+test("accepts the long tests left to the merge queue", () => {
+  const [row] = deliverySnapshot([
+    { ...proposal(13, deferred), isCrossRepository: false },
+  ]).items;
+
+  expect(row?.action).toBe("verify reviews and base");
+});
+
+test("investigates any skip that is not the whole queue pattern", () => {
+  const partial = deferred.map((check) =>
+    check.name === "smoke" ? { ...check, conclusion: "SUCCESS" } : check,
+  );
+
+  const all = checks.map((check) => ({ ...check, conclusion: "SKIPPED" }));
+
+  const retried = deferred.map((check) => ({
+    ...check,
+    checkSuite: {
+      ...check.checkSuite,
+      workflowRun: { ...check.checkSuite.workflowRun, runAttempt: 2 },
+    },
+  }));
+
+  const report = deliverySnapshot([
+    { ...proposal(14, deferred), isCrossRepository: true },
+    proposal(15, deferred),
+    { ...proposal(16, partial), isCrossRepository: false },
+    { ...proposal(17, all), isCrossRepository: false },
+    { ...proposal(18, retried), isCrossRepository: false },
+  ]);
+
+  expect(report.items.map((row: { action: string }) => row.action)).toEqual(
+    report.items.map(() => "investigate evidence"),
+  );
+});
