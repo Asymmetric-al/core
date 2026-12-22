@@ -95,6 +95,7 @@ export {
   useCareDashboard,
   useMemberCareDashboardQuery,
   useMemberCareDetailQuery,
+  useMemberCareHistory,
   useCarePersonnel,
   useCareActivity,
   useCareProfile,

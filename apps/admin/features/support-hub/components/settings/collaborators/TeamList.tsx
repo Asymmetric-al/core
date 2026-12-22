@@ -47,7 +47,8 @@ export function TeamList() {
   const handleDelete = async (team: SupportTeam) => {
     await confirm({
       title: `Delete the ${team.name} team?`,
-      description: "Conversations assigned to the team keep their agent.",
+      description:
+        "You can’t delete a team linked to a conversation or its assignment history.",
       confirmLabel: "Delete team",
       action: async () => {
         try {
