@@ -11800,7 +11800,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-admin-fake.ts",
     "scope": "test",
-    "line": 479,
+    "line": 476,
     "column": 1,
     "kind": "wrapper",
     "name": "portalWithFiles",
@@ -11809,7 +11809,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-admin-fake.ts",
     "scope": "test",
-    "line": 482,
+    "line": 479,
     "column": 10,
     "kind": "call",
     "name": "fakeAdmin",
@@ -11818,7 +11818,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-admin-fake.ts",
     "scope": "test",
-    "line": 552,
+    "line": 549,
     "column": 3,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11845,7 +11845,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-context-own-donor.test.ts",
     "scope": "test",
-    "line": 96,
+    "line": 95,
     "column": 20,
     "kind": "call",
     "name": "signedInClient",
@@ -11854,7 +11854,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-context-own-donor.test.ts",
     "scope": "test",
-    "line": 113,
+    "line": 112,
     "column": 24,
     "kind": "wrapper",
     "name": "clientOf",
@@ -11863,7 +11863,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-context-own-donor.test.ts",
     "scope": "test",
-    "line": 114,
+    "line": 113,
     "column": 9,
     "kind": "call",
     "name": "signedInClient",
@@ -11872,7 +11872,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-context-own-donor.test.ts",
     "scope": "test",
-    "line": 128,
+    "line": 127,
     "column": 35,
     "kind": "call",
     "name": "clientOf",
@@ -11881,7 +11881,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-context-own-donor.test.ts",
     "scope": "test",
-    "line": 132,
+    "line": 131,
     "column": 9,
     "kind": "call",
     "name": "clientOf",
@@ -11890,7 +11890,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/portal-context-own-donor.test.ts",
     "scope": "test",
-    "line": 142,
+    "line": 141,
     "column": 20,
     "kind": "call",
     "name": "signedInClient",
@@ -14711,7 +14711,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 94,
+    "line": 100,
     "column": 1,
     "kind": "wrapper",
     "name": "createCappedClient",
@@ -14720,7 +14720,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 170,
+    "line": 177,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -14729,7 +14729,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 281,
+    "line": 288,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",
@@ -14738,7 +14738,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 487,
+    "line": 494,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",
@@ -15832,8 +15832,8 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 379,
-    "column": 22,
+    "line": 377,
+    "column": 20,
     "kind": "call",
     "name": "ownRecordReader",
     "database": "generated"
@@ -15841,7 +15841,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 393,
+    "line": 390,
     "column": 9,
     "kind": "call",
     "name": "ownRecordReader",
@@ -15850,7 +15850,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 399,
+    "line": 396,
     "column": 9,
     "kind": "call",
     "name": "ownRecordReader",
@@ -15859,7 +15859,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 410,
+    "line": 407,
     "column": 18,
     "kind": "call",
     "name": "lookupClient",
@@ -15868,7 +15868,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 435,
+    "line": 432,
     "column": 3,
     "kind": "wrapper",
     "name": "linksClient",
@@ -15877,7 +15877,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 439,
+    "line": 436,
     "column": 10,
     "kind": "call",
     "name": "donorReader",
@@ -15886,7 +15886,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 449,
+    "line": 446,
     "column": 18,
     "kind": "call",
     "name": "linksClient",
@@ -15895,7 +15895,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 476,
+    "line": 473,
     "column": 18,
     "kind": "call",
     "name": "linksClient",
@@ -15904,7 +15904,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 614,
+    "line": 611,
     "column": 3,
     "kind": "wrapper",
     "name": "labelsClient",
@@ -15913,7 +15913,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 617,
+    "line": 614,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15922,7 +15922,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 643,
+    "line": 640,
     "column": 31,
     "kind": "call",
     "name": "labelsClient",
@@ -15931,7 +15931,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 692,
+    "line": 689,
     "column": 23,
     "kind": "call",
     "name": "labelsClient",
@@ -15940,7 +15940,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 709,
+    "line": 706,
     "column": 21,
     "kind": "call",
     "name": "labelsClient",
@@ -15949,7 +15949,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 740,
+    "line": 737,
     "column": 33,
     "kind": "call",
     "name": "labelsClient",

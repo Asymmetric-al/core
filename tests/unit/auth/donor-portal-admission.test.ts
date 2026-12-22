@@ -6,13 +6,13 @@ import {
 } from "../../../packages/api/src/auth/donor-portal-admission";
 
 type Answer = {
-  data: { id: string } | object[] | boolean | null;
+  data: { id: string } | readonly object[] | boolean | null;
   error: { code?: string; message: string } | null;
 };
 
 const state = vi.hoisted(() => ({
   client: vi.fn(),
-  operator: vi.fn<(name: string) => Promise<Answer>>(),
+  operator: vi.fn<(name: string, ...rest: unknown[]) => Promise<Answer>>(),
   link: vi.fn(),
   donor: vi.fn<(...call: unknown[]) => Promise<Answer>>(),
   filters: vi.fn(),
