@@ -343,9 +343,9 @@ already reachable from `develop`.
 
 - The required `e2e-smoke-gate` workflow job on `develop` runs
   `bun run test:e2e:smoke`
-  (demo auth preflight paths, usability smoke, donate, upload-crop, and Support
-  Hub smoke). It blocks merges without running the full broad Playwright
-  inventory.
+  (demo auth preflight paths, usability smoke, donate, upload-crop, Support Hub
+  smoke, and the sign-in setup and tenant-scope helper specs). It blocks merges
+  without running the full broad Playwright inventory.
 - The smoke gate is not an accessibility, hydration, performance, or full auth
   gate. For a change in those areas, run the specs that cover it by path (the
   browser-spec lookup in `docs/ci.md`), `bun run test:a11y` or
