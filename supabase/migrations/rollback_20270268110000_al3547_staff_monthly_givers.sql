@@ -1,15 +1,11 @@
--- Down for 20270268110000_al3547_staff_monthly_givers.sql. Roll back the
--- application first: its donor record reads the function this drops.
+-- Down for 20270268110000_al3547_staff_monthly_givers.sql. The application
+-- reads the list this restores, so it can stay.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-DROP FUNCTION public.staff_recurring_withheld(uuid, uuid);
-
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
-
-DROP FUNCTION tenant_guard.staff_recurring_withheld(uuid, uuid);
 
 CREATE OR REPLACE FUNCTION tenant_guard.staff_recurring_commitments(p_tenant uuid, p_donor uuid DEFAULT NULL, p_status text DEFAULT NULL, p_limit integer DEFAULT 50)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''

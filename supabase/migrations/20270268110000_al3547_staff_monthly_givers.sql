@@ -1,19 +1,14 @@
--- AL-3547. Staff see whose monthly gift it is.
--- EXPAND-EXCEPTION: revoke only the temporary CREATE privilege used to replace tenant_guard functions. issue=AL-3547
+-- AL-3547. Finance staff and administrators see whose monthly gift it is.
+-- EXPAND-EXCEPTION: revoke only the temporary CREATE privilege used to replace a tenant_guard function. issue=AL-3547
 --
--- 1. tenant_guard.staff_recurring_commitments hid the donor of an anonymous
---    gift, and of a donor who never stated a choice, from every reader. It
---    now names the donor to finance staff and to holders of
---    contributions.manage_settings, the readers who see every donor in the
---    donor export (resolveCrmReportAudience) and the giving report
---    (private.giving_report_request). Every other reader gets the rows and
---    names of 20270234010000. A restricted donor, and one matched only by
---    email (needs_proof), stay hidden from every reader.
--- 2. New tenant_guard.staff_recurring_withheld, with its public wrapper,
---    says whether a donor has a monthly gift that this reader's list leaves
---    out because of anonymity. It answers false for a restricted donor
---    whether or not they give, and for an email match, so that neither can
---    be learned from it.
+-- tenant_guard.staff_recurring_commitments hid the donor of an anonymous
+-- gift, and of a donor who never stated a choice, from every reader. It now
+-- names the donor to finance staff and to holders of
+-- contributions.manage_settings, the readers who see every donor in the
+-- donor export (resolveCrmReportAudience) and the giving report
+-- (private.giving_report_request). Every other reader gets the rows and
+-- names of 20270234010000. A restricted donor, and one matched only by email
+-- (needs_proof), stay hidden from every reader.
 --
 -- The list keeps its signature, answer, marks, owner and grants, so the
 -- running release reads it unchanged. No row is rewritten and no table is
@@ -21,16 +16,15 @@
 --
 -- Read-only check:
 -- Check begins
--- SELECT has_function_privilege('authenticated', 'public.staff_recurring_withheld(uuid,uuid)', 'EXECUTE')
---   AND NOT has_function_privilege('anon', 'public.staff_recurring_withheld(uuid,uuid)', 'EXECUTE')
---   AND NOT has_function_privilege('service_role', 'public.staff_recurring_withheld(uuid,uuid)', 'EXECUTE');
+-- SELECT pg_get_functiondef('tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)'::regprocedure) LIKE '%contributions.manage_settings%'
+--   AND has_function_privilege('authenticated', 'tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)', 'EXECUTE')
+--   AND NOT has_function_privilege('anon', 'tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)', 'EXECUTE');
 -- Check ends
 -- Expected: true.
 --
--- Down: roll back the application first, then run
--- rollback_20270268110000_al3547_staff_monthly_givers.sql as the migrating
--- postgres role. It restores the list of 20270234010000 and drops the new
--- function.
+-- Down: run rollback_20270268110000_al3547_staff_monthly_givers.sql as the
+-- migrating postgres role. It restores the list of 20270234010000. The
+-- application reads both, so it can stay.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -209,44 +203,8 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION tenant_guard.staff_recurring_withheld(p_tenant uuid, p_donor uuid)
-RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
-AS $$
-DECLARE
-  v_ctx tenant_guard.command_context;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant, 'contributions.view_detail');
-
-  IF v_ctx.staff_role IS NOT DISTINCT FROM 'finance'
-     OR 'contributions.manage_settings' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
-     OR private.donor_is_restricted_by_id(v_ctx.tenant_id, p_donor) IS NOT FALSE THEN
-    RETURN false;
-  END IF;
-
-  RETURN EXISTS (
-    SELECT FROM public.recurring_groups AS g
-     WHERE g.tenant_id = v_ctx.tenant_id
-       AND g.donor_id = p_donor
-       AND NOT g.needs_proof
-       AND (g.is_anonymous
-         OR private.donor_is_anonymous_to_recipient_by_id(g.tenant_id, g.donor_id) IS NOT FALSE));
-END;
-$$;
-REVOKE ALL ON FUNCTION tenant_guard.staff_recurring_withheld(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.staff_recurring_withheld(uuid, uuid) TO authenticated;
-
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-CREATE FUNCTION public.staff_recurring_withheld(p_tenant uuid, p_donor uuid)
-RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
-AS $$
-BEGIN
-  RETURN tenant_guard.staff_recurring_withheld(p_tenant, p_donor);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.staff_recurring_withheld(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.staff_recurring_withheld(uuid, uuid) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

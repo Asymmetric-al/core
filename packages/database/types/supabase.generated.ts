@@ -21676,10 +21676,6 @@ export type Database = {
         };
         Returns: Json;
       };
-      staff_recurring_withheld: {
-        Args: { p_donor: string | null; p_tenant: string };
-        Returns: boolean;
-      };
       staff_resolve_metrics_worker: {
         Args: { p_identifier: string | null };
         Returns: {

@@ -518,55 +518,62 @@ describe("staff monthly gifts", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("never tells staff that a donor has no monthly gifts, only that none can be shown on the record", async () => {
-    await open(
-      vi.fn<typeof fetch>().mockResolvedValueOnce(
-        Response.json({
-          commitments: [],
-          withheld: false,
-          canCancel: true,
-          canAdopt: true,
-        }),
-      ),
-      donor,
-    );
-    await expect(
-      screen.findByText(
-        "No monthly gifts to show for this donor. Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.",
-      ),
-    ).resolves.toBeTruthy();
-    expect(screen.queryByText("No monthly gifts.")).toBeNull();
-    expect(screen.queryByText(/withheld/i)).toBeNull();
-  });
+  const hint =
+    "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
 
-  it.each([
-    ["with no gift to show", []],
-    ["beside the gifts the reader may see", [gift]],
-  ])(
-    "says that monthly giving on the record is withheld, %s",
-    async (_case, commitments) => {
+  it.each([true, false])(
+    "gives one answer on a donor's record with nothing to show, for a reader who may act %s",
+    async (mayAct) => {
       await open(
         vi.fn<typeof fetch>().mockResolvedValueOnce(
           Response.json({
-            commitments,
-            withheld: true,
-            canCancel: false,
-            canAdopt: false,
+            commitments: [],
+            canCancel: mayAct,
+            canAdopt: mayAct,
           }),
         ),
         donor,
       );
       await expect(
-        screen.findByText(
-          "Some monthly giving on this record is withheld from you. Ask finance staff or an administrator.",
-        ),
+        screen.findByText(`No monthly gifts to show for this donor. ${hint}`),
       ).resolves.toBeTruthy();
-      expect(screen.queryAllByText(/Maria Chen/)).toHaveLength(
-        commitments.length,
-      );
-      expect(screen.queryByText(/No monthly gifts/)).toBeNull();
     },
   );
+
+  it("adds only the hint below the gifts on a donor's record", async () => {
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(page([gift])),
+      donor,
+    );
+
+    const card = await screen.findByText(/Maria Chen/);
+    const note = screen.getByText(hint);
+
+    expect(
+      card.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByText(/No monthly gifts/)).toBeNull();
+  });
+
+  it("keeps the hint out of the organization's list", async () => {
+    await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([gift])));
+    await expect(screen.findByText(/Maria Chen/)).resolves.toBeTruthy();
+    expect(screen.queryByText(/listed only in Contributions/)).toBeNull();
+  });
+
+  it("keeps the wording of an empty older page and the hint on a donor's record", async () => {
+    await open(
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(page([gift], group))
+        .mockResolvedValueOnce(page([])),
+      donor,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Older gifts" }));
+    await expect(
+      screen.findByText(`No older monthly gifts. ${hint}`),
+    ).resolves.toBeTruthy();
+  });
 
   it("identifies otherwise identical commitments and carries the donor filter to older gifts", async () => {
     const older = "10000000-0000-4000-8000-000000000009";
