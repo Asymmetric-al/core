@@ -935,6 +935,19 @@ test("uses the gift's own minor unit for a zero-decimal currency", async () => {
   });
 });
 
+test("offers no decision on a pending request the viewer cannot decide", async () => {
+  show(vi.fn(), {
+    ...gift,
+    requests: [{ ...gift.requests[0], canDecide: false }],
+  });
+  const request = within(await screen.findByRole("listitem"));
+  expect(request.getByRole("status").textContent).toBe("Awaiting a decision.");
+  expect(screen.queryByLabelText("Decision reason")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /approve request|refuse request/i }),
+  ).toBeNull();
+});
+
 test("shows pending amount requests in the gift's currency", async () => {
   show(vi.fn(), {
     ...gift,

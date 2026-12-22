@@ -242,6 +242,20 @@ describe("missionary analytics", () => {
     ).toBeTruthy();
   });
 
+  it("states the middle gift as the typical one, apart from the average", async () => {
+    metrics = giving([
+      gift(1, 70_667, "a"),
+      gift(2, 1050, "b", "one_time"),
+      gift(3, 12_345, "c", "one_time"),
+    ]);
+    await showAnalytics();
+    const typical = screen.getByRole("region", { name: "Typical gift" });
+    expect(within(typical).getByText("$123.45")).toBeTruthy();
+    expect(
+      within(typical).getByText("Middle of 3 gifts · average $280.21"),
+    ).toBeTruthy();
+  });
+
   it("shows how people gave as parts of the whole", async () => {
     await showAnalytics();
     const mix = screen.getByRole("region", { name: "How people gave" });
