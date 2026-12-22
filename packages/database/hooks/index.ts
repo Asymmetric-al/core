@@ -139,7 +139,6 @@ export {
 export { useMissionaryDonorRows } from "./missionary-donors";
 
 export {
-  knownDonorRecipient,
   useCreateDonorBillingPortalSession,
   useDonorPortalSnapshot,
   useDonorWallet,
@@ -188,20 +187,6 @@ export {
   supportSignaturesCollection,
   supportSlaPoliciesCollection,
   supportTeamsCollection,
-  useSupportAgentsLive,
-  useSupportAutomationRulesLive,
-  useSupportBusinessHoursLive,
-  useSupportCannedResponsesLive,
-  useSupportConversationsLive,
-  useSupportInboxSettingsLive,
-  useSupportInboxesLive,
-  useSupportLabelsLive,
-  useSupportMacrosLive,
-  useSupportNotificationPreferencesLive,
-  useSupportSavedViewsLive,
-  useSupportSignaturesLive,
-  useSupportSlaPoliciesLive,
-  useSupportTeamsLive,
 } from "./support-hub";
 
 export type {
@@ -246,14 +231,6 @@ export type {
   SupportTeam,
 } from "./support-hub";
 
-export {
-  DEMO_AVAILABILITY_FALLBACK,
-  fetchDemoAvailability,
-  useDemoAvailability,
-} from "./demo-account";
-
-export type { DemoAvailability, DemoRole } from "./demo-account";
-
 export type { DonorHistoryTransaction } from "./donor-history";
 
 export type {
@@ -282,13 +259,7 @@ export type {
   MemberCareDetailResponse,
 } from "./member-care";
 
-export type {
-  LinkedEntities,
-  LinkedMissionary,
-  Location,
-  LocationStatus,
-  LocationType,
-} from "./admin-locations";
+export type { Location, LocationStatus, LocationType } from "./admin-locations";
 
 export type { CrmGridRow } from "@asym/database/types";
 

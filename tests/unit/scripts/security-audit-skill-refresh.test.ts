@@ -1,16 +1,10 @@
 import { spawnSync } from "node:child_process";
-import {
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+
+import { createScriptFixture } from "../helpers/script-fixture";
 
 const repo = process.cwd();
 const roots: string[] = [];
@@ -35,11 +29,7 @@ function git(cwd: string, args: string[]) {
 async function fixture(
   options: { missing?: string; linked?: string; badPin?: boolean } = {},
 ) {
-  await mkdir(path.join(repo, ".tmp"), { recursive: true });
-
-  const root = await mkdtemp(
-    path.join(repo, ".tmp", "security-audit-refresh-"),
-  );
+  const root = await createScriptFixture("security-audit-refresh");
 
   roots.push(root);
   await mkdir(path.join(root, "scripts"), { recursive: true });
@@ -240,19 +230,23 @@ describe("reviewed security-audit refresh", () => {
       "  writeFile,\n",
       "  writeFile as originalWriteFile,\n",
     );
-    text += [
-      "",
-      "let failed = false;",
-      "async function writeFile(target, content, ...args) {",
-      '  if (!failed && path.basename(String(target)).startsWith(".skills-lock.json.refresh-file-")) {',
-      "    failed = true;",
-      '    await originalWriteFile(target, "partial lock");',
-      '    console.error("REACHED_LOCK_WRITE_FAILURE");',
-      '    throw new Error("fixture lock failure");',
-      "  }",
-      "  return originalWriteFile(target, content, ...args);",
-      "}",
-    ].join("\n");
+    text = text.replace(
+      "await runCli();",
+      [
+        "",
+        "let failed = false;",
+        "async function writeFile(target, content, ...args) {",
+        '  if (!failed && path.basename(String(target)).startsWith(".skills-lock.json.refresh-file-")) {',
+        "    failed = true;",
+        '    await originalWriteFile(target, "partial lock");',
+        '    console.error("REACHED_LOCK_WRITE_FAILURE");',
+        '    throw new Error("fixture lock failure");',
+        "  }",
+        "  return originalWriteFile(target, content, ...args);",
+        "}",
+        "await runCli();",
+      ].join("\n"),
+    );
     await writeFile(script, text);
     const result = run(root);
     expect(result.stderr).toContain("REACHED_LOCK_WRITE_FAILURE");

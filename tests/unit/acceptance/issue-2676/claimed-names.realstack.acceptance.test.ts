@@ -424,7 +424,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "an unknown project",
           claimSql({ host: `w.${f.hostA}`, tenant: f.ta, project: "web" }),
         ],
-      ] as [string, string][]) {
+      ] satisfies [string, string][]) {
         await expect(expectCode(db, sql), label).resolves.toBe("23514");
       }
 
@@ -829,7 +829,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "attached_at,routing_proved_at,https_proved_at,sign_in_ready_at,activation_proved_at",
           "now(),now(),now(),now(),now() - interval '1 hour'",
         ],
-      ] as [string, string, string][]) {
+      ] satisfies [string, string, string][]) {
         await expect(
           expectCode(
             db,

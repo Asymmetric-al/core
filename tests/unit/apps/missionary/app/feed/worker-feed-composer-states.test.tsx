@@ -8,6 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import type { Mock } from "vitest";
 import { afterEach, beforeEach, assert, expect, test, vi } from "vitest";
 
 import { useState } from "react";
@@ -15,10 +16,26 @@ import { FeedView, serveFeed } from "./worker-feed-fixture";
 
 beforeEach(serveFeed);
 
-const view = {
+type ComposerFixture = {
+  canWrite: boolean;
+  editingPostId: string | null;
+  selectedMedia: { url: string; type: "image" }[];
+  postContent: string;
+  handlePost: Mock;
+  setPostType: Mock;
+  setPostTitle: Mock;
+  setPostPrivacy: Mock;
+  setSelectedMedia: Mock;
+  cancelEditing: Mock;
+  saveHold: { message: string; refreshing: boolean; changed?: boolean } | null;
+  refreshHeldUpdate: Mock;
+  pendingEdit: { id: string; title: string } | null;
+};
+
+const view: ComposerFixture = {
   canWrite: true,
-  editingPostId: null as string | null,
-  selectedMedia: [] as { url: string; type: "image" }[],
+  editingPostId: null,
+  selectedMedia: [],
   postContent: "",
   handlePost: vi.fn(),
   setPostType: vi.fn(),
@@ -26,13 +43,9 @@ const view = {
   setPostPrivacy: vi.fn(),
   setSelectedMedia: vi.fn(),
   cancelEditing: vi.fn(),
-  saveHold: null as {
-    message: string;
-    refreshing: boolean;
-    changed?: boolean;
-  } | null,
+  saveHold: null,
   refreshHeldUpdate: vi.fn(),
-  pendingEdit: null as { id: string; title: string } | null,
+  pendingEdit: null,
 };
 
 function WorkerFeed() {
@@ -152,7 +165,7 @@ test("keeps Save draft and Publish in the read-only editor, reachable but unusab
   for (const name of ["Save draft", "Publish"]) {
     const [action, ...extra] = screen.getAllByRole<HTMLButtonElement>(
       "button",
-      { name, exact: true },
+      { name },
     );
 
     expect(extra).toHaveLength(0);

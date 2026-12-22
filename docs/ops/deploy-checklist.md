@@ -31,9 +31,9 @@ not create or target one.
 - [ ] Vercel affected-project deployments are enabled for `admin`, `donor`,
       and `missionary`: `bun run verify:vercel-affected-projects`
 - [ ] The app-level `vercel.json` files keep root Turbo build commands:
-  - `apps/admin`: `cd ../.. && bun run build:admin`
-  - `apps/donor`: `cd ../.. && bun run build:donor`
-  - `apps/missionary`: `cd ../.. && bun run build:missionary`
+  - `apps/admin`: `cd ../.. && bunx bun@1.5.0 run build:admin`
+  - `apps/donor`: `cd ../.. && bunx bun@1.5.0 run build:donor`
+  - `apps/missionary`: `cd ../.. && bunx bun@1.5.0 run build:missionary`
 - [ ] Vercel build queue behavior is `WAIT_FOR_NAMESPACE_QUEUE` for `admin`,
       `donor`, and `missionary`
 - [ ] If the release is docs/evidence/tests/ops-only, expect Vercel ignored

@@ -7,6 +7,7 @@ import { ControlsContracts } from "./controls-contracts";
 import { DisplayContracts } from "./display-contracts";
 import { DrawerContracts } from "./drawer-contracts";
 import { InputContracts } from "./input-contracts";
+import { ProfileSaveContracts } from "./profile-save-contracts";
 import { ShadscanContracts } from "./shadscan-contracts";
 import { SupportSuggestionContracts } from "./support-suggestion-contracts";
 import { ToolbarContracts } from "./toolbar-contracts";
@@ -198,6 +199,7 @@ function App() {
       <CompositionContracts />
       <AdminShadscanContracts />
       <ShadscanContracts />
+      <ProfileSaveContracts />
     </main>
   );
 }

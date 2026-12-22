@@ -27,9 +27,12 @@ import {
   workspacePackageNames,
 } from "../../../scripts/verify/module-mock-inventory.mts";
 
-const gitEnvironment = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-);
+const gitEnvironment = {
+  NODE_ENV: process.env.NODE_ENV,
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+  ),
+};
 
 function gitTree(
   files: Record<string, string>,
