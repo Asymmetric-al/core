@@ -262,21 +262,43 @@ export function readCompilationChanges({
   }
 }
 
-export function validateCiGate({ results, buildRequested }) {
+export function deferTestsToQueue({
+  event,
+  baseBranch,
+  headRepository,
+  repository,
+}) {
+  return (
+    event === "pull_request" &&
+    Boolean(baseBranch) &&
+    baseBranch !== "production" &&
+    Boolean(repository) &&
+    headRepository === repository
+  );
+}
+
+export function validateCiGate({
+  results,
+  buildRequested,
+  testsDeferred = false,
+}) {
   if (typeof buildRequested !== "boolean") {
     return false;
   }
 
   if (
-    ![
-      "plan",
-      "format",
-      "integrity",
-      "lint",
-      "typecheck",
-      "unit",
-      "acceptance",
-    ].every((key) => results[key] === "success")
+    !["plan", "format", "integrity", "lint", "typecheck"].every(
+      (key) => results[key] === "success",
+    )
+  ) {
+    return false;
+  }
+
+  const tests = [results.unit, results.acceptance];
+
+  if (
+    !tests.every((result) => result === "success") &&
+    !(testsDeferred === true && tests.every((result) => result === "skipped"))
   ) {
     return false;
   }
@@ -338,12 +360,13 @@ function main() {
     const requested = process.env.CI_BUILD_REQUESTED;
 
     const buildRequested = requestedFlag(requested);
+    const testsDeferred = process.env.CI_TESTS_DEFERRED === "true";
 
     console.log(
-      `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}`,
+      `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}; tests left to the merge queue: ${testsDeferred}`,
     );
 
-    return validateCiGate({ results, buildRequested }) ? 0 : 1;
+    return validateCiGate({ results, buildRequested, testsDeferred }) ? 0 : 1;
   }
 
   const event = process.env.GITHUB_EVENT_NAME;
@@ -360,7 +383,14 @@ function main() {
     changedFiles: validDiff ? readCompilationChanges({ base, head }) : null,
   });
 
-  const output = `requested=${apps.length > 0}\napps=${JSON.stringify(apps)}\n`;
+  const testsDeferred = deferTestsToQueue({
+    event,
+    baseBranch: process.env.GITHUB_BASE_REF,
+    headRepository: process.env.CI_HEAD_REPOSITORY,
+    repository: process.env.GITHUB_REPOSITORY,
+  });
+
+  const output = `requested=${apps.length > 0}\napps=${JSON.stringify(apps)}\ntests-deferred=${testsDeferred}\n`;
 
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, output);

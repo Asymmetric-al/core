@@ -3234,6 +3234,111 @@ PostgREST to reload its schema cache.
 
 On a fresh database, replay every forward migration in order instead.
 
+### Gift dates in the issuer's tax time zone (AL-2671 FR-01: `20270257010000` and `20270257020000`)
+
+`20270257010000_al2671_issuer_tax_time_zone.sql` adds
+`legal_entities.tax_time_zone`, with no default. `20270257020000_al2671_gift_date_at_payment.sql`
+dates each new online gift once, when its payment is recorded: it takes the
+provider's payment time and converts it to that zone. The same statement writes
+that date into the gift's intake row (`donations.gift_date`), which then never
+changes. Posting copies the date and the zone onto the posted gift and its
+receipt facts. Posting no longer reads the database session's date. Until
+resolution, the intake row can still show the day the gift was started.
+That day is not the gift's final date.
+
+After a release that carries them, set the tax time zone of every legal entity.
+Use Mission Control, **Settings → Payments**, field **Tax time zone**, with an
+audit reason. It needs `payments.manage_account` and fresh staff proof.
+Verify the issuer's zone before saving. Saving immediately dates waiting
+gifts with known payment times. Changing the zone later cannot correct them.
+
+Until a legal entity has a zone, its new online gifts are received and their
+payments are recorded, but none of them posts. Automatic posting answers
+`waiting` and skips them, and staff approval is refused with
+`staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
+entity has no tax time zone. Once the zone is set, each waiting gift is dated
+from its own payment time, its intake row takes the same date, and it posts at
+the next run or approval. A later change of zone leaves dated gifts as they are.
+
+For each undated, unposted line-based gift, the migration recovers a missing
+payment time (`paid_at`) from the gift's own stored provider evidence when
+available. If the issuer already has a zone, the migration dates the gift and
+its intake together. Otherwise they wait for staff to set the zone.
+
+A tenant provisioned with the 7-argument `public.provision_tenant` gets its
+first legal entity's zone from the last argument. The 6-argument form leaves it
+unset, so set it in Payments.
+
+Read-only checks after the release, both expected to answer no rows once every
+zone is set:
+
+```sql
+SELECT le.tenant_id, le.id, le.legal_name
+  FROM public.legal_entities AS le
+ WHERE le.tax_time_zone IS NULL;
+
+SELECT g.tenant_id, g.id, g.paid_at
+  FROM public.staged_gifts AS g
+ WHERE g.intake_format = 'line_based'
+   AND g.gift_date IS NULL
+   AND g.status NOT IN ('posted', 'refunded', 'voided', 'failed');
+```
+
+A row of the second query whose `paid_at` is empty lacks payment time in its
+accepted evidence. It answers `staged_gift_payment_time_unknown` and does not
+post. Prefer signed payment evidence when available. Before adopting a
+reconciliation snapshot through the API, have an authorized database operator
+check the selected case. The parked-work screen does not show its payment time.
+In psql, set `tenant_id` and `case_id` to the two UUIDs for this decision.
+
+```sql
+SELECT c.kind, c.provider_object ->> 'paid_at' AS paid_at_epoch_seconds
+  FROM public.payment_event_cases AS c
+ WHERE c.tenant_id = :'tenant_id'::uuid AND c.id = :'case_id'::uuid
+   AND c.provenance = 'reconciliation' AND c.event_id IS NULL
+   AND c.resolved_at IS NULL;
+```
+
+If this returns no row, recheck the organization and case before proceeding.
+An empty time means the gift will wait. Another comparison for the same
+PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
+keep the gift on hold for finance review. Repeating the decision or changing
+the issuer's zone cannot add evidence. There is no supported command to add
+that evidence to a completed decision yet.
+
+Both files set `lock_timeout` to `5s`. They add nullable columns with no default
+and create triggers on `public.legal_entities`, `public.staged_gifts`,
+`public.parked_provider_resolutions` and `public.donations`. Check the size
+of `public.staged_gifts` before release.
+The pre-launch lock review assumes a small or empty table. Installing the
+triggers blocks writers on those tables until the scan and updates
+above commit. The timeout bounds lock acquisition only. The second migration
+requests the staging lock without waiting so a concurrent refund can finish
+updating the intake. If either file rolls back with a lock conflict or
+timeout (`55P03`) or deadlock (`40P01`), check which files
+committed and retry the release once the competing work has finished.
+
+**Database rollback requires a maintenance window.** Prefer a forward repair
+if the application has already accepted gifts. Before running either rollback,
+stop gift intake, payment and reconciliation workers, scheduled and staff
+posting, corrections, and receipt issuance and reissues. Drain in-flight work
+and keep these writers stopped through recovery. If you cannot keep them
+stopped, leave the database guards installed.
+
+The first rollback restores the earlier posting rules. An undated gift can
+then post with its intake date, and posting or reissuing a receipt can omit
+the issuer zone even for a dated gift. Such writes cannot be fixed by
+restoring the triggers later.
+
+With writers stopped, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
+first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
+role `postgres`. The added columns and every value already resolved stay,
+including each `paid_at` the migration recorded and each intake row's date it
+wrote, so the forward files cannot be applied again as they stand.
+Resume writes only after a compatible forward repair has restored the guards.
+In a disposable rehearsal, verify that an undated gift still waits and that
+posting and reissuing a dated gift preserve both its date and issuer zone.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check

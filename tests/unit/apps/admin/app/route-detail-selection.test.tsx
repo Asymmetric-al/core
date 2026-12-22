@@ -290,6 +290,8 @@ function renderRecords(selection: CrmSelection) {
     onFiltersChange: vi.fn<() => void>(),
     onSortingChange: vi.fn<() => void>(),
     onRefresh: vi.fn<() => Promise<void>>(),
+    onRetry: vi.fn<() => void>(),
+    refreshError: null,
     tableError: null,
   };
 

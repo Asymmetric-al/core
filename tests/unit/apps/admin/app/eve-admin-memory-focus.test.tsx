@@ -68,9 +68,18 @@ function receipt(init: RequestInit, view: View) {
 }
 
 function stubFetch(onMutation: () => View = () => createView({}, 2)) {
+  let view = createView();
+
   const fetchMock = vi.fn(
-    async (_input: RequestInfo | URL, init?: RequestInit) =>
-      init?.method ? ok(receipt(init, onMutation())) : ok(createView()),
+    async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method) {
+        view = onMutation();
+
+        return ok(receipt(init, view));
+      }
+
+      return ok(view);
+    },
   );
 
   vi.stubGlobal("fetch", fetchMock);
@@ -108,6 +117,144 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   getQueryClient().clear();
+});
+
+describe("Eve current memory pages", () => {
+  function paramsFor(input: RequestInfo | URL) {
+    return new URL(
+      input instanceof Request ? input.url : input,
+      "https://admin.example.test",
+    ).searchParams;
+  }
+
+  const cursor = {
+    id: "00000000-0000-4000-8000-000000000100",
+    updatedAt: "2026-12-01T12:00:00.123456+00:00",
+  };
+
+  it("reaches the older page, starts a fresh search and edits and deletes the matched version", async () => {
+    const first = { ...createView(), nextCursor: cursor };
+    const older = createView({ id: "older", title: "Earlier convention" }, 7);
+    const reads: URLSearchParams[] = [];
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          const edited = createView(
+            { id: "older", title: "Earlier convention revised" },
+            8,
+          );
+
+          older.entries = edited.entries;
+
+          return ok({
+            ...first,
+            mutation: { stored: true, entry: edited.entries[0] },
+          });
+        }
+
+        if (init?.method === "DELETE") {
+          older.entries = [];
+
+          return ok({ ...first, mutation: { deleted: true } });
+        }
+
+        const searchParams = paramsFor(input);
+
+        reads.push(searchParams);
+
+        return ok(
+          searchParams.has("afterId") || searchParams.has("query")
+            ? older
+            : first,
+        );
+      },
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Older entries" }),
+    );
+    await screen.findByText("Earlier convention");
+    expect(reads.at(-1)?.get("afterId")).toBe(cursor.id);
+    expect(reads.at(-1)?.get("afterUpdatedAt")).toBe(cursor.updatedAt);
+    expect(screen.queryByText("Project convention")).toBeNull();
+
+    const search = screen.getByLabelText<HTMLInputElement>(
+      "Search private memory",
+    );
+
+    expect(search.maxLength).toBe(100);
+    fireEvent.change(search, { target: { value: " Earlier " } });
+    await waitFor(() => expect(reads.at(-1)?.get("query")).toBe("Earlier"));
+    expect(reads.at(-1)?.get("match")).toBe("contains");
+    expect(reads.at(-1)?.has("afterId")).toBe(false);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit: Earlier convention" }),
+    );
+    const title = screen.getByDisplayValue("Earlier convention");
+    fireEvent.change(title, {
+      target: { value: "Earlier convention revised" },
+    });
+    fireEvent.submit(title);
+
+    const remove = await screen.findByRole("button", {
+      name: "Delete: Earlier convention revised",
+    });
+
+    expect(screen.queryByText("Project convention")).toBeNull();
+    fireEvent.click(remove);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm delete" }),
+    );
+    await screen.findByText("No matching private memory.");
+    expect(mutationBodies(fetchMock)).toEqual([
+      expect.objectContaining({
+        action: "edit",
+        entryId: "older",
+        expectedVersion: 7,
+      }),
+      { entryId: "older", expectedVersion: 8 },
+    ]);
+    expect(reads.at(-1)?.get("query")).toBe("Earlier");
+  });
+
+  it("resets the cursor when including deleted entries and keeps them read-only", async () => {
+    const first = { ...createView(), nextCursor: cursor };
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const searchParams = paramsFor(input);
+
+      if (searchParams.has("afterId")) {
+        return ok(createView({ id: "older", title: "Older entry" }));
+      }
+
+      return ok(
+        searchParams.get("includeDeleted") === "true"
+          ? createView({ title: "Old decision", isDeleted: true })
+          : first,
+      );
+    });
+    renderPanel();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Older entries" }),
+    );
+    await screen.findByText("Older entry");
+    const newer = screen.getByRole("button", { name: "Newer entries" });
+    newer.focus();
+    fireEvent.click(newer);
+    await screen.findByText("Project convention");
+    expect(document.activeElement).not.toBe(document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Older entries" }));
+    await screen.findByText("Older entry");
+    fireEvent.click(screen.getByRole("button", { name: "Show deleted" }));
+    await screen.findByText("Old decision");
+    expect(
+      screen.queryByRole("button", { name: /^(Edit|Delete):/ }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hide deleted" }));
+    await screen.findByText("Project convention");
+  });
 });
 
 describe("Eve memory entry inline edit focus", () => {
@@ -157,6 +304,9 @@ describe("Eve memory entry inline edit focus", () => {
   it("keeps focus on the deleted entry after the delete confirmation closes", async () => {
     stubFetch(() => createView({ isDeleted: true }, 2));
     renderPanel();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show deleted" }),
+    );
 
     const remove = await screen.findByRole("button", {
       name: "Delete: Project convention",
@@ -218,13 +368,10 @@ describe("Eve memory entry inline edit focus", () => {
   });
 
   it("moves focus to the memory search when the deleted entry is hidden", async () => {
-    stubFetch(() => createView({ isDeleted: true }, 2));
+    stubFetch(() => ({ ...createView(), entries: [] }));
     renderPanel();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Hide deleted" }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Delete: Project convention" }),
+      await screen.findByRole("button", { name: "Delete: Project convention" }),
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "Confirm delete" }),

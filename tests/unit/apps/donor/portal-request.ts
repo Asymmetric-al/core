@@ -19,10 +19,16 @@ const session = Buffer.from(
 export function portalRequest() {
   const requests = createAuthRequests();
   const unexpected: string[] = [];
-  const seen = { links: vi.fn(), assignments: vi.fn(), history: vi.fn() };
+
+  const seen = {
+    links: vi.fn(),
+    assignments: vi.fn(),
+    suspended: vi.fn(),
+    history: vi.fn(),
+  };
 
   interface PortalState {
-    role: "donor" | "staff" | "two" | "none" | "out";
+    role: "donor" | "staff" | "two" | "none" | "out" | "suspended";
     entry: boolean;
     destination: string | null;
   }
@@ -95,20 +101,31 @@ export function portalRequest() {
                 });
               }
 
+              const assignment = {
+                id: ROW,
+                user_id: USER,
+                tenant_id: TENANT,
+                role: "donor",
+                staff_role: null,
+                is_tenant_admin: false,
+                updated_at: "2026-12-01T00:00:00Z",
+              };
+
+              if (
+                path ===
+                "POST /rest/v1/rpc/current_user_suspended_donor_assignments"
+              ) {
+                seen.suspended();
+
+                return Response.json(
+                  state.role === "suspended" ? [assignment] : [],
+                );
+              }
+
               if (path === "POST /rest/v1/rpc/current_user_assignments") {
                 seen.assignments();
 
-                const assignment = {
-                  id: ROW,
-                  user_id: USER,
-                  tenant_id: TENANT,
-                  role: "donor",
-                  staff_role: null,
-                  is_tenant_admin: false,
-                  updated_at: "2026-12-01T00:00:00Z",
-                };
-
-                if (state.role === "none") {
+                if (state.role === "none" || state.role === "suspended") {
                   return Response.json([]);
                 }
 
