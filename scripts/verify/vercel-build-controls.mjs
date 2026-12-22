@@ -19,7 +19,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     rootDirectory: "apps/admin",
     vercelConfigPath: "apps/admin/vercel.json",
     installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-    buildCommand: "cd ../.. && bun run build:admin",
+    buildCommand: "cd ../.. && bunx bun@1.5.0 run build:admin",
     ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs admin",
   }),
   Object.freeze({
@@ -28,7 +28,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     rootDirectory: "apps/donor",
     vercelConfigPath: "apps/donor/vercel.json",
     installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-    buildCommand: "cd ../.. && bun run build:donor",
+    buildCommand: "cd ../.. && bunx bun@1.5.0 run build:donor",
     ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs donor",
   }),
   Object.freeze({
@@ -37,7 +37,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     rootDirectory: "apps/missionary",
     vercelConfigPath: "apps/missionary/vercel.json",
     installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
-    buildCommand: "cd ../.. && bun run build:missionary",
+    buildCommand: "cd ../.. && bunx bun@1.5.0 run build:missionary",
     ignoreCommand:
       "node ../../scripts/vercel/should-ignore-build.mjs missionary",
   }),

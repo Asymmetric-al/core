@@ -1,5 +1,6 @@
 import { afterEach, assert, beforeEach, expect, vi } from "vitest";
 
+import { runCli as runRelease } from "../../../../../scripts/release/vercel-release.mjs";
 import { EXPECTED_PROJECTS } from "../../../../../scripts/verify/vercel-build-controls.mjs";
 
 export const RELEASE_SHA = "a".repeat(40);
@@ -235,6 +236,21 @@ export const oneRoute = (app: string) => [
     file: `apps/${app}/app${PROBE_FIXTURE_PATH}/route.ts`,
   },
 ];
+
+type ReleaseOptions = NonNullable<Parameters<typeof runRelease>[3]> & {
+  sleep?: (ms: number) => Promise<void>;
+  routes?: typeof oneRoute;
+  checkoutCommit?: () => string;
+  listChangedFiles?: (commit: string) => string[];
+  isAncestor?: (commit: string) => boolean;
+};
+
+export const runCli: (
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+  log?: (line: string) => void,
+  options?: ReleaseOptions,
+) => ReturnType<typeof runRelease> = runRelease;
 
 interface ReleaseOverride {
   commit?: string;

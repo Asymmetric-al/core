@@ -649,6 +649,7 @@ describe("reconcile control", () => {
     expect(describeAction(action)).toBe(
       "Move issue #104 to the installed release",
     );
+    expect(DESTRUCTIVE.has(actionKey(action))).toBe(true);
     expect(
       controlArgs(
         action,

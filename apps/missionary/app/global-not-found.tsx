@@ -1,6 +1,6 @@
 import "./globals.css";
 
-import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { TenantRecoveryLink } from "@asym/auth/tenant-navigation";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
@@ -32,13 +32,16 @@ export default function GlobalNotFound() {
                   </h1>
                 </CardTitle>
                 <CardDescription>
-                  This missionary dashboard route does not exist or has moved.
+                  This page may have moved. Check the address or return home.
                 </CardDescription>
               </CardHeader>
               <CardFooter className="justify-center">
-                <Link href="/" className={buttonVariants()}>
+                <TenantRecoveryLink
+                  surface="missionary"
+                  className={buttonVariants()}
+                >
                   Return home
-                </Link>
+                </TenantRecoveryLink>
               </CardFooter>
             </Card>
           </div>

@@ -1,0 +1,105 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { describe, expect, it } from "vitest";
+
+import { parseAdminContributionsParams } from "../../../../../packages/api/src/admin/contributions/query";
+import { listAdminContributions } from "../../../../../packages/api/src/admin/contributions/service";
+
+const pad = (n: number) => String(n).padStart(4, "0");
+
+function database(matching: number) {
+  const donors = Array.from({ length: matching }, (_, i) => ({
+    id: `donor-${pad(matching - i)}`,
+  }));
+
+  const donorReads: URLSearchParams[] = [];
+  const giftReads: URLSearchParams[] = [];
+
+  const session = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname === "/rest/v1/donors") {
+      donorReads.push(searchParams);
+
+      const limit = Number(searchParams.get("limit") ?? donors.length);
+
+      const ordered =
+        searchParams.get("order") === "id.asc"
+          ? donors.toSorted((a, b) => a.id.localeCompare(b.id))
+          : donors;
+
+      return Response.json(ordered.slice(0, limit));
+    }
+
+    if (pathname === "/rest/v1/account_links") {
+      return Response.json([]);
+    }
+
+    if (pathname === "/rest/v1/donations") {
+      giftReads.push(searchParams);
+
+      return Response.json([]);
+    }
+
+    if (pathname === "/rest/v1/rpc/staff_receipt_delivery_states") {
+      return Response.json([]);
+    }
+
+    throw new Error(`Unexpected request ${pathname}`);
+  });
+
+  return { session, donorReads, giftReads };
+}
+
+function searchedDonorIds(giftRead: URLSearchParams | undefined) {
+  const clause = (giftRead?.getAll("or") ?? []).find((value) =>
+    value.includes("donor_id.in."),
+  );
+
+  return /donor_id\.in\.\(([^)]*)\)/.exec(clause ?? "")?.[1]?.split(",") ?? [];
+}
+
+const search = (term: string) =>
+  parseAdminContributionsParams(new URLSearchParams({ q: term }));
+
+describe("contributions search over matching donors (FR-05, SD-07: no silent cut at 200 donors)", () => {
+  it("says the search was cut when more than 200 donors match, and searches the first 200 by id every time", async () => {
+    const mock = database(201);
+
+    const result = await listAdminContributions(
+      mock.session,
+      "tenant-1",
+      search("gmail"),
+    );
+
+    expect(result.searchTruncated).toBe(true);
+    expect(mock.donorReads[0]?.get("order")).toBe("id.asc");
+
+    const ids = searchedDonorIds(mock.giftReads[0]);
+
+    expect(ids).toHaveLength(200);
+    expect(ids[0]).toBe("donor-0001");
+    expect(ids.at(-1)).toBe("donor-0200");
+  });
+
+  it("says the search is whole when 200 donors or fewer match, and when there is no search", async () => {
+    const exactly = database(200);
+
+    await expect(
+      listAdminContributions(exactly.session, "tenant-1", search("gmail")),
+    ).resolves.toMatchObject({ searchTruncated: false });
+    expect(searchedDonorIds(exactly.giftReads[0])).toHaveLength(200);
+
+    const none = database(0);
+
+    await expect(
+      listAdminContributions(
+        none.session,
+        "tenant-1",
+        parseAdminContributionsParams(new URLSearchParams()),
+      ),
+    ).resolves.toMatchObject({ searchTruncated: false });
+  });
+});

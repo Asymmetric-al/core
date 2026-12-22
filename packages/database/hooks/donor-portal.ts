@@ -7,7 +7,6 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
-import { getQueryClient } from "../providers/query-client";
 import { jsonObjectSchema } from "../types/json";
 
 import type { JsonObject } from "../types/json";
@@ -516,31 +515,6 @@ export async function fetchDonorPortalSnapshot(
   const payload = await parseJsonResponse(response, donorPortalResponseSchema);
 
   return payload.portal;
-}
-
-/**
- * A missionary the signed-in donor already gives to, from portal data this
- * visit has loaded. It never fetches, so public pages such as checkout make
- * no account request for anonymous visitors.
- */
-export function knownDonorRecipient(missionaryId: string | null) {
-  if (!missionaryId) {
-    return null;
-  }
-
-  const snapshot = getQueryClient().getQueryData<DonorPortalSnapshot>(
-    DONOR_PORTAL_QUERY_KEY,
-  );
-
-  const gifts = [
-    ...(snapshot?.donations ?? []),
-    ...(snapshot?.recurringGifts ?? []),
-  ];
-
-  return (
-    gifts.find((gift) => gift.missionary?.id === missionaryId)?.missionary ??
-    null
-  );
 }
 
 export function useDonorPortalSnapshot() {

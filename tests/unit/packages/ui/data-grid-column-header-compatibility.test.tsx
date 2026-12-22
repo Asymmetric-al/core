@@ -158,7 +158,7 @@ afterEach(() => {
 });
 
 async function openHeader(name = "Person name") {
-  const trigger = screen.getByRole("button", { name, exact: true });
+  const trigger = screen.getByRole("button", { name });
   fireEvent.click(trigger);
 
   return await screen.findByRole("menu");
@@ -168,13 +168,13 @@ async function clickAction(
   name: string,
   role: "menuitem" | "menuitemcheckbox" = "menuitem",
 ) {
-  fireEvent.click(await screen.findByRole(role, { name, exact: true }));
+  fireEvent.click(await screen.findByRole(role, { name }));
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
 
 function checkedState(name: string) {
   return screen
-    .getByRole("menuitemcheckbox", { name, exact: true })
+    .getByRole("menuitemcheckbox", { name })
     .getAttribute("aria-checked");
 }
 
@@ -267,18 +267,14 @@ describe("DataGridColumnHeader builder compatibility", () => {
     await expect(
       screen.findByRole("menuitemcheckbox", { name: "Ascending now" }),
     ).resolves.toBeTruthy();
-    expect(
-      screen.queryByRole("menuitemcheckbox", { name: "Asc", exact: true }),
-    ).toBeNull();
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Asc" })).toBeNull();
     expect(
       screen.queryByRole("textbox", { name: "Original filter" }),
     ).toBeNull();
     expect(
       screen.getByRole("textbox", { name: "Current filter" }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Renamed person", exact: true }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Renamed person" })).toBeTruthy();
     fireEvent.keyDown(
       screen.getByRole("menuitem", { name: "Visible fields" }),
       { key: "ArrowRight" },
@@ -343,7 +339,7 @@ describe("DataGridColumnHeader builder compatibility", () => {
     );
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "Person name", exact: true }),
+        screen.getByRole("button", { name: "Person name" }),
       ),
     );
   });

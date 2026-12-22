@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import type { Pattern } from "../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import type {
   ConsoleMessage,
   Locator,
@@ -475,7 +476,7 @@ test.afterAll(async () => {
   }
 });
 
-async function checkPattern(page: Page, selector: string, pattern: string) {
+async function checkPattern(page: Page, selector: string, pattern: Pattern) {
   const installed = await page.evaluate(() => Boolean(window.__checkPattern));
 
   if (!installed) {

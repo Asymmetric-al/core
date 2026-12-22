@@ -30,6 +30,7 @@ import {
 } from "../table";
 import { Checkbox } from "../checkbox";
 import { DataTableActionBar } from "./data-table-action-bar";
+import { dataTableEmptyMessage } from "./data-table-empty-message";
 import { DataTablePagination } from "./data-table-pagination";
 import { DataTableRowActions } from "./data-table-row-actions";
 import {
@@ -357,7 +358,7 @@ function DataTableBodyTableFrame<TData extends RowData>({
   );
 }
 
-function DataTableBodyEmptyState() {
+function DataTableBodyEmptyState({ message }: { message: string }) {
   return (
     <div
       role="status"
@@ -367,11 +368,7 @@ function DataTableBodyEmptyState() {
       <div className="rounded-2xl bg-muted/50 p-4 mb-4">
         <Inbox className="size-10 text-muted-foreground" />
       </div>
-      <h3 className="text-lg font-semibold">No results found</h3>
-      <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-        Try adjusting your search or filter criteria to find what you&apos;re
-        looking for.
-      </p>
+      <h3 className="text-lg font-semibold">{message}</h3>
     </div>
   );
 }
@@ -627,7 +624,13 @@ export function DataTableBodyWithTableState<TData extends RowData>({
         rows={rows}
         renderRow={renderRow}
         rowActionsColumnCount={rowActionsColumnCount}
-        emptyState={emptyState ?? <DataTableBodyEmptyState />}
+        emptyState={
+          emptyState ?? (
+            <DataTableBodyEmptyState
+              message={dataTableEmptyMessage(table, toolbarSearchColumnId)}
+            />
+          )
+        }
         tableClassName={tableClassName}
         isLoading={isLoading}
       />

@@ -16,7 +16,7 @@ const BANNED_TREES = /^(?:(?:apps|packages|scripts|tooling|tests)\/|[^/]+$)/;
 
 const GENERATED_OR_DATA = [
   /(?:^|\/)fixtures\//,
-  /(?:^|\/)public\//,
+  /^apps\/[^/]+\/public\//,
   /\.generated\.[^/]+$/,
   /(?:^|\/)next-env\.d\.ts$/,
   /^apps\/admin\/payload-types\.ts$/,
@@ -164,7 +164,8 @@ export function readCommentBaseline(root = repositoryRoot) {
 }
 
 export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
-  return {
+  /** @satisfies {import("eslint").Rule.RuleModule} */
+  const rule = {
     meta: {
       type: "suggestion",
       docs: {
@@ -210,6 +211,8 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
       };
     },
   };
+
+  return rule;
 }
 
 let baseline;
