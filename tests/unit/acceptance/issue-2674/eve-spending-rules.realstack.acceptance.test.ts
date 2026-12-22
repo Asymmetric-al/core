@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+} from "vitest";
 
 import { readRow, readRowId, readRows } from "../../../fixtures/pg-results";
 import {
@@ -60,18 +68,51 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
+    const keeper = new Client({ connectionString: ADMIN_URL });
+    let governance: ReturnType<typeof readRow> | undefined;
+
+    async function restoreGovernance() {
+      if (governance) {
+        await keeper.query(
+          `UPDATE public.eve_governance_state
+              SET release_enabled = $1, emergency_off = $2, policy_status = $3, kill_switch_state = $4
+            WHERE id = 'global'`,
+          [
+            governance.release_enabled,
+            governance.emergency_off,
+            governance.policy_status,
+            governance.kill_switch_state,
+          ],
+        );
+      }
+    }
+
     beforeAll(async () => {
+      await keeper.connect();
+      governance = readRow(
+        (
+          await keeper.query(
+            `SELECT release_enabled, emergency_off, policy_status, kill_switch_state
+               FROM public.eve_governance_state WHERE id = 'global'`,
+          )
+        ).rows[0],
+      );
       await db.connect();
     });
 
     afterAll(async () => {
-      await db.end();
+      try {
+        await db.end();
+      } finally {
+        await restoreGovernance();
+        await keeper.end();
+      }
     });
 
-    async function side(label: string) {
-      const who = await verifiedOperator(db, await eveOrg(db, label));
+    async function side(label: string, client = db) {
+      const who = await verifiedOperator(client, await eveOrg(client, label));
 
-      return { ...who, session: await eveSession(db, who) };
+      return { ...who, session: await eveSession(client, who) };
     }
 
     type Side = Awaited<ReturnType<typeof side>>;
@@ -98,10 +139,11 @@ describe.skipIf(!ADMIN_URL)(
       consult_eve_runtime_budget_policy: async (
         who: Pick<Side, "tenant" | "user" | "session">,
         action: string,
+        client = db,
       ) =>
         result(
           await asService(
-            db,
+            client,
             `SELECT public.consult_eve_runtime_budget_policy($1, $2, gen_random_uuid(),
                       gen_random_uuid(), $3, $4, $5::uuid) AS r`,
             [action, TARGET, who.session, who.user, who.tenant],
@@ -110,10 +152,11 @@ describe.skipIf(!ADMIN_URL)(
       consult_eve_runtime_budget_for_session: async (
         who: Side,
         action: string,
+        client = db,
       ) =>
         result(
           await asCaller(
-            db,
+            client,
             who,
             `SELECT public.consult_eve_runtime_budget_for_session($1::uuid, $2, $3,
                       gen_random_uuid(), gen_random_uuid(), $4) AS r`,
@@ -122,10 +165,14 @@ describe.skipIf(!ADMIN_URL)(
         ),
     };
 
-    const approve = async (who: Caller, more: Record<string, string> = {}) =>
+    const approve = async (
+      who: Caller,
+      more: Record<string, string> = {},
+      client = db,
+    ) =>
       readRowId(
         (
-          await db.query(
+          await client.query(
             `INSERT INTO public.eve_action_approvals
                (tenant_id, action_id, target_key, trust_zone, approval_level, status,
                 requested_by_profile_id, used_at, expires_at)
@@ -145,64 +192,72 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0],
       );
 
-    async function withCommittedSide(work: (who: Side) => Promise<void>) {
-      const { who, before } = await committing(db, async () => {
-        const { rows } = await db.query(
-          `SELECT release_enabled, emergency_off, policy_status, kill_switch_state
-             FROM public.eve_governance_state WHERE id = 'global' FOR UPDATE`,
-        );
-
-        await openEveGovernance(db);
-
-        return { who: await side("committed"), before: readRow(rows[0]) };
-      });
-
-      try {
-        await work(who);
-      } finally {
-        await committing(db, async () => {
-          await db.query(
-            `UPDATE public.eve_governance_state
-                SET release_enabled = $1, emergency_off = $2, policy_status = $3, kill_switch_state = $4
-              WHERE id = 'global'`,
-            [
-              before.release_enabled,
-              before.emergency_off,
-              before.policy_status,
-              before.kill_switch_state,
-            ],
-          );
-
-          for (const table of [
-            "public.eve_policy_decisions",
-            "public.eve_action_approvals",
-            "public.eve_policy_tracer_artifacts",
-            "public.eve_session_ownership",
-            "public.eve_budget_usage_windows",
-            "public.eve_audit_events",
-            "authz.memberships",
-          ]) {
-            await db.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [
-              who.tenant,
-            ]);
-          }
-
-          for (const [table, column] of [
-            ["authz.platform_operators", "user_id"],
-            ["auth.sessions", "user_id"],
-            ["public.profiles", "id"],
-            ["auth.users", "id"],
-          ] as const) {
-            await db.query(`DELETE FROM ${table} WHERE ${column} = $1`, [
-              who.user,
-            ]);
-          }
-
-          await db.query("DELETE FROM public.tenants WHERE id = $1", [
+    const removeSide = (who: Side) =>
+      committing(keeper, async () => {
+        for (const table of [
+          "public.eve_policy_decisions",
+          "public.eve_action_approvals",
+          "public.eve_policy_tracer_artifacts",
+          "public.eve_session_ownership",
+          "public.eve_budget_usage_windows",
+          "public.eve_audit_events",
+          "authz.memberships",
+        ]) {
+          await keeper.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [
             who.tenant,
           ]);
-        });
+        }
+
+        for (const [table, column] of [
+          ["authz.platform_operators", "user_id"],
+          ["auth.sessions", "user_id"],
+          ["public.profiles", "id"],
+          ["auth.users", "id"],
+        ] as const) {
+          await keeper.query(`DELETE FROM ${table} WHERE ${column} = $1`, [
+            who.user,
+          ]);
+        }
+
+        await keeper.query("DELETE FROM public.tenants WHERE id = $1", [
+          who.tenant,
+        ]);
+      });
+
+    async function withCommittedSide(
+      work: (who: Side, client: Client, other: Client) => Promise<void>,
+    ) {
+      const client = new Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
+      const pids: number[] = [];
+      let committed: Side | undefined;
+
+      onTestFinished(async () => {
+        await keeper.query(
+          "SELECT pg_terminate_backend(pid, 10000) FROM unnest($1::int[]) AS pid",
+          [pids],
+        );
+        await restoreGovernance();
+
+        if (committed) {
+          await removeSide(committed);
+        }
+      });
+
+      for (const connection of [client, other]) {
+        connection.on("error", () => undefined);
+        await connection.connect();
+        pids.push(await backendPid(connection));
       }
+
+      const who = await committing(client, async () => {
+        await openEveGovernance(client);
+        committed = await side("committed", client);
+
+        return committed;
+      });
+
+      await work(who, client, other);
     }
 
     const runtimeDoors = [
@@ -219,15 +274,16 @@ describe.skipIf(!ADMIN_URL)(
       door: (typeof doors)[number],
       who: Side,
       action = REVIEW,
+      client = db,
     ) =>
       door === "consult_eve_approval_budget_policy"
-        ? approvalConsult(who, action)
-        : runtime[door](who, action);
+        ? approvalConsult(who, action, null, client)
+        : runtime[door](who, action, client);
 
-    const spent = async (who: Caller) =>
+    const spent = async (who: Caller, client = db) =>
       readRows(
         (
-          await db.query(
+          await client.query(
             `SELECT b.scope_type || ':' || b.scope_id AS budget, u.used_requests::int AS requests,
                     u.used_usd_micros::int AS usd_micros, u.used_input_tokens::int AS input_tokens,
                     u.used_output_tokens::int AS output_tokens
@@ -412,39 +468,31 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("two calls at the same moment cannot both use one approval (committed fixture, removed after)", () =>
-      withCommittedSide(async (A) => {
-        const approval = await approve(A);
-        const other = new Client({ connectionString: ADMIN_URL });
-        await other.connect();
+      withCommittedSide(async (A, first, other) => {
+        const approval = await approve(A, {}, first);
+        await first.query("BEGIN");
+        await expect(
+          approvalConsult(A, GIFT_WRITE, approval, first),
+        ).resolves.toMatchObject(allowed);
 
-        try {
-          await db.query("BEGIN");
-          await expect(
-            approvalConsult(A, GIFT_WRITE, approval),
-          ).resolves.toMatchObject(allowed);
+        const second = committing(other, () =>
+          approvalConsult(A, GIFT_WRITE, approval, other),
+        );
 
-          const second = committing(other, () =>
-            approvalConsult(A, GIFT_WRITE, approval, other),
-          );
-
-          await expect(
-            waitsOrSettles(
-              db,
-              second,
-              await backendPid(other),
-              await backendPid(db),
-            ),
-          ).resolves.toBe("waiting");
-          await db.query("COMMIT");
-          await expect(second).resolves.toMatchObject({
-            decision: "deny",
-            reason: "approval_required",
-          });
-          await expect(spent(A)).resolves.toMatchObject([{ requests: 1 }]);
-        } finally {
-          await db.query("ROLLBACK");
-          await other.end();
-        }
+        await expect(
+          waitsOrSettles(
+            keeper,
+            second,
+            await backendPid(other),
+            await backendPid(first),
+          ),
+        ).resolves.toBe("waiting");
+        await first.query("COMMIT");
+        await expect(second).resolves.toMatchObject({
+          decision: "deny",
+          reason: "approval_required",
+        });
+        await expect(spent(A, first)).resolves.toMatchObject([{ requests: 1 }]);
       }));
 
     it.each([
@@ -624,12 +672,13 @@ describe.skipIf(!ADMIN_URL)(
     ] as const)(
       "%s counts separate calls in one window, and the limit is free again when that window has passed (committed fixture, removed after)",
       (door) =>
-        withCommittedSide(async (A) => {
-          const call = () => committing(db, () => consult(door, A));
+        withCommittedSide(async (A, client) => {
+          const call = () =>
+            committing(client, () => consult(door, A, REVIEW, client));
 
           const { limit } = readRow(
             (
-              await db.query(
+              await client.query(
                 "SELECT max_requests::int AS limit FROM public.eve_operational_budgets WHERE scope_id = 'policy-tracer'",
               )
             ).rows[0],
@@ -645,9 +694,11 @@ describe.skipIf(!ADMIN_URL)(
             decision: "pause",
             reason: "budget_exhausted",
           });
-          await expect(spent(A)).resolves.toMatchObject([{ requests: limit }]);
+          await expect(spent(A, client)).resolves.toMatchObject([
+            { requests: limit },
+          ]);
 
-          await db.query(
+          await client.query(
             `UPDATE public.eve_budget_usage_windows AS u
                 SET window_started_at = u.window_started_at - make_interval(secs => b.window_seconds)
                FROM public.eve_operational_budgets AS b
@@ -655,10 +706,36 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant],
           );
           await expect(call()).resolves.toMatchObject(allowed);
-          await expect(spent(A)).resolves.toMatchObject([
+          await expect(spent(A, client)).resolves.toMatchObject([
             { requests: limit },
             { requests: 1 },
           ]);
+        }),
+    );
+
+    it.each(doors)(
+      "%s counts from the start of the window whose length its budget sets",
+      (door) =>
+        inTx(db, async () => {
+          await openEveGovernance(db);
+          const A = await side("A");
+
+          for (const seconds of [3600, 4999]) {
+            await db.query(
+              "UPDATE public.eve_operational_budgets SET window_seconds = $1 WHERE scope_id = 'policy-tracer'",
+              [seconds],
+            );
+            await expect(consult(door, A)).resolves.toMatchObject(allowed);
+            await expect(
+              db.query(
+                `SELECT used_requests::int AS used FROM public.eve_budget_usage_windows
+                  WHERE tenant_id = $1
+                    AND window_started_at = to_timestamp(floor(extract(epoch FROM now()) / $2::int) * $2::int)`,
+                [A.tenant, seconds],
+              ),
+              `${seconds} seconds`,
+            ).resolves.toHaveProperty("rows", [{ used: 1 }]);
+          }
         }),
     );
 
