@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
+  REGISTRY_CANARIES,
   buildRegistrySmokePlan,
   collectEnvRefs,
   shadcnViewSpawnSpec,
@@ -55,7 +56,7 @@ describe("shadcn registry smoke helpers", () => {
 
     const input = {
       registries: { "@reui": config.registries["@reui"] },
-      canaries: { "@reui": "settings-2" },
+      canaries: { ...REGISTRY_CANARIES, "@reui": "settings-2" },
     };
 
     expect(buildRegistrySmokePlan({ ...input, env: {} })).toEqual([
@@ -85,13 +86,14 @@ describe("shadcn registry smoke helpers", () => {
     const config = readRegistryConfig();
 
     const registry = config.registries["@shadcnblocks"];
+    const canaries = { ...REGISTRY_CANARIES, "@shadcnblocks": "hero1" };
     expect(registry).toBeDefined();
     expect(registry.url).toBe("https://www.shadcnblocks.com/r/{style}/{name}");
     expect(
       buildRegistrySmokePlan({
         registries: { "@shadcnblocks": registry },
         env: { SHADCNBLOCKS_API_KEY: "test-token" },
-        canaries: { "@shadcnblocks": "hero1" },
+        canaries,
       }),
     ).toEqual([
       {
@@ -188,9 +190,7 @@ describe("shadcn registry smoke helpers", () => {
           },
         },
       },
-      env: {
-        REGISTRY_TOKEN: "test-token",
-      },
+      env: { REGISTRY_TOKEN: "test-token" },
     });
 
     expect(plan).toEqual([
@@ -213,9 +213,7 @@ describe("shadcn registry smoke helpers", () => {
           },
         },
       },
-      env: {
-        EFFERD_REGISTRY_TOKEN: "test-token",
-      },
+      env: { EFFERD_REGISTRY_TOKEN: "test-token" },
     });
 
     expect(plan).toEqual([

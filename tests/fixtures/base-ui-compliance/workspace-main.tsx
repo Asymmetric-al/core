@@ -10,7 +10,7 @@ import {
   MissionaryWorkspaceChrome,
 } from "../../../apps/missionary/app/_providers/missionary-layout-shell";
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
-import { createRoot } from "../../../node_modules/react-dom/client";
+import { createRoot } from "react-dom/client";
 import { NavigationCommandPalette } from "../../../packages/ui/components/primitives/navigation-command-palette";
 import { Button } from "../../../packages/ui/components/shadcn/button";
 import { Input } from "../../../packages/ui/components/shadcn/input";
@@ -53,11 +53,11 @@ function WorkspaceContracts() {
       <label htmlFor="workspace-note">Workspace note</label>
       <Input id="workspace-note" />
       <Button
-        onClick={() =>
+        onClick={() => {
           document.dispatchEvent(
             new Event("fixture-workspace-signout-complete"),
-          )
-        }
+          );
+        }}
       >
         Complete sign out
       </Button>

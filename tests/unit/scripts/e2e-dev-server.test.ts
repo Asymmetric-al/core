@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
 
+import { nodeOption } from "../../setup/unit-network-children.mjs";
 import { runJobSteps } from "../helpers/step-outcomes";
 import { isObject, isString } from "../helpers/workflow-values";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
@@ -195,7 +196,7 @@ describe("e2e-dev-server.sh", () => {
         // IPv4 first, so it still answers on 127.0.0.1 where the workflow's
         // probes and Playwright reach it; the inherited options stay.
         expect(nodeOptions).toBe(
-          "NODE_OPTIONS=--max-http-header-size=16384 --dns-result-order=ipv4first",
+          `NODE_OPTIONS=${nodeOption} --max-http-header-size=16384 --dns-result-order=ipv4first`,
         );
       },
       60_000,
@@ -208,7 +209,9 @@ describe("e2e-dev-server.sh", () => {
       ]);
 
       expect(command).toContain("--port 3030 --hostname 0.0.0.0");
-      expect(nodeOptions).toBe("NODE_OPTIONS=--max-http-header-size=16384");
+      expect(nodeOptions).toBe(
+        `NODE_OPTIONS=${nodeOption} --max-http-header-size=16384`,
+      );
     }, 60_000);
 
     // Council round 1, A4. Next normalizes every loopback IP literal in the

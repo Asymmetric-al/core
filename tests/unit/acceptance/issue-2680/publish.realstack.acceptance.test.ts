@@ -2451,9 +2451,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(containedRow?.status).toBe("contained");
-      expect(MEDIA_STATUSES as readonly string[]).toContain(
-        containedRow?.status ?? "",
-      );
+      expect(MEDIA_STATUSES).toContain(containedRow?.status ?? "");
 
       const staffReadyRes = await runAs(
         dev,

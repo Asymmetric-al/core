@@ -6,6 +6,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { parseJsonResponse } from "../http/parse-json-response";
@@ -63,8 +64,11 @@ export function useDonorRecurring<T extends MonthlyGift>(
 ) {
   return useInfiniteQuery({
     queryKey: key(donorId),
-    initialPageParam: null as string | null,
-    queryFn: async ({ signal, pageParam }) => {
+    initialPageParam: null,
+    queryFn: async ({
+      signal,
+      pageParam,
+    }: QueryFunctionContext<QueryKey, string | null>) => {
       const path = pageParam
         ? `${root}?after=${encodeURIComponent(pageParam)}`
         : root;

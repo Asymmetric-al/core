@@ -63,9 +63,14 @@ import { sessionCookiePolicy } from "../../../../packages/database/session-cooki
 import type { NextConfig } from "next";
 import type { Database } from "@asym/database/types";
 
-const signIn = vi.hoisted(() => ({
-  as: null as null | { userId: string; sessionId: string },
-  calls: [] as string[],
+type SignInFixture = {
+  as: { userId: string; sessionId: string } | null;
+  calls: string[];
+};
+
+const signIn = vi.hoisted((): SignInFixture => ({
+  as: null,
+  calls: [],
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The retired PDF proxy probe requires a signed-in staff session without contacting Supabase Auth and checks getUser and check_staff_session in order.

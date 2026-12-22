@@ -16,6 +16,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { z } from "zod";
 
@@ -504,8 +505,12 @@ export function ParkedWorkQueue() {
 
   const queue = useInfiniteQuery({
     queryKey: key,
-    initialPageParam: null as ParkedProviderWorkPage["next"],
-    queryFn: ({ pageParam, signal }) => pageOf(pageParam, signal),
+    initialPageParam: null,
+    queryFn: ({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<QueryKey, ParkedProviderWorkPage["next"]>) =>
+      pageOf(pageParam, signal),
     getNextPageParam: (page) => page.next ?? undefined,
     refetchInterval: (query) =>
       query.state.data?.pages.some((page) =>

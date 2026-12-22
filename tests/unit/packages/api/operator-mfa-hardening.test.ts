@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { operatorRequests } from "./operator-request";
+import type { Mock } from "vitest";
 import {
   afterAll,
   afterEach,
@@ -31,8 +32,14 @@ const OPERATOR = {
 const OPS = "ops.example.test";
 const VISITOR = "198.51.100.7";
 
-const h = vi.hoisted(() => ({
-  user: null as typeof OPERATOR | null,
+interface MfaState {
+  user: typeof OPERATOR | null;
+  listFactors: Mock;
+  take: Mock;
+}
+
+const h = vi.hoisted((): MfaState => ({
+  user: null,
   listFactors: vi.fn(),
   take: vi.fn(),
 }));
