@@ -145,7 +145,8 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
           rows before anything is written.
         </CardDescription>
         <CardDescription>
-          Use demo data only. The uploaded file is deleted 14 days after it is
+          Use demo data only. The uploaded file is deleted 24 hours after the
+          last upload attempt if it is never checked, 14 days after it is
           checked, or 30 days after it is imported.
         </CardDescription>
       </CardHeader>
