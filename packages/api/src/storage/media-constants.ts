@@ -43,11 +43,15 @@ export const MEDIA_STATUSES = [
 export type MediaStatus = (typeof MEDIA_STATUSES)[number];
 
 export function isAllowedMediaMimeType(value: string): value is MediaMimeType {
-  return (MEDIA_ALLOWED_MIME_TYPES as readonly string[]).includes(value);
+  const mimeTypes: readonly string[] = MEDIA_ALLOWED_MIME_TYPES;
+
+  return mimeTypes.includes(value);
 }
 
 export function isMediaVariantName(value: string): value is MediaVariantName {
-  return (MEDIA_VARIANT_NAMES as readonly string[]).includes(value);
+  const names: readonly string[] = MEDIA_VARIANT_NAMES;
+
+  return names.includes(value);
 }
 
 export function buildMediaStagingKey(

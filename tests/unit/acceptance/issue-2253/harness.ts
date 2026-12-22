@@ -27,7 +27,6 @@ export const ALLOWLIST = "docs/security/service-role-client-allowlist.json";
 export const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 export const DOC = "docs/security/tenant-guard.md";
 export const MARKER = "-- tenant-rls-catalog-gate:v1";
-export const CII = ".github/workflows/ci-integration.yml";
 
 export const REALSTACK =
   "tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts";

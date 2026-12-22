@@ -184,6 +184,13 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     }
 
+    async function activateRefunds() {
+      await db.query(
+        "INSERT INTO private.staff_refund_activation(tenant_id) VALUES ($1)",
+        [fx.A.tenant],
+      );
+    }
+
     it("defaults to strict approval without creating a policy row", () =>
       inTx(db, async () => {
         expect(
@@ -289,6 +296,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("rechecks the requester's refund authority at decision time", () =>
       inTx(db, async () => {
+        await activateRefunds();
         const r = answer(await request(admin, gift.id, "refund"));
         await db.query(
           "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
@@ -459,6 +467,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("can reject a refund after the requester loses refund authority", () =>
       inTx(db, async () => {
+        await activateRefunds();
         const r = answer(await request(admin, gift.id, "refund"));
         expect(
           (

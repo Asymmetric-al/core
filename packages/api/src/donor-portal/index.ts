@@ -359,4 +359,6 @@ export {
   cancelRecurring,
   setupRecurringCard,
   confirmRecurringCard,
+  getSuspendedDonorRecurring,
+  cancelSuspendedDonorRecurring,
 } from "./recurring-routes";

@@ -74,7 +74,7 @@ function DonorContactHeader({
       <h3 className="text-sm font-semibold text-foreground">
         Contact information
       </h3>
-      <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+      <motion.div whileHover={{ scale: 1.02 }}>
         <Button
           variant="outline"
           size="sm"
@@ -230,7 +230,7 @@ function DonorContactChannels({
               </p>
             </div>
           </div>
-          <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.97 }}>
+          <motion.div whileHover={{ scale: 1.1 }}>
             <a
               aria-label="Open partner website"
               href={
@@ -307,7 +307,7 @@ function DonorMailingAddress({
           </div>
         </div>
         {selectedDonor.address?.street ? (
-          <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.97 }}>
+          <motion.div whileHover={{ scale: 1.1 }}>
             <a
               aria-label="Open partner address in maps"
               href={`https://maps.google.com/?q=${encodeURIComponent(formatAddress(selectedDonor.address).join(", "))}`}

@@ -78,21 +78,17 @@ share:
    itself: `vi.spyOn(Element.prototype, "getAnimations").mockReturnValue(...)`
    (a bare spy calls through to the default) or `vi.stubGlobal`. jsdom has no
    `matchMedia`; stub it in the tests that need it.
-4. **Mock boundaries, not the unit's internals.** Remember that `vi.mock` is
-   hoisted. Use `vi.hoisted` for shared mock state, dynamic imports when a module
-   must load after mocks, and `vi.importActual` for intentional partial mocks.
-   Type the actual module, since an untyped `vi.importActual` returns
-   `Record<string, unknown>` and accepts a stale key:
-   `const actual = await vi.importActual<typeof import("./subject")>("./subject")`,
-   then return `{ ...actual, name: vi.fn() } satisfies typeof actual`. Or
-   `vi.spyOn` the real export. Either way a renamed export fails instead of
-   passing vacuously (`69c742a2a`). The root `tests/` tree has no CI typecheck yet
-   (#2732), so there `satisfies` fails only in the editor and `vi.spyOn` at run
-   time. Do not mock pure libraries such as `zod`: a stubbed `parse` accepts
-   what the real schema refuses (`08f3e8765`). Component tests render the real
-   `@asym/ui` primitives and assert roles and states; mock only heavy editors
-   or previews (`tests/unit/apps/admin/email/email-studio-page-client.test.tsx`).
-   A mocked dialog passed while the real one never opened.
+4. **Inject dependencies at the boundary.** Pass the unit a typed fake, such
+   as `const send = vi.fn<(body: string) => Promise<void>>().mockResolvedValue(undefined)`.
+   Assert the observable result and the payload received by `send`. When the
+   unit owns an instance, spy on that instance or its prototype and restore
+   the spy afterward. Never mock a Core module or spy on a module namespace,
+   including a namespace obtained indirectly. An external module mock
+   needs a real boundary and a narrow, issue-backed directive. Check it with
+   `bun run verify:module-mocks` and typed lint. Keep pure libraries such as
+   `zod` real so malformed inputs still fail. Render real `@asym/ui` primitives
+   in component tests and assert roles and states. A mocked dialog can
+   pass while the real one never opens.
 5. **Reset all changed state.** `clearMocks: true` clears call history but does
    not restore globals, timers, dates, env values, or spy implementations. Undo
    those changes in hooks.

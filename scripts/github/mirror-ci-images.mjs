@@ -64,8 +64,6 @@ export function readImageList(file) {
 export const repositoryOf = (reference) =>
   reference.slice(0, reference.lastIndexOf(":"));
 
-export const pullReference = (image) => `${image.mirror}@${image.digest}`;
-
 function skopeo(args, input) {
   const result = spawnSync("skopeo", args, {
     input,

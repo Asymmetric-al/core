@@ -11,6 +11,7 @@ import {
 } from "../admin/organization-funds-fixture";
 import { z } from "zod";
 import { InngestTestEngine } from "@inngest/test";
+import { inngest } from "../../../../../packages/api/src/workflows/inngest/client";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import { createInboundEmailProcessing } from "../../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import {
@@ -282,7 +283,10 @@ function createInboundClientMock(
       });
     }
 
-    if (fn === "inbound_email_release_dispatch") {
+    if (
+      fn === "inbound_email_release_dispatch" ||
+      fn === "inbound_email_record_routing_failure"
+    ) {
       return Promise.resolve({
         data: null,
         error: options.updateError ?? null,
@@ -309,7 +313,7 @@ function createInboundClientMock(
 
       if (
         url.href ===
-        "https://api.resend.com/emails/receiving/re_inbound_1/attachments"
+        "https://api.resend.com/emails/receiving/re_inbound_1/attachments?limit=100"
       ) {
         attachments();
 
@@ -464,6 +468,287 @@ describe.each([
   });
 });
 
+describe("Support Hub routing exhaustion", () => {
+  const event = {
+    name: EMAIL_INBOUND_PROCESS_EVENT,
+    data: {
+      schemaVersion: 1,
+      workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+      tenantId: TENANT_ID,
+      subject: { type: "email_inbound_message", id: ROW_ID },
+      dispatchRequestId: CLAIM_ID,
+    },
+  };
+
+  function routedBody() {
+    const mock = createInboundClientMock(
+      inboundRow({
+        parsed_text: "retrieved",
+        body_retrieval_status: "available",
+      }),
+      { linkedRequestId: CLAIM_ID },
+    );
+
+    vi.stubGlobal("fetch", mock.handler);
+
+    return mock;
+  }
+
+  it("records only identifiers after the routing step exhausts retries", async () => {
+    const mock = routedBody();
+
+    const workflow = createInboundEmailProcessing({
+      routeReadyInboundEmail: async () => {
+        throw new Error("inbound_route_reply_invalid: private reply details");
+      },
+    });
+
+    const run = await new InngestTestEngine({ function: workflow }).execute({
+      events: [event],
+      steps: [...completedSteps],
+    });
+
+    const error = z.object({ message: z.string() }).parse(run.error);
+    expect(mock.rpc).not.toHaveBeenCalled();
+    const onFailure = workflow.opts.onFailure;
+
+    if (!onFailure) {
+      throw new Error("Missing inbound failure handler");
+    }
+
+    const callback = inngest.createFunction(
+      {
+        id: "inbound-test-failure",
+        triggers: [{ event: EMAIL_INBOUND_PROCESS_EVENT }],
+      },
+      async (context) =>
+        await onFailure({
+          ...context,
+          error: new Error(error.message),
+          event: {
+            name: "inngest/function.failed",
+            data: {
+              function_id: workflow.opts.id,
+              run_id: run.ctx.runId,
+              error: { name: "Error", message: error.message },
+              event: context.event,
+            },
+          },
+        }),
+    );
+
+    const handled = await new InngestTestEngine({ function: callback }).execute(
+      { events: [event] },
+    );
+
+    expect(handled.error).toBeUndefined();
+    expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
+      "inbound_email_record_routing_failure",
+      {
+        p_expected_tenant_id: TENANT_ID,
+        p_inbound_email_id: ROW_ID,
+        p_dispatch_request_id: CLAIM_ID,
+      },
+    );
+  });
+
+  it.each([
+    "inbound_route_reply_invalid: private reply",
+    "inbound_route_to_support_hub_failed: private details",
+    "inbound_bridge_persist_failed: private details",
+  ])(
+    "handles a pending failure callback from before cutover for %s",
+    async (message) => {
+      const mock = routedBody();
+
+      await recordInboundProcessingFailure(
+        mock.client,
+        {
+          tenantId: TENANT_ID,
+          inboundEmailRowId: ROW_ID,
+          dispatchRequestId: CLAIM_ID,
+        },
+        message,
+      );
+
+      expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
+        "inbound_email_record_routing_failure",
+        {
+          p_expected_tenant_id: TENANT_ID,
+          p_inbound_email_id: ROW_ID,
+          p_dispatch_request_id: CLAIM_ID,
+        },
+      );
+    },
+  );
+
+  it("fails closed for a missing dispatch or a rejected failure write", async () => {
+    const mock = createInboundClientMock(inboundRow(), {
+      updateError: { message: "private database detail" },
+    });
+
+    const input = { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID };
+
+    await expect(
+      recordInboundProcessingFailure(
+        mock.client,
+        input,
+        "inbound_routing_failed",
+      ),
+    ).rejects.toThrow("inbound_routing_failure_missing_dispatch");
+    expect(mock.rpc).not.toHaveBeenCalled();
+    await expect(
+      recordInboundProcessingFailure(
+        mock.client,
+        { ...input, dispatchRequestId: CLAIM_ID },
+        "inbound_routing_failed",
+      ),
+    ).rejects.toThrow(/^inbound_routing_failure_record_failed$/);
+    expect(mock.updates).toEqual([]);
+  });
+
+  it("still requires the system key when the body must be fetched", async () => {
+    const readSystemKey = vi.fn(() => undefined);
+
+    const mock = createInboundClientMock(inboundRow(), {
+      linkedRequestId: CLAIM_ID,
+    });
+
+    vi.stubGlobal("fetch", mock.handler);
+    const workflow = createInboundEmailProcessing({ readSystemKey });
+
+    const run = await new InngestTestEngine({ function: workflow }).execute({
+      events: [event],
+    });
+
+    expect(run.error).toMatchObject({
+      message: "inbound_email_provider_unconfigured",
+    });
+    expect(mock.body).not.toHaveBeenCalled();
+  });
+
+  it("replays a retrieved message without a system provider key", async () => {
+    const readSystemKey = vi.fn(() => undefined);
+
+    const mock = createInboundClientMock(
+      inboundRow({
+        body_retrieval_status: "available",
+        parsed_text: "retrieved",
+        attachment_retrieval_status: "none",
+        attachments_retrieved_at: "2026-06-11T00:01:00.000Z",
+      }),
+      { linkedRequestId: CLAIM_ID },
+    );
+
+    vi.stubGlobal("fetch", mock.handler);
+
+    const workflow = createInboundEmailProcessing({
+      readSystemKey,
+      routeReadyInboundEmail: async () => ({
+        status: "routed",
+        conversationId: "conversation",
+        messageId: "message",
+        reason: "routed",
+      }),
+    });
+
+    const replay = await new InngestTestEngine({ function: workflow }).execute({
+      events: [event],
+    });
+
+    expect(replay.error).toBeUndefined();
+    expect(replay.result).toMatchObject({
+      body: { status: "already_available" },
+      attachments: { status: "already_available" },
+      routing: { status: "routed" },
+    });
+    expect(mock.body).not.toHaveBeenCalled();
+    expect(mock.attachments).not.toHaveBeenCalled();
+    expect(readSystemKey).not.toHaveBeenCalled();
+  });
+
+  it("routes a replay with failed attachment listing and no system key", async () => {
+    const mock = createInboundClientMock(
+      inboundRow({
+        body_retrieval_status: "available",
+        parsed_text: "retrieved",
+        attachment_retrieval_status: "failed",
+        attachment_retrieval_attempts: 1,
+      }),
+      { linkedRequestId: CLAIM_ID },
+    );
+
+    vi.stubGlobal("fetch", mock.handler);
+
+    const workflow = createInboundEmailProcessing({
+      readSystemKey: () => undefined,
+      routeReadyInboundEmail: async () => ({
+        status: "routed",
+        conversationId: "conversation",
+        messageId: "message",
+        reason: "routed",
+      }),
+    });
+
+    const replay = await new InngestTestEngine({ function: workflow }).execute({
+      events: [event],
+    });
+
+    expect(replay.error).toBeUndefined();
+    expect(replay.result).toMatchObject({
+      body: { status: "already_available" },
+      attachments: { status: "failed" },
+      routing: { status: "routed" },
+    });
+    expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
+      "inbound_email_record_attachments",
+      {
+        p_expected_tenant_id: TENANT_ID,
+        p_inbound_email_id: ROW_ID,
+        p_status: "failed",
+        p_attempts: 2,
+        p_count: null,
+        p_error: "inbound_email_provider_unconfigured",
+      },
+    );
+    expect(mock.body).not.toHaveBeenCalled();
+    expect(mock.attachments).not.toHaveBeenCalled();
+  });
+
+  it("retries the routing step without recording a transient error as terminal", async () => {
+    const mock = routedBody();
+
+    const route = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("temporary outage"))
+      .mockResolvedValueOnce({
+        status: "routed",
+        conversationId: "conversation",
+        messageId: "message",
+        reason: "routed",
+      });
+
+    const workflow = createInboundEmailProcessing({
+      routeReadyInboundEmail: route,
+    });
+
+    const execute = () =>
+      new InngestTestEngine({ function: workflow }).execute({
+        events: [event],
+        steps: [...completedSteps],
+      });
+
+    expect((await execute()).error).toMatchObject({
+      message: "inbound_routing_failed",
+    });
+    expect((await execute()).result).toMatchObject({
+      routing: { status: "routed" },
+    });
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(mock.body).not.toHaveBeenCalled();
+  });
+});
+
 describe("inbound email workflow adapter (#294)", () => {
   it("loads the requested organization's own inbound row", async () => {
     const mock = createInboundClientMock(inboundRow());
@@ -483,6 +768,68 @@ describe("inbound email workflow adapter (#294)", () => {
         inboundEmailRowId: FOREIGN_ROW_ID,
       }),
     ).rejects.toThrow(/^inbound_email_not_found$/);
+  });
+
+  it("rejects a routing retry that does not name the failed dispatch", async () => {
+    const command = vi.fn(async () => Response.json({ status: "not_needed" }));
+    const transport = vi.fn(callerFetch(administrator, command));
+    handlers.push(transport);
+    vi.stubGlobal("fetch", transport);
+
+    const response = await retryInbound(
+      new NextRequest("http://localhost/api/admin/support-hub/inbound/retry", {
+        method: "POST",
+        headers: {
+          ...callerHeaders(administrator),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "routing" }),
+      }),
+      {},
+    );
+
+    expect(response.status).toBe(400);
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it("queues a routing retry on the caller's session without sending a provider or workflow request", async () => {
+    const command = vi.fn(async (url: URL, request: Request) => {
+      expect(url.pathname).toBe("/rest/v1/rpc/support_retry_inbound_routing");
+      await expect(request.json()).resolves.toEqual({
+        p_tenant_id: TENANT_ID,
+        p_inbound_email_id: ROW_ID,
+        p_expected_dispatch_id: CLAIM_ID,
+      });
+
+      return Response.json({ status: "queued_for_recovery" });
+    });
+
+    const transport = vi.fn(callerFetch(administrator, command));
+    handlers.push(transport);
+    vi.stubGlobal("fetch", transport);
+
+    const response = await retryInbound(
+      new NextRequest("http://localhost/api/admin/support-hub/inbound/retry", {
+        method: "POST",
+        headers: {
+          ...callerHeaders(administrator),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          inboundEmailRowId: ROW_ID,
+          kind: "routing",
+          failedDispatchRequestId: CLAIM_ID,
+        }),
+      }),
+      {},
+    );
+
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({
+      status: "queued_for_recovery",
+      dispatch: "queued_for_recovery",
+    });
+    expect(command).toHaveBeenCalledOnce();
   });
 
   it.each([FOREIGN_ROW_ID, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"])(
