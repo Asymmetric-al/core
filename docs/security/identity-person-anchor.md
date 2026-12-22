@@ -210,6 +210,13 @@ below record the set as #2256 froze it, not current authorization:
     `profiles.tenant_id` (checked lexically for qualified `profiles.tenant_id`
     references by `profilesTenantIdReads(...)` in `issue-2256`, which is not an
     exhaustive proof against unqualified references).
+  - `posted_gift_change_history` (AL-2671 R30c, `20270329010000`; DEFINER, in
+    `private`): a posted gift's change history, run only by `tenant_guard`
+    through `read_contribution_change_approvals` for finance and tenant
+    administrators. It names a correction's author from `profiles.first_name`
+    and `last_name` by `user_id`, only when `authz.memberships` holds a row of
+    that login in the tenant, and never reads `profiles.tenant_id` (checked by
+    the same lexical probe in `issue-2256`).
   - `donor_own_donations`, `update_donor_portal_profile`, and
     `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the

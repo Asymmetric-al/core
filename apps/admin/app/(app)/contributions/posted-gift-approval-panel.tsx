@@ -40,6 +40,7 @@ import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { PostedGiftChangeHistory } from "./posted-gift-change-history";
 import { runDetached } from "../_lib/route-guards";
 
 const endpoint = "/api/admin/contribution-operations/posted-changes";
@@ -944,6 +945,7 @@ export function PostedGiftApprovalPanel({
               ))}
             </ul>
           )}
+          <PostedGiftChangeHistory gift={gift} />
           {(gift.canRequest || gift.directActions.length > 0) && (
             <RequestForm
               key={gift.giftId}

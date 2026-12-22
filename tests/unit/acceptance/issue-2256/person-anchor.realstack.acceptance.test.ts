@@ -39,6 +39,7 @@ const NOT_A_TENANT_READER = new Set([
   "set_donor_avatar true",
   "attach_backfilled_donor_avatar true",
   "support_member_names true",
+  "posted_gift_change_history true",
   "derive_eve_run_summary_tenant true",
   "donor_own_donations true",
   "update_donor_portal_profile true",
@@ -522,6 +523,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
 
       expect(String(supportMemberNamesSrc)).toMatch(/\bm\.tenant_id\b/);
       expect(profilesTenantIdReads(String(supportMemberNamesSrc))).toEqual([]);
+
+      const giftHistorySrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.posted_gift_change_history(uuid,uuid)'::regprocedure",
+      );
+
+      expect(String(giftHistorySrc)).toMatch(/\bm\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(giftHistorySrc))).toEqual([]);
 
       const mailSource = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.require_mail_source(uuid,uuid,jsonb)'::regprocedure",

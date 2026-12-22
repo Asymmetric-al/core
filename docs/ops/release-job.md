@@ -3482,6 +3482,31 @@ Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
 
+### Posted gift change history (AL-2671 R30c: `20270329010000`)
+
+`20270329010000_al2671_r30c_gift_change_history.sql` returns a posted gift's
+change history through `read_contribution_change_approvals` and aligns the
+column privileges of `public.posted_gift_entries` with
+`posted_gift_successors`. It adds two functions in `private`, replaces the
+reader in place with four more keys in its answer, and lets `authenticated`
+select the entries by column. It reads and writes no table row and sets
+`lock_timeout` to `5s`.
+
+The apps and the database can ship in either order. The running release ignores
+the new keys, and no app, view or caller-rights function selects the three
+columns that leave the grant (`entry_reason`, `actor_user_id`,
+`actor_assignment_id`). The new app shows no change history until the database
+answers with one.
+
+If the connection is lost, run the query under `Recovery` in the file's header.
+`false` means nothing was applied; `true` means it committed. Running the file
+again is safe either way.
+
+`rollback_20270329010000_al2671_r30c_gift_change_history.sql`, run as role
+`postgres`, restores the earlier reader and grants and drops the two functions.
+It can run while the apps serve requests, and the forward file can be applied
+again after it.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check

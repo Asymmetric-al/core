@@ -685,6 +685,8 @@ const SERVES_NO_WORKER_NAME = {
 const SWEPT_THROUGH_A_COMMAND = {
   "private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text)":
     "writes the corrected receipt facts; reached through public.apply_posted_gift_item as staff:finance in its own test below",
+  "private.posted_gift_change_history(uuid,uuid)":
+    "shows the correction that command recorded; reached through public.read_contribution_change_approvals as staff:finance in the same test",
 } satisfies Record<string, string>;
 
 const CENSUS_SQL = `
@@ -986,7 +988,11 @@ describe.skipIf(!ADMIN_URL)(
       org: Org,
       level: Level,
       action: CorrectionAction,
-    ) => {
+    ): Promise<{
+      failure: string | null;
+      count: number;
+      texts: Record<string, string>;
+    }> => {
       const o = ids[org];
       const finance = o.staff.finance;
       const gift = randomUUID();
@@ -1030,6 +1036,12 @@ describe.skipIf(!ADMIN_URL)(
           "select public.apply_posted_gift_item($1::uuid, gen_random_uuid(), $2, $3::jsonb, 0, 'sweep correction', true)",
           [gift, action, JSON.stringify(proposal)],
         );
+
+        const changes = await db.query(
+          "select public.read_contribution_change_approvals($1::uuid, false) -> 'history' as history",
+          [gift],
+        );
+
         await db.query("reset role");
 
         const facts = await db.query(
@@ -1040,7 +1052,10 @@ describe.skipIf(!ADMIN_URL)(
         return {
           failure: null,
           count: facts.rows.length,
-          text: JSON.stringify(facts.rows),
+          texts: {
+            "receipt facts": JSON.stringify(facts.rows),
+            "change history": JSON.stringify(changes.rows),
+          },
         };
       } catch (error) {
         const failure = failureOf(error);
@@ -1048,7 +1063,7 @@ describe.skipIf(!ADMIN_URL)(
         return {
           failure: `${failure.code} ${failure.message}`,
           count: 0,
-          text: "[]",
+          texts: {},
         };
       } finally {
         await db.query("rollback to savepoint sweep_correction");
@@ -1077,15 +1092,17 @@ describe.skipIf(!ADMIN_URL)(
               );
             }
 
-            for (const [word, why] of forbiddenFor(org, "public")) {
-              if (word && out.text.includes(word)) {
-                problems.push(`${where}: shows ${word} (${why})`);
+            for (const [place, text] of Object.entries(out.texts)) {
+              for (const [word, why] of forbiddenFor(org, "public")) {
+                if (word && text.includes(word)) {
+                  problems.push(`${where}: ${place} shows ${word} (${why})`);
+                }
               }
-            }
 
-            for (const name of shows) {
-              if (!out.text.includes(name)) {
-                problems.push(`${where}: does not show ${name}`);
+              for (const name of shows) {
+                if (!text.includes(name)) {
+                  problems.push(`${where}: ${place} does not show ${name}`);
+                }
               }
             }
           }
@@ -1095,7 +1112,7 @@ describe.skipIf(!ADMIN_URL)(
       return problems;
     };
 
-    it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login or designation name", async () => {
+    it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, and the change history finance then reads, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login or designation name", async () => {
       await expect(correctionProblems()).resolves.toEqual([]);
     });
 
