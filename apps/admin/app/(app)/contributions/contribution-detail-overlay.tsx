@@ -538,6 +538,9 @@ export function ContributionDetailOverlay({
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null
         }
+        deductibilityIntakeId={
+          detailQuery.data?.canSetDeductibility ? validDonationId : null
+        }
         detailRevision={detailQuery.data?.revision ?? null}
         hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
         receiptAttempt={detailQuery.data?.receiptAttempt ?? null}

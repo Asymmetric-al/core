@@ -57,6 +57,11 @@ import { toast } from "sonner";
 import { runDetached } from "../../_lib/route-guards";
 
 import {
+  DeductibilityDefaultsSection,
+  FundDeductibilityDialog,
+  fundReceiveText,
+} from "./fund-deductibility";
+import {
   ORGANIZATION_FUNDS_LIST_QUERY_KEY,
   ORGANIZATION_FUNDS_QUERY_PREFIX,
   closeOrganizationFund,
@@ -791,15 +796,20 @@ function fundFacts(fund: OrganizationFund) {
 
 type FundDialog =
   | { kind: "create" }
-  | { kind: "edit" | "visibility" | "close"; fund: OrganizationFund }
+  | {
+      kind: "edit" | "visibility" | "close" | "deductibility";
+      fund: OrganizationFund;
+    }
   | null;
 
 function FundsSection({
   funds,
+  canManage,
   shortcuts,
   onSettled,
 }: {
   funds: readonly OrganizationFund[];
+  canManage: boolean;
   shortcuts: Shortcuts;
   onSettled: Settle;
 }) {
@@ -813,11 +823,13 @@ function FundsSection({
         <h2 id={headingId} className="text-base font-semibold">
           All funds
         </h2>
-        <Button type="button" onClick={() => setDialog({ kind: "create" })}>
-          New fund
-        </Button>
+        {canManage ? (
+          <Button type="button" onClick={() => setDialog({ kind: "create" })}>
+            New fund
+          </Button>
+        ) : null}
       </div>
-      {shortcuts.atLimit ? (
+      {canManage && shortcuts.atLimit ? (
         <p className="text-sm text-muted-foreground">
           Six funds are pinned. Unpin one to pin another.
         </p>
@@ -837,18 +849,32 @@ function FundsSection({
                   <p className="text-sm break-words text-muted-foreground">
                     {fund.public_note ?? "No public note."}
                   </p>
+                  <p className="text-sm break-words text-muted-foreground">
+                    {fundReceiveText(fund)}
+                  </p>
                 </ItemContent>
                 <ItemActions className="max-w-full flex-wrap">
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Edit ${fund.name}`}
+                      onClick={() => setDialog({ kind: "edit", fund })}
+                    >
+                      Edit
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    aria-label={`Edit ${fund.name}`}
-                    onClick={() => setDialog({ kind: "edit", fund })}
+                    aria-label={`What donors receive: ${fund.name}`}
+                    onClick={() => setDialog({ kind: "deductibility", fund })}
                   >
-                    Edit
+                    What donors receive
                   </Button>
-                  {fund.is_active ? (
+                  {canManage && fund.is_active ? (
                     <>
                       <Button
                         type="button"
@@ -915,6 +941,14 @@ function FundsSection({
           onSettled={onSettled}
         />
       ) : null}
+      {dialog?.kind === "deductibility" ? (
+        <FundDeductibilityDialog
+          key={dialog.fund.id}
+          fund={dialog.fund}
+          onClose={closeDialog}
+          onSettled={onSettled}
+        />
+      ) : null}
       {dialog?.kind === "close" ? (
         <CloseFundDialog
           key={dialog.fund.id}
@@ -943,22 +977,32 @@ function FundsLoading() {
 
 function FundsLoaded({
   funds,
+  canManage,
   onSettled,
 }: {
   funds: readonly OrganizationFund[];
+  canManage: boolean;
   onSettled: Settle;
 }) {
   const shortcuts = useShortcuts(funds, onSettled);
 
   return (
     <div className="flex flex-col gap-8">
-      <ShortcutsSection funds={funds} shortcuts={shortcuts} />
-      <FundsSection funds={funds} shortcuts={shortcuts} onSettled={onSettled} />
+      {canManage ? (
+        <ShortcutsSection funds={funds} shortcuts={shortcuts} />
+      ) : null}
+      <FundsSection
+        funds={funds}
+        canManage={canManage}
+        shortcuts={shortcuts}
+        onSettled={onSettled}
+      />
+      <DeductibilityDefaultsSection onSettled={onSettled} />
     </div>
   );
 }
 
-function FundsScreen() {
+function FundsScreen({ canManage }: { canManage: boolean }) {
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -981,7 +1025,13 @@ function FundsScreen() {
   let body: ReactNode;
 
   if (query.data) {
-    body = <FundsLoaded funds={query.data} onSettled={refresh} />;
+    body = (
+      <FundsLoaded
+        funds={query.data}
+        canManage={canManage}
+        onSettled={refresh}
+      />
+    );
   } else if (query.isError) {
     body = (
       <Alert variant="destructive" role="alert">
@@ -1014,9 +1064,13 @@ function FundsScreen() {
 export default function FundsPage() {
   const { capabilities } = useMC();
 
-  if (!capabilities.includes("contributions.manage_settings")) {
+  if (!capabilities.includes("contributions.apply_corrections")) {
     return <FundsNoAccess />;
   }
 
-  return <FundsScreen />;
+  return (
+    <FundsScreen
+      canManage={capabilities.includes("contributions.manage_settings")}
+    />
+  );
 }
