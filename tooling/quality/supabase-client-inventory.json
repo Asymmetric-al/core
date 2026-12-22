@@ -8443,7 +8443,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-refund-events.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 432,
+    "line": 489,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -8452,7 +8452,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-refund-events.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 712,
+    "line": 769,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
