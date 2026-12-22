@@ -24,7 +24,8 @@ Use it before shipping changes to `admin`, `donor`, or `missionary` that affect:
 3. Prove Sentry release and source map behavior without printing token values:
    `bun run verify:sentry-release`.
 4. Prove database backup/restore against disposable isolated targets:
-   `bun run verify:backup-restore`.
+   `bun run verify:backup-restore`. For Core's own schema, give it a migrated
+   database ([below](#backup-and-restore-proof)).
 5. Run the standard repo gate and production readiness gate listed in
    [docs/ci.md](../ci.md) and [docs/ops/deploy-checklist.md](./deploy-checklist.md).
 6. Record the command results, target commit, and any blocked provider proof in
@@ -79,24 +80,186 @@ Official references:
 
 ## Backup And Restore Proof
 
-`bun run verify:backup-restore` starts disposable `postgres:16-alpine` source
-and target containers, writes probe rows to the source, exports a custom-format
-dump with `pg_dump`, restores it into the isolated target with `pg_restore`, and
-verifies the restored row count and marker range.
+`scripts/verify/backup-restore-proof.mjs` has two modes. Both use disposable
+containers on this machine, and neither is the hosted rehearsal.
+
+**Without arguments**, `bun run verify:backup-restore` starts two containers
+from the pinned Postgres image, writes three probe rows to one, restores them
+into the other with `pg_dump` and `pg_restore`, and compares the row count and
+marker range. It shows that the tools work and nothing about Core's schema.
+
+**With a database address**, it rehearses a restore of Core's own schema:
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/asymmetrical_test \
+  bun run verify:backup-restore -- --database-url-env DATABASE_URL
+```
+
+It dumps that database, restores it into a new server with hosted's locale,
+compares the two, removes the server and exits with a failure on any
+difference. It compares:
+
+- the schema fingerprint the release job uses
+  (`scripts/release/schema-fingerprint.mjs`);
+- every migration in both ledgers, and names each head;
+- the number of rows in every table, those in `auth` and `storage` included.
+
+It also lists the custom roles that can log in and have no password on the
+restored server. A dump carries no role password, so these are the ones the
+runbook below resets.
+
+A restore writes three things in other words without changing their meaning, so
+the comparison ignores them: an access list that spells out the owner's default,
+brackets in an expression, and the order of a policy's roles. A change that only
+regroups an expression would therefore not show. The text of a function must be
+identical.
+
+What it does not show: that the values in the rows are equal, that a sequence
+continues at the right number, or that stored files come back.
+
+The database must be one that `scripts/verify/supabase-migrations.mjs` made on
+the pinned Postgres image. The local Supabase stack has extensions the plain
+image lacks. CI runs the rehearsal on its migrated and seeded database, and
+shows that a missing table, a missing row and a missing migration each fail it
+(`tests/unit/acceptance/issue-2683`, in `migrate-program-2`). CI's replay
+applies the migration files itself and leaves the Supabase ledger empty, so
+that test fills the ledger as a hosted push does.
 
 Rules:
 
 - Never restore over production data.
-- Never use production connection strings for the proof script.
-- Keep proof output limited to container names, row counts, marker range, and
-  whether production was touched.
-- For hosted Supabase recovery work, follow Supabase's backup/restore guidance
-  and perform rehearsal restores into a separate project or database before any
-  production recovery.
+- Never use a hosted connection string. The rehearsal refuses every address
+  that is not on this machine.
+- Keep proof output limited to container names, object and row counts, migration
+  names, role names, the marker range, and whether production was touched.
 
-Official reference:
+## Restoring A Hosted Database
 
-- [Supabase backup and restore](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore/)
+This is the procedure for a real loss. **It has not been rehearsed on a hosted
+project.** The hosted rehearsal of
+[plan section 8.5](../audits/core-crm-cms-database-target-architecture.md#85-backup-and-restore)
+(WP10, #2683) needs point-in-time recovery and a disposable project, which cost
+money, and the second copy of stored files, which is not built. Decisions D-15
+(O-7), D-37 and D-44 in the
+[implementation record](../audits/core-crm-cms-database-implementation-record.md)
+hold it back until the owner approves the cost. The containers above prove none
+of the steps below.
+
+Restore into a **new project**, and keep the old one readable. A restore in
+place overwrites the only record of what happened after the restore point. Ask
+the owner before starting: a new project has a monthly cost.
+
+### 1. Stop everything that writes or sends
+
+Do this before the restore, and undo it only in step 6. A restored database
+holds work that was already done after the restore point. A job that runs on it
+can charge, refund or send a second time.
+
+- Pause every Inngest function of the admin app. The list is `functions` in
+  `packages/api/src/workflows/serve.ts`. Record the time. Inngest finishes the
+  step it is in, so wait for running functions to stop. Events that arrive
+  during the pause are kept and skipped.
+- Pause the three Vercel projects, so nobody writes to the old project and
+  webhook handlers stop.
+- Until step 6, only one admin app points at the new project: one that nobody
+  else can reach, for the commands of step 4. No worker does.
+
+### 2. Restore
+
+In the old project's dashboard, open Database, Backups, **Restore to a new
+project**, and choose the latest point before the damage. Write down that exact
+time as the restore point. Do not delete the old project: its backups go with
+it. Supabase does not let a project made this way be the source of another
+copy.
+
+### 3. Make the new project quiet and complete
+
+- **Extensions that act on their own.** Core's migrations install neither
+  `pg_cron` nor `pg_net`, but a copy keeps whatever the old project had. Read
+  what is there:
+
+  ```sql
+  SELECT extname FROM pg_extension
+  WHERE extname IN ('pg_cron', 'pg_net', 'wrappers');
+  ```
+
+  If `pg_cron` is listed, read `cron.job` and unschedule each job. Disable
+  `pg_net` and `wrappers` before anything else runs.
+
+- **Mail.** The custom SMTP sender is an Auth setting, so the copy has none.
+  Leave it unset until step 6.
+- **Settings that are not copied:** Auth settings and API keys, Realtime
+  settings, Edge Functions, and Storage buckets with their objects. Set Auth and
+  the buckets again from source.
+- **Stored files.** A restore brings back the rows about files and not the
+  files. Until the second copy exists, copy them from the old project. If the
+  old project is lost, they are lost.
+- **Passwords.** Daily backups do not keep the passwords of custom roles. Point
+  the release environment at the new project
+  ([Secrets and variables](./release-job.md#secrets-and-variables)), then
+  dispatch `set-cms-role-passwords`, which covers `cms_owner` and `cms_runtime`
+  ([The CMS role passwords](./release-job.md#the-cms-role-passwords)). Run it
+  after a point-in-time restore too: it leaves a password that works alone. The
+  rehearsal's list of custom roles shows whether a later migration added
+  another.
+
+### 4. Carry over what must not come undone
+
+A restore gives back access, permission and work that somebody had already
+ended. Compare the old project with the new one from the restore point on, and
+apply each later decision to the new project with the command staff or operators
+use for it, not by writing rows. At least:
+
+| Later decision                                     | Where to look in the old project                                                                                  |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Organizations suspended or closed                  | `public.tenants`                                                                                                  |
+| People whose access ended, and revoked invitations | `authz.memberships`, `authz.platform_operators`, `public.membership_invitations`                                  |
+| Monthly gifts stopped                              | `public.recurring_groups`                                                                                         |
+| Unsubscribes, bounces and complaints               | `public.email_suppressions`                                                                                       |
+| Pages and stories withdrawn, people made private   | `public.site_release_heads`, `public.parties`                                                                     |
+| Files purged                                       | `public.media_storage_generations`                                                                                |
+| Payments, refunds and mail already sent            | `public.recurring_provider_ops`, `public.workflow_dispatch_requests`, and the event lists in Stripe and in Resend |
+
+Accepted contracts set this order: later restrictions first, then readers and
+jobs
+([ADR-0038](../adr/0038-purpose-owned-records-schedules-and-verified-disposal.md),
+`openspec/contracts/document-production.md`,
+`openspec/contracts/missionary-workspace-depth.md` REQ28-Q22,
+`openspec/contracts/governed-sms.md`,
+`openspec/contracts/enterprise-identity.md`). Core has no tool for this step.
+#2683 owns the one outside journal that will supply it.
+
+If the old project cannot be read, only the outside records are left: Stripe,
+Resend, and the logs of Vercel and Inngest. Treat every item in the table that
+they cannot settle as unknown. Keep its organization, page or sender closed
+until somebody responsible has decided.
+
+### 5. Check before opening
+
+- Fetch the bytes of an issued receipt and of a public image.
+- End every session, so a session that was revoked after the restore point does
+  not come back.
+- Have a second person read the list from step 4 and confirm each line.
+
+### 6. Open
+
+1. Give the three Vercel projects the new project's settings
+   ([environments](./environments.md)), unpause them, and dispatch `release`
+   with `apps: all`. The job runs the catalog gates, the schema fingerprint and
+   the migration heads on the new project before it deploys
+   ([release job](./release-job.md)). If one fails, stop there.
+2. Set the Auth SMTP sender.
+3. Resume the Inngest functions one at a time, with those that move money and
+   send mail last. Before each, read the work it would pick up. Replay skipped
+   events only for work that did not happen.
+4. Keep the old project, readable and without writers, until the owner says it
+   can go.
+
+Official references:
+
+- [Restore to a new project](https://supabase.com/docs/guides/platform/clone-project)
+- [Database backups](https://supabase.com/docs/guides/platform/backups)
+- [Pausing Inngest functions](https://www.inngest.com/docs/guides/pause-functions)
 
 ## Deployment Cost And Reliability Control
 
@@ -147,7 +310,8 @@ disabled and set build queue behavior to `WAIT_FOR_NAMESPACE_QUEUE`.
       `SENTRY_AUTH_TOKEN`.
 - [ ] `/api/health` returned release metadata for all three apps or the
       production readiness report documented legacy `unknown` releases.
-- [ ] Backup/restore proof ran against isolated disposable targets only.
+- [ ] Backup/restore proof ran against isolated disposable targets only, and is
+      not reported as the hosted rehearsal.
 - [ ] Vercel affected-project status, Remote Cache status, root Turbo build
       commands, build queue behavior, branch gates, and ignored-build behavior
       were tested if deployment controls changed.
