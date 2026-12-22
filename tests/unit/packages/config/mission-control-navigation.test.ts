@@ -299,6 +299,25 @@ describe("Mission Control destinations by role", () => {
     }
   });
 
+  it.each([
+    ["people.manage_members", "/settings/teams"],
+    ["payments.manage_account", "/settings/payments"],
+    ["contributions.manage_settings", "/settings/funds"],
+    ["sites.manage", "/settings/sites"],
+  ])(
+    "offers a holder of %s alone just that page of Administration (FR-67)",
+    (capability, href) => {
+      const administration = getNavItemsByRole("staff", [capability]).find(
+        (item) => item.id === "admin",
+      );
+
+      expect(administration?.items?.map((sub) => sub.href)).toEqual([
+        "/settings",
+        href,
+      ]);
+    },
+  );
+
   it("exposes no /admin page href for any role", () => {
     for (const [name, persona] of PERSONAS) {
       expect(
