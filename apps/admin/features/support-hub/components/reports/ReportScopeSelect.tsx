@@ -106,9 +106,9 @@ export function ReportScopeSelect({
   }
 
   return (
-    <div className="flex flex-wrap items-end gap-2">
+    <div className="flex max-w-full flex-wrap items-end gap-2">
       {lockKind ? null : (
-        <div className="flex w-35 flex-col gap-1.5">
+        <div className="flex w-28 flex-col gap-1.5 sm:w-35">
           <Select<SupportReportScopeKind>
             items={kinds.map((kind) => ({
               value: kind,
@@ -167,7 +167,7 @@ export function ReportScopeSelect({
         </p>
       ) : null}
       {options.length > 0 ? (
-        <div className="flex min-w-45 flex-col gap-1.5 text-sm font-medium leading-none">
+        <div className="flex min-w-36 flex-col gap-1.5 text-sm font-medium leading-none max-sm:flex-1 sm:min-w-45">
           <SearchableSelect
             items={options.map((option) => ({
               value: option.id,

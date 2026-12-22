@@ -129,10 +129,11 @@ const LABELS: Record<EveAdminMemoryCategory, string> = {
 
 const MEMORY_PATH = "/api/admin/eve/admin-memory";
 
-function loadMemory(): Promise<ResponseBody> {
+function loadMemory(path: string, signal: AbortSignal): Promise<ResponseBody> {
   return readRoute(
     () =>
-      ownApiFetch(MEMORY_PATH, {
+      ownApiFetch(path, {
+        signal,
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),
@@ -142,6 +143,74 @@ function loadMemory(): Promise<ResponseBody> {
       unread: unreadAnswer("Private Eve memory"),
     },
   );
+}
+
+type EntryCursor = NonNullable<ResponseBody["nextCursor"]>;
+
+function useMemoryPage() {
+  const [queryText, setQueryText] = useState("");
+  const [search, setSearch] = useState("");
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [cursors, setCursors] = useState<EntryCursor[]>([]);
+  const after = cursors.at(-1);
+  const term = queryText.trim();
+  const searching = term !== search;
+
+  useEffect(() => {
+    const timer = searching
+      ? setTimeout(() => {
+          setSearch(term);
+          setCursors([]);
+        }, 250)
+      : undefined;
+
+    return () => clearTimeout(timer);
+  }, [term, searching]);
+
+  const params = new URLSearchParams();
+
+  if (search) {
+    params.set("query", search);
+    params.set("match", "contains");
+  }
+
+  if (showDeleted) {
+    params.set("includeDeleted", "true");
+  }
+
+  if (after) {
+    params.set("afterId", after.id);
+    params.set("afterUpdatedAt", after.updatedAt);
+  }
+
+  const path = params.size ? `${MEMORY_PATH}?${params}` : MEMORY_PATH;
+
+  const query = useQuery({
+    queryKey: path === MEMORY_PATH ? QUERY_KEY : [...QUERY_KEY, path],
+    queryFn: ({ signal }) => loadMemory(path, signal),
+    gcTime: 0,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
+    retry: false,
+  });
+
+  return {
+    query,
+    path,
+    queryText,
+    setQueryText,
+    searching,
+    showDeleted,
+    toggleDeleted: () => {
+      setShowDeleted((value) => !value);
+      setCursors([]);
+    },
+    number: cursors.length + 1,
+    newer: () => setCursors((previous) => previous.slice(0, -1)),
+    older: (cursor: EntryCursor) => {
+      setCursors((previous) => [...previous, cursor]);
+    },
+  };
 }
 
 function memoryWrite(input: Mutation): EveAdminMemoryWrite {
@@ -605,12 +674,7 @@ function MemoryCategorySettings({
 }
 
 function MemoryEntriesSection({
-  queryText,
-  setQueryText,
-  setShowDeleted,
-  showDeleted,
-  query,
-  entries,
+  page,
   editingIntent,
   mutation,
   busy,
@@ -619,12 +683,7 @@ function MemoryEntriesSection({
   setDeleteIntent,
   deleteIntent,
 }: {
-  queryText: string;
-  setQueryText: Dispatch<SetStateAction<string>>;
-  setShowDeleted: Dispatch<SetStateAction<boolean>>;
-  showDeleted: boolean;
-  query: UseQueryResult<ResponseBody>;
-  entries: EveAdminMemoryEntry[];
+  page: ReturnType<typeof useMemoryPage>;
   editingIntent: EntryMutationIntent | undefined;
   mutation: UseMutationResult<ResponseBody, Error, Mutation>;
   busy: boolean;
@@ -636,6 +695,16 @@ function MemoryEntriesSection({
   setDeleteIntent: Dispatch<SetStateAction<EntryMutationIntent | undefined>>;
   deleteIntent: EntryMutationIntent | undefined;
 }) {
+  const { query, searching } = page;
+  const entries = searching ? [] : (query.data?.entries ?? []);
+  const next = query.data?.nextCursor;
+
+  const locked =
+    busy ||
+    entries.some(
+      (entry) => !entry.isDeleted && entry.id === editingIntent?.entryId,
+    );
+
   const editFocusRef = useRef<string | undefined>(undefined);
   const deleteFocusRef = useRef<string | undefined>(undefined);
 
@@ -650,7 +719,10 @@ function MemoryEntriesSection({
       editFocusRef.current = undefined;
 
       if (focusIsLost) {
-        queryElementById(`memory-entry-${editEntryId}-edit`)?.focus();
+        (
+          queryElementById(`memory-entry-${editEntryId}-edit`) ??
+          queryElementById("memory-search")
+        )?.focus();
       }
     }
 
@@ -682,8 +754,8 @@ function MemoryEntriesSection({
           Current memory
         </CardTitle>
         <CardDescription>
-          Search, inspect, edit, or delete your private entries. Deleted rows
-          remain visible during their separate retention window.
+          Search, inspect, edit, or delete your private entries. Show deleted
+          entries to inspect them during their separate retention window.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -698,42 +770,84 @@ function MemoryEntriesSection({
               </InputGroupAddon>
               <InputGroupInput
                 id="memory-search"
-                value={queryText}
-                onChange={(event) => setQueryText(event.target.value)}
+                value={page.queryText}
+                readOnly={locked}
+                maxLength={100}
+                onChange={(event) => page.setQueryText(event.target.value)}
                 placeholder="Search title or context"
               />
             </InputGroup>
           </div>
           <Button
             variant="outline"
-            onClick={() => setShowDeleted((value) => !value)}
+            disabled={locked || searching}
+            onClick={page.toggleDeleted}
           >
-            {showDeleted ? "Hide deleted" : "Show deleted"}
+            {page.showDeleted ? "Hide deleted" : "Show deleted"}
           </Button>
         </div>
-        {query.isLoading ? (
+        {next || page.number > 1 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={locked || searching || page.number === 1}
+              focusableWhenDisabled
+              onClick={() => {
+                if (page.number === 2) {
+                  queryElementById("memory-search")?.focus();
+                }
+
+                page.newer();
+              }}
+            >
+              Newer entries
+            </Button>
+            <span role="status" className="text-sm text-muted-foreground">
+              Page {page.number}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={locked || searching || !next}
+              focusableWhenDisabled
+              onClick={() => next && page.older(next)}
+            >
+              Older entries
+            </Button>
+          </div>
+        ) : null}
+        {query.isLoading || searching ? (
           <div role="status" className="space-y-2">
             <span className="sr-only">Loading private memory…</span>
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
         ) : null}
-        {query.error ? (
+        {query.error && !searching ? (
           <Alert variant="destructive">
             <AlertTitle>Memory unavailable</AlertTitle>
             <AlertDescription>{query.error.message}</AlertDescription>
           </Alert>
         ) : null}
-        {query.isSuccess && entries.length === 0 ? (
+        {query.isSuccess && !searching && entries.length === 0 ? (
           <EveSectionEmpty
-            title="No matching private memory."
-            description="Try a different filter or add a private memory."
+            title={
+              page.number > 1
+                ? "No older entries."
+                : "No matching private memory."
+            }
+            description={
+              page.number > 1
+                ? "Go back to newer entries."
+                : "Try a different filter or add a private memory."
+            }
           />
         ) : null}
         <ul className="divide-y">
           {entries.map((entry) => (
             <li key={entry.id} className="space-y-3 py-4">
-              {editingIntent?.entryId === entry.id ? (
+              {!entry.isDeleted && editingIntent?.entryId === entry.id ? (
                 <EntryEditor
                   entry={entry}
                   pending={busy}
@@ -960,8 +1074,6 @@ function MemoryControlsSection({
 export function EveAdminMemoryPanel() {
   const client = useQueryClient();
   const { formatDateTime } = useLocaleFormat();
-  const [queryText, setQueryText] = useState("");
-  const [showDeleted, setShowDeleted] = useState(true);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
 
@@ -971,13 +1083,8 @@ export function EveAdminMemoryPanel() {
   const [editingIntent, setEditingIntent] = useState<EntryMutationIntent>();
   const [deleteIntent, setDeleteIntent] = useState<EntryMutationIntent>();
 
-  const query = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: loadMemory,
-    staleTime: 15_000,
-    refetchInterval: 15_000,
-    retry: false,
-  });
+  const page = useMemoryPage();
+  const { query } = page;
 
   const reread = useRereadAfterUnknown(QUERY_KEY, query, (_things, read) =>
     setEditingIntent((open) => {
@@ -989,8 +1096,13 @@ export function EveAdminMemoryPanel() {
 
   const mutation = useMutation({
     mutationFn: changeMemory,
-    onSuccess(data, variables) {
-      client.setQueryData(QUERY_KEY, data);
+    async onSuccess(data, variables) {
+      if (page.path === MEMORY_PATH) {
+        await client.cancelQueries({ queryKey: QUERY_KEY });
+        client.setQueryData(QUERY_KEY, data);
+      } else {
+        await client.invalidateQueries({ queryKey: QUERY_KEY });
+      }
 
       if (variables.method === "PATCH" && variables.body.action === "edit") {
         setEditingIntent(undefined);
@@ -1009,16 +1121,6 @@ export function EveAdminMemoryPanel() {
   });
 
   const busy = mutation.isPending || reread.unavailable;
-  const normalizedQuery = queryText.trim().toLowerCase();
-
-  const entries = (query.data?.entries ?? []).filter(
-    (entry) =>
-      (showDeleted || !entry.isDeleted) &&
-      (!normalizedQuery ||
-        `${entry.title} ${entry.content}`
-          .toLowerCase()
-          .includes(normalizedQuery)),
-  );
 
   let statusAnnouncement = "";
 
@@ -1062,12 +1164,7 @@ export function EveAdminMemoryPanel() {
       <MemoryCategorySettings query={query} mutation={mutation} busy={busy} />
 
       <MemoryEntriesSection
-        queryText={queryText}
-        setQueryText={setQueryText}
-        setShowDeleted={setShowDeleted}
-        showDeleted={showDeleted}
-        query={query}
-        entries={entries}
+        page={page}
         editingIntent={editingIntent}
         mutation={mutation}
         busy={busy}

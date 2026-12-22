@@ -985,6 +985,7 @@ function NativeDocumentFormBridge({
               docId={publishDocId}
               siteId={publishSiteId}
               locale={releaseHead.locale}
+              onAccessDenied={releaseHead.forgetConfirmed}
               latestVersionId={publishHeadData.latestVersionId}
               navigationUpdatedAt={updatedAt}
               modified={modified}

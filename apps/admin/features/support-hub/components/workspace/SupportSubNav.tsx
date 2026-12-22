@@ -20,7 +20,7 @@ import * as React from "react";
 export type SupportSection = "inbox" | "tickets" | "reports" | "settings";
 
 interface SupportSubNavProps {
-  section: SupportSection;
+  section: SupportSection | null;
 }
 
 interface SubNavEntry {
