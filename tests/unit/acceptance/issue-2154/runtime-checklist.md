@@ -2,12 +2,9 @@
 
 Spec: [rev 1 comment](https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357332711) (approved with D1a and D2a in [this comment](https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357392859)); clarified by [addendum 1](https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357644363).
 
-## Opt-in checks to run on the PR head
-
-> 2026-11-18: #2706 retired the criterion 6 scope check (`ACCEPTANCE_2154_SCOPE=1` no longer runs anything); criterion 6 is now the review step below. Criteria 1 and 5 still run as written.
-
-- [ ] Criterion 1 (PR body): `gh pr view <n> -R Asymmetric-al/core --json body --jq .body > /tmp/2154-body.md`, then `ACCEPTANCE_2154_PR_BODY_FILE=/tmp/2154-body.md bunx vitest run tests/unit/acceptance/issue-2154`.
-- [ ] Criterion 5 (second sync is a no-op): `ACCEPTANCE_2154_SYNC=1 bunx vitest run tests/unit/acceptance/issue-2154` on a clean checkout, then confirm `git status` is still clean.
+> 2026-11-18: #2706 retired the criterion 6 scope check; criterion 6 is now the review step below.
+>
+> 2026-12-22: #3537 retired the opt-in checks for criteria 1 (PR body) and 5 (second sync), which no CI job ran, and the copy of `bun run skills:verify`, which the `integrity` job runs.
 
 ## Done criterion 6 (review)
 
@@ -24,3 +21,11 @@ Spec: [rev 1 comment](https://github.com/Asymmetric-al/core/issues/2154#issuecom
 ## Not automated (addendum 1 item 3)
 
 - [ ] `docs/ai/skills/triage/AGENT-BRIEF.md:122` (example brief) is reworded from "closed with a `wontfix` label" to closing with a comment. It is In-scope work, not a done criterion.
+
+## How the automated tests read the spec
+
+`docs.acceptance.test.ts` covers criteria 1 to 4. `bun run skills:verify` in the `integrity` job covers criterion 5.
+
+- Criterion 1 ([addendum 1](https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357644363) item 1): a line that names a retired role needs `Ready` or a historical or compatibility marker on the same line or the next one.
+- Criterion 2: photo credits and font names are the only mentions of David that are allowed.
+- Criterion 4 (addendum 1 item 2): both label tables carry the full D1a mapping. The `factory:*` rules may sit in either `docs/agents` file. [Addendum 2](https://github.com/Asymmetric-al/core/issues/2154#issuecomment-6357881867) item 5 accepts the wording "one category role and one state role".

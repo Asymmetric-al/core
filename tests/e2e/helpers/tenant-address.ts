@@ -5,6 +5,7 @@ import { expect } from "@playwright/test";
 import { z } from "zod";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
+import { appServerEnv } from "../../../scripts/e2e/server-env.mjs";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
@@ -392,7 +393,14 @@ export async function withServerBoundToLoopbackLiteral(
       "--hostname",
       "127.0.0.1",
     ],
-    { detached: true, env: process.env, stdio: "ignore" },
+    {
+      detached: true,
+      env: {
+        ...appServerEnv(["VERCEL_ENV", "EXPOSE_TESTING_API"]),
+        NODE_ENV: "production",
+      },
+      stdio: "ignore",
+    },
   );
 
   const baseURL = `http://127.0.0.1:${port}`;

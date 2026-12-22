@@ -2,6 +2,8 @@
 
 **Status:** Accepted (founder ruling, Phase 21 grill session — D11)
 
+**Amended:** 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md).
+
 Phase 21 owns immutable source-addressed balanced Field Account Occurrences,
 their independently persisted bounded organization-control-side entries, the
 derived non-writable Field Account Control Position, Support Cycle Integrity
@@ -63,8 +65,10 @@ posted history, force close, force balance, tolerance, plug, generic suspense,
 generic mark-fixed, or a tenant-wide freeze for a local defect.
 
 Phase 20 may provide independently persisted accounting-coverage, delivery,
-readback, and drift evidence. Phase 20, QBO, and Xero retain Accounting Release,
-posted-book, and final-reconciliation authority, while Phase 21 retains Field
+readback, and drift evidence. Phase 20 and the Legal Entity's books of record retain Accounting Release,
+posted-book, and final-reconciliation authority
+_(amended 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md);
+before, "Phase 20, QBO, and Xero")_, while Phase 21 retains Field
 Account integrity authority. A Phase 20-owned cause creates an Accounting
 Exception Case; a Phase 21-owned cause creates a Field Account Integrity Case.
 Neither financial case is cleared by their shared Mission Control follow-up.

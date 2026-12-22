@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -121,11 +121,40 @@ function overlayOf(gift: typeof GIFT) {
 
 type View = ReturnType<typeof render>;
 
-async function readyToApprove(view: View) {
-  const button = await view.findByRole("button", { name: "Approve and post" });
-  await waitFor(() => expect(button).toHaveProperty("disabled", false));
+async function openApproveDialog(view: View) {
+  const existing = view.queryByRole("alertdialog");
 
-  return button;
+  if (existing) {
+    return existing;
+  }
+
+  const trigger = await view.findByRole("button", {
+    name: "Approve and post",
+  });
+
+  await waitFor(() => {
+    if (trigger.hasAttribute("disabled")) {
+      throw new Error("Approve trigger is still disabled");
+    }
+  });
+
+  await act(async () => {
+    trigger.click();
+  });
+
+  return await view.findByRole("alertdialog");
+}
+
+async function readyToApprove(view: View) {
+  const dialog = await openApproveDialog(view);
+
+  const confirm = await within(dialog).findByRole("button", {
+    name: "Approve and post",
+  });
+
+  await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+
+  return confirm;
 }
 
 async function clickInOneTick(button: HTMLElement, clicks: number) {

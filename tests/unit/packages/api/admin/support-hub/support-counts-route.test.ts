@@ -114,7 +114,10 @@ offlineRequests(async (url, request) => {
   const head = request.method === "HEAD";
 
   if (head && answers.failing === bucketOf(url.searchParams)) {
-    return new Response(null, { status: 503 });
+    return new Response(null, {
+      status: 503,
+      headers: { "retry-after": "0" },
+    });
   }
 
   const query = strictTableClient<Row>(tables, {
