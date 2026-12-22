@@ -8,6 +8,7 @@ import {
   EVENT_SCENARIOS,
   FORK_FAIL_MESSAGE,
   FORK_ONLY_STEP_GUARD,
+  QUEUE_GATE_IF,
   SAME_REPO_GUARD,
   analyzeSelfHostedForkSafety,
   ciGateFailsClosedWhenHeavyNeedsSkippedOnFork,
@@ -153,7 +154,7 @@ describe("ciGateFailsClosedWhenHeavyNeedsSkippedOnFork", () => {
 
 describe("hostedGateFailsClosedWhenHeavyNeedsSkipped", () => {
   const shellGate: WorkflowJob = {
-    if: "always()",
+    if: QUEUE_GATE_IF,
     needs: ["test-e2e-smoke"],
     steps: [
       {
@@ -173,7 +174,7 @@ fi`,
 
   it("fails when the gate only echoes", () => {
     const echoGate: WorkflowJob = {
-      if: "always()",
+      if: QUEUE_GATE_IF,
       needs: ["test-e2e-smoke"],
       steps: [{ run: 'echo "ok"' }],
     };

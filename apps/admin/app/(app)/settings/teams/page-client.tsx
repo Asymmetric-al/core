@@ -300,6 +300,31 @@ function roleSubmitLabel(submitting: boolean, isSelf: boolean): string {
   return isSelf ? "Give up administrator role" : "Save role";
 }
 
+function MemberName({
+  account,
+  self,
+}: {
+  account: StaffAccount;
+  self: boolean;
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="wrap-anywhere whitespace-normal">
+        {staffName(account)}
+      </span>
+      {self ? <Badge variant="outline">You</Badge> : null}
+    </span>
+  );
+}
+
+function OwnMembershipNotice() {
+  return (
+    <span className="text-sm whitespace-normal text-muted-foreground">
+      You can’t revoke your own membership.
+    </span>
+  );
+}
+
 function memberColumns({
   canManage,
   isOwnRow,
@@ -325,9 +350,7 @@ function memberColumns({
         <DataGridColumnHeader column={column} title="Name" />
       ),
       cell: ({ row }) => (
-        <span className="wrap-anywhere whitespace-normal">
-          {staffName(row.original)}
-        </span>
+        <MemberName account={row.original} self={isOwnRow(row.original)} />
       ),
       meta: { headerTitle: "Name" },
     },
@@ -403,6 +426,7 @@ function memberColumns({
         const isAdmin =
           Boolean(account.is_tenant_admin) || account.role === "admin";
 
+        const canGiveUpAdmin = isStaff && isCurrentRow(account) && isAdmin;
         const name = staffName(account);
 
         return (
@@ -419,7 +443,7 @@ function memberColumns({
                 Change role
               </Button>
             ) : null}
-            {isStaff && isCurrentRow(account) && isAdmin ? (
+            {canGiveUpAdmin ? (
               <Button
                 type="button"
                 variant="outline"
@@ -430,6 +454,7 @@ function memberColumns({
                 Give up admin
               </Button>
             ) : null}
+            {self && !canGiveUpAdmin ? <OwnMembershipNotice /> : null}
             {self ? null : (
               <Button
                 type="button"
@@ -1543,9 +1568,10 @@ function MembersDirectory({
             People
           </h2>
           <p className="text-sm text-muted-foreground">
+            Each person appears once per active staff or missionary membership.
             {canManage
-              ? "Active staff and missionary memberships in this organization."
-              : "Active staff and missionary memberships in this organization. Only administrators can invite members or change roles."}
+              ? null
+              : " Only administrators can invite members or change roles."}
           </p>
           {memberDialogOpen ? null : (
             <UnconfirmedWriteAlert
@@ -1620,13 +1646,14 @@ function MembersDirectory({
                   Boolean(original.is_tenant_admin) ||
                   original.role === "admin";
 
+                const canGiveUpAdmin =
+                  isStaff && isCurrentRow(original) && isAdmin;
+
                 return (
                   <Item variant="outline" render={<div />}>
                     <ItemContent className="min-w-0 basis-48">
                       <ItemTitle className="max-w-full">
-                        <span className="wrap-anywhere">
-                          {staffName(original)}
-                        </span>
+                        <MemberName account={original} self={self} />
                       </ItemTitle>
                       <ItemDescription className="line-clamp-none text-wrap">
                         <span className="wrap-anywhere">
@@ -1661,7 +1688,7 @@ function MembersDirectory({
                             Change role
                           </Button>
                         ) : null}
-                        {isStaff && isCurrentRow(original) && isAdmin ? (
+                        {canGiveUpAdmin ? (
                           <Button
                             type="button"
                             variant="outline"
@@ -1673,6 +1700,9 @@ function MembersDirectory({
                           >
                             Give up admin
                           </Button>
+                        ) : null}
+                        {self && !canGiveUpAdmin ? (
+                          <OwnMembershipNotice />
                         ) : null}
                         {self ? null : (
                           <Button

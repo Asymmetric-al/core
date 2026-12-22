@@ -480,6 +480,20 @@ describe("staff monthly gifts", () => {
     expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
   });
 
+  it("marks a quarantined gift as view only even when a payment needs review", async () => {
+    const quarantined = { ...held, ctrl_state: "quarantined" };
+
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(page([quarantined])),
+    );
+    await expect(screen.findByText("View only")).resolves.toBeTruthy();
+    expect(screen.getByText(/Paid amount differs/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Adopt as gift" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeNull();
+  });
+
   it("keeps live monthly controls out of the sample contributions body", () => {
     renderMainBody([makeContribution()]);
     expect(screen.queryByRole("button", { name: "Monthly gifts" })).toBeNull();
@@ -546,7 +560,7 @@ describe("staff monthly gifts", () => {
 
     await open(fetchMock);
     await expect(
-      screen.findByText("Not controlled by Core"),
+      screen.findByText("Can’t stop payments here"),
     ).resolves.toBeTruthy();
     expect(screen.getByRole("button", { name: "Adopt as gift" })).toBeTruthy();
     expect(

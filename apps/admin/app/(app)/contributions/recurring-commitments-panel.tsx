@@ -85,6 +85,11 @@ const STATUS_LABELS: Record<StaffCommitmentRow["status"], string> = {
   not_started: "Not started",
 };
 
+const CONTROL_LABELS = {
+  control_lost: "Can’t stop payments here",
+  quarantined: "View only",
+};
+
 const AMOUNT_STATUS = {
   failed: "The amount change failed. The monthly amount is unchanged.",
   pending: "Amount change pending. The last confirmed amount is shown.",
@@ -692,7 +697,9 @@ function CommitmentCard({
                 <Badge variant="warning">Needs proof</Badge>
               ) : null}
               {commitment.ctrl_state === "managed" ? null : (
-                <Badge variant="warning">Not controlled by Core</Badge>
+                <Badge variant="warning">
+                  {CONTROL_LABELS[commitment.ctrl_state]}
+                </Badge>
               )}
             </div>
           </div>

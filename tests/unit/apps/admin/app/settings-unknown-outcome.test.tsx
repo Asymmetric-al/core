@@ -1916,7 +1916,7 @@ const pendingApproval = {
   actionId: "engineering.review_artifact.write",
   approvalLevel: "zone",
   createdAt: AT,
-  expiresAt: AT,
+  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   id: "approval-1",
   status: "pending",
   targetKey: "review:tracer",
