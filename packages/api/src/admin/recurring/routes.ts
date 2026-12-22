@@ -10,6 +10,7 @@ import {
   COMMITMENT_STATUSES,
   listStaffCommitments,
   STAFF_COMMITMENT_LIMIT,
+  staffCommitmentWithheld,
 } from "./service";
 import type { RecurringDispatchPort } from "../../donate/recurring-contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
@@ -73,11 +74,17 @@ export function recurringRoutes(
       }
 
       try {
-        const commitments = await listStaffCommitments(
-          sessionClient,
-          auth.tenantId,
-          { ...query.data, limit: STAFF_COMMITMENT_LIMIT + 1 },
-        );
+        const { donorId } = query.data;
+
+        const [commitments, withheld] = await Promise.all([
+          listStaffCommitments(sessionClient, auth.tenantId, {
+            ...query.data,
+            limit: STAFF_COMMITMENT_LIMIT + 1,
+          }),
+          donorId
+            ? staffCommitmentWithheld(sessionClient, auth.tenantId, donorId)
+            : undefined,
+        ]);
 
         return NextResponse.json(
           {
@@ -86,6 +93,7 @@ export function recurringRoutes(
               commitments.length > STAFF_COMMITMENT_LIMIT
                 ? commitments[STAFF_COMMITMENT_LIMIT - 1]?.group_id
                 : undefined,
+            withheld,
             canCancel: hasContextCapability(
               auth,
               "contributions.apply_corrections",

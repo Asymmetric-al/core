@@ -57,6 +57,7 @@ const REASON_REQUIRED = "A reason of 3 to 500 characters is required.";
 const listAnswer = z.object({
   commitments: z.array(StaffCommitment),
   nextCursor: z.uuid().optional(),
+  withheld: z.boolean().optional(),
   canCancel: z.boolean(),
   canAdopt: z.boolean(),
 });
@@ -750,6 +751,16 @@ function CommitmentCard({
   );
 }
 
+function emptyMessage(donorId: string | undefined, after: string | undefined) {
+  if (after) {
+    return "No older monthly gifts.";
+  }
+
+  return donorId
+    ? "No monthly gifts to show for this donor. Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions."
+    : "No monthly gifts.";
+}
+
 function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
@@ -810,13 +821,19 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
     );
   }
 
-  const { commitments, canCancel, canAdopt, nextCursor } = list.data;
+  const { commitments, canCancel, canAdopt, nextCursor, withheld } = list.data;
 
   return (
     <div className="flex flex-col gap-3">
-      {commitments.length === 0 ? (
+      {withheld ? (
         <p className="text-sm text-muted-foreground">
-          {after ? "No older monthly gifts." : "No monthly gifts."}
+          Some monthly giving on this record is withheld from you. Ask finance
+          staff or an administrator.
+        </p>
+      ) : null}
+      {commitments.length === 0 && !withheld ? (
+        <p className="text-sm text-muted-foreground">
+          {emptyMessage(donorId, after)}
         </p>
       ) : null}
       {commitments.map((commitment) => (

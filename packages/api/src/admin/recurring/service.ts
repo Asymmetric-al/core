@@ -30,6 +30,7 @@ type DatabaseError = { code?: string; message: string; hint?: string };
 
 type StaffCommand =
   | "staff_recurring_commitments"
+  | "staff_recurring_withheld"
   | "cancel_recurring_staff"
   | "adopt_recurring_invoice_case";
 
@@ -109,6 +110,29 @@ export function staffCancelArgs(
     p_rev: input.revision,
     p_key: input.key,
   };
+}
+
+export async function staffCommitmentWithheld(
+  session: RecurringSession,
+  tenantId: string,
+  donorId: string,
+): Promise<boolean> {
+  const { data, error } = await session.rpc("staff_recurring_withheld", {
+    p_tenant: tenantId,
+    p_donor: donorId,
+  });
+
+  if (error) {
+    throw recurringRefusal(error, "Failed to load monthly gifts.");
+  }
+
+  const parsed = z.boolean().safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Failed to load monthly gifts.");
+  }
+
+  return parsed.data;
 }
 
 export async function listStaffCommitments(

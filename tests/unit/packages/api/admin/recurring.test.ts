@@ -136,6 +136,17 @@ const COMMITMENT = {
   cases: [],
 };
 
+function listing(
+  rows: unknown[],
+  withheld: boolean,
+): Parameters<typeof rpcFetch>[1] {
+  return (name) =>
+    Promise.resolve({
+      data: name === "staff_recurring_withheld" ? withheld : rows,
+      error: null,
+    });
+}
+
 const groupParams = { params: Promise.resolve({ groupId: GROUP }) };
 const caseParams = { params: Promise.resolve({ caseId: CASE }) };
 
@@ -201,7 +212,7 @@ describe("staff monthly commitments", () => {
 
   it("reads on the caller's session with one lookahead row and says which actions the caller holds", async () => {
     const { get, rpc } = staff("finance");
-    rpc.mockResolvedValue({ data: [COMMITMENT], error: null });
+    rpc.mockImplementation(listing([COMMITMENT], false));
 
     const response = await recurringCommitmentsGET(
       get(`?donorId=${DONOR}&status=past_due`),
@@ -211,6 +222,7 @@ describe("staff monthly commitments", () => {
     expect(response.headers.get("cache-control")).toContain("no-store");
     await expect(response.json()).resolves.toEqual({
       commitments: [COMMITMENT],
+      withheld: false,
       canCancel: true,
       canAdopt: false,
     });
@@ -232,9 +244,7 @@ describe("staff monthly commitments", () => {
       donor_label: `Giver ${index}`,
     }));
 
-    rpc
-      .mockResolvedValueOnce({ data: rows, error: null })
-      .mockResolvedValueOnce({ data: [rows[50]], error: null });
+    rpc.mockImplementation(listing(rows, false));
     const filter = `?donorId=${DONOR}&status=past_due`;
     const first = await recurringCommitmentsGET(get(filter));
     const after = entryAt(rows, 49).group_id;
@@ -242,18 +252,67 @@ describe("staff monthly commitments", () => {
       commitments: rows.slice(0, 50),
       nextCursor: after,
     });
+    rpc.mockImplementation(listing([rows[50]], false));
     const next = await recurringCommitmentsGET(get(`${filter}&after=${after}`));
     await expect(next.json()).resolves.toEqual({
       commitments: [rows[50]],
+      withheld: false,
       canCancel: true,
       canAdopt: false,
     });
-    expect(rpc).toHaveBeenLastCalledWith("staff_recurring_commitments", {
+    expect(rpc).toHaveBeenCalledWith("staff_recurring_commitments", {
       p_tenant: TENANT,
       p_donor: DONOR,
       p_status: `past_due@${after}`,
       p_limit: 51,
     });
+  });
+
+  it("says on a donor's own record that a monthly gift is withheld, without its rows", async () => {
+    const { get, rpc } = staff("mobilizer");
+    rpc.mockImplementation(listing([], true));
+
+    const response = await recurringCommitmentsGET(get(`?donorId=${DONOR}`));
+
+    await expect(response.json()).resolves.toEqual({
+      commitments: [],
+      withheld: true,
+      canCancel: false,
+      canAdopt: false,
+    });
+    expect(rpc).toHaveBeenCalledWith("staff_recurring_withheld", {
+      p_tenant: TENANT,
+      p_donor: DONOR,
+    });
+  });
+
+  it.each([
+    ["is refused", { data: null, error: { code: "XX000", message: "down" } }],
+    ["is not an answer", { data: null, error: null }],
+  ])(
+    "does not pass off a donor's list as complete when the withheld read %s",
+    async (_case, answer) => {
+      const { get, rpc } = staff("mobilizer");
+      rpc.mockImplementation((name, args) =>
+        name === "staff_recurring_withheld"
+          ? Promise.resolve(answer)
+          : listing([], false)(name, args),
+      );
+
+      const response = await recurringCommitmentsGET(get(`?donorId=${DONOR}`));
+
+      expect(response.status).toBe(500);
+    },
+  );
+
+  it("does not ask about withheld gifts for the organization's whole list", async () => {
+    const { get, rpc } = staff("mobilizer");
+    rpc.mockImplementation(listing([COMMITMENT], true));
+
+    const response = await recurringCommitmentsGET(get());
+
+    await expect(response.json()).resolves.not.toHaveProperty("withheld");
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("refuses a malformed continuation before reading any commitments", async () => {
