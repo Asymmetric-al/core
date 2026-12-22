@@ -4,6 +4,7 @@ import { evaluateEveLaunchReadiness } from "./evaluator";
 import { launchRefusal } from "./launch-error";
 import { eveLaunchStoredManifestDocumentSchema } from "./schema";
 import { commandClient } from "../../posts/command-client";
+import { readAllPages } from "../../shared/read-all-pages";
 
 import type {
   EveActiveModelPolicyBinding,
@@ -346,7 +347,10 @@ export async function loadEveLaunchManifest(input: {
   );
 }
 
+const MANIFEST_PAGE_SIZE = 20;
+
 export async function loadEveLaunchAdminView(input: {
+  manifestPage?: number;
   profileId: string;
   runtimeTarget?: EveLaunchTarget;
   supabaseAdmin?: AdminSupabaseClient;
@@ -359,22 +363,17 @@ export async function loadEveLaunchAdminView(input: {
     throw new Error("Eve launch store client is unavailable.");
   }
 
-  const [manifestResult, reviewResult, launchResult, canReview, canActivate] =
+  const start = (input.manifestPage ?? 0) * MANIFEST_PAGE_SIZE;
+
+  const [manifestResult, launchResult, canReview, canActivate] =
     await Promise.all([
       client
         .from("eve_launch_manifests")
         .select(manifestSelect)
         .eq("tenant_id", input.tenantId)
         .order("created_at", { ascending: false })
-        .limit(20),
-      client
-        .from("eve_launch_reviews")
-        .select(
-          "manifest_id, reviewer_profile_id, reviewer_role, decision, summary, created_at",
-        )
-        .eq("tenant_id", input.tenantId)
-        .order("created_at", { ascending: false })
-        .limit(100),
+        .order("id")
+        .range(start, start + MANIFEST_PAGE_SIZE),
       client
         .from("eve_launch_records")
         .select(
@@ -404,25 +403,39 @@ export async function loadEveLaunchAdminView(input: {
     throw new Error(manifestResult.error.message);
   }
 
-  if (reviewResult.error) {
-    throw new Error(reviewResult.error.message);
-  }
-
   if (launchResult.error) {
     throw new Error(launchResult.error.message);
   }
 
-  const reviews = (reviewResult.data ?? []).map((row) =>
-    toReview(reviewRowSchema.parse(row)),
-  );
+  const manifests = manifestResult.data.slice(0, MANIFEST_PAGE_SIZE);
+  const ids = manifests.map((row) => row.id);
+
+  const reviewRows =
+    ids.length === 0
+      ? []
+      : await readAllPages((from, to) =>
+          client
+            .from("eve_launch_reviews")
+            .select(
+              "manifest_id, reviewer_profile_id, reviewer_role, decision, summary, created_at",
+            )
+            .eq("tenant_id", input.tenantId)
+            .in("manifest_id", ids)
+            .order("created_at", { ascending: false })
+            .order("id")
+            .range(from, to),
+        );
+
+  const reviews = reviewRows.map((row) => toReview(reviewRowSchema.parse(row)));
 
   return {
     canActivate,
     canReview,
+    hasOlderManifests: manifestResult.data.length > MANIFEST_PAGE_SIZE,
     latestLaunch: launchResult.data
       ? toLaunch(launchRowSchema.parse(launchResult.data))
       : undefined,
-    manifests: (manifestResult.data ?? []).map((row) =>
+    manifests: manifests.map((row) =>
       withCurrentReadiness(toManifest({ reviews, row })),
     ),
     runtimeTarget: input.runtimeTarget,
