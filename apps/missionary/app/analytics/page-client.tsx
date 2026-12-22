@@ -247,9 +247,13 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
   if (!hasGiftsToReport(gifts, now)) {
     return (
       <Card>
-        <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
-          <p>No completed gifts in the last 12 months.</p>
-          <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
+        <CardContent className="flex flex-col gap-2">
+          <p className="text-sm text-muted-foreground">
+            No completed gifts in the last 12 months.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {OFFLINE_GIFTS_NOT_SHOWN}
+          </p>
         </CardContent>
       </Card>
     );
