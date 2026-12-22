@@ -7511,7 +7511,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1004,
+    "line": 1009,
     "column": 44,
     "kind": "call",
     "name": "suppressionReader",
@@ -7520,7 +7520,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1017,
+    "line": 1022,
     "column": 44,
     "kind": "call",
     "name": "suppressionReader",
@@ -7529,7 +7529,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1169,
+    "line": 1174,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7538,7 +7538,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1505,
+    "line": 1510,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -7547,7 +7547,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1513,
+    "line": 1518,
     "column": 32,
     "kind": "call",
     "name": "suppressionReader",
@@ -7556,7 +7556,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2408,
+    "line": 2413,
     "column": 26,
     "kind": "call",
     "name": "suppressionReader",
@@ -7565,7 +7565,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-2b-event-path.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2410,
+    "line": 2415,
     "column": 37,
     "kind": "call",
     "name": "suppressionReader",

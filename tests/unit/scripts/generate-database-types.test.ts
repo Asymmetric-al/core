@@ -280,6 +280,11 @@ test.each([socket, pipe])(
     }
 
     expect(calls[1]).toContain("127.0.0.1::5432");
+
+    const initdb =
+      "POSTGRES_INITDB_ARGS=--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8";
+
+    expect(calls[1]?.[(calls[1]?.indexOf(initdb) ?? 0) - 1]).toBe("--env");
     expect(calls[2]).toEqual([
       "docker",
       "--host",
