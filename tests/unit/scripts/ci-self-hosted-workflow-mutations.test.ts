@@ -510,9 +510,6 @@ describe("hosted-only CI routing", () => {
             github.base_ref === "production" ||
             github.ref === "refs/heads/production";
 
-          const developPush =
-            github.event_name === "push" && github.ref === "refs/heads/develop";
-
           const expectedRuns = expectedHostedJobRuns(
             id,
             scenario.fork,
@@ -540,9 +537,7 @@ describe("hosted-only CI routing", () => {
             ]);
             expect(evaluateIfCondition(job.if, ctx), label).toBe(expectedRuns);
             expect(evaluateFlag(job["continue-on-error"], ctx), label).toBe(
-              // instant-nav runs on develop pull requests as a visible,
-              // non-required check (#2711), so it has no continue-on-error.
-              id === "test-e2e" && developPush,
+              false,
             );
           }
         }

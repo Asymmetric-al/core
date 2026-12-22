@@ -135,6 +135,16 @@ check SHALL NOT wait for, or be cancelled by, another push.
 - **WHEN** the queue's results cannot be read
 - **THEN** the check fails and starts the three workflows on `develop`
 
+### Requirement: A full browser failure on develop is not hidden
+
+The full browser suite runs on `develop` only on a push. Its failure there
+SHALL fail the CI Integration run.
+
+#### Scenario: The full browser suite fails after a merge
+
+- **WHEN** `test-e2e` fails on a push to `develop`
+- **THEN** the CI Integration run of that push fails, and no merge is blocked
+
 ### Requirement: Every unit test runs before every merge, in shards
 
 The unit-test job SHALL run every unit test file outside the acceptance

@@ -129,16 +129,16 @@ Current workflow semantics:
 - Every event that runs `test-e2e`, production PRs and pushes included, uses
   the hermetic placeholder Supabase datasource (`example.supabase.co`,
   zero-config bypass, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`) and the job's
-  seeded local Postgres database with no hosted secrets. Non-`develop` PRs do
-  **not** inherit `continue-on-error`, and production PRs and pushes keep
-  `e2e-gate`. No `ci-integration.yml` end-to-end job runs against a hosted
-  database. The label-gated preview smoke of `qa-smoke-preview-deploy.yml` is
+  seeded local Postgres database with no hosted secrets. No event sets
+  `continue-on-error`, and production PRs and pushes keep `e2e-gate`. No
+  `ci-integration.yml` end-to-end job runs against a hosted database. The label-gated preview smoke of `qa-smoke-preview-deploy.yml` is
   the one end-to-end run that does (the disposable `preview` project), and it
   never runs for a `production` pull request or push.
-- `test-e2e` remains informational on `develop` and is summarized by
-  `e2e-gate` on `production`. Its job-level `if:` skips it on pull requests
-  that do not target `production` and in merge-queue (`merge_group`) runs; it still runs on the `develop` push that follows the
-  merge. `e2e-gate` also skips in `merge_group` runs, but because its own
+- `test-e2e` blocks no merge into `develop`, but a failure there fails the
+  `CI Integration` run of that push. On `production`, `e2e-gate` summarizes it.
+  Its job-level `if:` skips it on pull requests that do not target `production`
+  and in merge-queue (`merge_group`) runs; it still runs on the `develop` push that follows the
+  merge, its only run before a release. `e2e-gate` also skips in `merge_group` runs, but because its own
   `if:` event and branch predicates (production PR or production push) are
   false there, independently of `test-e2e`: with `always()`, a skipped
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
@@ -847,7 +847,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   job still runs; `migrate` and `smoke` are required checks in their own right
   on `develop` and on `production`, so a failed migration still blocks the
   merge and the release.
-- _Branch behavior:_ On `develop`, this job runs only on pushes and is informational (`continue-on-error: true`). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
+- _Branch behavior:_ On `develop`, this job runs only on pushes, after the merge, so it blocks nothing. A failure fails the run (until AL-3537 `continue-on-error` hid it). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
 - _Donor-only default projects:_ When a local or CI caller sets
   `PLAYWRIGHT_INCLUDE_ADMIN=0`, `playwright.config.ts` omits the admin web
   server and the default `chromium`/`mobile-chrome` projects ignore specs that

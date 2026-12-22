@@ -54,9 +54,9 @@ has no `main` branch; do not create or target one.
   - app-specific boneyard smoke checks
   - portable `@cms` coverage; local-seed-only `@cms-local` proof stays in
     `bun run test:e2e:cms:local`
-  - On `develop`, the full `test-e2e` job remains informational (non-blocking);
-    bounded smoke has its own `e2e-smoke-gate`, which `integration-gate` also
-    depends on
+  - On `develop`, the full `test-e2e` job runs only after the merge, so it blocks
+    nothing, but a failure fails the run; bounded smoke has its own
+    `e2e-smoke-gate`, which `integration-gate` also depends on
 
 ## Contributor PR Checklist
 

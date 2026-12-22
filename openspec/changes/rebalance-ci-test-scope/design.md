@@ -419,6 +419,11 @@ about 88 runner-minutes for each push that finished.
   clash with.
 - **CI Integration and the oracles keep their push trigger.** `test-e2e` runs
   on `develop` only there, and `oracles.yml` no longer runs in the queue.
+- **A `test-e2e` failure on that push fails the run.** `continue-on-error`
+  reported it as a success: 3 of the 91 finished `develop` push runs read on
+  2026-12-22 were green with a failed `test-e2e` (16, 17 and 19 December).
+  It stays out of the queue: a failure rate of about 3 in 100 there would
+  throw out healthy entries and restart those behind them.
 - **The conditions for a `develop` push inside `ci.yml` stay.** They are inert
   now, and restoring the trigger then restores the whole behaviour.
 - **Limit: a commit that bypassed the queue.** The manual run of `ci.yml` has

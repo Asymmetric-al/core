@@ -516,9 +516,10 @@ jobs:
 
   # Starts when the browser smoke has passed, not after migrate and smoke: it
   # applies its own migrations and seed and starts its own servers, as
-  # test-e2e-smoke does. No gate on develop reads it; e2e-gate on production
-  # still needs it, and migrate and smoke stay required there in their own
-  # right.
+  # test-e2e-smoke does. The merge queue skips it, so on develop the push after
+  # the merge is its only run: a failure blocks nothing, but it fails this
+  # workflow and so reaches a person (AL-3537). e2e-gate on production still
+  # needs it, and migrate and smoke stay required there in their own right.
   test-e2e:
     needs: [test-e2e-smoke]
     if: >-
@@ -527,7 +528,6 @@ jobs:
         github.base_ref == 'production') &&
       (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository)
-    continue-on-error: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     runs-on: ubuntu-latest
     # Normal hosted runs take 24-29m; 45m leaves headroom for slower runners (#2874 item 36).
     timeout-minutes: 45
