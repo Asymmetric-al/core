@@ -3,7 +3,16 @@ import { randomInt, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import type * as ServerClient from "../../../../packages/database/supabase/server";
 
@@ -49,6 +58,7 @@ const WRONG = "n4 not the phrase";
 
 const nonce = () => randomUUID().slice(0, 8);
 const address = () => `198.18.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+const addressToLimit = () => `198.18.${randomInt(0, 256)}.255`;
 
 describe.skipIf(!READY)(
   "AL-2671 N4 PR 1: sign-in through Core against the installed provider (local stack)",
@@ -76,6 +86,14 @@ describe.skipIf(!READY)(
         await import("../../../../packages/database/supabase/server"));
       db = new Client({ connectionString: DB_URL });
       await db.connect();
+    });
+
+    beforeEach(async () => {
+      await db.query(
+        `SELECT pg_catalog.pg_sleep_until(edge.at)
+           FROM (SELECT pg_catalog.date_bin('15 minutes', pg_catalog.now(), TIMESTAMPTZ '2000-01-01 00:00:00+00') + INTERVAL '15 minutes' AS at) AS edge
+          WHERE edge.at - pg_catalog.now() <= INTERVAL '10 seconds'`,
+      );
     });
 
     const service = {
@@ -287,7 +305,10 @@ describe.skipIf(!READY)(
       await adminCreate(limited);
 
       for (let i = 0; i < 10; i += 1) {
-        await tryPassword(limited, WRONG);
+        expect(
+          (await tryPassword(limited, WRONG)).status,
+          `guess ${i + 1}`,
+        ).toBe(401);
       }
 
       const unknown = await tryPassword(
@@ -314,7 +335,10 @@ describe.skipIf(!READY)(
       const addresses = [address(), address(), address()];
 
       for (let i = 0; i < 10; i += 1) {
-        await tryPassword(target, WRONG, addresses[i % 3]);
+        expect(
+          (await tryPassword(target, WRONG, addresses[i % 3])).status,
+          `guess ${i + 1}`,
+        ).toBe(401);
       }
 
       expect((await tryPassword(target, PASSWORD, address())).status).toBe(401);
@@ -329,10 +353,14 @@ describe.skipIf(!READY)(
     it("limits one address after thirty refused passwords across accounts, while the same account signs in from another address", async () => {
       const person = `n4-person-${nonce()}@example.test`;
       await adminCreate(person);
-      const noisy = address();
+      const noisy = addressToLimit();
 
       for (let i = 0; i < 30; i += 1) {
-        await tryPassword(`n4-guess-${nonce()}@example.test`, WRONG, noisy);
+        expect(
+          (await tryPassword(`n4-guess-${nonce()}@example.test`, WRONG, noisy))
+            .status,
+          `guess ${i + 1}`,
+        ).toBe(401);
       }
 
       expect((await tryPassword(person, PASSWORD, noisy)).status).toBe(401);
@@ -363,7 +391,7 @@ describe.skipIf(!READY)(
     });
 
     it("never sends more than thirty guesses from one address to the provider, however many arrive at once", async () => {
-      const noisy = address();
+      const noisy = addressToLimit();
 
       const { grants } = await countingPasswordGrants(() =>
         Promise.all(
@@ -660,7 +688,9 @@ describe.skipIf(!READY)(
       await adminCreate(email);
 
       for (let i = 0; i < 10; i += 1) {
-        await tryPassword(email, WRONG);
+        expect((await tryPassword(email, WRONG)).status, `guess ${i + 1}`).toBe(
+          401,
+        );
       }
 
       expect((await tryPassword(email, PASSWORD)).status).toBe(401);
