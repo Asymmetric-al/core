@@ -577,7 +577,6 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         id: STAGED_GIFT_ID,
         status: "posted",
         receiptStatus: "pending",
-        crmPostStatus: null,
       },
       paymentStatus: "completed",
       isPostedLineBasedGift: true,
@@ -586,7 +585,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         refundedAmountCents: 0,
         hasProviderCharge: true,
       },
-    } as Parameters<typeof buildContributionActionAvailability>[0]);
+    });
 
     const refundEntry = rawAvailability.find(
       (entry) => entry.actionType === "refund",
@@ -859,7 +858,6 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           id: STAGED_GIFT_ID,
           status: "needs_review",
           receiptStatus: "pending",
-          crmPostStatus: null,
         },
         paymentStatus: "completed",
         isLineBasedGift: true,
@@ -870,7 +868,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           refundedAmountCents: 0,
           hasProviderCharge: true,
         },
-      } as Parameters<typeof buildContributionActionAvailability>[0]);
+      });
 
       const approve = availability.find(
         (entry) => entry.actionType === "approve_staged_gift",

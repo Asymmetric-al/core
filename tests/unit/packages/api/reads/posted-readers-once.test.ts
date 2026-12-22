@@ -1440,6 +1440,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
               display_name: "Mina",
             },
           ].filter((row) => (args.p_ids ?? []).includes(row.id)),
+        staff_receipt_delivery_states: () => [],
       },
     );
 

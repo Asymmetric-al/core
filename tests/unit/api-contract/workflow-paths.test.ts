@@ -1,7 +1,12 @@
 import { assert, describe, expect, it } from "vitest";
 
 import { isObject } from "../helpers/workflow-values";
-import { loadWorkflowDocument } from "../helpers/workflow-yaml";
+import {
+  QUEUE_TEST_GUARD,
+  ifExpression,
+  loadWorkflowDocument,
+  normalizeWorkflowExpression,
+} from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/api-contract.yml";
 const JOB = "api-contract";
@@ -31,12 +36,12 @@ describe("api-contract, a required check on develop, reports on every pull reque
     ).toContain("merge_group");
   });
 
-  it("fails fork pull requests instead of skipping them: the job has no if", () => {
+  it("fails fork pull requests instead of skipping them: only same-repository pull requests wait for the merge queue", () => {
     const job = workflow.jobs?.[JOB];
-    expect(job, `${WORKFLOW} has no ${JOB} job`).toBeDefined();
+    assert(job, `${WORKFLOW} has no ${JOB} job`);
     expect(
-      job?.if,
-      `${WORKFLOW} jobs.${JOB} has an if; GitHub counts a job its own if skips as a passing required check, so a fork pull request would pass instead of failing at "Reject fork pull requests"`,
-    ).toBeUndefined();
+      normalizeWorkflowExpression(ifExpression(job)),
+      `${WORKFLOW} jobs.${JOB} has another if; GitHub counts a job its own if skips as a passing required check, so a fork pull request would pass instead of failing at "Reject fork pull requests"`,
+    ).toBe(QUEUE_TEST_GUARD);
   });
 });

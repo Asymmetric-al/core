@@ -1,4 +1,4 @@
-export * from "./automation";
+export type * from "./automation";
 
 export * from "./conversation";
 
@@ -8,15 +8,15 @@ export * from "./label";
 
 export type * from "./macro";
 
-export * from "./message";
+export type * from "./message";
 
 export type * from "./notification";
 
-export * from "./participant";
+export type * from "./participant";
 
 export type * from "./policy";
 
-export * from "./report";
+export type * from "./report";
 
 export * from "./route-state";
 

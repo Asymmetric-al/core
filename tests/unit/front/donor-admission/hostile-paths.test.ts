@@ -33,20 +33,17 @@ import {
   USER_D,
 } from "./fixtures";
 
-import type { Answer } from "./fixtures";
+import type { AdmissionState } from "./fixtures";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+const state = vi.hoisted<AdmissionState>(() => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Malformed paths must be rejected before getUser even when a session read would write a refresh cookie. Count the attempted reads independently of the response.

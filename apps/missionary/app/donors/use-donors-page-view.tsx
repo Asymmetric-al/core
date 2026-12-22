@@ -45,6 +45,8 @@ type DonorsPageViewModel = {
     isLoading: boolean;
     error: string | null;
     notSetUp: boolean;
+    unavailable: boolean;
+    sessionReadFailed: boolean;
     refusedNotSetUp: () => void;
   };
   summary: DonorsPageSummary;
@@ -122,7 +124,7 @@ function noteSessionFor(
 }
 
 function useDonorsPageView(): DonorsPageViewModel {
-  const { profile, loading: authLoading } = useAuth();
+  const { profile, loading: authLoading, readFailed } = useAuth();
   const queryClient = useQueryClient();
   // Gift Anonymity: missionary partner rows are server-redacted. Keep the
   // missionary donor query; do not switch this surface to a client-side live
@@ -412,6 +414,8 @@ function useDonorsPageView(): DonorsPageViewModel {
       isLoading,
       error,
       notSetUp,
+      unavailable: !authLoading && !profile?.id,
+      sessionReadFailed: readFailed,
       refusedNotSetUp,
     },
     summary,

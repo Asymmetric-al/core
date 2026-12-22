@@ -148,6 +148,19 @@ describe("support team draft ownership", () => {
 });
 
 describe("support collaborators", () => {
+  it("explains when a team cannot be deleted before asking for confirmation", () => {
+    const { view, fetchSupport } = showTeamSettings(<TeamList />);
+    fireEvent.click(view.getByRole("button", { name: "Delete Alpha" }));
+    expect(
+      view.getByRole("alertdialog", {
+        name: "Delete the Alpha team?",
+        description:
+          /can’t delete a team linked to a conversation or its assignment history/i,
+      }),
+    ).toBeTruthy();
+    expect(fetchSupport).not.toHaveBeenCalled();
+  });
+
   it("lists collaborators without inventing a job title", () => {
     const { view } = showTeamSettings(<AgentsList />);
     expect(view.getByText("sam@example.org")).toBeTruthy();

@@ -86,6 +86,7 @@ import {
   CrmSkipLink,
   CrmStatusBadge,
   crmPanelError,
+  crmRefreshNotice,
   formatCrmDate,
   formatCrmMoneyCents,
 } from "../crm-display";
@@ -628,6 +629,7 @@ export default function CrmRelationshipsPageClient() {
     mode,
     onDomainToggle,
     onRefresh,
+    onRetry,
     onSearchChange,
     onSortingChange,
     relationships: loadedRows,
@@ -635,6 +637,7 @@ export default function CrmRelationshipsPageClient() {
     report,
     search,
     sorting,
+    refreshError,
     tableError: queryError,
     totalCount,
   } = useAdminCrmRelationshipsGrid();
@@ -839,6 +842,10 @@ export default function CrmRelationshipsPageClient() {
               onRetry: () => {
                 runDetached(onRefresh());
               },
+            })}
+            refreshError={crmRefreshNotice(refreshError, {
+              resource: "CRM relationships",
+              onRetry,
             })}
             empty={<CrmRelationshipsEmptyState filtered={filtered} />}
             renderMobileRow={(row: DataGridRow<CrmRelationshipRow>) => (

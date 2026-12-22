@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2671 FR-02 under plan 5.5: a donor's own monthly-gift stop, and the one read beside it, open with tenant_guard.begin_donor_stop_command(uuid), a postgres-owned invoker only the guard may execute. It is begin_human_command's no-capability path for a donor row, admitting an active or suspended tenant through private.share_lock_tenant, which the guard already holds. private.recurring_stop_donor resolves the donor through the account link as private.recurring_donor does, under the same rule; the guard gains no other reach."
+  ],
+  "entries": [
+    "private.recurring_stop_donor(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.begin_donor_stop_command(uuid) EXECUTE"
+  ]
+}
