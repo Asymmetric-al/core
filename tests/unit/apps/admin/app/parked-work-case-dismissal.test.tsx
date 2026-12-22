@@ -109,6 +109,9 @@ test("staff can dismiss a reconciliation case with a reason, and the decision ca
     reason: "Checked in Stripe: nothing to record",
     confirmed: true,
   });
+
+  await expect(ui.findByText("Case dismissed.")).resolves.toBeTruthy();
+  expect(ui.queryByText("Operation abandoned.")).toBeNull();
 });
 
 test("a payment contradiction from a signed event can be dismissed", async () => {

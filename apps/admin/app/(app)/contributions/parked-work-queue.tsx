@@ -399,7 +399,7 @@ function ParkedItem({
   stale,
 }: {
   item: ParkedProviderWorkItem;
-  saved: (action: Action) => void;
+  saved: (action: Action, kind: ParkedProviderWorkItem["kind"]) => void;
   stale: () => void;
 }) {
   const [action, setAction] = useState<Action | null>(null);
@@ -486,7 +486,7 @@ function ParkedItem({
           }}
           saved={(choice) => {
             setAction(null);
-            saved(choice);
+            saved(choice, item.kind);
           }}
         />
       ) : (
@@ -543,11 +543,12 @@ export function ParkedWorkQueue() {
 
   const items = queue.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const saved = (action: Action) => {
+  const saved = (action: Action, kind: ParkedProviderWorkItem["kind"]) => {
     setNotice(
       {
         retry: "Operation queued for retry.",
-        abandon: "Operation abandoned.",
+        abandon:
+          kind === "event_case" ? "Case dismissed." : "Operation abandoned.",
         adopt: "Verified outcome recorded.",
       }[action],
     );
