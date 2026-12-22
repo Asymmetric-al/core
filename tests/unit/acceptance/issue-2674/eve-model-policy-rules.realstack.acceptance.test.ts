@@ -8,13 +8,18 @@ import { readRows, readText } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  attempt,
   caller,
   eveOrg,
   inTx,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Caller } from "../issue-2681/eve-human-commands-harness";
-import { asService, eveSwitch, tableWrites } from "./database-rules-harness";
+import {
+  GOVERNANCE_ROW,
+  asService,
+  eveSwitch,
+  heldAgainst,
+  tableWrites,
+} from "./database-rules-harness";
 
 const POLICY = { roles: { agent: {} }, subagentOverrides: { reviewer: {} } };
 const HASH = "a".repeat(64);
@@ -551,34 +556,17 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("a model policy step holds the governance row until it ends, and is refused when that row is missing", async () => {
-      const other = new Client({ connectionString: ADMIN_URL });
-      await other.connect();
+    it("a model policy step holds the governance row until it ends, and is refused when that row is missing", () =>
+      inTx(db, async () => {
+        const policy = await world();
+        await expect(policy.draft()).resolves.toMatch(/^[0-9a-f-]{36}$/);
+        await expect(heldAgainst(GOVERNANCE_ROW)).resolves.toBe("55P03");
 
-      try {
-        await inTx(db, async () => {
-          const policy = await world();
-          await expect(policy.draft()).resolves.toMatch(/^[0-9a-f-]{36}$/);
-
-          await expect(
-            attemptAlone(
-              other,
-              "SELECT 1 FROM public.eve_governance_state WHERE id = 'global' FOR NO KEY UPDATE NOWAIT",
-            ),
-          ).resolves.toMatchObject({ ok: false, code: "55P03" });
-
-          await db.query("DELETE FROM public.eve_governance_state");
-          await expect(policy.draft()).resolves.toBe(
-            "missing_eve_governance_state",
-          );
-        });
-      } finally {
-        await other.end();
-      }
-    });
-
-    const attemptAlone = (client: Client, sql: string) =>
-      inTx(client, () => attempt(client, sql));
+        await db.query("DELETE FROM public.eve_governance_state");
+        await expect(policy.draft()).resolves.toBe(
+          "missing_eve_governance_state",
+        );
+      }));
 
     it("the service role reads model policies and writes them only through the steps, and an AI settings grant names one permission", () =>
       inTx(db, async () => {

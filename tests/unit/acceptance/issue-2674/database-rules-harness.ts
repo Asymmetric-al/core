@@ -1,8 +1,11 @@
-import type { Client } from "pg";
+import { Client } from "pg";
 
 import { readRowId } from "../../../fixtures/pg-results";
-import { asRoleInTx } from "../issue-2681/eve-human-commands-harness";
-import { attempt } from "../issue-2681/wp8a-p2r1a-harness";
+import {
+  ADMIN_URL,
+  asRoleInTx,
+} from "../issue-2681/eve-human-commands-harness";
+import { attempt, inTx } from "../issue-2681/wp8a-p2r1a-harness";
 
 export type Values = Record<string, string | number | null>;
 
@@ -69,3 +72,54 @@ export const eveSwitch = (db: Client, name: string, on: boolean) =>
       WHERE id = 'global'`,
     [name, on],
   );
+
+export const openEveGovernance = (db: Client) =>
+  db.query(
+    `UPDATE public.eve_governance_state
+        SET release_enabled = true, emergency_off = false, policy_status = 'ready',
+            kill_switch_state = (SELECT jsonb_object_agg(name, false)
+                                   FROM jsonb_object_keys(kill_switch_state) AS name)
+      WHERE id = 'global'`,
+  );
+
+export async function eveSession(
+  db: Client,
+  owner: { tenant: string; user?: string },
+) {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO public.eve_session_ownership
+       (session_id, tenant_id, owner_actor_id, owner_profile_id, actor_role, identity_mode,
+        initiator_type, initiator_id)
+     VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $2) RETURNING session_id AS id`,
+    owner.user === undefined
+      ? [owner.tenant, "eve-service", null, null, "service", "schedule"]
+      : [
+          owner.tenant,
+          owner.user,
+          owner.user,
+          "admin",
+          "admin",
+          "authenticated_admin",
+        ],
+  );
+
+  return readRowId(rows[0]);
+}
+
+export async function heldAgainst(sql: string) {
+  const other = new Client({ connectionString: ADMIN_URL });
+  await other.connect();
+
+  try {
+    const answer = await inTx(other, () =>
+      attempt(other, `${sql} FOR NO KEY UPDATE NOWAIT`),
+    );
+
+    return answer.ok ? "free" : answer.code;
+  } finally {
+    await other.end();
+  }
+}
+
+export const GOVERNANCE_ROW =
+  "SELECT 1 FROM public.eve_governance_state WHERE id = 'global'";
