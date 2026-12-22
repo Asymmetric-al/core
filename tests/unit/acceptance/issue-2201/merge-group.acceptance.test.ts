@@ -46,7 +46,7 @@ const OUT = { requested: "true" };
 const TRIGGERS = ["merge_group", "pull_request", "push", "workflow_dispatch"];
 
 /** Jobs reading secrets.* that run under merge_group (criterion 9). */
-const MG_SECRET_JOBS = "format lint typecheck build test-unit";
+const MG_SECRET_JOBS = "typecheck build";
 
 /** test-e2e's job-level `if:` at b17ce79e (the same-repo guard). */
 const OLD_E2E_IF =
@@ -113,7 +113,13 @@ describe("#2201 criteria 1-3, 13: on: triggers", () => {
 
 describe("#2201 criteria 4-6: required checks run and fail closed", () => {
   it("compilation plan requests all three apps under merge_group", () => {
-    const plan = resolveCompilation({ event: "merge_group", branch: QUEUE });
+    const plan = resolveCompilation({
+      event: "merge_group",
+      branch: QUEUE,
+      baseBranch: undefined,
+      changedFiles: undefined,
+    });
+
     expect(plan).toEqual(["admin", "donor", "missionary"]);
   });
 
@@ -176,7 +182,7 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
 });
 
 describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () => {
-  it("permissions, secret users and environment unchanged", () => {
+  it("keeps permissions and environments unchanged and limits secrets to the two cache users", () => {
     expect([CI, CII].map((f) => doc(f).permissions)).toStrictEqual([
       { contents: "read", "pull-requests": "read" },
       { contents: "read", packages: "read" },

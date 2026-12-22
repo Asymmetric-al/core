@@ -104,6 +104,7 @@ describe("postgrestEnvironment", () => {
         settings: { schemas: ["public"], extraSearchPath: [], maxRows: 1 },
         dbUri: "postgres://a@b/c",
         jwtSecret: "short",
+        serverHost: "127.0.0.1",
         serverPort: 3000,
       }),
     ).toThrow(/32/);

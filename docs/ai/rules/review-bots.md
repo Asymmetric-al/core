@@ -54,3 +54,9 @@ goal is signal over noise: real bugs surface, nits do not bury them.
   required checks, not the acknowledgement.
 - How deep a review goes is sized by what the diff touches: `docs/ai/rules/general.md`, "Review
   depth by risk".
+- During the [delivery pilot](../../delivery-pilot.md), record reviewer
+  coverage per revision. A quota notice, error or silence provides no review
+  evidence. Group findings with the same trigger and consequence. Record the
+  material correction or rebuttal once and link all related discussions.
+  Keep one response and resolution per thread. Do not push an isolated style
+  change solely to clear a bot suggestion.

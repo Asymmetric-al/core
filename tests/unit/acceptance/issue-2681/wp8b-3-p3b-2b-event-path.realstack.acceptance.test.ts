@@ -385,8 +385,18 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     const rpc = vi.spyOn(service, "rpc");
     const unavailable = new Error("provider temporarily unavailable");
 
-    const listReceivedMock = vi.fn(async (key: string, limit: number) => {
-      if (limit !== 25) {
+    type MailboxRow = Omit<ReturnType<typeof row>, "to"> & {
+      to: string[] | null;
+    };
+
+    const listReceivedMock = vi.fn<
+      (
+        key: string,
+        limit: number,
+        after: string | null,
+      ) => Promise<MailboxRow[] | { data: MailboxRow[]; has_more: boolean }>
+    >(async (key, limit) => {
+      if (limit !== 100) {
         throw new Error("Unexpected mailbox recovery limit");
       }
 
@@ -408,6 +418,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     }));
 
     let mailboxKey: string | undefined;
+    const mailboxRequests: string[] = [];
 
     const fetchMailbox = vi.spyOn(globalThis, "fetch").mockImplementation(
       guardMailFetch(async (input, init) => {
@@ -419,23 +430,29 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
           origin !== "https://api.resend.com" ||
           pathname !== "/emails/receiving" ||
           request.method !== "GET" ||
-          searchParams.size !== 1 ||
-          searchParams.get("limit") !== "25" ||
+          searchParams.size !== (searchParams.has("after") ? 2 : 1) ||
+          searchParams.get("limit") !== "100" ||
+          searchParams.get("after") === "" ||
           !mailboxKey ||
           authorization !== `Bearer ${mailboxKey}`
         ) {
           throw new Error("Unexpected recovery provider request");
         }
 
-        mailboxKey = undefined;
+        mailboxRequests.push(searchParams.toString());
 
         try {
-          const data = await listReceivedMock(
+          const listed = await listReceivedMock(
             authorization.slice(7),
             Number(searchParams.get("limit")),
+            searchParams.get("after"),
           );
 
-          return Response.json({ object: "list", has_more: false, data });
+          return Response.json(
+            Array.isArray(listed)
+              ? { object: "list", has_more: false, data: listed }
+              : { object: "list", ...listed },
+          );
         } catch (error) {
           if (error !== unavailable) {
             throw error;
@@ -502,6 +519,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       expect(answer.warnings).toContainEqual(
         expect.objectContaining({ code: "INBOUND_RECOVERY_PENDING" }),
       );
+      const requestsBefore = mailboxRequests.length;
       mailboxKey = apiKey;
       await resumeDeferredInboundRecovery(
         receiptClient(service, "recovery"),
@@ -513,7 +531,11 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         },
       );
 
-      expect(mailboxKey).toBeUndefined();
+      mailboxKey = undefined;
+      expect(
+        mailboxRequests.length,
+        "each connect's recovery scan lists the provider mailbox",
+      ).toBeGreaterThan(requestsBefore);
 
       return answer;
     };
@@ -566,6 +588,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       expect(listReceivedMock).toHaveBeenCalledWith(
         "fixture-shared",
         expect.any(Number),
+        null,
       );
       await expect(rows()).resolves.toEqual([
         { resend_email_id: mine, tenant_id: owner },
@@ -659,12 +682,10 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       ).toEqual([{ last_error: "inbound_recovery_incomplete" }]);
       const afterLimit = randomUUID();
       const unrelated = row(randomUUID(), otherDomain);
-      listReceivedMock.mockImplementationOnce(
-        async (_key: string, limit: number) => [
-          ...Array.from({ length: limit }, () => unrelated),
-          row(afterLimit, domain),
-        ],
-      );
+      listReceivedMock.mockImplementationOnce(async (_key, limit) => [
+        ...Array.from({ length: limit }, () => unrelated),
+        row(afterLimit, domain),
+      ]);
       await connect(owner, domain, "fixture-shared");
       expect(
         (
@@ -673,6 +694,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
             [afterLimit],
           )
         ).rowCount,
+        "a row past the requested limit is never processed",
       ).toBe(0);
       expect(
         (
@@ -681,6 +703,51 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
             [owner],
           )
         ).rows,
+        "ISM-26: a page longer than the requested limit is malformed, so recovery fails closed as incomplete instead of recovered",
+      ).toEqual([{ last_error: "inbound_recovery_incomplete" }]);
+      const pageFiller = row(randomUUID(), otherDomain);
+      const onSecondPage = randomUUID();
+      const requestsBeforePaging = mailboxRequests.length;
+      listReceivedMock
+        .mockImplementationOnce(async (_key, limit, after) => {
+          if (after !== null) {
+            throw new Error("The first page is requested without a cursor");
+          }
+
+          return {
+            data: Array.from({ length: limit }, () => pageFiller),
+            has_more: true,
+          };
+        })
+        .mockImplementationOnce(async (_key, _limit, after) => {
+          if (after !== pageFiller.id) {
+            throw new Error("The second page follows the first page's last id");
+          }
+
+          return { data: [row(onSecondPage, domain)], has_more: false };
+        });
+      await connect(owner, domain, "fixture-shared");
+      expect(
+        mailboxRequests.slice(requestsBeforePaging),
+        "ISM-26: recovery follows the provider cursor to the second page",
+      ).toEqual(["limit=100", `limit=100&after=${pageFiller.id}`]);
+      expect(
+        (
+          await db.query(
+            "SELECT tenant_id FROM public.email_inbound_messages WHERE resend_email_id=$1",
+            [onSecondPage],
+          )
+        ).rows,
+        "ISM-26: in-window mail on the second provider page is recovered",
+      ).toEqual([{ tenant_id: owner }]);
+      expect(
+        (
+          await db.query(
+            "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id=$1",
+            [owner],
+          )
+        ).rows,
+        "a fully paged listing marks recovery complete",
       ).toEqual([{ last_error: null }]);
     } finally {
       rpc.mockRestore();

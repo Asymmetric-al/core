@@ -62,12 +62,6 @@ function normalizePayloadInitializationError(cause: unknown) {
   );
 }
 
-export function isPayloadClientInitializationError(
-  error: unknown,
-): error is PayloadClientInitializationError {
-  return error instanceof PayloadClientInitializationError;
-}
-
 async function initializePayloadClient() {
   try {
     return await getPayload({ config });

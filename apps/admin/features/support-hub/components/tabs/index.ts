@@ -1,1 +1,0 @@
-export { ViewTabs } from "./ViewTabs";

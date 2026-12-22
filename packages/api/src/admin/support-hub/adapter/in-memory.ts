@@ -321,6 +321,28 @@ function findConversationOrThrow(id: string): SupportConversation {
 
 export const inMemorySupportHubAdapter: SupportHubAdapter = {
   conversations: {
+    async count() {
+      const visible = store.conversations.filter((conversation) =>
+        matchesConversationFilter(conversation, {}),
+      );
+
+      const withStatus = (status: SupportConversation["status"]) =>
+        visible.filter((conversation) => conversation.status === status).length;
+
+      return {
+        total: visible.length,
+        open: withStatus("open"),
+        pending: withStatus("pending"),
+        snoozed: withStatus("snoozed"),
+        resolved: withStatus("resolved"),
+        escalated: visible.filter(
+          (conversation) => conversation.escalatedAt !== null,
+        ).length,
+        unassigned: visible.filter(
+          (conversation) => conversation.assignee === null,
+        ).length,
+      };
+    },
     async list(filter) {
       return clone(
         store.conversations.filter((conversation) =>

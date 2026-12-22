@@ -22,6 +22,8 @@ const HOUR = 60 * 60 * 1000;
 
 type Row = Record<string, Json | undefined> & { created_at?: string };
 
+let lease: string | null = null;
+
 const h = vi.hoisted(() => {
   const rows: Row[] = [];
 
@@ -29,7 +31,6 @@ const h = vi.hoisted(() => {
     rows,
     readFails: false,
     challengeAndVerify: vi.fn(),
-    lease: null as string | null,
   };
 });
 
@@ -158,21 +159,21 @@ const database = async (request: Request) => {
     case "/rest/v1/rpc/take_link_issuance_lease": {
       z.strictObject({ p_account: z.literal(OPERATOR.email) }).parse(args);
 
-      if (h.lease) {
+      if (lease) {
         return Response.json(null);
       }
 
-      h.lease = "00000000-0000-4000-8000-000000000001";
+      lease = "00000000-0000-4000-8000-000000000001";
 
-      return Response.json(h.lease);
+      return Response.json(lease);
     }
 
     case "/rest/v1/rpc/release_link_issuance_lease": {
       z.strictObject({
         p_account: z.literal(OPERATOR.email),
-        p_token: z.literal(h.lease),
+        p_token: z.literal(lease),
       }).parse(args);
-      h.lease = null;
+      lease = null;
 
       return new Response(null, { status: 204 });
     }
@@ -253,7 +254,7 @@ beforeEach(() => {
   h.challengeAndVerify.mockReset().mockResolvedValue({
     error: { code: "mfa_verification_failed", status: 422 },
   });
-  h.lease = null;
+  lease = null;
   logged = [];
 
   const capture = (...args: unknown[]) => {
@@ -274,7 +275,7 @@ afterEach(() => {
     throw new AggregateError(rejected.splice(0), "Unexpected offline request");
   }
 
-  if (h.lease !== null) {
+  if (lease !== null) {
     throw new Error("Operator lease was not released");
   }
 });

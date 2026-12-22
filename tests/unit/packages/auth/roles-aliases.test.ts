@@ -1,4 +1,4 @@
-import { isAppRole, routeForRole } from "@asym/auth/roles";
+import { routeForRole } from "@asym/auth/roles";
 import { describe, expect, it } from "vitest";
 
 describe("routeForRole: only the alias table's own keys route", () => {
@@ -10,7 +10,6 @@ describe("routeForRole: only the alias table's own keys route", () => {
     "valueOf",
   ])("routes %j nowhere", (role) => {
     expect(routeForRole(role)).toBeNull();
-    expect(isAppRole(role)).toBe(false);
   });
 
   it.each([

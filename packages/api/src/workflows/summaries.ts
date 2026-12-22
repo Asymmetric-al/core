@@ -2,6 +2,7 @@ import type { getAdminClient } from "@asym/database/supabase/admin";
 import { z } from "zod";
 
 import { workflowDispatchRequestRowSchema } from "./ledger";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 
 type SummariesClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
@@ -82,6 +83,41 @@ function dispatchStateFor(row: SummaryLedgerRow): WorkflowSummaryState {
 
 type OutcomeBySubjectId = Map<string, WorkflowSummaryState>;
 
+export function canProjectInboundRouting(summary: WorkflowRunSummary) {
+  return (
+    (summary.state === "processing" ||
+      summary.state === "dispatching" ||
+      summary.state === "retrying") &&
+    summary.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
+    summary.subjectType === "email_inbound_message"
+  );
+}
+
+export function projectInboundRoutingFailure(
+  summary: WorkflowRunSummary,
+  inbound: Awaited<ReturnType<typeof loadInboundEmailOutcomes>>,
+): WorkflowRunSummary {
+  if (
+    canProjectInboundRouting(summary) &&
+    inbound.failedDispatches.get(summary.subjectId) ===
+      summary.dispatchRequestId
+  ) {
+    const state = inbound.outcomes.get(summary.subjectId);
+
+    if (state === "completed" || state === "action_required") {
+      return { ...summary, state };
+    }
+
+    return {
+      ...summary,
+      state: "failed",
+      lastErrorCode: "inbound_routing_failed",
+    };
+  }
+
+  return summary;
+}
+
 async function loadDonationSagaOutcomes(
   client: SummariesClient,
   tenantId: string,
@@ -158,21 +194,24 @@ async function loadStripeEventOutcomes(
   return outcomes;
 }
 
-async function loadInboundEmailOutcomes(
+export async function loadInboundEmailOutcomes(
   client: SummariesClient,
   tenantId: string,
   subjectIds: string[],
-): Promise<OutcomeBySubjectId> {
+) {
   const outcomes: OutcomeBySubjectId = new Map();
+  const failedDispatches = new Map<string, string | null>();
 
   if (subjectIds.length === 0) {
-    return outcomes;
+    return { outcomes, failedDispatches };
   }
 
   const [emailResult, reviewResult] = await Promise.all([
     client
       .from("email_inbound_messages")
-      .select("id, body_retrieval_status, support_message_id")
+      .select(
+        "id, body_retrieval_status, support_message_id, routing_failure_dispatch_id",
+      )
       .eq("tenant_id", tenantId)
       .in("id", subjectIds),
     client
@@ -198,6 +237,8 @@ async function loadInboundEmailOutcomes(
   );
 
   for (const row of emailResult.data ?? []) {
+    failedDispatches.set(row.id, row.routing_failure_dispatch_id);
+
     if (row.support_message_id) {
       outcomes.set(row.id, "completed");
     } else if (reviewHeld.has(row.id)) {
@@ -211,7 +252,7 @@ async function loadInboundEmailOutcomes(
     }
   }
 
-  return outcomes;
+  return { outcomes, failedDispatches };
 }
 
 export interface SummarizeWorkflowRunsOptions {
@@ -248,7 +289,14 @@ export async function summarizeWorkflowRuns(
   const subjectIdsByType = new Map<string, string[]>();
 
   for (const row of rows) {
-    if (row.status !== "dispatched") {
+    if (
+      row.status !== "dispatched" &&
+      !(
+        row.subject_type === "email_inbound_message" &&
+        row.workflow_name === EMAIL_INBOUND_PROCESS_EVENT &&
+        row.status !== "dead_letter"
+      )
+    ) {
       continue;
     }
 
@@ -293,7 +341,7 @@ export async function summarizeWorkflowRuns(
         }
 
         case "email_inbound_message": {
-          outcome = inboundOutcomes.get(row.subject_id);
+          outcome = inboundOutcomes.outcomes.get(row.subject_id);
           break;
         }
 
@@ -308,17 +356,20 @@ export async function summarizeWorkflowRuns(
       }
     }
 
-    return {
-      dispatchRequestId: row.id,
-      productArea: row.product_area,
-      workflowName: row.workflow_name,
-      subjectType: row.subject_type,
-      subjectId: row.subject_id,
-      state,
-      attempts: row.dispatch_attempts,
-      lastErrorCode: row.last_error_code,
-      createdAt: row.created_at,
-      dispatchedAt: row.dispatched_at,
-    };
+    return projectInboundRoutingFailure(
+      {
+        dispatchRequestId: row.id,
+        productArea: row.product_area,
+        workflowName: row.workflow_name,
+        subjectType: row.subject_type,
+        subjectId: row.subject_id,
+        state,
+        attempts: row.dispatch_attempts,
+        lastErrorCode: row.last_error_code,
+        createdAt: row.created_at,
+        dispatchedAt: row.dispatched_at,
+      },
+      inboundOutcomes,
+    );
   });
 }

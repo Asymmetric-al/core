@@ -174,14 +174,7 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
   });
 
   it("keeps Payload jobs disabled with no tasks, workflows, or autoRun because Payload's REST handler requests crons on every request", () => {
-    const jobs = config.jobs as
-      | {
-          enabled?: boolean;
-          autoRun?: unknown;
-          tasks?: unknown[];
-          workflows?: unknown[];
-        }
-      | undefined;
+    const { jobs } = config;
 
     expect(jobs?.tasks ?? []).toEqual([]);
     expect(jobs?.workflows ?? []).toEqual([]);

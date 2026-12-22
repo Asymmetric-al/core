@@ -355,14 +355,14 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     ).toBe(false);
   });
 
-  it.each([
+  it.each<Record<string, string>>([
     {},
     {
       "sec-fetch-site": "cross-site",
       referer: "http://localhost/support/reports",
     },
     { referer: "https://evil.example/support/reports" },
-  ] as Record<string, string>[])(
+  ])(
     "refuses cross-origin download request %j before policy load or audit",
     async (headers) => {
       vi.clearAllMocks();

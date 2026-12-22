@@ -821,7 +821,7 @@ export function buildReportSeries(
     }
 
     default: {
-      const _exhaustive: never = slice;
+      slice satisfies never;
 
       return emptySeries(request, "count", now);
     }
