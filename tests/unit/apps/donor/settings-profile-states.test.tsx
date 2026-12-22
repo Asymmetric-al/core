@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { Mock } from "vitest";
 import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
@@ -74,14 +75,24 @@ const profilePatch = z.strictObject({
   phone: z.string().nullable().optional(),
 });
 
-const fixture = vi.hoisted(() => ({
+type ProfileFixture = {
+  isLoading: boolean;
+  isPaused: boolean;
+  error: Error | null;
+  cached: boolean;
+  avatarUrl: string | null;
+  refetch: Mock<() => Promise<Response>>;
+  mutateAsync: Mock<(patch: z.infer<typeof profilePatch>) => Promise<Response>>;
+};
+
+const fixture = vi.hoisted<ProfileFixture>(() => ({
   isLoading: false,
   // Offline, a load waits for the connection without fetching.
   isPaused: false,
-  error: null as Error | null,
+  error: null,
   // Whether the settings stay cached while the error is set.
   cached: false,
-  avatarUrl: null as string | null,
+  avatarUrl: null,
   refetch: vi.fn<() => Promise<Response>>(),
   mutateAsync:
     vi.fn<(patch: z.infer<typeof profilePatch>) => Promise<Response>>(),

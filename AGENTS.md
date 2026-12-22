@@ -18,8 +18,9 @@ This is the always-on coding-agent entrypoint for `Asymmetric-al/core` (Codex re
 2. Read the nearest applicable `AGENTS.md` before editing that subtree.
 3. Inspect current source, tests, manifests, and configuration relevant to the requested change before choosing a workflow.
 4. For non-trivial behavior, workflow, or durable-convention changes, read `openspec/project.md`, the relevant `openspec/specs/**`, and matching active changes under `openspec/changes/**`.
-5. Load explicitly requested skills, the skills the scoped instructions and rulebooks name for the task, and any discovered skill that clearly matches. Respect explicit-only invocation settings. Read supporting references only as needed; skills do not replace repository context.
-6. Preserve user-owned changes and keep the diff focused on the requested outcome.
+5. Before every authored JavaScript or TypeScript edit, including shell writes, follow `docs/ai/rules/code-quality.md` and its Core Ultracite skill. If edit feedback is missing or incomplete, use the explicit checks there and report what they covered.
+6. Load explicitly requested skills, the skills the scoped instructions and rulebooks name for the task, and any discovered skill that clearly matches. Respect explicit-only invocation settings. Read supporting references only as needed; skills do not replace repository context.
+7. Preserve user-owned changes and keep the diff focused on the requested outcome.
 
 ## Repository map
 
@@ -116,16 +117,16 @@ For canonical skill authoring or ambiguous routing, use `docs/ai/rules/agent-ski
 
 Use Bun and the scripts declared in the current root `package.json`.
 
-- Fresh checkout or worktree: `bun install --frozen-lockfile`; `README.md` has the credential-free setup.
+- In a fresh checkout or worktree, follow the runtime checks in `README.md` before `bun install --frozen-lockfile`, then run `node scripts/agent-hooks/verify-checkout.mjs`. Verify edit-hook delivery separately.
 - Dev: `bun run dev:admin`, `bun run dev:donor`, `bun run dev:missionary`
 - Whole-suite code gate (locally only on a machine you do not share): `bun run check`
 - Individual gates: `bun run lint`, `bun run typecheck`, `bun run test:unit`, `bun run format:check`
 - Workspace contract: `bun run verify:workspace-contract`
 - Docs, skills and specs: `bun run skills:verify`, `bun run openspec:validate`, `bun run verify:openspec-deltas`, then `bunx vitest run tests/unit/docs`
 - Before a handback or a push: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile (`bun run ci:preflight -- --fast`) itself, so do not run it separately. `docs/ai/rules/general.md` (CI gate) has the rule; `docs/ci.md` has the searches.
-- PR readiness: the required checks green on the exact head, read from GitHub. Required CI runs the whole unit and acceptance suites on every push to a same-repository pull request. The full local profile, `bun run ci:preflight`, is what a push to `production` and the factory's publish step run; it is not a step before a pull request.
+- PR readiness: the required checks green on the exact head, read from GitHub. Except into `production` or from a fork, a pull request runs only the fast checks; the merge queue runs the whole suites once, so green checks on the pull request do not prove the tests pass. The full local profile, `bun run ci:preflight`, is what a push to `production` and the factory's publish step run; it is not a step before a pull request.
 
-Run the smallest relevant checks while iterating, then the local checks above. Do not run a whole suite (`bun run test:unit`, `bun run test:acceptance`, `bun run check`, the full profile) on a machine you share with other agents. These runs can fail under load. CI runs the unit and acceptance suites on every push to a same-repository pull request. That sizes what you re-run, never whether your change has a test: red before green stays the rule.
+Run the smallest relevant checks while iterating, then the local checks above. Do not run a whole suite (`bun run test:unit`, `bun run test:acceptance`, `bun run check`, the full profile) on a machine you share with other agents. These runs can fail under load. The merge queue runs them before every merge. That sizes what you re-run, never whether your change has a test: red before green stays the rule.
 
 Parallel worktrees: port and name variables (`PLAYWRIGHT_*`, `API_CONTRACT_*`, `AUTH_MAIL_*_PORT`, `CORE_DEV_<APP>_PORT`) are per worktree. When several agents test at once, cap workers with `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS`. `docs/ai/rules/testing.md` (Parallel worktrees) lists them.
 

@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
+import {
+  LINKED_LOGIN_MATCH_CAP,
+  donorIdsLinkedToMatchingLogins,
+} from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
 import type { ContributionGridRow } from "./model";
 import { encodeContributionCursor } from "./query";
@@ -165,13 +168,15 @@ function normalizeSearchIds(ids: Iterable<string>) {
   return [...new Set(ids)].filter(Boolean);
 }
 
+const DONOR_MATCH_CAP = 200;
+
 async function resolveMatchingDonorIds(
   sessionClient: SessionReader,
   tenantId: string,
   search: string | null,
-) {
+): Promise<{ donorIds: string[]; truncated: boolean }> {
   if (!search) {
-    return [];
+    return { donorIds: [], truncated: false };
   }
 
   const pattern = searchPattern(search);
@@ -184,23 +189,36 @@ async function resolveMatchingDonorIds(
       .or(
         `name.ilike.${pattern},email.ilike.${pattern},organization.ilike.${pattern}`,
       )
-      .limit(200),
-    donorIdsLinkedToMatchingLogins(sessionClient, tenantId, search),
+      .order("id", { ascending: true })
+      .limit(DONOR_MATCH_CAP + 1),
+    donorIdsLinkedToMatchingLogins(
+      sessionClient,
+      tenantId,
+      search,
+      LINKED_LOGIN_MATCH_CAP + 1,
+    ),
   ]);
 
   if (donorsResult.error) {
     throw new ApiHttpError(500, donorsResult.error.message);
   }
 
+  const directDonors = donorsResult.data ?? [];
+
   const donorIds = new Set<string>(
-    (donorsResult.data ?? []).map((row) => row.id),
+    directDonors.slice(0, DONOR_MATCH_CAP).map((row) => row.id),
   );
 
-  for (const id of linkedDonorIds) {
+  for (const id of linkedDonorIds.slice(0, LINKED_LOGIN_MATCH_CAP)) {
     donorIds.add(id);
   }
 
-  return [...donorIds];
+  return {
+    donorIds: [...donorIds],
+    truncated:
+      directDonors.length > DONOR_MATCH_CAP ||
+      linkedDonorIds.length > LINKED_LOGIN_MATCH_CAP,
+  };
 }
 
 const CONTRIBUTION_SELECT_COLUMNS =
@@ -515,25 +533,22 @@ async function fetchFilteredDonationRows(
   tenantId: string,
   params: AdminContributionsParams,
   limit: number,
-): Promise<DonationRow[]> {
+): Promise<{ rows: DonationRow[]; searchTruncated: boolean }> {
   const filteredArgs = buildStaffFilteredContributionsArgs(params.filters);
 
   if (filteredArgs === "empty") {
-    return [];
+    return { rows: [], searchTruncated: false };
   }
 
-  const matchingDonorIds = await resolveMatchingDonorIds(
-    sessionClient,
-    tenantId,
-    params.search,
-  );
+  const { donorIds: matchingDonorIds, truncated: searchTruncated } =
+    await resolveMatchingDonorIds(sessionClient, tenantId, params.search);
 
   if (params.search && matchingDonorIds.length === 0) {
     const transactionSearchOnly =
       params.search.startsWith("pi_") || params.search.startsWith("ch_");
 
     if (!transactionSearchOnly) {
-      return [];
+      return { rows: [], searchTruncated };
     }
   }
 
@@ -563,7 +578,7 @@ async function fetchFilteredDonationRows(
     throw new ApiHttpError(500, error.message);
   }
 
-  return data ?? [];
+  return { rows: data ?? [], searchTruncated };
 }
 
 export async function listAdminContributions(
@@ -571,7 +586,7 @@ export async function listAdminContributions(
   tenantId: string,
   params: AdminContributionsParams,
 ): Promise<AdminContributionsListResponse> {
-  const rows = await fetchFilteredDonationRows(
+  const { rows, searchTruncated } = await fetchFilteredDonationRows(
     sessionClient,
     tenantId,
     params,
@@ -673,6 +688,7 @@ export async function listAdminContributions(
     rows: gridRows,
     nextCursor,
     hasMore,
+    searchTruncated,
     limit: params.limit,
     sort: params.sort,
     filters: params.filters,

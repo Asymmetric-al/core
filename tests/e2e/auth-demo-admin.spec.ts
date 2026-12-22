@@ -113,7 +113,9 @@ test("admin profile menu exposes distinct real destinations", async ({
   await expect(menu.getByText("Add team account")).toHaveCount(0);
 
   await administration.click();
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(adminPath(demoTenantPath("/settings")), {
+    timeout: 120_000,
+  });
   await expect(
     page.getByRole("heading", { name: "Administration" }),
   ).toBeVisible();

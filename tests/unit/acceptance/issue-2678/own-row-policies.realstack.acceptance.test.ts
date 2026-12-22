@@ -464,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
           ["claimed", id.TB, id.dC],
           ["staff", id.TA, id.dA],
           ["missionary", id.TA, id.dA],
-        ] as [Who, string, string][]) {
+        ] satisfies [Who, string, string][]) {
           expect(
             (
               await write(
@@ -490,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
           "staff",
           "missionary",
           "donorAinB",
-        ] as Who[]) {
+        ] satisfies Who[]) {
           const updated = await write(
             person,
             `update public.donor_feed_preferences set updated_at = now() where id = '${id.pf2}' returning id`,

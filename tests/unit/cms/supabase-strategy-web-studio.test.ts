@@ -421,11 +421,11 @@ describe("a REST call from a Web Studio document", () => {
   it("is refused when a write names no document at all, and when it names only half of one", async () => {
     const { strategy, payload, b, cookie } = await setup();
 
-    for (const extra of [
+    for (const extra of Array.of<Record<string, string>>(
       {},
       { "x-asym-tenant": TB },
       { "x-asym-assignment": b.id },
-    ]) {
+    )) {
       const request = await req(payload, "POST");
 
       const { user } = await strategy.authenticate({

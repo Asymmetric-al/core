@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { requiredItem } from "../../helpers/required-item";
 import { signOutClientSession } from "@asym/auth/client-session";
 import {
   act,
@@ -485,11 +486,15 @@ test("ignores an older switch failure while the latest choice is saving", async 
   fireEvent.click(news);
   fireEvent.click(news);
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
-  await act(async () => failures[0](new Error("Older save failed")));
+  await act(async () =>
+    requiredItem(failures, 0)(new Error("Older save failed")),
+  );
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(within(panel).queryByRole("alert")).toBeNull();
   expect(news.getAttribute("aria-checked")).toBe("true");
-  await act(async () => failures[1](new Error("Latest save failed")));
+  await act(async () =>
+    requiredItem(failures, 1)(new Error("Latest save failed")),
+  );
   await within(panel).findByRole("alert");
   expect(within(panel).getByRole("alert").textContent).toContain(
     "Couldn’t save that change",
@@ -523,7 +528,7 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
 
   // The last choice must join the existing queue, even after a tab round trip.
   expect(fixture.mutateAsync).toHaveBeenCalledOnce();
-  await act(async () => finish[0]());
+  await act(async () => requiredItem(finish, 0)());
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
@@ -531,7 +536,7 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
       defaultAnonymousToRecipient: false,
     },
   });
-  await act(async () => finish[1]());
+  await act(async () => requiredItem(finish, 1)());
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(3));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
@@ -539,7 +544,7 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
       defaultAnonymousToRecipient: true,
     },
   });
-  await act(async () => finish[2]());
+  await act(async () => requiredItem(finish, 2)());
 });
 
 test("saves email and privacy choices as soon as they change", async () => {

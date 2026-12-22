@@ -16,7 +16,10 @@ import {
   readNameTenantState,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
-import { canClaimWithoutAssignment } from "@asym/auth/resolve-user-role";
+import {
+  canClaimWithoutAssignment,
+  isSuspendedTenantDonor,
+} from "@asym/auth/resolve-user-role";
 import { ROLE_HOME, routeForRole } from "@asym/auth/roles";
 import {
   crossAppHref,
@@ -63,6 +66,7 @@ export function callbackRedirect(
 }
 
 const NO_ACCESS_PATH = "/no-access";
+const SUSPENDED_DONOR_PATH = "/auth/monthly-gifts";
 
 const CLASS_PRECEDENCE = ["staff", "missionary", "donor"] as const;
 
@@ -77,7 +81,9 @@ async function callbackLanding(
   request: Request,
   userId: string,
   enteringPortal: boolean,
-): Promise<(typeof CLASS_PRECEDENCE)[number] | "claim" | "refused" | null> {
+): Promise<
+  (typeof CLASS_PRECEDENCE)[number] | "claim" | "suspended" | "refused" | null
+> {
   const name = readNameTenantState(request.headers);
 
   if (isNameTenantRefused(name)) {
@@ -106,6 +112,10 @@ async function callbackLanding(
       rows.length === 0 &&
       nameTenantId === null
     ) {
+      if (await isSuspendedTenantDonor(supabase)) {
+        return "suspended";
+      }
+
       return (await canClaimWithoutAssignment(supabase)) ? "claim" : "refused";
     }
 
@@ -203,6 +213,12 @@ export async function GET(request: Request) {
 
         if (role === "claim") {
           return markSharedOriginSessionChange(callbackRedirect("/auth/claim"));
+        }
+
+        if (role === "suspended") {
+          return markSharedOriginSessionChange(
+            callbackRedirect(SUSPENDED_DONOR_PATH),
+          );
         }
 
         const roleRoute = routeForRole(role);
