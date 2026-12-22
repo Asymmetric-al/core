@@ -52,6 +52,7 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ProfileReviewList } from "./profile-review-list";
+import { reviewFocus } from "./review-focus";
 import { isString, runDetached } from "../_lib/route-guards";
 import {
   PublicationPolicyDialog,
@@ -401,7 +402,7 @@ function Posts({
         <ul className="flex flex-col gap-4">
           {updates.map((post) => (
             <li key={post.id}>
-              <Card>
+              <Card data-review-card={post.id}>
                 <CardHeader>
                   <CardTitle role="heading" aria-level={3}>
                     {post.title || authorName(post.author)}
@@ -510,7 +511,13 @@ function Posts({
 
 type Notice = { text: string; times: number };
 
-function ModerationQueuePage({ notice }: { notice: ReactNode }) {
+function ModerationQueuePage({
+  notice,
+  updatesId,
+}: {
+  notice: ReactNode;
+  updatesId: string;
+}) {
   const {
     posts: allPage,
     review: reviewPage,
@@ -647,7 +654,11 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
           </MetricGrid>
         )}
         <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-12">
-          <section aria-label="Updates" className="min-w-0 xl:col-span-8">
+          <section
+            id={updatesId}
+            aria-label="Updates"
+            className="min-w-0 xl:col-span-8"
+          >
             <Tabs value={tab} onValueChange={setSelectedTab}>
               <TabsList aria-label="Moderation lists">
                 <TabsTrigger value="review">Queue</TabsTrigger>
@@ -702,6 +713,7 @@ export default function ContentModerationPage() {
   const id = useId();
   const queryClient = useQueryClient();
   const scope = useModerationScope();
+  const updatesId = useId();
 
   const decisions = useRereadAfterUnknown<ModerationRead>(
     [...scope, "decisions"],
@@ -732,7 +744,13 @@ export default function ContentModerationPage() {
 
     const defer = () => setDeferred(new Set(pending.keys()));
 
+    const focus = reviewFocus({
+      region: () => document.querySelector<HTMLElement>(`[id="${updatesId}"]`),
+      dialogOpen: () => dialogs.size > 0,
+    });
+
     return {
+      ...focus,
       dialogVisibility: (dialogId: string, visible: boolean) => {
         if (visible) {
           dialogs.add(dialogId);
@@ -743,6 +761,7 @@ export default function ContentModerationPage() {
 
           pending.clear();
           defer();
+          focus.settled();
         }
       },
       announce: (key: string, text: string) => {
@@ -810,9 +829,12 @@ export default function ContentModerationPage() {
         held: decisions.held,
         dialogVisibility: actions.dialogVisibility,
         begin: actions.begin,
+        acting: actions.acting,
+        settled: actions.settled,
       }}
     >
       <ModerationQueuePage
+        updatesId={updatesId}
         notice={[...shown].map(([key, notice], index) => {
           const held = decisions.held(key);
           let noticeAction: ReactNode = null;
