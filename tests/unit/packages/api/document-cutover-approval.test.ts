@@ -186,28 +186,28 @@ describe("recordDocumentCutoverApproval", () => {
       counts: undefined,
       codes: ["rows_present", "tenant_data_present"],
       digest:
-        "5ce1c1dea387409b373941ffe4ce91c9880d3c1ad014dea6ea32e51b8e79d331",
+        "95fb97c916744d1f929a7a5bc87a73c316ab3a06477df6f23d5cc1fd70ece4c0",
     },
     {
       order: "tenants then rows",
       counts: { tenants: 1, rows: 1 },
       codes: ["tenant_data_present", "rows_present"],
       digest:
-        "72a4c15d002debfae1ebbe779f34f951ba33f12404c0e0f32733a183e827d75c",
+        "938e8cc8dd70305fba9783a210f1d6428c0decaf3788c08be36b772b990e00d8",
     },
     {
       order: "only an unregistered nonzero count",
       counts: { rows: 0, futureCount: 2 },
       codes: [undefined],
       digest:
-        "8f7bc84d2faf1642a2acdcb369da586441b055de09c9baa130b0f6a39ffb8d7b",
+        "9ff186aaa0da3c710b5f0233d164036dd86c63058e9bc0dd8cfdf8a6a39c7a80",
     },
     {
       order: "an unregistered count before tenants and rows",
       counts: { futureCount: 2, tenants: 1, rows: 1 },
       codes: [undefined, "tenant_data_present", "rows_present"],
       digest:
-        "9c874e0991264e9bb249f7173916559b1c1d514a1b4d961856327e61af6cbb9f",
+        "8ceed45c99bff889caf4ca7b0c0243d5d82772585971505539beec37a9288a35",
     },
   ])(
     "preserves the version 1 proof for $order",

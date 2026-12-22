@@ -63,6 +63,7 @@ export const PHASE_18_PROTOTYPE_TESTS = [
   "tests/unit/packages/api/admin/contribution-receipt-pdf.test.ts",
   "tests/unit/packages/api/giving-receipt-record.test.ts",
   "tests/unit/apps/admin/pdf-studio-native-ui.test.ts",
+  "tests/unit/supabase/gift-receipt-records-migration.test.ts",
 ] as const;
 
 export const PHASE_18_EXTERNAL_REFERENCE_SURFACES = [
