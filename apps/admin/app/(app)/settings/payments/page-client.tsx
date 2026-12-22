@@ -205,6 +205,8 @@ function bindingBadgeLabel(
   return "Not connected";
 }
 
+type ZoneDraft = { zone: string };
+
 export default function PaymentAccountsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -220,16 +222,23 @@ export default function PaymentAccountsPage() {
   const [taxIds, setTaxIds] = useState<Record<string, string>>({});
   const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
   const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
-  const [taxTimeZones, setTaxTimeZones] = useState<Record<string, string>>({});
+
+  const [taxTimeZones, setTaxTimeZones] = useState<Record<string, ZoneDraft>>(
+    {},
+  );
 
   const [savingTaxIds, setSavingTaxIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
+  const [savingZones, setSavingZones] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
 
   const readSeq = useRef(0);
   const appliedRead = useRef(0);
   const unconfirmedTaxIds = useRef<Record<string, string>>({});
-  const unconfirmedTaxTimeZones = useRef<Record<string, string>>({});
+  const unconfirmedTaxTimeZones = useRef<Record<string, ZoneDraft>>({});
 
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
@@ -284,7 +293,7 @@ export default function PaymentAccountsPage() {
 
   const dropZoneDrafts = (
     entityIds: string[],
-    sent: Readonly<Record<string, string>>,
+    sent: Readonly<Record<string, ZoneDraft>>,
   ) => {
     setTaxTimeZones((prev) =>
       without(
@@ -740,30 +749,38 @@ export default function PaymentAccountsPage() {
 
                     <TaxTimeZoneForm
                       entity={entity}
-                      draft={taxTimeZones[entity.id] ?? null}
+                      draft={taxTimeZones[entity.id]?.zone ?? null}
                       held={isHeld("taxTimeZone", entity.id)}
+                      saving={savingZones.has(entity.id)}
+                      onSavingChange={(saving) =>
+                        setSavingZones((prev) =>
+                          toggled(prev, entity.id, saving),
+                        )
+                      }
                       onDraftChange={(zone) =>
                         setTaxTimeZones((prev) => ({
                           ...prev,
-                          [entity.id]: zone,
+                          [entity.id]: { zone },
                         }))
                       }
-                      onSaved={(sent) => {
+                      onSaved={() => {
                         const refreshAfterSave = async () => {
                           const { applied } = await readAccounts();
 
                           if (applied) {
-                            dropZoneDrafts([entity.id], { [entity.id]: sent });
+                            dropZoneDrafts([entity.id], taxTimeZones);
                           }
                         };
 
                         runDetached(refreshAfterSave());
                       }}
-                      onUnknown={(error, sent) => {
-                        unconfirmedTaxTimeZones.current = {
-                          ...unconfirmedTaxTimeZones.current,
-                          [entity.id]: sent,
-                        };
+                      onUnknown={(error) => {
+                        const draft = taxTimeZones[entity.id];
+
+                        if (draft) {
+                          unconfirmedTaxTimeZones.current[entity.id] = draft;
+                        }
+
                         reread.afterWriteError(
                           error,
                           heldKey("taxTimeZone", entity.id),

@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: Adds columns, functions, a trigger and grants, and replaces tenant_guard.list_payment_legal_entities in place with its signature, marks, owner and grants kept; its answer only gains a key. The two REVOKE CREATE statements remove only this transaction's temporary CREATE grant on the tenant_guard schema, and the REVOKEs on the new functions only clear the default PUBLIC grant before the intended one. issue=AL-2671
+-- EXPAND-EXCEPTION: Adds columns, functions, a trigger and grants, and replaces tenant_guard.list_payment_legal_entities and the six-argument platform.provision_tenant in place, retaining signatures, owners, marks and grants. The two REVOKE CREATE statements remove only this transaction's temporary CREATE grant on the tenant_guard schema, and the REVOKEs on the new functions only clear the default PUBLIC grant before the intended one. issue=AL-2671
 -- AL-2671 / FR-01, part 1 of 2: the exact legal issuer's tax time zone, and
 -- the columns that will carry a gift date resolved in it.
 --
@@ -26,9 +26,9 @@
 --    zone, and the reason only as a digest.
 -- 4. tenant_guard.list_payment_legal_entities also answers tax_time_zone.
 -- 5. platform.provision_tenant gains a 7-argument form whose last argument is
---    the first legal entity's tax time zone. The 6-argument form is unchanged;
---    the 7-argument form given NULL answers, and digests a request, exactly as
---    it does, so a provisioning key replays the same through either form.
+--    the first legal entity's tax time zone. The 6-argument form checks the
+--    operator and delegates with NULL. Omitting the zone keeps the original
+--    digest so a provisioning key replays the same through either form.
 --    tenants.default_timezone is never read.
 -- 6. Field policies: five baseline rows each for legal_entities.tax_time_zone,
 --    posted_gifts.gift_date_time_zone and gift_receipt_facts.gift_date_time_zone
@@ -585,6 +585,21 @@ REVOKE ALL ON FUNCTION platform.provision_tenant(text, text, text, text, text, t
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION platform.provision_tenant(text, text, text, text, text, text, text)
   TO authenticated;
+
+CREATE OR REPLACE FUNCTION platform.provision_tenant(p_provisioning_key text, p_name text, p_slug text, p_admin_email text, p_staff_role text, p_reason text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_operator uuid := platform.require_operator();
+BEGIN
+  RETURN platform.provision_tenant(
+    p_provisioning_key, p_name, p_slug, p_admin_email, p_staff_role, p_reason, NULL::text
+  );
+END;
+$function$;
 
 CREATE FUNCTION public.provision_tenant(p_provisioning_key text, p_name text, p_slug text, p_admin_email text, p_staff_role text, p_reason text, p_tax_time_zone text)
  RETURNS jsonb

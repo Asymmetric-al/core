@@ -1,5 +1,5 @@
 -- EXPAND-EXCEPTION: Replaces tenant_guard.approve_and_post_staged_gift, tenant_guard.auto_post_staged_gift, public.money_due_work, private.posted_gifts_insert_guard and private.gift_receipt_facts_insert_guard in place, each from its definition in force (pg_get_functiondef), keeping signature, return shape, marks, owner, grants and search_path; adds functions and triggers. The final REVOKE removes only this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-2671
--- LOCK-REVIEWED: issue=AL-2671 The one UPDATE of public.staged_gifts (item 7) writes paid_at, from each gift's own stored provider event, only on line-based gifts staged before this release, not posted and with no paid_at: the gifts waiting to post, never the ledger. It holds ROW EXCLUSIVE, which no reader or other writer waits for, and the locks of those rows only until COMMIT; lock_timeout 5s stops it rather than queue behind a writer of one of them.
+-- LOCK-REVIEWED: issue=AL-2671 Item 7 updates only undated, unposted line-based gifts and their matching intakes. The hosted projects have no staged gifts at review. Trigger installation holds SHARE ROW EXCLUSIVE through this one-time fill and COMMIT, blocking other writers. This pre-launch exception assumes an empty or small staging table. lock_timeout is 5s.
 -- AL-2671 / FR-01, part 2 of 2: an online gift is dated once, at payment, in
 -- its issuer's tax time zone, and posting no longer reads the session's date.
 --
@@ -54,13 +54,10 @@
 --    copies the posted gift's zone onto every receipt fact version, including
 --    the successor and reissue writers that copy the prior fact, and refuses
 --    a different one.
--- 7. A line-based gift staged before this release has no paid_at only
---    because it predates item 2. Before the triggers exist, each such gift
---    not yet posted takes its paid_at from item 1, read from its own stored
---    provider event, so its empty paid_at means what it means for a gift
---    staged after: no stored provider record gives the time of its payment.
---    Its date still waits for its issuer's zone (item 3). Nothing else of the
---    row changes, updated_at included.
+-- 7. After installing the triggers, fill missing payment times from item 1
+--    for undated, unposted line-based gifts. If the issuer already has a
+--    zone, date the gift and its intake together. Otherwise item 3 dates
+--    them when staff set the zone. Never substitute the session's date.
 -- 8. Trigger staged_gifts_date_intake (AFTER INSERT, and AFTER UPDATE OF
 --    gift_date), on line-based staged gifts: the statement that dates the
 --    staged gift, at payment (item 2) or when its zone is set (item 3), also
@@ -79,17 +76,13 @@
 -- supplies and have no intake or staged row, and the legacy header intake is
 -- still refused by both posting functions; neither is changed here, and items
 -- 8 and 9 never touch either. Posted gifts are immutable and none exists on
--- the hosted databases, so nothing is corrected, and no intake row's existing
--- date is rewritten.
+-- the hosted databases. Item 7 leaves posted gifts and their intakes alone.
 --
 -- Locks: CREATE TRIGGER on public.staged_gifts and public.donations (listed
--- large tables) and on public.legal_entities takes SHARE ROW EXCLUSIVE for the
--- catalog change only, with no scan. CREATE OR REPLACE FUNCTION takes catalog
--- locks only. The one row write is item 7's UPDATE of public.staged_gifts
--- (LOCK-REVIEWED above), which reads public.stripe_connect_events,
--- public.payment_event_cases and public.donations without locking them; no
--- other row of a business table is read or written. lock_timeout = '5s' stops
--- rather than queue behind traffic.
+-- large tables) and on public.legal_entities takes SHARE ROW EXCLUSIVE
+-- until COMMIT. Check staging volume before release. Item 7 scans for
+-- waiting gifts while these locks are held and item 8 updates only the
+-- corresponding intakes whose dates differ. No posted row is updated.
 --
 -- Recovery. Nothing here is written to run twice: a run lost between its
 -- COMMIT and its ledger row stops on the next run at its first CREATE
@@ -154,27 +147,6 @@ $$;
 ALTER FUNCTION private.staged_gift_paid_at(UUID, UUID, TEXT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.staged_gift_paid_at(UUID, UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-
-UPDATE public.staged_gifts AS g
-   SET paid_at = w.paid_at
-  FROM (
-    SELECT s.id,
-           private.staged_gift_paid_at(s.tenant_id, s.donation_id, s.stripe_event_id, s.stripe_payment_intent_id) AS paid_at
-      FROM public.staged_gifts AS s
-     WHERE s.intake_format = 'line_based'
-       AND s.paid_at IS NULL
-       AND s.gift_date IS NULL
-       AND s.status <> 'posted'
-       AND NOT EXISTS (
-         SELECT 1
-           FROM public.posted_gifts AS p
-          WHERE p.tenant_id = s.tenant_id
-            AND p.staged_gift_id = s.id
-       )
-  ) AS w
- WHERE g.id = w.id
-   AND g.paid_at IS NULL
-   AND w.paid_at IS NOT NULL;
 
 CREATE FUNCTION private.staged_gifts_resolve_gift_date()
 RETURNS TRIGGER
@@ -403,6 +375,34 @@ CREATE TRIGGER donations_seal_gift_date
   FOR EACH ROW
   WHEN (OLD.intake_format = 'line_based' AND NEW.gift_date IS DISTINCT FROM OLD.gift_date)
   EXECUTE FUNCTION private.donations_seal_gift_date();
+
+WITH waiting AS MATERIALIZED (
+  SELECT s.id, s.tenant_id, le.tax_time_zone,
+         COALESCE(
+           s.paid_at,
+           private.staged_gift_paid_at(s.tenant_id, s.donation_id, s.stripe_event_id, s.stripe_payment_intent_id)
+         ) AS paid_at
+    FROM public.staged_gifts AS s
+    LEFT JOIN public.legal_entities AS le
+      ON le.tenant_id = s.tenant_id AND le.id = s.legal_entity_id
+   WHERE s.intake_format = 'line_based'
+     AND s.gift_date IS NULL
+     AND s.status <> 'posted'
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.posted_gifts AS p
+        WHERE p.tenant_id = s.tenant_id
+          AND p.staged_gift_id = s.id
+     )
+)
+UPDATE public.staged_gifts AS g
+   SET paid_at = w.paid_at,
+       gift_date = (w.paid_at AT TIME ZONE w.tax_time_zone)::DATE,
+       gift_date_time_zone = w.tax_time_zone
+  FROM waiting AS w
+ WHERE g.tenant_id = w.tenant_id AND g.id = w.id
+   AND w.paid_at IS NOT NULL
+   AND (g.paid_at IS NULL OR w.tax_time_zone IS NOT NULL);
 
 CREATE OR REPLACE FUNCTION private.posted_gifts_insert_guard()
  RETURNS trigger

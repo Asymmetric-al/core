@@ -3242,12 +3242,15 @@ dates each new online gift once, when its payment is recorded: it takes the
 provider's payment time and converts it to that zone. The same statement writes
 that date into the gift's intake row (`donations.gift_date`), which then never
 changes. Posting copies the date and the zone onto the posted gift and its
-receipt facts. Posting no longer reads the database session's date, and every
-screen and statement that shows the gift's date shows that one date.
+receipt facts. Posting no longer reads the database session's date. Until
+resolution, the intake row can still show the day the gift was started.
+That day is not the gift's final date.
 
 After a release that carries them, set the tax time zone of every legal entity.
 Use Mission Control, **Settings → Payments**, field **Tax time zone**, with an
 audit reason. It needs `payments.manage_account` and fresh staff proof.
+Verify the issuer's zone before saving. Saving immediately dates waiting
+gifts with known payment times. Changing the zone later cannot correct them.
 
 Until a legal entity has a zone, its new online gifts are received and their
 payments are recorded, but none of them posts. Automatic posting answers
@@ -3257,9 +3260,10 @@ entity has no tax time zone. Once the zone is set, each waiting gift is dated
 from its own payment time, its intake row takes the same date, and it posts at
 the next run or approval. A later change of zone leaves dated gifts as they are.
 
-The migration also records the payment time (`paid_at`) of each line-based gift
-staged before the release and not yet posted, read from the gift's own stored
-provider event. Those gifts then wait for their zone like any other.
+For each undated, unposted line-based gift, the migration recovers a missing
+payment time (`paid_at`) from the gift's own stored provider evidence when
+available. If the issuer already has a zone, the migration dates the gift and
+its intake together. Otherwise they wait for staff to set the zone.
 
 A tenant provisioned with the 7-argument `public.provision_tenant` gets its
 first legal entity's zone from the last argument. The 6-argument form leaves it
@@ -3286,11 +3290,12 @@ answers `staged_gift_payment_time_unknown` and does not post.
 
 Both files set `lock_timeout` to `5s`. They add nullable columns with no default
 and create triggers on `public.legal_entities`, `public.staged_gifts` and
-`public.donations`. `20270257020000` also writes `paid_at` on the unposted
-line-based staged gifts described above, holding only those rows until it
-commits. A long reader or a writer of one of those rows can make them stop with
-`55P03` before anything is applied: dispatch the release again. Their
-committed-checks are in their headers.
+`public.donations`. Check the size of `public.staged_gifts` before release.
+The pre-launch lock review assumes a small or empty table. Installing the
+triggers blocks writers on those three tables until the scan and updates
+above commit. The timeout bounds lock acquisition only. If the transaction
+rolls back with `55P03`, dispatch the release again. Check each file's header
+to determine whether it committed.
 
 To roll back, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
 first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as

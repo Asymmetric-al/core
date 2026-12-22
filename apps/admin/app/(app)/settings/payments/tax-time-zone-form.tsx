@@ -67,6 +67,8 @@ export function TaxTimeZoneForm({
   entity,
   draft,
   held,
+  saving,
+  onSavingChange,
   onDraftChange,
   onSaved,
   onUnknown,
@@ -74,13 +76,14 @@ export function TaxTimeZoneForm({
   entity: PaymentLegalEntity;
   draft: string | null;
   held: boolean;
+  saving: boolean;
+  onSavingChange: (saving: boolean) => void;
   onDraftChange: (zone: string) => void;
-  onSaved: (sent: string) => void;
-  onUnknown: (error: UnknownOutcomeError, sent: string) => void;
+  onSaved: () => void;
+  onUnknown: (error: UnknownOutcomeError) => void;
 }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
   const zone = draft ?? entity.tax_time_zone;
 
@@ -96,6 +99,11 @@ export function TaxTimeZoneForm({
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (saving || held) {
+      return;
+    }
+
     const trimmed = reason.trim();
 
     if (!zone) {
@@ -115,7 +123,7 @@ export function TaxTimeZoneForm({
     }
 
     setError(null);
-    setSaving(true);
+    onSavingChange(true);
 
     try {
       const answer = await writeRoute(
@@ -141,7 +149,7 @@ export function TaxTimeZoneForm({
       toast.success("Tax time zone saved", {
         description: `${entity.legal_name} now dates gifts in ${answer.result.tax_time_zone}.`,
       });
-      onSaved(zone);
+      onSaved();
     } catch (error_) {
       const message =
         error_ instanceof Error ? error_.message : "Request failed.";
@@ -150,7 +158,7 @@ export function TaxTimeZoneForm({
         toast.error("Tax time zone may have been saved", {
           description: message,
         });
-        onUnknown(error_, zone);
+        onUnknown(error_);
 
         return;
       }
@@ -158,7 +166,7 @@ export function TaxTimeZoneForm({
       setError(message);
       toast.error("Unable to save tax time zone", { description: message });
     } finally {
-      setSaving(false);
+      onSavingChange(false);
     }
   };
 
@@ -188,9 +196,9 @@ export function TaxTimeZoneForm({
             }
           />
           <FieldDescription id={descriptionId}>
-            Online gifts are dated in this time zone from the moment they are
-            paid. Gifts wait to post until it is set, and a later change leaves
-            dated gifts as they are.
+            Saving sets the date of waiting online gifts from their payment time
+            in this zone. Gifts wait to post until a zone is set. Changing it
+            later cannot change dates already assigned.
           </FieldDescription>
         </Field>
         <Field data-invalid={Boolean(error) || undefined}>

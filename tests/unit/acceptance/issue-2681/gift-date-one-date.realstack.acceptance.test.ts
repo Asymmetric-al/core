@@ -4,6 +4,10 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
+  reapplyGiftDateAtPayment,
+  unwindGiftDateAtPayment,
+} from "./wp8a-p2r1a-harness";
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
@@ -159,6 +163,12 @@ async function paidGift(
     lines: [{ amount: 12_500 }],
     contact: { email: who.email, first: "Ada", last: who.last },
   });
+
+  await role(db, null);
+  await db.query("UPDATE public.donations SET gift_date = $2 WHERE id = $1", [
+    intake.donationId,
+    JAN_1,
+  ]);
 
   const pi = `pi_${randomUUID().replaceAll("-", "")}`;
   await recordReference(db, intake.donationId, pi);
@@ -410,6 +420,55 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("on upgrade, dates a waiting gift when its issuer already has a zone and keeps that date through posting", () =>
+      inTx(db, async () => {
+        await unwindGiftDateAtPayment(db);
+        const w = await world(db);
+        await zoneSet(db, w.admin, w.A.entity, LA);
+        const gift = await paidGift(db, w.A, NEW_YEAR_EVE_LA);
+        await expect(storedDates(db, gift.donation)).resolves.toMatchObject({
+          donation: JAN_1,
+          staged: null,
+        });
+
+        await reapplyGiftDateAtPayment(db);
+        await expect(storedDates(db, gift.donation)).resolves.toMatchObject({
+          donation: DEC_31,
+          staged: DEC_31,
+        });
+
+        const approval = await approve(db, w.admin, gift.staged);
+        expect(approval.ok, approval.message).toBe(true);
+        await expect(readersOf(db, gift, w.finance, 2026)).resolves.toEqual(
+          everywhere(DEC_31, "{2026}"),
+        );
+      }));
+
+    it("on upgrade, recovers payment time even when the issuer still needs a zone", () =>
+      inTx(db, async () => {
+        await unwindGiftDateAtPayment(db);
+        const w = await world(db);
+        await clearZoneAsFixtureOwner(db, w.A.entity);
+        const gift = await paidGift(db, w.A, NEW_YEAR_EVE_LA);
+
+        await role(db, null);
+        await reapplyGiftDateAtPayment(db);
+        await expect(storedDates(db, gift.donation)).resolves.toMatchObject({
+          donation: JAN_1,
+          staged: null,
+        });
+        await expect(approve(db, w.admin, gift.staged)).resolves.toMatchObject({
+          ok: false,
+          message: "staged_gift_issuer_tax_time_zone_missing",
+        });
+
+        await zoneSet(db, w.admin, w.A.entity, LA);
+        await expect(storedDates(db, gift.donation)).resolves.toMatchObject({
+          donation: DEC_31,
+          staged: DEC_31,
+        });
+      }));
+
     it("a gift that waited for its issuer's zone has its header dated when the zone is set, then reads one date everywhere", () =>
       inTx(db, async () => {
         await utcSession();
@@ -419,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
         const gift = await paidGift(db, w.A, NEW_YEAR_EVE_LA);
         const waiting = await storedDates(db, gift.donation);
         expect(waiting).toMatchObject({ staged: null, posted: null });
-        expect(waiting.donation).not.toBe(DEC_31);
+        expect(waiting.donation).toBe(JAN_1);
 
         await zoneSet(db, w.admin, w.A.entity, LA);
         await expect(storedDates(db, gift.donation)).resolves.toMatchObject({

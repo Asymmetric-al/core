@@ -918,6 +918,68 @@ describe("tax time zone drafts after the authoritative read (AL-2671 FR-01, revi
     expect(zoneField().textContent).toContain("America/Denver");
   });
 
+  it("keeps the zone save locked across Refresh until the write finishes", async () => {
+    const write = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, legal_name: "Refreshed Organization" }])),
+      )
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/Chicago" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText("Refreshed Organization");
+
+    const save = () => screen.getByRole("button", { name: "Save time zone" });
+    expect(unavailable(save())).toBe(true);
+    write.answer(json(zoneReceipt("America/Chicago")));
+
+    await waitFor(() =>
+      expect(zoneField().textContent).toContain("America/Chicago"),
+    );
+    expect(unavailable(save())).toBe(false);
+  });
+
+  it.each(["confirmed", "unconfirmed"])(
+    "keeps a newer choice of the same zone during readback of a save (%s)",
+    async (outcome) => {
+      const read = heldRead();
+      mocks.fetch
+        .mockResolvedValueOnce(json(accounts([entity])))
+        .mockResolvedValueOnce(
+          outcome === "confirmed"
+            ? json(zoneReceipt("America/Chicago"))
+            : cutOff('{"result":'),
+        )
+        .mockReturnValueOnce(read.promise);
+      render(<PaymentAccountsPage />);
+      await saveZone("America/Chicago");
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      await chooseZone("America/Denver");
+      await chooseZone("America/Chicago");
+
+      read.answer(
+        json(
+          accounts([
+            {
+              ...entity,
+              legal_name: "Updated Organization",
+              tax_time_zone: "America/New_York",
+            },
+          ]),
+        ),
+      );
+
+      await screen.findByText("Updated Organization");
+      expect(zoneField().textContent).toContain("America/Chicago");
+    },
+  );
+
   it("after the route's receipt, shows the zone the read after it finds stored", async () => {
     mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity])))
