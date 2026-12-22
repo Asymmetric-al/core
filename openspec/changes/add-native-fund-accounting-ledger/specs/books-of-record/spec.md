@@ -181,7 +181,7 @@ For each kind of source fact, exactly one writer MUST post to an entity's curren
 
 ### Requirement: A Booking By Hand Names Its Fact
 
-A manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift from Giving is the exception: it reaches Native books only through its release, never by hand or by import.
+A manual entry or an import that books a source fact MUST name that fact, and not only the file it came in. It then counts as the one booking of that fact, and a second arrival MUST be refused. A gift for which Giving records an amount is the exception: it reaches Native books only through its release, never by hand or by import. A gift in kind has no dollar value in Giving, so Finance books it once, by an entry that names the gift, at the value the entity's policy gives.
 
 #### Scenario: A manual entry has already booked a payout
 
@@ -198,6 +198,12 @@ A manual entry or an import that books a source fact MUST name that fact, and no
 
 - **WHEN** an import into Native books names a gift that Giving has posted
 - **THEN** Core refuses that line and points to the gift's own release
+
+#### Scenario: Finance books a gift in kind
+
+- **WHEN** Finance books a gift in kind by an entry that names the gift
+- **THEN** that entry is the one booking of the gift
+- **AND** a second entry for it is refused
 
 #### Scenario: A trip payment is refunded
 
@@ -240,6 +246,12 @@ While a change of books is under way, Core MUST hold new releases, finish the wo
 - **THEN** its release waits and goes to the books that are current afterwards
 - **AND** the gift and its receipt do not wait
 
+#### Scenario: The entity leaves for books Core does not manage
+
+- **WHEN** a gift dated after the old books end posts during a change to Not managed
+  in Core, and the change is approved
+- **THEN** no release is made for it
+
 #### Scenario: Old work arrives after the change
 
 - **WHEN** a delivery prepared for the former books is attempted after the change
@@ -247,13 +259,21 @@ While a change of books is under way, Core MUST hold new releases, finish the wo
 
 ### Requirement: Entering External Books Goes Forward Only
 
-An entity MUST enter External books going forward only. What was posted while its books were Not managed in Core MUST NOT be released to the outside company afterwards.
+An entity MUST enter External books going forward only. What was posted before the change of books began, while its books were Not managed in Core, MUST NOT be released to the outside company afterwards. The one exception is ADR-0058's optional backfill, off by default and only for a frozen set proved unposted. What posts during a change from Not managed in Core waits, and is released there once after approval, unless another writer owns or has booked it.
 
 #### Scenario: Gifts from before the entry
 
 - **WHEN** an entity whose books were Not managed in Core enters External books
-- **THEN** the gifts posted before that are not released to the outside company
-- **AND** the gifts posted from then on are released there
+- **THEN** the gifts posted before the change began are not released to the outside
+  company
+- **AND** the gifts posted since it began are released there once, unless another
+  writer owns or has booked them
+
+#### Scenario: Staff backfill a proved gap
+
+- **WHEN** authorized staff choose to backfill a frozen set of earlier gifts that is
+  proved unposted in the outside books
+- **THEN** only that set is released there
 
 ### Requirement: Open Items Move Only On Proof
 
@@ -404,13 +424,19 @@ An unpaid platform fee MUST NOT stop recording or an orderly exit. A workspace t
 
 ### Requirement: A Restore Never Revives Earlier Books
 
-Every change of books and of writer MUST be recorded outside the database. After a restore, Core MUST compare that record with the restored state of every Legal Entity, also one restored as Not managed in Core. Earlier books MUST NOT come back as current. If Core cannot tell which books are current, that entity's accounting MUST wait until Finance confirms them. A single missing or uncertain item MUST hold only what depends on it. No such hold MAY stop a gift, a receipt or a Field Account.
+Every change of books and of writer MUST be recorded outside the database. After a restore, Core MUST compare that record with the restored state of every Legal Entity, also one restored as Not managed in Core. Earlier books and earlier writers MUST NOT come back as current. If Core cannot tell which are current, that entity's accounting MUST wait for Finance to confirm. One missing or uncertain item MUST hold only what depends on it. No such hold MAY stop a gift, a receipt or a Field Account.
 
 #### Scenario: The restored database names earlier books
 
 - **WHEN** a restored database says that an entity's former books are current and the
   outside record holds a later change
 - **THEN** the former books do not become current again
+
+#### Scenario: The restored database names an earlier writer
+
+- **WHEN** a restored database says that Core writes a kind of fact and the outside
+  record holds a later change to an outside process
+- **THEN** Core does not book that kind of fact again
 
 #### Scenario: The restored database knows no books
 

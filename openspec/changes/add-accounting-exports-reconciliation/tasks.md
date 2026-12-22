@@ -92,8 +92,8 @@
 - [ ] 1.4 Before the first delivery to QBO or Xero, make every release name the
       books and the writer it belongs to. Needs group 2 of
       `add-native-fund-accounting-ledger`. Prove that a Legal Entity whose books are
-      Not managed in Core gets no release, and that a release for Native books has
-      no delivery lane.
+      Not managed in Core and that is not rehearsing gets no release, and that a
+      release for Native books has no delivery lane.
 - [ ] 1.5 Keep the first live connection to QBO or Xero off until that record and the
       record kept outside the database work in production, and a restore there has
       been proved to keep money records.

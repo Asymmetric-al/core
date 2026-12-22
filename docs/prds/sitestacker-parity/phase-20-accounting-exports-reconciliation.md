@@ -2920,7 +2920,8 @@ This phase owns one release path that External and Native books share:
   before the first delivery to QBO or Xero. The first live connection also waits
   for the record kept outside the database, and for proof in production that money
   records survive a restore.
-- A Legal Entity whose books are Not managed in Core has no release.
+- A Legal Entity whose books are Not managed in Core has no release, except in shadow
+  books it rehearses on or in former books that stay readable.
 - A late fact goes to the current books with its true economic date. It never goes
   back to former books.
 - Bank Match keeps its meaning and is not the bank reconciliation of Native books.

@@ -60,13 +60,14 @@ decision.
 
 ## What is settled and what is open
 
-The owner approved this change to accepted text on 22 December 2026. The owner
-also reported that the organization's CPA had confirmed twelve accounting
-defaults, which the books are built and tested on. ADR-0246 lists the points
-those defaults leave open for each entity's own CPA. It also names two rules the
-CPA has not seen yet: the one about releases that are due before a hard close,
-and the one about money in an open card dispute. The design lists six open
-questions that must be settled while the change is built.
+The owner accepted this change on 22 December 2026 by the instruction to build the
+agent-native plan, which calls for it. The owner also reported that the
+organization's CPA had confirmed twelve accounting defaults, which the books are
+built and tested on. ADR-0246 lists the points those defaults leave open for each
+entity's own CPA. It also names two rules the CPA has not seen yet: the one about
+releases that are due before a hard close, and the one about money in an open card
+dispute. The design lists seven open questions that must be settled while the
+change is built.
 
 ## Out Of Scope
 

@@ -123,7 +123,7 @@ Nothing MAY be added to, edited in or removed from a posted entry, and Core MUST
 
 ### Requirement: A Gift Reaches The Books Only Through Its Release
 
-The books MUST record a gift only from its accounting release, line for line, with Giving's own Fund, gross amount and fee cover. The processor's fee MUST be its own cost, without donor restrictions, in the Fund that bears it. A gift MUST be revenue when Giving posts it. Banking it later MUST move cash and create no revenue. An entry that starts in the books, such as an accrual, MUST be a journal entry and not a release.
+A gift with an amount in Giving MUST be booked only from its accounting release, line for line, with Giving's own Fund, gross amount and fee cover. The processor's fee MUST be its own cost, without donor restrictions, in the Fund that bears it. A gift MUST be revenue when Giving posts it, but one dated before the opening or in a closed period MUST follow the correction policy. Banking it later MUST create no revenue. An entry that starts in the books MUST be a journal entry, not a release.
 
 #### Scenario: Someone enters a gift by hand
 
@@ -326,6 +326,12 @@ While a card dispute is open, the money the processor took MUST be a receivable 
 - **WHEN** a dispute is lost
 - **THEN** the gift's revenue is reversed once and the receivable is zero
 
+#### Scenario: A lost dispute is won later
+
+- **WHEN** a dispute is won after it was lost
+- **THEN** Giving's reinstatement restores the revenue and the money once
+- **AND** the receivable, already cleared by the loss, stays at zero
+
 #### Scenario: A dispute after a partial refund
 
 - **WHEN** a gift gave 100.00 to Relief and 3.00 of fee cover to Operating, 40.00 of
@@ -463,7 +469,8 @@ The time restriction implied by an installment MUST end when the installment fal
 
 - **WHEN** an installment of a recorded promise falls due before the money arrives
 - **THEN** its time restriction ends on the due date
-- **AND** the release is due in that period
+- **AND** the release is due in that period, unless the promise is also restricted to
+  a purpose that is not yet met
 
 ### Requirement: Gifts In Kind And Benefits Are Presented As The Standard Says
 
@@ -534,7 +541,7 @@ A soft-closed period MUST take only reconciling and adjusting entries, each with
 
 ### Requirement: A Hard Close Accounts For Every Source Fact
 
-A hard close MUST account for every source fact dated in the period or earlier. Each one MUST be posted, moved to a named later period under the recorded correction policy, or excluded on evidence. Every release from restriction that is due MUST be posted in this period or an earlier one, or a named person MUST have recorded why not. A release is due once an expense in the period qualifies for it or its time has passed. Core MUST refuse the close otherwise and say why.
+A hard close MUST account for every source fact dated in the period or earlier. Each one MUST be posted, moved to a named later period under the recorded correction policy, or excluded on evidence. Every release from restriction that is due MUST be posted in this period or an earlier one, or a named person MUST have recorded why not. A release is due once an expense in the period qualifies for it, or its time has passed and nothing else is unmet. Core MUST refuse the close otherwise and say why.
 
 #### Scenario: A late gift races the close
 
@@ -549,8 +556,8 @@ A hard close MUST account for every source fact dated in the period or earlier. 
 
 #### Scenario: A due date has passed
 
-- **WHEN** the time of a restriction passed in the period and its release was not
-  posted
+- **WHEN** a restriction waited only for a time, that time passed in the period and
+  its release was not posted
 - **THEN** the close is refused in the same way
 
 ### Requirement: A Hard Close Refuses Unfinished Work
@@ -646,7 +653,7 @@ A fact that arrives after the close is a late fact, even if it was recorded earl
 
 ### Requirement: Errors In Earlier Years Are Restated Or Adjust The Opening
 
-An error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements issued again as restated, with the originals kept. An error from before the current book, former Native books included, MUST adjust the current opening balance on its own line, as neither activity nor cash flow. A person MUST approve either one, and the accountant judges whether it is material. Where neither fits, statements MUST wait for the CPA.
+An error in an earlier year of the current Native book MUST be corrected in its own period, and that year's statements, and those of later years it changes, issued again as restated, with the originals kept. An error from before the current book, former Native books included, MUST adjust the current opening balance on its own line, as neither activity nor cash flow. A person MUST approve either one, and the accountant judges materiality. Where neither fits, statements MUST wait for the CPA.
 
 #### Scenario: Last year was wrong
 
@@ -655,10 +662,18 @@ An error in an earlier year of the current Native book MUST be corrected in its 
 - **THEN** a person reopens that year, corrects it there and closes it again
 - **AND** the statements are issued again as restated and the originals stay
 
+#### Scenario: The year after it was issued as well
+
+- **WHEN** a correction in one year changes the opening balances of a later year whose
+  statements were issued
+- **THEN** the later year's statements are issued again as restated too
+
 #### Scenario: The error is older than the books
 
 - **WHEN** an error comes from before the Native books
 - **THEN** it adjusts opening net assets and is neither activity nor cash flow
+- **AND** where it changes cash, the cash flow statement starts from the adjusted
+  opening cash, so that the statements still tie
 
 #### Scenario: The error is in a former Native book
 
@@ -758,7 +773,9 @@ In the first release an agent MUST NOT post to Native books or send an External 
 #### Scenario: An agent wants to deliver to QuickBooks Online
 
 - **WHEN** an agent asks to send a release of an entity whose books are External
-- **THEN** the release waits until a person sends it
+- **THEN** nothing is sent on the agent's request, and the release is prepared for a
+  person
+- **AND** a release that the entity's own automatic schedule sends is not held back
 
 ### Requirement: What An Agent May Do In The Books
 
@@ -879,20 +896,20 @@ A payment that member care funds MUST carry no care marker and no link back to c
 
 ### Requirement: Restored Books Are Proved Whole Before They Post
 
-Before restored books post, Core MUST check every posted entry against its source or the outside record. It MUST check openings, closes, reopenings and issued statements in both directions: one that only the outside record holds counts as missing. It MUST show that closed periods still refuse postings. If something is missing, or an open period was caught mid-work, that entity's Native accounting MUST wait for Finance and nothing else does. Restoring one tenant MUST NOT disturb another.
+Before restored books post, close, reopen, issue a statement or change, Core MUST check every posted entry against its source or the outside record. Everything recorded outside MUST be compared both ways: what only that record holds is missing. It MUST show that closed periods still refuse postings. If something is missing, or an open period was caught mid-work, that entity's Native accounting MUST wait for Finance and nothing else does. Restoring one tenant MUST NOT disturb another.
 
 #### Scenario: An entry is missing after a restore
 
 - **WHEN** the restored books lack an entry that the outside record holds
-- **THEN** the books take no posting until Finance has settled it
+- **THEN** the books wait until Finance has settled it
 - **AND** giving, receipts and Field Accounts go on
 
 #### Scenario: A close is missing after a restore
 
 - **WHEN** the outside record holds the close of March and a statement issued from
   it, and the restored books show March as open
-- **THEN** Core names both, and the books take no posting until Finance has settled
-  them
+- **THEN** Core names both, and until Finance has settled them the books take no
+  posting, close, reopening, new statement or change of books
 
 #### Scenario: A month was being closed
 

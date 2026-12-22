@@ -32,8 +32,13 @@ need them.
 - [ ] 2.7 Record changes of books and of writer outside the database. After a
       restore, compare that record with every Legal Entity, also one restored as
       Not managed.
-- [ ] 2.8 Let an entity enter External books going forward only, and prove that
-      nothing posted before is released to them.
+- [ ] 2.8 Let an entity enter External books going forward only. Prove that nothing
+      posted before the change began is released to them, except a frozen set proved
+      unposted that staff choose to backfill (ADR-0058), and that a gift posted during
+      the change is released once, unless another writer owns or has booked it.
+- [ ] 2.9 Change the writer of one kind of fact. Prove that every occurrence stays with
+      one writer. A duplicate from the former writer is refused in Native books, and
+      handled as ADR-0058 says in External books.
 
 ## 3. External books (Phase 20, needs 2)
 
@@ -94,7 +99,8 @@ need them.
 ## 8. Giving's cash (needs 7)
 
 - [ ] 8.1 Book gifts and fees by Fund, refunds, processor payouts and disputes.
-      Test a dispute after a partial refund, and one over part of a gift.
+      Test a dispute after a partial refund, one over part of a gift, and one won
+      after it was lost.
 - [ ] 8.2 Share a payout that names no gifts, and move the exact rest when a payout
       sweeps everything.
 - [ ] 8.3 Keep deposits of cash and checks refused until Phase 15 ships them.
@@ -110,7 +116,8 @@ need them.
 ## 10. Other activity
 
 - [ ] 10.1 Book Field Account expenses and assessments. Needs Phase 21.
-- [ ] 10.2 Import payroll and other journals once each, with reversing accruals.
+- [ ] 10.2 Import payroll and other journals once each, with reversing accruals. Race
+      an import against a release that books the same fact, in both orders.
 - [ ] 10.3 Allocate shared costs, and prove that any number of runs gives the shares
       of one.
 - [ ] 10.4 Record promises to give, the asset list and the budget.
@@ -138,7 +145,7 @@ need them.
       can check, and come back with a new opening. Correct an error in the
       former Native book through the new opening balance.
 - [ ] 12.5 Check restored books against their sources and the outside record
-      before they accept a posting. Prove that an entry, opening, close,
+      before they are used again. Prove that an entry, opening, close,
       reopening or issued statement that only the outside record holds is
       noticed, and that External releases wait after a restore that lost work.
       Needs the outside record and proof that money records survive a restore.
@@ -153,8 +160,10 @@ need them.
 
 ## 14. Done when
 
-- [ ] 14.1 Posting and close: on shadow books gifts post, a month and a year close,
-      and External and Native books agree on the same facts (groups 1, 2, 4 to 6).
+- [ ] 14.1 Posting and close: on shadow books gifts post, a month and a year close, and
+      nothing is lost or counted twice when a late gift races the close. Changing the
+      writer of a kind of fact refuses the duplicate. External and Native books agree
+      on the same facts (groups 1, 2, 4 to 6).
 - [ ] 14.2 Everyday finance: each part ties to its control account to the cent, and
       activity whose source has not shipped is refused (groups 7 to 10).
 - [ ] 14.3 Statements and boundaries: the sample entity's books match results worked

@@ -180,9 +180,15 @@ nothing here may be read as an answer.
   proof that the old books never received it. What becomes of an item when the
   old company has been closed or disconnected, so that no proof can come? (Task
   2.3)
-- **A dispute that crosses the opening.** The processor took the money before
-  Native books started, and the dispute is decided afterwards. Which books hold
-  the receivable, and what does the decision clear? (Tasks 8.1 and 12.3)
+- **Facts that arrive while an entity changes books at a period boundary.** Leaving
+  Native books needs a final close, which can only finish after the last day. Core
+  holds new releases while the change is under way. The final close needs the facts
+  dated before the boundary, and the old books must not get those dated after it.
+  Which facts wait, and which still go to the old books? (Tasks 2.3 and 12.4)
+- **A dispute that crosses an opening or an exit.** The processor took the money
+  before the entity changed books, and the dispute is decided afterwards. Which
+  books hold the receivable, and what does the decision clear? (Tasks 8.1, 12.3 and
+  12.4)
 - **A Fund corrected during a dispute.** Staff correct a gift to another Fund
   while its dispute is open. How does the receivable follow, so that it still
   ends at zero in each Fund? (Task 8.1)

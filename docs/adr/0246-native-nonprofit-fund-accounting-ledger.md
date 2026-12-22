@@ -1,6 +1,7 @@
 # ADR-0246: Each Legal Entity chooses where its books live, and Core can keep them
 
-**Status:** Accepted on 22 December 2026 by the owner. Tracking issue:
+**Status:** Accepted on 22 December 2026 by the owner's instruction to build the
+agent-native plan. Tracking issue:
 [AL-3551](https://github.com/Asymmetric-al/core/issues/3551).
 
 This records target intent. It does not say that anything is built. The
@@ -66,10 +67,10 @@ It does not take over what others own:
 
 A posted entry never changes. A mistake is corrected by a reversal or by a
 further entry that names the first one. An error in an earlier year of the
-current Native book is corrected in that year's own period, and that year's
-statements are issued again as restated, with the originals kept. An error from
-before the current book, former Native books included, adjusts its opening net
-assets.
+current Native book is corrected in that year's own period. That year's statements,
+and those of later years it changes, are issued again as restated, with the
+originals kept. An error from before the current book, former Native books
+included, adjusts its opening net assets.
 
 ### 4. Books never block giving
 
@@ -108,9 +109,10 @@ books from the start.
 For each kind of source fact, exactly one writer posts to the current books:
 Core, or a named outside process. A manual entry or an import that books a
 source fact names that fact, and not only the file it came in. It then counts as
-the one booking, and a second arrival is refused. A gift is the exception: it
-reaches Native books only through its release. External books keep the accepted
-rules for changing writers
+the one booking, and a second arrival is refused. A gift for which Giving records
+an amount is the exception: it reaches Native books only through its release. A gift
+in kind has no dollar value in Giving, so Finance books it once, by an entry that
+names it. External books keep the accepted rules for changing writers
 ([ADR-0058](./0058-source-family-posting-ownership-cutover.md)).
 
 ### 7. Changing books is a recorded decision
@@ -121,8 +123,11 @@ does.
 
 - Native books open, and are left, only on the first day of a fiscal period, by
   default of a fiscal year.
-- External books are entered going forward only. What was posted while the
-  entity's books were Not managed in Core is not released to them afterwards.
+- External books are entered going forward only. What was posted before the change
+  began, while the entity's books were Not managed in Core, is not released to them
+  afterwards. The one exception is the optional backfill of ADR-0058. What posts
+  during a change from Not managed in Core waits, and is released to them once,
+  unless another writer owns or has booked it.
 - Every open item gets a named outcome. An item moves to the new books only when
   Core has proved that the old books never received it.
 - A fact that arrives after the change goes to the current books and keeps its
@@ -144,9 +149,13 @@ does.
 
 Every change of books and of writer is recorded outside the database. After a
 restore, Core compares that record with the restored state of every Legal
-Entity, and earlier books never come back as current. If Core cannot tell which
-books are current, that entity's accounting waits for Finance, and nothing else
-does. QuickBooks Online or Xero may already hold a release that the restored
+Entity, and earlier books and writers never come back as current. If Core cannot
+tell which are current, that entity's accounting waits for Finance, and nothing
+else does. For Native books the same record holds the entries that exist only in
+the books, and every opening, close, reopening and issued statement. Both sides are
+compared before the books are used again.
+
+QuickBooks Online or Xero may already hold a release that the restored
 database does not know about. So after a restore that may have lost work,
 unconfirmed and new External releases wait until Finance has recorded what the
 lost interval released.
@@ -247,7 +256,7 @@ Each clause below is edited in its own file. The rest of each record stands.
 | [ADR-0052](./0052-policy-bounded-compensating-accounting-releases.md)              | Period locks and restatement: for Native books Core's ledger holds both                                                                             |
 | [ADR-0059](./0059-accounting-ready-expense-handoff.md)                             | The books of record, not always QuickBooks Online or Xero, stay authoritative for the books                                                         |
 | [ADR-0061](./0061-local-currency-first-proof-gated-multicurrency.md)               | The multicurrency path is for External books. Native books hold no foreign currency in the first release                                            |
-| [ADR-0090](./0090-finance-closed-field-account-cycles.md)                          | The same                                                                                                                                            |
+| [ADR-0090](./0090-finance-closed-field-account-cycles.md)                          | The books of record, not always QuickBooks Online or Xero, stay authoritative for the books                                                         |
 | [ADR-0099](./0099-claim-level-expense-truth-and-purpose-routed-tenant-ai.md)       | The same                                                                                                                                            |
 | [ADR-0100](./0100-layered-field-account-integrity-and-cause-owned-repair.md)       | The same                                                                                                                                            |
 | [ADR-0102](./0102-bounded-prospective-expense-governance-profiles.md)              | The same                                                                                                                                            |
@@ -263,8 +272,11 @@ holds for every Legal Entity, whatever its books. In the others, the rules on
 accounting destinations, posting profiles, carrier plans, delivery, import
 packages and release timing apply to External books only. What they say about
 source facts, settlement evidence and exception cases holds for both kinds of
-books. Phase 20's Bank Match stays a different feature from bank reconciliation
-in the ledger.
+books. So does ADR-0060's rule on who bears processor costs. In Native books the
+entity's recorded policy also names the Fund, and Core waits until it has one.
+
+Phase 20's Bank Match stays a different feature from bank reconciliation in the
+ledger.
 
 Some Phase 21 text names QuickBooks Online or Xero only to say that a Field
 Account, a claim or a handoff proves nothing about the books. Such a sentence

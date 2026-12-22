@@ -35,8 +35,8 @@ restatements or becomes the general ledger.
 **Amendment, 2026-12-22 ([ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md)).**
 For a Legal Entity whose books are Native, Core's ledger holds the period locks
 and the close. An error in an earlier year of the current Native book is
-corrected in that year's own period, and that year's statements are issued again
-as restated. An error from before the current book, former Native books included,
+corrected in that year's own period. That year's statements, and those of later
+years it changes, are issued again as restated. An error from before the current book, former Native books included,
 adjusts its opening net assets. A person approves either one,
 and the accountant judges whether it is material. A correction posts to the
 ledger and is not delivered to a provider.
