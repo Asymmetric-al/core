@@ -397,9 +397,8 @@ export function PublicationPolicyDialog({
             </FieldLabel>
             <FieldDescription id={`${id}-automatic-description`}>
               Applies only if staff have confirmed the missionary’s security
-              level as Standard. Otherwise each{" "}
-              {path === "profile" ? "revision" : "update"} still waits for
-              review.
+              level as Standard and the missionary is not marked do not publish.
+              Otherwise nothing is published without review.
             </FieldDescription>
           </FieldContent>
         </Field>

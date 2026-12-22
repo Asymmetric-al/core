@@ -361,7 +361,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     await screen.findByText("Waiting update");
     expect(
       screen.getByText(
-        "Lee’s updates publish without review if staff have confirmed the missionary’s security level as Standard",
+        "Lee’s updates publish without review if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish",
       ),
     ).toBeTruthy();
     fireEvent.click(
@@ -446,7 +446,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     await screen.findByText("Waiting update");
     expect(
       screen.getByText(
-        "Lee’s updates publish without review if staff have confirmed the missionary’s security level as Standard",
+        "Lee’s updates publish without review if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish",
       ),
     ).toBeTruthy();
     fireEvent.click(
@@ -467,7 +467,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     ).resolves.toBeTruthy();
   });
 
-  it("says in the policy dialog that publishing without review needs a security level staff have confirmed as Standard (AL-2911)", async () => {
+  it("says in the policy dialog that publishing without review needs a security level staff have confirmed as Standard and a missionary not marked do not publish (AL-2911)", async () => {
     identity.capabilities = ["updates.review", "safety.restrict_publication"];
     stubServer();
     mount();
@@ -481,7 +481,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
       within(dialog).getByRole("radio", {
         name: "Publish without review",
         description:
-          "Applies only if staff have confirmed the missionary’s security level as Standard. Otherwise each update still waits for review.",
+          "Applies only if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish. Otherwise nothing is published without review.",
       }),
     ).toBeTruthy();
   });
@@ -549,7 +549,7 @@ test("reviews the displayed profile revision and selects its own policy path", a
     within(dialog).getByRole("radio", {
       name: "Publish without review",
       description:
-        "Applies only if staff have confirmed the missionary’s security level as Standard. Otherwise each revision still waits for review.",
+        "Applies only if staff have confirmed the missionary’s security level as Standard and the missionary is not marked do not publish. Otherwise nothing is published without review.",
     }),
   );
   fireEvent.change(within(dialog).getByRole("textbox"), {

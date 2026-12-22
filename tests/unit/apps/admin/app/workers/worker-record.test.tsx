@@ -234,7 +234,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
     expect(screen.getByText("What a restriction changes.")).toBeTruthy();
     expect(document.body.textContent).toContain(
-      "Their ministry updates leave every feed but their own and a reviewer’s, and the public site, at once, and return when the restriction is lifted.",
+      "Their ministry updates leave every feed but their own and a reviewer’s, and the public site, at once, and return when the restriction is lifted, except that an update published without review then waits for review unless staff have confirmed the level as Standard.",
     );
     expect(document.body.textContent).toContain(
       "Their public profile is withdrawn. Their story and photo need fresh approval after a lift.",
@@ -284,6 +284,38 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(posts).toEqual([]);
     },
   );
+
+  it("Confirm says what follows only when it does: a Standard worker not marked do not publish can then publish without review if their policy allows it (AL-2911)", async () => {
+    const consequence =
+      "Their updates and profile revisions can then publish without review, if their publication policy allows it.";
+
+    for (const [stored, said] of [
+      [{ securityLevel: "standard" }, true],
+      [{ securityLevel: "sensitive" }, false],
+      [{ securityLevel: "standard", doNotPublish: true }, false],
+    ] satisfies [Partial<Worker>, boolean][]) {
+      current = worker(stored);
+      client.clear();
+      const view = show();
+      const dialog = await openDialog(/Confirm level for Worker Kestrel/);
+
+      expect(dialog.textContent).toContain("Confirming marks it reviewed.");
+      expect(dialog.textContent?.includes(consequence)).toBe(said);
+      view.unmount();
+    }
+  });
+
+  it("Lift says when updates can publish without review afterwards (AL-2911)", async () => {
+    current = worker({ securityLevel: "restricted", publicAlias: "Kite" });
+    show();
+    const dialog = await openDialog(/Lift restriction for Worker Kestrel/);
+
+    expect(
+      within(dialog).getByText(
+        "Once a missionary is confirmed as Standard and not marked do not publish, their updates can publish without review if their publication policy allows it.",
+      ),
+    ).toBeTruthy();
+  });
 
   it("a 403 on the read shows the same line", async () => {
     fetchMock.mockImplementation(async () =>

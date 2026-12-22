@@ -225,7 +225,7 @@ test("shows the review queue (AL-2680) and comments with capped-list disclosures
   expect(screen.getByText("Updates wait for review")).toBeTruthy();
   expect(
     screen.getByText(
-      /unless staff have confirmed the missionary’s security level as Standard and their publication policy publishes it without review\./,
+      /unless staff have confirmed the missionary’s security level as Standard, the missionary is not marked do not publish and their publication policy publishes it without review\./,
     ),
   ).toBeTruthy();
 
