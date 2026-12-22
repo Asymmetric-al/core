@@ -3475,78 +3475,6 @@
     "database": "structural"
   },
   {
-    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
-    "scope": "test",
-    "line": 16,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "failingUpsertSession",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
-    "scope": "test",
-    "line": 20,
-    "column": 25,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
-    "scope": "test",
-    "line": 60,
-    "column": 38,
-    "kind": "call",
-    "name": "failingUpsertSession",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/support-canned-response-conflict.test.ts",
-    "scope": "test",
-    "line": 80,
-    "column": 29,
-    "kind": "call",
-    "name": "failingUpsertSession",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/support-canned-response-validation.test.ts",
-    "scope": "test",
-    "line": 46,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "createSessionClient",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/support-canned-response-validation.test.ts",
-    "scope": "test",
-    "line": 47,
-    "column": 10,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/support-canned-response-validation.test.ts",
-    "scope": "test",
-    "line": 92,
-    "column": 44,
-    "kind": "call",
-    "name": "createSessionClient",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/tests/unit/support-run-macro-messages.test.ts",
-    "scope": "test",
-    "line": 63,
-    "column": 25,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
     "file": "packages/api/tests/unit/unparsed-text.test.ts",
     "scope": "test",
     "line": 72,
@@ -11519,6 +11447,15 @@
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/support-hub/run-macro-messages.test.ts",
+    "scope": "test",
+    "line": 50,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
     "database": "generated"
   },
   {
