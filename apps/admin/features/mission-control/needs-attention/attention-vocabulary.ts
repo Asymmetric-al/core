@@ -46,14 +46,8 @@ export function attentionUrgency(value: string): AttentionPresentation {
   };
 }
 
-/** Shown on a follow-up with no gift, donor or settings page to open. */
 export const FOLLOW_UP_NOT_LINKED = "Not linked to a gift or donor yet";
 
-/**
- * Where a follow-up can be acted on: its gift when it has one, otherwise its
- * donor's CRM record, otherwise the settings page its work belongs to. Null
- * when it points at none of them.
- */
 export function followUpLink(item: {
   contributionId: string | null;
   donorId: string | null;
