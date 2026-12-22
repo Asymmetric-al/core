@@ -196,7 +196,7 @@ All audiences consume the same append-only facts through different role-safe pro
 
 - **Phase 17** owns governed localized message templates and rendering. Phase 16 pins typed facts, purpose, eligibility, and preview, not a vendor or mutable prose.
 - **Phase 18** owns generated-document templates, publication, exact PDF artifacts, currentness, access, and records evidence. Phase 16 supplies only its purpose-scoped immutable commitment facts and source authority.
-- **Phase 20** owns receivable/accounting classification, GL export, and finance posting. A CRM pledge is not automatically a receivable.
+- **Phase 20** owns receivable/accounting classification, GL export, and finance posting for External books, and Core's ledger owns classification and posting for Native books (ADR-0246). A CRM pledge is not automatically a receivable.
 - **Phase 25** may deepen donor preferences and portal breadth, but Phase 16 must ship the core recurring self-service actions required for a complete recurring product.
 - **Phases 27–28/33/35** may consume health, partner, reporting, and channel facts but cannot redefine them or bypass D9/D19 consent and proof.
 

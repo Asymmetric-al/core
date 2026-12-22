@@ -751,8 +751,9 @@ implementation accidents replaced outright under the fresh-build ruling are
 **Boundaries & guardrails.** Do not keep donation-row-only accounting —
 totals, exports, and visibility reconcile to designation lines. Stripe
 executes payment; Asym owns ledger truth. Fund accounting (net-asset
-reclassification, release from restriction) stays in the org's GL — Asym is
-a **subledger** with restriction metadata and provider-neutral downstream
+reclassification, release from restriction) stays in the Legal Entity's books of
+record, which may be Core's own ledger ([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md)) —
+the giving ledger is a **subledger** with restriction metadata and provider-neutral downstream
 accounting projections. Enforce
 invariants in Postgres (CHECK/trigger sum rule, no UPDATE/DELETE on posted
 rows), not just app code. Idempotency end-to-end: webhook dedupe, charge
@@ -879,8 +880,8 @@ operations (14) it must capture during entry.
   pledge/commitment-matching inspector seam that activates only against Phase
   16's authoritative fulfillment contract.
 - **Deposit grouping** for operational bank-deposit preparation and
-  slips/reports. Phase 20 owns bounded Bank Match; QBO/Xero owns final
-  reconciliation.
+  slips/reports. Phase 20 owns bounded Bank Match; the Legal Entity's books of
+  record own final reconciliation.
 - **Non-cash gifts**: stock (ticker, share count, gift date, high/low-average
   FMV, receipts that never state a value per IRS Pub 561), in-kind with
   description + FMV handling.
@@ -899,7 +900,7 @@ operations (14) it must capture during entry.
 **Boundaries & guardrails.** Batch totals must reconcile before posting. A
 posted batch revision and its contribution postings are immutable; later
 changes append source-owned compensating entries. Accounting release,
-delivery, and period treatment belong to Phase 20 and QBO/Xero, not a mutable
+delivery, and period treatment belong to Phase 20 and the books of record, not a mutable
 Phase 15 “exported” state. If grid entry is slower than Excel, ops staff will
 keep shadow spreadsheets — the keyboard UX is an acceptance criterion, not
 polish.
@@ -1278,9 +1279,9 @@ fee-cover-first uncovered-cost attribution mode. Local settlement currency
 matching the QBO home or Xero base currency is the default; retained foreign
 settlement lanes require explicit end-to-end proof. Phase 21 later owns expense
 reports and supplies only an immutable Approved Expense Snapshot plus
-PII-minimized Accounting-Ready Expense Handoff. Asym never becomes the GL:
-QBO/Xero owns accepted records, books, periods, translation/revaluation, and
-final bank reconciliation.
+PII-minimized Accounting-Ready Expense Handoff. For External books Asym never
+becomes the GL: QBO/Xero owns accepted records, books, periods,
+translation/revaluation, and final bank reconciliation.
 
 Phase 21 D5 identifies one future source root, but the current Phase 20
 generation keeps the entire support-reallocation source family unsupported and
@@ -1320,8 +1321,8 @@ reports.
 - **Bank evidence for offline batches (15):** Phase 15 owns deposit groups,
   exact membership revisions, slips, and operational deposit state. Phase 20
   derives Expected Bank Arrivals and bounded Bank Match from frozen evidence.
-  QBO/Xero owns native undeposited-funds/clearing accounts and final bank
-  reconciliation.
+  The Legal Entity's books of record own undeposited-funds/clearing accounts and
+  final bank reconciliation.
 - **Refund/chargeback/fee accounting** as compensating entries in the
   current period (never reopening exported batches).
 - **Immutable release and period discipline:** released intent never changes.
@@ -1330,9 +1331,13 @@ reports.
   periods; originals remain immutable.
 
 **Boundaries & guardrails.** Accounting releases and provider records are
-downstream projections, never gift truth. Asym does not become a GL:
-tenant-confirmed net-asset accounting and release-from-restriction remain in
-QBO/Xero. One Legal Entity is the quiet default; proof-gated multi-entity
+downstream projections, never gift truth. This phase does not make Asym a GL:
+for External books, tenant-confirmed net-asset accounting and
+release-from-restriction remain in QBO/Xero. A Legal Entity may instead keep Native
+books in Core, or tell Core nothing about its books
+([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), 2026-12-22;
+[`add-native-fund-accounting-ledger`](../../../openspec/changes/add-native-fund-accounting-ledger/proposal.md)).
+Native books take the same Accounting Releases and add no scope to this phase. One Legal Entity is the quiet default; proof-gated multi-entity
 activation is supported without permitting a release to cross entity,
 destination, currency, or posting-owner boundaries.
 
@@ -1381,7 +1386,7 @@ A Field Account is a **source-authoritative operational allocation subledger**,
 not a second general ledger and not a mirror of the current QBO or Xero balance.
 It links to contribution, expense, and payment facts only through explicit
 immutable coverage. Final accounting delivery and reconciliation stay in Phase
-20 and QBO/Xero respectively.
+20 and the Legal Entity's books of record respectively.
 
 **What it covers.**
 
@@ -2128,7 +2133,7 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   stricter advisories are configurable; arithmetic, isolation, currency,
   source coverage, pair atomicity, immutability, and adverse-correction
   continuity are not waivable. Mission Control owns follow-up only, while
-  Phase 20 and QBO/Xero retain separately authoritative accounting delivery
+  Phase 20 and the books of record retain separately authoritative accounting delivery
   and final-reconciliation truth.
 - **Immutable Support Cycle statements with automatic tenant publication**:
   D11's Support Cycle Integrity Manifest and covered occurrences remain the
@@ -2475,7 +2480,7 @@ Exact quantity and per-currency minor-unit coverage, deterministic purpose
 allocation, D6 conversion, D17 non-overlap, append-only corrections, and D2/D11
 CAS-guarded admission are binding. D3 assesses only the realized basis. Phase 20
 must separately certify one nonduplicate accounting source before any delivery;
-QBO/Xero remain authoritative for asset derecognition, gain/loss, cash, and
+the books of record remain authoritative for asset derecognition, gain/loss, cash, and
 reconciliation. The experience stays conditional, exception-first, and one
 grouped lifecycle, with no availability, payment, or accounting claim.
 Phase 21 D22 resolves one independently optional, structurally absent-by-

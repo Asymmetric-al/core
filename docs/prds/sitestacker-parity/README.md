@@ -468,7 +468,7 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   one close action; tenants may configure cadence, closers, routing, reminders,
   optional proportional review, and stricter advisories but cannot waive the
   invariants or use force, tolerance, plug, suspense, direct edit, or generic
-  mark-fixed repair. Phase 20 and QBO/Xero remain independently authoritative
+  mark-fixed repair. Phase 20 and the books of record remain independently authoritative
   for accounting delivery and final reconciliation. See
   [ADR-0100](../../adr/0100-layered-field-account-integrity-and-cause-owned-repair.md).
   D12 keeps D11's Support Cycle Integrity Manifest as the sole statement-facts

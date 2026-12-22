@@ -2179,7 +2179,7 @@ metrics over its separate occurrence/attempt/control facts.
   may flag missing or contradictory provider-source evidence but does not
   claim bank/deposit/settlement reconciliation. Phase 15 owns operational
   deposit grouping, Phase 20 owns bounded Bank Match and settlement coverage,
-  and QBO/Xero owns final reconciliation.
+  and the Legal Entity's books of record own final reconciliation.
 - **Progress drift (D3.8/D13).** Because `funds.current_amount` is deleted and fund/campaign progress is _derived_ from the version-cursored effective read model, a **periodic re-derivation drift alarm** compares the cached read model against a from-scratch fold; a mismatch means the cursor invalidation missed an append and is a release-quality bug, not a cosmetic one. The effective read model is cursor-invalidated (not TTL) so a stale read is structurally detectable.
 - **Money-out active audit (D5).** Every high-risk correction/refund/write-off writes an immutable `contribution_operation_audit_events` row (actor / reason / before-after / provider-outcome) **and** surfaces on a visible correction/refund activity feed with real-time notification to other finance/admins (detective control with teeth — no money-out action is invisible), plus an optional tenant-configurable dollar-threshold anomaly alert (default ~$1,000). A `payment_axis_disagrees_with_latest_receipt_version` watch (partial index) catches a receipt that drifted from its payment state.
 
@@ -2211,7 +2211,8 @@ Reserved as seams (plumbed, not built) or owned by a named later phase — Phase
   eligible source occurrences and reads a derived coverage summary; it ships
   no accounting-export status machine. Phase 20 owns immutable releases,
   provider delivery/readback, bounded Bank Match, and append-only compensation;
-  QBO/Xero owns the final books and final bank reconciliation.
+  the Legal Entity's books of record hold the final books and final bank
+  reconciliation.
 - **Donor-portal depth** — Phase 25 owns statements, preference center, wallet,
   magic-link, and broader portal depth. Phase 16 owns recurring-management
   behavior; Phase 13 ships no separate retention portal.
