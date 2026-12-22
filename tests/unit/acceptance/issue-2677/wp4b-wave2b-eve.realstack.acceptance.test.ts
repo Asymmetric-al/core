@@ -592,6 +592,290 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("the database refuses sensitive memory text on the session create and update commands, stores and audits none of it, and accepts near misses", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B Memory filter");
+        const adminA = await verifiedOperator(db, A);
+
+        const sensitive = [
+          "Their number is 123-45-6789",
+          "Call back on (415) 555-2671",
+          "phone 4155552671",
+          "mobile is +14155552671",
+          "telephone: 4155552671",
+          "Send it to 742 Evergreen Terrace",
+          "street address 742 Evergreen",
+          "mailing address: 742 Evergreen",
+          "The portal password is example-only",
+          `Use sk-${"a1".repeat(8)}`,
+          `Use ${["ghp", "a1".repeat(8)].join("_")}`,
+          `Use eyJ${"a".repeat(20)}.${"b".repeat(10)}`,
+          ...[
+            "PRIVATE KEY",
+            "ENCRYPTED PRIVATE KEY",
+            "RSA PRIVATE KEY",
+            "EC PRIVATE KEY",
+            "DSA PRIVATE KEY",
+            "ED25519 PRIVATE KEY",
+            "OPENSSH PRIVATE KEY",
+            "PGP PRIVATE KEY BLOCK",
+          ].map((header) => `-----BEGIN ${header}-----`),
+        ];
+
+        const nearMisses = [
+          "Call the phone team before lunch",
+          "Rotate the shared password every quarter",
+          "The private key rotation is scheduled for next week.",
+          "Prose before -----BEGIN PRIVATE KEY-----",
+          "-----BEGIN PUBLIC KEY-----",
+          "-----BEGIN RSA PUBLIC KEY-----",
+        ];
+
+        const save = async (command: string, params: unknown[]) => {
+          const answer = await asCaller(
+            db,
+            adminA,
+            `SELECT public.${command} AS result`,
+            [A, ...params, randomUUID()],
+          );
+
+          expect(answer.ok, answer.message).toBe(true);
+
+          return answer.rows[0]?.result;
+        };
+
+        const create = (content: string) =>
+          save(
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Note', $2, 'manual', $3::uuid)",
+            [content],
+          );
+
+        const entryId = await create("Prefer brief summaries");
+        let version = 1;
+
+        const update = (content: string) =>
+          save(
+            "update_eve_admin_memory_entry($1::uuid, $2::uuid, $3::bigint, 'preference', 'Note', $4, $5::uuid)",
+            [entryId, version, content],
+          );
+
+        const stored = { create: [] as string[], update: [] as string[] };
+
+        for (const content of [...sensitive, ...nearMisses]) {
+          if ((await create(content)) !== null) {
+            stored.create.push(content);
+          }
+
+          if ((await update(content)) !== null) {
+            stored.update.push(content);
+            version += 1;
+          }
+        }
+
+        expect(stored).toEqual({ create: nearMisses, update: nearMisses });
+
+        const persisted = await db.query<{ content: string }>(
+          `SELECT content FROM public.eve_admin_memory_entries WHERE tenant_id = $1
+           UNION SELECT content FROM public.eve_admin_memory_history WHERE tenant_id = $1`,
+          [A],
+        );
+
+        expect(persisted.rows.map((row) => row.content).sort()).toEqual(
+          ["Prefer brief summaries", ...nearMisses].sort(),
+        );
+
+        const audits = await db.query<{ action: string; row: string }>(
+          "SELECT action, to_jsonb(e)::text AS row FROM public.eve_audit_events AS e WHERE tenant_id = $1",
+          [A],
+        );
+
+        const refusals = audits.rows.filter(
+          (row) => row.action === "memory.excluded",
+        );
+
+        expect(refusals).toHaveLength(sensitive.length * 2);
+
+        for (const refusal of refusals) {
+          expect(JSON.parse(refusal.row)).toMatchObject({
+            result: "blocked",
+            target: "admin_memory:blocked",
+            evidence_summary:
+              '{"exclusionSource": "database_guard", "candidateIncluded": false}',
+            change_summary: '{"stored": false}',
+          });
+        }
+
+        expect(
+          sensitive.filter((content) =>
+            audits.rows.some((audit) => audit.row.includes(content)),
+          ),
+        ).toEqual([]);
+      }));
+
+    it("keeps memory commands to the entry's owner and the private scope, gates auto-save, and keeps audited history after the owner's live entries are gone", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B Memory rules");
+        const adminA = await verifiedOperator(db, A);
+        const adminA2 = await verifiedOperator(db, A);
+
+        const run = (who: Caller, command: string, params: unknown[]) =>
+          asCaller(db, who, `SELECT public.${command} AS result`, [
+            A,
+            ...params,
+            randomUUID(),
+          ]);
+
+        const create = (scopeType: string, source: string) =>
+          run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, $2, 'preference', 'Tone', 'Prefer brief summaries', $3, $4::uuid)",
+            [scopeType, source],
+          );
+
+        await expect(
+          create("tenant_operational", "manual"),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          message: "eve_tenant_operational_memory_disabled",
+        });
+
+        const created = await create("admin_private", "manual");
+        expect(created.ok, created.message).toBe(true);
+        const entryId = readText(created.rows[0]?.result);
+
+        const found = await asCaller(
+          db,
+          adminA,
+          "SELECT id FROM public.eve_admin_memory_entries WHERE search_vector @@ websearch_to_tsquery('simple', 'tone summaries')",
+        );
+
+        expect(found.rows).toEqual([{ id: entryId }]);
+
+        const update = (who: Caller) =>
+          run(
+            who,
+            "update_eve_admin_memory_entry($1::uuid, $2::uuid, 1, 'decision', 'Tone', 'Prefer bullet points', $3::uuid)",
+            [entryId],
+          );
+
+        const remove = (who: Caller, version: number) =>
+          run(
+            who,
+            "delete_eve_admin_memory_entry($1::uuid, $2::uuid, $3::bigint, $4::uuid)",
+            [entryId, version],
+          );
+
+        for (const refused of [
+          await update(adminA2),
+          await remove(adminA2, 1),
+        ]) {
+          expect(refused).toMatchObject({ ok: false, code: "P0002" });
+        }
+
+        const updated = await update(adminA);
+        expect(updated.ok, updated.message).toBe(true);
+        const removed = await remove(adminA, 2);
+        expect(removed.ok, removed.message).toBe(true);
+
+        const govern = (closed: string) =>
+          db.query(
+            `UPDATE public.eve_governance_state
+                SET release_enabled = $1::text <> 'release_enabled',
+                    emergency_off = $1::text = 'emergency_off',
+                    policy_status = CASE WHEN $1::text = 'policy_status' THEN 'blocked' ELSE 'ready' END,
+                    kill_switch_state = kill_switch_state || jsonb_build_object(
+                      'all_automation', $1::text = 'all_automation',
+                      'production_writes', $1::text = 'production_writes',
+                      'force_approval', $1::text = 'force_approval'
+                    )
+              WHERE id = 'global'`,
+            [closed],
+          );
+
+        for (const closed of [
+          "release_enabled",
+          "emergency_off",
+          "policy_status",
+          "all_automation",
+          "production_writes",
+          "force_approval",
+        ]) {
+          await govern(closed);
+          await expect(
+            create("admin_private", "auto_save"),
+            closed,
+          ).resolves.toMatchObject({
+            ok: false,
+            message: "eve_admin_memory_auto_save_governance_blocked",
+          });
+        }
+
+        await govern("nothing");
+
+        for (const enabled of [true, false, true]) {
+          const setting = await run(
+            adminA,
+            "set_eve_admin_memory_auto_save_setting($1::uuid, 'preference', $2, $3::uuid)",
+            [enabled],
+          );
+
+          expect(setting.ok, setting.message).toBe(true);
+          await expect(
+            create("admin_private", "auto_save"),
+          ).resolves.toMatchObject(
+            enabled
+              ? { ok: true }
+              : { ok: false, message: "eve_admin_memory_auto_save_disabled" },
+          );
+        }
+
+        const audits = await db.query(
+          "SELECT action, count(*)::int AS n FROM public.eve_audit_events WHERE tenant_id = $1 GROUP BY action ORDER BY action",
+          [A],
+        );
+
+        expect(audits.rows).toEqual([
+          { action: "memory.auto_save_setting", n: 3 },
+          { action: "memory.create", n: 3 },
+          { action: "memory.delete", n: 1 },
+          { action: "memory.update", n: 1 },
+        ]);
+
+        await db.query("DELETE FROM public.profiles WHERE id = $1", [
+          adminA.user,
+        ]);
+
+        const live = await db.query(
+          "SELECT id FROM public.eve_admin_memory_entries WHERE tenant_id = $1",
+          [A],
+        );
+
+        expect(live.rows).toEqual([]);
+
+        const history = await db.query(
+          "SELECT version::int, action FROM public.eve_admin_memory_history WHERE entry_id = $1 ORDER BY version",
+          [entryId],
+        );
+
+        expect(history.rows).toEqual([
+          { version: 1, action: "created" },
+          { version: 2, action: "updated" },
+          { version: 3, action: "deleted" },
+        ]);
+
+        const repeated = await attempt(
+          db,
+          `INSERT INTO public.eve_admin_memory_history
+             (entry_id, tenant_id, owner_profile_id, version, action, category, title, content, source, changed_by_profile_id)
+           SELECT entry_id, tenant_id, owner_profile_id, version, 'updated', category, title, content, source, changed_by_profile_id
+             FROM public.eve_admin_memory_history WHERE entry_id = $1 AND version = 1`,
+          [entryId],
+        );
+
+        expect(repeated).toMatchObject({ ok: false, code: "23505" });
+      }));
+
     it("separates platform operators (operator list + aal2) from tenant admins and refuses non-admin staff", () =>
       inTx(db, async () => {
         const A = await eveOrg(db, "Wave2B Roles");
