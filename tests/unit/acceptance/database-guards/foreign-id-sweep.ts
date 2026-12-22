@@ -1,29 +1,31 @@
 import { z } from "zod";
 
+import { readRow } from "../issue-2681/postgres-result";
 import { createProviderSession } from "../shared/provider-session";
 import {
   buildCall,
   idParameters,
+  newRowParameters,
+  sameRowParameters,
   tenantParameters,
-  UUIDS,
+  UNIQUE_VALUES,
 } from "./foreign-id-arguments";
 import { seedOrganizations } from "./foreign-id-organizations";
 
 import type { Call, Parameter, Routine } from "./foreign-id-arguments";
-import type { Organization } from "./foreign-id-organizations";
+import type { Organization, TenantTables } from "./foreign-id-organizations";
 import type pg from "pg";
 
 export type CallerKind = "staff" | "operator" | "donor" | "missionary" | "anon";
 
 type Watched = { table: string; column: string | null };
 
-type Outcome = {
-  routine: Routine;
-  returned: string[];
-  repeated: boolean;
-  wrote: string[];
+export type Outcome = {
   ok: boolean;
-  problem: string;
+  answer: string;
+  returned: string[];
+  touched: string[];
+  wrote: string[];
 };
 
 const routineRow = z.object({
@@ -48,7 +50,7 @@ export async function executableBy(
 ) {
   const { rows } = await db.query(
     `SELECT n.nspname AS schema, p.proname AS name,
-            n.nspname || '.' || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature,
+            n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')' AS signature,
             EXISTS (SELECT FROM pg_catalog.pg_proc AS command
                      WHERE command.pronamespace = 'tenant_guard'::regnamespace
                        AND command.proname = p.proname
@@ -69,6 +71,31 @@ export async function executableBy(
   );
 
   return z.array(routineRow).parse(rows);
+}
+
+const rowsOf = ({ table, column }: Watched, organization: Organization) =>
+  `FROM ${table} AS x WHERE ${column === null ? "true" : `x.${column} = '${organization.side.tenant}'`}`;
+
+async function valuesOf(
+  db: pg.Client,
+  tables: TenantTables,
+  organization: Organization,
+) {
+  const { rows } = await db.query(
+    [...tables.keys()]
+      .map(
+        (table) =>
+          `SELECT x::text AS text ${rowsOf({ table, column: "tenant_id" }, organization)}`,
+      )
+      .join(" UNION ALL "),
+  );
+
+  return new Set(
+    z
+      .array(texts)
+      .parse(rows)
+      .flatMap(({ text }) => text?.match(UNIQUE_VALUES) ?? []),
+  );
 }
 
 export async function openSweep(db: pg.Client) {
@@ -96,13 +123,36 @@ export async function openSweep(db: pg.Client) {
       })),
   ];
 
-  return { db, tables, organizations, watched };
+  const held = {
+    north: await valuesOf(db, tables, organizations.north),
+    south: await valuesOf(db, tables, organizations.south),
+  };
+
+  const onlyIn = (own: Set<string>, other: Set<string>) =>
+    [...own].filter((value) => !other.has(value));
+
+  const { rows: oids } = await db.query(
+    "SELECT name::regclass::oid::text AS text FROM unnest($1::text[]) WITH ORDINALITY AS list (name, place) ORDER BY place",
+    [watched.map(({ table }) => table)],
+  );
+
+  return {
+    db,
+    organizations,
+    watched,
+    watchedOids: z
+      .array(texts)
+      .parse(oids)
+      .map(({ text }) => text),
+    seeded: new Set([...held.north, ...held.south]),
+    values: new Map([
+      [organizations.north, onlyIn(held.north, held.south)],
+      [organizations.south, onlyIn(held.south, held.north)],
+    ]),
+  };
 }
 
 export type Sweep = Awaited<ReturnType<typeof openSweep>>;
-
-const rowsOf = ({ table, column }: Watched, organization: Organization) =>
-  `FROM ${table} AS x WHERE ${column === null ? "true" : `x.${column} = '${organization.side.tenant}'`}`;
 
 export async function fingerprint(
   { db }: Sweep,
@@ -125,49 +175,59 @@ export async function fingerprint(
   );
 }
 
-async function rowIds(sweep: Sweep, organization: Organization) {
-  const { rows } = await sweep.db.query(
-    [...sweep.tables.keys()]
-      .map(
-        (table) =>
-          `SELECT x::text AS text ${rowsOf({ table, column: "tenant_id" }, organization)}`,
-      )
-      .join(" UNION ALL "),
-  );
+const nextTo = (value: string) =>
+  `${value.slice(0, -1)}${(Number.parseInt(value.slice(-1), 16) ^ 1).toString(16)}`;
 
-  return new Set(
-    z
-      .array(texts)
-      .parse(rows)
-      .flatMap(({ text }) => text?.match(UUIDS) ?? []),
-  );
+export function ghostOf(organization: Organization): Organization {
+  const { marker, side, rows, staff, operator, donor, missionary } =
+    organization;
+
+  const ghostMarker = `${marker.slice(0, -1)}x`;
+
+  const ghostText = (text: string) =>
+    text
+      .replaceAll(/[0-9a-f]{12,}/g, nextTo)
+      .replaceAll(marker, ghostMarker)
+      .replaceAll(marker.toLowerCase(), ghostMarker.toLowerCase());
+
+  const ghostPerson = ({ user, assignment }: Organization["staff"]) => ({
+    user: ghostText(user),
+    assignment: ghostText(assignment),
+  });
+
+  return {
+    ...organization,
+    marker: ghostMarker,
+    side: { ...side, tenant: ghostText(side.tenant) },
+    staff: ghostPerson(staff),
+    operator: ghostPerson(operator),
+    donor: ghostPerson(donor),
+    missionary: ghostPerson(missionary),
+    rows: new Map(
+      [...rows].map(([name, row]) => [
+        name,
+        readRow(JSON.parse(ghostText(JSON.stringify(row)))),
+      ]),
+    ),
+  };
 }
 
-export async function onlyIn(
-  sweep: Sweep,
-  organization: Organization,
-  other: Organization,
-) {
-  const shared = await rowIds(sweep, other);
+export const uniqueValuesOf = ({ rows }: Organization) =>
+  JSON.stringify([...rows.values()]).match(UNIQUE_VALUES) ?? [];
 
-  return [...(await rowIds(sweep, organization))].filter(
-    (id) => !shared.has(id),
-  );
-}
-
-async function readCounters({ db, watched }: Sweep) {
+async function readCounters({ db, watchedOids }: Sweep) {
   const { rows } = await db.query(
-    `SELECT array_agg((pg_stat_get_xact_tuples_inserted(name::regclass)
-                     + pg_stat_get_xact_tuples_updated(name::regclass)
-                     + pg_stat_get_xact_tuples_deleted(name::regclass))::text ORDER BY place) AS counters
-       FROM unnest($1::text[]) WITH ORDINALITY AS watched (name, place)`,
-    [watched.map(({ table }) => table)],
+    `SELECT array_agg((pg_stat_get_xact_tuples_inserted(watched)
+                     + pg_stat_get_xact_tuples_updated(watched)
+                     + pg_stat_get_xact_tuples_deleted(watched))::text ORDER BY place) AS counters
+       FROM unnest($1::oid[]) WITH ORDINALITY AS list (watched, place)`,
+    [watchedOids],
   );
 
   return counters.parse(rows[0]).counters;
 }
 
-export type Caller = {
+type Caller = {
   kind: CallerKind;
   own: Organization;
   claimed: Organization;
@@ -234,12 +294,11 @@ async function answerOf(db: pg.Client, routine: Routine, call: Call) {
 
     return {
       ok: true,
-      problem: "",
-      text: z
+      text: `answered ${rows.length} ${z
         .array(texts)
         .parse(rows)
-        .map(({ text }) => text ?? "")
-        .join("\n"),
+        .map(({ text }) => text ?? "nothing")
+        .join("\n")}`,
     };
   } catch (error) {
     const { code, message, detail, hint } = z
@@ -253,54 +312,73 @@ async function answerOf(db: pg.Client, routine: Routine, call: Call) {
 
     return {
       ok: false,
-      problem: `${code ?? ""} ${message}`,
-      text: [message, detail, hint].join("\n"),
+      text: ["refused", code, message, detail, hint].filter(Boolean).join(" "),
     };
   }
 }
 
-export type Watching = { organization: Organization; ids: string[] };
+const TIMES =
+  /\d{4}-\d\d-\d\d[t ]\d\d:\d\d:\d\d(?:\.\d+)?(?:z|[+-]\d\d(?::?\d\d)?)?/g;
 
-export function marksIn(
-  answer: string,
-  { organization, ids }: Watching,
-  passed: Set<string>,
-) {
-  const marks = [
-    organization.marker.toLowerCase(),
-    String(organization.cents),
-    (organization.cents / 100).toFixed(2),
-    ...ids.filter((id) => !passed.has(id)),
-  ];
+const FRESH_TOKENS = /("(?:selector|verifier)": ")[^"]+|(asym-verify=)[\w-]+/g;
 
+function comparable(answer: string, passed: string[], seeded: Set<string>) {
   let text = answer.toLowerCase();
 
   for (const value of passed) {
-    text = value === "" ? text : text.replaceAll(value, "");
+    text = text.replaceAll(value, "<arg>");
   }
 
-  return marks.filter((mark) => text.includes(mark));
+  return text
+    .replaceAll(FRESH_TOKENS, "$1$2<token>")
+    .replaceAll(UNIQUE_VALUES, (value) => (seeded.has(value) ? value : "<new>"))
+    .replaceAll(TIMES, "<time>");
 }
+
+export function marksIn(
+  answer: string,
+  passed: string[],
+  { marker, cents, year }: Organization,
+  values: string[],
+) {
+  let text = answer.toLowerCase();
+
+  for (const value of passed) {
+    text = text.replaceAll(value, "");
+  }
+
+  const thousands = Math.trunc(cents / 1000);
+
+  const figures = new RegExp(
+    `(?<![\\w.-])(?:${thousands}\\d(?:\\d\\d|\\.\\d\\d)(?![\\w-])|${year}(?!\\w))`,
+    "g",
+  );
+
+  return [
+    ...[marker.toLowerCase(), ...values].filter((mark) => text.includes(mark)),
+    ...(text.match(figures) ?? []),
+  ];
+}
+
+type Run = (
+  routine: Routine,
+  organizationOf: (parameter: Parameter) => Organization,
+) => Promise<Outcome>;
 
 export async function withCaller(
   sweep: Sweep,
   caller: Caller,
-  watching: Watching,
-  sweepCalls: (
-    run: (
-      routine: Routine,
-      organizationOf: (parameter: Parameter) => Organization,
-    ) => Promise<Outcome>,
-  ) => Promise<void>,
+  organization: Organization,
+  sweepCalls: (run: Run) => Promise<void>,
 ) {
-  const { db, watched } = sweep;
-  const { organization, ids } = watching;
+  const { db, watched, seeded } = sweep;
+  const values = sweep.values.get(organization) ?? [];
   await db.query("SAVEPOINT caller");
 
   try {
     await db.query("SET LOCAL statement_timeout = '10s'");
     await db.query("SET LOCAL track_counts = on");
-    await become(sweep, { ...caller });
+    await become(sweep, caller);
     await db.query("RESET ROLE");
     const before = await fingerprint(sweep, watched, organization);
     let seen = await readCounters(sweep);
@@ -310,34 +388,42 @@ export async function withCaller(
         ? "SET LOCAL ROLE anon"
         : "SET LOCAL ROLE authenticated",
     );
+    await db.query("SAVEPOINT call");
 
     await sweepCalls(async (routine, organizationOf) => {
       const call = buildCall(routine, caller.own, organizationOf);
 
-      const passed = new Set(
-        [...call.passed, caller.claimed.side.tenant].map((value) =>
-          value.toLowerCase(),
+      const passed = [
+        ...new Set(
+          [...call.passed, caller.claimed.side.tenant].map((value) =>
+            value.toLowerCase(),
+          ),
         ),
-      );
+      ]
+        .filter((value) => value !== "")
+        .sort((left, right) => right.length - left.length);
 
-      await db.query("SAVEPOINT call");
-      const answer = await answerOf(db, routine, call);
+      const { ok, text } = await answerOf(db, routine, call);
+      const touched: string[] = [];
       const wrote: string[] = [];
 
-      if (answer.ok) {
-        await db.query("RESET ROLE");
+      if (ok) {
         const now = await readCounters(sweep);
 
-        const touched = watched.filter(
+        const changed = watched.filter(
           (_, index) => now[index] !== seen[index],
         );
 
         seen = now;
 
-        if (touched.length > 0) {
+        if (changed.length > 0) {
+          await db.query("RESET ROLE");
+
+          touched.push(...changed.map(({ table }) => table));
+
           for (const [table, digest] of await fingerprint(
             sweep,
-            touched,
+            changed,
             organization,
           )) {
             if (before.get(table) !== digest) {
@@ -349,14 +435,15 @@ export async function withCaller(
 
       await db.query("ROLLBACK TO SAVEPOINT call");
 
+      if (!ok) {
+        seen = await readCounters(sweep);
+      }
+
       return {
-        routine,
-        ok: answer.ok,
-        problem: answer.problem,
-        repeated: ids.some(
-          (id) => passed.has(id) && answer.text.toLowerCase().includes(id),
-        ),
-        returned: marksIn(answer.text, watching, passed),
+        ok,
+        answer: comparable(text, passed, seeded),
+        returned: marksIn(text, passed, organization, values),
+        touched,
         wrote,
       };
     });
@@ -365,33 +452,53 @@ export async function withCaller(
   }
 }
 
-export function foreignCalls(
-  routine: Routine,
-  own: Organization,
-  foreign: Organization,
-): [string, (parameter: Parameter) => Organization][] {
+export type ForeignCall = {
+  label: string;
+  isForeign: (parameter: Parameter) => boolean;
+};
+
+const namesOf = (parameters: Parameter[]) =>
+  new Set(parameters.map(({ name }) => name));
+
+export function foreignCalls(routine: Routine): ForeignCall[] {
   const ids = idParameters(routine);
-  const tenants = new Set(tenantParameters(routine).map(({ name }) => name));
+  const tenants = namesOf(tenantParameters(routine));
+  const newRows = namesOf(newRowParameters(routine));
 
-  const calls: [string, (parameter: Parameter) => Organization][] = [
-    [
-      "every ID foreign",
-      (parameter) => (tenants.has(parameter.name) ? own : foreign),
-    ],
+  const only = (parameters: Parameter[]): ForeignCall => {
+    const names = namesOf(parameters);
+
+    return {
+      label: `only ${[...names].join(" and ")} foreign`,
+      isForeign: ({ name }) => names.has(name),
+    };
+  };
+
+  return [
+    {
+      label: "every ID foreign",
+      isForeign: ({ name }) => !tenants.has(name),
+    },
+    ...(newRows.size > 0 && newRows.size < ids.length
+      ? [
+          {
+            label: "every ID of an existing row foreign",
+            isForeign: ({ name }: Parameter) =>
+              !tenants.has(name) && !newRows.has(name),
+          },
+        ]
+      : []),
+    ...(tenants.size > 0
+      ? [
+          {
+            label: "the organization and every ID foreign",
+            isForeign: () => true,
+          },
+        ]
+      : []),
+    ...(ids.length > 1 ? ids.map((id) => only([id])) : []),
+    ...sameRowParameters(routine)
+      .filter((parameters) => parameters.length < ids.length)
+      .map(only),
   ];
-
-  if (tenants.size > 0) {
-    calls.push(["the organization and every ID foreign", () => foreign]);
-  }
-
-  if (ids.length > 1) {
-    for (const { name } of ids) {
-      calls.push([
-        `only ${name} foreign`,
-        (parameter) => (parameter.name === name ? foreign : own),
-      ]);
-    }
-  }
-
-  return calls;
 }

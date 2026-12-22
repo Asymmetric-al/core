@@ -8,6 +8,7 @@ import {
   readText,
 } from "../issue-2681/postgres-result";
 import {
+  asCaller,
   attempt,
   giftIntake,
   giftOf,
@@ -40,6 +41,7 @@ export type Organization = {
   side: Side;
   marker: string;
   cents: number;
+  year: number;
   staff: Person;
   operator: Person;
   donor: Person;
@@ -54,6 +56,26 @@ const hexDigest = () => `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
 
 const minutesFromNow = (minutes: number) =>
   new Date(Date.now() + minutes * 60_000);
+
+const homeHost = ({ marker }: Organization) =>
+  `giving-${marker.toLowerCase()}.example.org`;
+
+const adjustedGift = (rows: Map<string, Row>) => ({
+  posted_gift_id: rows.get("adjusted gift")?.id,
+  posted_gift_line_id: rows.get("adjusted gift line")?.id,
+});
+
+const everyDomainProof = () =>
+  Object.fromEntries(
+    [
+      "control_proved_at",
+      "attached_at",
+      "routing_proved_at",
+      "https_proved_at",
+      "sign_in_ready_at",
+      "activation_proved_at",
+    ].map((step) => [step, minutesFromNow(0)]),
+  );
 
 async function readTenantTables(db: pg.Client) {
   const { rows } = await db.query<Column>(
@@ -220,6 +242,16 @@ async function insertRow(
   return inserted;
 }
 
+const image = ({ marker }: Organization): Row => ({
+  status: "ready",
+  mime_type: "image/png",
+  content_hash: hexDigest(),
+  master_key: `${marker.toLowerCase()}/${hexDigest()}`,
+  byte_size: 1024,
+  width: 10,
+  height: 10,
+});
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "private.import_batches": ({ side, marker, staff: actor }) => {
@@ -257,9 +289,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "public.contribution_correction_requests": ({
       rows,
-      staff: requester,
+      operator: requester,
     }) => ({
       posted_gift_id: rows.get("public.posted_gifts")?.id,
+      requested_by_profile_id: requester.user,
+      action_type: "anonymity_correction",
+      payload: { anonymous: true },
+      expected_revision: 0,
       requester_assignment_id: requester.assignment,
       request_command_id: randomUUID(),
       status: "decision_pending",
@@ -268,14 +304,82 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       idempotency_key: randomUUID(),
       request_id: randomUUID(),
     }),
-    "public.crm_notes": () => ({ idempotency_key: randomUUID() }),
+    "public.crm_notes": ({ marker }) => ({
+      idempotency_key: randomUUID(),
+      title: `${marker} donor note`,
+    }),
     "public.donation_intake_lines": ({ rows }) => ({
       fund_id: rows.get("public.funds")?.id,
     }),
     "public.donation_saga_outbox": ({ rows }) => ({
       donor_id: rows.get("public.donors")?.id,
     }),
+    "public.account_claim_requests": ({ marker, donor }) => ({
+      email: `${marker.toLowerCase()}-claim@example.test`,
+      requested_by: donor.user,
+      status: "approved",
+      token_redeemed_at: minutesFromNow(0),
+    }),
+    "public.crm_table_named_views": ({ marker, staff: owner }) => ({
+      profile_id: owner.user,
+      table_id: "crm.giftHistory",
+      name: `${marker} view`,
+    }),
+    "public.donor_activities": ({ rows, marker }) => ({
+      donor_id: rows.get("public.donors")?.id,
+      title: `${marker} call`,
+      date: minutesFromNow(0),
+    }),
+    "public.donor_pledges": ({ rows, cents }) => ({
+      donor_id: rows.get("public.donors")?.id,
+      fund_id: rows.get("public.funds")?.id,
+      amount: cents,
+      status: "active",
+    }),
+    "public.donor_portal_hosts": (organization) => ({
+      primary_domain: homeHost(organization),
+    }),
+    "public.follower_requests": ({ rows, missionary }) => ({
+      donor_id: rows.get("public.donors")?.id,
+      missionary_id: missionary.user,
+      ministry_assignment_id: rows.get("public.missionaries")?.id,
+      status: "pending",
+    }),
+    "public.posted_gift_entries": ({ rows }) => ({
+      ...adjustedGift(rows),
+      entry_kind: "refund_reversal",
+      amount_delta_cents: -1,
+    }),
+    "public.posted_gift_successors": ({ rows }) => ({
+      posted_gift_id: rows.get("adjusted gift")?.id,
+      action: "amount_correction",
+    }),
+    "public.support_bulk_move_operations": ({ rows }) => ({
+      reason: "Moved by the foreign ID sweep",
+      items: JSON.stringify([
+        {
+          conversationId: rows.get("public.support_conversations")?.id,
+          status: "failed",
+        },
+      ]),
+      status: "partial",
+    }),
+    "public.workflow_dispatch_requests": ({ rows }) => {
+      const message = String(rows.get("public.email_inbound_messages")?.id);
+
+      return {
+        product_area: "email",
+        workflow_name: "email/inbound-email.process.requested",
+        subject_type: "email_inbound_message",
+        subject_id: message,
+        idempotency_key: `inbound-email-retry/${message}/1`,
+        context: { retryKind: "body" },
+        status: "pending",
+      };
+    },
     "public.donor_avatar_uploads": ({ rows, donor }) => ({
+      is_current: true,
+      attached_at: minutesFromNow(0),
       asset_id: rows.get("donor photo")?.id,
       donor_id: rows.get("public.donors")?.id,
       user_id: donor.user,
@@ -302,6 +406,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "public.eve_launch_manifests": ({ marker }) => ({
       generated_at: minutesFromNow(0),
       expires_at: minutesFromNow(5),
+      status: marker === WITH_THE_ACTIVE_LAUNCH ? "active" : "completed",
       deployment_id: marker,
       document: { schemaVersion: "eve-launch-manifest-v1" },
       evaluation: { ready: true, blockers: [] },
@@ -350,7 +455,8 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "public.eve_policy_tracer_artifacts": ({ marker }) => ({
       target_key: marker,
     }),
-    "public.eve_replay_artifacts": ({ side }) => ({
+    "public.eve_replay_artifacts": ({ side, operator }) => ({
+      owner_profile_id: operator.user,
       storage_bucket: "eve-replay-artifacts",
       storage_path: `${side.tenant}/${randomUUID()}/${randomUUID()}.json`,
       redaction_version: "eve-audit-v1",
@@ -410,15 +516,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "public.giving_target_entity_locks": ({ rows }) => ({
       fund_id: rows.get("public.funds")?.id,
     }),
-    "public.media_assets": ({ marker }) => ({
-      status: "ready",
-      mime_type: "image/png",
-      content_hash: hexDigest(),
-      master_key: `${marker.toLowerCase()}/master`,
-      byte_size: 1024,
-      width: 10,
-      height: 10,
-    }),
+    "public.media_assets": image,
     "public.media_purge_claims": ({ rows }) => ({
       claim_kind: "staging",
       asset_id: rows.get("public.media_assets")?.id,
@@ -508,12 +606,18 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       binding_id: side.binding,
       provider_account_id: side.account,
       livemode: false,
+      is_anonymous: false,
       needs_proof: false,
       commitment_status: "active",
     }),
     "public.recurring_lines": ({ rows }) => ({
-      fund_id: rows.get("public.funds")?.id,
+      missionary_id: rows.get("public.missionaries")?.id,
       status: "active",
+    }),
+    "public.recurring_line_terms": ({ rows, cents }) => ({
+      missionary_id: rows.get("public.missionaries")?.id,
+      by_kind: "intake",
+      amount_cents: cents,
     }),
     "public.missionary_tasks": ({ rows, marker, missionary }) => ({
       missionary_id: missionary.user,
@@ -537,16 +641,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       host: `${marker.toLowerCase()}.example.org`,
       site_id: rows.get("public.sites")?.id,
       surfaces: ["website"],
-      ...Object.fromEntries(
-        [
-          "control_proved_at",
-          "attached_at",
-          "routing_proved_at",
-          "https_proved_at",
-          "sign_in_ready_at",
-          "activation_proved_at",
-        ].map((step) => [step, minutesFromNow(0)]),
-      ),
+      ...everyDomainProof(),
     }),
     "public.site_domain_verification_attempts": ({ rows, marker }) => ({
       host: `new-${marker.toLowerCase()}.example.org`,
@@ -599,6 +694,176 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   }),
 );
 
+const release = (
+  organization: Organization,
+  path: string,
+  values?: Row,
+): Row => ({
+  intent_id: randomUUID(),
+  doc_kind: "page",
+  doc_id: randomUUID(),
+  doc_version_id: randomUUID(),
+  path,
+  body: { heading: `${organization.marker} published page` },
+  ...(values ?? { subject_kind: "standard" }),
+});
+
+const releaseHead = ({ rows }: Organization, name: string): Row => {
+  const { id, doc_kind, doc_id, path } = rows.get(name) ?? {};
+
+  return { release_id: id, doc_kind, doc_id, path, status: "live" };
+};
+
+const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
+  ["missionary photo", "public.media_assets", image],
+  ["donor photo", "public.media_assets", image],
+  ["approved photo", "public.media_assets", image],
+  ["unused photo", "public.media_assets", image],
+  [
+    "care image",
+    "public.media_assets",
+    (organization) => ({
+      ...image(organization),
+      care_purpose: "care-note",
+      created_by: organization.staff.user,
+    }),
+  ],
+  [
+    "approved update",
+    "public.posts",
+    (organization) => ({
+      ...EXPLICIT.get("public.posts")?.(organization),
+      review_state: "approved",
+      media: JSON.stringify([
+        {
+          type: "image",
+          url: `/api/media/${readRowId(organization.rows.get("missionary photo"))}`,
+        },
+      ]),
+    }),
+  ],
+  [
+    "approved profile",
+    "public.ministry_profile_revisions",
+    ({ rows, marker, missionary }) => ({
+      author_user_id: missionary.user,
+      ministry_assignment_id: rows.get("public.missionaries")?.id,
+      photo_asset_id: rows.get("approved photo")?.id,
+      review_state: "approved",
+      display_name: `${marker} worker`,
+      tagline: `${marker} tagline`,
+      story: `${marker} story`,
+    }),
+  ],
+  [
+    "approved photo use",
+    "public.media_uses",
+    ({ rows }) => ({
+      asset_id: rows.get("approved photo")?.id,
+      profile_revision_id: rows.get("approved profile")?.id,
+    }),
+  ],
+  [
+    "legacy gift",
+    "public.donations",
+    ({ rows, year }) => ({
+      amount: 17,
+      currency: "usd",
+      status: "completed",
+      intake_format: "legacy_header",
+      donor_id: rows.get("public.donors")?.id,
+      missionary_id: rows.get("public.missionaries")?.id,
+      gift_date: `${year}-06-15`,
+    }),
+  ],
+  [
+    "legacy adjustment",
+    "public.contribution_adjustments",
+    ({ rows }) => ({
+      donation_id: rows.get("legacy gift")?.id,
+      status: "applied",
+      effective_values: { missionaryId: rows.get("public.missionaries")?.id },
+    }),
+  ],
+];
+
+const LATE_ROWS: typeof NAMED_ROWS = [
+  [
+    "receipt delivery",
+    "public.email_send_logs",
+    ({ rows, marker }) => ({
+      purpose: "receipt",
+      source_kind: "staged_gift",
+      source_id: rows.get("posted staged gift")?.id,
+      staged_gift_id: rows.get("posted staged gift")?.id,
+      recipient_kind: "donor",
+      recipient_id: rows.get("public.donors")?.id,
+      status: "unknown",
+      idempotency_key: `${marker} receipt ${hexDigest()}`,
+      request_digest: hexDigest(),
+      consent: {},
+      metadata: {},
+    }),
+  ],
+  [
+    "budget permission",
+    "public.eve_policy_permission_grants",
+    ({ operator }) => ({
+      profile_id: operator.user,
+      permission: "budget.emergency_override",
+      is_active: true,
+    }),
+  ],
+  [
+    "home domain",
+    "public.site_domains",
+    (organization) => ({
+      host: homeHost(organization),
+      surfaces: ["donor_account"],
+      ...everyDomainProof(),
+    }),
+  ],
+  [
+    "home page",
+    "public.site_releases",
+    (organization) => release(organization, "/"),
+  ],
+  [
+    "worker page",
+    "public.site_releases",
+    (organization) =>
+      release(organization, "/worker", {
+        subject_kind: "missionary",
+        ministry_assignment_id: organization.rows.get("public.missionaries")
+          ?.id,
+      }),
+  ],
+  [
+    "project page",
+    "public.site_releases",
+    (organization) =>
+      release(organization, "/project", {
+        subject_kind: "project",
+        fund_id: organization.rows.get("public.funds")?.id,
+      }),
+  ],
+  [
+    "home page head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "home page"),
+  ],
+  [
+    "worker page head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "worker page"),
+  ],
+  [
+    "project page head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "project page"),
+  ],
+];
+
 export function seededRow(organization: Organization, name: string): Row {
   const row = organization.rows.get(name);
 
@@ -628,12 +893,66 @@ async function seedMembership(
   );
 }
 
+async function postGift(
+  db: pg.Client,
+  { side, operator }: Organization,
+  donationId: string,
+) {
+  const by = { ...operator, tenant: side.tenant };
+  const staged = readRowId(await giftOf(db, donationId));
+
+  const holds = await db.query(
+    "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND resolved_at IS NULL",
+    [staged],
+  );
+
+  const command = async (sql: string, values: unknown[]) => {
+    const done = await asCaller(db, by, sql, values);
+    await role(db, null);
+
+    if (!done.ok) {
+      throw new Error(`The sweep could not post its gift: ${done.message}`);
+    }
+  };
+
+  for (const hold of readRows(holds.rows)) {
+    await command("SELECT public.resolve_gift_hold($1, $2, $3)", [
+      side.tenant,
+      readRowId(hold),
+      "Reviewed for the foreign ID sweep",
+    ]);
+  }
+
+  await command(
+    `SELECT public.approve_and_post_staged_gift($1, $2,
+              (SELECT updated_at FROM public.staged_gifts WHERE id = $2), $3, $4)`,
+    [side.tenant, staged, randomUUID(), "Posted for the foreign ID sweep"],
+  );
+}
+
+async function keepRow(
+  db: pg.Client,
+  organization: Organization,
+  name: string,
+  table: string,
+  column: string,
+  value: unknown,
+) {
+  const { rows } = await db.query(
+    `SELECT to_jsonb(own) AS row FROM ${table} AS own WHERE ${column} = $1`,
+    [value],
+  );
+
+  organization.rows.set(name, readRow(readRow(rows[0]).row));
+}
+
 async function seedOrganization(
   db: pg.Client,
   tables: TenantTables,
   side: Side,
   marker: string,
   cents: number,
+  year: number,
 ): Promise<Organization> {
   await role(db, null);
   await db.query("UPDATE public.tenants SET name = $2 WHERE id = $1", [
@@ -644,6 +963,10 @@ async function seedOrganization(
     side.fund,
     `${marker} fund`,
   ]);
+  await db.query(
+    "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+    [side.entity],
+  );
 
   const admin = await staff(db, side, "member_care");
   const operator = await staff(db, side, "admin");
@@ -671,6 +994,11 @@ async function seedOrganization(
     partyName: `${marker} worker`,
   });
 
+  const recruit = await person(db, side, {
+    worker: true,
+    partyName: `${marker} new worker`,
+  });
+
   for (const user of [admin.user, operator.user, giver.user, field.user]) {
     await db.query(
       "UPDATE public.profiles SET tenant_id = $2, display_name = $3 WHERE user_id = $1",
@@ -682,6 +1010,7 @@ async function seedOrganization(
     side,
     marker,
     cents,
+    year,
     staff: admin,
     operator,
     donor: {
@@ -696,21 +1025,53 @@ async function seedOrganization(
     unfilled: [],
   };
 
-  await insertPostedGift(
-    db,
-    { ...side, donor: readText(giver.donor) },
-    { amount: cents, lines: [{ amount: cents }] },
+  const workerFund = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.funds
+           (tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility)
+         VALUES ($1, $2, $3, 'missionary', $4, 'listed') RETURNING id`,
+        [side.tenant, side.entity, `${marker} worker fund`, field.worker],
+      )
+    ).rows[0],
   );
 
-  const intake = await giftIntake(db, side, {
-    lines: [{ amount: cents }],
-    contact: { email: `${marker.toLowerCase()}-giver@example.test` },
+  const adjusted = await insertPostedGift(
+    db,
+    { ...side, donor: readText(giver.donor) },
+    { amount: 23, lines: [{ amount: 23 }] },
+  );
+
+  const gift = {
+    contact: {
+      email: `${marker.toLowerCase()}-donor@example.test`,
+      first: marker,
+      last: "donor",
+    },
     actor: { user: giver.user, email: giver.email, confirmed: true },
+  };
+
+  const posted = await giftIntake(db, side, {
+    ...gift,
+    lines: [{ amount: cents, fund: workerFund }],
   });
 
-  await pay(db, intake);
+  await pay(db, posted);
+  await postGift(db, organization, posted.donationId);
+
+  const intake = await giftIntake(db, side, {
+    ...gift,
+    contact: { email: `${marker.toLowerCase()}-giver@example.test` },
+    lines: [{ amount: cents }],
+  });
+
+  const { event } = await pay(db, intake);
 
   for (const table of tables.keys()) {
+    if (table === "public.crm_command_logs") {
+      continue;
+    }
+
     const existing = await db.query(
       `SELECT to_jsonb(existing) AS row FROM ${table} AS existing WHERE tenant_id = $1 LIMIT 1`,
       [side.tenant],
@@ -721,22 +1082,90 @@ async function seedOrganization(
     }
   }
 
-  for (const [table, id, name = table] of [
-    ["public.donors", giver.donor],
-    ["public.missionaries", field.worker],
-    ["public.funds", side.fund],
-    ["public.parties", field.party],
-    ["public.donations", intake.donationId],
-    ["public.staged_gifts", (await giftOf(db, intake.donationId))?.id],
-    ["authz.memberships", organization.missionary.assignment],
-    ["authz.memberships", operator.assignment, "staff membership"],
+  for (const [name, table, column, value] of [
+    ["public.account_links", "public.account_links", "user_id", giver.user],
+    ["public.donors", "public.donors", "id", giver.donor],
+    ["public.missionaries", "public.missionaries", "id", field.worker],
+    ["public.funds", "public.funds", "id", side.fund],
+    ["public.legal_entities", "public.legal_entities", "id", side.entity],
+    ["public.parties", "public.parties", "id", field.party],
+    ["public.profiles", "public.profiles", "user_id", admin.user],
+    [
+      "public.stripe_connect_events",
+      "public.stripe_connect_events",
+      "id",
+      event.id,
+    ],
+    ["public.donations", "public.donations", "id", intake.donationId],
+    [
+      "public.donation_intake_contacts",
+      "public.donation_intake_contacts",
+      "donation_id",
+      intake.donationId,
+    ],
+    [
+      "public.donation_intake_lines",
+      "public.donation_intake_lines",
+      "donation_id",
+      intake.donationId,
+    ],
+    [
+      "public.payment_observations",
+      "public.payment_observations",
+      "donation_id",
+      intake.donationId,
+    ],
+    [
+      "public.staged_gifts",
+      "public.staged_gifts",
+      "donation_id",
+      intake.donationId,
+    ],
+    [
+      "public.posted_gifts",
+      "public.posted_gifts",
+      "donation_id",
+      posted.donationId,
+    ],
+    ["new worker", "public.parties", "id", recruit.party],
+    ["worker fund", "public.funds", "id", workerFund],
+    ["posted donation", "public.donations", "id", posted.donationId],
+    [
+      "posted staged gift",
+      "public.staged_gifts",
+      "donation_id",
+      posted.donationId,
+    ],
+    ["adjusted gift", "public.posted_gifts", "id", adjusted],
+    [
+      "adjusted gift line",
+      "public.posted_gift_lines",
+      "posted_gift_id",
+      adjusted,
+    ],
+    [
+      "authz.memberships",
+      "authz.memberships",
+      "id",
+      organization.missionary.assignment,
+    ],
+    ["staff membership", "authz.memberships", "id", operator.assignment],
   ] as const) {
-    const { rows } = await db.query(
-      `SELECT to_jsonb(own) AS row FROM ${table} AS own WHERE id = $1`,
-      [id],
-    );
+    await keepRow(db, organization, name, table, column, value);
+  }
 
-    organization.rows.set(name, readRow(readRow(rows[0]).row));
+  for (const [table, column, parent] of [
+    ["public.posted_gift_lines", "posted_gift_id", "public.posted_gifts"],
+    ["public.staged_gift_allocations", "staged_gift_id", "public.staged_gifts"],
+  ] as const) {
+    await keepRow(
+      db,
+      organization,
+      table,
+      table,
+      column,
+      seededRow(organization, parent).id,
+    );
   }
 
   await db.query("SET LOCAL session_replication_role = replica");
@@ -751,33 +1180,31 @@ async function seedOrganization(
     "UPDATE public.funds SET fund_kind = 'organization', public_visibility = 'listed' WHERE id = $1",
     [side.fund],
   );
-
-  for (const name of ["missionary photo", "donor photo"]) {
-    await insertRow(
-      db,
-      tables,
-      organization,
-      "public.media_assets",
-      {
-        ...EXPLICIT.get("public.media_assets")?.(organization),
-        content_hash: hexDigest(),
-        master_key: `${marker.toLowerCase()}/${name}`,
-      },
-      name,
-    );
-  }
-
-  await insertRow(
-    db,
-    tables,
-    organization,
-    "public.posts",
-    {
-      ...EXPLICIT.get("public.posts")?.(organization),
-      review_state: "approved",
-    },
-    "approved update",
+  await db.query(
+    "UPDATE public.parties SET security_level = 'standard', security_level_source = 'manual' WHERE id = $1",
+    [field.party],
   );
+
+  const refusedRows = new Map<string, string>();
+
+  const insertNamed = async (named: typeof NAMED_ROWS) => {
+    for (const [name, table, values] of named) {
+      const inserted = await insertRow(
+        db,
+        tables,
+        organization,
+        table,
+        values(organization),
+        name,
+      );
+
+      if (!inserted.ok) {
+        refusedRows.set(name, `${refusal(inserted)} ${inserted.constraint}`);
+      }
+    }
+  };
+
+  await insertNamed(NAMED_ROWS);
 
   let refusals = new Map<string, string>();
   let waiting = [...tables.keys()].filter((t) => !organization.rows.has(t));
@@ -822,9 +1249,10 @@ async function seedOrganization(
     waiting = [...refusals.keys()];
   }
 
+  await insertNamed(LATE_ROWS);
   await db.query("SET LOCAL session_replication_role = origin");
 
-  organization.unfilled = [...refusals].map(
+  organization.unfilled = [...refusals, ...refusedRows].map(
     ([table, reason]) => `${table}: ${reason}`,
   );
 
@@ -842,8 +1270,16 @@ export async function seedOrganizations(db: pg.Client) {
       sides.A,
       WITH_THE_ACTIVE_LAUNCH,
       4_173_701,
+      2003,
     ),
-    south: await seedOrganization(db, tables, sides.B, "Quillonby", 6_291_907),
+    south: await seedOrganization(
+      db,
+      tables,
+      sides.B,
+      "Quillonby",
+      6_291_907,
+      2007,
+    ),
   };
 
   return { tables, organizations };

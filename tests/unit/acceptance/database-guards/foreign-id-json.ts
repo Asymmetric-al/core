@@ -167,7 +167,9 @@ const jsonArguments = {
       expectedFactsVersion: 1,
       kind: "provider_case",
       reference: idOf(organization, "public.payment_event_cases"),
-      identifier: "sweep",
+      identifier: String(
+        seededRow(organization, "receipt delivery").idempotency_key,
+      ),
     }),
   },
   "request_receipt_resends.confirmation": receiptSnapshot,

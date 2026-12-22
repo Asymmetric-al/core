@@ -5,7 +5,8 @@ import { seededRow } from "./foreign-id-organizations";
 import type { Organization } from "./foreign-id-organizations";
 import type { Json } from "@asym/database/types";
 
-export const UUIDS = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
+export const UNIQUE_VALUES =
+  /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32,}/g;
 
 export type Parameter = { name: string; type: string; optional: boolean };
 
@@ -81,6 +82,7 @@ const NAMED_ROW = new Map<string, string | null>(
     path: "public.site_releases:path",
     personnel_id: "public.missionaries",
     photo_asset_id: "public.media_assets",
+    policy_hash: "public.eve_model_policies:policy_hash",
     policy_id: "public.eve_model_policies",
     post_id: "public.posts",
     posted_gift_id: "public.posted_gifts",
@@ -111,8 +113,34 @@ const NAMED_ROW = new Map<string, string | null>(
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
-    "authorize_receipt_resend.identifier":
-      "public.email_send_logs:idempotency_key",
+    "admit_care_media_finalize.asset_id": "care image",
+    "admit_public_media.asset_id": "approved photo",
+    "approved_profile_photo_uses.asset_id": "approved photo",
+    "delete_media_asset.asset_id": "unused photo",
+    "donor_own_refund_entry_count.posted_gift_ids": "adjusted gift",
+    "media_asset_candidates.asset_id": "missionary photo",
+    "media_in_readable_update.asset_id": "missionary photo",
+    "media_use_is_live.post_id": "approved update",
+    "missionary_own_legacy_adjustments.donation_ids": "legacy gift",
+    "post_comment_authors.post_id": "approved update",
+    "post_comments_for_reader.post_id": "approved update",
+    "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
+    "read_public_project_frame.path": "project page:path",
+    "read_public_project_frame.release_id": "project page",
+    "read_public_worker_frame.path": "worker page:path",
+    "read_public_worker_frame.release_id": "worker page",
+    "request_receipt_resend.donation_id": "posted donation",
+    "request_receipt_resend.resend_of": "receipt delivery",
+    "request_receipt_resend.staged_gift_id": "posted staged gift",
+    "resolve_external_identifier.source": "public.external_identifiers:source",
+    "resolve_signed_in_media_access.asset_id": "approved photo",
+    "staff_filtered_contributions.fund_ids": "worker fund",
+    "staff_giving_report_members.group_id": "public.donors",
+    "staff_posted_contribution_rows.donation_ids": "posted donation",
+    "staff_posted_lines_page.fund_id": "worker fund",
+    "staff_receipt_file_projection.contribution_id": "posted donation",
+    "authorize_receipt_resend.delivery_id": "receipt delivery",
+    "authorize_receipt_resend.identifier": "receipt delivery:idempotency_key",
     "clear_eve_retention_hold.hold_id": "public.eve_retention_holds",
     "crm_missionary_labels.ids": "public.missionaries",
     "decide_contribution_change_request.request_id":
@@ -130,11 +158,12 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_own_media_finalize.asset_id": "missionary photo",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
-    "confirm_worker_security_level.expected_level":
-      "public.parties:security_level",
+    "confirm_worker_security_level.expected_level": "new worker:security_level",
     "confirm_worker_security_level.expected_source":
-      "public.parties:security_level_source",
+      "new worker:security_level_source",
+    "confirm_worker_security_level.party_id": "new worker",
     "invite_worker.legal_entity_id": null,
+    "invite_worker.party_id": "new worker",
     "save_ministry_update.expected_updated_at": "public.posts:updated_at",
     "set_donor_avatar.asset_id": "donor photo",
     "submit_ministry_update.expected_updated_at": "public.posts:updated_at",
@@ -273,15 +302,16 @@ const VALUES = new Map<string, Json>(
     locale: "en",
     mime_type: "image/png",
     mode: "review",
+    offset: 0,
     path: "update",
     phase: "apply",
     page_slug: "sweep-page",
-    policy_hash: "a".repeat(64),
     priority: "normal",
     reason: "Recorded by the foreign ID sweep",
     reach: "listed",
     request_key: "sweep-request-key-0001",
     role: "staff",
+    search: "donor",
     security_level: "standard",
     slice: "donors",
     source: "sweep-import",
@@ -291,6 +321,7 @@ const VALUES = new Map<string, Json>(
     table_id: "crm.giftHistory",
     take: 100,
     target: "fund",
+    term: "donor",
     visibility: "standard",
     action_id: "engineering.review_artifact.write",
     activity_type: "check_in",
@@ -309,6 +340,16 @@ const VALUES = new Map<string, Json>(
     "add_partner.type": "Individual",
     "apply_posted_gift_item.action": "fund_correction",
     "apply_posted_gift_item.revision": 0,
+    "authorize_receipt_resend.kind": "provider_case",
+    "authorize_receipt_resend.reference": "sweep-case-0001",
+    "apply_eve_budget_emergency_override.expires_at": new Date(
+      Date.now() + 3_600_000,
+    ).toISOString(),
+    "apply_eve_budget_emergency_override.scope_id": "specialist-delegation",
+    "apply_eve_budget_emergency_override.scope_type": "dynamic_workflow",
+    "checkout_giving_config.surface": "website",
+    "complete_eve_replay_artifact.content_type": "application/json",
+    "complete_eve_replay_artifact.sha256": "a".repeat(64),
     "cancel_recurring_staff.key": "sweep-cancel-key-0001",
     "correct_posted_gift.action": "fund_correction",
     "correct_posted_gift.revision": 0,
@@ -321,6 +362,7 @@ const VALUES = new Map<string, Json>(
     "create_organization_fund.public_visibility": "listed",
     "create_organization_fund.restriction_class": "unrestricted",
     "create_worker.public_alias": null,
+    "donor_annual_activity.year": new Date().getUTCFullYear(),
     "decide_follower_request.operation": "update",
     "decide_follower_request.status": "approved",
     "invite_worker.display_name": null,
@@ -344,7 +386,8 @@ const VALUES = new Map<string, Json>(
     "save_mission_control_automation_rule.mode": "simple",
     "save_mission_control_automation_rule.run_mode": "review_first",
     "save_mission_control_automation_rule.activation_status": "draft",
-    "staff_giving_report_members.after_source": "posted",
+    "staff_giving_report_members.after_source": "legacy",
+    "staff_giving_report_members.currency": "usd",
     "create_eve_admin_memory_entry.source": "manual",
     "save_ministry_update.expected_draft": false,
     "submit_ministry_update.expected_draft": false,
@@ -463,7 +506,7 @@ export function buildCall(
       .filter(({ named }) => named)
       .flatMap(({ parameter, value }) =>
         isJson(parameter)
-          ? (String(value).match(UUIDS) ?? [])
+          ? (String(value).match(UNIQUE_VALUES) ?? [])
           : [value].flat().map(String),
       ),
   };
@@ -479,6 +522,25 @@ export const idParameters = (routine: Routine) =>
         namedRow(routine, parameter) !== null)
     );
   });
+
+export const newRowParameters = (routine: Routine) =>
+  idParameters(routine).filter(
+    (parameter) => namedRow(routine, parameter)?.isNew,
+  );
+
+export function sameRowParameters(routine: Routine) {
+  const rows = new Map<string, Parameter[]>();
+
+  for (const parameter of idParameters(routine)) {
+    const { table } = namedRow(routine, parameter) ?? {};
+
+    if (table !== undefined) {
+      rows.set(table, [...(rows.get(table) ?? []), parameter]);
+    }
+  }
+
+  return [...rows.values()].filter((parameters) => parameters.length > 1);
+}
 
 export const tenantParameters = (routine: Routine) =>
   routine.parameters.filter(isTenant);

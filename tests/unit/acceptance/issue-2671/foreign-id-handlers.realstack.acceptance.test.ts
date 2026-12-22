@@ -32,7 +32,6 @@ import {
   claimsOf,
   fingerprint,
   marksIn,
-  onlyIn,
   openSweep,
 } from "../database-guards/foreign-id-sweep";
 
@@ -229,17 +228,11 @@ describe.skipIf(!ADMIN_URL)(
     const db = new Client({ connectionString: ADMIN_URL });
     const requests = databaseRequests(db);
     let sweep: Sweep;
-    let ids: Map<Organization, string[]>;
 
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
       sweep = await openSweep(db);
-      const { north, south } = sweep.organizations;
-      ids = new Map([
-        [north, await onlyIn(sweep, north, south)],
-        [south, await onlyIn(sweep, south, north)],
-      ]);
     }, LONG.timeout);
 
     beforeEach(() => {
@@ -296,11 +289,7 @@ describe.skipIf(!ADMIN_URL)(
         return {
           unexpected: requests.unexpected.splice(0),
           status: response.status,
-          shown: marksIn(
-            text,
-            { organization: target, ids: ids.get(target) ?? [] },
-            new Set(),
-          ),
+          shown: marksIn(text, [], target, sweep.values.get(target) ?? []),
           wrote: [...after.keys()].filter(
             (table) => before.get(table) !== after.get(table),
           ),

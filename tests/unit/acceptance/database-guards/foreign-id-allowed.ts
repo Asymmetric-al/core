@@ -1,0 +1,473 @@
+type DesignedWrite = { tables: string[]; reason: string };
+
+type OpenDefectWrite = DesignedWrite & { finding: string };
+
+type GhostDifference = {
+  argument: string;
+  answer: string;
+  reason: string;
+};
+
+export const PUBLIC_BY_DESIGN = new Map<
+  string,
+  { address: string; reason: string }
+>(
+  Object.entries({
+    "public.admit_public_media": {
+      address: "p_host",
+      reason: "Tells the public website whose published image this is",
+    },
+    "public.admit_public_request": {
+      address: "p_host",
+      reason: "Tells the public website whose site a web address is",
+    },
+    "public.admit_public_request_v2": {
+      address: "p_host",
+      reason: "Tells the public website whose site a web address is",
+    },
+    "public.check_website_hand_off": {
+      address: "p_site_id",
+      reason: "Confirms that a sign-in may return to a site's public address",
+    },
+    "public.checkout_giving_config": {
+      address: "p_host",
+      reason: "Tells the public giving page who receives the gift",
+    },
+    "public.list_public_organization_funds": {
+      address: "p_host",
+      reason: "Lists the funds an organization shows on its public website",
+    },
+    "public.read_public_project_frame": {
+      address: "p_host",
+      reason: "Returns the project shown on a published project page",
+    },
+    "public.read_public_release": {
+      address: "p_host",
+      reason: "Returns a page an organization published on its public website",
+    },
+    "public.read_public_site": {
+      address: "p_host",
+      reason: "Returns the name and menu of a public website",
+    },
+    "public.read_public_worker_frame": {
+      address: "p_host",
+      reason: "Returns the worker shown on a published worker page",
+    },
+    "public.resolve_home_host": {
+      address: "p_host",
+      reason:
+        "Tells the public website where its organization's donors sign in",
+    },
+    "public.resolve_verified_host": {
+      address: "p_host",
+      reason: "Tells every app whose organization a verified web address is",
+    },
+  }),
+);
+
+const claimAttempt: DesignedWrite = {
+  tables: ["public.audit_logs"],
+  reason:
+    "Logs the caller's own claim attempt with the organization it names, which the caller has not joined yet",
+};
+
+const platformStop: DesignedWrite = {
+  tables: [
+    "public.eve_governance_state",
+    "public.eve_launch_manifests",
+    "public.eve_launch_records",
+  ],
+  reason:
+    "A platform operator's emergency stop: it ends every active Eve launch on the platform",
+};
+
+export const WRITES_BY_DESIGN = new Map<string, DesignedWrite>(
+  Object.entries({
+    "public.engage_eve_emergency_off": platformStop,
+    "public.redeem_account_claim": claimAttempt,
+    "public.start_account_claim": claimAttempt,
+    "tenant_guard.engage_eve_emergency_off": platformStop,
+    "tenant_guard.redeem_account_claim": claimAttempt,
+    "tenant_guard.start_account_claim": claimAttempt,
+  }),
+);
+
+const foreignPolicyEvaluated: OpenDefectWrite = {
+  tables: ["public.eve_model_policies"],
+  finding: "FR-128",
+  reason:
+    "Records an evaluation on the model policy with the sent ID and hash, and never checks whose policy it is",
+};
+
+export const OPEN_DEFECT_WRITES = new Map<string, OpenDefectWrite>(
+  Object.entries({
+    "public.evaluate_eve_model_policy_draft_for_session":
+      foreignPolicyEvaluated,
+    "tenant_guard.evaluate_eve_model_policy_draft_for_session":
+      foreignPolicyEvaluated,
+  }),
+);
+
+const inBothSchemas = (name: string, differences: GhostDifference[]) =>
+  ["public", "tenant_guard"].map((schema): [string, GhostDifference[]] => [
+    `${schema}.${name}`,
+    differences,
+  ]);
+
+const takenRowId = (argument: string, key: string): GhostDifference => ({
+  argument,
+  answer: `refused 23505 duplicate key value violates unique constraint "${key}"`,
+  reason:
+    "The ID sent for a new row is already in use: the refusal says that, and nothing else about the row",
+});
+
+const takenAuditId = takenRowId("p_audit_id", "eve_audit_events_pkey");
+
+const takenDecisionId = takenRowId(
+  "p_decision_id",
+  "eve_policy_decisions_pkey",
+);
+
+export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
+  ...inBothSchemas("append_eve_audit_event_for_session", [
+    {
+      argument: "p_event",
+      answer: 'answered 1 {"id": "<new>", "action": "sweep.checked"',
+      reason:
+        "FR-127: stores another organization's run ID in the caller's own audit row, and a foreign key refuses an ID that no run has",
+    },
+  ]),
+  ...inBothSchemas("apply_eve_budget_emergency_override", [
+    {
+      argument: "p_override_id",
+      answer: "refused 23505 eve_budget_override_identity_reused",
+      reason:
+        "The ID sent for a new override is already in use: the refusal says that, and nothing else about the row",
+    },
+  ]),
+  ...inBothSchemas("claim_eve_session_ownership_for_session", [
+    {
+      argument: "p_session_id",
+      answer: "refused 42501 eve_session_ownership_denied",
+      reason:
+        "A session has one owner on the whole platform: a session another person owns is refused, and an unused one is claimed",
+    },
+  ]),
+  ...inBothSchemas("consult_eve_policy_for_session", [
+    takenAuditId,
+    takenDecisionId,
+  ]),
+  ...inBothSchemas("consult_eve_runtime_budget_for_session", [
+    takenAuditId,
+    takenDecisionId,
+  ]),
+  ...inBothSchemas("create_eve_admin_memory_entry", [takenAuditId]),
+  ...inBothSchemas("delete_eve_admin_memory_entry", [takenAuditId]),
+  ...inBothSchemas("evaluate_eve_model_policy_draft_for_session", [
+    takenAuditId,
+    {
+      argument: "p_policy_id",
+      answer: "answered 1 true",
+      reason: "FR-128: evaluates another organization's model policy",
+    },
+    {
+      argument: "p_policy_id",
+      answer: "refused p0001 stale_eve_model_policy_evaluation",
+      reason:
+        "FR-128: tells the caller that another organization's model policy exists",
+    },
+  ]),
+  ...inBothSchemas("record_eve_governance_decision_for_session", [
+    {
+      argument: "p_record",
+      answer:
+        'refused 42501 new row violates row-level security policy (using expression) for table "eve_run_summaries"',
+      reason:
+        "FR-126: only row security stops a run ID that another organization uses",
+    },
+  ]),
+  ...inBothSchemas("request_eve_policy_approval_for_session", [takenAuditId]),
+  ...inBothSchemas("set_eve_admin_memory_auto_save_setting", [takenAuditId]),
+  ...inBothSchemas("update_eve_admin_memory_entry", [takenAuditId]),
+]);
+
+const UNREACHED_BY_REASON: [string, string[]][] = [
+  [
+    "Answers yes or no about the caller or the request, and names no row",
+    [
+      "auth.role()",
+      "authz.assignment_holds(text)",
+      "authz.assignment_is(authz.membership_role, authz.staff_role[])",
+      "authz.assignment_is_tenant_admin()",
+      "authz.caller_is_verified_operator()",
+      "authz.has_membership(uuid, authz.membership_role[])",
+      "authz.has_staff_membership(uuid, authz.staff_role[])",
+      "authz.staff_read()",
+      "public.caller_has_donor_history()",
+      "public.caller_is_platform_operator()",
+    ],
+  ],
+  [
+    "Repeats the organization that the request itself names",
+    [
+      "authz.caller_member_care_tenant_ids()",
+      "authz.caller_tenant_ids()",
+      "authz.current_tenant_id()",
+      "authz.request_tenant_id()",
+      "public.current_user_memberships(uuid)",
+    ],
+  ],
+  [
+    "Works on the values it is given and reads no table",
+    [
+      "authz.ministry_update_asset_ids(text, jsonb)",
+      "public.worker_public_display_name(text, text, text)",
+    ],
+  ],
+  [
+    "Answers a status and dates, which name no row",
+    ["public.account_claim_status(uuid)"],
+  ],
+  [
+    "Its query ends in WHERE false, so it never returns a row",
+    ["public.post_comment_authors(uuid)"],
+  ],
+  [
+    "Answers only while the caller's organization is suspended, and both seeded organizations are active",
+    ["public.current_user_suspended_donor_assignments()"],
+  ],
+  [
+    "Reads platform-wide Eve settings, which belong to no organization",
+    [
+      "public.read_eve_approval_policy_catalog_for_session(uuid)",
+      "public.read_eve_governance_snapshot_for_session(uuid)",
+      "public.read_eve_model_policy_by_id(uuid, uuid)",
+      "public.read_eve_model_policy_catalog(uuid, integer)",
+      "public.read_eve_retention_categories_for_session(uuid)",
+      "tenant_guard.read_eve_approval_policy_catalog_for_session(uuid)",
+      "tenant_guard.read_eve_governance_snapshot_for_session(uuid)",
+      "tenant_guard.read_eve_model_policy_by_id(uuid, uuid)",
+      "tenant_guard.read_eve_model_policy_catalog(uuid, integer)",
+      "tenant_guard.read_eve_retention_categories_for_session(uuid)",
+    ],
+  ],
+  [
+    "Refused: a platform operator's command, which works across organizations by design",
+    [
+      "platform.activate_eve_launch_manifest(uuid, uuid, text, uuid, bigint, text)",
+      "platform.activate_eve_model_policy(uuid, uuid, uuid, uuid)",
+      "platform.apply_eve_model_budget_override(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
+      "platform.close_eve_launch_canary(uuid, uuid, text, jsonb, text)",
+      "platform.create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
+      "platform.designate_first_home(uuid, text, text)",
+      "platform.evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid)",
+      "platform.eve_history(integer)",
+      "platform.eve_retention_claim_artifact(uuid)",
+      "platform.eve_retention_expire_audit_event(uuid)",
+      "platform.eve_retention_expire_manifest(uuid)",
+      "platform.eve_retention_expire_notification(uuid)",
+      "platform.eve_retention_expire_run_summary(uuid)",
+      "platform.eve_retention_expire_unowned(integer)",
+      "platform.eve_retention_finalize_artifact(uuid)",
+      "platform.eve_retention_list_expired_artifacts(integer)",
+      "platform.eve_retention_list_expired_manifests(integer)",
+      "platform.eve_retention_list_expired_notifications(integer)",
+      "platform.eve_retention_list_expired_records(integer)",
+      "platform.eve_retention_release_artifact(uuid, timestamp with time zone)",
+      "platform.grant_eve_launch_permission(uuid, uuid, text, boolean, text)",
+      "platform.issue_admin_invitation(uuid, text, text, text)",
+      "platform.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
+      "platform.operator_handoff_target(uuid, uuid, text, text)",
+      "platform.operator_session()",
+      "platform.provision_tenant(text, text, text, text, text, text)",
+      "platform.read_eve_governance_view(uuid)",
+      "platform.read_operator_domain_onboarding(uuid)",
+      "platform.record_domain_attachment(uuid, text, text)",
+      "platform.review_eve_launch_manifest(uuid, uuid, text, text, text)",
+      "platform.rollback_eve_model_policy(uuid, uuid, uuid)",
+      "platform.set_eve_kill_switch(uuid, text, boolean, bigint, uuid, text)",
+      "platform.set_eve_release_control(uuid, text, bigint, text)",
+      "platform.set_tenant_status(uuid, text, text)",
+      "platform.start_first_domain_verification(uuid, text, uuid, text[], text, text)",
+      "platform.tenant_operators(uuid)",
+      "platform.touch_operator_domain_verification_check(uuid, uuid)",
+      "public.activate_eve_launch_manifest(uuid, text, uuid, bigint, text)",
+      "public.close_eve_launch_canary(uuid, text, jsonb, text)",
+      "public.designate_first_home(uuid, text, text)",
+      "public.grant_eve_launch_permission(uuid, text, boolean, text)",
+      "public.issue_admin_invitation(uuid, text, text, text)",
+      "public.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
+      "public.operator_handoff_target(uuid, uuid, text, text)",
+      "public.platform_activate_eve_model_policy(uuid, uuid, uuid, uuid)",
+      "public.platform_apply_eve_model_budget_override(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
+      "public.platform_create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
+      "public.platform_evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid)",
+      "public.platform_eve_history(integer)",
+      "public.platform_eve_retention_claim_artifact(uuid)",
+      "public.platform_eve_retention_expire_audit_event(uuid)",
+      "public.platform_eve_retention_expire_manifest(uuid)",
+      "public.platform_eve_retention_expire_notification(uuid)",
+      "public.platform_eve_retention_expire_run_summary(uuid)",
+      "public.platform_eve_retention_expire_unowned(integer)",
+      "public.platform_eve_retention_finalize_artifact(uuid)",
+      "public.platform_eve_retention_list_expired_artifacts(integer)",
+      "public.platform_eve_retention_list_expired_manifests(integer)",
+      "public.platform_eve_retention_list_expired_notifications(integer)",
+      "public.platform_eve_retention_list_expired_records(integer)",
+      "public.platform_eve_retention_release_artifact(uuid, timestamp with time zone)",
+      "public.platform_operator_session()",
+      "public.platform_rollback_eve_model_policy(uuid, uuid, uuid)",
+      "public.provision_tenant(text, text, text, text, text, text)",
+      "public.read_eve_governance_view_for_operator(uuid)",
+      "public.read_operator_domain_onboarding(uuid)",
+      "public.record_domain_attachment(uuid, text, text)",
+      "public.review_eve_launch_manifest(uuid, text, text, text)",
+      "public.set_eve_kill_switch_for_operator(uuid, text, boolean, bigint, uuid, text)",
+      "public.set_eve_release_control(text, bigint, text)",
+      "public.set_tenant_status(uuid, text, text)",
+      "public.start_first_domain_verification(uuid, text, uuid, text[], text, text)",
+      "public.tenant_operators(uuid)",
+      "public.touch_operator_domain_verification_check(uuid, uuid)",
+    ],
+  ],
+  [
+    "Finds no invitation: the seed holds only the digest of its secret token",
+    [
+      "public.accept_membership_invitation(text, text)",
+      "tenant_guard.accept_membership_invitation(text, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's domain: it is already active",
+    [
+      "public.activate_domain(uuid, text)",
+      "tenant_guard.activate_domain(uuid, text)",
+    ],
+  ],
+  [
+    "Refused: it takes a platform-wide model policy, and the seeded policy belongs to an organization",
+    [
+      "public.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)",
+      "public.apply_eve_model_budget_override_for_session(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
+      "public.rollback_eve_model_policy_for_session(uuid, uuid, uuid)",
+      "tenant_guard.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)",
+      "tenant_guard.apply_eve_model_budget_override_for_session(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
+      "tenant_guard.rollback_eve_model_policy_for_session(uuid, uuid, uuid)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's invoice case: it is not waiting to be adopted",
+    [
+      "public.adopt_recurring_invoice_case(uuid, uuid, jsonb, text)",
+      "tenant_guard.adopt_recurring_invoice_case(uuid, uuid, jsonb, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's session: the sent conflict is not valid",
+    [
+      "public.append_eve_shared_context_claim_for_session(uuid, jsonb, jsonb)",
+      "tenant_guard.append_eve_shared_context_claim_for_session(uuid, jsonb, jsonb)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's gift: a hold is still open on it",
+    [
+      "public.approve_and_post_staged_gift(uuid, uuid, timestamp with time zone, uuid, text)",
+      "tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamp with time zone, uuid, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's monthly gift: the seeded card setup does not match it",
+    [
+      "public.attach_recurring_setup(uuid, uuid, text)",
+      "tenant_guard.attach_recurring_setup(uuid, uuid, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's monthly gift: the sent amount does not fit its line",
+    [
+      "public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text)",
+      "tenant_guard.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text)",
+    ],
+  ],
+  [
+    "Refused: the sent document is not a valid launch manifest",
+    [
+      "public.create_eve_launch_manifest(uuid, jsonb, text)",
+      "tenant_guard.create_eve_launch_manifest(uuid, uuid, jsonb, text)",
+    ],
+  ],
+  [
+    "Refused: the sent document is not a valid model policy",
+    [
+      "public.create_eve_model_policy_draft_for_session(uuid, jsonb, text, uuid)",
+      "tenant_guard.create_eve_model_policy_draft_for_session(uuid, jsonb, text, uuid)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's approval: its seeded action is not in the platform catalog",
+    [
+      "public.decide_eve_policy_approval_for_session(uuid, uuid, boolean, text, uuid)",
+      "tenant_guard.decide_eve_policy_approval_for_session(uuid, uuid, boolean, text, uuid)",
+    ],
+  ],
+  [
+    "Refused: an organization's own name is never made its home by this command",
+    [
+      "public.designate_home(uuid, text)",
+      "tenant_guard.designate_home(uuid, text)",
+    ],
+  ],
+  [
+    "Refused: the seeded provider work holds no evidence to allocate",
+    [
+      "public.parked_allocation_destinations(text, uuid, integer, uuid, text, uuid[])",
+      "tenant_guard.parked_allocation_destinations(uuid, text, uuid, integer, uuid, text, uuid[])",
+    ],
+  ],
+  [
+    "Refused after finding the caller's provider work: it holds no evidence to resolve",
+    [
+      "public.resolve_parked_provider_work(text, uuid, integer, text, text, boolean, uuid, jsonb)",
+      "tenant_guard.resolve_parked_provider_work(uuid, text, uuid, integer, text, text, boolean, uuid, jsonb)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's monthly gift: the sent revision is not current",
+    [
+      "public.prepare_recurring_pm_setup(uuid, uuid, integer)",
+      "tenant_guard.prepare_recurring_pm_setup(uuid, uuid, integer)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's site: the sent page family is not a real one",
+    [
+      "public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb)",
+      "tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's import: the seeded import is in another phase",
+    [
+      "public.resume_import(uuid, text, text)",
+      "public.reverse_import(uuid, text, text)",
+      "public.start_import_dry_run(uuid)",
+      "tenant_guard.resume_import(uuid, uuid, text, text)",
+      "tenant_guard.reverse_import(uuid, uuid, text, text)",
+      "tenant_guard.start_import_dry_run(uuid, uuid)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's monthly gift: the seeded card setup does not match it",
+    [
+      "public.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text)",
+      "tenant_guard.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text)",
+    ],
+  ],
+];
+
+export const UNREACHED_OWN_CALLS = new Map(
+  UNREACHED_BY_REASON.flatMap(([reason, signatures]) =>
+    signatures.map((signature): [string, string] => [signature, reason]),
+  ),
+);
