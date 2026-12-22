@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { z } from "zod";
 
@@ -8,7 +10,13 @@ import type {
   StaffReader,
 } from "./anonymous-giver-fixture";
 import { adminDatabase, dataApiClient, describeLive } from "./live-stack";
-import { asCaller } from "../../unit/acceptance/issue-2681/wp8a-rest1-harness";
+import {
+  GUARD_TEST_REVOKES,
+  asCaller,
+  enterAs,
+  insertLines,
+  role,
+} from "../../unit/acceptance/issue-2681/wp8a-rest1-harness";
 
 import type pg from "pg";
 
@@ -103,6 +111,62 @@ describeLive(
     beforeAll(async () => {
       db = await adminDatabase(stack);
       f = await createAnonymousGiverFixture(stack, db);
+
+      await db.query("BEGIN");
+
+      try {
+        const anonCardId = randomUUID();
+        const namedAchId = randomUUID();
+
+        await enterAs(db, "tenant_guard", f.fx.A.tenant);
+        await db.query(
+          `INSERT INTO public.donations
+             (id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref, livemode,
+              amount, currency, payment_method, is_anonymous)
+           VALUES
+             ($1, $3, $4, $5, $6, false, 1500, 'usd', 'card', true),
+             ($2, $3, $4, $5, $6, false, 2500, 'usd', 'ach', false)`,
+          [
+            anonCardId,
+            namedAchId,
+            f.fx.A.tenant,
+            f.fx.A.entity,
+            f.fx.A.binding,
+            f.fx.A.account,
+          ],
+        );
+        await insertLines(db, f.fx.A, anonCardId, [{ amount: 1500 }]);
+        await insertLines(db, f.fx.A, namedAchId, [{ amount: 2500 }]);
+        await role(db, null);
+
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
+        await db.query(
+          `UPDATE public.donations
+              SET status = 'failed'
+            WHERE id = ANY($1::uuid[])`,
+          [[anonCardId, namedAchId]],
+        );
+
+        await db.query(
+          `UPDATE public.donations
+              SET created_at = NULL
+            WHERE id = ANY($1::uuid[])`,
+          [
+            [
+              f.gifts.anonStaged.donationId,
+              f.gifts.declined.donationId,
+              f.gifts.declinedAnon.donationId,
+            ],
+          ],
+        );
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
     });
 
     afterAll(async () => {
@@ -218,6 +282,13 @@ describeLive(
         const firstEmpty = whole.findIndex(
           (row) => sortValue(row, sort) === null,
         );
+
+        const expectsMixedEmpty =
+          sort === "created_at" || sort === "payment_method";
+
+        expect(
+          !expectsMixedEmpty || (firstEmpty > 0 && firstEmpty < whole.length),
+        ).toBe(true);
 
         const trailing = firstEmpty === -1 ? [] : whole.slice(firstEmpty);
 

@@ -52,6 +52,7 @@ export type FixtureGift = {
   amount: number;
   giver: Giver;
   postedGiftId: string | null;
+  pledgeId: string | null;
 };
 
 export type AnonymousGiverFixture = {
@@ -258,6 +259,26 @@ async function fillDonorRecord(db: pg.Client, giver: Giver) {
   );
 }
 
+async function linkPledge(db: pg.Client, side: Side, gift: FixtureGift) {
+  if (!gift.giver.donorId) {
+    throw new Error(`no donor record for ${gift.giver.email}`);
+  }
+
+  const pledgeId = randomUUID();
+
+  await db.query(
+    `INSERT INTO public.donor_pledges (id, tenant_id, donor_id, fund_id, amount, frequency, status, currency)
+     VALUES ($1, $2, $3, $4, $5, 'monthly', 'active', 'usd')`,
+    [pledgeId, side.tenant, gift.giver.donorId, side.fund, gift.amount],
+  );
+  await db.query("UPDATE public.donations SET pledge_id = $2 WHERE id = $1", [
+    gift.donationId,
+    pledgeId,
+  ]);
+
+  gift.pledgeId = pledgeId;
+}
+
 export async function createAnonymousGiverFixture(
   stack: LiveStack,
   db: pg.Client,
@@ -320,6 +341,7 @@ export async function createAnonymousGiverFixture(
         amount,
         giver,
         postedGiftId: null,
+        pledgeId: null,
       };
     };
 
@@ -339,6 +361,7 @@ export async function createAnonymousGiverFixture(
         amount,
         giver,
         postedGiftId: null,
+        pledgeId: null,
       };
     };
 
@@ -355,6 +378,7 @@ export async function createAnonymousGiverFixture(
 
     await linkLogin(db, fx.A, givers.anonPosted);
     await linkLogin(db, fx.A, givers.named);
+    await linkPledge(db, fx.A, gifts.anonPosted);
 
     return { fx, readers, financeB, gifts };
   });

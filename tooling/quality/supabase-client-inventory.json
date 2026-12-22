@@ -4711,7 +4711,7 @@
   {
     "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
     "scope": "fixture",
-    "line": 154,
+    "line": 155,
     "column": 1,
     "kind": "wrapper",
     "name": "signIn",
@@ -4720,7 +4720,7 @@
   {
     "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
     "scope": "fixture",
-    "line": 174,
+    "line": 175,
     "column": 36,
     "kind": "call",
     "name": "dataApiClient",
@@ -4729,7 +4729,7 @@
   {
     "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
     "scope": "fixture",
-    "line": 363,
+    "line": 387,
     "column": 22,
     "kind": "call",
     "name": "signIn",
@@ -4738,7 +4738,7 @@
   {
     "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
     "scope": "fixture",
-    "line": 364,
+    "line": 388,
     "column": 20,
     "kind": "call",
     "name": "signIn",
@@ -4747,7 +4747,7 @@
   {
     "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
     "scope": "fixture",
-    "line": 365,
+    "line": 389,
     "column": 18,
     "kind": "call",
     "name": "signIn",
@@ -4756,7 +4756,7 @@
   {
     "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
     "scope": "fixture",
-    "line": 366,
+    "line": 390,
     "column": 21,
     "kind": "call",
     "name": "signIn",
@@ -4765,7 +4765,7 @@
   {
     "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
     "scope": "test",
-    "line": 53,
+    "line": 54,
     "column": 22,
     "kind": "wrapper",
     "name": "clientOf",
@@ -4774,7 +4774,7 @@
   {
     "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
     "scope": "test",
-    "line": 54,
+    "line": 55,
     "column": 7,
     "kind": "call",
     "name": "dataApiClient",
@@ -4783,7 +4783,7 @@
   {
     "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
     "scope": "test",
-    "line": 79,
+    "line": 85,
     "column": 28,
     "kind": "call",
     "name": "clientOf",
@@ -4792,7 +4792,43 @@
   {
     "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
     "scope": "test",
-    "line": 91,
+    "line": 97,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 176,
+    "column": 22,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 177,
+    "column": 7,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 180,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 195,
     "column": 28,
     "kind": "call",
     "name": "clientOf",

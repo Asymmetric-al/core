@@ -245,7 +245,12 @@ describeLive(
     const leaks = (value: unknown, gift: FixtureGift) => {
       const strings = [...collectStrings(value)];
 
-      return giverStrings(gift.giver).filter((needle) =>
+      const needles = [
+        ...giverStrings(gift.giver),
+        ...(gift.pledgeId ? [gift.pledgeId] : []),
+      ];
+
+      return needles.filter((needle) =>
         strings.some((text) => text.includes(needle)),
       );
     };

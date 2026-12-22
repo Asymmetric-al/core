@@ -21,6 +21,7 @@ const listRow = z.looseObject({
   amount: z.number(),
   donor_id: z.string().nullable(),
   pledge_id: z.string().nullable(),
+  pledge_linked: z.boolean(),
   is_anonymous: z.boolean(),
   giver_withheld: z.boolean(),
   intake_first_name: z.string().nullable(),
@@ -70,7 +71,12 @@ describeLive(
     const leaks = (value: unknown, gift: FixtureGift) => {
       const strings = [...collectStrings(value)];
 
-      return giverStrings(gift.giver).filter((needle) =>
+      const needles = [
+        ...giverStrings(gift.giver),
+        ...(gift.pledgeId ? [gift.pledgeId] : []),
+      ];
+
+      return needles.filter((needle) =>
         strings.some((text) => text.includes(needle)),
       );
     };
@@ -130,6 +136,12 @@ describeLive(
           intake_email: null,
         });
       }
+
+      expect(f.gifts.anonPosted.pledgeId).not.toBeNull();
+      expect(rowOf(rows, f.gifts.anonPosted)).toMatchObject({
+        pledge_id: null,
+        pledge_linked: true,
+      });
 
       expect(rowOf(rows, f.gifts.named)).toMatchObject({
         donor_id: f.gifts.named.giver.donorId,
@@ -195,6 +207,14 @@ describeLive(
           });
           expect(rowOf(filteredRows, gift).donor_id).toBe(gift.giver.donorId);
         }
+
+        expect(rowOf(rows, f.gifts.anonPosted)).toMatchObject({
+          pledge_id: f.gifts.anonPosted.pledgeId,
+          pledge_linked: true,
+        });
+        expect(rowOf(filteredRows, f.gifts.anonPosted).pledge_id).toBe(
+          f.gifts.anonPosted.pledgeId,
+        );
 
         expect(rowOf(rows, f.gifts.declinedAnon)).toMatchObject({
           donor_id: null,
