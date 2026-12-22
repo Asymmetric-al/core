@@ -63,6 +63,7 @@ const cleared = {
   },
   giftHistory: [],
   giftHistoryTruncated: false,
+  timelineActivityTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {

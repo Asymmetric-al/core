@@ -298,6 +298,7 @@ const crmDonorDetail: CrmDonorDetailResponse & {
     },
   ],
   giftHistoryTruncated: false,
+  timelineActivityTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {

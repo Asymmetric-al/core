@@ -31,6 +31,7 @@ function page(
     rows: ids.map((id) => makeMobileContribution({ id })),
     nextCursor: next.nextCursor,
     hasMore: next.hasMore,
+    searchTruncated: false,
     limit: ADMIN_CONTRIBUTIONS_PAGE_SIZE,
     sort: { field: "giftDate", direction: "desc" },
     filters: {
