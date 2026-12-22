@@ -70,6 +70,7 @@ describe("Eve governance admin view", () => {
         view.getByRole("heading", { name: "Kill-switch controls" }),
       ).toBeTruthy();
       expect(view.getByRole("heading", { name: "Audit history" })).toBeTruthy();
+      expect(view.getByText(/your 50 most recent audit events/i)).toBeTruthy();
 
       if (!isLoading) {
         fireEvent.click(view.getByRole("button", { name: "Try again" }));
@@ -246,6 +247,7 @@ describe("Eve governance admin view", () => {
       view.getByRole("heading", { name: "Audit history", level: 2 }),
     ).toBeTruthy();
     expect(view.getByText("governance.inspect")).toBeTruthy();
+    expect(view.getByText(/your 50 most recent audit events/i)).toBeTruthy();
     expect(view.getAllByText(/verified-admin/)).toHaveLength(2);
     expect(view.getByText(/verified-admin · Administrator/)).toBeTruthy();
     expect(view.getByText("Authenticated admin: verified-admin")).toBeTruthy();
