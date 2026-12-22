@@ -59,6 +59,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
