@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
@@ -13,7 +14,7 @@ import { z } from "zod";
 import {
   FIXTURE_SERVICE_KEY,
   FIXTURE_TENANT_ID,
-  startDashboardHttpFixture,
+  startDashboardHttpFixture as startFixture,
 } from "../../../docs/qa/admin-workspaces-hillclimb/review/round13/runtime/loaded-giving-fixture/server.mjs";
 import { getDashboardStats } from "../../../packages/api/src/reads/dashboard-stats";
 
@@ -56,6 +57,15 @@ const requestLog = z.array(
     tenantId: z.string().nullable(),
   }),
 );
+
+async function startDashboardHttpFixture(
+  ...options: Parameters<typeof startFixture>
+) {
+  const fixture = await startFixture(...options);
+  allowUnitLoopback(fixture.baseUrl);
+
+  return fixture;
+}
 
 const running: Awaited<ReturnType<typeof startDashboardHttpFixture>>[] = [];
 
@@ -164,6 +174,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       fixture: { runId: started.fixture.runId },
       requests: [],
     });
+    allowUnitLoopback(started.fixture.baseUrl);
     await expect(
       fetch(started.fixture.baseUrl, { signal: AbortSignal.timeout(1000) }),
     ).rejects.toThrow(/fetch failed/);

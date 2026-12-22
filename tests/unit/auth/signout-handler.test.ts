@@ -38,11 +38,13 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     const fetchSpy = vi.fn();
     global.fetch = fetchSpy;
 
-    for (const headers of [
-      {} as Record<string, string>,
+    const refusedHeaders: Record<string, string>[] = [
+      {},
       { "sec-fetch-site": "cross-site" },
       { "sec-fetch-site": "none" },
-    ]) {
+    ];
+
+    for (const headers of refusedHeaders) {
       const request = new Request("http://localhost/api/auth/signout", {
         method: "POST",
         headers,

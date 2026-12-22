@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
@@ -9,6 +9,8 @@ import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { afterEach, describe, assert, expect, it, test } from "vitest";
+
+import { createScriptFixture } from "../helpers/script-fixture";
 
 const repo = process.cwd();
 const load = createRequire(import.meta.url);
@@ -71,8 +73,7 @@ describe("skill scanner context preservation", () => {
   it.each(["sync", "refresh"])(
     "preserves execution, JSX text and literal payloads through %s",
     async (operation) => {
-      await mkdir(path.join(repo, ".tmp"), { recursive: true });
-      const root = await mkdtemp(path.join(repo, ".tmp", "scanner-context-"));
+      const root = await createScriptFixture("scanner-context");
       roots.push(root);
 
       const script =
@@ -345,8 +346,7 @@ test.each(
 )(
   "$operation preserves $name payload region",
   async ({ content, extension, language, operation }) => {
-    await mkdir(path.join(repo, ".tmp"), { recursive: true });
-    const root = await mkdtemp(path.join(repo, ".tmp", "scanner-payload-"));
+    const root = await createScriptFixture("scanner-payload");
     roots.push(root);
 
     const script =

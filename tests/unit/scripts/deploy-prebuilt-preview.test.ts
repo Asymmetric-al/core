@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { deployPrebuiltPreview } from "../../../scripts/qa/deploy-prebuilt-preview.mjs";
 
+import { spawnFixture } from "./support/spawn-fixture";
+
 const env = {
   GITHUB_ACTIONS: "true",
   CORE_PREVIEW_GIT_BRANCH: "chore/AL-1965-payload-public-v4",
@@ -23,7 +25,7 @@ describe("prebuilt preview delivery", () => {
       deployPrebuiltPreview({
         app: "admin",
         env,
-        run,
+        run: spawnFixture(run),
         remove,
         root: "/tmp/preview-test",
       }),
@@ -76,7 +78,12 @@ describe("prebuilt preview delivery", () => {
     }));
 
     expect(() =>
-      deployPrebuiltPreview({ app: "admin", env, run, remove }),
+      deployPrebuiltPreview({
+        app: "admin",
+        env,
+        run: spawnFixture(run),
+        remove,
+      }),
     ).toThrow("Preview pull failed for admin");
     expect(remove).toHaveBeenCalledTimes(2);
     expect(run).toHaveBeenCalledOnce();
