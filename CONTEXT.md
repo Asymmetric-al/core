@@ -167,8 +167,8 @@ _Avoid_: staff-edited comment, destructive moderation delete, global supporter
 ban by accident, moderation as audience membership
 
 **Ministry Update Reaction Command**:
-The one atomic write that applies or removes a Ministry Update reaction (like,
-prayer, or fire) for the signed-in caller.
+The one atomic write that applies or removes a Ministry Update reaction (like
+or prayer) for the signed-in caller.
 _Avoid_: a reaction applied or removed other than through this command
 
 **Ministry Update Comment Command**:
