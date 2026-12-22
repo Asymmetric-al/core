@@ -138,6 +138,7 @@ function CommandInput({
       className={cn(
         "flex h-10 shrink-0 items-center gap-2 px-3",
         !wrapperClassName && "border-b border-border/60",
+        "focus-within:border-ring",
         wrapperClassName,
       )}
     >

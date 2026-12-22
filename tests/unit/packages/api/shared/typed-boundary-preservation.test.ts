@@ -9,7 +9,6 @@ import {
 } from "../../../../../packages/api/src/shared/http-errors";
 import {
   findFirstString,
-  getNestedName,
   isRecord,
 } from "../../../../../packages/api/src/shared/json-coerce";
 import { createWorkflowDispatcher } from "../../../../../packages/api/src/workflows/dispatch";
@@ -125,7 +124,6 @@ describe("untrusted boundary values", () => {
     }
 
     expectTypeOf(parsed.name).toEqualTypeOf<Json | undefined>();
-    expect(getNestedName(parsed)).toBe("Ada");
     expect(findFirstString(parsed, ["name", "lastName"])).toBe("false");
   });
 

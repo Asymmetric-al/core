@@ -3,9 +3,11 @@ import { executeEveGithubOperation } from "@asym/api/eve/github-operator";
 import { publishEveGithubMonitorComment } from "@asym/api/eve/github-review";
 import { z } from "zod";
 
+import { EVE_GITHUB_BOT_ACCOUNT_ID } from "../github/authorize-trigger";
 import { eveGithubRequest } from "../github/client";
 import { performEveGithubOperation } from "../github/operator";
 import { isString } from "../value-guards";
+import { IncompleteMonitorReadError, monitorGithubPages } from "./pages";
 
 import type { EveMonitorGithubReader } from "./collect";
 import type { EvePolicyConsultResult } from "@asym/api/eve/approval-budget";
@@ -26,9 +28,12 @@ const pullRequestHeadResponse = z.object({
 
 const issueCommentsResponse = z.array(
   z.object({
-    body: z.string().nullish(),
+    body: z.string(),
     html_url: z.string().optional(),
-    id: z.number().optional(),
+    id: z.number().int().positive(),
+    user: z
+      .object({ id: z.number().int().positive(), type: z.string() })
+      .nullish(),
   }),
 );
 
@@ -76,36 +81,82 @@ async function postDeduplicatedComment(input: {
 }) {
   const root = `/repos/Asymmetric-al/core`;
 
-  const pull = await eveGithubRequest(
-    {
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root}/pulls/${input.pullRequestNumber}`,
-    },
-    pullRequestHeadResponse,
-  );
+  async function verifyHead() {
+    const pull = await eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root}/pulls/${input.pullRequestNumber}`,
+      },
+      pullRequestHeadResponse,
+    );
 
-  if (pull.body.head?.sha !== input.headSha) {
-    throw new Error("Engineering monitor comment target revision is stale.");
+    if (pull.body.head?.sha !== input.headSha) {
+      throw new IncompleteMonitorReadError(
+        "Engineering monitor comment target revision is stale.",
+        "stale_revision",
+      );
+    }
   }
 
+  await verifyHead();
+
   const marker = `<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
+  const commentsPath = `${root}/issues/${input.pullRequestNumber}/comments`;
 
-  const comments = await eveGithubRequest(
-    {
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root}/issues/${input.pullRequestNumber}/comments?per_page=100`,
-    },
-    issueCommentsResponse,
-  );
+  async function readComments(path: string) {
+    const response = await eveGithubRequest(
+      { installationId: input.installationId, method: "GET", path },
+      githubJson,
+    );
 
-  const existing = comments.body.find((comment) =>
-    comment.body?.includes(marker),
-  );
+    const parsed = issueCommentsResponse.safeParse(response.body);
 
-  if (existing?.id !== undefined && existing.id > 0) {
-    return { resourceId: String(existing.id), resourceUrl: existing.html_url };
+    if (!parsed.success) {
+      throw new IncompleteMonitorReadError(
+        "Engineering monitor comments returned an unexpected response.",
+      );
+    }
+
+    return parsed.data;
+  }
+
+  let pages = 0;
+  let unknownAuthor = false;
+
+  for await (const comments of monitorGithubPages(commentsPath, readComments)) {
+    pages += 1;
+
+    for (const comment of comments) {
+      if (!comment.body.includes(marker)) {
+        continue;
+      }
+
+      if (!comment.user) {
+        unknownAuthor = true;
+        continue;
+      }
+
+      if (
+        comment.user.type === "Bot" &&
+        comment.user.id === EVE_GITHUB_BOT_ACCOUNT_ID
+      ) {
+        return {
+          resourceId: String(comment.id),
+          resourceUrl: comment.html_url,
+        };
+      }
+    }
+  }
+
+  if (unknownAuthor) {
+    throw new IncompleteMonitorReadError(
+      "Engineering monitor comment author is unknown.",
+    );
+  }
+
+  if (pages > 1) {
+    await verifyHead();
   }
 
   const created = await eveGithubRequest(
@@ -113,7 +164,7 @@ async function postDeduplicatedComment(input: {
       body: { body: input.body },
       installationId: input.installationId,
       method: "POST",
-      path: `${root}/issues/${input.pullRequestNumber}/comments`,
+      path: commentsPath,
     },
     createdCommentResponse,
   );
