@@ -60,6 +60,11 @@ describe.each([
       expect(screen.queryByLabelText("First name")).toBeNull();
       expect(screen.queryByLabelText("Last name")).toBeNull();
       expect(document.querySelector('input[type="password"]')).toBeNull();
+      expect([
+        ...document.querySelectorAll(
+          'input, select, textarea, [role="combobox"], [role="radio"], [role="checkbox"]',
+        ),
+      ]).toEqual([screen.getByLabelText("Email")]);
     });
 
     it("asks Core's registration route, never the provider, and answers every address the same way", async () => {
