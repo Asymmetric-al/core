@@ -10,7 +10,9 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
+import { ADMIN_CRM_RECORDS_QUERY_KEY } from "./admin-crm-detail";
 import { readListFilter, readTextFilter } from "./column-filters";
 import { useGridStaging } from "./use-grid-staging";
 
@@ -64,7 +66,7 @@ const pageSchema = z.looseObject({
     .optional(),
 });
 
-const CRM_QUERY_KEY = ["admin", "crm", "records", "infinite"] as const;
+const CRM_QUERY_KEY = [...ADMIN_CRM_RECORDS_QUERY_KEY, "infinite"] as const;
 
 type CrmLoadedRow = {
   id: string;
@@ -222,6 +224,8 @@ async function fetchCrmPage({
   return pageSchema.parse(await response.json());
 }
 
+const NO_CRM_ROWS: CrmGridRow[] = [];
+
 export function useAdminCrmRecordsInfiniteGrid(
   options: {
     /** First filters, e.g. restored from the page address. */
@@ -256,6 +260,7 @@ export function useAdminCrmRecordsInfiniteGrid(
   );
 
   const infiniteQuery = useInfiniteQuery({
+    ...useListLoadOptions(ADMIN_CRM_RECORDS_QUERY_KEY),
     queryKey: [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }],
     initialPageParam: null,
     queryFn: ({
@@ -332,29 +337,43 @@ export function useAdminCrmRecordsInfiniteGrid(
       : { rows, hasIncompleteRows: true as const };
   }, [loadedRowsQuery.data]);
 
+  const failure = readLoadFailure(infiniteQuery.error, {
+    hasRows: flattenedRows.length > 0,
+  });
+
+  const shownGrid =
+    failure.blocking || !infiniteQuery.data
+      ? { rows: NO_CRM_ROWS, hasIncompleteRows: false as const }
+      : grid;
+
   const { refetch: refetchRecords } = infiniteQuery;
 
   const refresh = React.useCallback(async () => {
     await refetchRecords();
   }, [refetchRecords]);
 
+  const loadMore = () => {
+    if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
+      runDetached(infiniteQuery.fetchNextPage());
+    }
+  };
+
   return {
     columnFilters,
     hasMore: infiniteQuery.hasNextPage ?? false,
-    isError: infiniteQuery.isError,
+    isError: failure.blocking !== null,
     isFetchingMore: infiniteQuery.isFetchingNextPage,
-    isLoading: infiniteQuery.isPending && grid.rows.length === 0,
-    loadMore: () => {
-      if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
-        runDetached(infiniteQuery.fetchNextPage());
-      }
-    },
+    isLoading: infiniteQuery.isPending && shownGrid.rows.length === 0,
+    loadMore,
     onFiltersChange: setColumnFilters,
     onRefresh: refresh,
+    onRetry: infiniteQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(infiniteQuery.refetch()),
     onSortingChange: setSorting,
-    ...grid,
+    ...shownGrid,
+    refreshError: failure.retained,
     sorting,
-    tableError:
-      infiniteQuery.error instanceof Error ? infiniteQuery.error : null,
+    tableError: failure.blocking,
   };
 }
