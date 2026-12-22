@@ -17,14 +17,24 @@ import {
 import { GET } from "../../../../../packages/api/src/posts/comments";
 import type { Json } from "@asym/database/types";
 
-const state = {
-  selected: [] as string[],
-  comments: [] as Record<string, Json>[] | null,
-  commentsError: null as { message: string } | null,
-  rpcCalls: [] as unknown[][],
-  eqs: [] as unknown[][],
+interface CommentState {
+  selected: string[];
+  comments: Record<string, Json>[] | null;
+  commentsError: { message: string } | null;
+  rpcCalls: unknown[][];
+  eqs: unknown[][];
+  postFound: boolean;
+  postError: { code: string; message: string } | null;
+}
+
+const state: CommentState = {
+  selected: [],
+  comments: [],
+  commentsError: null,
+  rpcCalls: [],
+  eqs: [],
   postFound: true,
-  postError: null as { code: string; message: string } | null,
+  postError: null,
 };
 
 const headers = {

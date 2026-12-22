@@ -14,8 +14,6 @@ export * from "./schemas/giving";
 
 export * from "./schemas/people";
 
-export * from "./schemas/app";
-
 export { adminLocationsCollection } from "./admin-locations";
 
 export { donorHistoryTransactionsCollection } from "./donor-history";
@@ -40,11 +38,9 @@ export type {
   SupportAssignee,
   SupportBusinessHours,
   SupportCannedResponse,
-  SupportChannel,
   SupportContactRef,
   SupportConversation,
   SupportConversationStatus,
-  SupportEmailHeaders,
   SupportInbox,
   SupportInboxLayout,
   SupportInboxSection,
@@ -52,18 +48,13 @@ export type {
   SupportInboxView,
   SupportLabel,
   SupportLabelTone,
-  SupportLastMessageDirection,
   SupportMacro as SupportHubMacro,
   SupportMacroAction,
   SupportMessage,
-  SupportMessageAttachment,
   SupportMessageDeliveryState,
-  SupportMessageDirection,
-  SupportMessageType,
   SupportParticipant,
   SupportPriority,
   SupportReportSlice,
-  SupportRichTextPayload,
   SupportSavedView,
   SupportSavedViewFilter,
   SupportSlaPolicy,
@@ -72,7 +63,6 @@ export type {
 
 export type {
   AdminLocation,
-  AdminLinkedMissionary,
   AdminLocationLinkedEntities,
 } from "./admin-locations";
 

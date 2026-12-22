@@ -1469,7 +1469,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         "updated_at = EXCLUDED.updated_at;",
         "updated_at = CASE WHEN profiles.email IS DISTINCT FROM EXCLUDED.email THEN EXCLUDED.updated_at ELSE profiles.updated_at END WHERE EXCLUDED . role IS NOT NULL;",
       ],
-    ]) {
+    ] as const) {
       const changed =
         seed.slice(0, start) +
         seed.slice(start, end + 1).replace(original, replacement) +

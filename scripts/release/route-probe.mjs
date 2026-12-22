@@ -4,7 +4,6 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
-export const ROUTE_APPS = Object.freeze(["admin", "donor", "missionary"]);
 export const DYNAMIC_SEGMENT = "00000000-0000-0000-0000-000000000000";
 export const CATCH_ALL_SEGMENT = "x";
 

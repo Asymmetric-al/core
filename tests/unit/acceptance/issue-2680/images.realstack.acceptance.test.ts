@@ -332,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
         const callers: [string, Who][] = [
           ...STAFF_ROLES.map(
             (r) =>
-              [`staff ${r}`, who(id, `U_${r}`, `m_${r}`, "TA")] as [
+              [`staff ${r}`, who(id, `U_${r}`, `m_${r}`, "TA")] satisfies [
                 string,
                 Who,
               ],
@@ -995,7 +995,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const asset = await ownImage();
 
-        const donor = {
+        const donor: Who = {
           sub: "UM",
           headers: {
             "x-asym-tenant": id.TA,

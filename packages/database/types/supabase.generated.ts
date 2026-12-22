@@ -3828,6 +3828,7 @@ export type Database = {
           received_via_connection: boolean;
           references_headers: string[];
           resend_email_id: string;
+          routing_failure_dispatch_id: string | null;
           subject: string | null;
           support_message_id: string | null;
           tenant_id: string | null;
@@ -3861,6 +3862,7 @@ export type Database = {
           received_via_connection?: boolean;
           references_headers?: string[];
           resend_email_id: string;
+          routing_failure_dispatch_id?: string | null;
           subject?: string | null;
           support_message_id?: string | null;
           tenant_id?: string | null;
@@ -3893,6 +3895,7 @@ export type Database = {
           received_via_connection?: boolean;
           references_headers?: string[];
           resend_email_id?: string;
+          routing_failure_dispatch_id?: string | null;
           subject?: string | null;
           support_message_id?: string | null;
           tenant_id?: string | null;
@@ -17695,7 +17698,7 @@ export type Database = {
           p_initiator_type: string | null;
           p_scope_type: string | null;
           p_source: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
           p_title: string | null;
         };
         Returns: string;
@@ -17985,6 +17988,18 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      current_user_suspended_donor_assignments: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string;
+          is_tenant_admin: boolean;
+          role: string;
+          staff_role: string;
+          tenant_id: string;
+          updated_at: string;
+          user_id: string;
+        }[];
+      };
       decide_contribution_change_request: {
         Args: {
           p_confirmed: boolean | null;
@@ -18109,7 +18124,7 @@ export type Database = {
           p_expected_version: number | null;
           p_initiator_id: string | null;
           p_initiator_type: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: number;
       };
@@ -18187,6 +18202,10 @@ export type Database = {
           > | null;
         };
         Returns: boolean;
+      };
+      donor_live_recurring_commitments: {
+        Args: { p_limit?: number | null; p_tenant: string };
+        Returns: Json;
       };
       donor_own_avatar_state: {
         Args: Record<PropertyKey, never>;
@@ -18667,6 +18686,14 @@ export type Database = {
           p_parsed_text: string | null;
           p_references_headers: string[] | null;
           p_status: string | null;
+        };
+        Returns: Json;
+      };
+      inbound_email_record_routing_failure: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
         };
         Returns: Json;
       };
@@ -21167,7 +21194,7 @@ export type Database = {
           p_enabled: boolean | null;
           p_initiator_id: string | null;
           p_initiator_type: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: undefined;
       };
@@ -21203,7 +21230,7 @@ export type Database = {
           p_expected_state_version: number | null;
           p_reason: string | null;
           p_switch_key: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -21827,6 +21854,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      support_retry_inbound_routing: {
+        Args: {
+          p_expected_dispatch_id: string | null;
+          p_inbound_email_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       support_run_macro: {
         Args: {
           p_conversation_id: string | null;
@@ -22068,7 +22103,7 @@ export type Database = {
           p_expected_version: number | null;
           p_initiator_id: string | null;
           p_initiator_type: string | null;
-          p_tenant_id: string | null;
+          p_tenant_id: string;
           p_title: string | null;
         };
         Returns: number;

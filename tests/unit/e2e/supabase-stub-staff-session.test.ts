@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -91,6 +92,10 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${port}`;
 });
 
+beforeEach(() => {
+  allowUnitLoopback(base);
+});
+
 afterAll(async () => {
   if (stub && stub.exitCode === null) {
     stub.kill("SIGTERM");
@@ -138,7 +143,9 @@ async function checkStaffSession(
     ),
   });
 
-  return { status: response.status, body: (await response.json()) as unknown };
+  const reply: unknown = await response.json();
+
+  return { status: response.status, body: reply };
 }
 
 async function control(
@@ -151,7 +158,9 @@ async function control(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-  return { status: response.status, body: (await response.json()) as unknown };
+  const reply: unknown = await response.json();
+
+  return { status: response.status, body: reply };
 }
 
 function activeSession(sessionId: string) {
@@ -328,6 +337,7 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
   });
 
   afterAll(async () => {
+    allowUnitLoopback(base);
     await control("/__stub/reset");
   });
 
