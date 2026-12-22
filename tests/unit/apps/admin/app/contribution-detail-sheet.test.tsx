@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+  NO_STAGED_GIFT_NEXT_STEP,
+  NO_STAGED_GIFT_REASON,
+} from "@asym/api/admin/contribution-operations/catalog";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   createLocaleFormatters,
@@ -241,24 +245,20 @@ describe("ContributionDetailSheet staged gift workflow", () => {
     {
       actionType: "approve_staged_gift" as const,
       available: false,
-      blockedReason:
-        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
-      nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
+      blockedReason: NO_STAGED_GIFT_REASON,
+      nextStep: NO_STAGED_GIFT_NEXT_STEP,
       riskLevel: "low" as const,
     },
     {
       actionType: "resend_receipt" as const,
       available: false,
-      blockedReason:
-        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
-      nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
+      blockedReason: NO_STAGED_GIFT_REASON,
+      nextStep: NO_STAGED_GIFT_NEXT_STEP,
       riskLevel: "low" as const,
     },
   ];
 
-  it("explains blocked workflow actions without implying the donation is invalid", () => {
+  it("explains why an unstaged gift is read-only without suggesting a duplicate entry", () => {
     const contribution = {
       ...firstContribution,
       stagedGiftId: null,
@@ -274,10 +274,13 @@ describe("ContributionDetailSheet staged gift workflow", () => {
       />,
     );
 
-    expect(view.getByText(/no staged gift workflow record/i)).toBeTruthy();
-    expect(
-      view.getByText(/donation is valid and shown read-only/i),
-    ).toBeTruthy();
+    const note = view.getByRole("note");
+    expect(note.textContent).toMatch(/no finance review record/i);
+    expect(note.textContent).toMatch(/approve it or send a receipt/i);
+    expect(note.textContent).toMatch(/the gift record is valid and read-only/i);
+    expect(note.textContent).toMatch(/check its payment status/i);
+    expect(note.textContent).toMatch(/don't enter the gift again/i);
+    expect(note.textContent).not.toMatch(/donation|staged gift|import|create/i);
 
     expect(view.queryByRole("button", { name: /send receipt/i })).toBeNull();
     expect(view.queryByRole("button", { name: /approve/i })).toBeNull();
@@ -1045,14 +1048,13 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("shows Being reissued in the staff file field and no download for the held file", async () => {
     const prior = globalThis.fetch;
-    globalThis.fetch = vi.fn(async () =>
+    globalThis.fetch = async () =>
       Response.json({
         state: "pending",
         reason: "awaiting_safe_reissue",
         receiptNumber: 51,
         factsVersion: 2,
-      }),
-    ) as typeof fetch;
+      });
 
     try {
       const view = render(

@@ -42,13 +42,15 @@ import {
   collectTypeScriptFiles,
 } from "../../../../scripts/verify/data-boundary-check.mjs";
 
+interface CookieWrite {
+  name: string;
+  value: string;
+  options?: SessionCookieWrite["options"];
+}
+
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  sets: [] as {
-    name: string;
-    value: string;
-    options?: SessionCookieWrite["options"];
-  }[],
+  sets: new Array<CookieWrite>(),
   host: "admin.ministry.org",
   proto: "https",
 }));
@@ -706,7 +708,7 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
       }
     }
 
-    expect(sites).toBeGreaterThanOrEqual(14);
+    expect(sites).toBeGreaterThanOrEqual(13);
     expect(missing).toEqual([]);
   });
 

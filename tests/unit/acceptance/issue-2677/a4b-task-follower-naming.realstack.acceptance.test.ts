@@ -561,16 +561,24 @@ describe.skipIf(!ADMIN_URL)(
       const [sql, params, keep] = reader(args);
       const columns: string[] = [];
       const filters: [string, unknown][] = [];
+      const after: [string, string][] = [];
+      let limit = Number.POSITIVE_INFINITY;
 
       for (const [column, value] of paramsIn) {
         if (column === "select") {
           columns.push(...value.split(",").map((item) => item.trim()));
+        } else if (column === "limit") {
+          limit = Number(value);
         } else if (value.startsWith("eq.")) {
           filters.push([column, value.slice(3)]);
+        } else if (value.startsWith("gt.")) {
+          after.push([column, value.slice(3)]);
         } else if (column !== "order") {
           throw new Error(`Unexpected reader filter ${column}`);
         }
       }
+
+      const byId = paramsIn.get("order") === "id.asc";
 
       return Promise.resolve().then(async (): Promise<ReaderResult> => {
         const outcome = await asCaller<Row>(ctxA, sql, params, keep);
@@ -588,9 +596,15 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const rows = outcome.rows
-          .filter((row) =>
-            filters.every(([column, value]) => row[column] === value),
+          .filter(
+            (row) =>
+              filters.every(([column, value]) => row[column] === value) &&
+              after.every(([column, value]) => String(row[column]) > value),
           )
+          .toSorted((left, right) =>
+            byId ? String(left.id).localeCompare(String(right.id)) : 0,
+          )
+          .slice(0, limit)
           .map((row) =>
             columns.length === 0
               ? row

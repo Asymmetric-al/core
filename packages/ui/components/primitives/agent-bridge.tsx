@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import { runDetached } from "../../lib/detached";
-import { isCallable } from "../../lib/guards";
+import { isCallable, isObjectValue } from "../../lib/guards";
 
 import type {
   AgentAction,
@@ -59,7 +59,7 @@ type BridgeState = {
 const STATE = Symbol.for("asym.ui.agent-bridge");
 
 function bridgeState(): BridgeState {
-  const host = document as Document & { [STATE]?: BridgeState };
+  const host: Document & { [STATE]?: BridgeState } = document;
 
   return (host[STATE] ??= { grants: new Set() });
 }
@@ -139,11 +139,17 @@ export function getAgentBridge(): Promise<AgentBridgeHandle> {
 
 // The feature check UI SDK documents for WebMCP registration.
 function hasWebMcp() {
-  const { modelContext } = document as Document & {
-    modelContext?: { registerTool?: unknown };
-  };
+  if (!("modelContext" in document)) {
+    return false;
+  }
 
-  return isCallable(modelContext?.registerTool);
+  const { modelContext } = document;
+
+  return (
+    isObjectValue(modelContext) &&
+    "registerTool" in modelContext &&
+    isCallable(modelContext.registerTool)
+  );
 }
 
 async function registerBridgeTools(state: BridgeState) {

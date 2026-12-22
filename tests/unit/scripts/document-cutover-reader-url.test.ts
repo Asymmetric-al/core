@@ -6,6 +6,7 @@
  * only ever reach the URL's listener, and must leave process.env as it was.
  */
 
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { createServer } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +40,8 @@ async function listener(): Promise<Listener> {
   if (!(address instanceof Object)) {
     throw new TypeError("Expected a TCP listener");
   }
+
+  allowUnitLoopback(`http://127.0.0.1:${address.port}`);
 
   return {
     port: address.port,

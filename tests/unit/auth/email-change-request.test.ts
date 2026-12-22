@@ -38,8 +38,9 @@ vi.hoisted(() => {
 
 const unexpected: string[] = [];
 
+let signedInPerson: { id: string; email: string } | null = null;
+
 const h = vi.hoisted(() => ({
-  person: null as { id: string; email: string } | null,
   check:
     vi.fn<
       typeof import("../../../packages/api/src/auth/password").checkCurrentPassword
@@ -146,10 +147,10 @@ function ask(
 
   const incoming = new Headers(message.headers);
 
-  if (h.person) {
+  if (signedInPerson) {
     incoming.set(
       "cookie",
-      `__Host-sb-mail-auth-token=${cookieFor(h.person.id)}`,
+      `__Host-sb-mail-auth-token=${cookieFor(signedInPerson.id)}`,
     );
   }
 
@@ -197,9 +198,9 @@ beforeEach(() => {
         senderRequest.url === "https://mail.example.test/auth/v1/user" &&
         senderRequest.headers.get("apikey") === "fixture" &&
         senderRequest.headers.get("authorization") === `Bearer ${token}` &&
-        h.person
+        signedInPerson
       ) {
-        return Response.json(h.person);
+        return Response.json(signedInPerson);
       }
 
       if (
@@ -237,7 +238,7 @@ beforeEach(() => {
 
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  h.person = { id: USER, email: CURRENT };
+  signedInPerson = { id: USER, email: CURRENT };
 
   for (const fn of [
     h.check,
@@ -374,7 +375,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(response.status, JSON.stringify(body)).toBe(400);
     }
 
-    h.person = null;
+    signedInPerson = null;
     expect((await change()).status).toBe(401);
     expect(h.check).not.toHaveBeenCalled();
     expect(requests.scheduled()).toEqual([]);

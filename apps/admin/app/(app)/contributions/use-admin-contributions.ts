@@ -4,9 +4,9 @@ import { adminContributionsListAnswerSchema } from "@asym/api/admin/contribution
 import type { AdminContributionsListAnswer } from "@asym/api/admin/contributions/answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 
-import { mockContributions } from "./data";
 import { ADMIN_CONTRIBUTIONS_LOAD_CEILING } from "./hub-model";
 import { runDetached } from "../_lib/route-guards";
 
@@ -32,15 +32,6 @@ type ContributionsPageCursor = string | null;
 
 function cloneContribution(contribution: Contribution): Contribution {
   return { ...contribution };
-}
-
-/**
- * Fixture loader with no network I/O: clones `mockContributions` so each
- * caller gets its own rows. Only unit tests call it; the hub reads
- * `GET /api/admin/contributions` (`readListPage` below).
- */
-export function loadMockAdminContributions(): Contribution[] {
-  return mockContributions.map(cloneContribution);
 }
 
 async function readListPage(
@@ -162,10 +153,13 @@ const PAGE_RETRY_DELAY_MS = 750;
 export function useAdminContributions(): AdminContributionsList {
   const query = useInfiniteQuery({
     queryKey: ADMIN_CONTRIBUTIONS_QUERY_KEY,
-    queryFn: ({ pageParam, signal }) => readListPage(pageParam, signal),
-    initialPageParam: null as ContributionsPageCursor,
-    getNextPageParam: (lastPage, pages, lastCursor) =>
-      nextListCursor(lastPage, pages, lastCursor),
+    queryFn: ({
+      pageParam,
+      signal,
+    }: QueryFunctionContext<QueryKey, ContributionsPageCursor>) =>
+      readListPage(pageParam, signal),
+    initialPageParam: null,
+    getNextPageParam: nextListCursor,
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,

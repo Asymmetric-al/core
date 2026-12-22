@@ -144,13 +144,13 @@ describe("one submission key for each CRM note the screen submits", () => {
 
     replies.push(lost, lost, saved, saved);
 
-    await attempt(() =>
-      result.current.createNote({
-        title: "Visit",
-        body: "Family is well.",
-        visibility: undefined,
-      }),
-    );
+    const note = {
+      title: "Visit",
+      body: "Family is well.",
+      visibility: undefined,
+    };
+
+    await attempt(() => result.current.createNote(note));
     await attempt(() =>
       result.current.createNote({
         body: "Family is well.",

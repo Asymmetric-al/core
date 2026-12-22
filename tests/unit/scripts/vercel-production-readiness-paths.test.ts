@@ -17,7 +17,7 @@ describe("production readiness for serving under paths", () => {
 
   function inspect(
     app: string,
-    values: Record<string, string>,
+    values: Record<string, string | undefined>,
     envTypes: Record<string, string> = {},
   ) {
     const project = PROJECTS.find((p) => p.key === app);
@@ -118,8 +118,9 @@ describe("production readiness for serving under paths", () => {
   });
 
   it("probes the dashboard migration route on its own origin with its own bypass", async () => {
-    const request = vi.fn(async (_url: string, _init?: RequestInit) =>
-      Response.json({ status: "ok", release: { commit: "built" } }),
+    const request = vi.fn(
+      async (_url: URL | RequestInfo, _init?: RequestInit) =>
+        Response.json({ status: "ok", release: { commit: "built" } }),
     );
 
     const admin = PROJECTS.find((p) => p.key === "admin");
@@ -201,16 +202,19 @@ describe("readiness compares the switch state each app reports", () => {
   }
 
   it("reads the state an app reports beside its commit", async () => {
-    const request = vi.fn(async (_url: string, _init?: RequestInit) =>
-      Response.json({
-        status: "ok",
-        release: { commit: "built", serveUnderPaths: false },
-      }),
+    const request = vi.fn(
+      async (_url: URL | RequestInfo, _init?: RequestInit) =>
+        Response.json({
+          status: "ok",
+          release: { commit: "built", serveUnderPaths: false },
+        }),
     );
 
     const project = PROJECTS.find((p) => p.key === "donor");
     assert.isDefined(project);
+
     const health = await readHealth(project, false, true, {}, request);
+
     expect(health?.serveUnderPaths).toBe(false);
   });
 
@@ -285,7 +289,7 @@ const PATH_VALUES = {
 
 function projectReport(
   key: "admin" | "missionary" | "donor",
-  values: Record<string, string>,
+  values: Record<string, string | undefined>,
   releaseCommit: string | null = "built",
 ) {
   return summarizeProjectReadiness({

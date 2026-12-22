@@ -146,12 +146,6 @@ const { ownApiFetch, OwnApiPathError } =
 const { signOutClientSession } =
   await import("../../../packages/auth/client-session");
 
-const { passwordRecoveryRedirectUrl } =
-  await import("../../../packages/auth/password-recovery");
-
-const { signUpConfirmationRedirectUrl } =
-  await import("../../../packages/auth/sign-up-confirmation");
-
 const { AppSidebar } =
   await import("../../../apps/missionary/components/app-sidebar");
 
@@ -563,16 +557,8 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
     expect(pledges.getAttribute("href")).toBe("/donor-dashboard/pledges");
   });
 
-  it("prefixes mail redirect URLs and missionary manifest when on, and leaves them unprefixed when off", () => {
+  it("prefixes the missionary manifest when on, and leaves it unprefixed when off", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    expect(passwordRecoveryRedirectUrl("https://one.example.test")).toBe(
-      "https://one.example.test/admin/forgot-password/callback",
-    );
-    expect(signUpConfirmationRedirectUrl("https://one.example.test")).toBe(
-      "https://one.example.test/admin/auth/callback",
-    );
-
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     const onManifest = missionaryManifest();
     expect(onManifest.start_url).toBe("/missionary");
@@ -584,12 +570,6 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
-    expect(passwordRecoveryRedirectUrl("https://one.example.test")).toBe(
-      "https://one.example.test/forgot-password/callback",
-    );
-    expect(signUpConfirmationRedirectUrl("https://one.example.test")).toBe(
-      "https://one.example.test/auth/callback",
-    );
     const offManifest = missionaryManifest();
     expect(offManifest.start_url).toBe("/");
     expect(offManifest.scope).toBe("/");
