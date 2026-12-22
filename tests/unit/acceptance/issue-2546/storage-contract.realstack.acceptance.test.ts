@@ -527,7 +527,10 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
   describe("guarded data path", () => {
     const client: WorkflowClaimsClient = {
-      rpc: async (_name: string, args: Record<string, string | number>) => {
+      rpc: async (
+        _name: string,
+        args: Record<string, string | number | null | undefined>,
+      ) => {
         const input = z
           .object({
             p_tenant_id: z.string(),
