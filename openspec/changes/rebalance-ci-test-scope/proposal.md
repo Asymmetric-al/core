@@ -53,7 +53,7 @@ assigned by the program's gap check (issue #2711).
   directory with its "no tests executed" guard. Real-database acceptance files
   keep running in `migrate`.
 - **Unit tests run in three shards.** `test-unit` becomes a matrix of three
-  shards (`bun run test:unit --shard=<i>/3`, `fail-fast: false`). Every unit
+  shards (`bun run test:unit --no-coverage --shard=<i>/3`, `fail-fast: false`). Every unit
   test still runs on every event; Vitest assigns each file to exactly one
   shard. `ci-gate` reads the matrix result, which is `success` only when every
   shard succeeded. The slowest shard job is predicted at about 7 minutes,

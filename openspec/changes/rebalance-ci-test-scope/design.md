@@ -86,8 +86,8 @@ belongs to the pre-push workstream (#2710), which owns
 `test-unit` runs every file `test:unit` selects (everything Vitest's
 configuration includes except `tests/unit/acceptance/`) on every event,
 whatever a pull request changes. It is a matrix job of three shards: shard
-`i` runs `bun run test:unit --shard=<i>/${{ strategy.job-total }}`, and
-`strategy.job-total` is 3 because the matrix has one dimension, `shard`, with
+`i` runs `bun run test:unit --no-coverage --shard=<i>/${{ strategy.job-total }}`,
+and `strategy.job-total` is 3 because the matrix has one dimension, `shard`, with
 the values 1 to 3. Bun passes `--shard=<i>/3` to the runner, and the runner's
 acceptance rule (§1) reads it as an option, not a filter.
 
@@ -120,10 +120,9 @@ requires `ci-gate`, `e2e-smoke-gate`, `migrate` and `smoke`, so no required
 check name changes. The required-checks guard of `retire-acceptance-byte-pins`
 passes on the sharded workflow.
 
-Coverage: each shard uploads its own `coverage/` as `unit-test-coverage-<i>`,
-covering only that shard's files. Nothing in CI or the repository reads these
-artifacts, so no merged report is built; Vitest's blob reporter and
-`--merge-reports` are the way to build one if it is ever needed.
+Coverage: the shards collect none. Until AL-3537 each uploaded a report of its
+own files, which nothing in CI or the repository read. Vitest's blob reporter
+and `--merge-reports` are the way to build one report if it is ever needed.
 
 Choosing three shards. Per-file test times come from the `test-unit` logs of
 three develop pushes (runs 44258470352, 44245610411 and 44240784778, whose
@@ -437,8 +436,6 @@ about 88 runner-minutes for each push that finished.
   its path hash puts it, so one shard can run longer than the others; the
   model allows for today's slowest file (`supabase-migrations`, 55 to 84 s),
   and the first runs show the real spread.
-- Each coverage artifact covers one shard. Nothing reads them today; a
-  consumer would need a merged report.
 - The runner imports `parseCLI` from `vitest/node`. A Vitest upgrade that
   drops or changes it breaks `test:unit` loudly, never silently, and the
   runner tests check the selection through Vitest itself.

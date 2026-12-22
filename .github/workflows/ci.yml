@@ -313,17 +313,7 @@ jobs:
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run unit tests
-        run: bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      # Each shard's coverage covers only its own files. Nothing merges or
-      # reads these reports; they are kept for inspection.
-      - name: Upload coverage artifact (best effort)
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unit-test-coverage-${{ matrix.shard }}
-          path: coverage/
-          if-no-files-found: ignore
-          retention-days: 7
+        run: bun run test:unit --no-coverage --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   acceptance-tests:
     if: >-
