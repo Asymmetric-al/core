@@ -53,6 +53,13 @@
 -- plan_cache_mode is force_custom_plan, as on
 -- private.tenant_posted_lines_page_rows, so each call is planned with its
 -- arguments and the clauses and sort keys it does not use fall away.
+-- That setting also holds inside every function the reader calls, so the
+-- receipt status clause reads private.staff_receipt_delivery_state through
+-- private.contribution_receipt_status(p_tenant_id uuid, p_donation_id uuid)
+-- (new, SQL, STABLE, SECURITY INVOKER, owner postgres, empty search_path,
+-- plan_cache_mode auto, EXECUTE for no API role): the same scalar subquery,
+-- run with the default plan cache, so the PL/pgSQL function keeps its cached
+-- plans instead of planning its statements again for every gift it checks.
 --
 -- public.staff_filtered_contributions(p_fund_ids uuid[], p_missionary_ids
 -- uuid[], p_receipt_statuses text[]) is replaced in place: it now returns the
@@ -64,7 +71,7 @@
 -- Nothing in the product calls it after this change; it stays until a
 -- contract migration drops it.
 --
--- Expand only: two new functions and one in-place replacement that keeps its
+-- Expand only: three new functions and one in-place replacement that keeps its
 -- signature, return shape, owner and grants. No table, index, policy, grant
 -- on a table or row changes. The REVOKEs are on the new functions only
 -- (their default EXECUTE for PUBLIC), in the transaction that creates them.
@@ -79,6 +86,7 @@
 --   Read-only check, true only once this file has committed:
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('private.contribution_is_anonymous(uuid,uuid,boolean)') IS NOT NULL
+--    AND pg_catalog.to_regprocedure('private.contribution_receipt_status(uuid,uuid)') IS NOT NULL
 --    AND pg_catalog.to_regprocedure('public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)') IS NOT NULL
 --    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef(
 --          'public.staff_filtered_contributions(uuid[],uuid[],text[])'::regprocedure),
@@ -89,7 +97,8 @@
 --
 -- Down: rollback_20270277010000_al2671_fr101_anonymous_giver_contributions.sql
 -- restores public.staff_filtered_contributions as 20270222010000 wrote it and
--- drops public.staff_contribution_list and private.contribution_is_anonymous.
+-- drops public.staff_contribution_list, private.contribution_receipt_status
+-- and private.contribution_is_anonymous.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -121,6 +130,26 @@ $function$;
 
 ALTER FUNCTION private.contribution_is_anonymous(uuid, uuid, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.contribution_is_anonymous(uuid, uuid, boolean)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.contribution_receipt_status(
+  p_tenant_id uuid,
+  p_donation_id uuid
+)
+RETURNS text
+LANGUAGE sql
+STABLE
+SET search_path TO ''
+SET plan_cache_mode TO 'auto'
+AS $function$
+  SELECT (
+    SELECT rs.receipt_status
+      FROM private.staff_receipt_delivery_state(p_tenant_id, p_donation_id) AS rs
+  );
+$function$;
+
+ALTER FUNCTION private.contribution_receipt_status(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.contribution_receipt_status(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE FUNCTION public.staff_contribution_list(
@@ -354,10 +383,7 @@ BEGIN
      AND (
        CASE
          WHEN NOT v_filter_receipts THEN true
-         ELSE (
-           SELECT rs.receipt_status
-             FROM private.staff_receipt_delivery_state(d.tenant_id, d.id) AS rs
-         ) = ANY (p_receipt_statuses)
+         ELSE private.contribution_receipt_status(d.tenant_id, d.id) = ANY (p_receipt_statuses)
        END
      )
      AND (

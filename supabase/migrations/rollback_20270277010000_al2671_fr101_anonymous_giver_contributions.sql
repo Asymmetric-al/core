@@ -2,8 +2,9 @@
 -- public.staff_filtered_contributions returns to the definition
 -- 20270222010000 wrote (read from the catalog with pg_get_functiondef before
 -- 20270277010000 ran), with its owner and grant unchanged, so it again
--- returns donor_id and pledge_id for every gift. public.staff_contribution_list
--- and private.contribution_is_anonymous are dropped. Run it only after the Contributions code that reads
+-- returns donor_id and pledge_id for every gift. public.staff_contribution_list,
+-- private.contribution_receipt_status and private.contribution_is_anonymous
+-- are dropped. Run it only after the Contributions code that reads
 -- public.staff_contribution_list has been rolled back, since that code
 -- answers 500 without it. No table, policy or row changes in either
 -- direction.
@@ -285,6 +286,7 @@ $function$;
 ALTER FUNCTION public.staff_filtered_contributions(uuid[], uuid[], text[]) OWNER TO postgres;
 
 DROP FUNCTION public.staff_contribution_list(uuid[], uuid[], text[], uuid[], text[], text[], text[], text[], date, date, numeric, numeric, boolean, text, uuid[], text, boolean, text, uuid, integer);
+DROP FUNCTION private.contribution_receipt_status(uuid, uuid);
 DROP FUNCTION private.contribution_is_anonymous(uuid, uuid, boolean);
 
 NOTIFY pgrst, 'reload schema';
