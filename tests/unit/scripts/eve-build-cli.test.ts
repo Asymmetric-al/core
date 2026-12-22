@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { execFile, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -299,6 +300,8 @@ describe("named Eve build commands", () => {
         NEXT_PUBLIC_SITE_URL: "https://admin.asymmetric.al",
         NEXT_PUBLIC_MAIN_DOMAIN: "asymmetric.al",
       };
+
+      allowUnitLoopback(baseEnv.NEXT_PUBLIC_SUPABASE_URL);
 
       const runRealDispatcher = async (extraEnv: Record<string, string>) => {
         const harness = `

@@ -253,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(sql);
         await db.query("RELEASE SAVEPOINT wp5_expand_preflight");
 
-        return { code: null as string | null, message: "" };
+        return { code: null, message: "" };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp5_expand_preflight");
         const { code, message } = readPgFailure(error);
@@ -482,11 +482,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const findingsByRoutine = rows.map((row) => ({
         name: row.name,
-        findings: scanText("function.sql", row.def, { columns }) as {
-          table: string;
-          text?: string;
-          uses?: readonly string[];
-        }[],
+        findings: scanText("function.sql", row.def, { columns }),
       }));
 
       const onlyWorkerKeyFindings = (

@@ -147,7 +147,11 @@ function fakeClient(calls: string[], named = true) {
     }
 
     if (rpc && name === "missionary_own_partners") {
-      return Response.json(tables.donors);
+      const after = params.get("id")?.replace(/^gt\./, "");
+
+      return Response.json(
+        tables.donors.filter((row) => after === undefined || row.id > after),
+      );
     }
 
     if (rpc && name === "missionary_own_legacy_adjustments") {

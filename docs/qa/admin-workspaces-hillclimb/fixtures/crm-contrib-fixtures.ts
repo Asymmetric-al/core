@@ -156,10 +156,6 @@ function encodeBase64Url(value: string) {
     .replace(/=+$/g, "");
 }
 
-function compareText(left: string | null, right: string | null) {
-  return (left ?? "").localeCompare(right ?? "");
-}
-
 // ---------------------------------------------------------------------------
 // Reference data: missionaries, funds, staff
 // ---------------------------------------------------------------------------
@@ -3413,6 +3409,7 @@ function buildCrmDetailBody(
       lifetimeGivingCents: donor.total_given,
     },
     timeline,
+    timelineActivityTruncated: false,
   } satisfies CrmDonorDetailResponse;
 
   return detail;
@@ -4174,6 +4171,7 @@ export function buildPopulatedBodies() {
       amountMin: null,
       amountMax: null,
     },
+    searchTruncated: false,
   } satisfies AdminContributionsListResponse;
 
   // The store drops retired issue kinds (CRM posting) before grouping, so
@@ -4310,6 +4308,7 @@ export function buildEmptyBodies() {
         amountMin: null,
         amountMax: null,
       },
+      searchTruncated: false,
     } satisfies AdminContributionsListResponse,
     "GET /api/admin/mission-control/needs-attention": {
       groups: [],

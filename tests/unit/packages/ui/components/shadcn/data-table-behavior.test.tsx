@@ -352,7 +352,6 @@ describe("DataTable pagination", () => {
 
       const selected = await screen.findByRole("option", {
         name: "5",
-        exact: true,
       });
 
       expect(selected.getAttribute("aria-selected")).toBe("true");

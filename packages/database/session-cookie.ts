@@ -168,11 +168,13 @@ export function sessionCookiePolicyForRequest(
 }
 
 export function browserSessionCookiePolicy(): SessionCookiePolicy | null {
-  const place = (
-    globalThis as { location?: { protocol: string; host: string } }
-  ).location;
+  const browser: typeof globalThis & {
+    location?: { protocol: string; host: string };
+  } = globalThis;
 
-  if (!place) {
+  const place = browser.location;
+
+  if (place === undefined || place === null) {
     return null;
   }
 
