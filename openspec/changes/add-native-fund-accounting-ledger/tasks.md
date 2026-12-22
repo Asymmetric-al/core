@@ -29,7 +29,11 @@ need them.
       accounting permission removed, and prove that a planted dependency fails.
 - [ ] 2.6 Record the terms a donor accepts for a gift toward a worker, for every
       entity.
-- [ ] 2.7 Record changes of books and of writer outside the database.
+- [ ] 2.7 Record changes of books and of writer outside the database. After a
+      restore, compare that record with every Legal Entity, also one restored as
+      Not managed.
+- [ ] 2.8 Let an entity enter External books going forward only, and prove that
+      nothing posted before is released to them.
 
 ## 3. External books (Phase 20, needs 2)
 
@@ -38,6 +42,9 @@ need them.
       or refuses access.
 - [ ] 3.2 Confirm that an unknown outcome is settled by reading back and never by
       sending again, and that an import package is a complete alternative.
+- [ ] 3.3 Keep the first live connection off until the record of books and
+      writers and the outside record work in production, and a restore there has
+      been proved to keep money records.
 
 ## 4. The ledger itself (needs 2)
 
@@ -45,7 +52,8 @@ need them.
       books' use of Giving's Funds.
 - [ ] 4.2 Add manual, reversing and opening entries, with previews and approvals.
 - [ ] 4.3 Post releases from group 1, each line with its Fund, and compare the
-      result with the External effect of the same fact.
+      result with the External effect of the same fact. Hold a release that a rule
+      stops, and show Finance the reason.
 - [ ] 4.4 Make the database refuse an entry that is unbalanced, unbalanced within a
       Fund, or changed after posting.
 - [ ] 4.5 Add shadow books and prove that they never deliver, issue, feed a balance
@@ -68,6 +76,12 @@ need them.
 - [ ] 6.3 Race a late gift against a close, in both orders, with nothing lost or
       counted twice.
 - [ ] 6.4 Open any figure down to its sources.
+- [ ] 6.5 Record the entries that exist only in the books, and every opening,
+      close and reopening, outside the database. Refuse a hard close until they
+      are there.
+- [ ] 6.6 Refuse to hard close the last period of a year while a bank or card
+      account is unexplained, also when an earlier month closed on an accepted
+      exception.
 
 ## 7. Bank and cards
 
@@ -80,6 +94,7 @@ need them.
 ## 8. Giving's cash (needs 7)
 
 - [ ] 8.1 Book gifts and fees by Fund, refunds, processor payouts and disputes.
+      Test a dispute after a partial refund, and one over part of a gift.
 - [ ] 8.2 Share a payout that names no gifts, and move the exact rest when a payout
       sweeps everything.
 - [ ] 8.3 Keep deposits of cash and checks refused until Phase 15 ships them.
@@ -105,30 +120,36 @@ need them.
 - [ ] 11.1 Produce Financial Position, Activities, Functional Expenses, Cash Flows,
       the roll-forwards, liquidity and the board package.
 - [ ] 11.2 Issue a statement from an up-to-date hard close only, and reproduce its
-      file and its figures exactly.
+      file and its figures exactly. Record each issued statement outside the
+      database.
 - [ ] 11.3 Explain any figure from its cited sources, and export for auditors and the
       tax preparer.
 
 ## 12. Openings, activation, exits and restore (needs 11)
 
 - [ ] 12.1 Open at the start of a year and in mid-year, for an entity with existing
-      books and for one starting from nothing.
+      books, for one that has gifts in Core and never kept books, and for one
+      starting from nothing. Refuse an opening before a rehearsed close.
 - [ ] 12.2 Activate one entity and prove that its neighbour is untouched.
 - [ ] 12.3 Book once each: a payout that spans the opening, a refund of an earlier
       gift, a gift staged before and approved after, and a correction of something
       the former books booked.
-- [ ] 12.4 Leave Native books with a closing package that another installation can
-      check, and come back with a new opening.
-- [ ] 12.5 Check restored books against their sources and the outside record before
-      they accept a posting. Needs the outside record and proof that money records
-      survive a restore.
+- [ ] 12.4 Leave Native books with a closing package that another installation
+      can check, and come back with a new opening. Correct an error in the
+      former Native book through the new opening balance.
+- [ ] 12.5 Check restored books against their sources and the outside record
+      before they accept a posting. Prove that an entry, opening, close,
+      reopening or issued statement that only the outside record holds is
+      noticed, and that External releases wait after a restore that lost work.
+      Needs the outside record and proof that money records survive a restore.
 - [ ] 12.6 Close a workspace that has Native books. The books stay unchanged.
 
 ## 13. Agents in the books (needs the agent foundation of Phase 31)
 
 - [ ] 13.1 Open to agents the reading, drafting and preparing that the requirements
       allow, and nothing on the list for people.
-- [ ] 13.2 Prove that no agent, with any grant, posts to the books without a person.
+- [ ] 13.2 Prove that no agent, with any grant, posts to the books or sends an
+      External release without a person.
 
 ## 14. Done when
 
@@ -158,5 +179,9 @@ need them.
 - [ ] 15.2 An independent nonprofit CPA has checked the cited accounting standards at
       their source, and that CPA's own reference books match with no difference.
 - [ ] 15.3 The restore rehearsal passes on that installation's production
-      configuration.
+      configuration, within the time and the loss of data that Finance accepts.
 - [ ] 15.4 The owner has decided whether one live External connection must come first.
+- [ ] 15.5 The entity is ready: a signed opening, a rehearsal of one full close,
+      a walkthrough of one redacted month, its policy on foreign items, a decision
+      on deposits of cash and checks until Phase 15 ships, its own payroll and bank
+      files imported, and counsel's answers on records and tax facts.
