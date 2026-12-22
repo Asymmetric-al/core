@@ -20,8 +20,10 @@ const CHECKS_THAT_ONLY_NAME_TESTS = "scripts/verify/";
 
 const DEFAULT_CONFIGS = new Set(["playwright.config.ts", "vitest.config.mts"]);
 
-const JOB_BEHIND_A_REPOSITORY_VARIABLE =
-  /^ {4}if: (?:>-?\n(?: {6,}.*\n)*? {6,})?.*\bvars\./m;
+const START_OF_A_JOB = /^(?= {2}[\w-]+:)/m;
+
+const JOB_THAT_MAY_NEVER_RUN =
+  /^ {4}if: (?:>-?\n(?: {6,}.*\n)*? {6,})?(?:.*\bvars\.|(?:\$\{\{ *)?false\b)/m;
 
 const RUN_STEP = /^( *)(?:- )?run: *(?:[|>][-+]?\n((?:\1 .*\n| *\n)+)|(.+))/gm;
 
@@ -40,7 +42,11 @@ const TEST_GLOB = /[\w*{},./-]*\.(?:test|spec)\.[cm]?[jt]sx?\b/g;
 const TAG = /--grep[= ]["']?(@[\w-]+)/;
 
 const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
-const reasonsSchema = z.record(z.string(), z.string().min(20));
+
+const reasonsSchema = z.record(
+  z.string(),
+  z.string().min(20, "Say why CI leaves it out and how to run it"),
+);
 
 const found = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
@@ -100,9 +106,11 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
   for (const file of files) {
     const text = file.startsWith(".github/workflows/") ? read(file) : "";
 
-    if (!JOB_BEHIND_A_REPOSITORY_VARIABLE.test(text)) {
-      for (const [step, , block, line] of text.matchAll(RUN_STEP)) {
-        visit(step, block ?? line ?? "");
+    for (const job of text.split(START_OF_A_JOB)) {
+      if (!JOB_THAT_MAY_NEVER_RUN.test(job)) {
+        for (const [step, , block, line] of job.matchAll(RUN_STEP)) {
+          visit(step, block ?? line ?? "");
+        }
       }
     }
   }
@@ -138,7 +146,7 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
   return [
     ...unlisted.map(
       (file) =>
-        `${file}: no CI job runs this test. Name it in the command its CI step runs, or list it with a reason in ${manualTestsFile}`,
+        `${file}: no CI job runs this test. Name the file in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
     ),
     ...manual.flatMap((glob) => {
       const listed = tests.filter((file) => path.matchesGlob(file, glob));

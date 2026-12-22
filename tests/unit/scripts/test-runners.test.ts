@@ -40,7 +40,7 @@ const workflow = (run: string, gate = "") =>
   `jobs:\n  browser:\n${gate}    steps:\n      - run: ${run}\n`;
 
 const SPEC = "tests/e2e/checkout.spec.ts";
-const UNRUN = `${SPEC}: no CI job runs this test. Name it in the command its CI step runs, or list it with a reason in ${manualTestsFile}`;
+const UNRUN = `${SPEC}: no CI job runs this test. Name the file in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`;
 
 describe("every test file runs in CI or is a listed manual tool (AL-3537)", () => {
   it("holds for this repository", () => {
@@ -125,10 +125,25 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
         "    if: >-\n      vars.PILOT == '1' &&\n      github.event_name == 'push'\n",
       ),
     ],
+    [
+      "a job switched off",
+      workflow(`node cli.js test ${SPEC}`, "    if: false\n"),
+    ],
   ])("does not count %s as a runner", (_label, text) => {
     expect(
       problemsOf({ ".github/workflows/ci.yml": text, [SPEC]: "" }),
     ).toEqual([UNRUN]);
+  });
+
+  it("judges each job alone: one that waits for a repository variable hides no other", () => {
+    const pilot = workflow("true", "    if: vars.PILOT == '1'\n");
+
+    expect(
+      problemsOf({
+        ".github/workflows/ci.yml": `${pilot}  checks:\n    steps:\n      - run: node cli.js test ${SPEC}\n`,
+        [SPEC]: "",
+      }),
+    ).toEqual([]);
   });
 
   it("keeps the manual list true: a gone test and one CI runs are both reported", () => {
