@@ -45,6 +45,10 @@ function showSettings() {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string) => {
+    if (path === "/api/auth/session?profile=1") {
+      return Response.json({ user: { id: "donor", email: null } });
+    }
+
     unexpected.push(path);
     throw new Error(path);
   });
@@ -93,7 +97,7 @@ test("keeps the contact fields together and tightens only the row gap on touch p
   expect(gaps(contactGrid)).toEqual(["gap-4", "pointer-coarse:max-sm:gap-y-2"]);
 });
 
-test("puts the read-only sign-in email after the fields people can edit", () => {
+test("puts the read-only sign-in email after the editable fields and never substitutes a contact", async () => {
   showSettings();
 
   const phone = screen.getByRole("textbox", { name: "Phone" });
@@ -101,6 +105,9 @@ test("puts the read-only sign-in email after the fields people can edit", () => 
   expect(
     phone.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(email.textContent).toContain("Loading…");
+  await screen.findByText("Unavailable");
+  expect(email.textContent).not.toContain("fixture@example.test");
 });
 
 // Each field is tied to its visible label by `for`/`id`, which assistive
@@ -127,9 +134,7 @@ test.each([
     try {
       showSettings();
       const email = screen.getByRole("group", { name: "Sign-in email" });
-      expect(email.textContent).toContain(
-        "Receipts go here. Change it under Security.",
-      );
+      expect(email.textContent).toContain("Change it under Security.");
       expect(email.textContent).not.toContain(
         "Your organization can change it.",
       );
