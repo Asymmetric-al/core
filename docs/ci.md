@@ -98,6 +98,15 @@ Two limits:
   waiting. The newer commit contains the earlier one, so its tests cover both,
   and each push keeps its own red `queue-proof`.
 
+A failure on `develop` reaches a person through one GitHub issue, "Checks
+failing on develop". GitHub emails only whoever started a run, and the merge
+queue's bot starts these. Every hour `.github/workflows/develop-alert.yml` looks
+for failed runs on `develop` that the issue does not list yet, whatever started
+them. It opens or reopens the issue and adds one comment that mentions the owner
+and lists them. Close the issue when `develop` is green. It is silent about a
+cancelled run, and GitHub also reports a job that reached its time limit as
+cancelled.
+
 The three workflows have no `develop` push trigger, rather than jobs that skip
 there, because GitHub counts a skipped job as a pass: on a release pull
 request, which shares its commit with `develop`, it could hide a failed check.

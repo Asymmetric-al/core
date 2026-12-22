@@ -145,6 +145,30 @@ SHALL fail the CI Integration run.
 - **WHEN** `test-e2e` fails on a push to `develop`
 - **THEN** the CI Integration run of that push fails, and no merge is blocked
 
+### Requirement: A failure on develop reaches a person
+
+Every hour CI SHALL report each failed run on `develop` that it has not
+reported yet, in one GitHub issue that all of them share. The alert SHALL run
+no repository code, SHALL write nothing but issues, and SHALL say nothing about
+a cancelled run or a pull request.
+
+#### Scenario: The first failure
+
+- **WHEN** a run on `develop` failed and the issue does not exist
+- **THEN** the alert opens it and adds a comment that mentions the owner and
+  names the workflow, the commit and the run
+
+#### Scenario: A later failure
+
+- **WHEN** another run on `develop` failed and the issue exists, open or closed
+- **THEN** the alert leaves it open with one new comment that lists only the
+  failures it did not list before, and opens no second issue
+
+#### Scenario: Nothing new failed
+
+- **WHEN** the issue already lists every failed run
+- **THEN** the alert writes nothing, and a closed issue stays closed
+
 ### Requirement: Every unit test runs before every merge, in shards
 
 The unit-test job SHALL run every unit test file outside the acceptance

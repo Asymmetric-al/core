@@ -183,6 +183,15 @@
       workflow to the Shadscan report, with a test that fails when a group on
       the workflow or on `queue-proof` comes back. Point the README badge at
       `develop-landed.yml`.
-- [ ] 13.5 After the merge, confirm on GitHub that the first push to `develop`
+- [x] 13.5 Remove `continue-on-error` from `test-e2e`, and invert the two pins
+      that required it.
+- [x] 13.6 Add `develop-alert.yml`. `tests/unit/workflows/develop-alert.test.ts`
+      runs it against a stand-in GitHub: a first failure, an open and a closed
+      issue, nothing new, runs it must ignore, and a failed read. Break each
+      rule once; all 18 breaks fail a test.
+- [ ] 13.7 After the merge, start `develop-alert.yml` by hand while a run of the
+      last day has failed. Confirm that the issue opens, that its owner gets an
+      email, and that a second start adds nothing.
+- [ ] 13.8 After the merge, confirm on GitHub that the first push to `develop`
       passes `queue-proof`, updates the Shadscan tracking issue and starts
       none of the three workflows.

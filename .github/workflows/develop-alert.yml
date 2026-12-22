@@ -1,0 +1,44 @@
+# Tells a person when a run on develop fails. GitHub emails only whoever
+# started a run, and the merge queue's bot starts these (AL-3537, docs/ci.md).
+#
+# One issue holds every failure. Each hour this adds one comment with the failed
+# runs that the issue does not list yet, so a late or missed hour loses none of
+# the last day. A timer, because the runner guard (rule R3) lets no workflow_run
+# workflow write. It checks out nothing and runs no repository code.
+name: Develop alert
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Report new failures in the one issue
+        run: |
+          # A release pull request also counts as develop, its head branch.
+          failed=$(gh api "repos/$GH_REPO/actions/runs?branch=develop&status=failure&created=%3E%3D$(date -u -d '1 day ago' +%F)&per_page=100" --jq '.workflow_runs[] | select(.event != "pull_request") | "- \(.name) at \(.head_sha): \(.html_url)"')
+          [ -n "$failed" ] || exit 0
+          marker='<!-- develop-alert -->'
+          issues=$(gh api "repos/$GH_REPO/issues?creator=app/github-actions&state=all&per_page=100" --jq ".[] | select(.body // \"\" | contains(\"$marker\")) | .number")
+          issue=${issues%%$'\n'*}
+          if [ -z "$issue" ]; then
+            body=$(printf '%s\nEach comment lists runs that failed on develop. Close this issue when develop is green. The next failure reopens it.' "$marker")
+            issue=$(gh api "repos/$GH_REPO/issues" -f title='Checks failing on develop' -f body="$body" -f 'labels[]=type:bug' -f 'labels[]=complexity:medium' -f 'labels[]=status:todo' --jq .number)
+            gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f title="AL-$issue: Checks failing on develop" --silent
+          fi
+          reported=$(gh api --paginate "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq '.[].body')
+          new=$(grep -vxFf <(printf '%s\n' "$reported") <<< "$failed") || exit 0
+          gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f state=open --silent
+          gh api "repos/$GH_REPO/issues/$issue/comments" -f body="@cobmojo these runs failed on develop:"$'\n\n'"$new" --silent

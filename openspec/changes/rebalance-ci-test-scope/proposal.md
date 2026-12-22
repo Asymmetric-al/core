@@ -95,7 +95,9 @@ assigned by the program's gap check (issue #2711).
   ran them on the same commit. A new workflow, `develop-landed.yml`, checks
   that all eight required checks succeeded there, and starts the three
   workflows and fails when they did not. It also updates the Shadscan tracking
-  issue, which only a `develop` push does (`design.md` §9).
+  issue, which only a `develop` push does (`design.md` §9). A failed `test-e2e`
+  now fails that push's CI Integration run, and `develop-alert.yml` reports any
+  failure on `develop` in one GitHub issue.
 - **Accuracy fixes.** A misleading comment about where instant-navigation
   compliance is enforced is corrected; `docs/ci.md` and the contributor
   documents describe the new placement.
