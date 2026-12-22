@@ -199,7 +199,7 @@ export function AddPartnerDialog({
               {(field) => (
                 <field.SelectField
                   label="Expected giving frequency"
-                  description="What you expect from this partner. It doesn't set up a recurring gift."
+                  description="What you expect from this partner. It doesn’t set up a recurring gift."
                   options={PARTNER_FREQUENCY_OPTIONS}
                   placeholder="Choose one"
                 />

@@ -297,6 +297,47 @@ describe("open partner's giving summary", () => {
   );
 
   it.each([
+    ["with no gifts", "Roster Partner A", {}, "No gifts yet"],
+    [
+      "who gives anonymously",
+      "Anonymous partner",
+      { is_anonymous: true },
+      "Gifts aren’t shown for anonymous partners",
+    ],
+    [
+      "whose last gift is dated but not listed",
+      "Roster Partner A",
+      { last_gift_date: "2026-03-11T12:00:00Z" },
+      "No giving history available",
+    ],
+  ])(
+    "says what an empty Giving tab means for a partner %s, and promises no gift will appear once recorded (FR-98, FR-99)",
+    async (_label, shownName, overrides, title) => {
+      fixture.rows = [
+        { ...partner("r21-a", "Roster Partner A"), ...overrides },
+      ];
+      giveTheTableRoom();
+      await renderPartners(
+        <>
+          <DonorsPageRoster />
+          <DonorsPageDetail />
+        </>,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: new RegExp(shownName, "u"),
+        }),
+      );
+      await screen.findByRole("heading", { name: shownName });
+      fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
+
+      const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
+      await expect(giving.findByText(title)).resolves.toBeTruthy();
+      expect(giving.queryByText(/recorded/i)).toBeNull();
+    },
+  );
+
+  it.each([
     ["Monthly", "Monthly"],
     ["Irregular", "Irregular or not known"],
     ["", "Not known"],

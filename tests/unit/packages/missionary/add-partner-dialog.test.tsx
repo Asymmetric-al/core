@@ -240,7 +240,7 @@ describe("AddPartnerDialog public form behavior", () => {
     const help = expectedGiving().getAttribute("aria-describedby");
     assert.isNotNull(help);
     expect(document.querySelector(`[id="${help}"]`)?.textContent).toBe(
-      "What you expect from this partner. It doesn't set up a recurring gift.",
+      "What you expect from this partner. It doesn’t set up a recurring gift.",
     );
 
     fireEvent.change(screen.getByLabelText("Name"), {

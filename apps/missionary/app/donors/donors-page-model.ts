@@ -310,3 +310,11 @@ export function noGiftDateLabel(donor: Donor) {
     ? "—"
     : "No gifts yet";
 }
+
+export function emptyGivingTitle(donor: Donor) {
+  if (donor.is_anonymous) {
+    return "Gifts aren’t shown for anonymous partners";
+  }
+
+  return donor.last_gift_date ? "No giving history available" : "No gifts yet";
+}

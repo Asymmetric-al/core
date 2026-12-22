@@ -67,6 +67,7 @@ import { DonorsPageDetailContact } from "./donors-page-detail-contact";
 import { DonorsPageDetailOverview } from "./donors-page-detail-overview";
 import { DonorsPageDetailRecurring } from "./donors-page-detail-recurring";
 import {
+  emptyGivingTitle,
   getDonorCallHref,
   getDonorCallUnavailableReason,
   getDonorEmailHref,
@@ -805,12 +806,8 @@ export function DonorsPageDetail() {
                           <Empty className="py-12">
                             <EmptyHeader>
                               <EmptyTitle>
-                                No giving history available
+                                {emptyGivingTitle(selectedDonor)}
                               </EmptyTitle>
-                              <EmptyDescription>
-                                Gift activity will appear here once donations
-                                are recorded.
-                              </EmptyDescription>
                             </EmptyHeader>
                           </Empty>
                         }
