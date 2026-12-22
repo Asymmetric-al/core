@@ -63,7 +63,7 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 #### Scenario: An answer arrives after the role ended
 
 - **GIVEN** a page asked for a record while its assignment was live
-- **WHEN** the assignment ends and the answer arrives afterwards
+- **WHEN** the assignment ends and the whole answer has arrived only after the page ended, or more than 2 seconds after it was asked for
 - **THEN** the page does not show the record
 
 #### Scenario: A person holds a role in two organizations
@@ -83,4 +83,4 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 
 - **WHEN** an open page cannot learn whether its assignment is live
 - **THEN** the page stays open
-- **AND** an answer that took longer than 2 seconds to arrive is not shown until the assignment is confirmed
+- **AND** an answer whose last part arrived more than 2 seconds after it was asked for is not shown until the assignment is confirmed

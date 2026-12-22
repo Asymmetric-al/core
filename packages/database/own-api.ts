@@ -110,12 +110,30 @@ async function answerInScope(
   }
 }
 
-async function confirmedRead(response: Response): Promise<Response> {
-  if (!confirmAssignment) {
+async function readToEnd(response: Response): Promise<Response> {
+  await response.clone().arrayBuffer();
+
+  return response;
+}
+
+async function confirmedRead(
+  response: Response,
+  sentAt: number,
+  caller: AbortSignal | null | undefined,
+): Promise<Response> {
+  const confirm = confirmAssignment;
+
+  if (!confirm) {
     return response;
   }
 
-  const live = await confirmAssignment();
+  const answer = await answerInScope(readToEnd(response), caller);
+
+  if (answer !== response || performance.now() - sentAt <= SLOW_READ_MS) {
+    return answer;
+  }
+
+  const live = await confirm();
 
   if (isDocumentScopeRetired()) {
     return refused();
@@ -203,10 +221,8 @@ export function ownApiFetch(
       retireDocumentScope();
     }
 
-    return guardedRead &&
-      response.ok &&
-      performance.now() - sentAt > SLOW_READ_MS
-      ? confirmedRead(response)
+    return guardedRead && response.ok
+      ? confirmedRead(response, sentAt, init.signal)
       : response;
   });
 }

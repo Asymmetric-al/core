@@ -22,6 +22,8 @@ import type { SentRequest } from "./assignment-watch-fixture";
 
 const CARE = "/api/admin/member-care/private-notes";
 
+type BodyController = ReadableStreamDefaultController<Uint8Array>;
+
 beforeEach(() => startBrowser("hidden"));
 
 afterEach(() => {
@@ -41,6 +43,45 @@ function answerAfter(ms: number, answer = care) {
         setTimeout(() => resolve(answer()), ms);
       }),
     );
+}
+
+const HEADERS_MS = 40;
+const LATE_NOTE = '{"content":"late private care note"}';
+
+function bodyEndsAfter(ms: number, end?: (body: BodyController) => void) {
+  server.other = ({ signal }) =>
+    new Promise((resolve) => {
+      setTimeout(() => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const text = new TextEncoder().encode(LATE_NOTE);
+            controller.enqueue(text.slice(0, 12));
+
+            const rest = setTimeout(() => {
+              if (end) {
+                end(controller);
+
+                return;
+              }
+
+              controller.enqueue(text.slice(12));
+              controller.close();
+            }, ms - HEADERS_MS);
+
+            signal?.addEventListener("abort", () => {
+              clearTimeout(rest);
+              controller.error(new DOMException("Aborted", "AbortError"));
+            });
+          },
+        });
+
+        resolve(
+          new Response(body, {
+            headers: { "content-type": "application/json", etag: '"note-1"' },
+          }),
+        );
+      }, HEADERS_MS);
+    });
 }
 
 async function expectRefused(response: Response | undefined) {
@@ -336,4 +377,158 @@ describe("a slow read on a watched page (AL-2671, FR-108)", () => {
     expect((await pending).status).toBe(200);
     expect(asked()).toHaveLength(0);
   });
+});
+
+describe("a read whose headers come at once and whose body is slow (AL-2671, FR-108)", () => {
+  it("is discarded, and the page retired, when the assignment ended before the body did", async () => {
+    const page = await openPage();
+    bodyEndsAfter(2500);
+    const pending = page.ownApiFetch(CARE);
+    await elapse(HEADERS_MS);
+    server.assignment = ended;
+    await elapse(2500 - HEADERS_MS - 1);
+    expect(asked()).toHaveLength(0);
+    await elapse(1);
+
+    await expectRefused(await pending);
+    expect(asked()).toHaveLength(1);
+    expect(note()).toBeNull();
+    expect(reloadDocument).toHaveBeenCalledOnce();
+  });
+
+  it("answers 503 when nothing confirms the assignment", async () => {
+    const page = await openPage();
+    bodyEndsAfter(2500);
+    server.assignment = unavailable;
+    const pending = page.ownApiFetch(CARE);
+    await elapse(2500);
+
+    const response = await pending;
+    expect(response.status).toBe(503);
+    await expect(response.text()).resolves.not.toContain("late");
+    expect(asked()).toHaveLength(1);
+    expect(note()).not.toBeNull();
+  });
+
+  it.each([
+    { ms: 2000, questions: 0 },
+    { ms: 2001, questions: 1 },
+  ])(
+    "is delivered whole after $questions questions when the body ends after $ms ms and the assignment is live",
+    async ({ ms, questions }) => {
+      const page = await openPage();
+      bodyEndsAfter(ms);
+      const pending = page.ownApiFetch(CARE);
+      await elapse(ms);
+
+      const response = await pending;
+      expect(response.status).toBe(200);
+      expect(response.headers.get("etag")).toBe('"note-1"');
+      await expect(response.json()).resolves.toEqual({
+        content: "late private care note",
+      });
+      expect(asked()).toHaveLength(questions);
+    },
+  );
+
+  it("answers the refusal when the scope retires while the body arrives, with no wait for the rest", async () => {
+    const page = await openPage();
+    bodyEndsAfter(60_000);
+    const pending = page.ownApiFetch(CARE);
+    await elapse(1000);
+
+    await retire(page);
+
+    await expectRefused(await pending);
+    expect(asked()).toHaveLength(0);
+  });
+
+  it("is an abort, and not a refusal, when its caller drops it while the body arrives", async () => {
+    const page = await openPage();
+    bodyEndsAfter(60_000);
+    const caller = new AbortController();
+
+    const outcome = Promise.allSettled([
+      page.ownApiFetch(CARE, { signal: caller.signal }),
+    ]);
+
+    await elapse(1000);
+    caller.abort();
+
+    await expect(outcome).resolves.toMatchObject([
+      { status: "rejected", reason: { name: "AbortError" } },
+    ]);
+    expect(asked()).toHaveLength(0);
+    expect(note()).not.toBeNull();
+  });
+
+  it("fails as the connection did when the body breaks off", async () => {
+    const page = await openPage();
+    bodyEndsAfter(2500, (body) => body.error(new TypeError("network error")));
+
+    const outcome = Promise.allSettled([page.ownApiFetch(CARE)]);
+
+    await elapse(2500);
+
+    await expect(outcome).resolves.toMatchObject([
+      { status: "rejected", reason: { message: "network error" } },
+    ]);
+    expect(asked()).toHaveLength(0);
+    expect(note()).not.toBeNull();
+  });
+});
+
+describe("what a caller on a watched page can still do with a read (AL-2671, FR-108)", () => {
+  const bytes = Uint8Array.from([0, 255, 128, 10, 13]);
+
+  it.each([
+    {
+      as: "arrayBuffer",
+      read: (response: Response) => response.arrayBuffer(),
+    },
+    {
+      as: "blob",
+      read: async (response: Response) => {
+        const blob = await response.blob();
+        expect(blob.type).toBe("application/pdf");
+
+        return await blob.arrayBuffer();
+      },
+    },
+    {
+      as: "a second clone",
+      read: (response: Response) => response.clone().arrayBuffer(),
+    },
+  ])("read its bytes unchanged as $as", async ({ read }) => {
+    const page = await openPage();
+    answerAfter(
+      2500,
+      () =>
+        new Response(bytes, { headers: { "content-type": "application/pdf" } }),
+    );
+    const pending = page.ownApiFetch(CARE);
+    await elapse(2500);
+
+    const response = await pending;
+    expect(response.bodyUsed).toBe(false);
+    expect(new Uint8Array(await read(response))).toEqual(bytes);
+  });
+
+  it.each([
+    { method: "GET", status: 204 },
+    { method: "HEAD", status: 200 },
+  ])(
+    "get a $status with no body from a slow $method",
+    async ({ method, status }) => {
+      const page = await openPage();
+      answerAfter(2500, () => new Response(null, { status }));
+      const pending = page.ownApiFetch(CARE, { method });
+      await elapse(2500);
+
+      const response = await pending;
+      expect(response.status).toBe(status);
+      await expect(response.text()).resolves.toBe("");
+      expect(asked()).toHaveLength(1);
+    },
+  );
 });

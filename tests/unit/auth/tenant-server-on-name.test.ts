@@ -77,6 +77,18 @@ describe("on, on an organization's name: the document scope", () => {
     });
   });
 
+  it("names a tenant administrator, whose page retires when that ends (AL-2671, FR-108)", async () => {
+    onName("");
+    const auth = authFor(TA, "finance");
+
+    await expect(
+      readDocumentScope({
+        ...auth,
+        assignment: { ...auth.assignment, isTenantAdmin: true },
+      }),
+    ).resolves.toMatchObject({ addressPrefix: "", isTenantAdmin: true });
+  });
+
   it("is the row of the sub-role at /~<sub-role> (base: no scope)", async () => {
     onName("/~finance");
     await expect(readDocumentScope(authFor(TA, "finance"))).resolves.toEqual({
