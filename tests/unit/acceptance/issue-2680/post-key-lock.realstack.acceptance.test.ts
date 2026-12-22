@@ -27,6 +27,9 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 const FILE = "supabase/migrations/20261127090500_wp7_1b_post_key_lock.sql";
 const REVIEW = "supabase/migrations/20261127070000_wp7_1_review.sql";
 
+const LATER_DOWN =
+  "supabase/migrations/rollback_20270401010000_al2911_worker_safety_hold.sql";
+
 const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
 
@@ -513,6 +516,8 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await client.query("begin");
+        await expect(committed()).resolves.toBe(true);
+        await client.query(statements(readFileSync(LATER_DOWN, "utf-8")));
         await expect(committed()).resolves.toBe(true);
         const head = await source();
         expect(head).not.toBe(reviewedBody());
