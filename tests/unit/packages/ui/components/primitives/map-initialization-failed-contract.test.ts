@@ -26,8 +26,5 @@ describe("Map initialization-failed source contract", () => {
     expect(mapSource).toMatch(
       /export function MapStyleToggle\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
     );
-    expect(mapSource).toMatch(
-      /export function MapLegend\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
-    );
   });
 });

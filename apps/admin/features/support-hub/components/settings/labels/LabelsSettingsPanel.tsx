@@ -168,6 +168,7 @@ export function LabelsSettingsPanel() {
               onSaved={editor.close}
               onCancel={editor.requestClose}
               onStateChange={updateGuard}
+              autoFocus={false}
             />
           ) : null}
           <SettingsDiscardConfirmation editor={editor} />

@@ -266,8 +266,7 @@ describe("renderer qualification adapter contract", () => {
 
   it("rejects missing, extra, or rewritten fixed contract fields", () => {
     const missing = buildFixtureContestInput();
-    delete (missing as Partial<RendererQualificationCharterInput>)
-      .adapter_contract;
+    expect(Reflect.deleteProperty(missing, "adapter_contract")).toBe(true);
     expect(issueCodes(missing)).toContain("protocol_fixed_field_changed");
 
     const source = buildFixtureContestInput();
@@ -286,9 +285,9 @@ describe("renderer qualification adapter contract", () => {
     expect(issueCodes(extra)).toContain("protocol_fixed_field_changed");
 
     const wrongVersion = buildFixtureContestInput();
-    (
-      wrongVersion.adapter_contract as { contract_version: string }
-    ).contract_version = "phase-18-renderer-adapter-contract/v2";
+    Object.assign(wrongVersion.adapter_contract, {
+      contract_version: "phase-18-renderer-adapter-contract/v2",
+    });
     wrongVersion.adapter_contract_digest = digestRendererAdapterContract(
       wrongVersion.adapter_contract,
     );
@@ -309,11 +308,9 @@ describe("renderer qualification adapter contract", () => {
     );
 
     const contractOnly = structuredClone(frozen);
-    (
-      contractOnly.adapter_contract.authority as {
-        may_issue_receipt: boolean;
-      }
-    ).may_issue_receipt = true;
+    Object.assign(contractOnly.adapter_contract.authority, {
+      may_issue_receipt: true,
+    });
     expect(verifyRendererQualificationCharter(contractOnly).failures).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ code: "digest_mismatch" }),
@@ -329,11 +326,9 @@ describe("renderer qualification adapter contract", () => {
     );
 
     const selfConsistent = structuredClone(frozen);
-    (
-      selfConsistent.adapter_contract.authority as {
-        may_issue_receipt: boolean;
-      }
-    ).may_issue_receipt = true;
+    Object.assign(selfConsistent.adapter_contract.authority, {
+      may_issue_receipt: true,
+    });
     selfConsistent.adapter_contract_digest = digestRendererAdapterContract(
       selfConsistent.adapter_contract,
     );
@@ -351,8 +346,7 @@ describe("renderer qualification adapter contract", () => {
     );
 
     const malformed = structuredClone(frozen);
-    delete (malformed as Partial<FrozenRendererQualificationCharter>)
-      .adapter_contract;
+    expect(Reflect.deleteProperty(malformed, "adapter_contract")).toBe(true);
     expect(() => verifyRendererQualificationCharter(malformed)).not.toThrow();
     expect(verifyRendererQualificationCharter(malformed).valid).toBe(false);
 
@@ -368,11 +362,9 @@ describe("renderer qualification adapter contract", () => {
       "operator-typst",
     );
 
-    (
-      princePacket.adapter_contract.request.compiled_source as {
-        media_type: string;
-      }
-    ).media_type = "mutated";
+    Object.assign(princePacket.adapter_contract.request.compiled_source, {
+      media_type: "mutated",
+    });
 
     expect(typstPacket.adapter_contract).toEqual(
       PHASE_18_RENDERER_ADAPTER_CONTRACT,

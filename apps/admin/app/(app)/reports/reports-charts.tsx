@@ -88,6 +88,7 @@ function ChartSkeleton({ height }: { height: number }) {
 }
 
 const GivingChart = dynamic<{
+  title: string;
   data: GivingByFundPoint[];
   currency: string | null | undefined;
 }>(
@@ -96,9 +97,11 @@ const GivingChart = dynamic<{
       await import("recharts");
 
     function GivingChartInner({
+      title,
       data,
       currency,
     }: {
+      title: string;
       data: GivingByFundPoint[];
       currency: string | null | undefined;
     }) {
@@ -109,6 +112,7 @@ const GivingChart = dynamic<{
           <ChartContainer config={givingConfig} layout="fill">
             <BarChart
               accessibilityLayer
+              aria-label={title}
               data={data}
               layout="vertical"
               margin={{ left: 8, right: 16 }}
@@ -150,17 +154,24 @@ const GivingChart = dynamic<{
   { ssr: false, loading: () => <ChartSkeleton height={288} /> },
 );
 
-const DonorsChart = dynamic<{ data: DonorsByFundPoint[] }>(
+const DonorsChart = dynamic<{ title: string; data: DonorsByFundPoint[] }>(
   async () => {
     const { Bar, BarChart, CartesianGrid, XAxis, YAxis } =
       await import("recharts");
 
-    function DonorsChartInner({ data }: { data: DonorsByFundPoint[] }) {
+    function DonorsChartInner({
+      title,
+      data,
+    }: {
+      title: string;
+      data: DonorsByFundPoint[];
+    }) {
       return (
         <div className="h-72 w-full">
           <ChartContainer config={donorsConfig} layout="fill">
             <BarChart
               accessibilityLayer
+              aria-label={title}
               data={data}
               layout="vertical"
               margin={{ left: 8, right: 16 }}
@@ -229,24 +240,29 @@ export function ReportsCharts({
       : "Load the report again to see this comparison.",
   } as const;
 
+  const givingTitle = `Giving by ${group.singular}`;
+  const donorsTitle = `Donors by ${group.singular}`;
+
   const charts = {
     giving: {
-      title: `Giving by ${group.singular}`,
+      title: givingTitle,
       description: `Net giving, largest first. Period: ${period}.`,
       summary:
         currencyNotice ??
         `Net giving after refunds and corrections. Period: ${period}. ${giving.map((point) => `${point.label}: ${exact.format(point.amount)}`).join("; ")}.`,
       isEmpty: isEmpty || currencyNotice !== null,
       emptyMessage: currencyNotice ?? "No settled giving yet.",
-      body: <GivingChart data={giving} currency={currency} />,
+      body: (
+        <GivingChart title={givingTitle} data={giving} currency={currency} />
+      ),
     },
     donors: {
-      title: `Donors by ${group.singular}`,
+      title: donorsTitle,
       description: `Different donors giving to each ${group.singular}, in the same order. Period: ${period}.`,
       summary: `Distinct donors per ${group.singular}, not an additive total. Period: ${period}. ${donors.map((point) => `${point.label}: ${point.donors.toLocaleString("en-US")} ${point.donors === 1 ? "donor" : "donors"}`).join("; ")}.`,
       isEmpty,
       emptyMessage: "No donors yet.",
-      body: <DonorsChart data={donors} />,
+      body: <DonorsChart title={donorsTitle} data={donors} />,
     },
   } satisfies Record<
     ChartKind,

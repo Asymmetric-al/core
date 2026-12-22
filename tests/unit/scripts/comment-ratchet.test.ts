@@ -178,6 +178,77 @@ describe("the comment ratchet", () => {
     expect(result.output).toContain("packages/api/src/a.ts: 2 -> 3");
   });
 
+  it.each([
+    ["replacement", COMMENTED.replace("// one", "// changed")],
+    ["duplicate", COMMENTED.replace("// one", "// two")],
+    ["false exemption", COMMENTED.replace("// one", "// SAFETY: ?")],
+    ["lower count", "// new\nexport const a = 1;\n"],
+    ["block", COMMENTED.replace("// one", "/* one */")],
+  ])("refuses %s even without count growth, including on write", (_, text) => {
+    const file = "packages/api/src/a.ts";
+    const root = repository({ [file]: COMMENTED });
+    expect(run(root, "--write").status).toBe(0);
+    write(root, file, text);
+
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(
+      `${file}:${text.startsWith("// two") ? 3 : 1}`,
+    );
+    expect(run(root, "--write").status).toBe(1);
+    expect(baselineOf(root)).toEqual({ [file]: 2 });
+  });
+
+  it("allows reordered old comments, relocation and preserved directives", () => {
+    const file = "scripts/épreuve.mts";
+    const root = repository({ [file]: COMMENTED });
+    expect(run(root, "--write").status).toBe(0);
+    write(
+      root,
+      file,
+      "/*! License */\n// two\n// oxfmt-ignore\nexport const a = 1; // one\r\n",
+    );
+    expect(run(root).status).toBe(0);
+  });
+
+  it("rejects replacing a comment during a rename", () => {
+    const file = "scripts/original.ts";
+    const moved = "scripts/renamed.ts";
+    const root = repository({ [file]: COMMENTED });
+    git(root, "mv", file, moved);
+    write(root, moved, COMMENTED.replace("// two", "// xxx"));
+
+    expect(run(root, "--write").status).toBe(1);
+  });
+
+  it("refuses to silently skip a required comparison", () => {
+    const root = repository({ "scripts/tool.ts": COMMENTED });
+    expect(() =>
+      runCommentRatchet({ root, args: ["--require-base"], env: {} }),
+    ).toThrow(/origin\/develop/);
+  });
+
+  it("compares against the event SHA even when origin/develop moved", () => {
+    const file = "scripts/tool.ts";
+    const root = repository({ [file]: COMMENTED });
+    const base = git(root, "rev-parse", "HEAD").trim();
+    expect(run(root, "--write").status).toBe(0);
+    write(root, file, COMMENTED.replace("// two", "// changed"));
+    git(root, "add", "--all");
+    git(root, "commit", "--quiet", "--message=change");
+    git(root, "update-ref", "refs/remotes/origin/develop", "HEAD");
+
+    const status = runCommentRatchet({
+      root,
+      args: [],
+      env: { QUALITY_RATCHET_BASE_SHA: base },
+      log: () => {},
+      error: () => {},
+    });
+
+    expect(status).toBe(1);
+  });
+
   it("refuses a comment in a new file", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
     run(root, "--write");

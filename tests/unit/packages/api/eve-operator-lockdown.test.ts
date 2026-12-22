@@ -299,10 +299,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       expect(handlers.length, `${route} exports no handler`).toBeGreaterThan(0);
 
       for (const name of handlers) {
-        expect(
-          METHODS as readonly string[],
-          `${route} exports ${name}`,
-        ).toContain(name);
+        expect(METHODS, `${route} exports ${name}`).toContain(name);
       }
     }
   });

@@ -210,8 +210,7 @@ describe("sealCandidateSubmission", () => {
     ).rejects.toMatchObject({ code: "role_forbidden" });
 
     const tampered = structuredClone(charter);
-    (tampered.roles as { final_approver: string }).final_approver =
-      "someone-else";
+    tampered.roles.final_approver = "someone-else";
     await expect(
       sealCandidateSubmission({
         charter: tampered,
