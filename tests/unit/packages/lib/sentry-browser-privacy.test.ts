@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { randomUUID } from "node:crypto";
+
 import { z } from "zod";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +14,7 @@ import {
 type BrowserSdk = {
   init: (options?: {
     dsn?: string;
+    tracesSampleRate?: number;
     transport?: () => object;
   }) => object | undefined;
   close: (timeout: number) => Promise<boolean>;
@@ -30,7 +33,8 @@ type BrowserSdk = {
     options: {
       name: string;
       op: string;
-      forceTransaction: boolean;
+      forceTransaction?: boolean;
+      experimental?: { standalone: boolean };
       attributes: Record<string, string>;
     },
     run: () => void,
@@ -238,6 +242,98 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     expect(envelopes).not.toEqual([]);
     expect(JSON.stringify(envelopes)).not.toContain(secret);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("takes a cared-for worker's id out of every address it delivers: page, API, sign-in return, breadcrumb, error text, transaction and interaction span (AL-2899 criterion 3)", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new Error("Network disabled in the browser privacy fixture"),
+    );
+    const worker = randomUUID();
+    const organization = randomUUID();
+    const page = `/${organization}~member_care/care/directory/${worker}`;
+    const api = `/api/admin/member-care/directory/${worker}?section=goals`;
+    const signIn = `/login?next=${encodeURIComponent(page)}`;
+    window.history.replaceState({}, "", page);
+    const envelopes: unknown[] = [];
+    Sentry.init({
+      ...getSentryCompatibilityOptions(),
+      dsn: "https://public@example.invalid/1",
+      tracesSampleRate: 1,
+      transport: () => ({
+        send: async (envelope: unknown) => {
+          envelopes.push(envelope);
+
+          return { statusCode: 200 };
+        },
+        flush: async () => true,
+      }),
+    });
+    Sentry.addBreadcrumb({
+      category: "navigation",
+      data: { from: page, to: signIn },
+    });
+    Sentry.addBreadcrumb({ category: "fetch", message: `GET ${api}` });
+    Sentry.startSpan(
+      {
+        name: page,
+        op: "navigation",
+        forceTransaction: true,
+        attributes: {
+          "url.full": `${window.location.origin}${page}`,
+          "url.path": page,
+        },
+      },
+      () => {
+        Sentry.startSpan(
+          { name: `GET ${api}`, op: "http.client", attributes: { url: api } },
+          () => undefined,
+        );
+        Sentry.captureException(
+          new Error(`Couldn't load ${window.location.origin}${api}`),
+        );
+      },
+    );
+    Sentry.startSpan(
+      {
+        name: "button.save",
+        op: "ui.interaction.click",
+        experimental: { standalone: true },
+        attributes: {
+          "sentry.transaction": page,
+          "sentry.segment.name": page,
+          "return.address": encodeURIComponent(signIn),
+        },
+      },
+      () => undefined,
+    );
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain("ui.interaction.click");
+    expect(delivered).toContain('"type":"transaction"');
+    expect(delivered).toContain("Couldn't load");
+    expect(delivered).toContain("/care/directory/[Filtered]");
+    expect(delivered).toContain(
+      "/api/admin/member-care/directory/[Filtered]?section=goals",
+    );
+    expect(delivered).not.toContain(worker);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("leaves the route names and script addresses of the care pages whole, so an error still finds its source (AL-2899 criterion 3)", () => {
+    const names = [
+      "/care/directory/:id",
+      "/care/directory/[id]",
+      "https://core.example.test/_next/static/chunks/app/(app)/care/directory/%5Bid%5D/page-1a2b.js",
+      `/donors?donor=${randomUUID()}`,
+    ];
+
+    const event = getSentryCompatibilityOptions().beforeSend({
+      type: undefined,
+      extra: { names: [...names] },
+    });
+
+    expect(event.extra?.names).toEqual(names);
   });
 
   it("the donor app's router-transition hook takes a payment's client secret out of the address it reports (AL-2681 closing round Q6(c))", async () => {

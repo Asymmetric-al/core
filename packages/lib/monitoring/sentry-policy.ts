@@ -1,4 +1,9 @@
+import {
+  parseSubRoleAddress,
+  parseTenantAddress,
+} from "@asym/auth/tenant-address";
 import { appPathname, withAppBasePath } from "@asym/database/app-base-path";
+import { withStaticSpan } from "@sentry/nextjs";
 
 import type { init, replayIntegration } from "@sentry/nextjs";
 
@@ -20,6 +25,11 @@ const SIGN_IN_SCREEN =
   /^\/(?:login|register|forgot-password(?:\/reset)?|invite\/[^/]+|auth\/.+|operator(?:\/.*)?)$/;
 
 const OPERATOR_AREA = /^\/operator(?:\/.*)?$/;
+const CARE_AREA = /^\/care(?:\/.*)?$/;
+
+const CARE_WORKER_ADDRESS_PATTERN =
+  /(care(?:\/|%(?:25)*2f)directory(?:\/|%(?:25)*2f))[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 
 const INVITE_URL_FRAGMENT_PATTERN =
@@ -69,6 +79,19 @@ function isOperatorArea(pathname: string): boolean {
   return matchesAsServedOrDecoded(OPERATOR_AREA, pathname);
 }
 
+function isCareArea(pathname: string): boolean {
+  return [pathname, decodedPathname(pathname)].some((form) => {
+    const served = normalizedAppPathname(form);
+    const address = parseTenantAddress(served) ?? parseSubRoleAddress(served);
+
+    return CARE_AREA.test(address?.innerPathname ?? served);
+  });
+}
+
+function isUnrecordedScreen(pathname: string): boolean {
+  return isSignInScreen(pathname) || isCareArea(pathname);
+}
+
 export function scrubInviteFragmentFromUrl(value: string): string {
   return value.replaceAll(INVITE_URL_FRAGMENT_PATTERN, "$1");
 }
@@ -77,6 +100,16 @@ export function scrubClientSecrets(value: string): string {
   return value
     .replaceAll(CLIENT_SECRET_PARAM_PATTERN, "$1[Filtered]")
     .replaceAll(CLIENT_SECRET_VALUE_PATTERN, "[Filtered]");
+}
+
+function scrubCareWorkerFromUrl(value: string): string {
+  return value.replaceAll(CARE_WORKER_ADDRESS_PATTERN, "$1[Filtered]");
+}
+
+function scrubText(value: string): string {
+  return scrubCareWorkerFromUrl(
+    scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+  );
 }
 
 function isStringValue(value: unknown): value is string {
@@ -122,9 +155,7 @@ export function scrubInviteFragmentsDeep<T extends object>(
         const item: unknown = current.node[i];
 
         if (isStringValue(item)) {
-          current.node[i] = scrubClientSecrets(
-            scrubInviteFragmentFromUrl(item),
-          );
+          current.node[i] = scrubText(item);
         } else if (isNonNullObject(item)) {
           stack.push({ node: item, depth: current.depth + 1 });
         }
@@ -143,7 +174,7 @@ export function scrubInviteFragmentsDeep<T extends object>(
           if (descriptor.writable === true) {
             Object.defineProperty(current.node, key, {
               ...descriptor,
-              value: scrubClientSecrets(scrubInviteFragmentFromUrl(item)),
+              value: scrubText(item),
             });
           }
         } else if (isNonNullObject(item)) {
@@ -281,7 +312,10 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
     beforeAddRecordingEvent(event) {
       const win = getBrowserWindow();
 
-      if (win?.location?.pathname && isSignInScreen(win.location.pathname)) {
+      if (
+        win?.location?.pathname &&
+        isUnrecordedScreen(win.location.pathname)
+      ) {
         return null;
       }
 
@@ -360,14 +394,14 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   let halting = false;
   let stopping: Promise<PromiseSettledResult<void>[]> | null = null;
   let checkQueued = false;
-  let operatorAreaShown = false;
+  let unrecordedAreaShown = false;
 
   const replayOff = (pathname: string): boolean => {
-    if (isOperatorArea(pathname)) {
-      operatorAreaShown = true;
+    if (isOperatorArea(pathname) || isCareArea(pathname)) {
+      unrecordedAreaShown = true;
     }
 
-    return operatorAreaShown || isSignInScreen(pathname);
+    return unrecordedAreaShown || isSignInScreen(pathname);
   };
 
   const getContainer = (): ReplayContainerLike | undefined => {
@@ -393,7 +427,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
       ) {
         if (
           halting ||
-          isSignInScreen(win.location.pathname) ||
+          isUnrecordedScreen(win.location.pathname) ||
           (isEnabledMethod(this.isEnabled) && !this.isEnabled())
         ) {
           this.stopRecording?.();
@@ -428,7 +462,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
           stopping = null;
         }
 
-        if (halting || isSignInScreen(win.location.pathname)) {
+        if (halting || isUnrecordedScreen(win.location.pathname)) {
           getContainer()?.stopRecording?.();
 
           if (replay.getRecordingMode() !== undefined) {
@@ -557,6 +591,7 @@ export function getSentryCompatibilityOptions() {
           "payment_intent_client_secret",
           "setup_intent_client_secret",
           "client_secret",
+          "missionary_id",
         ],
       },
       genAI: { inputs: false, outputs: false },
@@ -588,6 +623,7 @@ export function getSentryCompatibilityOptions() {
 
       return scrubInviteFragmentsDeep(event);
     },
+    beforeSendSpan: withStaticSpan((span) => scrubInviteFragmentsDeep(span)),
     // Scope tags still apply to transactions in this supported compatibility mode.
     traceLifecycle: "static" as const,
     attachStacktrace: false,
