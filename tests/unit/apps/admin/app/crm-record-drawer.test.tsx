@@ -1291,6 +1291,8 @@ describe("CRM record owner", () => {
       onFiltersChange: vi.fn<() => void>(),
       onSortingChange: vi.fn<() => void>(),
       onRefresh: vi.fn<() => Promise<void>>(),
+      onRetry: vi.fn<() => void>(),
+      refreshError: null,
       loadMore: vi.fn<() => void>(),
     };
 
