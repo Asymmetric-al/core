@@ -10,6 +10,7 @@ import type {
   PaymentBindingStatus,
   PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { loadDocument } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
@@ -19,7 +20,7 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
@@ -136,9 +137,15 @@ function getServerOnboardingNoticeSnapshot(): "return" | "refresh" | null {
   return null;
 }
 
+type FetchPaymentAccountsFailure = { error: string; noAccess: boolean };
+
 type FetchPaymentAccountsResult =
   | { ok: true; data: PaymentAccountsResponse }
-  | { ok: false; error: string };
+  | ({ ok: false } & FetchPaymentAccountsFailure);
+
+function isRefused(cause: unknown): boolean {
+  return cause instanceof Error && "status" in cause && cause.status === 403;
+}
 
 async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
   try {
@@ -154,7 +161,11 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
 
     return { ok: true, data };
   } catch (error) {
-    return { ok: false, error: failureText(error, UNREAD_ACCOUNTS) };
+    return {
+      ok: false,
+      error: failureText(error, UNREAD_ACCOUNTS),
+      noAccess: isRefused(error),
+    };
   }
 }
 
@@ -207,9 +218,31 @@ function bindingBadgeLabel(
 
 type ZoneDraft = { zone: string };
 
+function PaymentAccountsNoAccess() {
+  return (
+    <Alert role="note">
+      <AlertTitle>No access to payment accounts</AlertTitle>
+      <AlertDescription>
+        <p>
+          Your active assignment can&apos;t manage your organization&apos;s
+          payment accounts. Ask an administrator of this organization.
+        </p>
+        <div className="pt-2">
+          <ButtonLink variant="outline" render={<Link href="/" />}>
+            Go to home
+          </ButtonLink>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export default function PaymentAccountsPage() {
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [loadError, setLoadError] =
+    useState<FetchPaymentAccountsFailure | null>(null);
+
   const [configured, setConfigured] = useState(false);
   const [livemode, setLivemode] = useState(false);
   const [entities, setEntities] = useState<LegalEntityPaymentAccount[]>([]);
@@ -256,7 +289,7 @@ export default function PaymentAccountsPage() {
       setLoading(false);
 
       if (!result.ok) {
-        setLoadError(result.error);
+        setLoadError({ error: result.error, noAccess: result.noAccess });
 
         return false;
       }
@@ -509,13 +542,15 @@ export default function PaymentAccountsPage() {
         <Skeleton className="h-44 rounded-xl" />
       </div>
     );
+  } else if (loadError?.noAccess) {
+    contentSection = <PaymentAccountsNoAccess />;
   } else if (loadError) {
     contentSection = (
       <Alert variant="destructive">
         <AlertTriangle aria-hidden="true" className="size-4" />
         <AlertTitle>Unable to load payment accounts</AlertTitle>
         <AlertDescription>
-          <p>{loadError}</p>
+          <p>{loadError.error}</p>
           <Button
             type="button"
             variant="outline"
@@ -861,7 +896,7 @@ export default function PaymentAccountsPage() {
           </Alert>
         ) : null}
 
-        {onboardingNotice === "refresh" ? (
+        {onboardingNotice === "refresh" && !loadError?.noAccess ? (
           <Alert>
             <RefreshCw aria-hidden="true" className="size-4" />
             <AlertTitle>Onboarding link expired</AlertTitle>
