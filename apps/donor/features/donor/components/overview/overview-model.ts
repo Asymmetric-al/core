@@ -141,13 +141,13 @@ function monthlyAlerts(gifts: DonorCommitmentRow[], now: Date) {
 
       const problem = failed
         ? `A payment for your ${name} failed.`
-        : `Your ${name} is marked past due.`;
+        : `We haven’t confirmed the latest payment for your ${name}.`;
 
       alerts.push({
         ...link,
         title: failed
           ? "A monthly payment failed"
-          : "A monthly gift is marked past due",
+          : "A monthly gift needs attention",
         detail: expiry ? `${problem} ${expiry.when}` : problem,
       });
     } else if (expiry) {

@@ -323,11 +323,11 @@ test("a past due gift whose failed payment was since paid is not called failed",
   const notice = await attention();
   expect(within(notice).getAllByRole("alert")).toHaveLength(1);
   expect(
-    within(notice).getByText("A monthly gift is marked past due"),
+    within(notice).getByText("A monthly gift needs attention"),
   ).toBeTruthy();
   expect(
     within(notice).getByText(
-      "Your $26.00 monthly gift to Ana Diaz is marked past due.",
+      "We haven’t confirmed the latest payment for your $26.00 monthly gift to Ana Diaz.",
     ),
   ).toBeTruthy();
   expect(within(notice).queryByText(/failed/)).toBeNull();
