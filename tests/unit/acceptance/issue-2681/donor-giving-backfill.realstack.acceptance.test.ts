@@ -19,6 +19,8 @@ import {
   role,
   seedTwoTenants,
   staff,
+  reapplyGiftDateAtPayment,
+  unwindGiftDateAtPayment,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side } from "./wp8a-rest1-harness";
 import { removeRest2aTenants } from "./wp8a-rest2a-harness";
@@ -813,11 +815,14 @@ describe.skipIf(!ADMIN_URL)(
         return { w: fixture, s: manualStage, auto: autoStage };
       });
 
+      let giftDateDowned = false;
       let followUpDowned = false;
       let returnedDowned = false;
       let downed = false;
 
       try {
+        await committed(() => unwindGiftDateAtPayment(db));
+        giftDateDowned = true;
         await committed(() => db.query(upOf(RETURNED_GIFT_FOLLOW_UP_ROLLBACK)));
         followUpDowned = true;
         await committed(() => db.query(upOf(RETURNED_GIFT_ROLLBACK)));
@@ -891,6 +896,10 @@ describe.skipIf(!ADMIN_URL)(
 
         if (followUpDowned) {
           await committed(() => db.query(upOf(RETURNED_GIFT_FOLLOW_UP)));
+        }
+
+        if (giftDateDowned) {
+          await committed(() => reapplyGiftDateAtPayment(db));
         }
 
         await cleanup(w);
