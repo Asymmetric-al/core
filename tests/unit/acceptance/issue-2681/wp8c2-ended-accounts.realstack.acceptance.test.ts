@@ -76,7 +76,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
 
   async function due(side: Side) {
     return await rpc(
-      "select exists(select from public.money_due_work(1000) where kind='ended_account' and id=$1) r",
+      "select exists(select from public.money_due_work(null) where kind='ended_account' and id=$1) r",
       [side.binding],
     );
   }

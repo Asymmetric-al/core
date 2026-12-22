@@ -1375,7 +1375,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         expect(
           (
             await db.query(
-              "select id from public.money_due_work(100) where id=$1",
+              "select id from public.money_due_work(null) where id=$1",
               [e.id],
             )
           ).rowCount,

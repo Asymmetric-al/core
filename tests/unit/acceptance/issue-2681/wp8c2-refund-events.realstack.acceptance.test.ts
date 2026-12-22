@@ -816,8 +816,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
       const fresh = await event(f.A, f.pi, 10);
       await db.query(
-        "update public.stripe_connect_events set next_attempt_at=now()-interval '2 hours' where id=any($1)",
+        "update public.stripe_connect_events set next_attempt_at=timestamptz '1900-01-01' where id=any($1)",
         [parked],
+      );
+      await db.query(
+        "update public.stripe_connect_events set next_attempt_at=timestamptz '1900-01-02' where id=$1",
+        [fresh.event],
       );
 
       const due = await db.query(

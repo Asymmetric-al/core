@@ -1892,7 +1892,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(renewal.outcome).toBe("applied");
 
         const due = await asService(
-          "SELECT d.id FROM public.money_due_work(500) AS d WHERE d.kind = 'auto_post'",
+          "SELECT d.id FROM public.money_due_work(NULL) AS d WHERE d.kind = 'auto_post'",
         );
 
         expect(due.rows.map((r) => r.id)).toContain(renewal.staged_gift_id);
