@@ -77,6 +77,7 @@ const getPaymentAccountsResponseSchema = z.object({
     z.looseObject({
       id: z.string(),
       tax_id: z.string().nullable(),
+      tax_time_zone: z.unknown(),
       currentBinding: z.unknown(),
       openIntent: z.unknown(),
     }),
@@ -410,6 +411,7 @@ function createFakeSession(
     refuseWith?: { code: string; message: string };
     openedAt?: string;
     afterDisconnect?: boolean;
+    entityRows?: (typeof ENTITY & { tax_time_zone?: string | null })[];
   } = {},
 ) {
   let open: Intent | null = null;
@@ -429,7 +431,7 @@ function createFakeSession(
         }
 
         if (fn === "list_payment_legal_entities") {
-          return { data: [ENTITY], error: null };
+          return { data: options.entityRows ?? [ENTITY], error: null };
         }
 
         if (fn !== "begin_payment_account_onboarding") {
@@ -1296,5 +1298,36 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     });
     expect(rpcCalls.map((c) => c.fn)).toEqual(["list_payment_legal_entities"]);
     expect(createStripe).not.toHaveBeenCalled();
+  });
+
+  it("GET reports each legal entity's tax time zone, and none for a database whose read does not return one yet (AL-2671 FR-01)", async () => {
+    const fake = createFakeStripe();
+    const zonedId = "33333333-3333-4333-8333-333333333333";
+
+    const { session } = createFakeSession({
+      entityRows: [
+        ENTITY,
+        { ...ENTITY, id: zonedId, tax_time_zone: "America/Chicago" },
+      ],
+    });
+
+    sessionClient = session;
+
+    const { handlers } = handlersWith(fake);
+
+    const res = await handlers.GET(
+      new NextRequest(`${ORIGIN}/api/admin/payment-accounts`, {
+        headers: callerHeaders(),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = getPaymentAccountsResponseSchema.parse(await res.json());
+    expect(
+      body.legalEntities.map((entity) => [entity.id, entity.tax_time_zone]),
+    ).toEqual([
+      [ENTITY_ID, null],
+      [zonedId, "America/Chicago"],
+    ]);
   });
 });
