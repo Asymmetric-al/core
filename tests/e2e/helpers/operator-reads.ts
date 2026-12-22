@@ -20,13 +20,16 @@ export type Read = {
   reason: string;
   readAgain?: boolean;
   noBrowserResponse?: true;
-  redirected?: true;
+  redirected?: "sign-in" | "elsewhere";
 };
 
 export function operatorDocumentProblems(reads: Read[]) {
   const problems: string[] = [];
   const canceled = reads.filter((read) => read.noBrowserResponse);
-  const redirected = reads.filter((read) => read.named && read.redirected);
+
+  const redirected = reads.filter(
+    (read) => read.named && read.redirected !== undefined,
+  );
 
   if (canceled.length + redirected.length > 1) {
     problems.push("multiple operator documents canceled or redirected");
@@ -36,6 +39,12 @@ export function operatorDocumentProblems(reads: Read[]) {
     if (read.navigation !== "sign-out") {
       problems.push(
         `${read.where} (redirected ${read.documentStatus} outside sign-out)`,
+      );
+    }
+
+    if (read.redirected !== "sign-in") {
+      problems.push(
+        `${read.where} (redirected ${read.documentStatus} away from sign-in)`,
       );
     }
   }
@@ -59,8 +68,18 @@ export function operatorDocumentProblems(reads: Read[]) {
   return problems;
 }
 
+function redirectDestination(from: string, location: string) {
+  const { origin } = new URL(from);
+
+  return [`${origin}/login`, `${origin}/login?next=%2Foperator`].includes(
+    new URL(location, from).href,
+  )
+    ? "sign-in"
+    : "elsewhere";
+}
+
 export async function readFinishedResponse(
-  response: Pick<Response, "status" | "allHeaders" | "body">,
+  response: Pick<Response, "status" | "url" | "allHeaders" | "body">,
   where: string,
   named: boolean,
 ): Promise<Read> {
@@ -74,7 +93,11 @@ export async function readFinishedResponse(
       documentStatus <= 399 &&
       headers.location !== undefined
     ) {
-      return { ...answer, text: JSON.stringify(headers), redirected: true };
+      return {
+        ...answer,
+        text: JSON.stringify(headers),
+        redirected: redirectDestination(response.url(), headers.location),
+      };
     }
 
     const body = (await response.body()).toString("utf-8");

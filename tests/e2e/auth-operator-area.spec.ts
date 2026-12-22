@@ -810,7 +810,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         seen
           .flatMap((read) => (read.noBrowserResponse ? [read.navigation] : []))
           .join(",") || "none"
-      }; ${seen.filter((read) => read.named && read.redirected).length} redirected), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
+      }; ${seen.filter((read) => read.named && read.redirected !== undefined).length} redirected), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
     );
     expect(namedUnread, "operator responses that could not be read").toEqual(
       [],

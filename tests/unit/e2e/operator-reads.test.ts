@@ -176,7 +176,12 @@ describe("AL-3537: an admin answer the browser finished", () => {
     status: number,
     headers: Record<string, string>,
     body: () => Promise<Buffer>,
-  ) => ({ status: () => status, allHeaders: async () => headers, body });
+  ) => ({
+    status: () => status,
+    url: () => "http://localhost:3130/operator",
+    allHeaders: async () => headers,
+    body,
+  });
 
   const noBody = (reason: string) => async (): Promise<Buffer> => {
     throw new Error(`response.body: ${reason}`);
@@ -186,24 +191,47 @@ describe("AL-3537: an admin answer the browser finished", () => {
     "Response body is unavailable for redirect responses",
   );
 
-  it("reads a redirect's headers, so a key in its Location is found, and skips only the body it cannot have", async () => {
-    const read = await readFinishedResponse(
-      answer(
-        307,
-        { location: "/login?next=%2Foperator&key=JBSWY3DPEHPK3PXP" },
-        redirectBody,
-      ),
-      "GET /operator",
-      true,
-    );
+  it.each([
+    ["Location", { location: "/login?key=JBSWY3DPEHPK3PXP" }],
+    [
+      "Set-Cookie",
+      { location: "/login", "set-cookie": "key=JBSWY3DPEHPK3PXP; Path=/" },
+    ],
+  ])(
+    "reads a redirect's %s, so a key in it is found, and skips only the body it cannot have",
+    async (_name, headers) => {
+      const read = await readFinishedResponse(
+        answer(307, headers, redirectBody),
+        "GET /operator",
+        true,
+      );
 
-    expect(read).toMatchObject({
-      named: true,
-      documentStatus: 307,
-      redirected: true,
-      reason: "",
-    });
-    expect(read.text).toContain("key=JBSWY3DPEHPK3PXP");
+      expect(read).toMatchObject({
+        named: true,
+        documentStatus: 307,
+        reason: "",
+      });
+      expect(read.text).toContain("key=JBSWY3DPEHPK3PXP");
+    },
+  );
+
+  it.each([
+    ["/login", "sign-in"],
+    ["/login?next=%2Foperator", "sign-in"],
+    ["http://localhost:3130/login?next=%2Foperator", "sign-in"],
+    ["/", "elsewhere"],
+    ["/login/help", "elsewhere"],
+    ["/login?next=https%3A%2F%2Felsewhere.example", "elsewhere"],
+    ["https://elsewhere.example/login", "elsewhere"],
+    ["//elsewhere.example/login", "elsewhere"],
+  ])("tells that a redirect to %s goes to %s", async (location, redirected) => {
+    await expect(
+      readFinishedResponse(
+        answer(307, { location }, redirectBody),
+        "GET /operator",
+        true,
+      ),
+    ).resolves.toMatchObject({ redirected });
   });
 
   it.each([200, 404])(
@@ -280,14 +308,14 @@ describe("operator document coverage", () => {
     ).toHaveLength(1);
   });
 
-  it("permits one redirect to sign-in, only for the document reloaded by signing out, and never beside a canceled one", () => {
+  it("permits one redirect to sign-in, only for the document reloaded by signing out, and never beside a canceled one or a second redirect", () => {
     const redirected: Read = {
       where: "GET /operator",
       named: true,
       text: "location: /login",
       reason: "",
       documentStatus: 307,
-      redirected: true,
+      redirected: "sign-in",
       navigation: "sign-out",
     };
 
@@ -295,6 +323,15 @@ describe("operator document coverage", () => {
     expect(
       operatorDocumentProblems([...replies, redirected, canceled]),
     ).toHaveLength(1);
+    expect(
+      operatorDocumentProblems([...replies, redirected, redirected]),
+    ).toHaveLength(1);
+    expect(
+      operatorDocumentProblems([
+        ...replies,
+        { ...redirected, redirected: "elsewhere" },
+      ]),
+    ).toEqual(["GET /operator (redirected 307 away from sign-in)"]);
 
     for (const navigation of [
       "enrolment",
