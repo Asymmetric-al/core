@@ -142,6 +142,26 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
+const cell = z.union([z.string(), z.boolean()]).nullable();
+
+function asText(key: string, value: unknown) {
+  const parsed = cell.safeParse(value);
+
+  if (!parsed.success) {
+    throw new TypeError(`Unexpected value in column ${key}`);
+  }
+
+  return parsed.data === null ? null : String(parsed.data);
+}
+
+function rowsOf<T>(value: T[] | { refused: string } | { ready: boolean }): T[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError(`Expected rows, got ${JSON.stringify(value)}`);
+  }
+
+  return value;
+}
+
 function month(offset: number, day: "first" | "last" | number = "first") {
   const now = new Date();
 
@@ -169,13 +189,6 @@ function month(offset: number, day: "first" | "last" | number = "first") {
 const WINDOW = { from: month(-12), to: month(0) };
 
 type Books = { entity: string; currency: string; fund: string; fee: string };
-
-type TrendRow = {
-  month: string;
-  currency: string;
-  designated: string;
-  gifts: string;
-};
 
 const bufferNode = z.looseObject({
   "Node Type": z.string(),
@@ -467,10 +480,7 @@ describe.skipIf(!ADMIN_URL)(
 
       return readRows(r.rows).map((row) =>
         Object.fromEntries(
-          Object.entries(row).map(([key, value]) => [
-            key,
-            value === null ? null : String(value),
-          ]),
+          Object.entries(row).map(([key, value]) => [key, asText(key, value)]),
         ),
       );
     }
@@ -883,7 +893,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await compare("recorded", true);
 
-        const trendA = (await oldTrend(must(f.roles[0]))) as TrendRow[];
+        const trendA = rowsOf(await oldTrend(must(f.roles[0])));
 
         expect(trendA).toEqual([
           { month: month(-12), currency: "CAD", designated: "700", gifts: "1" },
@@ -906,7 +916,7 @@ describe.skipIf(!ADMIN_URL)(
           { month: month(-3), currency: "USD", designated: "2600", gifts: "1" },
           ...trendA.filter((row) => row.month === month(0)),
         ]);
-        const trendB = (await oldTrend(f.financeB)) as TrendRow[];
+        const trendB = rowsOf(await oldTrend(f.financeB));
 
         expect(trendB).toEqual([
           { month: month(-6), currency: "USD", designated: "7700", gifts: "1" },
@@ -1048,13 +1058,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await record(f.A.tenant);
 
-        const before = must(
-          ((await oldSummary(finance)) as Record<string, string | null>[])[0],
-        );
+        const before = must(rowsOf(await oldSummary(finance))[0]);
 
-        const after = must(
-          ((await newSummary(finance)) as Record<string, string | null>[])[0],
-        );
+        const after = must(rowsOf(await newSummary(finance))[0]);
 
         expect(after).toEqual({
           ...before,
@@ -1066,11 +1072,11 @@ describe.skipIf(!ADMIN_URL)(
           10,
         );
 
-        const oldMonth = ((await oldTrend(finance)) as TrendRow[]).find(
+        const oldMonth = rowsOf(await oldTrend(finance)).find(
           (r) => r.month === month(0),
         );
 
-        const newMonth = ((await newTrend(finance)) as TrendRow[]).find(
+        const newMonth = rowsOf(await newTrend(finance)).find(
           (r) => r.month === month(0),
         );
 
@@ -1531,9 +1537,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(counts).toEqual(heads);
         expect(
-          Number(
-            must((counts as Record<string, string>[])[0]).crm_record_count,
-          ),
+          Number(must(rowsOf(counts)[0]).crm_record_count),
         ).toBeGreaterThan(0);
 
         const outsiderHeads = await rowsAs(
