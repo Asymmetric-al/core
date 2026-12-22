@@ -1,6 +1,7 @@
 import { detectEveGithubProtectedAreas } from "@asym/api/eve/github-review";
 import { z } from "zod";
 
+import { EveGithubRequestError } from "../github/client";
 import { isNumber } from "../value-guards";
 import { IncompleteMonitorReadError, monitorGithubPages } from "./pages";
 
@@ -85,6 +86,7 @@ const codeScanningAlertsResponse = z.array(
 
 const protectedPullRequestsResponse = z.array(
   z.object({
+    base: headCommit,
     head: headCommit,
     html_url: z.string().nullish(),
     number: z.number().nullish(),
@@ -92,7 +94,16 @@ const protectedPullRequestsResponse = z.array(
   }),
 );
 
-const changedFilesResponse = z.array(z.object({ filename: z.string().min(1) }));
+const changedFile = z.object({ filename: z.string().min(1) });
+
+const changedFilesResponse = z.array(
+  changedFile.extend({
+    contents_url: z.string().nullish(),
+    status: z.string().min(1),
+  }),
+);
+
+const comparisonResponse = z.object({ files: z.array(changedFile) });
 
 const pullRequestRevision = z.object({
   changed_files: z.number().int().nonnegative(),
@@ -337,26 +348,84 @@ async function collectSecurityAlerts(
   return [...dependencyEvidence, ...scanningEvidence];
 }
 
-async function readPullRequestFilenames(
+async function verifyComparedFiles(
+  github: EveMonitorGithubReader,
+  baseSha: string | null | undefined,
+  headSha: string,
+  filenames: Set<string>,
+) {
+  if (!baseSha) {
+    throw new IncompleteMonitorReadError(
+      "Engineering monitor PR base is missing.",
+    );
+  }
+
+  const range = `${encodeURIComponent(baseSha)}...${encodeURIComponent(headSha)}`;
+
+  const comparison = comparisonResponse.parse(
+    await github(`/repos/Asymmetric-al/core/compare/${range}?per_page=1`),
+  );
+
+  const compared = new Set(comparison.files.map((file) => file.filename));
+
+  if (
+    compared.size !== filenames.size ||
+    ![...filenames].every((name) => compared.has(name))
+  ) {
+    throw new IncompleteMonitorReadError(
+      "Engineering monitor PR comparison is stale or incomplete.",
+    );
+  }
+}
+
+async function readPullRequestProtectedAreas(
   github: EveMonitorGithubReader,
   number: number,
   headSha: string,
+  baseSha: string | null | undefined,
 ) {
   const path = `/repos/Asymmetric-al/core/pulls/${number}`;
   const filenames = new Set<string>();
   let pages = 0;
+  let hasDeletionOnlyPage = false;
 
   for await (const files of monitorGithubPages(`${path}/files`, async (url) =>
     changedFilesResponse.parse(await github(url)),
   )) {
     pages += 1;
 
+    let hasHeadReference = false;
+
     for (const file of files) {
       filenames.add(file.filename);
+
+      if (file.status === "removed") {
+        continue;
+      }
+
+      const ref = URL.parse(file.contents_url ?? "")?.searchParams.get("ref");
+
+      if (ref !== headSha) {
+        throw new IncompleteMonitorReadError(
+          "Engineering monitor file page is stale or incomplete.",
+        );
+      }
+
+      hasHeadReference = true;
+    }
+
+    if (files.length > 0 && !hasHeadReference) {
+      hasDeletionOnlyPage = true;
     }
   }
 
-  if (pages > 1) {
+  const protectedAreas = detectEveGithubProtectedAreas([...filenames]);
+
+  if (hasDeletionOnlyPage && protectedAreas.length > 0) {
+    await verifyComparedFiles(github, baseSha, headSha, filenames);
+  }
+
+  if (pages > 1 || protectedAreas.length > 0) {
     const current = pullRequestRevision.parse(await github(path));
 
     if (
@@ -369,7 +438,7 @@ async function readPullRequestFilenames(
     }
   }
 
-  return [...filenames];
+  return protectedAreas;
 }
 
 async function collectProtectedPullRequests(
@@ -391,20 +460,22 @@ async function collectProtectedPullRequests(
       continue;
     }
 
-    let filenames: string[];
+    let protectedAreas: ReturnType<typeof detectEveGithubProtectedAreas>;
 
     try {
-      filenames = await readPullRequestFilenames(
+      protectedAreas = await readPullRequestProtectedAreas(
         github,
         pull.number,
         pull.head.sha,
+        pull.base?.sha,
       );
     } catch (error) {
       if (
         !onIncompletePullRequest ||
         !(
           error instanceof IncompleteMonitorReadError ||
-          error instanceof z.ZodError
+          error instanceof z.ZodError ||
+          (error instanceof EveGithubRequestError && error.resourceUnavailable)
         )
       ) {
         throw error;
@@ -413,8 +484,6 @@ async function collectProtectedPullRequests(
       onIncompletePullRequest(pull.number);
       continue;
     }
-
-    const protectedAreas = detectEveGithubProtectedAreas(filenames);
 
     if (protectedAreas.length === 0) {
       continue;
