@@ -20,7 +20,7 @@ import type { Task, TaskStatus } from "@asym/lib/hooks/use-tasks";
 // jsdom has no matchMedia; the page picks its first view from screen width.
 
 const tasks = vi.hoisted(() => ({
-  data: [] as Task[],
+  data: new Array<Task>(),
 
   completeTask: vi.fn<(id: string) => Promise<boolean>>(),
   reopenTask: vi.fn<(id: string) => Promise<boolean>>(),

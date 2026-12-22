@@ -14,5 +14,3 @@ export const adminImportMapPath = path.join(
   "web-studio",
   "importMap.js",
 );
-
-export const localCmsTmpDir = path.join(repoRoot, ".tmp", "cms-local");

@@ -24,6 +24,16 @@ const records = Array.from({ length: 200 }, (_, index) => ({
 const { SettingsRow } =
   await import("../../../apps/admin/features/support-hub/components/settings/SettingsRow");
 
+interface ControlValues {
+  name: string;
+  amount: number | undefined;
+  optional: number | undefined;
+  notes: string;
+  plan: string;
+  alerts: boolean;
+  locked: string;
+}
+
 export function ControlsContracts() {
   const finishSave = useRef<(() => void) | null>(null);
   const [tenant, setTenant] = useState<string | null>("tenant-20");
@@ -31,16 +41,18 @@ export function ControlsContracts() {
   const [saved, setSaved] = useState("");
   const [submissionCount, setSubmissionCount] = useState(0);
 
+  const defaultValues: ControlValues = {
+    name: "",
+    amount: 5,
+    optional: 8,
+    notes: "",
+    plan: "p",
+    alerts: false,
+    locked: "Read only",
+  };
+
   const form = useAsymForm({
-    defaultValues: {
-      name: "",
-      amount: 5 as number | undefined,
-      optional: 8 as number | undefined,
-      notes: "",
-      plan: "p",
-      alerts: false,
-      locked: "Read only",
-    },
+    defaultValues,
     onSubmit: async ({ value }) => {
       setSubmissionCount((count) => count + 1);
       await new Promise<void>((resolve) => {
@@ -145,7 +157,7 @@ export function ControlsContracts() {
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            void form.handleSubmit();
+            form.handleSubmit().catch(globalThis.reportError);
           }}
         >
           <form.AppField

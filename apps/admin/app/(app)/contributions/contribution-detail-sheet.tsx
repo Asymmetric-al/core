@@ -3,6 +3,8 @@
 import {
   CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
   contributionActionName,
+  NO_STAGED_GIFT_NEXT_STEP,
+  NO_STAGED_GIFT_REASON,
   receiptDeliveryIsResolved,
 } from "@asym/api/admin/contribution-operations/catalog";
 import {
@@ -1541,12 +1543,10 @@ function ContributionActionsSection({
           />
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium text-foreground">
-              This gift has no staged gift workflow record, so finance workflow
-              actions are unavailable.
+              {NO_STAGED_GIFT_REASON}
             </p>
             <p className="text-xs text-muted-foreground">
-              The donation is valid and shown read-only. Import or create a
-              staged gift to run finance workflow actions for it.
+              {NO_STAGED_GIFT_NEXT_STEP}
             </p>
           </div>
         </div>

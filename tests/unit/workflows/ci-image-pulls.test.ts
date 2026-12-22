@@ -359,6 +359,7 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
       "ci-integration.yml test-e2e",
       "ci-integration.yml test-e2e-smoke",
       "local-supabase.yml local-supabase",
+      "program-balance.yml migrate",
       "qa-smoke-preview-deploy.yml preview-database",
       "release.yml database",
     ]);

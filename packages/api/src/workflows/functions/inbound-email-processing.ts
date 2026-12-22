@@ -8,6 +8,8 @@ import { readSystemTenantSender } from "../../email/sender-secrets";
 import {
   claimInboundRun,
   holdInboundForInactiveTenant,
+  INBOUND_ROUTING_FAILED,
+  isInboundLifecycleFailure,
   listInboundAttachments,
   loadInboundEmailForWorkflow,
   recordInboundProcessingFailure,
@@ -35,15 +37,7 @@ function getWorkflowAdminClient() {
   return requireWorkflowAdminClient("inbound_email");
 }
 
-function getProviderClient(
-  receivedViaConnection: boolean,
-): InboundProviderClient {
-  const apiKey = serverEnv.RESEND_API_KEY;
-
-  if (!receivedViaConnection && !apiKey) {
-    throw new NonRetriableError("inbound_email_provider_unconfigured");
-  }
-
+function getProviderClient(apiKey: string | undefined): InboundProviderClient {
   return {
     tenantKey: async (tenantId) => {
       const connection = await readSystemTenantSender(tenantId);
@@ -69,8 +63,23 @@ function getProviderClient(
  */
 export function createInboundEmailProcessing(deps?: {
   routeReadyInboundEmail?: typeof routeReadyInboundEmail;
+  readSystemKey?: () => string | undefined;
 }) {
   const routeInbound = deps?.routeReadyInboundEmail ?? routeReadyInboundEmail;
+
+  const readSystemKey = deps?.readSystemKey ?? (() => serverEnv.RESEND_API_KEY);
+
+  const providerFor = (resource: "body" | "attachments") => ({
+    getProviderClient: (connected: boolean) => {
+      const apiKey = connected ? undefined : readSystemKey();
+
+      if (resource === "body" && !connected && !apiKey) {
+        throw new NonRetriableError("inbound_email_provider_unconfigured");
+      }
+
+      return getProviderClient(apiKey);
+    },
+  });
 
   return inngest.createFunction(
     {
@@ -159,7 +168,7 @@ export function createInboundEmailProcessing(deps?: {
 
         const result = await retrieveInboundBody(
           client,
-          getProviderClient(placeholder.receivedViaConnection),
+          providerFor("body"),
           target,
         );
 
@@ -185,7 +194,7 @@ export function createInboundEmailProcessing(deps?: {
 
           const result = await listInboundAttachments(
             client,
-            getProviderClient(placeholder.receivedViaConnection),
+            providerFor("attachments"),
             target,
           );
 
@@ -208,15 +217,26 @@ export function createInboundEmailProcessing(deps?: {
           return { held: true as const };
         }
 
-        const result = await routeInbound(
-          client,
-          target,
-          undefined,
-          undefined,
-          getWorkflowAdminClient,
-        );
+        try {
+          const result = await routeInbound(
+            client,
+            target,
+            undefined,
+            undefined,
+            getWorkflowAdminClient,
+          );
 
-        return result.status === "held" ? { held: true as const } : result;
+          return result.status === "held" ? { held: true as const } : result;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            isInboundLifecycleFailure(error.message)
+          ) {
+            throw error;
+          }
+
+          throw new Error(INBOUND_ROUTING_FAILED, { cause: error });
+        }
       });
 
       if ("superseded" in routing || "held" in routing) {

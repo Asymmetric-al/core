@@ -28,7 +28,7 @@ vi.hoisted(() => {
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  timeline: [] as string[],
+  timeline: new Array<string>(),
   open: vi.fn<
     () => Promise<{
       status: "sealed" | "session";

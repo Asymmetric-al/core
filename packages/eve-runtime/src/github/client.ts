@@ -1,4 +1,5 @@
 import { resolveEveGithubInstallationToken } from "./credentials";
+import { isObjectValue } from "../value-guards";
 
 import type { z } from "zod";
 
@@ -22,11 +23,18 @@ export interface EveGithubResponse<T> {
 
 export class EveGithubRequestError extends Error {
   readonly status: number;
+  readonly resourceUnavailable: boolean;
 
-  constructor(status: number, method: string, path: string) {
+  constructor(
+    status: number,
+    method: string,
+    path: string,
+    resourceUnavailable = false,
+  ) {
     super(`GitHub ${method} ${path} failed (${status}).`);
     this.name = "EveGithubRequestError";
     this.status = status;
+    this.resourceUnavailable = resourceUnavailable;
   }
 }
 
@@ -78,7 +86,26 @@ export async function eveGithubRequest<T>(
   const body = response.status === 204 ? null : await response.json();
 
   if (!response.ok) {
-    throw new EveGithubRequestError(response.status, input.method, input.path);
+    const integrationDenied =
+      response.status === 403 &&
+      isObjectValue(body) &&
+      "message" in body &&
+      body.message === "Resource not accessible by integration";
+
+    const resourceUnavailable =
+      input.method === "GET" &&
+      (response.status === 404 ||
+        response.status === 410 ||
+        integrationDenied) &&
+      !response.headers.has("retry-after") &&
+      response.headers.get("x-ratelimit-remaining") !== "0";
+
+    throw new EveGithubRequestError(
+      response.status,
+      input.method,
+      input.path,
+      resourceUnavailable,
+    );
   }
 
   const parsed = schema.safeParse(body);
