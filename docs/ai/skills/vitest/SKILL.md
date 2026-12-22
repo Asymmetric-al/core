@@ -26,8 +26,8 @@ committed scripts or `bunx vitest`.
 ## Commands
 
 Run focused commands locally. The merge queue runs the whole unit and acceptance
-suites before a change lands, and the pull request does not, so run the tests
-your change calls for before you queue it. Never run a whole
+suites before a change lands, and the pull request does not (unless it targets
+`production`), so run the tests your change calls for before you queue it. Never run a whole
 suite on a machine you share with other agents (`docs/ai/rules/general.md`,
 CI gate).
 
