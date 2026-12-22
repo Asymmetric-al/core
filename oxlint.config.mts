@@ -1035,7 +1035,7 @@ const sources = {
   "Design 4.5":
     "Repairs: no finding is repaired with any, a disguised assertion or cast helper, an always-true guard, a boilerplate directive reason, a way around mock detection, a loosened negative test or a removed runtime check, and MK-1 closes the known ways around mock detection with the stock vi method deny list and one small JS-plugin rule before any mock is repaired.",
   "Design L2":
-    "One lint config: oxlint.config.mts is the only lint policy, every ignore, adaptation and scoped override carries its reason as data the config reads rather than as a source comment, the vendored ReUI grid files get no new-policy rule, and in JavaScript the typed rules, the type-only anti-slop rules and the rules for syntax only TypeScript has are off because they have no types to work with or cannot report.",
+    "One lint config: oxlint.config.mts owns the policy and records the reason for each ignore, adaptation and scoped override as data. The vendored ReUI grid files get no new-policy rule. JavaScript uses inferred types subject to the preset and the documented JavaScript exceptions.",
   "Design L5":
     "Existing violations: at the linter cutover the root policy and the ESLint bridges preserve every incumbent error rule in its scope, the parity blocks are built from tooling/quality/parity-rules.json, and a rule the repository enforces is never pending on the paths where it is enforced.",
   "Design L10":
