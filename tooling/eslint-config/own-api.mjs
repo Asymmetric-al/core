@@ -1024,6 +1024,8 @@ export const ownApiWorkspaces = {
     "packages/env": "Environment parsing and validation; it makes no request.",
     "packages/eve-runtime":
       "The product Eve runtime, on the server; its requests go to GitHub and model providers, never to the app's own API.",
+    "packages/ontology":
+      "The shared vocabulary: typed constants with no runtime input or output, so it makes no request.",
   },
 };
 

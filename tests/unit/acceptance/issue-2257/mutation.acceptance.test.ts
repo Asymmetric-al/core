@@ -105,7 +105,7 @@ function parity(mutate: (root: string) => void = () => {}) {
     "vitest.config.mts": `export default { test: { include: [${JSON.stringify(PARITY)}] } };\n`,
   });
 
-  for (const p of [MIG, "packages/api/src/crm", PARITY]) {
+  for (const p of [MIG, "packages/ontology/src", PARITY]) {
     cpSync(p, path.join(root, p), { recursive: true });
   }
 
@@ -164,7 +164,7 @@ describe("#2257 criteria 2, 4: compile-time exhaustiveness (criterion 8 unit-tes
 });
 
 describe(
-  "#2257 criterion 5: the parity test is mutation-proven",
+  "#2257 criterion 5: the parity test is mutation-proven (AL-3550 moved the list to packages/ontology)",
   { timeout: 120_000 },
   () => {
     it("passes on the unmutated tree", () => expect(parity()).toBe(0));

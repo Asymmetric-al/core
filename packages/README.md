@@ -16,5 +16,6 @@ before editing.
 | `lib`         | Cross-app utilities and hooks                                                                                                                                                                                 |
 | `config`      | Shared site, navigation and studio configuration                                                                                                                                                              |
 | `missionary`  | Missionary workspace components used by `apps/missionary` (`apps/admin` declares the dependency but imports nothing from it)                                                                                  |
+| `ontology`    | Shared vocabulary as typed constants, the same words for screens, the server and agent tools (`README.md`)                                                                                                    |
 
 Lint and TypeScript configuration packages live in `tooling/*`.

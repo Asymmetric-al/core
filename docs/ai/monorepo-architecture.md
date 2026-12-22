@@ -24,6 +24,7 @@ This repository uses Bun workspaces for package management and Turborepo for tas
 |  |- eve-runtime
 |  |- lib
 |  |- missionary
+|  |- ontology
 |  `- ui
 `- tooling/
    |- eslint-config
@@ -112,6 +113,7 @@ Quick rules:
 - `packages/eve-runtime` -> `@asym/eve-runtime` (product Eve runtime; separate from the coding-agent skill library, see `packages/eve-runtime/AGENTS.md`)
 - `packages/lib` -> `@asym/lib`
 - `packages/missionary` -> `@asym/missionary`
+- `packages/ontology` -> `@asym/ontology` (shared vocabulary; imports no other workspace package, see `packages/ontology/README.md`)
 - `packages/ui` -> `@asym/ui`
 
 ### Tooling

@@ -16,6 +16,7 @@ const SHARED_ALL_PREFIXES = Object.freeze([
   "packages/config/",
   "packages/env/",
   "packages/lib/",
+  "packages/ontology/",
   "packages/ui/",
   "tooling/",
 ]);

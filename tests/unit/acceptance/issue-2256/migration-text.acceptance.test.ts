@@ -328,7 +328,7 @@ describe("#2256 seams, readers and writers", () => {
 
   it("7: no app/script/tooling code names person_id or persons (D-18: AL-2671 ruling-pin-tax Q2)", () => {
     // Pre-existing prose on develop (#2257, Phase 9 concept docs): two string lines naming `persons`, no reads.
-    const PROSE = new Map([["packages/api/src/crm/identity/concepts.ts", 2]]);
+    const PROSE = new Map([["packages/ontology/src/crm-concepts.ts", 2]]);
     const re = /\b(person_id|persons)\b/;
     const hits: string[] = [];
 

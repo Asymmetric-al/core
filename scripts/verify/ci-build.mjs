@@ -54,6 +54,7 @@ const SHARED_PACKAGES = Object.freeze([
   { id: "env", cwd: "packages/env" },
   { id: "lib", cwd: "packages/lib" },
   { id: "missionary", cwd: "packages/missionary" },
+  { id: "ontology", cwd: "packages/ontology" },
   { id: "ui", cwd: "packages/ui" },
 ]);
 

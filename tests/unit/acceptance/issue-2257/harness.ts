@@ -12,7 +12,7 @@ function capture(match: RegExpExecArray, index: number) {
 }
 
 export const MIG = "supabase/migrations";
-export const CONCEPTS = "packages/api/src/crm/identity/concepts.ts";
+export const CONCEPTS = "packages/ontology/src/crm-concepts.ts";
 export const PARITY = "tests/unit/packages/api/crm-identity-parity.test.ts";
 
 export const read = (f: string) =>

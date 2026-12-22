@@ -129,6 +129,14 @@
       "reason": "Workspace program."
     },
     {
+      "config": "packages/ontology/tsconfig.json",
+      "role": "typecheck",
+      "gate": "bun run typecheck (packages/ontology)",
+      "trackedMembers": 2,
+      "importedOnly": 0,
+      "reason": "Workspace program."
+    },
+    {
       "config": "packages/ui/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/ui)",
@@ -507,6 +515,13 @@
       "files": 38,
       "class": "compiled",
       "roots": "packages/missionary/tsconfig.json",
+      "kind": ""
+    },
+    {
+      "path": "packages/ontology/**",
+      "files": 2,
+      "class": "compiled",
+      "roots": "packages/ontology/tsconfig.json",
       "kind": ""
     },
     {

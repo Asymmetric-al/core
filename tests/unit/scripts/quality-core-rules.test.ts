@@ -39,6 +39,7 @@ const namedScopes = new Set([
   "packages/email",
   "packages/config",
   "packages/eve-runtime",
+  "packages/ontology",
   "scripts",
   "tooling/quality",
   "tooling/eslint-config",

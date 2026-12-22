@@ -304,6 +304,7 @@
     "@asym/email": "workspace:*",
     "@asym/env": "workspace:*",
     "@asym/lib": "workspace:*",
+    "@asym/ontology": "workspace:*",
     "@asym/pdf-renderer": "file:../../vendor/react-pdf-packages/asym-pdf-renderer-0.1.0.tgz",
     "@asym/pdf-studio-adapter": "file:../../vendor/react-pdf-packages/asym-pdf-studio-adapter-0.1.0.tgz",
     "@asym/pdf-template-schema": "file:../../vendor/react-pdf-packages/asym-pdf-template-schema-0.1.0.tgz",

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { assert, describe, expect, it } from "vitest";
 
-import { CRM_IDENTITY_CONCEPTS } from "../../../../packages/api/src/crm/identity/concepts";
+import { CRM_IDENTITY_CONCEPTS } from "../../../../packages/ontology/src/crm-concepts";
 
 // Resolved from this file, so the test also runs from a bare copy of the repo.
 const MIGRATIONS_DIR = fileURLToPath(
@@ -97,7 +97,7 @@ describe("CRM identity-link enum parity (migration chain <-> TypeScript)", () =>
     expect(chain.labels.length).toBeGreaterThan(0);
     expect(
       CRM_IDENTITY_CONCEPTS.map((concept) => concept.id),
-      "change public.crm_link_entity_type and concepts.ts together",
+      "change public.crm_link_entity_type and packages/ontology/src/crm-concepts.ts together",
     ).toEqual(chain.labels);
   });
 });
