@@ -173,8 +173,6 @@ export function crmRelationshipMembersLabel(
 export function crmRelationshipRecordHref(
   row: CrmRelationshipRow,
 ): string | null {
-  // The server names the donor record a row opens (a pledge opens its
-  // donor's); missionaries have none.
   return row.donorId ? `/crm?donor=${encodeURIComponent(row.donorId)}` : null;
 }
 
@@ -222,13 +220,6 @@ export function crmRelationshipSource(row: CrmRelationshipRow): string {
   return SOURCE_LABELS[row.sourceSystem] ?? row.sourceSystem;
 }
 
-/**
- * Relationship name, the row's one primary control: a link to the CRM record
- * when one exists, otherwise a button that opens the row's details
- * (missionaries and pledges without a known donor have no CRM
- * record). `stretched` extends it over
- * its positioned card so the whole card opens it.
- */
 export function CrmRelationshipName({
   row,
   stretched = false,

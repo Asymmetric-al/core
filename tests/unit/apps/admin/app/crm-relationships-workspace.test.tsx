@@ -924,14 +924,12 @@ describe("CRM relationships workspace", () => {
             card.querySelector('[data-slot="card-description"]')?.textContent,
         ),
       ).toEqual(["Relationships", "Monthly commitments", "Households"]);
-      // One row from 640 up, so the list starts sooner there.
       expect(summary.className.split(" ")).toContain("sm:grid-cols-3");
 
       for (const figure of ["78", "$6,320.00", "6"]) {
         expect(within(summary).getByText(figure)).toBeTruthy();
       }
 
-      // The pledge count stays visible, and no figure speaks of care.
       expect(
         within(summary).getByText("8 active pledges").className,
       ).not.toMatch(/sr-only|(^|\s)hidden/);
@@ -1329,7 +1327,6 @@ describe("CRM relationships workspace", () => {
       screen.getByText(/Commitments are a read-only summary/),
     ).toBeTruthy();
     expect(screen.queryByText(/local read-only overlay/)).toBeNull();
-    // One fixed sentence for every reader: no care row, count or caveat.
     expect(
       screen.getByText(
         "Member Care records stay in Member Care and are never listed or counted here.",

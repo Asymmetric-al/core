@@ -32,11 +32,6 @@ export type CrmRelationshipRow = {
   id: string;
   recordKind: CrmRelationshipRecordKind;
   recordId: string;
-  /**
-   * The CRM donor record this row opens: the donor itself for people,
-   * churches, organizations and households, the pledging donor for a pledge,
-   * and null for missionaries (no donor record).
-   */
   donorId: string | null;
   domain: CrmRelationshipDomain;
   displayName: string;

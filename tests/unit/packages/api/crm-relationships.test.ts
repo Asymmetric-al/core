@@ -19,17 +19,6 @@ import type {
   CrmRelationshipDomain,
   CrmRelationshipRow,
 } from "../../../../packages/database/types/crm-relationships";
-/**
- * AL-2678 (WP5 rest, r6; ruling WP5 part 2 Q11): the relationships list is
- * one answer of public.crm_relationships_page on the caller's token, which
- * builds, filters, counts, sorts and pages the rows and reports over the
- * whole authorized set in Postgres. What the Node model guaranteed before
- * (people, households, churches, organizations, workers, pledges,
- * duplicates, commitments) is proved on the real stack in
- * tests/unit/acceptance/issue-2678/crm-pages.realstack.acceptance.test.ts,
- * the routes' paging past 1,000 in its PostgREST suite. Both prove that no
- * caller sees Member Care in this list (AL-2899).
- */
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "33333333-3333-4333-8333-333333333333";

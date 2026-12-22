@@ -172,12 +172,6 @@ function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
   ) : null;
 }
 
-/**
- * The report's three figures in the shared metric cards, one row from 640
- * up (compact on phones), so the first relationship starts soon after
- * the page heading. Each card has one line saying what its figure counts,
- * from the data where it can be, so the row reads evenly.
- */
 function CrmRelationshipsMetrics({
   report,
   isLoading,
@@ -433,10 +427,6 @@ function CrmRelationshipProperty({
   );
 }
 
-/**
- * Every field of a relationship without a CRM record (pledges and
- * missionaries): what the narrower grid tiers and phone cards leave out.
- */
 function CrmRelationshipDialog({
   relationship,
   onClose,
