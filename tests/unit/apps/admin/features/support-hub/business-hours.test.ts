@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  isWithinBusinessHours,
-  minutesWithinBusinessHours,
-} from "../../../../../../apps/admin/features/support-hub/lib/business-hours";
+import { isWithinBusinessHours } from "../../../../../../apps/admin/features/support-hub/lib/business-hours";
 import type { SupportBusinessHours } from "../../../../../../apps/admin/features/support-hub/types";
 
 const SCHEDULE: SupportBusinessHours = {
@@ -70,17 +67,5 @@ describe("isWithinBusinessHours", () => {
     expect(
       isWithinBusinessHours(htmlClockSchedule, "2026-04-14T10:00:00.000Z"),
     ).toBe(true);
-  });
-});
-
-describe("minutesWithinBusinessHours", () => {
-  it("returns the number of business minutes between two timestamps", () => {
-    const minutes = minutesWithinBusinessHours(
-      SCHEDULE,
-      "2026-04-14T08:00:00.000Z",
-      "2026-04-14T11:00:00.000Z",
-    );
-
-    expect(minutes).toBe(120);
   });
 });

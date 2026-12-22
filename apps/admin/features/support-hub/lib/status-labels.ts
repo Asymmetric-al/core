@@ -10,7 +10,6 @@ import type {
   SupportInboxLayout,
 } from "../types/conversation";
 import type { SupportMacroAction } from "../types/macro";
-import type { SupportSavedView } from "../types/saved-view";
 
 /** A conversation's status as staff read it, in sentence case. */
 export const CONVERSATION_STATUS_LABELS: Record<
@@ -84,8 +83,3 @@ export const INBOX_LAYOUT_LABELS = {
   board: "Board",
   table: "Table",
 } satisfies Record<SupportInboxLayout, string>;
-
-export const SAVED_VIEW_SCOPE_LABELS = {
-  workspace: "Workspace",
-  personal: "Personal",
-} satisfies Record<SupportSavedView["scope"], string>;

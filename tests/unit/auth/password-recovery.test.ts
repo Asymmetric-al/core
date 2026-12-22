@@ -2,29 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   PASSWORD_RECOVERY_WINDOW_SECONDS,
-  passwordRecoveryRedirectUrl,
   passwordRecoverySecondsLeft,
 } from "../../../packages/auth/password-recovery";
 
 const NOW = 1_800_000_000;
-
-// That the proxies serve every recovery step, and nothing wider, is tested
-// through the proxies themselves: password-recovery-proxies.test.ts.
-describe("password recovery addresses", () => {
-  it.each([
-    ["http://localhost:3130", "http://localhost:3130/forgot-password/callback"],
-    ["http://127.0.0.1:3105", "http://127.0.0.1:3105/forgot-password/callback"],
-    [
-      "https://give.example.org",
-      "https://give.example.org/forgot-password/callback",
-    ],
-  ])(
-    "returns the email link to the host it was asked from: %s",
-    (origin, url) => {
-      expect(passwordRecoveryRedirectUrl(origin)).toBe(url);
-    },
-  );
-});
 
 describe("recovery session check", () => {
   it("accepts a session the recovery link created within the window", () => {

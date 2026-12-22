@@ -45,8 +45,10 @@ type Call = {
   body: ReturnType<typeof readRow>;
 };
 
-const http = vi.hoisted(() => ({
-  calls: [] as Call[],
+type HttpFixture = { calls: Call[]; faults: Set<string>; status: number };
+
+const http = vi.hoisted((): HttpFixture => ({
+  calls: [],
   faults: new Set<string>(),
   status: 200,
 }));
@@ -59,13 +61,17 @@ vi.hoisted(() => {
   }
 });
 
-const consults = vi.hoisted(() => ({
-  calls: [] as {
-    actorId: string;
-    sessionId: string;
-    targetKey: string;
-    tenantId: string;
-  }[],
+type Consult = {
+  actorId: string;
+  sessionId: string;
+  targetKey: string;
+  tenantId: string;
+};
+
+type ConsultFixture = { calls: Consult[]; refused: Set<string> };
+
+const consults = vi.hoisted((): ConsultFixture => ({
+  calls: [],
   refused: new Set<string>(),
 }));
 

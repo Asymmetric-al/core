@@ -540,12 +540,11 @@ describe.skipIf(!ADMIN_URL)(
         );
         got["11 NULL: no mode"] = checkOf(await set(q, "livemode = NULL"));
 
-        const params = requestParams(q, queued.donationId, queued.amount) as {
-          metadata: Record<string, string>;
-        };
+        const params: {
+          metadata: { asym_operation: string; asym_intake?: string };
+        } = requestParams(q, queued.donationId, queued.amount);
 
-        delete (params.metadata as Record<string, string | undefined>)
-          .asym_intake;
+        delete params.metadata.asym_intake;
         got["11 params NULL: no asym_intake"] = checkOf(
           await setParams(q, params),
         );

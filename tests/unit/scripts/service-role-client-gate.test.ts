@@ -120,11 +120,15 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
   });
 
   it("names each identity file and each visitorForwardingFetch caller in the ceiling under the ruling", () => {
-    const rows = parseCeilingRows(CEILING_ROWS).rows as {
-      file: string;
-      kind: string;
-      ruling?: string;
-    }[];
+    const rows = z
+      .array(
+        z.object({
+          file: z.string(),
+          kind: z.string(),
+          ruling: z.string().nullable(),
+        }),
+      )
+      .parse(parseCeilingRows(CEILING_ROWS).rows);
 
     const under = (prefix: string) =>
       rows.filter((row) => row.file.startsWith(prefix));
@@ -1497,10 +1501,11 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
   it("every ceiling row on this checkout equals the count of sites the gate finds, so no row leaves room for a site to come back", () => {
     const found = new Map<string, number>();
 
-    for (const site of runServiceRoleClientGate().found.sites as {
-      file: string;
-      kind: string;
-    }[]) {
+    const scannedSites = z
+      .array(z.object({ file: z.string(), kind: z.string() }))
+      .parse(runServiceRoleClientGate().found.sites);
+
+    for (const site of scannedSites) {
       const key = `${site.file} ${site.kind}`;
       found.set(key, (found.get(key) ?? 0) + 1);
     }
