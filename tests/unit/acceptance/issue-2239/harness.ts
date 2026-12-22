@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect } from "vitest";
 import { isObject, isString } from "../../helpers/workflow-values";
 import { z } from "zod";
 import type {
@@ -25,9 +25,6 @@ import type {
 
 export const ROOT = process.cwd();
 export const WRAPPER = path.join(ROOT, "scripts/verify-e2e.mjs");
-
-/** PATH-shim subprocess cases are POSIX-only, like the #2223 harness. */
-export const itPosix = process.platform === "win32" ? it.skip : it;
 
 const FAKE = `
 import fs from "node:fs";

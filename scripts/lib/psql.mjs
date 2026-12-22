@@ -313,6 +313,7 @@ export function runPsqlQuery({
 
   const invocation = buildPsqlQueryInvocation({ connection, sql, noPassword });
 
+  /** @type {import("node:child_process").SpawnSyncOptionsWithStringEncoding} */
   const options = {
     cwd,
     env,

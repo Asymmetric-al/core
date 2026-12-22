@@ -18,14 +18,25 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const SECRET = "unit-test-web-studio-entry-on-name";
 
-const state = vi.hoisted(() => ({
+type StudioSessionFixture = {
+  signedIn: {
+    kind: "signed_in";
+    userId: string;
+    assignments: ReturnType<typeof assignment>[];
+    organizationNames: Map<string, string>;
+  };
+  cookie: string | undefined;
+  headers: Headers;
+};
+
+const state = vi.hoisted<StudioSessionFixture>(() => ({
   signedIn: {
     kind: "signed_in",
     userId: "",
-    assignments: new Array<ReturnType<typeof assignment>>(),
+    assignments: [],
     organizationNames: new Map<string, string>(),
   },
-  cookie: undefined as string | undefined,
+  cookie: undefined,
   headers: new Headers(),
 }));
 

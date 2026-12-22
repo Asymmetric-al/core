@@ -1,124 +1,103 @@
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 import parser from "@typescript-eslint/parser";
 import ts from "typescript";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
-  resolveRootCompilerCommand,
   validateCompilerToolchain,
   verifyCompilerToolchain,
-  verifyLintBackends,
   verifyRouteTypes,
   verifyTypecheckScripts,
 } from "../../../scripts/verify/typescript-toolchain.mjs";
 import { listRoots } from "../../../scripts/verify/typescript-programs.mts";
 
-const require = createRequire(import.meta.url);
+describe("type-check scripts", () => {
+  const launched = "node ../../tooling/quality/typecheck.mts --noEmit";
 
-describe("type-aware lint backend ownership", () => {
-  it.each([
-    "valid",
-    "range",
-    "missing",
-    "mismatch",
-    "root declaration",
-    "workspace alias",
-    "root install",
-    "scoped install",
-    "isolated install",
-  ])("checks %s", { timeout: 120_000 }, (variant) => {
+  const rootScripts = z
+    .object({ scripts: z.record(z.string(), z.string()) })
+    .parse(JSON.parse(readFileSync("package.json", "utf-8"))).scripts;
+
+  const projects = [
+    "tsconfig.root.json",
+    "scripts/tsconfig.json",
+    "tooling/tsconfig.json",
+    "tests/fixtures/base-ui-compliance/tsconfig.json",
+    "tests/unit/extra/tsconfig.json",
+  ];
+
+  const programs = projects
+    .map((config) => `node tooling/quality/typecheck.mts -p ${config}`)
+    .join(" && ");
+
+  function check(
+    workspace: Record<string, string | undefined>,
+    aliases: Record<string, string | undefined> = {},
+  ) {
     const parent = os.tmpdir();
-    const root = mkdtempSync(path.join(parent, "quality-backends-"));
+    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
+    const file = "packages/lib/package.json";
 
     try {
-      const version = "7.1.0-beta.tsrs2";
-
-      const write = (file: string, value: z.core.util.JSONType) => {
-        const destination = path.join(root, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, JSON.stringify(value));
-      };
-
-      const tsrs = variant === "range" ? `^${version}` : version;
-      write("package.json", {
-        devDependencies:
-          variant === "root declaration"
-            ? { tsrs, "oxlint-tsgolint": "1" }
-            : { tsrs },
-      });
-      write("apps/app/package.json", {
-        optionalDependencies:
-          variant === "workspace alias"
-            ? { other: "npm:oxlint-tsgolint@1" }
-            : {},
-      });
-
-      if (variant !== "missing") {
-        write("node_modules/tsrs/package.json", {
-          version: variant === "mismatch" ? "7.0.0" : version,
-        });
-      }
-
-      if (variant === "root install") {
-        write("node_modules/oxlint-tsgolint/package.json", {});
-      }
-
-      if (variant === "scoped install") {
-        write("apps/app/node_modules/@oxlint-tsgolint/native/package.json", {});
-      }
-
-      if (variant === "isolated install") {
-        write(
-          "node_modules/.bun/oxlint-tsgolint@1/node_modules/oxlint-tsgolint/package.json",
-          {},
-        );
-      }
-
-      const verify = () =>
-        z.string().parse(verifyLintBackends(root, ["apps/app/package.json"]));
-
-      let result: ["returned" | "threw", string];
-
-      try {
-        result = ["returned", verify()];
-      } catch (error) {
-        if (!(error instanceof Error)) {
-          throw error;
-        }
-
-        result = ["threw", error.message];
-      }
-
-      const refusal = ["threw", expect.stringMatching(/tsrs|oxlint-tsgolint/i)];
-      expect(result).toEqual(
-        variant === "valid" ? ["returned", version] : refusal,
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      const inventory = "tooling/quality/program-inventory.json";
+      mkdirSync(path.dirname(path.join(root, inventory)), { recursive: true });
+      writeFileSync(
+        path.join(root, inventory),
+        JSON.stringify({
+          programs: projects.map((config) => ({
+            config,
+            role: "typecheck",
+            gate: "bun run typecheck (typecheck:programs)",
+          })),
+        }),
       );
+      writeFileSync(
+        path.join(root, "package.json"),
+        JSON.stringify({
+          scripts: {
+            ...rootScripts,
+            "typecheck:programs": programs,
+            ...aliases,
+          },
+        }),
+      );
+      writeFileSync(
+        path.join(root, file),
+        JSON.stringify({
+          devDependencies: { typescript: "7.1.2" },
+          scripts: { build: launched, typecheck: launched, ...workspace },
+        }),
+      );
+
+      return verifyTypecheckScripts(root, [file]);
     } finally {
       if (path.dirname(root) === parent) {
         rmSync(root, { recursive: true, force: true });
       }
     }
-  });
-});
+  }
 
-describe("type-check scripts", () => {
-  const launched = "node ../../tooling/quality/typecheck.mts --noEmit";
+  it("counts scripts that use the approved launcher", () => {
+    expect(check({})).toBe(4);
+  });
 
   it.each([
-    ["the launcher", launched],
     ["a direct compiler", "tsc --noEmit"],
     ["a compiler after typegen", "next typegen && tsc --noEmit"],
     [
@@ -150,93 +129,60 @@ describe("type-check scripts", () => {
     ["a compiler after a pipe", "node list-projects.mjs | tsc --build"],
     ["a compiler behind another command", "time tsgo -p tsconfig.json"],
     ["a compiler in a subshell", "(tsc --noEmit)"],
-  ])("checks %s", (variant, typecheck) => {
-    const parent = os.tmpdir();
-    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
+    ["a direct TSRS invocation", "tsrs --fast --noCheck"],
+    ["a TSRS binary", "node ../../node_modules/tsrs/bin/tsrs --noEmit"],
+    ["a Windows compiler command", "TSRS.EXE --noCheck"],
+  ])("refuses %s", (_variant, typecheck) => {
+    expect(() => check({ typecheck })).toThrow(
+      "packages/lib/package.json: script typecheck names a TypeScript compiler",
+    );
+  });
 
-    try {
-      const write = (file: string, value: z.core.util.JSONType) => {
-        const destination = path.join(root, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, JSON.stringify(value));
-      };
+  it.each([
+    ["build", undefined],
+    ["typecheck", undefined],
+    ["build", `${launched} || true`],
+    ["typecheck", "echo tooling/quality/typecheck.mts"],
+    ["quick", `${launched} --fast`],
+    ["quick", "TSRS_BINARY=alternate bun run typecheck"],
+    ["quick", "bun run typecheck -- --noCheck"],
+    ["quick", "bun run typecheck -- --listFilesOnly"],
+    ["quick", "node ../../node_modules/typescript/lib/_tsc.js"],
+    ["typecheck:quick", "echo done"],
+    ["build:quick", "node other.mjs"],
+  ])("refuses the workspace override %s = %s", (name, value) => {
+    expect(() => check({ [name]: value })).toThrow(
+      `packages/lib/package.json: script ${name}`,
+    );
+  });
 
-      write("package.json", {
-        scripts: {
-          "typecheck:programs":
-            "node tooling/quality/typecheck.mts -p tsconfig.root.json",
-        },
-      });
-      write("packages/lib/package.json", { scripts: { typecheck } });
-
-      let result: ["returned", number] | ["threw", string];
-
-      try {
-        result = [
-          "returned",
-          verifyTypecheckScripts(root, ["packages/lib/package.json"]),
-        ];
-      } catch (error) {
-        if (!(error instanceof Error)) {
-          throw error;
-        }
-
-        result = ["threw", error.message];
-      }
-
-      const refusal = [
-        "threw",
-        expect.stringContaining(
-          "packages/lib/package.json: script typecheck names a TypeScript compiler",
-        ),
-      ];
-
-      expect(result).toEqual(
-        variant === "the launcher" ? ["returned", 2] : refusal,
-      );
-    } finally {
-      if (path.dirname(root) === parent) {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
+  it.each([
+    ["typecheck", "turbo run typecheck --only"],
+    ["verify:workspace-contract", "turbo run typecheck"],
+    ["typecheck:admin", "turbo run typecheck --filter=@asym/donor"],
+    [
+      "typecheck:programs",
+      programs.replace("tests/unit/extra/", "tests/unrelated/"),
+    ],
+    [
+      "typecheck:programs",
+      "node tooling/quality/typecheck.mts -p tsconfig.root.json --noCheck",
+    ],
+    ["test:e2e:base-ui", "echo ok"],
+    ["build", "node scripts/verify/ci-build.mjs || true"],
+    ["build:admin:strict", undefined],
+    ["typecheck:fast", "TSRS_FAST=1 tsrs --noCheck"],
+    ["check:custom", "node tooling/quality/typecheck.mts -p elsewhere.json"],
+  ])("refuses the root override %s = %s", (name, value) => {
+    expect(() => check({}, { [name]: value })).toThrow(
+      `package.json: script ${name}`,
+    );
   });
 
   it("reads a long run of runner options in linear time", () => {
-    const parent = os.tmpdir();
-    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
-
-    const manifests = {
-      "package.json": {
-        scripts: {
-          "typecheck:programs":
-            "node tooling/quality/typecheck.mts -p tsconfig.root.json",
-        },
-      },
-      "packages/lib/package.json": {
-        scripts: { lint: `npx ${"--yes ".repeat(28)}eslint .` },
-      },
-    };
-
-    try {
-      for (const [file, manifest] of Object.entries(manifests)) {
-        const destination = path.join(root, file);
-        mkdirSync(path.dirname(destination), { recursive: true });
-        writeFileSync(destination, JSON.stringify(manifest));
-      }
-
-      const started = performance.now();
-
-      const launcherScripts = verifyTypecheckScripts(root, [
-        "packages/lib/package.json",
-      ]);
-
-      expect(launcherScripts).toBe(1);
-      expect(performance.now() - started).toBeLessThan(1000);
-    } finally {
-      if (path.dirname(root) === parent) {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
+    const started = performance.now();
+    expect(check({ lint: `npx ${"--yes ".repeat(28)}eslint .` })).toBe(4);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
@@ -644,8 +590,32 @@ describe("product compiler and JavaScript API boundary", () => {
     ),
   });
 
+  let verified: unknown;
+  beforeAll(() => {
+    verified = verifyCompilerToolchain();
+  });
+
+  it.each([
+    ["TSRS_BINARY", "wrong-compiler"],
+    ["tsrs_fast", "1"],
+    ["OXLINT_TSGOLINT_PATH", "wrong-backend"],
+  ])(
+    "reports an inherited %s override without printing its value",
+    (name, value) => {
+      vi.stubEnv(name, value);
+
+      try {
+        expect(() => {
+          verifyCompilerToolchain();
+        }).toThrow(`Unexpected compiler override: ${name}`);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("resolves every product compiler, root command, parser API and editor SDK to its owned context", () => {
-    const snapshot = toolchain.parse(verifyCompilerToolchain());
+    const snapshot = toolchain.parse(verified);
     expect(snapshot.workspaces).toHaveLength(14);
 
     for (const app of ["admin", "factory-console"]) {
@@ -659,9 +629,8 @@ describe("product compiler and JavaScript API boundary", () => {
 
   it("requires generated route types before the type check of each of the four apps", () => {
     expect(
-      z
-        .looseObject({ routeTypedApps: z.array(z.string()) })
-        .parse(verifyCompilerToolchain()).routeTypedApps,
+      z.looseObject({ routeTypedApps: z.array(z.string()) }).parse(verified)
+        .routeTypedApps,
     ).toEqual([
       "apps/admin/package.json",
       "apps/donor/package.json",
@@ -729,7 +698,7 @@ describe("product compiler and JavaScript API boundary", () => {
     "root binary shadowed",
     "tsrs on another TypeScript",
   ])("rejects %s instead of accepting installation drift", (failure) => {
-    const snapshot = toolchain.parse(verifyCompilerToolchain());
+    const snapshot = toolchain.parse(verified);
     const [first] = snapshot.workspaces;
     assert.isDefined(first);
 
@@ -862,127 +831,152 @@ describe("product compiler and JavaScript API boundary", () => {
     expect(result.ast.body[0]?.type).toBe("ExportNamedDeclaration");
   });
 
-  it("runs the actual native compiler and rejects a broken product type contract", () => {
-    const temporary = mkdtempSync(
-      path.join(os.tmpdir(), "core-native-compiler-"),
-    );
-
-    try {
-      const manifest = z
-        .object({ bin: z.object({ tsc: z.string() }) })
-        .parse(require("@typescript/native/package.json"));
-
-      const compiler = path.join(
-        path.dirname(require.resolve("@typescript/native/package.json")),
-        manifest.bin.tsc,
-      );
-
-      const config = path.join(temporary, "tsconfig.json");
-      const file = path.join(temporary, "fixture.ts");
-      writeFileSync(
-        config,
-        JSON.stringify({
-          compilerOptions: {
-            strict: true,
-            noEmit: true,
-            types: [],
-            target: "ES2022",
-            module: "ESNext",
-            moduleResolution: "bundler",
-          },
-          files: ["fixture.ts"],
-        }),
-      );
-      writeFileSync(
-        file,
-        'const amount = { currency: "USD", minorUnits: 100 } satisfies { currency: string; minorUnits: number };\nexport { amount };\n',
-      );
-
-      const run = () =>
-        spawnSync(process.execPath, [compiler, "--project", config], {
-          encoding: "utf-8",
-          timeout: 30_000,
-        });
-
-      const valid = run();
-      expect(valid.status, valid.stdout + valid.stderr).toBe(0);
-      writeFileSync(file, 'export const amount: number = "100";\n');
-      const invalid = run();
-      expect(invalid.status).not.toBe(0);
-      expect(invalid.stdout).toContain("TS2322");
-    } finally {
-      rmSync(temporary, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("Bun Windows compiler shim ownership", () => {
-  it.each([
-    "valid",
-    "shadowed",
-    "missing metadata",
-    "truncated",
-    "wrong version",
-    "wrong launcher",
-  ])(
-    "checks %s shim metadata without accepting an arbitrary executable",
-    (variant) => {
-      const temporary = mkdtempSync(
-        path.join(os.tmpdir(), "core-compiler-shim-"),
-      );
-
-      const modules = path.join(temporary, "node_modules");
-      const bin = path.join(modules, ".bin", "tsc");
-      const owned = path.join(modules, "native", "tsc");
+  it.each(["bin/tsc", "lib/tsc.js", "missing platform"])(
+    "verifies a separate workspace installation's %s executable",
+    (changed) => {
+      const repo = mkdtempSync(path.join(os.tmpdir(), "core-native-verifier-"));
+      const workspace = path.join(repo, "packages/lib");
+      const modules = path.join(workspace, "node_modules");
+      const native = path.join(modules, "typescript");
+      const installed = realpathSync("packages/lib/node_modules/typescript");
 
       try {
-        mkdirSync(path.dirname(bin), { recursive: true });
-        mkdirSync(path.dirname(owned), { recursive: true });
-        writeFileSync(owned, "owned compiler");
-        writeFileSync(`${bin}.exe`, "wrapper");
-
-        const target = Buffer.from(
-          variant === "shadowed" ? "other\\tsc" : "native\\tsc",
-          "utf16le",
+        symlinkSync(
+          path.resolve("node_modules"),
+          path.join(repo, "node_modules"),
+          "junction",
         );
 
-        const launcher = Buffer.from(
-          variant === "wrong launcher" ? "bun  " : "node ",
-          "utf16le",
+        for (const file of [
+          "package.json",
+          "packages/lib/package.json",
+          "tooling/quality/typecheck.mts",
+          "tooling/quality/program-inventory.json",
+          "scripts/lib/invoked-directly.mjs",
+        ]) {
+          mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+          copyFileSync(file, path.join(repo, file));
+        }
+
+        for (const file of [
+          "package.json",
+          "bin/tsc",
+          "lib/tsc.js",
+          "lib/getExePath.js",
+        ]) {
+          mkdirSync(path.dirname(path.join(native, file)), { recursive: true });
+          copyFileSync(path.join(installed, file), path.join(native, file));
+        }
+
+        const platforms = path.join(path.dirname(installed), "@typescript");
+
+        if (changed === "missing platform") {
+          const name = `typescript-${process.platform}-${process.arch}`;
+          const folder = path.join(modules, "@typescript", name);
+          mkdirSync(folder, { recursive: true });
+          copyFileSync(
+            path.join(platforms, name, "package.json"),
+            path.join(folder, "package.json"),
+          );
+        } else {
+          symlinkSync(platforms, path.join(modules, "@typescript"), "junction");
+        }
+
+        mkdirSync(path.join(modules, ".bin"));
+
+        if (process.platform === "win32") {
+          for (const file of ["tsc.exe", "tsc.bunx"]) {
+            copyFileSync(
+              path.join("packages/lib/node_modules/.bin", file),
+              path.join(modules, ".bin", file),
+            );
+          }
+        } else {
+          symlinkSync("../typescript/bin/tsc", path.join(modules, ".bin/tsc"));
+        }
+
+        if (changed !== "missing platform") {
+          writeFileSync(
+            path.join(native, "bin/tsc"),
+            '#!/usr/bin/env node\nconsole.log("Version 7.1.2");\n',
+          );
+          writeFileSync(
+            path.join(native, changed),
+            '#!/usr/bin/env node\nconsole.log("Version 6.0.3");\n',
+          );
+        }
+
+        expect(() => {
+          verifyCompilerToolchain(repo);
+        }).toThrow(
+          changed === "missing platform"
+            ? /@typescript\/typescript-.*platform binary/
+            : /packages[\\/]lib.*Version 7\.1\.2/,
+        );
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    "node_modules/@typescript/native/bin/tsc",
+    "tooling/quality/typecheck.mts",
+  ])(
+    "%s reads the product fixture and rejects the same broken contract",
+    (compiler) => {
+      const temporary = realpathSync(
+        mkdtempSync(path.join(os.tmpdir(), "core-native-compiler-")),
+      );
+
+      try {
+        const config = path.join(temporary, "tsconfig.json");
+        const file = path.join(temporary, "fixture.ts");
+        writeFileSync(
+          config,
+          JSON.stringify({
+            compilerOptions: {
+              strict: true,
+              noEmit: true,
+              types: [],
+              target: "ES2022",
+              module: "ESNext",
+              moduleResolution: "bundler",
+            },
+            files: ["fixture.ts"],
+          }),
+        );
+        writeFileSync(
+          file,
+          'const amount = { currency: "USD", minorUnits: 100 } satisfies { currency: string; minorUnits: number };\nexport { amount };\n',
         );
 
-        const trailer = Buffer.alloc(10);
-        trailer.writeUInt32LE(target.length, 0);
-        trailer.writeUInt32LE(launcher.length, 4);
-        trailer.writeUInt16LE((2739 << 4) | 7, 8);
+        const run = (...args: string[]) =>
+          spawnSync(
+            process.execPath,
+            [compiler, "--project", config, ...args],
+            {
+              encoding: "utf-8",
+              timeout: 30_000,
+            },
+          );
 
-        if (variant === "wrong version") {
-          trailer.writeUInt16LE(7, 8);
-        }
+        const files = run("--listFilesOnly");
+        expect(files.status, files.stderr).toBe(0);
+        expect(
+          files.stdout
+            .trim()
+            .split(/\r?\n/)
+            .map((entry) => path.normalize(entry))
+            .filter((entry) => path.dirname(entry) === temporary),
+        ).toEqual([file]);
 
-        let shim = Buffer.concat([
-          target,
-          Buffer.from('"\0', "utf16le"),
-          launcher,
-          trailer,
-        ]);
-
-        if (variant === "truncated") {
-          shim = shim.subarray(0, 8);
-        }
-
-        if (variant === "shadowed") {
-          mkdirSync(path.join(modules, "other"));
-          writeFileSync(path.join(modules, "other", "tsc"), "other compiler");
-        }
-
-        if (variant !== "missing metadata") {
-          writeFileSync(`${bin}.bunx`, shim);
-        }
-
-        const resolved = resolveRootCompilerCommand(temporary, "win32");
-
-        expect(resolved === realpathSync(owned)).toBe(variant === "valid");
+        const valid = run();
+        expect(valid.status, valid.stdout + valid.stderr).toBe(0);
+        writeFileSync(file, 'export const amount: number = "100";\n');
+        const invalid = run();
+        expect(invalid.status).not.toBe(0);
+        expect(invalid.stdout.match(/error TS\d+/g)).toEqual(["error TS2322"]);
       } finally {
         rmSync(temporary, { recursive: true, force: true });
       }

@@ -88,7 +88,8 @@ const VISIBILITY_LABELS: Record<FundVisibility, string> = {
 };
 
 const VISIBILITY_HINTS: Record<FundVisibility, string> = {
-  listed: "Offered on your public giving pages.",
+  listed:
+    "Can appear on your website’s home page. It checks only the first 12 listed funds by name and shows the ones that can take gifts now. Donors can also give with a direct link.",
   direct_link_only: "Not listed; donors can give with a direct link.",
   hidden: "Not offered to donors.",
 };

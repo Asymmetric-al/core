@@ -310,8 +310,14 @@ test("UI SDK rating keeps each touch target inside its star on coarse pointers",
           const radio = radioElement.getBoundingClientRect();
 
           return {
-            star: [star.top, star.bottom, star.left, star.right, star.height],
-            radio: [radio.top, radio.bottom, radio.left, radio.right],
+            star: [
+              star.top,
+              star.bottom,
+              star.left,
+              star.right,
+              star.height,
+            ] as const,
+            radio: [radio.top, radio.bottom, radio.left, radio.right] as const,
           };
         },
       ),
