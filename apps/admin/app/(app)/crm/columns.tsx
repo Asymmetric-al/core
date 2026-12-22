@@ -24,6 +24,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { SharedNamedViewTransition } from "@asym/ui/components/view-transitions";
 import { cn } from "@asym/ui/lib/utils";
 import { Link2, MoreHorizontal, UserRound } from "lucide-react";
@@ -433,6 +434,8 @@ export function CrmRecordActions({
   );
 }
 
+const textSkeleton = <Skeleton className="h-4 w-20 max-w-full" />;
+
 export function getCrmColumns({
   onViewRecord,
 }: ColumnOptions): DataGridColumnDef<CrmGridRow>[] {
@@ -460,7 +463,18 @@ export function getCrmColumns({
       // in View). The name takes every pixel the other columns leave.
       minSize: 280,
       enableHiding: false,
-      meta: { headerTitle: "Name" },
+      meta: {
+        headerTitle: "Name",
+        skeleton: (
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-8 rounded-full" />
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-3 w-36" />
+            </div>
+          </div>
+        ),
+      },
     },
     {
       accessorKey: "recordType",
@@ -474,7 +488,7 @@ export function getCrmColumns({
       ),
       filterFn: cellIsOneOf,
       size: 110,
-      meta: { headerTitle: "Type" },
+      meta: { headerTitle: "Type", skeleton: textSkeleton },
     },
     {
       accessorKey: "assignedMissionaryName",
@@ -488,7 +502,7 @@ export function getCrmColumns({
       },
       size: 174,
       enableSorting: false,
-      meta: { headerTitle: "Owner" },
+      meta: { headerTitle: "Owner", skeleton: textSkeleton },
     },
     {
       accessorKey: "primaryContactLine",
@@ -496,7 +510,7 @@ export function getCrmColumns({
       cell: ({ row }) => <TextCell value={row.original.primaryContactLine} />,
       size: 200,
       enableSorting: false,
-      meta: { headerTitle: "Primary contact" },
+      meta: { headerTitle: "Primary contact", skeleton: textSkeleton },
     },
     {
       accessorKey: "location",
@@ -504,7 +518,7 @@ export function getCrmColumns({
       cell: ({ row }) => <TextCell value={row.original.location} />,
       size: 150,
       enableSorting: false,
-      meta: { headerTitle: "Location" },
+      meta: { headerTitle: "Location", skeleton: textSkeleton },
     },
     {
       accessorKey: "lifecycleStatus",
@@ -514,7 +528,7 @@ export function getCrmColumns({
       ),
       filterFn: cellIsOneOf,
       size: 94,
-      meta: { headerTitle: "Status" },
+      meta: { headerTitle: "Status", skeleton: textSkeleton },
     },
     {
       accessorKey: "lastGiftAt",
@@ -522,7 +536,7 @@ export function getCrmColumns({
       cell: ({ row }) => <DateCell value={row.original.lastGiftAt} />,
       // Room for the sort icon before the next (right-aligned) header.
       size: 124,
-      meta: { headerTitle: "Last gift" },
+      meta: { headerTitle: "Last gift", skeleton: textSkeleton },
     },
     {
       accessorKey: "lifetimeGiving",
@@ -537,7 +551,10 @@ export function getCrmColumns({
         </div>
       ),
       size: 140,
-      meta: { headerTitle: "Lifetime giving" },
+      meta: {
+        headerTitle: "Lifetime giving",
+        skeleton: <Skeleton className="ms-auto h-4 w-16" />,
+      },
     },
     {
       accessorKey: "lastTouchAt",
@@ -546,7 +563,7 @@ export function getCrmColumns({
       size: 112,
       // The record's last update (donors.updated_at), not its last
       // interaction. The id stays lastTouchAt for saved sorts and links.
-      meta: { headerTitle: "Updated" },
+      meta: { headerTitle: "Updated", skeleton: textSkeleton },
     },
     {
       accessorKey: "portalAccessLabel",
@@ -563,7 +580,7 @@ export function getCrmColumns({
       filterFn: cellIsOneOf,
       size: 100,
       enableSorting: false,
-      meta: { headerTitle: "Portal" },
+      meta: { headerTitle: "Portal", skeleton: textSkeleton },
     },
     {
       accessorKey: "tags",
@@ -600,7 +617,7 @@ export function getCrmColumns({
       // Fits a typical tag ("monthly-donor") plus its "+1" count untruncated.
       size: 148,
       enableSorting: false,
-      meta: { headerTitle: "Tags" },
+      meta: { headerTitle: "Tags", skeleton: textSkeleton },
     },
     {
       id: "actions",
@@ -611,7 +628,10 @@ export function getCrmColumns({
       size: 52,
       enableHiding: false,
       enableSorting: false,
-      meta: { headerTitle: "Actions" },
+      meta: {
+        headerTitle: "Actions",
+        skeleton: <Skeleton className="ms-auto size-6" />,
+      },
     },
   ];
 }
