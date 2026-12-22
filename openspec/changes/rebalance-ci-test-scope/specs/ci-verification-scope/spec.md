@@ -149,9 +149,10 @@ SHALL fail the CI Integration run.
 
 Every hour CI SHALL report, in one GitHub issue that all of them share, each run
 that this repository started on `develop` by a push, a schedule or by hand, that
-failed or could not start, and that the alert has not reported yet. The alert
-SHALL run no repository code, SHALL write nothing but issues, and SHALL say
-nothing about a cancelled run or a pull request.
+failed or could not start, and that the alert has not reported yet. It SHALL
+look back at least one day, so that a late or missed hour loses nothing. The
+alert SHALL run no repository code, SHALL write nothing but issues, and SHALL
+say nothing about a cancelled run or a pull request.
 
 #### Scenario: The first failure
 

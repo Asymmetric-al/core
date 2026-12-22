@@ -41,11 +41,11 @@ jobs:
             | "- \(.name) at \(.head_sha): \(.html_url)"')
           [ -n "$failed" ] || exit 0
           marker='<!-- develop-alert -->'
-          issues=$(gh api "repos/$GH_REPO/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100" --jq ".[] | select(.body // \"\" | contains(\"$marker\")) | .number")
+          issues=$(gh api --paginate "repos/$GH_REPO/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100" --jq ".[] | select(.body // \"\" | contains(\"$marker\")) | .number")
           issue=${issues%%$'\n'*}
           if [ -z "$issue" ]; then
             body=$(printf '%s\nEach comment lists runs that failed on develop. Close this issue when develop is green. The next failure reopens it.' "$marker")
-            issue=$(gh api "repos/$GH_REPO/issues" -f title='Checks failing on develop' -f body="$body" -f 'labels[]=type:bug' -f 'labels[]=complexity:medium' -f 'labels[]=status:todo' --jq .number)
+            issue=$(gh api "repos/$GH_REPO/issues" -f title='Checks failing on develop' -f body="$body" -f 'labels[]=type:bug' -f 'labels[]=complexity:medium' --jq .number)
           fi
           # Anyone may comment on the issue, so only the bot's own comments count.
           known=$(gh api --paginate "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body | scan("/runs/([0-9]+)")[]')

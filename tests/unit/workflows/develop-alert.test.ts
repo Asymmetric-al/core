@@ -58,8 +58,8 @@ case "$method $route" in
   "GET actions/runs?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '{ workflow_runs: [.runs[]
     | select(.head_branch == $q.branch and ($q.status == null or .conclusion == $q.status))
     | select(.created_at >= ($q.created | ltrimstr("%3E%3D")))][:$page] }' "$STATE") ;;
-  "GET issues?"*) answer=$(jq --argjson q "$query" '[.issues[]
-    | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == ($q.creator | sub("%5B"; "[") | sub("%5D"; "]"))))]' "$STATE") ;;
+  "GET issues?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '[.issues[]
+    | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == ($q.creator | sub("%5B"; "[") | sub("%5D"; "]"))))][:$page]' "$STATE") ;;
   "GET issues/"*"/comments?"*) answer=$(jq --argjson number "$number" --argjson page "$page" '[.issues[]
     | select(.number == $number) | .comments[] | { user: { login: .author }, body }][:$page]' "$STATE") ;;
   "POST issues")
@@ -222,7 +222,7 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
           number: NEW_ISSUE,
           state: "open",
           title: `AL-${NEW_ISSUE}: Checks failing on develop`,
-          labels: ["type:bug", "complexity:medium", "status:todo"],
+          labels: ["type:bug", "complexity:medium"],
           comments: [comment(1)],
         },
         ...others,
@@ -265,7 +265,7 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     });
   });
 
-  it("reads past the first hundred runs and the first hundred comments", () => {
+  it("reads past the first hundred runs, issues and comments", () => {
     const hundred = Array.from({ length: 100 }, (_, index) => index + 1000);
 
     const runs = [
@@ -275,10 +275,13 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     ];
 
     const comments = [...hundred.map((id) => comment(id)), comment(1)];
+    const newer = hundred.map((number) => ({ ...shadscanIssue, number }));
 
     expect(
-      runAlert({ runs, issues: [alertIssue({ comments })] }),
-    ).toMatchObject({ issues: [{ comments: [...comments, comment(2)] }] });
+      runAlert({ runs, issues: [...newer, alertIssue({ comments })] }),
+    ).toMatchObject({
+      issues: [...newer, { comments: [...comments, comment(2)] }],
+    });
   });
 
   it("knows a failure from an edited comment of its own, and trusts nobody else's", () => {

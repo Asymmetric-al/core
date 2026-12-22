@@ -88,8 +88,8 @@ proof. Read the three runs it started and find out how the commit got there.
 Two limits:
 
 - A manual run of `ci.yml` has no earlier commit to compare with, so four of
-  its checks compare `develop` with itself and find nothing. Run them against
-  the commit before the push:
+  its checks compare `develop` with itself and find nothing. Check out the
+  commit that landed and run them against the commit before the push:
   `bun run verify:migration-expand-only -- --base <sha>`, and the same option
   on `verify:comments`, `verify:ui-suppressions` and
   `verify:service-role-clients`.
