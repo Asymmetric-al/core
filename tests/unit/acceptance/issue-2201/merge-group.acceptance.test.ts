@@ -165,7 +165,7 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
     expect(ids((j) => usesSecrets(j) && runs(j))).toBe(MG_SECRET_JOBS);
   });
 
-  it("test-e2e if: matches b17ce79e for every other scenario", () => {
+  it("test-e2e if: matches b17ce79e for every other scenario that runs the long tests, and skips the rest (AL-3450)", () => {
     const job = requiredJob(ci, "test-e2e");
 
     for (const s of W.EVENT_SCENARIOS) {
@@ -175,7 +175,9 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
 
       for (const smoke of ["success", "failure"]) {
         const ctx = ctxFor(s, job, { smoke });
-        expect(runs(job, { smoke }, s), s.label).toBe(evalIf(OLD_E2E_IF, ctx));
+        expect(runs(job, { smoke }, s), s.label).toBe(
+          !W.leavesTestsToQueue(s) && evalIf(OLD_E2E_IF, ctx),
+        );
       }
     }
   });

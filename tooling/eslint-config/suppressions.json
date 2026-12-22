@@ -24,7 +24,7 @@
   },
   "apps/admin/features/support-hub/components/reports/ReportFilters.tsx": {
     "shadcn/no-restyle": {
-      "count": 18
+      "count": 16
     }
   },
   "apps/admin/features/support-hub/components/reports/ReportScopeSelect.tsx": {
@@ -82,7 +82,7 @@
   },
   "apps/missionary/app/donors/donors-page-columns.tsx": {
     "shadcn/no-restyle": {
-      "count": 18
+      "count": 17
     }
   },
   "apps/missionary/app/donors/donors-page-detail-contact.tsx": {

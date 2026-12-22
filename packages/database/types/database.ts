@@ -511,6 +511,7 @@ export interface ParkedProviderResolution {
 export interface ParkedProviderWorkItem {
   id: string;
   kind: ParkedProviderResolution["item_kind"];
+  provenance?: "event" | "reconciliation";
   state: string;
   generation: number;
   attempt?: number;

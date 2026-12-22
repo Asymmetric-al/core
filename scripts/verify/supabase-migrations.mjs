@@ -3,6 +3,10 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
+import {
+  DATABASE_LOCALE_PROBE,
+  databaseLocaleProblem,
+} from "../lib/database-locale.mjs";
 import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
 import {
@@ -279,24 +283,29 @@ function main() {
     }
   }
 
-  let emptinessProblem;
+  for (const [probe, problemOf, property] of [
+    [EMPTY_TARGET_PROBE, nonEmptyTargetProblem, "is empty"],
+    [DATABASE_LOCALE_PROBE, databaseLocaleProblem, "was created like hosted"],
+  ]) {
+    let targetProblem;
 
-  try {
-    emptinessProblem = nonEmptyTargetProblem(
-      runPsqlQuery({
-        databaseUrl,
-        sql: EMPTY_TARGET_PROBE,
-        psqlBin,
-        cwd: repoRoot,
-      }),
-    );
-  } catch (error) {
-    emptinessProblem = `Could not check that the target database is empty: ${error instanceof Error ? error.message : error}`;
-  }
+    try {
+      targetProblem = problemOf(
+        runPsqlQuery({
+          databaseUrl,
+          sql: probe,
+          psqlBin,
+          cwd: repoRoot,
+        }),
+      );
+    } catch (error) {
+      targetProblem = `Could not check that the target database ${property}: ${error instanceof Error ? error.message : error}`;
+    }
 
-  if (emptinessProblem) {
-    console.error(`error: ${emptinessProblem}`);
-    process.exit(1);
+    if (targetProblem) {
+      console.error(`error: ${targetProblem}`);
+      process.exit(1);
+    }
   }
 
   const bootstrapPath = path.join(

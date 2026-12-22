@@ -121,17 +121,25 @@ describe("support label filter", () => {
     );
     expect(option.getAttribute("aria-selected")).toBe("true");
     expect(search).toHaveProperty("value", "Follow Up");
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear label filters" }),
+    );
     expect(screen.getByLabelText("Labels value").textContent).toBe("[]");
   });
 
-  it("closes the filter before opening label management", async () => {
+  it("closes the filter and explains what the team uses labels for", async () => {
     renderFilter();
     fireEvent.click(screen.getByRole("combobox", { name: /^Labels/ }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Manage labels" }),
     );
-    expect(screen.getByRole("dialog", { name: "Manage labels" })).toBeTruthy();
+    expect(
+      screen.getByRole("dialog", {
+        name: "Manage labels",
+        description:
+          "Create and maintain the labels your team uses to organize Support conversations.",
+      }),
+    ).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   });
 
@@ -143,7 +151,7 @@ describe("support label filter", () => {
       name: "Search labels",
     });
 
-    const clear = screen.getByRole("button", { name: "Clear filters" });
+    const clear = screen.getByRole("button", { name: "Clear label filters" });
     act(() => clear.focus());
     expect(document.activeElement).toBe(clear);
 
@@ -152,7 +160,9 @@ describe("support label filter", () => {
     expect(screen.getByLabelText("Labels value").textContent).toBe("[]");
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect(screen.getByRole("listbox")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear label filters" }),
+    ).toBeNull();
     fireEvent.change(search, { target: { value: "Urgent" } });
     fireEvent.keyDown(search, { key: "ArrowDown" });
     fireEvent.keyDown(search, { key: "Enter" });

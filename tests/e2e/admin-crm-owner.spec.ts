@@ -9,6 +9,7 @@ import { expectTouchTarget } from "./helpers/touch";
 
 import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
 
+const ownerLabel = "Owner (assigned missionary)";
 const unavailable = "Assigned (name unavailable)";
 const earlier = "2026-10-10T06:00:00.123400Z";
 const later = "2026-10-10T06:00:00.123401Z";
@@ -181,6 +182,51 @@ async function expectOwnerLayoutAtWidth(
   await expect(owner).toHaveText(`Owner: ${unavailable}`);
 }
 
+test("the virtual CRM table retries the failed cursor and keeps both records", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const next = {
+    ...row,
+    id: "3067aeb2-e105-4d47-ba89-000000000003",
+    displayName: "Harper Cole",
+  };
+
+  let recovered = false;
+  const cursors: (string | null)[] = [];
+
+  await page.route("**/api/admin/crm/records?*", (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("after");
+
+    if (recovered) {
+      cursors.push(cursor);
+    }
+
+    if (cursor === null) {
+      return route.fulfill({
+        json: { ...list(row), hasMore: true, nextCursor: "page/2+" },
+      });
+    }
+
+    return recovered
+      ? route.fulfill({ json: list(next) })
+      : route.fulfill({ status: 503, json: { error: "Unavailable" } });
+  });
+
+  await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+  const table = page.getByRole("table");
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible({ timeout: 60_000 });
+  await expect(table.getByText(row.displayName)).toBeVisible();
+  recovered = true;
+  await retry.click();
+  await expect(table.getByText(next.displayName)).toBeVisible();
+  await expect(table.getByText(row.displayName)).toBeVisible();
+  await expect(retry).toBeHidden();
+  expect(cursors).toEqual(["page/2+"]);
+});
+
 test.describe("CRM touch controls", () => {
   test.use({
     hasTouch: true,
@@ -307,9 +353,8 @@ function property(dialog: Locator, label: string) {
 }
 
 async function expectOwner(dialog: Locator, value: string) {
-  await expect(
-    property(dialog, "Owner").or(property(dialog, "Assigned missionary")),
-  ).toHaveText([value, value]);
+  await expect(property(dialog, ownerLabel)).toHaveText(value);
+  await expect(property(dialog, "Assigned missionary")).toHaveCount(0);
 }
 
 async function openDonorDialogAndVerifyInitialState(
@@ -339,13 +384,11 @@ async function openDonorDialogAndVerifyInitialState(
   );
 
   if (first === "grid") {
-    await expect(property(dialog, "Supported missionaries")).toContainText(
-      "Loading giving details",
-    );
+    await expect(
+      property(dialog, "Missionaries supported by gifts"),
+    ).toContainText("Loading giving details");
 
-    if (!name) {
-      await expectLabelFits(property(dialog, "Owner"));
-    }
+    await expectLabelFits(property(dialog, ownerLabel));
 
     return;
   }
@@ -390,9 +433,9 @@ for (const first of ["grid", "detail"] as const) {
       }
 
       await expect(dialog).toHaveAccessibleName(row.displayName);
-      await expect(property(dialog, "Supported missionaries")).toHaveText(
-        "Gift Recipient",
-      );
+      await expect(
+        property(dialog, "Missionaries supported by gifts"),
+      ).toHaveText("Gift Recipient");
       await expectOwner(dialog, "—Not set");
     });
   }

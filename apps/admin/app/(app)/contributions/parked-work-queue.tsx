@@ -43,9 +43,31 @@ function actionLabel(action: Action, kind: ParkedProviderWorkItem["kind"]) {
 }
 
 function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
+  if (action === "abandon" && item.kind === "event_case") {
+    return "Dismiss case";
+  }
+
   return action === "adopt" && item.requestKind === "cancel_payment"
     ? "Confirm cancellation"
     : actionLabel(action, item.kind);
+}
+
+const adoptableCaseKinds = new Set([
+  "unmatched_payment",
+  "paid_after_abandon",
+  "paid_while_parked",
+  "amount_mismatch",
+  "operation_contradiction",
+  "effect_missing_in_core",
+]);
+
+function caseCanBeDismissed(item: ParkedProviderWorkItem): boolean {
+  return (
+    item.kind === "event_case" &&
+    !item.decisionOperationId &&
+    (item.provenance === "reconciliation" ||
+      item.state === "payment_contradiction")
+  );
 }
 
 const stateLabel = new Map<string, string>([
@@ -57,11 +79,19 @@ const stateLabel = new Map<string, string>([
   ["paid_while_parked", "Paid while parked"],
   ["paid_after_abandon", "Paid after abandonment"],
   ["amount_mismatch", "Amount mismatch"],
+  ["effect_missing_in_core", "Payment missing in Core"],
+  ["effect_missing_at_provider", "Payment missing at the provider"],
+  ["payment_contradiction", "Contradicting payment evidence"],
+  ["refund_missing_in_core", "Refund missing in Core"],
+  ["refund_mismatch", "Refund mismatch"],
+  ["dispute_missing_in_core", "Dispute missing in Core"],
+  ["dispute_mismatch", "Dispute mismatch"],
 ]);
 
 const parkedProviderWorkItemSchema = z.looseObject({
   id: z.string(),
   kind: z.enum(["operation", "event_case", "event"]),
+  provenance: z.enum(["event", "reconciliation"]).optional(),
   state: z.string(),
   generation: z.number(),
   attempt: z.number().optional(),
@@ -262,6 +292,7 @@ function DecisionForm({
       const eventId =
         action === "adopt" ||
         (action === "abandon" &&
+          item.kind === "operation" &&
           (item.evidenceStatus === "canceled" ||
             item.requestKind === "cancel_payment"))
           ? item.evidenceEventId
@@ -326,9 +357,17 @@ function DecisionForm({
             currency={item.collectedCurrency}
           />
         )}
-        {action === "abandon" && (
-          <p>Close this operation only after verifying it did not complete.</p>
-        )}
+        {action === "abandon" &&
+          (item.kind === "event_case" ? (
+            <p>
+              Dismiss this case only after checking the payment with the
+              provider. Nothing is posted or reversed.
+            </p>
+          ) : (
+            <p>
+              Close this operation only after verifying it did not complete.
+            </p>
+          ))}
         <Field>
           <FieldLabel htmlFor={id}>Decision reason</FieldLabel>
           <Textarea
@@ -379,7 +418,7 @@ function ParkedItem({
   stale,
 }: {
   item: ParkedProviderWorkItem;
-  saved: (action: Action) => void;
+  saved: (action: Action, kind: ParkedProviderWorkItem["kind"]) => void;
   stale: () => void;
 }) {
   const [action, setAction] = useState<Action | null>(null);
@@ -405,11 +444,16 @@ function ParkedItem({
     item.kind !== "event" &&
     !item.decisionOperationId &&
     item.evidenceStatus === "succeeded" &&
-    item.evidenceEventId
+    item.evidenceEventId &&
+    (item.kind === "operation" || adoptableCaseKinds.has(item.state))
   ) {
     actions.push("adopt");
   } else if (item.kind === "operation") {
     actions.push("retry", "abandon");
+  }
+
+  if (caseCanBeDismissed(item)) {
+    actions.push("abandon");
   }
 
   const activeAction = action && actions.includes(action) ? action : null;
@@ -467,7 +511,7 @@ function ParkedItem({
           }}
           saved={(choice) => {
             setAction(null);
-            saved(choice);
+            saved(choice, item.kind);
           }}
         />
       ) : (
@@ -528,11 +572,12 @@ export function ParkedWorkQueue() {
 
   const items = queue.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const saved = (action: Action) => {
+  const saved = (action: Action, kind: ParkedProviderWorkItem["kind"]) => {
     setNotice(
       {
         retry: "Operation queued for retry.",
-        abandon: "Operation abandoned.",
+        abandon:
+          kind === "event_case" ? "Case dismissed." : "Operation abandoned.",
         adopt: "Verified outcome recorded.",
       }[action],
     );

@@ -239,11 +239,15 @@ export function getGiftTypeIcon(type: string | undefined) {
 }
 
 export function getPaymentMethodIcon(method: string | undefined) {
-  if (method === undefined) {
-    return <CreditCard className="size-4 text-muted-foreground" />;
+  if (!method) {
+    return null;
   }
 
   switch (method) {
+    case "card": {
+      return <CreditCard className="size-4 text-muted-foreground" />;
+    }
+
     case "Online": {
       return <CreditCard className="size-4 text-info" />;
     }
@@ -261,7 +265,7 @@ export function getPaymentMethodIcon(method: string | undefined) {
     }
 
     default: {
-      return <CreditCard className="size-4 text-muted-foreground" />;
+      return null;
     }
   }
 }
