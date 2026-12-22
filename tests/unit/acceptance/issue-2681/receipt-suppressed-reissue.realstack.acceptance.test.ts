@@ -379,6 +379,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         await suppress(login.email, "unsubscribe");
         expect((await g.read())?.can_retry_suppressed).toBe(true);
+        await db.query(
+          `with lists as (
+             insert into public.email_suppression_groups (tenant_id,name)
+             select $1,'List '||n from generate_series(1,149) n returning id)
+           insert into public.email_suppressions (tenant_id,email,suppression_type,group_id)
+           select $1,$2,'unsubscribe',id from lists`,
+          [g.tenantId, login.email],
+        );
+        expect((await g.read())?.can_retry_suppressed).toBe(true);
         await suppress(login.email, "bounce");
         expect((await g.read())?.can_retry_suppressed).toBe(false);
         await db.query(

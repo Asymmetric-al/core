@@ -13,6 +13,9 @@ const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const ELSEWHERE = "2f1e2d3c-4b5a-4968-8776-655443322110";
 const DONOR = "3f1e2d3c-4b5a-4968-8776-655443322110";
 const PRAYER_LETTER = "4f1e2d3c-4b5a-4968-8776-655443322110";
+const BUILDING_FUND = "5f1e2d3c-4b5a-4968-8776-655443322110";
+const FOREIGN_LIST = "6f1e2d3c-4b5a-4968-8776-655443322110";
+const DELETED_LIST = "7f1e2d3c-4b5a-4968-8776-655443322110";
 const ADDRESS = "ada@example.test";
 
 type Row = Record<string, string | boolean | null>;
@@ -20,10 +23,15 @@ type Row = Record<string, string | boolean | null>;
 type Stored = {
   suppressions?: { suppression_type: string; group_id?: string | null }[];
   flags?: { do_not_email?: boolean; do_not_contact?: boolean };
+  listsUnreadable?: boolean;
 };
 
-function database({ suppressions = [], flags = {} }: Stored) {
-  const store = strictTableClient<Row>({
+function database({
+  suppressions = [],
+  flags = {},
+  listsUnreadable = false,
+}: Stored) {
+  const tables = {
     donors: [
       {
         id: DONOR,
@@ -55,6 +63,17 @@ function database({ suppressions = [], flags = {} }: Stored) {
         ...row,
       })),
     ],
+    email_suppression_groups: [
+      { id: PRAYER_LETTER, tenant_id: TENANT },
+      { id: BUILDING_FUND, tenant_id: TENANT },
+      { id: FOREIGN_LIST, tenant_id: ELSEWHERE },
+    ],
+  };
+
+  const store = strictTableClient<Row>(tables, {
+    failures: listsUnreadable
+      ? { email_suppression_groups: { message: "down" } }
+      : {},
   });
 
   const client = createFakeSupabaseClient(async (input) => {
@@ -73,6 +92,8 @@ function database({ suppressions = [], flags = {} }: Stored) {
         query.limit(Number(filter));
       } else if (filter.startsWith("eq.")) {
         query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
       } else {
         throw new Error(`Unexpected filter ${column}=${filter}`);
       }
@@ -217,5 +238,144 @@ describe("AL-2350: what each block of an address answers for a message that name
     await expect(answer("transactional", true)).resolves.toEqual(
       expected.hardOnly,
     );
+  });
+});
+
+const askAbout = async (
+  stored: Stored,
+  suppressionGroupId: string | null | undefined,
+  messageType: "marketing" | "transactional" = "marketing",
+) => {
+  const { client, store } = database(stored);
+
+  const decision = await evaluateEmailConsent({
+    supabaseAdmin: client,
+    tenantId: TENANT,
+    email: ADDRESS,
+    donorId: DONOR,
+    messageType,
+    suppressionGroupId,
+  });
+
+  return { decision, calls: store.calls };
+};
+
+const optOuts = (...groups: (string | null)[]): Stored => ({
+  suppressions: groups.map((group_id) => ({
+    suppression_type: "unsubscribe",
+    group_id,
+  })),
+});
+
+describe("AL-2350: an opt-out from one list stops that list only", () => {
+  it.each<[string, Stored, EmailConsentDecision]>([
+    ["no opt-out", {}, SENT],
+    ["an opt-out from another list", optOuts(BUILDING_FUND), SENT],
+    [
+      "an opt-out from this list",
+      optOuts(PRAYER_LETTER),
+      suppressed("unsubscribe"),
+    ],
+    [
+      "opt-outs from another list and this one",
+      optOuts(BUILDING_FUND, PRAYER_LETTER),
+      suppressed("unsubscribe"),
+    ],
+    [
+      "an opt-out from another list and one from all marketing",
+      optOuts(BUILDING_FUND, null),
+      suppressed("unsubscribe"),
+    ],
+    ["an older opt-out with no list", optOuts(null), suppressed("unsubscribe")],
+    [
+      "an opt-out from a list that no longer exists",
+      optOuts(DELETED_LIST),
+      suppressed("unsubscribe"),
+    ],
+    [
+      "an opt-out from another organization's list",
+      optOuts(FOREIGN_LIST),
+      suppressed("unsubscribe"),
+    ],
+    ...["bounce", "spam", "manual", "paused"].map(
+      (type): [string, Stored, EmailConsentDecision] => [
+        `a ${type} block that carries another list`,
+        only(type, BUILDING_FUND),
+        suppressed(type),
+      ],
+    ),
+    [
+      "do not email and an opt-out from another list",
+      { ...optOuts(BUILDING_FUND), flags: { do_not_email: true } },
+      stopped("do_not_email"),
+    ],
+    [
+      "do not contact and an opt-out from another list",
+      { ...optOuts(BUILDING_FUND), flags: { do_not_contact: true } },
+      stopped("do_not_contact"),
+    ],
+  ])(
+    "marketing sent to one list answers for %s",
+    async (_state, stored, expected) => {
+      const { decision } = await askAbout(stored, PRAYER_LETTER);
+
+      expect(decision).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["no list", undefined],
+    ["an empty list", null],
+    ["a list that does not exist", DELETED_LIST],
+    ["another organization's list", FOREIGN_LIST],
+  ])(
+    "marketing that names %s is stopped by an opt-out from any list",
+    async (_named, list) => {
+      const { decision } = await askAbout(optOuts(BUILDING_FUND), list);
+
+      expect(decision).toEqual(suppressed("unsubscribe"));
+    },
+  );
+
+  it("sends a receipt whatever list it names, without reading the lists", async () => {
+    const { decision, calls } = await askAbout(
+      optOuts(PRAYER_LETTER, null),
+      PRAYER_LETTER,
+      "transactional",
+    );
+
+    expect(decision).toEqual(SENT);
+    expect(calls).not.toContain("from:email_suppression_groups");
+  });
+
+  it("refuses by throwing when the lists cannot be read", async () => {
+    await expect(
+      askAbout(
+        { ...optOuts(BUILDING_FUND), listsUnreadable: true },
+        PRAYER_LETTER,
+      ),
+    ).rejects.toThrow("Failed to load email suppression");
+  });
+
+  it("still sends a receipt, and still finds a bounce, for an address that left 149 lists", async () => {
+    const left = Array.from({ length: 149 }, () => ({
+      suppression_type: "unsubscribe",
+      group_id: BUILDING_FUND,
+    }));
+
+    const receipt = await askAbout(
+      { suppressions: left },
+      null,
+      "transactional",
+    );
+
+    const bounced = await askAbout(
+      { suppressions: [...left, { suppression_type: "bounce" }] },
+      null,
+      "transactional",
+    );
+
+    expect(receipt.decision).toEqual(SENT);
+    expect(bounced.decision).toEqual(suppressed("bounce"));
   });
 });
