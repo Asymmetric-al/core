@@ -74,9 +74,10 @@ export function RestrictionEffects() {
         colleagues&apos; Partners, Home, tasks, follow requests and giving
         figures when this person gives to or follows a colleague. Their ministry
         updates leave every feed but their own and a reviewer’s, and the public
-        site, at once, and return when the restriction is lifted. Their public
-        profile is withdrawn. Their story and photo need fresh approval after a
-        lift.
+        site, at once, and return when the restriction is lifted, except that an
+        update published without review then waits for review unless staff have
+        confirmed the level as Standard. Their public profile is withdrawn.
+        Their story and photo need fresh approval after a lift.
       </p>
       <p>
         <strong className="font-medium text-foreground">

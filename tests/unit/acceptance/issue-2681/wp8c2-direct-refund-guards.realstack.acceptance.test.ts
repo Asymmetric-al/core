@@ -289,56 +289,68 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it.each([
-      ["the default policy (no policy row)", null],
-      ["separation_of_duties", "separation_of_duties"],
-    ] as const)(
-      "an administrator's request_gift_refund under %s answers approval_required, reserves nothing and queues no provider request (plan:1147)",
-      (_label, mode) =>
-        inTx(db, async () => {
-          const f = await posted();
-          await expect(capabilities(f.admin)).resolves.toContain(
-            "contributions.run_refunds",
-          );
+    async function policyRows(f: Posted) {
+      await role(db, null);
 
-          const policy = mode ? await setPolicy(f.admin, mode) : undefined;
-          expect(policy?.ok).toBe(mode ? true : undefined);
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
+              [f.A.tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
+    }
 
-          await role(db, null);
-          expect(
-            readInteger(
-              readRow(
-                (
-                  await db.query(
-                    "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
-                    [f.A.tenant],
-                  )
-                ).rows[0],
-              ).n,
-            ),
-          ).toBe(mode ? 1 : 0);
+    it("an administrator's request_gift_refund under the default policy (no policy row) queues the refund at once (AL-2896)", () =>
+      inTx(db, async () => {
+        const f = await posted();
+        await expect(capabilities(f.admin)).resolves.toContain(
+          "contributions.approve_corrections",
+        );
+        await expect(policyRows(f)).resolves.toBe(0);
 
-          const waiting = await requestRefund(f.admin, f.gift, 1000);
-          expect(waiting.ok, waiting.message).toBe(true);
-          expect(readRow(waiting.rows[0]).r).toEqual({
-            status: "approval_required",
-          });
-          await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
+        const allowed = await requestRefund(f.admin, f.gift, 1000);
+        expect(allowed.ok, allowed.message).toBe(true);
+        expect(readRow(allowed.rows[0]).r).toMatchObject({ status: "queued" });
+        await expect(refundWrites(f)).resolves.toMatchObject({
+          reserved: 1,
+          queued: 1,
+        });
+        await expect(policyRows(f)).resolves.toBe(0);
+      }));
 
-          expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
-            true,
-          );
-          const allowed = await requestRefund(f.admin, f.gift, 1000);
-          expect(allowed.ok, allowed.message).toBe(true);
-          expect(readRow(allowed.rows[0]).r).toMatchObject({
-            status: "queued",
-          });
-          await expect(refundWrites(f)).resolves.toMatchObject({
-            reserved: 1,
-            queued: 1,
-          });
-        }),
-    );
+    it("an administrator's request_gift_refund under separation_of_duties answers approval_required, reserves nothing and queues no provider request (plan:1147)", () =>
+      inTx(db, async () => {
+        const f = await posted();
+        await expect(capabilities(f.admin)).resolves.toContain(
+          "contributions.run_refunds",
+        );
+        expect((await setPolicy(f.admin, "separation_of_duties")).ok).toBe(
+          true,
+        );
+        await expect(policyRows(f)).resolves.toBe(1);
+
+        const waiting = await requestRefund(f.admin, f.gift, 1000);
+        expect(waiting.ok, waiting.message).toBe(true);
+        expect(readRow(waiting.rows[0]).r).toEqual({
+          status: "approval_required",
+        });
+        await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
+
+        expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
+          true,
+        );
+        const allowed = await requestRefund(f.admin, f.gift, 1000);
+        expect(allowed.ok, allowed.message).toBe(true);
+        expect(readRow(allowed.rows[0]).r).toMatchObject({ status: "queued" });
+        await expect(refundWrites(f)).resolves.toMatchObject({
+          reserved: 1,
+          queued: 1,
+        });
+      }));
 
     it("an open dispute refuses request_gift_refund and the refund item before anything is reserved; once the dispute is won the refund queues (plan:1145)", () =>
       inTx(db, async () => {

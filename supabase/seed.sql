@@ -583,7 +583,7 @@ INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,system_purpo
 SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Fee cover',currency,'fee_cover','system','hidden','unrestricted',true FROM public.legal_entities;
 INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,fund_kind,public_visibility,restriction_class,is_active)
 SELECT md5(id::text||':starter_org_fund')::uuid,tenant_id,id,'General Fund',currency,'organization','hidden','unrestricted',true FROM public.legal_entities;
-INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'no_approval_required' FROM public.tenants;
+INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'one_approver' FROM public.tenants;
 
 -- Parties (AL-2678, WP5): one per person or organisation in a tenant. The six
 -- display-only field teams, the demo owner (a donor and a missionary in the

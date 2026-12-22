@@ -77,11 +77,6 @@ export type ViewerProjectedContributionDetail = ContributionDetail & {
 };
 
 export interface ContributionViewerProjectionOptions {
-  /**
-   * Tenant correction approval policy. When omitted, the same conservative
-   * default as the executor and the CRM inline builder applies
-   * (`resolveCorrectionApprovalPolicy(null)`).
-   */
   approvalPolicy?: CorrectionApprovalPolicy | null;
 }
 
