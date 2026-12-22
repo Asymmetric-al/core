@@ -67,10 +67,18 @@ import { usePopupTriggerRoles } from "./popup-trigger-roles";
 import { DocumentPublishControls } from "./publish-controls";
 import { useDocumentReleaseHead } from "./use-document-release-head";
 import { usePublishedPageURL } from "./use-published-page-url";
+import {
+  isSaveCheckedCollection,
+  sameInstant,
+} from "../../../../../cms/stale-document";
 import { buildWebStudioAuthenticatedPreviewPath } from "../../../adapters/preview-url";
 import { mediaAddress } from "../../../media/media-upload";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
+import {
+  useLoadedSave,
+  useStaleDocument,
+} from "../../../shell/web-studio-loaded-save";
 import { getWebStudioCollectionConfig } from "../../config";
 import { CollectionImage } from "../collection-image";
 import { DocumentReference } from "../list-workspace/document-reference";
@@ -931,16 +939,33 @@ function NativeDocumentFormBridge({
         }
       : undefined;
 
-  const updatedAt = isString(documentData?.updatedAt)
+  const documentUpdatedAt = isString(documentData?.updatedAt)
     ? documentData.updatedAt
     : null;
+
+  const loadedSave = useLoadedSave(
+    isSaveCheckedCollection(studioConfig.slug) ? studioConfig.slug : null,
+    documentIdFromData(documentData),
+    documentUpdatedAt,
+  );
+
+  const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
+
+  const latestVersionUpdatedAt =
+    releaseHead.data?.latestVersionUpdatedAt ?? null;
+
+  const isLatestVersionOpen =
+    latestVersionUpdatedAt === null ||
+    sameInstant(latestVersionUpdatedAt, updatedAt);
 
   const stateItems = buildNativeDocumentStateItems({
     backgroundProcessing,
     coreHead,
     coreHeadStatus,
     currentUpdatedAt: updatedAt,
-    currentVersionId: releaseHead.data?.latestVersionId ?? null,
+    currentVersionId: isLatestVersionOpen
+      ? (releaseHead.data?.latestVersionId ?? null)
+      : null,
     documentId: documentIdFromData(documentData),
     documentIsLocked: isLockedByAnotherEditor({
       currentEditor,
@@ -956,6 +981,7 @@ function NativeDocumentFormBridge({
     previewSupported,
     previewURL: model.authenticatedPreviewURL,
     processing: processing || documentIsInitializing || formInitializing,
+    saveRefused: Boolean(loadedSave?.conflict),
     status: documentData?._status,
     submitted,
     unpublishedVersionCount,
@@ -985,6 +1011,7 @@ function NativeDocumentFormBridge({
               onAccessDenied={releaseHead.forgetConfirmed}
               latestVersionId={publishHeadData.latestVersionId}
               navigationUpdatedAt={updatedAt}
+              pageUpdatedAt={updatedAt}
               modified={modified}
               headState={publishHeadData}
               headAvailable={releaseHead.status === "ready"}
@@ -1077,6 +1104,7 @@ export function NativeCollectionEditView({
   );
 
   usePopupTriggerRoles(payloadEditRoot);
+  const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
@@ -1216,7 +1244,10 @@ export function NativeCollectionEditView({
           >
             <div
               ref={setPayloadEditRoot}
-              className="payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm"
+              className={cn(
+                "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
+                isStale && "[&_.autosave]:hidden",
+              )}
             >
               <DefaultEditView
                 {...props}

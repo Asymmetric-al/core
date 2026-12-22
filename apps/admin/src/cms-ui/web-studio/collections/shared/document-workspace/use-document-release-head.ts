@@ -38,6 +38,7 @@ export type DocumentReleaseHeadPayload = {
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
+  latestVersionUpdatedAt?: string | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
   siteNavigations: SiteNavigationSummary[];
@@ -92,6 +93,7 @@ export const releaseHeadPayload = z.object({
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
+  latestVersionUpdatedAt: z.string().nullish().catch(undefined),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,
   siteNavigations: z
@@ -212,7 +214,9 @@ export function useDocumentReleaseHead(
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: ({ state }) =>
-      state.status === "success" && state.data?.head?.status === "live"
+      state.status === "success" &&
+      state.data &&
+      state.data.head?.status !== "withdrawn"
         ? 30_000
         : false,
     retry: false,
