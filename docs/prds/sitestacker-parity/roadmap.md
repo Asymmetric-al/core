@@ -107,6 +107,7 @@ consumers are never whole-phase prerequisites of their own foundations.
 | **46** | `self-serve-onboarding-domains` | [Self-Serve Tenant Signup, Charity KYB & Automated Domain Provisioning](#phase-46) | 2, 4, 17, 24, 45 | Post-launch growth phase; operator-assisted onboarding serves pilot orgs first | Public Asym onboarding, operator KYB queue, automated DNS/Vercel/Resend provisioning | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
 | **47** | `multicurrency-field-fx` | [Multi-Currency Missionary Goals & Local-Currency Field-Expense FX](#phase-47) | 2, 13, 20, 21, 28 | Post-launch growth phase; builds on Phase 13/20/21 FX primitives | Missionary Workspace & Mission Control Finance | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
 | **48** | `international-tax-dsar` | [International Tax Packs (UK Gift Aid, Australia DGR) & GDPR Art. 20 Individual DSAR Export](#phase-48) | 7, 18, 19, 29, 45 | Post-launch growth phase; extends US/CA compliance and ADR-0239 lifecycle | Mission Control Compliance/Receipts & Unified Supporter Portal | founder-ratified 2026-11-30 (ADR-0245, #2914); post-launch growth scope |
+| **49** | `native-fund-accounting` | [Native Fund Accounting](#phase-49) | 7, 12, 13, 20 | Built beside Phase 20 as a third choice of books; Phases 15, 16, 21 and 31 feed later parts and do not block the first release | Mission Control Finance | founder-ratified 2026-12-22 (ADR-0246, #3551); specified in `add-native-fund-accounting-ledger`; implementation required |
 
 ## Renumbering map (v1 → v2)
 
@@ -1338,7 +1339,8 @@ release-from-restriction remain in QBO/Xero. A Legal Entity may instead keep Nat
 books in Core, or tell Core nothing about its books
 ([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), 2026-12-22;
 [`add-native-fund-accounting-ledger`](../../../openspec/changes/add-native-fund-accounting-ledger/proposal.md)).
-Native books take the same Accounting Releases and add no scope to this phase. One Legal Entity is the quiet default; proof-gated multi-entity
+Native books take the same Accounting Releases, add no scope to this phase, and are
+[Phase 49](#phase-49). One Legal Entity is the quiet default; proof-gated multi-entity
 activation is supported without permitting a release to cross entity,
 destination, currency, or posting-owner boundaries.
 
@@ -6106,6 +6108,45 @@ The **post-launch international compliance phase** extending Phase 18/19 jurisdi
 
 - **UK Gift Aid & Australia DGR tax packs:** Code-owned jurisdiction packs (`ADR-0036`) covering UK Gift Aid declaration capture/revocation, HMRC claim export bundles, and Australian DGR tax-deductible receipt rules.
 - **GDPR Art. 20 Individual DSAR export:** Verified, role-scoped portable machine-readable export of an individual's personal data within a tenant — preserving Phase 3/10 redaction of third-party PII, staff/member-care sealed notes, and audit-integrity invariants.
+
+---
+
+<a id="phase-49"></a>
+
+### Phase 49 — Native Fund Accounting (`native-fund-accounting`)
+
+<a id="phase-49-what-this-phase-is"></a>
+
+#### What this phase is
+
+Complete, built-in fund accounting in Core, as a **third choice of books** beside QuickBooks Online and Xero ([ADR-0246](../../adr/0246-native-nonprofit-fund-accounting-ledger.md), [AL-3551](https://github.com/Asymmetric-al/core/issues/3551)). Each Legal Entity chooses for itself, and one that chooses nothing keeps its books outside Core. QuickBooks Online and Xero keep every function and condition that Phase 20 gives them, and gain none.
+
+**Primary surface:** Mission Control Finance. **Stable slug:** `native-fund-accounting`. **Specification:** [`add-native-fund-accounting-ledger`](../../../openspec/changes/add-native-fund-accounting-ledger/proposal.md).
+
+<a id="phase-49-why-it-sits-here"></a>
+
+#### Why it sits here
+
+**Starting dependencies:** Phases 7, 12, 13 and 20. Core's ledger is a third kind of Accounting Destination on Phase 20's accounting root, so it needs that root, the accounting policy, the typed Posting Intent, the release fence and the bank evidence. It does not need a QuickBooks or Xero connection. It has its own entry because Phase 20's scope is closed under D1–D20 and holds no general ledger.
+
+Phases 15, 16 and 21 feed it when they ship, with cash and check deposits, promises to give, and expenses and card evidence. Phase 31 is the ground for agents. None of them holds up the first release.
+
+<a id="phase-49-what-it-covers"></a>
+
+#### What it covers
+
+- **First release — one U.S. dollar entity's books for a year, closed in Core:** starting the ledger as an act of finance; a starter chart by account role, with Giving's Funds; fiscal periods, soft and hard close, year end and reopening with a reason; entries that balance for the entity and within every Fund and never change; gifts, refunds, disputes, fees and payouts through the shared release fence; opening, manual, reversing and imported entries; releases from restriction; exact bank reconciliation on Phase 20's imported statement rows; and the trial balance, Financial Position and Activities by Fund, with drill-down and an auditor's export.
+- **Later parts of the same change:** payables and withholding, card clearing on Phase 21's card rows, outgoing and foreign grants, promises to give, shared costs, Functional Expenses, Cash Flows, issued statements, mid-year openings, leaving and coming back, and what agents may prepare.
+
+<a id="phase-49-boundaries-and-guardrails"></a>
+
+#### Boundaries and guardrails
+
+- Books never block giving, receipts, support balances or portals.
+- Settlement and bank evidence is not books and runs for every Legal Entity.
+- No second register of books, bank import, card register, posting cutover or release path beside Phases 20 and 21.
+- One authorized approver is the default, as elsewhere in Core's finance work. Two people, or a threshold, is the organization's choice.
+- An entity that banks cash or checks cannot close a year in Native books until Phase 15 ships its deposits, and Core says so before the entity starts.
 
 ---
 
