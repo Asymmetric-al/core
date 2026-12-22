@@ -4510,7 +4510,7 @@
   {
     "file": "packages/eve-runtime/src/monitors/sweep.ts",
     "scope": "production",
-    "line": 333,
+    "line": 349,
     "column": 17,
     "kind": "call",
     "name": "getAdminClient",
@@ -9109,6 +9109,43 @@
     "name": "createClient",
     "database": "generated",
     "generic": "Database"
+  },
+  {
+    "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
+    "scope": "test",
+    "line": 396,
+    "column": 3,
+    "kind": "wrapper",
+    "name": "monitorWriteOutage",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
+    "scope": "test",
+    "line": 399,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
+    "scope": "test",
+    "line": 433,
+    "column": 34,
+    "kind": "call",
+    "name": "monitorWriteOutage",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
+    "scope": "test",
+    "line": 466,
+    "column": 34,
+    "kind": "call",
+    "name": "monitorWriteOutage",
+    "database": "generated"
   },
   {
     "file": "tests/unit/eve-runtime-notification-sweep.test.ts",
