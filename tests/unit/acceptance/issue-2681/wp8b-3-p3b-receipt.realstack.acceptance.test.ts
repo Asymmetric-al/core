@@ -711,7 +711,9 @@ describe.skipIf(!ADMIN_URL)(
             contributionId: s.donation,
             command: {
               type: "amount_correction",
-              payload: { amount: 2000, receiptDelivery: { choice: "email" } },
+              amount: 2000,
+              receiptDelivery: { choice: "email" },
+              extras: {},
             },
             reason: "Corrected amount",
             confirmationToken: "confirm",

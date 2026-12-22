@@ -91,7 +91,12 @@ async function inspectLocalSupabaseContainers(projectId) {
 
 export async function verifyLocalFixtureTarget(
   input,
-  { inspect = inspectLocalSupabaseContainers, requireDatabase = false } = {},
+  {
+    inspect = /** @type {(projectId: string) => Promise<{endpoint: string, containers: unknown[] | null}>} */ (
+      inspectLocalSupabaseContainers
+    ),
+    requireDatabase = false,
+  } = {},
 ) {
   const url = new URL(input.API_URL);
   assert.ok(/^asym-modernization-[a-z0-9-]+$/.test(input.projectId));

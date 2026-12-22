@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   createDefaultEveModelPolicy,
@@ -25,6 +25,8 @@ describe("Eve model-policy schemas", () => {
       ),
     ).toBe(true);
     expect(policy.judgeRole).not.toBe(policy.agentRole);
+    assert.isDefined(policy.roles.agent);
+    assert.isDefined(policy.roles.review);
     policy.roles.agent.budget.maxRequestsPerMinute = 1;
     expect(policy.roles.review.budget.maxRequestsPerMinute).toBe(20);
   });
@@ -38,6 +40,7 @@ describe("Eve model-policy schemas", () => {
       budget: { maxUsdMicros: 750_000 },
       evalGate: { suiteId: "security", minimumScoreBps: 9750 },
     };
+    assert.isDefined(policy.roles.review);
     policy.roles.review.fallbacks.push({
       route: "direct_provider",
       providerId: "partner-gpu",
