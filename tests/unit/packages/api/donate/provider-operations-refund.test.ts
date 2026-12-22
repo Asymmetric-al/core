@@ -115,6 +115,7 @@ describe("connected refund dispatch", () => {
     { amount: 6999 },
     { amount: 7001 },
     { metadata: { ...metadata, asym_operation: intake } },
+    { metadata: { ...metadata, asym_intake: operation } },
   ])(
     "holds the ambiguous answer %j for the original operation",
     async (response) => {
