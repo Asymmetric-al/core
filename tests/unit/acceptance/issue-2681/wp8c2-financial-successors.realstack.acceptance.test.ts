@@ -9,6 +9,7 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
+  endClean,
   existingDonor,
   feeFund,
   giftIntake,
@@ -174,9 +175,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   const write = (
     action: string,

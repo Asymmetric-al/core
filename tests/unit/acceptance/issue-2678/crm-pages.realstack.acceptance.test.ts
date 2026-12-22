@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { jsonInstant } from "../shared/json-instant";
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole, compareText } from "./harness";
 import {
   readRequiredRow,
@@ -352,19 +353,21 @@ describe.skipIf(!ADMIN_URL)(
             `commitment:${id.pledge}`,
           ].sort(),
         );
+        const seededAt = await jsonInstant(db, "2026-08-18T12:00:00Z");
+
         expect(byId[`person:${jordan}`]).toEqual({
           authorityLabel: "Asym CRM",
           authorityScope: "crm_relationship",
           commitmentAmountCents: null,
           commitmentCurrency: null,
           commitmentFrequency: null,
-          createdAt: "2026-08-18T12:00:00+00:00",
+          createdAt: seededAt,
           dedupeKey: "person:jordan-lee",
           displayName: "Jordan Lee",
           donorId: jordan,
           domain: "people",
           id: `person:${jordan}`,
-          lastActivityAt: "2026-08-18T12:00:00+00:00",
+          lastActivityAt: seededAt,
           location: null,
           memberCount: null,
           primaryContactName: null,
@@ -376,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
           status: null,
           tenantId: id.T,
           typeKnown: true,
-          updatedAt: "2026-08-18T12:00:00+00:00",
+          updatedAt: seededAt,
         });
         expect(byId[`household:${pat}`]).toMatchObject({
           displayName: "Pat Rivera Household",
@@ -616,7 +619,7 @@ describe.skipIf(!ADMIN_URL)(
           sourceSystem: "Asym member care",
           secondaryLabel: "Follow-up call",
           relationshipKind: "check_in",
-          updatedAt: "2026-08-02T00:00:00+00:00",
+          updatedAt: await jsonInstant(db, "2026-08-02T00:00:00Z"),
         });
         expect(JSON.stringify(reader)).not.toMatch(
           /Confidential|private conversation|Scared|Capitalised|Mixed case/i,
