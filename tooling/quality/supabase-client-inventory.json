@@ -1852,7 +1852,7 @@
   {
     "file": "packages/api/src/eve/notifications/delivery.ts",
     "scope": "production",
-    "line": 562,
+    "line": 568,
     "column": 7,
     "kind": "call",
     "name": "mailClient",
@@ -1888,7 +1888,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 829,
+    "line": 832,
     "column": 21,
     "kind": "call",
     "name": "commandClient",
@@ -13592,7 +13592,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-delivery-deadline.test.ts",
     "scope": "test",
-    "line": 124,
+    "line": 126,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13655,7 +13655,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-lane-store.test.ts",
     "scope": "test",
-    "line": 1095,
+    "line": 1101,
     "column": 22,
     "kind": "call",
     "name": "notificationClient",
@@ -13745,7 +13745,7 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 498,
+    "line": 499,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13754,7 +13754,7 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 796,
+    "line": 797,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
