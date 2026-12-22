@@ -70,8 +70,9 @@ stands for on the commit that lands, and a failure there SHALL stop the merge. T
 ### Requirement: Only same-repository pull requests outside production defer the long tests
 
 The deferral SHALL be a job condition, never a trigger filter, so every
-required check still reports. Pushes, manual runs, pull requests into
-`production` and fork pull requests SHALL NOT defer the long tests.
+required check still reports. Pushes to `production`, manual runs, pull
+requests into `production` and fork pull requests SHALL NOT defer the long
+tests.
 
 #### Scenario: A pull request into production
 
@@ -83,6 +84,49 @@ required check still reports. Pushes, manual runs, pull requests into
 - **WHEN** its base changes to `production` with no new commit
 - **THEN** `release-source-gate` does not report, so the pull request stays
   blocked until it is reopened or updated and its long tests run
+
+### Requirement: A push to develop does not repeat the merge queue
+
+A push to `develop` SHALL NOT start `ci.yml`, `local-supabase.yml` or
+`api-contract.yml`, which the merge queue ran on the same commit. They SHALL
+have no trigger for that push, never a job that skips on it, because GitHub
+counts a skipped check as a pass. The push SHALL still run CI Integration and
+the oracle gap check and update the Shadscan tracking issue. The owner
+approved this on 2026-12-22 (AL-3537).
+
+#### Scenario: A commit lands on develop
+
+- **WHEN** the merge queue pushes a commit to `develop`
+- **THEN** those three workflows report no new check on it, passing or skipped
+
+#### Scenario: Someone is about to turn the merge queue off
+
+- **WHEN** the runbook's steps to turn the queue off are followed
+- **THEN** the push triggers for `develop` are restored before the queue stops
+
+### Requirement: A landed commit without the merge queue's proof is tested
+
+A check on each push to `develop` SHALL pass only when every check `develop`
+requires succeeded in the merge queue on the pushed commit. Otherwise it SHALL
+fail and start the three workflows that the push leaves out on `develop`.
+
+#### Scenario: The merge queue lands a commit
+
+- **WHEN** the queue's commit is pushed to `develop` and every required check
+  succeeded on it in the queue
+- **THEN** the check passes and starts no other workflow
+
+#### Scenario: A commit reaches develop without the queue's proof
+
+- **WHEN** a required check is missing, failed, skipped or cancelled in the
+  queue's runs on the pushed commit, or there is no such run
+- **THEN** the check fails, names the checks that are not proved and starts
+  the three workflows on `develop`
+
+#### Scenario: GitHub does not answer
+
+- **WHEN** the queue's results cannot be read
+- **THEN** the check fails and starts the three workflows on `develop`
 
 ### Requirement: Every unit test runs before every merge, in shards
 
@@ -98,7 +142,7 @@ succeeded. No required status check SHALL be renamed.
 - **WHEN** the merge queue tests a pull request that changes only
   documentation
 - **THEN** the unit-test job runs every unit test file outside the acceptance
-  directory, as it does for a push to `develop`
+  directory, as it does for a push to `production`
 
 #### Scenario: The shards of one run
 
