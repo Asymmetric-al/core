@@ -500,7 +500,8 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       const f = await fixture();
       await db.query(`create function pg_temp.parked_refusal(uuid,integer,text) returns text language plpgsql as $$
       declare why text; begin perform public.resolve_parked_provider_work('operation',$1,$2,$3,'Checked evidence',true,null,null);
-      return 'accepted'; exception when sqlstate '55000' then get stacked diagnostics why=pg_exception_hint; return why; end $$`);
+      return 'accepted'; exception when sqlstate '55000' then get stacked diagnostics why=pg_exception_hint; return why; end $$;
+      grant execute on function pg_temp.parked_refusal(uuid,integer,text) to authenticated`);
 
       const hint = async (generation: number, action: string) => {
         const r = await asCaller(
