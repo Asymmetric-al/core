@@ -7529,7 +7529,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 879,
+    "line": 918,
     "column": 1,
     "kind": "wrapper",
     "name": "receiptClient",
@@ -7538,7 +7538,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 880,
+    "line": 919,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -7547,7 +7547,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1345,
+    "line": 1384,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
