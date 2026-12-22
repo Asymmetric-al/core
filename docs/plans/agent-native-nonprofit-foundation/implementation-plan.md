@@ -1132,7 +1132,9 @@ facts and never edits the old ones. Stage `0e` closes the gaps that remain (`VAL
   an intangible religious benefit. One calculation of the deductible amount serves every path, and it never goes below
   zero. A gift in kind is described and given no dollar value by the charity.
 - **A newly issued receipt for a gift of $250 or more says whether the donor received anything in return,** because
-  the law asks for it (IRC §170(f)(8)). It says "nothing" only when the intake recorded that. A receipt for a smaller
+  the law asks for it (IRC §170(f)(8)). It says "nothing" only when that was recorded with the gift. Core's own giving
+  forms record it from what the organization set for the fund or campaign, and staff record it for other gifts. Without
+  an answer the receipt waits as a task for Finance, and the missionary's credit does not wait. A receipt for a smaller
   gift with nothing to disclose looks as it does today.
 - Posted facts are added and never changed, and only Core's own commands can write them.
 
@@ -1968,7 +1970,8 @@ _Done when_ `VAL-00D` passes.
 - A receipt with something to disclose has its disclosure file as soon as it is issued, before anyone claims it. This
   holds for an original, a catch-up receipt, a correction, a partial refund and a dispute. Its mail goes once.
 - A new gift of $250 whose intake recorded that nothing was given in return gets a receipt that says so. The same gift
-  without that record gets no such statement. One of $249.99 looks as it does today.
+  without that record gets its credit at once and its receipt only after staff have recorded the answer. A receipt for
+  $249.99 looks as it does today.
 - Files already issued stay the same byte for byte. A reissue keeps its number and its disclosure and has no
   accounting effect.
 - A two-line gift yields two accounting facts, and a correction adds one without changing them. Refunds, disputes and
@@ -2787,7 +2790,7 @@ one is wrong, the handoff says what to do.
 - **A full refund after posting is recorded as a void with a zero total,** as Core does today. An orphaned receipt
   number is retired and never reused. (`BD-18`)
 - **A newly issued receipt for a gift of $250 or more says whether the donor received anything in return,** and says
-  "nothing" only when the intake recorded that (§3.6(1)). (`PB-1`)
+  "nothing" only when that was recorded with the gift. Without an answer the receipt waits (§3.6(1)). (`PB-1`)
 - **Each gift's terms are captured when the gift is accepted, for every entity,** because they cannot be reliably
   rebuilt later. This is Giving's record and exists whether or not the entity has books. Three related items stay with
   their owners and hold nothing here: linking a payment to its pledge (Phase 16), separate cash and non-cash totals on

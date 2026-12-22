@@ -1479,7 +1479,8 @@ _returned_.
    the second copy does not cover the care file store (§3.5(1)). Otherwise it marks every row, holds back queued
    replies, and writes the reply list (Ref 6.9) and the pending row. Last, it takes a place in the journal and builds
    the _`seal_intent`_ record with its keyed hash (Ref 7.1). The record holds ids and the counter, and no id of a
-   person. Among the ids are the provider's ids of the conversation's mail, and a keyed hash of each message id.
+   person. Among the ids are the provider's ids of the conversation's mail, a keyed hash of each message id, and a
+   keyed hash of its sender and subject string (Ref 6.9).
 2. **Record.** The same request passes the record to the journal worker, which writes it and acknowledges it. The
    database keeps the place and a hash of the record, and never the record itself, so the worker cannot send an intent
    without a live request.
@@ -1697,8 +1698,9 @@ where a person has to choose an inbox, `support_inbound_routing_reviews` and `wo
 
 **The private reply list.** _`care_reply_keys`_ is written in the hiding step. It holds for each seal the message ids
 of the conversation, the sender and subject, and the provider ids of its mail. One SQL function, called by the router
-and the seal, makes the sender and subject strings. Only the sorting function can read the list. It takes the id of a
-staged message and returns nothing, so its caller cannot ask about a sender.
+and the seal, makes the sender and subject strings. Beside each value the list holds its keyed hash, so that an entry
+that came back from the journal alone, without the conversation, still matches. Only the sorting function can read the
+list. It takes the id of a staged message and returns nothing, so its caller cannot ask about a sender.
 
 **The order of sorting.** Mail for an organization that is being restored stays _waiting_. For other mail, one
 transaction at the default isolation level takes these steps, one statement each:
@@ -2061,8 +2063,11 @@ _Worked design._ The replay calls one small function for each kind of record. It
 does nothing if it is already there, so a second replay changes nothing. A record of a link, a membership or a grant
 also holds the version that the change gave the row, such as the marker of a membership or the revision of a grant. A
 row with this version or a later one stays as it is, because the change is in it already or somebody gave the right
-back since. A row that the replay does change gets a version above the one in the record. No replay opens or grants
-anything. A reopened period is recorded too, so that the books can be compared. Conversations are hidden first.
+back since. The replay compares with the version that came with the backup and keeps its own note of the last record it
+applied to the row. It never compares with a version it gave itself, or the second of two missing changes would look
+applied and be skipped. When all records are in, each row that changed gets one new version above every version in the
+journal. No replay opens or grants anything. A reopened period is recorded too, so that the books can be compared.
+Conversations are hidden first.
 
 | Kind                                                                                                                                                                            | What the replay does                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

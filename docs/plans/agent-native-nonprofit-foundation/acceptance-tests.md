@@ -30,7 +30,7 @@ restore](#ai-recovery) first. In each of them a convincing success screen can hi
 - _Tenant B_ has one External entity and shows that tenants stay apart.
 - _A third tenant_ is new and is used for onboarding.
 - Use the approval setups of `AG-11`. Use the one-approver setup unless a case asks for separate duties. The
-  separate-duties setup has one approver with two logins, both linked to the same person record.
+  separate-duties setup has two approvers. One of them has two logins, both linked to the same person record.
 - Repeat the same display names and local references in both tenants, but give each donor, missionary, fund and entity
   its own invented marker. A leak then shows at once.
 
