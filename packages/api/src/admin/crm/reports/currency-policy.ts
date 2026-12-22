@@ -33,11 +33,11 @@ export function summarizeRowCurrencies(
 export function summarizeReportCurrencies(
   slice: AdminCrmReportParams["slice"],
   rows: CrmReportRow[],
-) {
+): ReturnType<typeof summarizeRowCurrencies> {
   if (slice === "sync-failures" || rows.length === 0) {
     return {
       currency: null,
-      currencies: [] as string[],
+      currencies: [],
       hasMixedCurrencies: false,
       hasUnknownCurrency: false,
     };

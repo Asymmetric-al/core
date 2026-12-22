@@ -268,10 +268,9 @@ describe("the launch purpose catalog", () => {
 
 describe("catalog validation fail-closed behavior", () => {
   it("rejects a duplicate identity", () => {
-    const catalog = structuredClone(DOCUMENT_PURPOSE_CATALOG) as Record<
-      string,
-      DocumentPurposeContract
-    >;
+    const catalog: Record<string, DocumentPurposeContract> = structuredClone(
+      DOCUMENT_PURPOSE_CATALOG,
+    );
 
     const duplicate = cloneContract("giving.summary.informational@1");
     catalog["giving.summary.duplicate@1"] = duplicate;
@@ -484,8 +483,7 @@ describe("purpose lookup and the assertion seam", () => {
 
   it("rejects a tenant-invented official purpose contract outright", () => {
     const invented = cloneContract("us.qcd.acknowledgment@1");
-    (invented as { purpose_key: string }).purpose_key =
-      "us.tenant_invented.receipt";
+    Object.assign(invented, { purpose_key: "us.tenant_invented.receipt" });
 
     expect(() => assertDocumentPurposeContract(invented)).toThrow(
       DocumentPurposeContractError,

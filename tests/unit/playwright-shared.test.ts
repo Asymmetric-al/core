@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../setup/unit-network.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -677,6 +678,8 @@ describe("the running dev-server check", () => {
           ],
           { encoding: "utf-8", shell: false, timeout: 15_000 },
         );
+
+      allowUnitLoopback(`http://127.0.0.1:${port}`);
 
       const taken = run(port);
       expect(taken.status).toBe(1);

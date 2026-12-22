@@ -1401,6 +1401,27 @@ describe("reviewed installed skill inventory", () => {
     );
   });
 
+  it("keeps the idempotency skill's upstream file hash separate from its CLI lock hash", () => {
+    const name = "idempotency-handling";
+    const skill = audit.skills.find((entry) => entry.name === name);
+    assert.isDefined(skill);
+
+    const metadata = readRepoFile(
+      `docs/ai/skills/${name}/references/upstream.md`,
+    ).split(/\r?\n/u);
+
+    expect(lockEntries.get(name)).toMatchObject({
+      source: skill.source,
+      sourceType: "github",
+      skillPath: skill.sourcePath,
+    });
+    expect(metadata).toContain(`skills_lock_hash: ${skill.lockHash}`);
+    expect(metadata).toContain(
+      `upstream_skill_md_sha256: ${skill.rawSkillHash}`,
+    );
+    expect(metadata).toContain(`reviewed_commit: ${skill.examinedRef}`);
+  });
+
   it("distinguishes reviewed ReUI bundle identity from removed-source availability evidence", () => {
     const reui = audit.skills.find((skill) => skill.name === "reui");
     assert.isDefined(reui);

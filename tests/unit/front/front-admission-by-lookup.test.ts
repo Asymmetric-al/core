@@ -16,12 +16,12 @@ const GENERATION = "x-asym-name-generation";
 
 type Answer = { data: unknown; error: unknown };
 
-const state = vi.hoisted(() => ({
-  lookups: [] as string[],
-  answer: (() => ({ data: [], error: null })) as (host: string) => {
-    data: unknown;
-    error: unknown;
-  },
+const state = vi.hoisted<{
+  lookups: string[];
+  answer: (host: string) => Answer;
+}>(() => ({
+  lookups: [],
+  answer: () => ({ data: [], error: null }),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The dashboard handoff must bypass the host RPC even with an injected lookup failure. Record the host before answering so swallowed failures still count.

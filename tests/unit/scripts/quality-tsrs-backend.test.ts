@@ -1,11 +1,14 @@
-import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,10 +21,16 @@ import {
   bin,
   invoke,
   launcher,
+  launcherFiles,
   removeFixture,
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import {
+  resolveRootCompilerCommand,
+  verifyLintBackends,
+} from "../../../scripts/verify/typescript-toolchain.mjs";
+import { resolveLintBackend } from "../../../tooling/quality/compiler-identity.mjs";
 import { toolFailure } from "../../../tooling/quality/lint.mts";
 
 const realBackend = path.join(root, "node_modules/.bin", bin("tsrs-lint"));
@@ -335,7 +344,7 @@ test(
 );
 
 test(
-  "keeps JS rules and the bundled plugin active without TS rules or ESLint suppressions",
+  "checks inferred JS promises alongside syntax and plugin rules despite ESLint suppressions",
   { timeout },
   () => {
     const result = invoke([
@@ -350,9 +359,9 @@ test(
       expect.arrayContaining([
         expect.objectContaining({ code: "eslint(no-debugger)" }),
         expect.objectContaining({ code: "anti-slop(no-reflect-get)" }),
+        expect.objectContaining({ code: rule }),
       ]),
     );
-    expect(result.stdout).not.toContain(rule);
   },
 );
 
@@ -465,23 +474,367 @@ test("does not match a backend message quoted in a source snippet", () => {
   expect(toolFailure.test(output)).toBe(false);
 });
 
-test("runs the pinned TSRS version", { timeout }, () => {
-  const pinned = rootManifest.parse(
-    JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
-  ).devDependencies.tsrs;
+test(
+  "refuses a shadowed default lint shim before starting Oxlint",
+  { timeout },
+  () => {
+    const repo = mkdtempSync(path.join(tmpdir(), "quality-shadow-"));
 
-  const result = spawnSync(
-    path.join(root, "node_modules/.bin", bin("tsrs")),
-    ["--version"],
-    { encoding: "utf-8", shell: false, timeout: timeout - 10_000 },
+    try {
+      for (const file of launcherFiles) {
+        mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+        copyFileSync(path.join(root, file), path.join(repo, file));
+      }
+
+      const modules = path.join(repo, "node_modules");
+      mkdirSync(path.join(modules, ".bin"), { recursive: true });
+      symlinkSync(
+        path.join(root, "node_modules/tsrs"),
+        path.join(modules, "tsrs"),
+        "junction",
+      );
+      const shim = path.join(modules, ".bin", bin("tsrs-lint"));
+
+      if (process.platform === "win32") {
+        copyFileSync(realBackend, shim);
+        copyFileSync(
+          path.join(root, "node_modules/.bin/tsrs.bunx"),
+          path.join(modules, ".bin/tsrs-lint.bunx"),
+        );
+      } else {
+        symlinkSync(path.join(modules, "tsrs/bin/tsrs"), shim);
+      }
+
+      const result = invoke(
+        ["--typed"],
+        repo,
+        path.join(repo, "tooling/quality/lint.mts"),
+      );
+
+      expect(result.status, result.output).toBe(2);
+      expect(result.output).toContain("tsrs-lint must resolve to");
+    } finally {
+      removeFixture(tmpdir(), repo);
+    }
+  },
+);
+
+test.each([
+  "range",
+  "missing",
+  "mismatch",
+  "root declaration",
+  "workspace alias",
+  "root install",
+  "scoped install",
+  "isolated install",
+])("checks type-aware backend ownership for %s", { timeout }, (variant) => {
+  const repo = mkdtempSync(path.join(tmpdir(), "quality-backends-"));
+
+  try {
+    const version = "7.1.0-beta.tsrs2";
+
+    const write = (file: string, value: z.core.util.JSONType) => {
+      const destination = path.join(repo, file);
+      mkdirSync(path.dirname(destination), { recursive: true });
+      writeFileSync(destination, JSON.stringify(value));
+    };
+
+    const tsrs = variant === "range" ? `^${version}` : version;
+    write("package.json", {
+      devDependencies:
+        variant === "root declaration"
+          ? { tsrs, "oxlint-tsgolint": "1" }
+          : { tsrs },
+    });
+    write("apps/app/package.json", {
+      optionalDependencies:
+        variant === "workspace alias" ? { other: "npm:oxlint-tsgolint@1" } : {},
+    });
+
+    if (variant !== "missing") {
+      write("node_modules/tsrs/package.json", {
+        version: variant === "mismatch" ? "7.0.0" : version,
+      });
+    }
+
+    if (variant === "root install") {
+      write("node_modules/oxlint-tsgolint/package.json", {});
+    }
+
+    if (variant === "scoped install") {
+      write("apps/app/node_modules/@oxlint-tsgolint/native/package.json", {});
+    }
+
+    if (variant === "isolated install") {
+      write(
+        "node_modules/.bun/oxlint-tsgolint@1/node_modules/oxlint-tsgolint/package.json",
+        {},
+      );
+    }
+
+    expect(() => {
+      verifyLintBackends(repo, ["apps/app/package.json"]);
+    }).toThrow(
+      ["missing", "mismatch", "range"].includes(variant)
+        ? /tsrs/i
+        : /oxlint-tsgolint/,
+    );
+  } finally {
+    removeFixture(tmpdir(), repo);
+  }
+});
+
+function installBackend(repo: string, variant: string) {
+  for (const file of [
+    "package.json",
+    "scripts/lib/invoked-directly.mjs",
+    "tooling/quality/typecheck.mts",
+    "node_modules/tsrs/package.json",
+    "node_modules/tsrs/bin/package.json",
+    "node_modules/tsrs/bin/tsrs",
+    "node_modules/tsrs/bin/tsrs-lint",
+    "node_modules/tsrs/lib/tsrs.js",
+    "node_modules/tsrs/lib/tsrs-lint.js",
+    "node_modules/tsrs/lib/getExePath.js",
+    "node_modules/tsrs/lib/platform.js",
+  ]) {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(repo, file));
+  }
+
+  const modules = path.join(repo, "node_modules");
+
+  const platforms = path.join(
+    path.dirname(realpathSync(path.join(root, "node_modules/tsrs"))),
+    "@tsrs",
   );
 
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain(`(tsrs ${pinned}, microsoft/TypeScript@`);
-});
+  for (const name of readdirSync(platforms)) {
+    const sourcePackage = realpathSync(path.join(platforms, name));
+    const platform = path.join(modules, "@tsrs", name);
+
+    if (variant === "missing binary") {
+      mkdirSync(platform, { recursive: true });
+      copyFileSync(
+        path.join(sourcePackage, "package.json"),
+        path.join(platform, "package.json"),
+      );
+    } else {
+      cpSync(sourcePackage, platform, { recursive: true });
+    }
+  }
+
+  mkdirSync(path.join(modules, ".bin"));
+
+  for (const name of ["tsrs", "tsrs-lint"]) {
+    if (
+      (variant === "missing shim" && name === "tsrs-lint") ||
+      (variant === "missing CLI" && name === "tsrs")
+    ) {
+      continue;
+    }
+
+    if (process.platform === "win32") {
+      for (const file of [`${name}.exe`, `${name}.bunx`]) {
+        copyFileSync(
+          path.join(root, "node_modules/.bin", file),
+          path.join(modules, ".bin", file),
+        );
+      }
+    } else {
+      symlinkSync(`../tsrs/bin/${name}`, path.join(modules, ".bin", name));
+    }
+  }
+}
+
+test(
+  "the isolated backend check runs with a local platform package",
+  { timeout },
+  () => {
+    const repo = mkdtempSync(path.join(tmpdir(), "quality-backend-check-"));
+
+    try {
+      installBackend(repo, "intact");
+      const platforms = path.join(realpathSync(repo), "node_modules/@tsrs");
+
+      for (const name of readdirSync(platforms)) {
+        const binary = path.join(platforms, name, bin("tsrs"));
+        expect(realpathSync(binary)).toBe(binary);
+      }
+
+      expect(verifyLintBackends(repo, [])).toBe("7.1.0");
+    } finally {
+      removeFixture(tmpdir(), repo);
+    }
+  },
+);
+
+test.each([
+  ["missing shim", /tsrs-lint must resolve to/],
+  ["missing CLI", /tsrs must resolve to/],
+  ["missing binary", /@tsrs\/\S+ must provide its platform binary/],
+  ["wrong lint program", /tsrs-lint.*headless/],
+  ["wrong release", /typecheck\.mts.*tsrs 7\.1\.0/],
+  ["wrong compiler", /typecheck\.mts.*Version 7\.1\.2/],
+  ["wrong commit", /typecheck\.mts.*715a8bf8d11b/],
+  ["failed launcher", /typecheck\.mts.*exit 9/],
+])(
+  "fails the independent backend check for %s",
+  { timeout },
+  (variant, message) => {
+    const repo = mkdtempSync(path.join(tmpdir(), "quality-backend-check-"));
+
+    try {
+      installBackend(repo, variant);
+
+      if (variant === "wrong lint program") {
+        writeFileSync(
+          path.join(repo, "node_modules/tsrs/bin/tsrs-lint"),
+          "#!/usr/bin/env node\nprocess.exitCode = 0;\n",
+        );
+      }
+
+      const compiler = variant === "wrong compiler" ? "6.0.3" : "7.1.2";
+      const release = variant === "wrong release" ? "7.0.0" : "7.1.0";
+
+      const commit =
+        variant === "wrong commit" ? "abcdabcdabcd" : "715a8bf8d11b";
+
+      if (
+        variant !== "missing CLI" &&
+        variant !== "missing shim" &&
+        variant !== "missing binary" &&
+        variant !== "wrong lint program"
+      ) {
+        writeFileSync(
+          path.join(repo, "tooling/quality/typecheck.mts"),
+          `console.log("Version ${compiler} (tsrs ${release}, microsoft/TypeScript@${commit})");process.exitCode = ${variant === "failed launcher" ? 9 : 0};`,
+        );
+      }
+
+      expect(() => {
+        verifyLintBackends(repo, []);
+      }).toThrow(message);
+    } finally {
+      removeFixture(tmpdir(), repo);
+    }
+  },
+);
+
+test(
+  "checks the installed lint shim and protected launcher together",
+  { timeout },
+  () => {
+    const pinned = rootManifest.parse(
+      JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
+    ).devDependencies.tsrs;
+
+    expect(verifyLintBackends(root, [])).toBe(pinned);
+  },
+);
 
 test("has no alternate type-aware backend installed", { timeout }, () => {
   for (const name of ["oxlint-tsgolint", "@oxlint-tsgolint"]) {
     expect(existsSync(path.join(root, "node_modules", name))).toBe(false);
   }
 });
+
+function windowsShim(modules: string, name: string, variant: string) {
+  const shim = path.join(modules, ".bin", name);
+  const owned = name === "tsc" ? "native\\tsc" : "tsrs\\bin\\tsrs-lint";
+
+  const target = Buffer.from(
+    variant === "shadowed" ? "other\\tsc" : owned,
+    "utf16le",
+  );
+
+  const runtime = Buffer.from(
+    variant === "wrong launcher" ? "bun  " : "node ",
+    "utf16le",
+  );
+
+  const trailer = Buffer.alloc(10);
+  trailer.writeUInt32LE(target.length, 0);
+  trailer.writeUInt32LE(runtime.length, 4);
+  trailer.writeUInt16LE(variant === "wrong version" ? 7 : (2739 << 4) | 7, 8);
+
+  const metadata = Buffer.concat([
+    target,
+    Buffer.from('"\0', "utf16le"),
+    runtime,
+    trailer,
+  ]);
+
+  if (variant !== "missing executable") {
+    writeFileSync(`${shim}.exe`, "wrapper");
+  }
+
+  if (variant !== "missing metadata") {
+    writeFileSync(
+      `${shim}.bunx`,
+      variant === "truncated" ? metadata.subarray(0, 8) : metadata,
+    );
+  }
+}
+
+test.each([
+  "valid",
+  "shadowed",
+  "missing executable",
+  "missing metadata",
+  "truncated",
+  "wrong version",
+  "wrong launcher",
+])(
+  "checks %s Windows Bun shim metadata for native and TSRS lint commands",
+  (variant) => {
+    const temporary = mkdtempSync(path.join(tmpdir(), "core-compiler-shim-"));
+    const modules = path.join(temporary, "node_modules");
+    const owned = path.join(modules, "native", "tsc");
+
+    try {
+      for (const folder of [".bin", "native", "tsrs/bin", "other"]) {
+        mkdirSync(path.join(modules, folder), { recursive: true });
+      }
+
+      writeFileSync(owned, "owned compiler");
+      writeFileSync(path.join(modules, "other/tsc"), "other compiler");
+      writeFileSync(path.join(modules, "tsrs/bin/tsrs-lint"), "lint backend");
+      writeFileSync(
+        path.join(modules, "tsrs/package.json"),
+        JSON.stringify({
+          name: "tsrs",
+          bin: { "tsrs-lint": "./bin/tsrs-lint" },
+        }),
+      );
+
+      windowsShim(modules, "tsc", variant);
+      windowsShim(modules, "tsrs-lint", variant);
+
+      expect(
+        resolveRootCompilerCommand(temporary, "win32") === realpathSync(owned),
+      ).toBe(variant === "valid");
+
+      let result: string;
+
+      try {
+        result = resolveLintBackend(temporary, "win32");
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = error.message;
+      }
+
+      expect(result).toMatch(
+        variant === "valid"
+          ? path.join(modules, ".bin/tsrs-lint.exe")
+          : "tsrs-lint must resolve to",
+      );
+    } finally {
+      removeFixture(tmpdir(), temporary);
+    }
+  },
+);

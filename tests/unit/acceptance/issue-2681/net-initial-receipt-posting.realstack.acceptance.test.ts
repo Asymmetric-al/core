@@ -1323,7 +1323,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each([
       {
         reason: "issuer_tax_id_missing",
-        options: { taxId: null as string | null, country: "US" },
+        options: { taxId: null, country: "US" },
       },
       {
         reason: "issuer_not_supported",

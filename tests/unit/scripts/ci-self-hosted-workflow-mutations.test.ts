@@ -748,7 +748,7 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
     expect(isForkRejectStep(rejectStep({ run }))).toBe(false);
   });
 
-  it.each([
+  it.each<[string, Partial<WorkflowStep>]>([
     ["continue-on-error: true", { "continue-on-error": true }],
     [
       "continue-on-error for pull requests",
@@ -758,9 +758,7 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
     ["a same-repo-inclusive if", { if: `${FORK_ONLY_STEP_GUARD} || true` }],
     ["no if", { if: undefined }],
   ])("rejects a reject step with %s", (_label, overrides) => {
-    expect(
-      isForkRejectStep(rejectStep(overrides as Partial<WorkflowStep>)),
-    ).toBe(false);
+    expect(isForkRejectStep(rejectStep(overrides))).toBe(false);
   });
 
   const mutated = () =>
@@ -2244,7 +2242,7 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     });
   });
 
-  it.each([
+  it.each<[string, WorkflowStep, RegExp]>([
     [
       "an explicit bash",
       { run: "echo hi", shell: "bash" },
@@ -2263,10 +2261,10 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
   ])(
     "only the default shell is modelled: %s throws",
     (_label, step, message) => {
-      expect(() => runStepShellArgv(step as WorkflowStep)).toThrow(message);
-      expect(() =>
-        executeRunScript(step as WorkflowStep, "echo hi", {}),
-      ).toThrow(/not modelled/);
+      expect(() => runStepShellArgv(step)).toThrow(message);
+      expect(() => executeRunScript(step, "echo hi", {})).toThrow(
+        /not modelled/,
+      );
     },
   );
 
@@ -3292,7 +3290,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
 
   it.each([
     ["migrate", "Verify seed counts", 13],
-    ["smoke", "Assert health response shape", 8],
+    ["smoke", "Assert health response shape", 9],
   ] as const)(
     "the key on another step (%s step %s) is not allowed",
     (jobId, stepName, index) => {

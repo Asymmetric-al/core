@@ -43,21 +43,35 @@ type CustodyRead = {
   ministry_media_uploads?: null;
 };
 
-const store = vi.hoisted(() => ({
-  session: true,
-  rows: [] as CustodyRow[],
-  readError: null as null | { message: string },
-  headers: {} as Record<string, string>,
-  reads: new Array<CustodyRead>(),
-  register:
-    vi.fn<
-      typeof import("../../../apps/admin/src/cms/ports/service-port").registerMediaRecord
-    >(),
-  remove:
-    vi.fn<
-      typeof import("../../../apps/admin/src/cms/ports/service-port").deleteMediaRecord
-    >(),
-}));
+interface CustodyFixture {
+  session: boolean;
+  rows: CustodyRow[];
+  readError: null | { message: string };
+  headers: Record<string, string>;
+  reads: CustodyRead[];
+}
+
+const store = vi.hoisted(() => {
+  const custody: CustodyFixture = {
+    session: true,
+    rows: [],
+    readError: null,
+    headers: {},
+    reads: [],
+  };
+
+  return {
+    ...custody,
+    register:
+      vi.fn<
+        typeof import("../../../apps/admin/src/cms/ports/service-port").registerMediaRecord
+      >(),
+    remove:
+      vi.fn<
+        typeof import("../../../apps/admin/src/cms/ports/service-port").deleteMediaRecord
+      >(),
+  };
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Web Studio needs a caller session and recorded custody filters without opening an Auth session or sending media reads to Supabase.
 vi.mock("@supabase/ssr", () => ({

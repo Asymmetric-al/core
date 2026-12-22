@@ -167,12 +167,7 @@ test("sorts by one field at a time, with direction as its own on/off choice", as
   expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]);
 
   const sort = await menuGroup("Sort partners", "Sort by");
-  expect(choiceNames(sort)).toEqual([
-    "Last gift",
-    "Total given",
-    "Name",
-    "Partner since",
-  ]);
+  expect(choiceNames(sort)).toEqual(["Last gift", "Name", "Partner since"]);
   expect(checkedChoiceNames(sort)).toEqual(["Last gift"]);
 
   choose(sort, "Name");
