@@ -194,6 +194,18 @@ A refund, a lost dispute or any other reduction from Giving MUST first reduce wh
 - **THEN** the promise is owed again, and its revenue stays counted once
 - **AND** if the donor also ends the promise, that is a decrease of the promise
 
+### Requirement: A Refund Of Money Already Passed On Waits For A Decision
+
+A reduction that finds nothing left of the gift line in a liability, in revenue or in a promise MUST be held until Finance decides who owes it. This happens when money held only as an agent was passed on before its refund. Core MUST NOT charge it to a Fund by itself.
+
+#### Scenario: The donor is refunded after the money was passed on
+
+- **WHEN** 200.00 held as an agent was paid to its recipient and the donor is then
+  refunded 200.00
+- **THEN** the refund is shown as held work, and the period does not close on it unseen
+- **AND** Finance records it as owed by the recipient, or as a cost of the organization
+  in the Fund it names
+
 ### Requirement: Every Subledger Ties To Its Control Account
 
 Each document MUST post once. Each subledger MUST tie to its control account to the cent, and that account MUST take postings only from its subledger. Only an opening or a prior-period adjustment MAY post directly to net assets.
