@@ -147,6 +147,7 @@ function Grid({
   selectable = false,
   namedSelection = false,
   error,
+  refreshError,
   empty,
   view,
   cardLayout,
@@ -165,6 +166,7 @@ function Grid({
   selectable?: boolean;
   namedSelection?: boolean;
   error?: { message: string; onRetry?: () => void; retryLabel?: string };
+  refreshError?: DataGridPanelProps<Person>["refreshError"];
   empty?: React.ReactNode;
   view?: "table" | "list";
   cardLayout?: DataGridPanelProps<Person>["cardLayout"];
@@ -208,6 +210,7 @@ function Grid({
       labelledBy={labelledBy}
       onRowClick={onOpen}
       error={error}
+      refreshError={refreshError}
       empty={empty}
       view={view}
       cardLayout={cardLayout}
@@ -515,6 +518,42 @@ describe("DataGridPanel", () => {
     expect(screen.queryByRole("table")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("keeps loaded rows beside a failed refresh, with a working Retry", () => {
+    const onRetry = vi.fn<() => void>();
+    render(
+      <Grid
+        pagination
+        refreshError={{
+          title: "Couldn't refresh people",
+          message: "Service unavailable",
+          onRetry,
+        }}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Couldn't refresh people");
+    expect(alert.textContent).toContain("Service unavailable");
+    expect(screen.getByRole("table")).toBeTruthy();
+    expect(screen.getByText("Maya Chen")).toBeTruthy();
+    expect(
+      document.querySelector('[data-slot="data-grid-panel-pagination"]'),
+    ).not.toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("lets a blocking error win over a refresh notice", () => {
+    render(
+      <Grid
+        error={{ message: "Access ended" }}
+        refreshError={{ message: "Service unavailable" }}
+      />,
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert").textContent).toContain("Access ended");
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("does not open the record when a control inside the row is used", () => {

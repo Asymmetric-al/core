@@ -72,6 +72,20 @@ import {
   readText,
 } from "./postgres-result";
 
+function paidTodayInNewYork() {
+  const now = new Date();
+
+  const earliestNewYorkToday = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    5,
+    30,
+  );
+
+  return Math.floor(Math.max(now.getTime(), earliestNewYorkToday) / 1000);
+}
+
 function must<T>(value: T | null | undefined): T {
   if (value === undefined || value === null) {
     throw new TypeError("Missing required fixture value");
@@ -483,7 +497,7 @@ describe.skipIf(!ready)(
           ],
         });
 
-        await pay(db, inReview);
+        await pay(db, inReview, undefined, paidTodayInNewYork());
         const inReviewGift = inReview.donationId;
 
         const postedNamed = await giftIntake(db, fx.A, {
@@ -503,7 +517,7 @@ describe.skipIf(!ready)(
           ],
         });
 
-        await pay(db, postedNamed);
+        await pay(db, postedNamed, undefined, paidTodayInNewYork());
         const postedNamedGift = postedNamed.donationId;
 
         const postedAnon = await giftIntake(db, fx.A, {
@@ -516,7 +530,7 @@ describe.skipIf(!ready)(
           lines: [{ missionary: workerA, amount: 5000 }],
         });
 
-        await pay(db, postedAnon);
+        await pay(db, postedAnon, undefined, paidTodayInNewYork());
         const postedAnonGift = postedAnon.donationId;
 
         ids = {

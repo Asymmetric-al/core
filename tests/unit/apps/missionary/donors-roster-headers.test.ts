@@ -18,4 +18,12 @@ describe("partner roster headers", () => {
       expect(column?.enableHiding, key).toBe(false);
     }
   });
+
+  it("offers no lifetime giving column", () => {
+    const keys = createDonorColumns().map((column) =>
+      "accessorKey" in column ? column.accessorKey : column.id,
+    );
+
+    expect(keys).not.toContain("total_given");
+  });
 });

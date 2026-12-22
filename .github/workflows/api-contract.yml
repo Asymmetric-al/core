@@ -1,9 +1,10 @@
 name: API Contract
 
 # API contract check (#2708, openspec/changes/add-api-contract-verification).
-# A required status check on develop (owner ruling 2026-12-03): it runs on
-# every pull request, in the merge queue and on develop pushes, so it always
-# reports.
+# A required status check on develop (owner ruling 2026-12-03). It reports on
+# every pull request and runs in the merge queue and on develop pushes. A
+# same-repository pull request skips the job, which the merge queue runs on
+# the commit that lands (AL-3450, docs/ci.md).
 #
 # Builds the database the way ci-integration.yml's migrate job does (plain
 # Postgres 17, compat bootstrap, every migration, the demo seed), serves it
@@ -42,6 +43,10 @@ concurrency:
 
 jobs:
   api-contract:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -59,6 +64,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-

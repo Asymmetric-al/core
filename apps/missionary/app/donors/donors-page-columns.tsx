@@ -35,8 +35,6 @@ function PartnerSummary({
   isSelected?: boolean;
   includeStatus?: boolean;
 }) {
-  const lifetime = formatCurrency(donor.total_given, null);
-
   return (
     <span className="flex min-w-0 items-center gap-3 py-1 whitespace-normal">
       <span className="relative shrink-0">
@@ -70,15 +68,8 @@ function PartnerSummary({
             </span>
           ) : null}
         </span>
-        <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
-            {donor.location || (donor.is_anonymous ? "Private" : "No location")}
-          </span>
-          <span className="text-xs font-semibold tabular-nums wrap-anywhere text-foreground">
-            {lifetime === "Unavailable"
-              ? "Lifetime giving unavailable"
-              : `${lifetime} given`}
-          </span>
+        <span className="block min-w-0 text-xs wrap-anywhere text-muted-foreground">
+          {donor.location || (donor.is_anonymous ? "Private" : "No location")}
         </span>
       </span>
     </span>
@@ -168,23 +159,6 @@ export function createDonorColumns(): ColumnDef<Donor>[] {
       cell: ({ row }) => getStatusBadge(row.original.status),
     },
     {
-      accessorKey: "total_given",
-      header: ({ column }) => (
-        <div className="text-right">
-          <DataTableColumnHeader
-            className="justify-end"
-            column={column}
-            title="Given"
-          />
-        </div>
-      ),
-      cell: ({ row }) => (
-        <div className="text-right font-semibold text-foreground tabular-nums">
-          {formatCurrency(row.original.total_given, null)}
-        </div>
-      ),
-    },
-    {
       accessorKey: "frequency",
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Frequency" />
@@ -216,12 +190,16 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Method" />
       ),
-      cell: ({ row }) => (
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          {row.original.gift_type && getGiftTypeIcon(row.original.gift_type)}
-          {row.original.gift_type || "Online"}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const method = row.original.gift_type?.trim();
+
+        return (
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            {method && getGiftTypeIcon(method)}
+            {method || "Unavailable"}
+          </span>
+        );
+      },
     },
     {
       accessorKey: "amount",
@@ -245,18 +223,26 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />
       ),
-      cell: ({ row }) => (
-        <Badge
-          className={cn(
-            "font-semibold rounded-full uppercase tracking-widest border-0",
-            row.original.status === "Failed"
-              ? "bg-destructive/10 text-destructive"
-              : "bg-primary/10 text-primary",
-          )}
-        >
-          {row.original.status || "Succeeded"}
-        </Badge>
-      ),
+      cell: ({ row }) => {
+        const status = row.original.status?.trim();
+
+        if (!status) {
+          return <span className="text-muted-foreground">Unavailable</span>;
+        }
+
+        return (
+          <Badge
+            className={cn(
+              "font-semibold rounded-full uppercase tracking-widest border-0",
+              status === "Failed"
+                ? "bg-destructive/10 text-destructive"
+                : "bg-primary/10 text-primary",
+            )}
+          >
+            {status}
+          </Badge>
+        );
+      },
     },
   ];
 }

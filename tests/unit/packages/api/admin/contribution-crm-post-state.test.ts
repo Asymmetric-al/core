@@ -185,18 +185,69 @@ describe("admin/contribution-operations/crm-post-state", () => {
     ).toMatch(/rejected/);
   });
 
-  it("surfaces the adapter limitation for split gifts without child records", () => {
+  it.each([
+    [null, null],
+    ["not_required", null],
+    ["queued", "queued"],
+    ["failed", "failed"],
+    ["blocked", "blocked"],
+  ])(
+    "does not infer a parent record from a split gift with status %s",
+    (stagedGiftCrmPostStatus, expectedStatus) => {
+      const state = buildContributionCrmPostState({
+        stagedGiftCrmPostStatus,
+        stagedGiftTwentyRecordId: null,
+        links: [],
+        designationLineCount: 2,
+      });
+
+      expect(state.parent.status).toBe(expectedStatus);
+      expect(state.adapterLimitation).toBeNull();
+    },
+  );
+
+  it("keeps an archived parent even when the gift has the default status", () => {
     const state = buildContributionCrmPostState({
-      stagedGiftCrmPostStatus: "posted",
-      stagedGiftTwentyRecordId: "twenty-parent",
-      links: [],
-      designationLineCount: 3,
+      stagedGiftCrmPostStatus: "not_required",
+      stagedGiftTwentyRecordId: null,
+      links: [
+        {
+          id: "link-parent",
+          scope: "parent",
+          allocationId: null,
+          linkStatus: "archived",
+          twentyRecordId: "twenty-parent",
+          lastError: null,
+        },
+      ],
+      designationLineCount: 2,
     });
 
-    expect(state.adapterLimitation).toMatch(
-      /historical CRM posting record.*single parent record/i,
-    );
-    expect(state.adapterLimitation).not.toMatch(/connected CRM adapter/i);
-    expect(state.designationRecords).toEqual([]);
+    expect(state.parent.status).toBe("not_required");
+    expect(state.parent.twentyRecordId).toBe("twenty-parent");
+    expect(state.adapterLimitation).toMatch(/single parent record/i);
   });
+
+  it.each([
+    ["posted", "twenty-parent"],
+    ["posted", null],
+    ["not_required", "twenty-parent"],
+  ])(
+    "keeps the split gift limitation with %s status and parent ID %s",
+    (stagedGiftCrmPostStatus, stagedGiftTwentyRecordId) => {
+      const state = buildContributionCrmPostState({
+        stagedGiftCrmPostStatus,
+        stagedGiftTwentyRecordId,
+        links: [],
+        designationLineCount: 3,
+      });
+
+      expect(state.parent.status).toBe(stagedGiftCrmPostStatus);
+      expect(state.adapterLimitation).toMatch(
+        /historical CRM posting record.*single parent record/i,
+      );
+      expect(state.adapterLimitation).not.toMatch(/connected CRM adapter/i);
+      expect(state.designationRecords).toEqual([]);
+    },
+  );
 });

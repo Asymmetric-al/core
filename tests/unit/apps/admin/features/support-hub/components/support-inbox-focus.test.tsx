@@ -465,6 +465,28 @@ function boardCard(subject: string) {
   });
 }
 
+test("the Open lane describes both new and previously answered conversations", () => {
+  fixture.rows = [
+    conversation("new", "Receipt question", 0),
+    conversation("replied", "Address update", 1, {
+      firstRespondedAt: "2026-04-15T09:00:00.000Z",
+      lastMessageAt: "2026-04-15T09:00:00.000Z",
+      lastMessageDirection: "outbound",
+      messageCount: 2,
+    }),
+    conversation("pending", "Gift aid form", 2, { status: "pending" }),
+  ];
+  renderInbox();
+
+  const open = screen.getByRole("region", {
+    name: "Open conversations, 2 items",
+  });
+
+  expect(open.contains(boardCard("Receipt question"))).toBe(true);
+  expect(open.contains(boardCard("Address update"))).toBe(true);
+  expect(within(open).getByText("New and ongoing conversations.")).toBeTruthy();
+});
+
 test("shows inbox controls only after their preceding setup notice has resolved", async () => {
   fixture.hasAgent = false;
   fixture.agentsLoading = true;
@@ -507,6 +529,40 @@ test("shows the inbox to a known agent while setup permissions are still loading
   renderInbox();
   expect(boardCard("Receipt question")).toBeTruthy();
   expect(screen.queryByText("Support agent setup")).toBeNull();
+});
+
+test("finds an unlinked contact by name and labels the result as a contact", async () => {
+  initial = { layout: "table" };
+  fixture.rows = [
+    ...ROWS,
+    conversation("four", "Joining a team", 3, {
+      externalContactName: "Mina Patel",
+    }),
+  ];
+  renderInbox();
+
+  const search = screen.getByRole("textbox", { name: "Search conversations" });
+  expect(search.getAttribute("placeholder")).toBe("Name, email or subject…");
+  const table = within(screen.getByRole("table"));
+
+  for (const row of ROWS) {
+    expect(table.getByText(row.subject)).toBeTruthy();
+  }
+
+  fireEvent.change(search, { target: { value: "patel" } });
+  await waitFor(() => {
+    for (const row of ROWS) {
+      expect(table.queryByText(row.subject)).toBeNull();
+    }
+  });
+  expect(table.getByRole("columnheader", { name: /^Contact/ })).toBeTruthy();
+  expect(table.getByText("Mina Patel")).toBeTruthy();
+  expect(table.getByText("Joining a team")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+  await expect(
+    screen.findByRole("menuitemcheckbox", { name: "Contact" }),
+  ).resolves.toBeTruthy();
 });
 
 describe("support inbox: j and k move focus with the selection", () => {

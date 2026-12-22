@@ -26,12 +26,13 @@ import {
 import { NEXT_APPS } from "../../../scripts/verify/ci-build.mjs";
 import {
   EVENT_SCENARIOS,
+  TEST_SCENARIOS,
   buildNeedResultsForGateJob,
   evaluateIfCondition,
   executeGateJob,
   findPrimaryShellGateStep,
   ifExpression,
-  isAlwaysExpression,
+  isQueueGateExpression,
   loadWorkflowJobs,
   needsList,
   renderStepText,
@@ -408,6 +409,51 @@ describe("operator Console compilation policy", () => {
   });
 });
 
+describe("CI compilation identity", () => {
+  it.each([
+    ["", "", "release=ci-compile sha="],
+    ["manual", "", "release=manual sha=commit"],
+    ["", "fixture", "release= sha=commit"],
+  ])(
+    "separates compile-only builds from release builds (%s, %s)",
+    (release, upload, expected) => {
+      const directory = mkdtempSync(path.join(tmpdir(), "ci-compile-"));
+
+      try {
+        writeFileSync(
+          path.join(directory, "package.json"),
+          JSON.stringify({
+            scripts: {
+              "build:donor": "echo release=$SENTRY_RELEASE sha=$GITHUB_SHA",
+            },
+          }),
+        );
+
+        const output = execFileSync(
+          process.execPath,
+          [path.resolve("scripts/verify/ci-build-policy.mjs"), "--build"],
+          {
+            cwd: directory,
+            encoding: "utf-8",
+            env: {
+              PATH: process.env.PATH,
+              CI_BUILD_APPS: '["donor"]',
+              GITHUB_SHA: "commit",
+              SENTRY_AUTH_TOKEN: upload,
+              SENTRY_RELEASE: release,
+            },
+            stdio: "pipe",
+          },
+        );
+
+        expect(output.trim()).toBe(expected);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe("required CI gate", () => {
   const results = {
     plan: "success",
@@ -629,18 +675,18 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     const run = (overrides: Record<string, string>) => {
       assert.isDefined(job, `missing job ${gateId}`);
 
-      return runGate(job, script(), overrides, EVENT_SCENARIOS);
+      return runGate(job, script(), overrides, TEST_SCENARIOS);
     };
 
-    it("runs under if: always() and needs exactly its heavy jobs", () => {
+    it("runs whenever its heavy jobs do and needs exactly them", () => {
       expect(job, `missing job ${gateId}`).toBeDefined();
       assert.isDefined(job, `missing job ${gateId}`);
-      expect(isAlwaysExpression(ifExpression(job))).toBe(true);
+      expect(isQueueGateExpression(ifExpression(job))).toBe(true);
       expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
     });
 
     it("passes when every need succeeded, for every modeled event", () => {
-      expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
+      expect(run({})).toEqual(TEST_SCENARIOS.map(() => 0));
     });
 
     describe.each(heavyNeeds)("%s", (need) => {
