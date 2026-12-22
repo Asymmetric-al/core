@@ -25,6 +25,33 @@ test("distinguishes an account lookup in progress from an unavailable sign-in em
   expect(screen.queryByText("Loading…")).toBeNull();
 });
 
+test.each([
+  ["new@example.test", "new@example.test"],
+  [null, "Unavailable"],
+])(
+  "shows the session login %s even with an older profile",
+  async (email, expected) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        user: { id: "user-1", email },
+        profile: {
+          id: "profile-1",
+          user_id: "user-1",
+          first_name: "Jordan",
+          last_name: "Hale",
+          display_name: "Jordan Hale",
+          email: "old@example.test",
+          avatar_url: null,
+        },
+      }),
+    );
+
+    render(<SettingsPage />);
+    await screen.findByText(expected);
+    expect(screen.queryByText("old@example.test")).toBeNull();
+  },
+);
+
 test("offers only settings that really work", () => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   render(<SettingsPage />);

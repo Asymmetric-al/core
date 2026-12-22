@@ -108,6 +108,30 @@ function FullscreenEditor({ active }: { active: boolean }) {
 }
 
 describe("Mission Control composed navigation names", () => {
+  it("shows the signed-in address while retaining the profile email for staff operations", async () => {
+    const state = createMCBootstrapState({
+      userId: "staff",
+      tenantId: "t1",
+      firstName: "Jordan",
+      email: "profile@example.test",
+      signInEmail: "staff@example.test",
+    });
+
+    const view = render(
+      <AppRouterContext value={router}>
+        <PathnameContext value={shellState.pathname}>
+          <MCShell initialState={state}>Home</MCShell>
+        </PathnameContext>
+      </AppRouterContext>,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Open profile menu" }));
+    const menu = await view.findByRole("menu");
+    expect(menu.textContent).toContain("staff@example.test");
+    expect(menu.textContent).not.toContain("profile@example.test");
+    expect(state.user?.email).toBe("profile@example.test");
+  });
+
   it("lets staff skip repeated navigation and reach the main route content", () => {
     const view = render(
       <Shell>
