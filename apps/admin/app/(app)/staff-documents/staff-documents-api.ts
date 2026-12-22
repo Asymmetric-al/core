@@ -1,6 +1,8 @@
 import {
   STAFF_DOCUMENT,
+  finishStaffDocumentSchema,
   staffDocumentsSchema,
+  startStaffDocumentSchema,
   startedStaffDocumentSchema,
 } from "@asym/api/admin/staff-documents/contract";
 import type { StaffDocument } from "@asym/api/admin/staff-documents/contract";
@@ -9,13 +11,33 @@ import { z } from "zod";
 
 const ROUTE = "/api/admin/staff-documents";
 const TRY_AGAIN = "Something went wrong. Try again.";
-const refusalSchema = z.object({ error: z.string() });
+
+const refusalSchema = z.object({
+  error: z.string(),
+  code: z.string().optional(),
+});
 
 export const STAFF_DOCUMENTS_QUERY_KEY = ["admin", "staff-documents"] as const;
 export const STAFF_DOCUMENT_ACCEPT = STAFF_DOCUMENT.contentTypes.join(",");
 
+export type StaffDocumentField = "file" | "title";
+
 export class StaffDocumentError extends Error {
   override readonly name = "StaffDocumentError";
+  readonly field: StaffDocumentField | null;
+  readonly status: number | null;
+
+  constructor(
+    message: string,
+    {
+      field = null,
+      status = null,
+    }: { field?: StaffDocumentField | null; status?: number | null } = {},
+  ) {
+    super(message);
+    this.field = field;
+    this.status = status;
+  }
 }
 
 export const staffDocumentPath = (fileId: string) => `${ROUTE}/${fileId}`;
@@ -28,18 +50,31 @@ export function staffDocumentProblem(cause: Error | null): string | null {
   return cause instanceof StaffDocumentError ? cause.message : TRY_AGAIN;
 }
 
+function fieldOf(code: string | undefined): StaffDocumentField | null {
+  if (code === "title_not_allowed") {
+    return "title";
+  }
+
+  return code?.startsWith("file_") ? "file" : null;
+}
+
 async function accepted(response: Response): Promise<Response> {
   if (response.ok) {
     return response;
   }
 
+  const { status } = response;
+
   const refusal = refusalSchema.safeParse(
     await response.json().catch(() => null),
   );
 
-  throw new StaffDocumentError(
-    refusal.success && response.status < 500 ? refusal.data.error : TRY_AGAIN,
-  );
+  throw refusal.success && status < 500
+    ? new StaffDocumentError(refusal.data.error, {
+        field: fieldOf(refusal.data.code),
+        status,
+      })
+    : new StaffDocumentError(TRY_AGAIN, { status });
 }
 
 const jsonPost = (body: z.core.util.JSONType): RequestInit => ({
@@ -56,50 +91,52 @@ export async function loadStaffDocuments(
   return staffDocumentsSchema.parse(await response.json()).documents;
 }
 
-function fileProblem(file: File | null): string | null {
-  if (!file) {
-    return "Choose a file.";
-  }
-
-  if (!STAFF_DOCUMENT.contentTypes.some((type) => type === file.type)) {
-    return "Choose a PDF, JPEG or PNG file.";
-  }
-
-  if (file.size === 0) {
-    return "This file is empty.";
-  }
-
-  return file.size > STAFF_DOCUMENT.maxBytes
-    ? "This file is larger than 15 MB."
-    : null;
+export interface NewStaffDocument {
+  file: File;
+  title: string;
 }
 
-export async function addStaffDocument({
-  file,
-  title,
-}: {
-  file: File | null;
-  title: string;
-}): Promise<void> {
-  const problem = fileProblem(file);
+function checked<T>(
+  schema: z.ZodType<T>,
+  value: z.core.util.JSONType,
+  field: StaffDocumentField,
+): T {
+  const result = schema.safeParse(value);
 
-  if (!file || problem !== null) {
-    throw new StaffDocumentError(problem ?? TRY_AGAIN);
+  if (!result.success) {
+    throw new StaffDocumentError(result.error.issues[0]?.message ?? TRY_AGAIN, {
+      field,
+    });
   }
 
-  if (title.trim() === "") {
-    throw new StaffDocumentError("Enter a title.");
+  return result.data;
+}
+
+const uploadOf = (file: File) => ({
+  fileName: file.name,
+  contentType: file.type,
+  byteSize: file.size,
+});
+
+export function checkStaffDocument(
+  file: File | null,
+  title: string,
+): NewStaffDocument {
+  if (!file) {
+    throw new StaffDocumentError("Choose a file.", { field: "file" });
   }
 
+  checked(startStaffDocumentSchema, uploadOf(file), "file");
+
+  return {
+    file,
+    title: checked(finishStaffDocumentSchema, { title }, "title").title,
+  };
+}
+
+async function uploadFile(file: File): Promise<string> {
   const start = await accepted(
-    await ownApiFetch(
-      ROUTE,
-      jsonPost({
-        fileName: file.name,
-        contentType: file.type,
-        byteSize: file.size,
-      }),
-    ),
+    await ownApiFetch(ROUTE, jsonPost(uploadOf(file))),
   );
 
   const { fileId, uploadUrl } = startedStaffDocumentSchema.parse(
@@ -108,6 +145,7 @@ export async function addStaffDocument({
 
   const stored = await fetch(uploadUrl, {
     method: "PUT",
+    credentials: "omit",
     headers: { "content-type": file.type },
     body: file,
   });
@@ -116,16 +154,44 @@ export async function addStaffDocument({
     throw new StaffDocumentError("The file could not be stored. Try again.");
   }
 
-  await accepted(
-    await ownApiFetch(
-      staffDocumentPath(fileId),
-      jsonPost({ title: title.trim() }),
-    ),
-  );
+  return fileId;
+}
+
+export function createStaffDocumentAdder() {
+  let uploaded: { file: File; fileId: string } | null = null;
+
+  return async ({ file, title }: NewStaffDocument): Promise<void> => {
+    if (uploaded?.file !== file) {
+      uploaded = { file, fileId: await uploadFile(file) };
+    }
+
+    try {
+      await accepted(
+        await ownApiFetch(
+          staffDocumentPath(uploaded.fileId),
+          jsonPost({ title }),
+        ),
+      );
+    } catch (error) {
+      if (
+        error instanceof StaffDocumentError &&
+        error.status !== null &&
+        error.status < 500
+      ) {
+        uploaded = null;
+      }
+
+      throw error;
+    }
+  };
 }
 
 export async function removeStaffDocument(fileId: string): Promise<void> {
-  await accepted(
-    await ownApiFetch(staffDocumentPath(fileId), { method: "DELETE" }),
-  );
+  const response = await ownApiFetch(staffDocumentPath(fileId), {
+    method: "DELETE",
+  });
+
+  if (response.status !== 404) {
+    await accepted(response);
+  }
 }
