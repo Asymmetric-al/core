@@ -219,7 +219,7 @@ One transaction creates the organization as `active`, with its United States leg
 After provisioning:
 
 1. Hand the invitation over (next section). It expires after 24 hours.
-2. If you sent no tax time zone, the new administrator sets it in Mission Control, **Settings → Payments**, field **Tax time zone**. Until then no online gift posts ([release job](release-job.md#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)).
+2. If you sent no tax time zone, the new administrator sets it in Mission Control, **Administration → Payment accounts**, field **Tax time zone**. Until then no online gift posts ([release job](release-job.md#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)).
 3. The default Site gets its content records from the next release's sweep ([release job](release-job.md#site-presentations-wp6-rest-pull-request-1)). Until then Web Studio cannot create its pages.
 4. Attach the website name as [Organization website cutover](website-cutover.md) says.
 
@@ -238,12 +238,12 @@ Hand over the invitation that provisioning created. Verify the person first, thr
 
 It answers `201` with `{"url":"…"}`. Clear the console afterwards. Give the whole link, with the part after `#`, to that person in private. It works for 15 minutes, or until the invitation expires if that is sooner; sending the request again replaces the earlier link. [Organization website cutover](website-cutover.md#first-administrator-and-pre-mail-recovery) has the handling rules and the `recovery` kind.
 
-| Answer       | Meaning                                                                                                                                                                                                                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `400`        | A field is missing, extra or malformed                                                                                                                                                                                                                                                  |
-| `401`, `403` | The session or the `Origin` is refused, or `Handoff refused.`: the organization is not active or was not provisioned by the command, the invitation is not the live one, the email is not the invited address, or the project has no staff sign-in name in `private.core_surface_hosts` |
-| `409`        | Another link for that address is being issued. Wait, then try again                                                                                                                                                                                                                     |
-| `503`        | Auth or the database did not answer as expected. Try again                                                                                                                                                                                                                              |
+| Answer       | Meaning                                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`        | A field is missing, extra or malformed                                                                                                                                                                                                                                                                                                               |
+| `401`, `403` | The session or the `Origin` is refused, or `Handoff refused.`: the organization is not active, already has a live administrator or was not provisioned by the command, the invitation is not the live one or has under a minute left, the email is not the invited address, or the project has no staff sign-in name in `private.core_surface_hosts` |
+| `409`        | Another link for that address is being issued. Wait, then try again                                                                                                                                                                                                                                                                                  |
+| `503`        | Auth or the database did not answer as expected. Try again                                                                                                                                                                                                                                                                                           |
 
 **Reissue the invitation** when it expired, or when provisioning answered `"created": false`. With an API session, `POST /rest/v1/rpc/issue_admin_invitation`:
 
@@ -288,7 +288,7 @@ Suspending, reactivating and closing are one command. From the verified `/operat
 
 Sending the status the organization already has answers `"changed": false` and writes nothing. If an answer is lost, send the same request again.
 
-A refusal carries `error`, `code` and `requestId`:
+Route refusals carry `error`, `code` and `requestId` (proxy-level `401` omits `requestId`, and proxy-level `503` has an empty body):
 
 | Answer                              | Meaning                                                                         |
 | ----------------------------------- | ------------------------------------------------------------------------------- |
@@ -327,7 +327,7 @@ Suspension is reversible and takes effect at the next request. It removes no mem
 | Public website, checkout | Pages, images and giving answer `404`. No new gift can start                                                                                             |
 | Existing monthly gifts   | **Suspension does not stop them.** The payment provider keeps charging donors until each gift is stopped                                                 |
 | Payments already started | Payments, refunds and disputes the provider reports are still recorded. Gifts do not post, and staff cannot approve, correct, refund or stop anything    |
-| Invitations              | None can be issued, handed over or accepted, and their 24 hours keep running                                                                             |
+| Invitations              | None can be issued, handed over or accepted, and their expiry keeps running (24 hours for the first administrator's, 7 days for staff and workers)       |
 
 A donor who also gives to an active organization has to open `/auth/monthly-gifts` directly. A donor with accounts in two suspended organizations cannot use that page until one of the two is active again.
 
@@ -490,14 +490,14 @@ SELECT created_at, action, user_id, resource_type, resource_id,
 ROLLBACK;
 ```
 
-| `action`                           | Written when                                                                     |
-| ---------------------------------- | -------------------------------------------------------------------------------- |
-| `tenant_provisioned`               | The organization was created. A replay writes none                               |
-| `operator_admin_invitation_issued` | The first administrator's invitation was issued, by provisioning or by a reissue |
-| `membership_invitation_revoked`    | A reissue replaced an earlier invitation (or staff revoked one of their own)     |
-| `operator_handoff_issued`          | A handoff link was issued                                                        |
-| `membership_invitation_accepted`   | A person accepted an invitation, this one or a later one                         |
-| `tenant_status_changed`            | The status changed. `details` holds the operator, both statuses and the reason   |
+| `action`                           | Written when                                                                                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenant_provisioned`               | The organization was created. A replay writes none                                                                                                                           |
+| `operator_admin_invitation_issued` | The first administrator's invitation was issued, by provisioning or by a reissue                                                                                             |
+| `membership_invitation_revoked`    | A reissue replaced an earlier invitation, staff revoked one of their own, or an automatic revoke fired when an issuer lost administrator access (`details.automatic = true`) |
+| `operator_handoff_issued`          | A handoff link was issued                                                                                                                                                    |
+| `membership_invitation_accepted`   | A person accepted an invitation, this one or a later one                                                                                                                     |
+| `tenant_status_changed`            | The status changed. `details` holds the operator, both statuses and the reason                                                                                               |
 
 ### Where this is proven
 
