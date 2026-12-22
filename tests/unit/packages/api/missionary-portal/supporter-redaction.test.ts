@@ -225,7 +225,7 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
       assert.isDefined(rook);
       expect(rook).toEqual({
         id: ROOK,
-        type: "Individual",
+        type: null,
         status: "Active",
         total_given: null,
         last_gift_date: "2026-11-01",

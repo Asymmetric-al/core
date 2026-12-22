@@ -62,7 +62,7 @@ export interface MissionaryDonorRow {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church";
+  type: "Individual" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;
@@ -224,7 +224,7 @@ function normalizeDonorType(
     return "Church";
   }
 
-  return "Individual";
+  return normalized === "individual" ? "Individual" : null;
 }
 
 function normalizeDonorStatus(
@@ -539,6 +539,7 @@ export function buildMissionaryDonorRows(input: {
       if (anonymous) {
         return {
           ...stats,
+          type: null,
           name: ANONYMOUS_DONOR_NAME,
           initials: createInitials(ANONYMOUS_DONOR_NAME),
           email: "",

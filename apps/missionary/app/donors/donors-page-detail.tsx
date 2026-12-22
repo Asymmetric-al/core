@@ -296,10 +296,12 @@ function DonorDetailIdentity({
             <MapPin className="size-3 shrink-0" />
             {selectedDonor.location || "Unknown"}
           </span>
-          <span className="flex items-center gap-1">
-            <DonorTypeIcon type={selectedDonor.type} />
-            {selectedDonor.type}
-          </span>
+          {selectedDonor.type ? (
+            <span className="flex items-center gap-1">
+              <DonorTypeIcon type={selectedDonor.type} />
+              {selectedDonor.type}
+            </span>
+          ) : null}
         </div>
       </div>
     </div>

@@ -318,6 +318,39 @@ describe("partner open on a phone", () => {
     expect(summary.className.split(/\s+/)).not.toContain("max-lg:hidden");
   });
 
+  it("names an open partner's type only when it is known (AL-3544)", async () => {
+    fixture.width = 390;
+    fixture.rows = [
+      { ...partner("r21-a", "Roster Partner A"), type: null },
+      { ...partner("r21-b", "Roster Partner B"), type: "Church" },
+    ];
+    await renderPartners(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+    );
+
+    fireEvent.click(rowFor("Roster Partner A"));
+
+    const heading = await screen.findByRole("heading", {
+      name: "Roster Partner A",
+    });
+
+    const facts = heading.parentElement?.nextElementSibling;
+    assert.isOk(facts);
+    expect(facts.textContent).toBe("Fixture City");
+    expect(facts.querySelectorAll("svg")).toHaveLength(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to partner list" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("tablist")).toBeNull());
+    fireEvent.click(rowFor("Roster Partner B"));
+    await screen.findByRole("heading", { name: "Roster Partner B" });
+    expect(screen.getByText("Church")).toBeTruthy();
+  });
+
   it("shows an edge cue for tabs past either end of the rail", async () => {
     fixture.width = 390;
     await renderPartners(
