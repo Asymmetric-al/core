@@ -2,6 +2,8 @@
 
 **Status:** Accepted (founder ruling, Phase 21 grill session — D11)
 
+**Amended:** 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md).
+
 Phase 21 owns immutable source-addressed balanced Field Account Occurrences,
 their independently persisted bounded organization-control-side entries, the
 derived non-writable Field Account Control Position, Support Cycle Integrity

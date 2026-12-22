@@ -2,6 +2,8 @@
 
 **Status:** Accepted (founder ruling, Phase 21 grill session — D23)
 
+**Amended:** 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md).
+
 ## Context
 
 Phase 21 already separates Expense Claims, Approved Expense Snapshots,

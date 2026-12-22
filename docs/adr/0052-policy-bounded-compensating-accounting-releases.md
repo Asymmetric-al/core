@@ -34,9 +34,10 @@ restatements or becomes the general ledger.
 
 **Amendment, 2026-12-22 ([ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md)).**
 For a Legal Entity whose books are Native, Core's ledger holds the period locks
-and the close. An error in an earlier Native year is corrected in that year's own
-period, and that year's statements are issued again as restated. An error from
-before the Native books adjusts opening net assets. A person approves either one,
+and the close. An error in an earlier year of the current Native book is
+corrected in that year's own period, and that year's statements are issued again
+as restated. An error from before the current book, former Native books included,
+adjusts its opening net assets. A person approves either one,
 and the accountant judges whether it is material. A correction posts to the
 ledger and is not delivered to a provider.
 
@@ -46,5 +47,6 @@ independently authoritative source correction qualifies through the closed
 accounting admission contract. D25 cannot choose accounting treatment or
 posting period, create or deliver a Compensating Accounting Release, retry an
 ambiguous operation, satisfy readback, or declare drift resolved. Phase 20,
-the tenant's accountant, provider-period controls, and QBO/Xero retain those
-authorities; D25 stores at most opaque correlation and the manifested result.
+the tenant's accountant, the period controls, and the Legal Entity's books of
+record _(amended 2026-12-22 by ADR-0246; before, "provider-period controls, and
+QBO/Xero")_ retain those authorities; D25 stores at most opaque correlation and the manifested result.
