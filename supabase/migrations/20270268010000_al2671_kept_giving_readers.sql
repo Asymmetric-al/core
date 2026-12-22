@@ -34,7 +34,15 @@
 --    private.giving_month_coverage_before_tenant_delete()) clears the
 --    organization's coverage row so empty tenant deletion works while
 --    private.giving_month and posted_gifts still block deletion of any
---    organization with posted giving.
+--    organization with posted giving. The delete trigger is ENABLE ALWAYS:
+--    a session in replica mode (session_replication_role = replica) checks
+--    no foreign key, so an organization deleted there would leave its
+--    coverage row without its parent. The insert trigger stays in origin
+--    mode: a logical restore or replica that writes in replica mode copies
+--    the coverage rows themselves, and a row recorded by the trigger as well
+--    would collide with the copied one. An organization inserted in that mode
+--    without its row reads the posted lines until the months backfill records
+--    it.
 -- 2. private.record_giving_month_coverage(uuid): the owner's check. It runs
 --    the bucket law and writes the organization's row when it answers
 --    complete, or removes it when it does not, and returns the law's counts.
@@ -76,7 +84,8 @@
 --
 -- Locks: creating the coverage table with its key to public.tenants takes
 -- SHARE ROW EXCLUSIVE on public.tenants until this file commits, behind
--- lock_timeout; replacing the summary takes its function's metadata lock.
+-- lock_timeout, and the triggers and the ENABLE ALWAYS take the same lock;
+-- replacing the summary takes its function's metadata lock.
 -- No row of any existing table is read or written.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
@@ -152,6 +161,7 @@ CREATE TRIGGER tenants_giving_month_coverage
 CREATE TRIGGER tenants_giving_month_coverage_delete
   BEFORE DELETE ON public.tenants
   FOR EACH ROW EXECUTE FUNCTION private.giving_month_coverage_before_tenant_delete();
+ALTER TABLE public.tenants ENABLE ALWAYS TRIGGER tenants_giving_month_coverage_delete;
 
 -- Runs the bucket law for one organization and records the answer: a row when
 -- it is complete, no row when it is not. Returns the law's counts.

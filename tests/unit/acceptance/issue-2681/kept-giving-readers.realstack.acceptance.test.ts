@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import { fixtureSessionId } from "../shared/provider-session";
 import { postingKit } from "./donor-giving-posting-harness";
 import {
@@ -2253,6 +2254,45 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ),
         ).toEqual([{ n: "0" }]);
+      }));
+
+    it("removes an organization's coverage row when the organization is deleted in replica mode, where foreign keys do not hold, so no foreign key loses its parent, and records none for an organization copied in that mode", () =>
+      inTx(db, async () => {
+        await role(db, null);
+
+        const [created, copied] = [randomUUID(), randomUUID()];
+
+        const covered = async () =>
+          (
+            await db.query<{ tenant_id: string }>(
+              "SELECT tenant_id::text FROM private.giving_month_coverage WHERE tenant_id = ANY($1::uuid[])",
+              [[created, copied]],
+            )
+          ).rows.map((row) => row.tenant_id);
+
+        const addOrganization = (id: string) =>
+          db.query(
+            "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, 'Replica Mode Org', 'fr41a-' || $1::uuid::text)",
+            [id],
+          );
+
+        const before = await foreignKeyOrphans(db);
+
+        await addOrganization(created);
+        await expect(covered()).resolves.toEqual([created]);
+
+        await db.query("SET LOCAL session_replication_role = replica");
+        await addOrganization(copied);
+        await expect(covered()).resolves.toEqual([created]);
+
+        await db.query(
+          "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
+          [[created, copied]],
+        );
+        await db.query("SET LOCAL session_replication_role = origin");
+
+        await expect(covered()).resolves.toEqual([]);
+        await expect(foreignKeyOrphans(db)).resolves.toEqual(before);
       }));
   },
 );
