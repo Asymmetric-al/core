@@ -24,6 +24,11 @@ claims only due rows that an operator has separately enabled and unpaused.
 Development does not fire cron automatically; use Eve's dev-only schedule
 dispatch route for local iteration.
 
+The sweep needs two server-only values: `EVE_GITHUB_TENANT_ID` and
+`EVE_GITHUB_INSTALLATION_ID`, the numeric installation ID of the GitHub App.
+Without a valid value for both it stops with "Eve engineering monitor runtime
+configuration is unavailable."
+
 For each claim, the runtime:
 
 1. establishes a tenant-scoped service session owned by

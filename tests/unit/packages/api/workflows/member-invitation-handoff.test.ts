@@ -178,6 +178,7 @@ test("returns host_remapped when mint returns 42501 for a live unminted invitati
           last_error_code: null,
           inviter_user_id: inviter,
           host_remapped: true,
+          live_unminted: true,
         },
         error: null,
       };
@@ -197,19 +198,30 @@ test("returns host_remapped when mint returns 42501 for a live unminted invitati
   });
 });
 
+const outstanding = {
+  status: "dispatched",
+  dispatch_attempts: 1,
+  last_error_code: null,
+  inviter_user_id: randomUUID(),
+  host_remapped: false,
+  live_unminted: true,
+};
+
 test.each([
   [
     "revoked, expired, accepted, or already-minted invitation",
-    {
-      status: "dispatched",
-      dispatch_attempts: 1,
-      last_error_code: null,
-      inviter_user_id: randomUUID(),
-      host_remapped: false,
-    },
+    { ...outstanding, live_unminted: false },
+    null,
   ],
-  ["missing dispatch anchor", null],
-])("returns null on 42501 for a %s", async (_label, rereadData) => {
+  ["missing dispatch anchor", null, null],
+  ["new dispatch attempt", { ...outstanding, dispatch_attempts: 2 }, null],
+  [
+    "stopped dispatch",
+    { ...outstanding, last_error_code: "invitation_sender_unready" },
+    { outcome: "stopped" },
+  ],
+  ["live unminted invitation", outstanding, { outcome: "mint_refused" }],
+])("classifies 42501 for a %s", async (_label, rereadData, expected) => {
   const ref = {
     id: randomUUID(),
     tenantId: randomUUID(),
@@ -232,7 +244,7 @@ test.each([
   });
 
   commands(rpc);
-  await expect(mintDispatchedInvitation(ref, 1)).resolves.toBeNull();
+  await expect(mintDispatchedInvitation(ref, 1)).resolves.toEqual(expected);
 });
 
 test("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refusal fails", async () => {
@@ -306,6 +318,7 @@ test("recovers and mints when a live unminted invitation remaps A -> B -> A betw
           last_error_code: null,
           inviter_user_id: inviter,
           host_remapped: false,
+          live_unminted: true,
         },
         error: null,
       };
@@ -349,6 +362,7 @@ test("returns host_remapped when a flapping host remaps A -> B -> A -> B across 
           last_error_code: null,
           inviter_user_id: inviter,
           host_remapped: readCalls >= 2,
+          live_unminted: true,
         },
         error: null,
       };

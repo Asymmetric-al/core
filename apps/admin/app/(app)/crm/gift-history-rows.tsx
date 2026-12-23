@@ -4,8 +4,11 @@ import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/c
 import {
   formatSharedContributionAmount,
   resolveSharedDesignationLabel,
-  SHARED_RECEIPT_STATUS_LABELS,
   SHARED_REFUND_STATE_LABELS,
+  sharedGiftDatePhrase,
+  sharedGiftDateText,
+  sharedGiftStatus,
+  sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -16,7 +19,10 @@ import {
   GiftInlineActionControls,
   resolveGiftRowAction,
 } from "./gift-inline-action-controls";
-import { ContributionStatusBadge } from "../contributions/contribution-status";
+import {
+  ContributionDisputeState,
+  ContributionStatusBadge,
+} from "../contributions/contribution-status";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
 import type {
@@ -42,6 +48,10 @@ const RECEIPT_TONES = new Map<string, StatusTone>([
   ["failed", "destructive-subtle"],
 ]);
 
+function crmDateText(value: string): string {
+  return formatCrmDate(value) ?? value;
+}
+
 const TONE_RANK: Record<StatusTone, number> = {
   ok: 0,
   warning: 1,
@@ -60,7 +70,20 @@ function giftStatusSegments(gift: CrmGiftHistoryRow): StatusSegment[] {
     return [{ key: "receipt", text: "No receipt from Asym", tone: "ok" }];
   }
 
-  const receipt = SHARED_RECEIPT_STATUS_LABELS[shared.receiptStatus];
+  if (shared.receiptDue) {
+    return [
+      {
+        key: "receipt",
+        text:
+          shared.receiptDue === "not_yet"
+            ? "Receipt not yet due"
+            : "Receipt not due",
+        tone: "ok",
+      },
+    ];
+  }
+
+  const receipt = gift.receiptLabel ?? sharedReceiptDisplay(shared, null).label;
 
   return [
     {
@@ -110,6 +133,15 @@ function GiftStatusLine({ id, gift }: { id: string; gift: CrmGiftHistoryRow }) {
   );
 }
 
+function hasPaymentState({ shared, recordedOutsideAsym }: CrmGiftHistoryRow) {
+  return (
+    sharedGiftStatus(shared) !== "completed" ||
+    shared.refundState === "partial_refund" ||
+    Boolean(shared.dispute) ||
+    recordedOutsideAsym === true
+  );
+}
+
 function GiftPaymentState({
   id,
   gift,
@@ -118,10 +150,10 @@ function GiftPaymentState({
   gift: CrmGiftHistoryRow;
 }) {
   const { shared } = gift;
-  const showPayment = shared.paymentStatus !== "completed";
+  const status = sharedGiftStatus(shared);
   const partlyRefunded = shared.refundState === "partial_refund";
 
-  if (!showPayment && !partlyRefunded && !gift.recordedOutsideAsym) {
+  if (!hasPaymentState(gift)) {
     return null;
   }
 
@@ -129,8 +161,8 @@ function GiftPaymentState({
 
   if (gift.voided) {
     payment = <Badge variant="outline">Voided</Badge>;
-  } else if (showPayment) {
-    payment = <ContributionStatusBadge status={shared.paymentStatus} />;
+  } else if (status !== "completed") {
+    payment = <ContributionStatusBadge status={status} />;
   }
 
   return (
@@ -141,6 +173,7 @@ function GiftPaymentState({
           {SHARED_REFUND_STATE_LABELS.partial_refund}
         </Badge>
       ) : null}
+      <ContributionDisputeState shared={shared} />
       {gift.recordedOutsideAsym ? (
         <Badge variant="secondary">{RECORDED_OUTSIDE_ASYM}</Badge>
       ) : null}
@@ -173,20 +206,15 @@ function GiftHistoryRow({
     shared.currencyCode,
   );
 
-  const giftDate = formatCrmDate(shared.giftDate);
+  const { date, started } = sharedGiftDateText(shared, crmDateText);
   const { designation, statusLine } = viewSettings.columns;
-
-  const hasPaymentState =
-    shared.paymentStatus !== "completed" ||
-    shared.refundState === "partial_refund" ||
-    gift.recordedOutsideAsym === true;
 
   // Names the row's actions menu, so each gift's menu is told apart.
   const designationLabel = resolveSharedDesignationLabel(
     shared.designationSummary,
   );
 
-  const giftLabel = `${formattedAmount} gift${giftDate ? ` on ${giftDate}` : ""} to ${designationLabel}`;
+  const giftLabel = `${formattedAmount} gift ${sharedGiftDatePhrase(shared, crmDateText)} to ${designationLabel}`;
 
   const details = (
     <>
@@ -196,19 +224,26 @@ function GiftHistoryRow({
         </span>
         <GiftPaymentState id={paymentId} gift={gift} />
       </span>
-      {giftDate || designation ? (
-        <span className="flex max-w-full min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
-          {giftDate ? (
-            <span id={dateId} className="shrink-0 tabular-nums">
-              {giftDate}
-            </span>
-          ) : null}
-          {giftDate && designation ? <span aria-hidden="true">·</span> : null}
-          {designation ? (
-            <span className="truncate">{designationLabel}</span>
+      <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
+        <span
+          id={dateId}
+          className="flex flex-wrap items-baseline gap-x-1 tabular-nums"
+        >
+          <span>{date}</span>
+          {started ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{started}</span>
+            </>
           ) : null}
         </span>
-      ) : null}
+        {designation ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="max-w-full truncate">{designationLabel}</span>
+          </>
+        ) : null}
+      </span>
       {statusLine ? <GiftStatusLine id={statusId} gift={gift} /> : null}
     </>
   );
@@ -230,8 +265,8 @@ function GiftHistoryRow({
           // The date tells same-amount gifts to the same fund apart.
           aria-describedby={
             [
-              hasPaymentState ? paymentId : null,
-              giftDate ? dateId : null,
+              hasPaymentState(gift) ? paymentId : null,
+              dateId,
               statusLine ? statusId : null,
             ]
               .filter(Boolean)
