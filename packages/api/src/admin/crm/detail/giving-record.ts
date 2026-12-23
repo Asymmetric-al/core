@@ -6,7 +6,7 @@ import type { EffectiveLegacyGiftLine } from "../../../shared/effective-legacy-g
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
 import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
-import { readAllPages } from "../../../shared/read-all-pages";
+import { readAllAfterId } from "../../../shared/read-all-pages";
 import { CRM_LOOKUP_CHUNK_SIZE } from "../member-labels";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
@@ -43,16 +43,6 @@ interface PostedGiftHeaderRow {
   posted_at: string | null;
 }
 
-interface LegacyDonationRow {
-  id: string;
-  amount: number | string | null;
-  currency: string | null;
-  refund_amount: number | string | null;
-  fund_id: string | null;
-  missionary_id: string | null;
-  status: string | null;
-}
-
 function wholeCents(value: number | string | null | undefined): number {
   const cents = Number(value ?? 0);
 
@@ -64,27 +54,6 @@ function wholeCents(value: number | string | null | undefined): number {
   }
 
   return cents;
-}
-
-async function readRows<T>(
-  page: (
-    from: number,
-    to: number,
-  ) => PromiseLike<{
-    data: T[] | null;
-    error: { code?: string; message: string } | null;
-  }>,
-  fallbackMessage: string,
-): Promise<T[]> {
-  return await readAllPages<T>(async (from, to) => {
-    const { data, error } = await page(from, to);
-
-    if (error) {
-      throw toApiHttpError(error, fallbackMessage);
-    }
-
-    return { data: data ?? [], error: null };
-  });
 }
 
 async function loadPostedGiftHeaders(
@@ -135,20 +104,19 @@ async function loadSettledLegacyGifts(
   tenantId: string,
   donorId: string,
 ): Promise<PersonLegacyGift[]> {
-  const rows = await readRows<LegacyDonationRow>(
-    (from, to) =>
-      client
-        .from("donations")
-        .select(
-          "id, amount, currency, refund_amount, fund_id, missionary_id, status",
-        )
-        .eq("tenant_id", tenantId)
-        .eq("donor_id", donorId)
-        .neq("intake_format", "line_based")
-        .order("id")
-        .range(from, to),
-    "Failed to load the person's legacy gifts.",
-  );
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    const { data, error } = await client.rpc("staff_donor_legacy_gifts", {
+      p_donor_id: donorId,
+      p_after_id: afterId,
+      p_limit: pageSize,
+    });
+
+    if (error) {
+      throw toApiHttpError(error, "Failed to load the person's legacy gifts.");
+    }
+
+    return { data, error: null };
+  });
 
   if (rows.length === 0) {
     return [];

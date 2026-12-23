@@ -42,6 +42,7 @@ import {
 import { ContributionJumpToGifts, ContributionsMainBody } from "./main-body";
 import { ParkedProviderWorkPanel } from "./needs-attention-panel";
 import { RecurringCommitmentsPanel } from "./recurring-commitments-panel";
+import type { MonthlyGiftsView } from "./recurring-commitments-panel";
 import { useAdminContributions } from "./use-admin-contributions";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
 import { runDetached } from "../_lib/route-guards";
@@ -129,6 +130,10 @@ type ContributionAccess = {
   canUseProviderActions?: boolean;
   canChooseOrganizationFunds?: boolean;
 };
+
+function monthlyGiftsView(value: string | null): MonthlyGiftsView | null {
+  return value === "all" || value === "stopping" ? value : null;
+}
 
 export function ContributionsWorkspace({
   canUseProviderActions = false,
@@ -233,6 +238,24 @@ export function ContributionsWorkspace({
     [pathname, router, searchParams],
   );
 
+  const changeMonthlyGiftsView = useCallback(
+    (view: MonthlyGiftsView | null) => {
+      const params = new URLSearchParams(searchParams.toString());
+
+      if (view) {
+        params.set("monthlyGifts", view);
+      } else {
+        params.delete("monthlyGifts");
+      }
+
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    },
+    [pathname, router, searchParams],
+  );
+
   const handleSelectContribution = useCallback(
     (contribution: Contribution) => openGift(contribution.id),
     [openGift],
@@ -318,7 +341,12 @@ export function ContributionsWorkspace({
       >
         <div className="flex flex-wrap gap-x-2 gap-y-1 empty:hidden has-aria-expanded:flex-col md:contents">
           {canUseProviderActions && <ParkedProviderWorkPanel />}
-          {USE_MOCK_CONTRIBUTIONS_UI ? null : <RecurringCommitmentsPanel />}
+          {USE_MOCK_CONTRIBUTIONS_UI ? null : (
+            <RecurringCommitmentsPanel
+              view={monthlyGiftsView(searchParams.get("monthlyGifts"))}
+              onViewChange={changeMonthlyGiftsView}
+            />
+          )}
         </div>
         {isError ? (
           <ContributionsLoadError
@@ -366,6 +394,7 @@ export function ContributionsWorkspace({
           >
             <MainBody
               data={contributionRows}
+              canUseProviderActions={canUseProviderActions}
               hasFundGifts={(fundScope.gifts?.giftCount ?? 0) > 0}
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}

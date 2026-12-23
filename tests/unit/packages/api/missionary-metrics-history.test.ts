@@ -1,10 +1,16 @@
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-import { readMissionaryGiftHistory } from "../../../../packages/api/src/missionaries/metrics";
+import {
+  projectMetricsMoney,
+  readMissionaryGiftHistory,
+} from "../../../../packages/api/src/missionaries/metrics";
+import { staffGiftReaderRows } from "../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Gift = {
@@ -14,99 +20,67 @@ type Gift = {
   created_at: string;
   missionary_id: string;
   status: string;
-  tenant_id?: string;
-  intake_format?: string;
+  tenant_id: string;
+  refund_amount: number;
 };
+
+const TENANT = "tenant-1";
+const STAFF = { tenantId: TENANT, useStaffReader: true } as const;
 
 /** PostgREST answers at most `max_rows` rows per request (supabase/config.toml). */
 const SERVER_MAX_ROWS = 1000;
 
-/** A donations query that filters, orders and pages like PostgREST. */
-function donationsTable(rows: Gift[], failAtFrom?: number) {
-  const calls: { from: number; to: number }[] = [];
-  const selected: string[] = [];
+function giftReader(rows: Gift[], failAfter?: string) {
+  const cursors: (string | null)[] = [];
 
-  const reader = createFakeSupabaseClient(async (input) => {
-    const { pathname, searchParams } = postgrestRequestUrl(input);
+  const reader = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-    if (
-      pathname === "/rest/v1/contribution_adjustments" ||
-      pathname === "/rest/v1/missionaries"
-    ) {
+    if (pathname === "/rest/v1/contribution_adjustments") {
       return Response.json([]);
     }
 
-    if (pathname !== "/rest/v1/donations") {
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.looseObject({ p_after_id: z.string().optional() }),
+    );
+
+    if (pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff") {
+      return Response.json([]);
+    }
+
+    const page = staffGiftReaderRows(
+      pathname.slice("/rest/v1/rpc/".length),
+      args,
+      { donations: rows },
+      TENANT,
+    );
+
+    if (!page) {
       throw new Error(`Unexpected gift history read: ${pathname}`);
     }
 
-    const from = Number(searchParams.get("offset"));
-    const limit = Number(searchParams.get("limit") ?? SERVER_MAX_ROWS);
-    const to = from + limit - 1;
-    calls.push({ from, to });
+    const cursor = args.p_after_id ?? null;
+    cursors.push(cursor);
 
-    if (failAtFrom !== undefined && from >= failAtFrom) {
+    if (failAfter !== undefined && cursor === failAfter) {
       return Response.json({ message: "page failed" }, { status: 400 });
     }
 
-    let result = [...rows];
-
-    for (const [column, value] of searchParams) {
-      if (column === "select") {
-        selected.push(value);
-      } else if (column === "missionary_id" || column === "tenant_id") {
-        result = result.filter((row) => `eq.${row[column]}` === value);
-      } else if (column === "intake_format") {
-        result = result.filter((row) => `neq.${row.intake_format}` !== value);
-      } else if (column === "created_at") {
-        result = result.filter(
-          (row) => row.created_at >= value.slice("gte.".length),
-        );
-      } else if (column === "id") {
-        const ids = value.slice("in.(".length, -1).split(",");
-        result = result.filter((row) => ids.includes(row.id));
-      } else if (
-        column !== "order" &&
-        column !== "offset" &&
-        column !== "limit"
-      ) {
-        throw new Error(`Unexpected donation filter: ${column}`);
-      }
-    }
-
-    const order = searchParams.get("order")?.split(",") ?? [];
-    result.sort((left, right) => {
-      for (const term of order) {
-        const column = term.split(".")[0];
-
-        if (column !== "id" && column !== "created_at") {
-          throw new Error(`Unexpected donation order: ${term}`);
-        }
-
-        const compared = left[column].localeCompare(right[column]);
-
-        if (compared !== 0) {
-          return term.endsWith(".desc") ? -compared : compared;
-        }
-      }
-
-      return 0;
-    });
-
-    return Response.json(
-      result.slice(from, from + Math.min(limit, SERVER_MAX_ROWS)),
-    );
+    return Response.json(page.slice(0, SERVER_MAX_ROWS));
   });
 
-  return { reader, calls, selected };
+  return { reader, cursors };
 }
 
 function gifts(count: number, missionaryId = "m-1"): Gift[] {
   return Array.from({ length: count }, (_, index) => ({
-    id: `gift-${String(index).padStart(5, "0")}`,
-    amount: 1000,
+    id: `gift-${missionaryId}-${String(index).padStart(5, "0")}`,
+    tenant_id: TENANT,
+    amount: 1000 + index,
+    refund_amount: 7,
     currency: "USD",
-    created_at: `2026-0${1 + (index % 9)}-15T00:00:00.000Z`,
+    created_at: `2026-01-${String(1 + Math.floor(index / 100)).padStart(2, "0")}T00:00:00.000Z`,
     missionary_id: missionaryId,
     status: "completed",
   }));
@@ -143,43 +117,54 @@ describe("missionary metrics gift history", () => {
   );
 
   it("reads every gift past the server's 1,000-row cap", async () => {
-    const { reader, calls } = donationsTable([
-      ...gifts(2500),
-      ...gifts(5, "m-2"),
-    ]);
+    const mine = gifts(2500);
+    const { reader, cursors } = giftReader([...mine, ...gifts(5, "m-2")]);
 
     const { data, error } = await readMissionaryGiftHistory(
       reader,
       "m-1",
       "2025-01-01T00:00:00.000Z",
+      STAFF,
     );
 
     expect(error).toBeNull();
-    expect(data).toHaveLength(2500);
-    expect(calls.map((page) => page.from)).toEqual([0, 1000, 2000, 2500]);
-    expect(new Set(data?.map((gift) => gift.id)).size).toBe(2500);
+    expect(data?.map((gift) => [gift.id, gift.amount])).toEqual(
+      mine.map((gift, index) => [gift.id, 993 + index]),
+    );
+    expect(cursors).toEqual([
+      null,
+      "gift-m-1-00999",
+      "gift-m-1-01999",
+      "gift-m-1-02499",
+    ]);
   });
 
   it("fails the whole read when a later page fails, rather than returning part of it", async () => {
-    const { reader } = donationsTable(gifts(2500), 1000);
+    const { reader } = giftReader(gifts(2500), "gift-m-1-00999");
 
     const { data, error } = await readMissionaryGiftHistory(
       reader,
       "m-1",
       "2025-01-01T00:00:00.000Z",
+      STAFF,
     );
 
     expect(data).toBeNull();
     expect(error).toEqual({ message: "page failed" });
   });
 
-  it("reads each gift's refund, so settled giving can be counted net", async () => {
-    const { reader, selected } = donationsTable(gifts(1));
+  it("keeps each gift's refund, so settled giving can be counted net", async () => {
+    const { reader } = giftReader(gifts(1));
 
-    await readMissionaryGiftHistory(reader, "m-1", "2025-01-01T00:00:00.000Z");
-
-    expect(selected[0]?.split(",").map((column) => column.trim())).toContain(
-      "refund_amount",
+    const { data } = await readMissionaryGiftHistory(
+      reader,
+      "m-1",
+      "2025-01-01T00:00:00.000Z",
+      STAFF,
     );
+
+    expect(projectMetricsMoney(data ?? []).donations).toMatchObject([
+      { amount: 993, status: "completed" },
+    ]);
   });
 });

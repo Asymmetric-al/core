@@ -1,38 +1,52 @@
 // @vitest-environment jsdom
 
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { useTasks } from "@asym/lib/hooks";
-import { TasksPageView } from "../../../../../../apps/missionary/app/tasks/page-client";
+import {
+  TasksPageView,
+  useTasksPageView,
+} from "../../../../../../apps/missionary/app/tasks/page-client";
 import { TaskKanbanBoard } from "../../../../../../packages/missionary/components/task-kanban-board";
-import { serveTasks, taskList } from "./task-requests";
+import { renderWithQueries } from "../../task-server";
+import { jsonBody, serveTasks, taskList } from "./task-requests";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
-const hooks = {
+const server = {
   tasks: new Array<Task>(),
-  moveTask: vi.fn<ReturnType<typeof useTasks>["moveTask"]>(),
+  answerMove: (_saves: boolean) => {},
 };
 
+const sent: unknown[] = [];
 const moves: Promise<void>[] = [];
-const renderedRows: Task[][] = [];
-const sourceRows = React.createRef<Task[]>();
-const board = vi.hoisted<{ result: boolean | null }>(() => ({ result: null }));
+const results: boolean[] = [];
+
+function saveMove(init: RequestInit) {
+  sent.push(jsonBody(init));
+
+  return new Promise<Response>((resolve) => {
+    server.answerMove = (saves) => {
+      if (!saves) {
+        resolve(Response.json({ error: "Move failed" }, { status: 500 }));
+
+        return;
+      }
+
+      server.tasks = server.tasks.map((task) =>
+        task.id === "a" ? { ...task, sort_key: 400 } : task,
+      );
+      resolve(Response.json({ ok: true }));
+    };
+  });
+}
 
 function MoveBoard(props: React.ComponentProps<typeof TaskKanbanBoard>) {
   const { tasks, onMoveTask } = props;
 
   async function move() {
-    renderedRows.push(tasks);
-    board.result = await onMoveTask("a", "not_started", 1);
+    results.push(await onMoveTask("a", "not_started", 1));
   }
 
   return (
@@ -54,15 +68,14 @@ function MoveBoard(props: React.ComponentProps<typeof TaskKanbanBoard>) {
 }
 
 function TasksPage() {
-  const source = useTasks();
-  React.useImperativeHandle(sourceRows, () => source.tasks, [source.tasks]);
+  const page = useTasksPageView();
+  const source = useTasks({ query: page.query });
 
-  return (
-    <TasksPageView
-      source={{ ...source, moveTask: hooks.moveTask }}
-      board={MoveBoard}
-    />
-  );
+  return <TasksPageView source={source} page={page} board={MoveBoard} />;
+}
+
+function shownIds() {
+  return screen.getByRole("status", { name: "Shown task IDs" }).textContent;
 }
 
 beforeEach(() => {
@@ -78,7 +91,7 @@ beforeEach(() => {
     updated_at: "2026-10-05T00:00:00Z",
   };
 
-  hooks.tasks = [
+  server.tasks = [
     base,
     {
       ...base,
@@ -90,10 +103,15 @@ beforeEach(() => {
     },
     { ...base, id: "c", title: "Shown Gamma", sort_key: 300 },
   ];
-  serveTasks(() => taskList(hooks.tasks));
-  renderedRows.length = 0;
-  hooks.moveTask.mockReset();
-  board.result = null;
+  sent.length = 0;
+  results.length = 0;
+  serveTasks(
+    () => taskList(server.tasks),
+    (path, init) =>
+      path === "/api/missionary/tasks/a" && init.method === "PATCH"
+        ? saveMove(init)
+        : undefined,
+  );
 });
 
 afterEach(cleanup);
@@ -106,15 +124,10 @@ test.each([
   ["search", true],
   ["search", false],
 ] as const)(
-  "maps the actual page's %s-filtered board index before persistence and preserves result %s",
+  "a move on the %s-filtered board names its shown neighbours, so the server places it in the whole column, and keeps result %s",
   async (filter, success) => {
-    hooks.moveTask.mockResolvedValue(success);
-    await act(async () => {
-      render(<TasksPage />);
-    });
-    expect(
-      screen.getByRole("status", { name: "Shown task IDs" }).textContent,
-    ).toBe("a,b,c");
+    renderWithQueries(<TasksPage />);
+    await waitFor(() => expect(shownIds()).toBe("a,b,c"));
 
     if (filter === "search") {
       fireEvent.change(screen.getByRole("textbox", { name: "Search" }), {
@@ -129,31 +142,23 @@ test.each([
       );
     }
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole("status", { name: "Shown task IDs" }).textContent,
-      ).toBe("a,c"),
-    );
+    await waitFor(() => expect(shownIds()).toBe("a,c"));
 
     if (filter !== "search") {
       fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     }
 
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    const allTasks = sourceRows.current;
     fireEvent.click(screen.getByRole("button", { name: "Move A after C" }));
+    await waitFor(() => expect(shownIds()).toBe("c,a"));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    server.answerMove(success);
 
     await Promise.all(moves.splice(0));
-    await waitFor(() => expect(board.result).toBe(success));
-    expect(hooks.moveTask.mock.calls).toEqual([["a", "not_started", 2]]);
-    expect(renderedRows.flat().map((row) => [row.id, row.sort_key])).toEqual([
-      ["a", 100],
-      ["c", 300],
+    await waitFor(() => expect(results).toEqual([success]));
+    expect(sent).toEqual([
+      { status: "not_started", place: { before_id: "c", after_id: null } },
     ]);
-    expect(allTasks?.map((task) => [task.id, task.sort_key])).toEqual([
-      ["a", 100],
-      ["b", 200],
-      ["c", 300],
-    ]);
+    await waitFor(() => expect(shownIds()).toBe(success ? "c,a" : "a,c"));
   },
 );

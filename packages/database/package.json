@@ -88,6 +88,10 @@
       "types": "./missionary-tasks.ts",
       "default": "./missionary-tasks.ts"
     },
+    "./missionary-task-views": {
+      "types": "./missionary-task-views.ts",
+      "default": "./missionary-task-views.ts"
+    },
     "./worker-record-state": {
       "types": "./worker-record-state.ts",
       "default": "./worker-record-state.ts"

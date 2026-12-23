@@ -17,6 +17,7 @@
  * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
+import { staffReportAnswer } from "../../packages/api/admin/staff-report-document";
 import https from "node:https";
 import { expectUnusedAdminClient } from "../../../fixtures/expect-unused-admin-client";
 import { createAuthRequests } from "../../auth/next-auth-request";
@@ -252,6 +253,10 @@ async function readSession(input: RequestInfo | URL, init?: RequestInit) {
           `query server.${name}`,
         );
 
+        if (name === "staff_giving_report_snapshot") {
+          return staffReportAnswer({}, await request.json());
+        }
+
         return Response.json(
           request.headers.get("accept") === "application/vnd.pgrst.object+json"
             ? null
@@ -284,7 +289,7 @@ const dataRequests = new Set([
   "POST /rest/v1/rpc/approve_and_post_staged_gift",
   "POST /rest/v1/rpc/decide_contribution_change_request",
   "POST /rest/v1/rpc/donor_own_donations",
-  "POST /rest/v1/rpc/posted_gift_effective_lines_for_staff",
+  "POST /rest/v1/rpc/staff_giving_report_snapshot",
   "POST /rest/v1/rpc/read_eve_governance_snapshot_for_session",
   "POST /rest/v1/rpc/request_contribution_change",
   "POST /rest/v1/rpc/set_contribution_approval_policy",

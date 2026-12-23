@@ -3183,10 +3183,9 @@ function buildCrmDetailBody(
       corrections: SHARED_EFFECTIVE_STATE.correctionsByDonationId.get(
         donation.id,
       ),
-      provider: {
-        stripePaymentIntentId: donation.stripe_payment_intent_id,
-        stripeChargeId: donation.stripe_charge_id,
-      },
+      hasProviderCharge: Boolean(
+        donation.stripe_charge_id || donation.stripe_payment_intent_id,
+      ),
       refundBasis: { originalAmountCents: donation.amount },
       viewerCapabilities: FIXTURE_VIEWER_CAPABILITIES,
       approvalPolicy: APPROVAL_POLICY,

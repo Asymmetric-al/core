@@ -13,18 +13,7 @@ type PortalSnapshot = NonNullable<
   Parameters<typeof buildMissionaryDashboardView>[0]
 >;
 
-type SnapshotOverrides = Pick<PortalSnapshot, "support" | "tasks">;
-
-const taskFields = {
-  donor_id: null,
-  donor: null,
-  description: null,
-  task_type: "other",
-  completed_at: null,
-  created_at: null,
-  updated_at: null,
-  is_auto_generated: false,
-};
+type SnapshotOverrides = Pick<PortalSnapshot, "support">;
 
 function snapshot(overrides: SnapshotOverrides = {}): PortalSnapshot {
   return {
@@ -39,44 +28,6 @@ function snapshot(overrides: SnapshotOverrides = {}): PortalSnapshot {
       giftCount: 7,
       lastGiftAt: null,
     },
-    tasks: [
-      {
-        ...taskFields,
-        sort_key: 1,
-        id: "t1",
-        title: "Call partner",
-        status: "not_started",
-        priority: "high",
-        due_date: "2026-07-10",
-      },
-      {
-        ...taskFields,
-        sort_key: 2,
-        id: "t2",
-        title: "Done task",
-        status: "completed",
-        priority: "low",
-        due_date: null,
-      },
-      {
-        ...taskFields,
-        sort_key: 3,
-        id: "t3",
-        title: "Paused follow-up",
-        status: "deferred",
-        priority: "medium",
-        due_date: "2026-07-01",
-      },
-      {
-        ...taskFields,
-        sort_key: 4,
-        id: "t4",
-        title: "Thank-you note",
-        status: "in_progress",
-        priority: "low",
-        due_date: "2026-07-20",
-      },
-    ],
     ministryUpdates: [
       {
         id: "u1",
@@ -99,8 +50,6 @@ describe("buildMissionaryDashboardView", () => {
     const view = buildMissionaryDashboardView(undefined);
     expect(view.support).toBeNull();
     expect(view.updates).toEqual([]);
-    expect(view.pendingTasks).toEqual([]);
-    expect(view.alerts).toEqual([]);
   });
 
   it("measures the monthly goal against committed monthly support", () => {
@@ -138,39 +87,6 @@ describe("buildMissionaryDashboardView", () => {
     expect(over.support?.hasGoal).toBe(false);
   });
 
-  it("lists open tasks only (not done or deferred) and flags the overdue ones", () => {
-    const view = buildMissionaryDashboardView(
-      snapshot(),
-      new Date(2026, 6, 12),
-    );
-
-    expect(view.pendingTasks).toEqual([
-      {
-        id: "t1",
-        title: "Call partner",
-        priority: "high",
-        dueDate: "2026-07-10",
-        overdue: true,
-      },
-      {
-        id: "t4",
-        title: "Thank-you note",
-        priority: "low",
-        dueDate: "2026-07-20",
-        overdue: false,
-      },
-    ]);
-  });
-
-  it("doesn't call a task due today overdue", () => {
-    const view = buildMissionaryDashboardView(
-      snapshot(),
-      new Date(2026, 6, 10, 23),
-    );
-
-    expect(view.pendingTasks[0]?.overdue).toBe(false);
-  });
-
   it("maps ministry updates to excerpt content + raw createdAt (component formats)", () => {
     const view = buildMissionaryDashboardView(snapshot());
     expect(view.updates).toEqual([
@@ -181,45 +97,5 @@ describe("buildMissionaryDashboardView", () => {
         createdAt: "2026-07-01",
       },
     ]);
-  });
-
-  it("derives alerts from REAL counts only (none when zero)", () => {
-    const view = buildMissionaryDashboardView(
-      snapshot(),
-      new Date(2026, 6, 12),
-    );
-
-    // Only things that need action are alerts. The relationship count is not
-    // an alert, and "active" here would contradict the Partners page, which
-    // counts lapsed and at-risk partners separately.
-    expect(view.alerts).toEqual([
-      { id: "tasks", text: "1 of 2 open tasks is overdue", severity: "high" },
-    ]);
-
-    const onTime = buildMissionaryDashboardView(
-      snapshot(),
-      new Date(2026, 6, 1),
-    );
-
-    expect(onTime.alerts).toEqual([
-      { id: "tasks", text: "2 open tasks", severity: "medium" },
-    ]);
-
-    const emptyish = buildMissionaryDashboardView(
-      snapshot({
-        tasks: [],
-        support: {
-          goalCents: 0,
-          raisedCents: 0,
-          recurringMonthlyCents: 0,
-          percentFunded: 0,
-          activeDonorCount: 0,
-          giftCount: 0,
-          lastGiftAt: null,
-        },
-      }),
-    );
-
-    expect(emptyish.alerts).toEqual([]);
   });
 });
