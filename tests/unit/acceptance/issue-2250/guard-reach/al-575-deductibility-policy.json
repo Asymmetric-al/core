@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-575 (20270268184000): the three deductibility commands and their two readers run as tenant_guard. private.deductibility_answer, private.read_deductibility_answer and private.read_deductibility_reason check and shape the answer staff give; they are postgres-owned SECURITY INVOKER functions with an empty search path and touch no table. private.tenant_deductibility_default and private.set_tenant_deductibility_default are postgres-owned SECURITY DEFINER functions with an empty search path that read and write only the deductibility_policy key of one organization's settings, so the guard gains no privilege on public.tenants."
+  ],
+  "entries": [
+    "private.deductibility_answer(text,bigint,text,text) EXECUTE",
+    "private.read_deductibility_answer(jsonb) EXECUTE",
+    "private.read_deductibility_reason(text) EXECUTE",
+    "private.set_tenant_deductibility_default(uuid,text) EXECUTE",
+    "private.tenant_deductibility_default(uuid) EXECUTE"
+  ]
+}
