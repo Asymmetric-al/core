@@ -27,25 +27,26 @@ export default function ResourcesPage() {
       />
       <ReadProblem load={entry} />
       {entry.data?.state === "offered" ? (
-        <Item
-          variant="outline"
-          className="max-w-2xl"
-          render={<Link href="/resources/getting-started" />}
-        >
-          <ItemMedia variant="icon">
-            <BookOpen aria-hidden="true" />
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle>Getting started</ItemTitle>
-            <ItemDescription className="line-clamp-none wrap-anywhere">
-              {entry.data.title}
-            </ItemDescription>
-          </ItemContent>
-          <ChevronRight
-            aria-hidden="true"
-            className="size-4 text-muted-foreground"
-          />
-        </Item>
+        <div className="max-w-2xl wrap-anywhere">
+          <Item
+            variant="outline"
+            render={<Link href="/resources/getting-started" />}
+          >
+            <ItemMedia variant="icon">
+              <BookOpen aria-hidden="true" />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Getting started</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {entry.data.title}
+              </ItemDescription>
+            </ItemContent>
+            <ChevronRight
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
+          </Item>
+        </div>
       ) : null}
       {entry.data?.state === "not_offered" ? <NothingOffered /> : null}
       {entry.isPending ? (
