@@ -1,3 +1,4 @@
+-- LOCK-REVIEWED: issue=AL-3648 The last statement updates public.donors once, only for donors marked do-not-email whose Party has a linked login and a usable address. Finding them blocks nobody. It locks those rows alone and the file commits right after it, so only another write to one of those donors waits. Everything before it replaces or creates functions.
 -- AL-3648. A receipt is not emailed to a donor marked do-not-email, and a
 -- donor's "News and appeals" choice is an opt-out from news, not do-not-email.
 --
