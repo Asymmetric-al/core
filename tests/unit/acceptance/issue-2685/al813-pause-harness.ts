@@ -344,16 +344,22 @@ export async function daysPass(db: Client, gift: Gift, days: number) {
   return due;
 }
 
+type SubscriptionEventOptions = {
+  at?: number;
+  status?: string;
+  type?: string;
+};
+
 export async function prepareSubscriptionEvent(
   db: Client,
   gift: Gift,
   pauseCollection: JsonObject | null,
-  options: { at?: number; status?: string } = {},
+  options: SubscriptionEventOptions = {},
 ) {
   const created = options.at ?? Math.floor(Date.now() / 1000) + 5;
 
   const stored = await storeEvent(db, gift.side, {
-    type: "customer.subscription.updated",
+    type: options.type ?? "customer.subscription.updated",
     created,
     payload: (event) => ({
       ...event,
@@ -390,7 +396,7 @@ export async function subscriptionEvent(
   db: Client,
   gift: Gift,
   pauseCollection: JsonObject | null,
-  options: { at?: number; status?: string } = {},
+  options: SubscriptionEventOptions = {},
 ) {
   return await (
     await prepareSubscriptionEvent(db, gift, pauseCollection, options)

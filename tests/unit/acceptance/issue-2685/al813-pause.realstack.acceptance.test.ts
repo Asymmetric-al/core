@@ -1758,6 +1758,121 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         });
       }));
 
+    const endAtStripe = async (gift: Gift) => {
+      await subscriptionEvent(db, gift, seen(HELD), {
+        type: "customer.subscription.deleted",
+        status: "canceled",
+      });
+
+      const [row] = await rowsOf(
+        db,
+        "SELECT commitment_status AS status FROM public.recurring_groups WHERE id=$1",
+        [gift.group],
+      );
+
+      expect(row).toEqual({ status: "cancelled" });
+    };
+
+    it("does not send a resume the donor asked for before stopping the gift", () =>
+      inTx(db, async () => {
+        const { gift, op } = await pausedGift(db);
+        const back = await resumeOp(db, gift);
+
+        const stop = readText(
+          outcomeOf(await cancel(gift, await revisionOf(db, gift))(db)).op_id,
+        );
+
+        await expect(claim(db, back)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+        await expect(operation(db, back)).resolves.toMatchObject({
+          status: "refused",
+          last_error: "gift_ended",
+          attempts: 0,
+        });
+        await expect(claim(db, stop)).resolves.toMatchObject({
+          outcome: "claimed",
+          request_kind: "cancel_subscription",
+        });
+        await look(db, op);
+        await expect(nextLook(db, op)).resolves.toBe("never");
+        await expect(tasksOf(db, gift)).resolves.toEqual([]);
+      }));
+
+    it("does not send a resume the donor asked for once Stripe ended the gift", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db);
+        const back = await resumeOp(db, gift);
+        await endAtStripe(gift);
+
+        await expect(claim(db, back)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+        await expect(operation(db, back)).resolves.toMatchObject({
+          last_error: "gift_ended",
+        });
+        await expect(tasksOf(db, gift)).resolves.toEqual([]);
+      }));
+
+    it("tells staff nothing when the gift ends while its resume is being sent", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db);
+        const back = await resumeOp(db, gift);
+        const claimed = await claim(db, back);
+        await endAtStripe(gift);
+
+        await expect(
+          report(db, back, readInteger(claimed.attempt), {
+            result: "refused",
+            errorCode: "subscription_inactive",
+          }),
+        ).resolves.toMatchObject({ outcome: "refused" });
+        await expect(tasksOf(db, gift)).resolves.toEqual([]);
+      }));
+
+    it.each(["the pause", "the stop"])(
+      "keeps a waiting pause as protection after a stop when %s is worked first",
+      (first) =>
+        inTx(db, async () => {
+          const gift = await giftDueIn(db, 10);
+          const op = await pauseOp(db, gift);
+
+          const stop = readText(
+            outcomeOf(await cancel(gift, await revisionOf(db, gift))(db)).op_id,
+          );
+
+          const pauseFirst = first === "the pause";
+
+          await expect(
+            claim(db, pauseFirst ? op : stop),
+          ).resolves.toMatchObject({ outcome: "claimed" });
+          await expect(operation(db, op)).resolves.toMatchObject({
+            status: pauseFirst ? "sending" : "abandoned",
+          });
+          await expect(tasksOf(db, gift)).resolves.toEqual([]);
+        }),
+    );
+
+    it.each(["active", "past_due"])(
+      "still sends a resume the donor asked for on a gift that is %s",
+      (status) =>
+        inTx(db, async () => {
+          const { gift } = await pausedGift(db);
+          await rowsOf(
+            db,
+            "UPDATE public.recurring_groups SET commitment_status=$2 WHERE id=$1",
+            [gift.group, status],
+          );
+
+          await expect(
+            claim(db, await resumeOp(db, gift)),
+          ).resolves.toMatchObject({
+            outcome: "claimed",
+            request: { automatic: false },
+          });
+        }),
+    );
+
     it("keeps the pause when the amount changes", () =>
       inTx(db, async () => {
         const { gift } = await pausedGift(db);

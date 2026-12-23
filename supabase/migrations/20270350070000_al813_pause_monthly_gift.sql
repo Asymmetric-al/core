@@ -580,7 +580,11 @@ BEGIN
     UPDATE public.recurring_provider_ops AS o
        SET next_at = CASE WHEN NEW.status IN ('refused', 'dead_letter') THEN v_now + INTERVAL '1 day' ELSE v_now END
      WHERE o.tenant_id = NEW.tenant_id AND o.id = v_held;
-    IF v_held IS NOT NULL AND NEW.status IN ('refused', 'dead_letter') AND NEW.last_error IS DISTINCT FROM 'gift_ended' THEN
+    -- A gift that is stopped or ended has nothing left to restart.
+    IF v_held IS NOT NULL AND NEW.status IN ('refused', 'dead_letter')
+       AND EXISTS (SELECT FROM public.recurring_groups AS g
+                    WHERE g.tenant_id = NEW.tenant_id AND g.id = NEW.group_id
+                      AND g.commitment_status IN ('active', 'past_due')) THEN
       PERFORM private.recurring_resume_task(NEW.tenant_id, NEW.group_id, v_held, NEW.last_error);
     END IF;
   END IF;
@@ -1683,6 +1687,15 @@ BEGIN
        WHERE tenant_id=p_tenant_id AND id=p_op;
       RETURN jsonb_build_object('outcome','refused','op_id',p_op,'status','refused');
     END IF;
+  END IF;
+  -- A resume lifts the pause that protects a stopped gift until the stop is
+  -- done, so none is sent once the gift is stopped or ended.
+  IF op.request_kind='resume_collection' AND NOT automatic AND NOT unknown_result
+     AND ctx.group_status NOT IN ('active','past_due') THEN
+    UPDATE public.recurring_provider_ops
+       SET status='refused',last_error='gift_ended',lease_at=NULL,updated_at=ts
+     WHERE tenant_id=p_tenant_id AND id=p_op;
+    RETURN jsonb_build_object('outcome','refused','op_id',p_op,'status','refused');
   END IF;
   -- Nobody waits for an operation that Core queued by itself, and a parked one
   -- would hold back the donor's own changes.
