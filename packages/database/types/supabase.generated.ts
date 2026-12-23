@@ -22143,6 +22143,42 @@ export type Database = {
           total_received: number;
         }[];
       };
+      staff_donor_activities: {
+        Args: { p_donor_id: string | null; p_limit?: number | null };
+        Returns: {
+          amount: number;
+          created_at: string;
+          date: string;
+          description: string;
+          id: string;
+          title: string;
+          type: string;
+        }[];
+      };
+      staff_donor_gifts: {
+        Args: { p_donor_id: string | null };
+        Returns: {
+          amount: number;
+          created_at: string;
+          currency: string;
+          donation_type: string;
+          fund_id: string;
+          gift_date: string;
+          id: string;
+          intake_format: string;
+          is_posted: boolean;
+          is_recurring: boolean;
+          missionary_id: string;
+          pledge_linked: boolean;
+          recurring_interval: string;
+          refund_amount: number;
+          refunded_at: string;
+          status: string;
+          stripe_charge_id: string;
+          stripe_payment_intent_id: string;
+          updated_at: string;
+        }[];
+      };
       staff_donor_recipient_anonymity: {
         Args: { p_donor_ids: string[] | null };
         Returns: {
@@ -22186,6 +22222,15 @@ export type Database = {
           stripe_payment_intent_id: string;
           tenant_id: string;
           updated_at: string;
+        }[];
+      };
+      staff_gift_command_history: {
+        Args: { p_donation_id: string | null };
+        Returns: {
+          action: string;
+          created_at: string;
+          id: string;
+          source_surface: string;
         }[];
       };
       staff_giving_months: {
@@ -22237,6 +22282,22 @@ export type Database = {
           active_fund_count: number;
           crm_record_count: number;
           missionary_count: number;
+        }[];
+      };
+      staff_pledge_gift_history: {
+        Args: { p_pledge_id: string | null };
+        Returns: {
+          gift_count: number;
+          last_gift_date: string;
+        }[];
+      };
+      staff_pledge_givers: {
+        Args: { p_donor_id?: string | null };
+        Returns: {
+          donor_id: string;
+          giver_withheld: boolean;
+          pledge_id: string;
+          updated_at: string;
         }[];
       };
       staff_post_authors: {
