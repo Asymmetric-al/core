@@ -63,6 +63,27 @@ test("WP7 1e, issue 2835 point 2: a read that started before a refusal does not 
   expect(result.current.notSetUp).toBe(true);
 });
 
+test("a change refused after the tasks were read again still turns the page to the notice", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const server = serveTaskApi([TASK]);
+  const { result } = renderTasks();
+  await waitFor(() => expect(result.current.tasks).toHaveLength(1));
+  server.holdWrites = true;
+  let done = Promise.resolve(true);
+  act(() => {
+    done = result.current.completeTask(TASK.id);
+  });
+  await waitFor(() => expect(server.heldWrites).toHaveLength(1));
+  await act(() => result.current.refresh());
+  await act(async () => {
+    server.heldWrites[0]?.answer(WORKER_REFUSED());
+    await done;
+  });
+  expect(result.current.notSetUp).toBe(true);
+  await act(() => result.current.refresh());
+  expect(result.current.notSetUp).toBe(false);
+});
+
 test("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself when the window is focused, and comes back in the same mount once the record is repaired", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const server = serveTaskApi([TASK]);

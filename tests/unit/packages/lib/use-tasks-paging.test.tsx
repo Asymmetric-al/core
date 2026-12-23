@@ -7,7 +7,7 @@ import { QueryProvider } from "@asym/database/providers";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 import type { Task, TaskQuery } from "@asym/lib/hooks/use-tasks";
 
-import { makeTask, serveTaskApi } from "./task-api-server";
+import { makeTask, serveTaskApi, WORKER_REFUSED } from "./task-api-server";
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -142,6 +142,67 @@ describe("loading more tasks", () => {
     expect(new Set(ids(result.current.tasks)).size).toBe(
       result.current.tasks.length,
     );
+  });
+
+  async function readAgainWhileLoadingMore() {
+    const all = many(120);
+    const { server, result } = await show({ view: "open" }, all);
+    server.holdReads = true;
+    let more = Promise.resolve();
+    act(() => {
+      more = result.current.loadMore();
+    });
+    await waitFor(() => expect(server.heldReads).toHaveLength(1));
+    server.holdReads = false;
+    server.tasks = all.filter(({ id }) => id !== "t0060");
+    await act(() => result.current.refresh());
+    expect(result.current.view?.lanes.list?.next).toBe("after-50");
+
+    const answerLate = async (response: Response) => {
+      await act(async () => {
+        server.heldReads[0]?.answer(response);
+        await more;
+      });
+    };
+
+    return { all, result, answerLate };
+  }
+
+  it("a page asked for before the list was read again never brings back a task the newer list no longer has, even when the first page still ends at the same place", async () => {
+    const { all, result, answerLate } = await readAgainWhileLoadingMore();
+    await answerLate(
+      Response.json({ tasks: all.slice(50, 100), next: "after-100" }),
+    );
+    expect(ids(result.current.tasks)).toEqual(ids(all.slice(0, 50)));
+    await act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.tasks).toHaveLength(100));
+    expect(ids(result.current.tasks)).not.toContain("t0060");
+  });
+
+  it.each([
+    [
+      "a server fault",
+      () => Response.json({ error: "Broken" }, { status: 500 }),
+    ],
+    ["the not-set-up answer", WORKER_REFUSED],
+  ])(
+    "a page asked for before the list was read again says nothing about the newer list when it fails with %s",
+    async (_name, failed) => {
+      const { result, answerLate } = await readAgainWhileLoadingMore();
+      await answerLate(failed());
+      expect(result.current.view?.lanes.list?.more).toBe("idle");
+      expect(result.current.notSetUp).toBe(false);
+    },
+  );
+
+  it("a task that moved into the next page while it was read is shown once", async () => {
+    const all = many(70);
+    const { server, result } = await show({ view: "open" }, all);
+    server.read = () =>
+      Response.json({ tasks: [all[49], ...all.slice(50)], next: null });
+    await act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.tasks).toHaveLength(70));
+    expect(ids(result.current.tasks)).toEqual(ids(all));
   });
 
   it("reading again keeps as many tasks on screen as were loaded, on the list and in each column", async () => {

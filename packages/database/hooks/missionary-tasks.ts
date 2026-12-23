@@ -283,6 +283,7 @@ function taskCache(client: QueryClient) {
 
   return {
     cancelReads,
+    newestRead: () => latestRead,
     async readAgain() {
       await cancelReads();
       const views = client.invalidateQueries({ queryKey: VIEWS_KEY });
@@ -303,15 +304,19 @@ function taskCache(client: QueryClient) {
         (view) => view && update(view),
       ),
     async loadMore(request: TaskViewRequest, lane: TaskLane) {
-      const held = client.getQueryData<LoadedTaskView>(viewKey(request))?.lanes[
-        lane
-      ];
+      const shown = client.getQueryData<LoadedTaskView>(viewKey(request));
+      const held = shown?.lanes[lane];
 
-      if (!held?.next || held.more === "loading") {
+      if (!shown || !held?.next || held.more === "loading") {
         return;
       }
 
       const cursor = held.next;
+
+      const isStillShown = () =>
+        client.getQueryData<LoadedTaskView>(viewKey(request))?.read ===
+        shown.read;
+
       change(request, (view) => markLoadingMore(view, lane, "loading"));
 
       try {
@@ -322,8 +327,14 @@ function taskCache(client: QueryClient) {
           lane === "list" ? LIST_PAGE : COLUMN_PAGE,
         );
 
-        change(request, (view) => appendTasks(view, lane, cursor, page));
+        if (isStillShown()) {
+          change(request, (view) => appendTasks(view, lane, cursor, page));
+        }
       } catch (error) {
+        if (!isStillShown()) {
+          return;
+        }
+
         change(request, (view) => markLoadingMore(view, lane, "failed"));
         throw error;
       }

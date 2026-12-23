@@ -189,9 +189,9 @@ function useTaskSource(
   }
 
   const refuse = useCallback(() => {
-    setRefusedAt(answered);
+    setRefusedAt(cache.newestRead());
     cache.cancelReads().catch(() => undefined);
-  }, [answered, cache]);
+  }, [cache]);
 
   const refresh = useCallback(async () => {
     if (!signedIn) {
