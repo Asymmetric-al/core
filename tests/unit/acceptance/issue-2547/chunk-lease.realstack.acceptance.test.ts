@@ -252,40 +252,42 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
     throw new Error("The second connection never waited");
   };
 
-  const race = async (firstId: string, secondId: string) => {
+  const whileClaimIsOpen = async <Result>(
+    args: JsonObject,
+    during: () => Promise<Result>,
+  ) => {
     const holder = new pg.Client({ connectionString: ADMIN_URL });
     await holder.connect();
 
     try {
-      const pid = readInteger(
-        readColumn(
-          (await other.query("select pg_backend_pid() as pid")).rows[0],
-          "pid",
-        ),
-      );
-
       await holder.query("begin");
       await holder.query("set local role service_role");
-
-      const first = await call(
-        holder,
-        "claim_workflow_chunk",
-        claimArgs(A, firstId),
-      );
-
-      const waiting = asService(
-        other,
-        "claim_workflow_chunk",
-        claimArgs(A, secondId),
-      );
-
-      await waitUntilBlocked(pid);
+      const first = await call(holder, "claim_workflow_chunk", args);
+      const result = await during();
       await holder.query("commit");
 
-      return { first, second: await waiting };
+      return { first, result };
     } finally {
       await holder.end();
     }
+  };
+
+  const race = async (firstArgs: JsonObject, secondArgs: JsonObject) => {
+    const pid = readInteger(
+      readColumn(
+        (await other.query("select pg_backend_pid() as pid")).rows[0],
+        "pid",
+      ),
+    );
+
+    const { first, result } = await whileClaimIsOpen(firstArgs, async () => {
+      const waiting = asService(other, "claim_workflow_chunk", secondArgs);
+      await waitUntilBlocked(pid);
+
+      return { waiting };
+    });
+
+    return { first, second: await result.waiting };
   };
 
   describe("two connections", () => {
@@ -303,7 +305,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
           (row) => row.id === again,
         );
 
-        const answers = await race(id, second);
+        const answers = await race(claimArgs(A, id), claimArgs(A, second));
 
         expect(answers.first).toMatchObject({
           outcome: "claimed",
@@ -330,10 +332,52 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
       const id = await world.start({ tenantId: A, subjectId });
       await world.rpc("claim_workflow_chunk", claimArgs(A, id));
       await world.expireLeases();
-      const { first, second } = await race(id, id);
+      const { first, second } = await race(claimArgs(A, id), claimArgs(A, id));
 
       expect(first).toMatchObject({ outcome: "claimed", fencing_token: 2 });
       expect(second).toMatchObject({ data: { outcome: "not_acquired" } });
+    });
+
+    it("start two chunks at once with different sizes: both get the first size", async () => {
+      const subjectId = randomUUID();
+      const one = await world.start({ tenantId: A, subjectId });
+      const two = await world.start({ tenantId: A, subjectId, chunk: 2 });
+
+      const { first, second } = await race(
+        { ...claimArgs(A, one), p_chunk_size: 3 },
+        { ...claimArgs(A, two), p_chunk_size: 6 },
+      );
+
+      expect(first).toMatchObject({ outcome: "claimed", chunk_size: 3 });
+      expect(second).toMatchObject({
+        data: { outcome: "claimed", chunk_size: 3 },
+      });
+    });
+
+    it("claim two chunks at once without waiting, once the size is fixed", async () => {
+      const subjectId = randomUUID();
+      const one = await world.start({ tenantId: A, subjectId });
+      const two = await world.start({ tenantId: A, subjectId, chunk: 2 });
+      const three = await world.start({ tenantId: A, subjectId, chunk: 3 });
+
+      await world.rpc("claim_workflow_chunk", {
+        ...claimArgs(A, one),
+        p_chunk_size: 3,
+      });
+
+      const { first, result } = await whileClaimIsOpen(
+        { ...claimArgs(A, two), p_chunk_size: 6 },
+        async () =>
+          await asService(other, "claim_workflow_chunk", {
+            ...claimArgs(A, three),
+            p_chunk_size: 6,
+          }),
+      );
+
+      expect(first).toMatchObject({ outcome: "claimed", chunk_size: 3 });
+      expect(result).toMatchObject({
+        data: { outcome: "claimed", chunk_size: 3 },
+      });
     });
   });
 
