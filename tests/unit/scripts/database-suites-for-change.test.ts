@@ -176,6 +176,29 @@ describe("how the early database check runs them (AL-3450)", () => {
     }
   });
 
+  it("refuses a database that is not marked as disposable, since the suites change data outside their own fixtures", () => {
+    const address = "postgresql://nobody@127.0.0.1:1/shared";
+
+    const run = spawnSync(
+      process.execPath,
+      ["scripts/verify/database-suites-for-change.mjs", "--base", "HEAD"],
+      {
+        encoding: "utf-8",
+        timeout: 20_000,
+        env: {
+          PATH: process.env.PATH ?? "",
+          DATABASE_URL: address,
+          RELEASE_IT_ADMIN_DATABASE_URL: address,
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: address,
+        },
+      },
+    );
+
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain("refusing to run database suites on");
+    expect(run.stdout).toBe("");
+  });
+
   it("does not start Vitest without a file, which would run the whole suite", () => {
     const calls: string[][] = [];
 

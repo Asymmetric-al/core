@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const SCHEMA_WIDE_SUITES = Object.freeze([
@@ -139,6 +140,15 @@ function main(args) {
     throw new Error(
       `set ${missing.join(", ")} to a migrated and seeded database; a suite without its address skips itself and passes`,
     );
+  }
+
+  const targets = new Set(DATABASE_ADDRESSES.map((name) => process.env[name]));
+
+  for (const databaseUrl of targets) {
+    requireDisposableDatabase({
+      databaseUrl,
+      action: "run database suites on",
+    });
   }
 
   const change = readChange(base, head, process.cwd());
