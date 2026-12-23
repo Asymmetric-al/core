@@ -256,6 +256,12 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it("starts a new account at its use, the first thing to choose", async () => {
+    const view = await show();
+    click(view, "Add account");
+    expect(document.activeElement).toBe(view.getByLabelText("What is it for?"));
+  });
+
   it("does not offer another use for an account whose use is fixed", async () => {
     answers.chart = found({
       accounts: [...ACCOUNTS, { ...SECOND_BANK, kindIsFixed: true }],
@@ -263,6 +269,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     const view = await show();
     click(view, "Change Field bank");
     expect(view.queryByLabelText("What is it for?")).toBeNull();
+    expect(document.activeElement).toBe(view.getByLabelText("Number"));
   });
 
   it("retires with a reason, and lists the account apart", async () => {

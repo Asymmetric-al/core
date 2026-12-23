@@ -64,6 +64,7 @@ function UseField({
         >
           <SelectTrigger
             id={id}
+            autoFocus
             className="w-full"
             aria-invalid={problem !== undefined}
             aria-describedby={problem ? `${id}-problem` : undefined}
@@ -196,7 +197,7 @@ function AccountForm({
                 value={number}
                 onChange={setNumber}
                 problem={problemOf(`${id}-number`)}
-                autoFocus
+                autoFocus={account?.kindIsFixed}
               />
             </div>
             <div className="min-w-0 flex-1 basis-56">
