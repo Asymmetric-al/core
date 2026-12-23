@@ -313,6 +313,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(
@@ -355,6 +356,7 @@ describe("missionary portal committed support", () => {
         assignmentId: "assignment-1",
         profileId: PROFILE,
         tenantId: TENANT,
+        loginEmail: null,
       });
 
       return snapshot.support;
