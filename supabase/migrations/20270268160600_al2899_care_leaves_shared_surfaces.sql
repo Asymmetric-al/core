@@ -19,7 +19,7 @@
 --    care.access, and written by the tenant_guard care commands. Their owner
 --    and the definer triggers on these tables keep their own rights.
 --
--- Down: rollback_20270268114000_al2899_care_leaves_shared_surfaces.sql. Promote
+-- Down: rollback_20270268160600_al2899_care_leaves_shared_surfaces.sql. Promote
 -- the previous apps/admin build first: the build that ships with this file
 -- refuses a page that holds a care row. The rollback brings the care rows and
 -- their counts back for a caller who holds care.access, so prefer a corrected
