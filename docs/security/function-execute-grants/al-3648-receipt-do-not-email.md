@@ -7,7 +7,7 @@
 | `public.donor_own_news_opt_out()`                        | DEFINER  | `postgres` (owner), `authenticated` |
 | `private.donor_mail_key(uuid, uuid)`                     | INVOKER  | `postgres` (owner)                  |
 
-Migration `20270313020000_al3648_receipt_do_not_email.sql` replaces the first two functions in place. Their signatures, marks and grants do not change.
+Migration `20270313034000_al3648_receipt_do_not_email.sql` replaces the first two functions in place. Their signatures, marks and grants do not change.
 
 - `staff_receipt_delivery_states` now says that a stopped receipt can be sent again only when the donor is not marked do-not-email either, as the email consent gate decides.
 - `update_donor_portal_profile` takes the donor's news choice as `news_opt_out`. It writes or removes one `unsubscribe` row with no list, for the address the caller is mailed at. Turning news on also sets `do_not_email` to false. The donor can no longer set that flag to true.
