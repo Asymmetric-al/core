@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-3702: the four commands for a Legal Entity's books read who keeps them, whether Native books may start, what Core already holds for the entity and what a preparation still waits for through postgres-owned private functions. Each answers for the entered organization and writes nothing. private.accounting_earlier_activity is a definer, because the guard cannot see gifts of the older format; it refuses another organization than the one entered and returns kinds of activity, never a gift."
+  ],
+  "entries": [
+    "private.accounting_books_state(uuid,uuid) EXECUTE",
+    "private.accounting_earlier_activity(uuid,uuid) EXECUTE",
+    "private.native_books_attestation() EXECUTE",
+    "private.native_books_can_start(uuid,uuid) EXECUTE",
+    "private.native_books_opening(uuid,jsonb) EXECUTE",
+    "private.native_books_refusal(uuid,uuid) EXECUTE",
+    "private.native_books_waiting_for(uuid,uuid,bigint,uuid) EXECUTE"
+  ]
+}

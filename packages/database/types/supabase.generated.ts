@@ -17148,6 +17148,17 @@ export type Database = {
         Args: { p_artifact_id: string | null };
         Returns: Json;
       };
+      abandon_native_books: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preparation: number | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       abandon_unpaid_intake: {
         Args: { p_donation_id: string | null };
         Returns: Json;
@@ -17626,6 +17637,19 @@ export type Database = {
           p_version: number | null;
         };
         Returns: undefined;
+      };
+      approve_native_books: {
+        Args: {
+          p_accepted: boolean | null;
+          p_command_id: string | null;
+          p_content_sha256: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preparation: number | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       archive_pdf_template: {
         Args: { p_template_id: string | null; p_tenant_id: string };
@@ -21104,6 +21128,19 @@ export type Database = {
         Args: { p_asset_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      prepare_native_books: {
+        Args: {
+          p_answers: Json | null;
+          p_attestation_sha256: string | null;
+          p_attested: boolean | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_preparation: number | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       prepare_recurring_pm_setup: {
         Args: {
           p_group: string | null;
@@ -21202,6 +21239,10 @@ export type Database = {
           p_post_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      read_accounting_books: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_accounting_doorway: {

@@ -1,0 +1,1349 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import type { JsonObject } from "@asym/database/types";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  addEntity,
+  grantAllEntities,
+  oneEntityTenant,
+} from "../issue-1041/accounting-doorway-harness";
+import { startedOrg } from "../issue-1041/accounting-policy-harness";
+import {
+  rowCounts,
+  seedTodaysRecords,
+} from "../issue-1041/accounting-source-readiness-harness";
+import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
+import {
+  leftovers,
+  removeTenantsAndLogins,
+} from "../issue-2681/money-proofs-lane-harness";
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  attempt,
+  blockedBy,
+  inTx,
+  launch,
+  role,
+  seedTwoTenants,
+  staff,
+} from "../issue-2681/wp8a-rest2a-harness";
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
+import {
+  ANSWERS,
+  BOOKS_CALLS,
+  DECISIONS,
+  DESTINATIONS,
+  NEXT_OPENING,
+  NOTHING,
+  OPENING,
+  PREPARATIONS,
+  TABLES,
+  abandon,
+  abandonment,
+  addDonor,
+  approval,
+  approve,
+  bookEffects,
+  booksOf,
+  booksParams,
+  booksSql,
+  callBooks,
+  callWithProof,
+  insertOutsideBooks,
+  postGift,
+  preparation,
+  prepare,
+  preparedOrg,
+  readBooks,
+  rowsOf,
+  sha256,
+  start,
+  whileBooksCanStart,
+  withGiftOnItsWay,
+  withTwoBookSessions,
+} from "./native-books-harness";
+import type { BooksCall } from "./native-books-harness";
+
+const committed: CommittedFixtures = { tenants: [], users: [] };
+
+const refused = (reason: string) => ({ outcome: "refused", reason });
+
+const STALE = { outcome: "stale" };
+
+const CONFLICT = { outcome: "semantic_conflict" };
+
+const DENIED = { code: "42501" };
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-3702: starting Native books on the real database",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+
+    beforeAll(() => db.connect());
+
+    afterAll(async () => {
+      try {
+        await removeTenantsAndLogins(db, committed);
+        assert.deepEqual(await leftovers(db, committed), {});
+        assert.deepEqual((await foreignKeyOrphans(db)).orphans, []);
+      } finally {
+        await db.end();
+      }
+    });
+
+    it("says Not managed for an entity that chose nothing, with nothing missing and nothing stored", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          outcome: "found",
+          legal_entity_id: org.entity,
+          state: "not_managed",
+          kind: null,
+          effective_from: null,
+          earlier_activity: [],
+          refusal: null,
+          can_start: false,
+          preparations: [],
+        });
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+    });
+
+    it("keeps what was attested, in the words that were shown, and opens nothing", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        const args = await preparation(db, org);
+        const { attestation } = await booksOf(db, org);
+        const { text, sha256: digest } = readRow(attestation);
+        expect(sha256(readText(text))).toBe(digest);
+        expect(
+          (await callBooks(db, org.finance, "prepare_native_books", args)).data,
+        ).toEqual({
+          outcome: "applied",
+          tenant_id: org.tenant,
+          legal_entity_id: org.entity,
+          preparation: 1,
+        });
+
+        const [stored, ...more] = await rowsOf(db, PREPARATIONS, [org.tenant]);
+        expect(more).toEqual([]);
+        expect(stored).toMatchObject({
+          legal_entity_id: org.entity,
+          preparation: 1,
+          fiscal_year_first_month: 1,
+          opening_date: OPENING,
+          attested_by: org.finance.user,
+          attested_by_assignment_id: org.finance.assignment,
+          command_id: args.p_command_id,
+        });
+        const content = readText(readRow(stored).content);
+        expect(sha256(content)).toBe(readRow(stored).content_sha256);
+        expect(JSON.parse(content)).toEqual({
+          rules_version: 1,
+          legal_entity_id: org.entity,
+          path: "from_nothing",
+          opening: "zero",
+          answers: ANSWERS,
+          earlier_activity: {
+            gifts: "none",
+            deposits: "none",
+            field_accounts: "none",
+            releases: "none",
+            books: "none",
+          },
+          limits: [
+            "no_move_from_native_books_yet",
+            "no_year_close_with_cash_or_checks_yet",
+          ],
+          attestation: text,
+        });
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          state: "not_managed",
+          preparations: [
+            {
+              preparation: 1,
+              waiting_for: ["books_not_usable_yet"],
+              decision: null,
+            },
+          ],
+        });
+        await expect(rowsOf(db, DESTINATIONS, [org.tenant])).resolves.toEqual(
+          [],
+        );
+      });
+    });
+
+    it("refuses the start today, whoever approves, and changes nothing", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        const before = await bookEffects(db, [org.tenant]);
+        expect((await approve(db, org)).data).toEqual(
+          refused("books_not_usable_yet"),
+        );
+        const admin = await staff(db, org, "admin");
+        expect((await approve(db, org, {}, admin)).data).toEqual(
+          refused("books_not_usable_yet"),
+        );
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(before);
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          state: "not_managed",
+        });
+      });
+    });
+
+    it("starts the books once they can be used, from the approved preparation", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        const other = await preparedOrg(db);
+        expect((await start(db, org)).data).toEqual({
+          outcome: "applied",
+          tenant_id: org.tenant,
+          legal_entity_id: org.entity,
+          preparation: 1,
+        });
+
+        const [destination, ...more] = await rowsOf(db, DESTINATIONS, [
+          org.tenant,
+        ]);
+
+        const [decision] = await rowsOf(db, DECISIONS, [org.tenant]);
+        expect(more).toEqual([]);
+        expect(destination).toMatchObject({
+          sequence: 1,
+          kind: "core_ledger",
+          native_preparation: 1,
+          native_outcome: "approved",
+          replaces_sequence: null,
+          effective_from: readRow(decision).decided_at,
+        });
+        expect(decision).toMatchObject({
+          outcome: "approved",
+          reason: "We start our books here.",
+          decided_by: org.finance.user,
+          decided_by_assignment_id: org.finance.assignment,
+        });
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          state: "native",
+          kind: "core_ledger",
+          refusal: "native_books_started",
+          preparations: [
+            { waiting_for: [], decision: { outcome: "approved" } },
+          ],
+        });
+        await expect(booksOf(db, other)).resolves.toMatchObject({
+          state: "not_managed",
+          preparations: [{ decision: null }],
+        });
+        expect((await prepare(db, org)).data).toEqual(
+          refused("native_books_started"),
+        );
+        expect((await abandon(db, org)).data).toEqual(STALE);
+      });
+    });
+
+    it.each<[string, JsonObject, string]>([
+      ["existing books", { outside_books: "exist" }, "existing_books"],
+      ["another basis", { basis: "other" }, "basis_not_accrual"],
+      ["another currency", { currency: "other" }, "currency_not_usd"],
+      ["foreign items", { foreign_items: "exist" }, "foreign_items"],
+      [
+        "an unconfirmed field office",
+        { field_offices: "not_confirmed" },
+        "field_office_not_confirmed",
+      ],
+      [
+        "a day inside the month",
+        { opening_date: OPENING.replace("-01-01", "-01-02") },
+        "opening_date_not_fiscal_year_start",
+      ],
+      [
+        "a month inside the fiscal year",
+        { fiscal_year_first_month: 7 },
+        "opening_date_not_fiscal_year_start",
+      ],
+      [
+        "a date that does not exist",
+        { opening_date: "2026-02-30" },
+        "answers_malformed",
+      ],
+      ["a date in words", { opening_date: "today" }, "answers_malformed"],
+      ["month 13", { fiscal_year_first_month: 13 }, "answers_malformed"],
+      [
+        "a month as text",
+        { fiscal_year_first_month: "1" },
+        "answers_malformed",
+      ],
+      ["an unknown answer", { basis: "cash" }, "answers_malformed"],
+      ["an empty answer", { foreign_items: null }, "answers_malformed"],
+      ["an extra answer", { currency_rate: 1 }, "answers_malformed"],
+    ])("refuses %s and keeps nothing", async (_what, answers, reason) => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        expect((await prepare(db, org, answers)).data).toEqual(refused(reason));
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+    });
+
+    it.each<[string, JsonObject | null]>([
+      ["no answers", null],
+      ["answers in a list", { p_answers: ["accrual"] }],
+      ["one answer left out", { p_answers: { basis: "accrual" } }],
+    ])("refuses %s", async (_what, extra) => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        expect(
+          (await prepare(db, org, {}, extra ?? { p_answers: null })).data,
+        ).toEqual(refused("answers_malformed"));
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+    });
+
+    it("accepts a fiscal year that starts in another month and field offices in U.S. dollars", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        const opening = OPENING.replace("-01-01", "-07-01");
+        expect(
+          (
+            await prepare(db, org, {
+              fiscal_year_first_month: 7,
+              opening_date: opening,
+              field_offices: "all_usd",
+            })
+          ).data,
+        ).toMatchObject({ outcome: "applied" });
+        await expect(
+          rowsOf(db, PREPARATIONS, [org.tenant]),
+        ).resolves.toMatchObject([
+          { fiscal_year_first_month: 7, opening_date: opening },
+        ]);
+      });
+    });
+
+    it("asks for the attestation, in the words that are current", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+
+        for (const attested of [false, null]) {
+          expect(
+            (await prepare(db, org, {}, { p_attested: attested })).data,
+          ).toEqual(refused("attestation_missing"));
+        }
+
+        expect(
+          (await prepare(db, org, {}, { p_attestation_sha256: "0".repeat(64) }))
+            .data,
+        ).toEqual(STALE);
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+    });
+
+    it.each<
+      [string, (org: { tenant: string; entity: string }) => Promise<void>]
+    >([
+      [
+        "a posted gift",
+        async (org) => {
+          const donor = await addDonor(db, org.tenant);
+          await db.query(
+            `INSERT INTO public.posted_gifts
+                 (tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id, amount,
+                  fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode)
+               VALUES ($1, gen_random_uuid()::text, 'manual', $2, $3, 100, 0, 'usd', '2020-01-01', 'eligible', 'human')`,
+            [org.tenant, donor, org.entity],
+          );
+        },
+      ],
+      [
+        "a payment that names no entity",
+        async (org) => {
+          const donor = await addDonor(db, org.tenant);
+          await db.query(
+            "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 5000, 'usd', 'completed')",
+            [org.tenant, donor],
+          );
+        },
+      ],
+      [
+        "a payment on its way",
+        async (org) => {
+          const donor = await addDonor(db, org.tenant);
+          await db.query(
+            "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 5000, 'usd', 'processing')",
+            [org.tenant, donor],
+          );
+        },
+      ],
+    ])(
+      "refuses to open from nothing over %s, before and after the preparation",
+      async (_what, seed) => {
+        await inTx(db, async () => {
+          const [fresh, prepared] = [
+            await startedOrg(db),
+            await preparedOrg(db),
+          ];
+
+          await role(db, null);
+          await seed(fresh);
+          await seed(prepared);
+          await expect(booksOf(db, fresh)).resolves.toMatchObject({
+            earlier_activity: ["gifts"],
+            refusal: "earlier_activity",
+          });
+          expect((await prepare(db, fresh)).data).toEqual(
+            refused("earlier_activity"),
+          );
+          expect((await start(db, prepared)).data).toEqual(
+            refused("earlier_activity"),
+          );
+          await expect(booksOf(db, prepared)).resolves.toMatchObject({
+            state: "not_managed",
+            preparations: [
+              { waiting_for: ["earlier_activity", "books_not_usable_yet"] },
+            ],
+          });
+          expect((await abandon(db, prepared)).data).toMatchObject({
+            outcome: "applied",
+          });
+        });
+      },
+    );
+
+    it("does not count a payment that was never made, or another organization's gift", async () => {
+      await inTx(db, async () => {
+        const [org, other] = [await startedOrg(db), await startedOrg(db)];
+        const donor = await addDonor(db, org.tenant);
+
+        for (const status of ["pending", "failed", "abandoned"]) {
+          await db.query(
+            "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 5000, 'usd', $3)",
+            [org.tenant, donor, status],
+          );
+        }
+
+        await postGift(db, other, await addDonor(db, other.tenant));
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          earlier_activity: [],
+          refusal: null,
+        });
+      });
+    });
+
+    it("has no table yet for the activity it reports as none", async () => {
+      await inTx(db, async () => {
+        const { rows } = await db.query(
+          `SELECT c.relname FROM pg_class c
+            WHERE c.relkind IN ('r', 'p')
+              AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
+              AND c.relname ~ '(deposit|field_account|accounting_release)'`,
+        );
+
+        expect(rows).toEqual([]);
+      });
+    });
+
+    it.each(["quickbooks_online", "xero"])(
+      "refuses while %s keeps the books, before and after the preparation",
+      async (kind) => {
+        await inTx(db, async () => {
+          const [fresh, prepared] = [
+            await startedOrg(db),
+            await preparedOrg(db),
+          ];
+
+          expect((await insertOutsideBooks(db, fresh, kind)).ok).toBe(true);
+          expect((await insertOutsideBooks(db, prepared, kind)).ok).toBe(true);
+          await expect(booksOf(db, fresh)).resolves.toMatchObject({
+            state: "external",
+            kind,
+            refusal: "external_books_current",
+          });
+          expect((await prepare(db, fresh)).data).toEqual(
+            refused("external_books_current"),
+          );
+          expect((await start(db, prepared)).data).toEqual(
+            refused("external_books_current"),
+          );
+        });
+      },
+    );
+
+    it("waits for the opening date in the entity's own time zone", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        await prepare(db, org, { opening_date: NEXT_OPENING });
+        expect((await start(db, org)).data).toEqual(
+          refused("opening_date_not_reached"),
+        );
+
+        const today = readText((await booksOf(db, org)).today);
+        await role(db, null);
+
+        const { zone, local } = readRow(
+          (
+            await db.query(
+              `SELECT z.name AS zone, (clock_timestamp() AT TIME ZONE z.name)::date::text AS local
+                 FROM (VALUES ('Pacific/Kiritimati'), ('Pacific/Pago_Pago')) AS z(name)
+                WHERE (clock_timestamp() AT TIME ZONE z.name)::date <> $1::date
+                LIMIT 1`,
+              [today],
+            )
+          ).rows[0],
+        );
+
+        await db.query(
+          "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
+          [org.entity, zone],
+        );
+        await expect(booksOf(db, org)).resolves.toMatchObject({ today: local });
+      });
+    });
+
+    const underPolicy = async (mode: string) => {
+      const org = await preparedOrg(db);
+      await role(db, null);
+      await db.query(
+        "INSERT INTO public.contribution_approval_policies (tenant_id, ownership_mode) VALUES ($1, $2) ON CONFLICT (tenant_id) DO UPDATE SET ownership_mode = $2",
+        [org.tenant, mode],
+      );
+
+      return org;
+    };
+
+    it.each(["one_approver", "no_approval_required"])(
+      "lets the person who attested also approve under %s",
+      async (mode) => {
+        await inTx(db, async () => {
+          const org = await underPolicy(mode);
+          expect((await start(db, org)).data).toMatchObject({
+            outcome: "applied",
+          });
+        });
+      },
+    );
+
+    it("asks for a second person where the organization separates the two duties", async () => {
+      await inTx(db, async () => {
+        const org = await underPolicy("separation_of_duties");
+        expect((await start(db, org)).data).toEqual(
+          refused("second_person_needed"),
+        );
+        const second = await staff(db, org, "finance");
+        await expect(booksOf(db, org, second)).resolves.toMatchObject({
+          preparations: [{ waiting_for: ["books_not_usable_yet"] }],
+        });
+        expect((await start(db, org, {}, second)).data).toMatchObject({
+          outcome: "applied",
+        });
+      });
+    });
+
+    it("refuses an attestation made under wording that has since changed", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        await role(db, null);
+        await db.query(
+          "CREATE OR REPLACE FUNCTION private.native_books_attestation() RETURNS TEXT LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$ SELECT 'Other words.' $$",
+        );
+        expect((await start(db, org)).data).toEqual(
+          refused("preparation_out_of_date"),
+        );
+      });
+    });
+
+    it("keeps an abandoned preparation as it was and lets another follow", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        const [first] = await rowsOf(db, PREPARATIONS, [org.tenant]);
+        expect((await prepare(db, org)).data).toEqual(
+          refused("preparation_open"),
+        );
+        expect((await abandon(db, org)).data).toMatchObject({
+          outcome: "applied",
+          preparation: 1,
+        });
+        expect((await start(db, org)).data).toEqual(STALE);
+        expect((await abandon(db, org)).data).toEqual(STALE);
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          state: "not_managed",
+          refusal: null,
+          preparations: [
+            {
+              waiting_for: [],
+              decision: {
+                outcome: "abandoned",
+                reason: "We chose the wrong year.",
+              },
+            },
+          ],
+        });
+        expect((await prepare(db, org)).data).toMatchObject({
+          outcome: "applied",
+          preparation: 2,
+        });
+        await expect(
+          rowsOf(db, PREPARATIONS, [org.tenant]),
+        ).resolves.toContainEqual(first);
+        expect((await start(db, org)).data).toMatchObject({
+          outcome: "applied",
+          preparation: 2,
+        });
+      });
+    });
+
+    it("asks for a reason and for the acceptance of exactly what was attested", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        const before = await bookEffects(db, [org.tenant]);
+
+        for (const reason of [null, "", " \t\r\n ", "\f\v"]) {
+          expect((await start(db, org, { p_reason: reason })).data).toEqual(
+            refused("reason_missing"),
+          );
+          expect((await abandon(db, org, { p_reason: reason })).data).toEqual(
+            refused("reason_missing"),
+          );
+        }
+
+        const long = { p_reason: "é".repeat(501) };
+        expect((await start(db, org, long)).data).toEqual(
+          refused("reason_too_long"),
+        );
+        expect((await abandon(db, org, long)).data).toEqual(
+          refused("reason_too_long"),
+        );
+
+        for (const accepted of [false, null]) {
+          expect((await start(db, org, { p_accepted: accepted })).data).toEqual(
+            refused("acceptance_missing"),
+          );
+        }
+
+        expect(
+          (await start(db, org, { p_content_sha256: "0".repeat(64) })).data,
+        ).toEqual(STALE);
+        expect((await start(db, org, { p_preparation: 2 })).data).toEqual(
+          STALE,
+        );
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(before);
+      });
+    });
+
+    it.each<[BooksCall, string]>([
+      ["prepare_native_books", "p_expected_preparation"],
+      ["prepare_native_books", "p_attestation_sha256"],
+      ["prepare_native_books", "p_command_id"],
+      ["prepare_native_books", "p_correlation_id"],
+      ["abandon_native_books", "p_preparation"],
+      ["abandon_native_books", "p_command_id"],
+      ["abandon_native_books", "p_correlation_id"],
+      ["approve_native_books", "p_preparation"],
+      ["approve_native_books", "p_content_sha256"],
+      ["approve_native_books", "p_command_id"],
+      ["approve_native_books", "p_correlation_id"],
+    ])("refuses %s without %s", async (call, name) => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+
+        const args = {
+          prepare_native_books: await preparation(db, org),
+          abandon_native_books: abandonment(org),
+          approve_native_books: await approval(db, org),
+          read_accounting_books: {},
+        }[call];
+
+        expect(
+          (await callBooks(db, org.finance, call, { ...args, [name]: null }))
+            .error,
+        ).toMatchObject({ code: "22023" });
+      });
+    });
+
+    it("answers a repeated request once, and refuses its id for anything else", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        const second = await staff(db, org, "finance");
+
+        const repeat = async (
+          call: BooksCall,
+          args: JsonObject,
+          others: JsonObject[],
+        ) => {
+          const send = async (extra: JsonObject = {}, who = org.finance) =>
+            (await callBooks(db, who, call, { ...args, ...extra })).data;
+
+          const first = readRow(await send());
+          expect(first.outcome, call).toBe("applied");
+          const after = await bookEffects(db, [org.tenant]);
+          await expect(
+            send({ p_correlation_id: randomUUID() }),
+          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+
+          for (const extra of others) {
+            await expect(
+              send(extra),
+              `${call} ${JSON.stringify(extra)}`,
+            ).resolves.toEqual(CONFLICT);
+          }
+
+          await expect(send({}, second), call).resolves.toEqual(CONFLICT);
+          await expect(bookEffects(db, [org.tenant])).resolves.toEqual(after);
+        };
+
+        await repeat("prepare_native_books", await preparation(db, org), [
+          { p_answers: { ...ANSWERS, field_offices: "all_usd" } },
+          { p_attested: false },
+          { p_attestation_sha256: "0".repeat(64) },
+          { p_expected_preparation: 1 },
+        ]);
+        await repeat("abandon_native_books", abandonment(org), [
+          { p_reason: "Another" },
+          { p_preparation: 2 },
+        ]);
+        await prepare(db, org);
+        await whileBooksCanStart(db, async () => {
+          await repeat("approve_native_books", await approval(db, org), [
+            { p_reason: "Another" },
+            { p_preparation: 1 },
+            { p_accepted: false },
+            { p_content_sha256: "0".repeat(64) },
+          ]);
+        });
+      });
+    });
+
+    it("records who did what, with no gift, amount or donor", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        await abandon(db, org);
+        await prepare(db, org);
+        await start(db, org);
+        await role(db, null);
+
+        const audits = readRows(
+          (
+            await db.query(
+              `SELECT action, user_id, resource_type, resource_id, details FROM public.audit_logs
+                WHERE tenant_id = $1 AND action LIKE 'native_books_%' ORDER BY created_at, action`,
+              [org.tenant],
+            )
+          ).rows,
+        );
+
+        expect(audits.map(({ action }) => action).toSorted()).toEqual([
+          "native_books_abandoned",
+          "native_books_approved",
+          "native_books_prepared",
+          "native_books_prepared",
+        ]);
+
+        for (const audit of audits) {
+          expect(audit).toMatchObject({
+            user_id: org.finance.user,
+            resource_type: "legal_entity",
+            resource_id: org.entity,
+          });
+          expect(
+            Object.keys(readRow(audit.details))
+              .filter((name) => name !== "content_sha256")
+              .toSorted(),
+          ).toEqual([
+            "assignment_id",
+            "command_id",
+            "correlation_id",
+            "preparation",
+          ]);
+        }
+      });
+    });
+
+    it("refuses everyone without the right, from another organization or without a fresh proof, with no effect", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        const { B } = await seedTwoTenants(db);
+        const outsider = await staff(db, B, "finance");
+        const before = await bookEffects(db, [org.tenant]);
+
+        const commands = {
+          read_accounting_books: {
+            p_tenant_id: org.tenant,
+            p_legal_entity_id: org.entity,
+          },
+          prepare_native_books: await preparation(db, org),
+          abandon_native_books: abandonment(org),
+          approve_native_books: await approval(db, org),
+        };
+
+        for (const call of BOOKS_CALLS) {
+          for (const kind of ["development", "member_care"] as const) {
+            const who = await staff(db, org, kind);
+            expect(
+              (await callBooks(db, who, call, commands[call])).error,
+              `${kind}: ${call}`,
+            ).toMatchObject(DENIED);
+          }
+
+          expect(
+            (await callBooks(db, outsider, call, commands[call])).error,
+            call,
+          ).toMatchObject(DENIED);
+        }
+
+        for (const proof of ["missing", "old"] as const) {
+          await expect(
+            callWithProof(
+              db,
+              org.finance,
+              proof,
+              "approve_native_books",
+              commands.approve_native_books,
+            ),
+            proof,
+          ).resolves.toMatchObject({
+            code: "42501",
+            hint: "FRESH_PROOF_REQUIRED",
+          });
+        }
+
+        await role(db, null);
+        await db.query(
+          "UPDATE authz.memberships SET is_active = false WHERE id = $1",
+          [org.finance.assignment],
+        );
+
+        for (const call of BOOKS_CALLS) {
+          expect(
+            (await callBooks(db, org.finance, call, commands[call])).error,
+            call,
+          ).toMatchObject(DENIED);
+        }
+
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(before);
+      });
+    });
+
+    it("answers books a person may not see exactly like books that do not exist", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        const other = await preparedOrg(db);
+        const second = await addEntity(db, org.tenant);
+        await start(db, other);
+
+        for (const entity of [other.entity, second, randomUUID()]) {
+          const scope = { p_legal_entity_id: entity };
+          const missing = { outcome: "not_found" };
+          expect((await readBooks(db, org, org.finance, scope)).data).toEqual(
+            missing,
+          );
+          expect((await prepare(db, org, {}, scope)).data).toEqual(missing);
+          expect((await abandon(db, org, scope)).data).toEqual(missing);
+          expect((await approve(db, org, scope)).data).toEqual(missing);
+        }
+      });
+    });
+
+    it("waits for setup and for an organization with one Legal Entity", async () => {
+      await inTx(db, async () => {
+        const org = await oneEntityTenant(db);
+
+        const calls: [BooksCall, JsonObject][] = [
+          [
+            "read_accounting_books",
+            { p_tenant_id: org.tenant, p_legal_entity_id: null },
+          ],
+          [
+            "prepare_native_books",
+            {
+              p_tenant_id: org.tenant,
+              p_legal_entity_id: null,
+              p_expected_preparation: 0,
+              p_answers: ANSWERS,
+              p_attested: true,
+              p_attestation_sha256: "0".repeat(64),
+              p_command_id: randomUUID(),
+              p_correlation_id: randomUUID(),
+            },
+          ],
+          [
+            "abandon_native_books",
+            abandonment(org, { p_legal_entity_id: null }),
+          ],
+          [
+            "approve_native_books",
+            await approval(db, await preparedOrg(db), {
+              p_tenant_id: org.tenant,
+              p_legal_entity_id: null,
+            }),
+          ],
+        ];
+
+        for (const [call, args] of calls) {
+          expect((await callBooks(db, org.finance, call, args)).data).toEqual({
+            outcome: "setup_not_started",
+          });
+        }
+
+        await addEntity(db, org.tenant);
+        await grantAllEntities(db, org.finance);
+
+        for (const [call, args] of calls) {
+          expect((await callBooks(db, org.finance, call, args)).data).toEqual({
+            outcome: "multi_entity_not_ready",
+          });
+        }
+
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+    });
+
+    it("changes no gift, receipt or other record from the preparation to the start", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        await seedTodaysRecords(db, await startedOrg(db));
+        const before = await rowCounts(db);
+        await prepare(db, org);
+        await start(db, org);
+        const after = await rowCounts(db);
+
+        expect(
+          Object.keys(after)
+            .filter((name) => after[name] !== before[name])
+            .filter((name) => !name.includes("staff_session"))
+            .toSorted(),
+        ).toEqual([...TABLES, "public.audit_logs"].toSorted());
+      });
+    });
+
+    it("lets nobody change or remove a destination, preparation or decision, the owner included", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        await start(db, org);
+
+        for (const table of TABLES) {
+          const before = await rowsOf(db, table, [org.tenant]);
+          expect(before).toHaveLength(1);
+
+          for (const sql of [
+            `UPDATE ${table} SET legal_entity_id = legal_entity_id`,
+            `DELETE FROM ${table}`,
+            `TRUNCATE ${table} CASCADE`,
+          ]) {
+            await role(db, null);
+            expect((await attempt(db, sql)).code, sql).toBe("23514");
+            await role(db, "tenant_guard");
+            expect((await attempt(db, sql)).code, sql).toBe("42501");
+          }
+
+          await role(db, null);
+          await db.query("SET LOCAL session_replication_role = replica");
+          expect((await attempt(db, `DELETE FROM ${table}`)).code).toBe(
+            "23514",
+          );
+          await db.query("SET LOCAL session_replication_role = origin");
+          await expect(rowsOf(db, table, [org.tenant])).resolves.toEqual(
+            before,
+          );
+        }
+      });
+    });
+
+    it("closes the tables and helpers to every request role, the service role included", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        const ids = `'${org.tenant}', '${org.entity}'`;
+
+        const closed = [
+          ...TABLES.map((table) => `SELECT * FROM ${table}`),
+          ...TABLES.map((table) => `DELETE FROM ${table}`),
+          `SELECT private.accounting_books_state(${ids})`,
+          `SELECT private.native_books_can_start(${ids})`,
+          `SELECT private.accounting_earlier_activity(${ids})`,
+          `SELECT private.native_books_refusal(${ids})`,
+          `SELECT private.native_books_waiting_for(${ids}, 1, '${org.finance.user}')`,
+          "SELECT private.native_books_attestation()",
+          `SELECT private.native_books_opening('${org.entity}', '{}')`,
+        ];
+
+        for (const sql of closed) {
+          for (const name of ["anon", "service_role"]) {
+            await role(db, name);
+            expect((await attempt(db, sql)).code, `${name}: ${sql}`).toBe(
+              "42501",
+            );
+          }
+
+          expect((await asCaller(db, org.finance, sql)).code, sql).toBe(
+            "42501",
+          );
+        }
+
+        for (const name of ["anon", "service_role"]) {
+          for (const call of BOOKS_CALLS) {
+            await role(db, name);
+            expect(
+              (await attempt(db, booksSql(call), booksParams(call, {}))).code,
+              `${name}: ${call}`,
+            ).toBe("42501");
+          }
+        }
+      });
+    });
+
+    it("answers what an entity holds only for the organization that is entered", async () => {
+      await inTx(db, async () => {
+        const [org, other] = [await startedOrg(db), await startedOrg(db)];
+        await role(db, null);
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          org.tenant,
+        ]);
+        await role(db, "tenant_guard");
+        expect(
+          (
+            await attempt(
+              db,
+              "SELECT private.accounting_earlier_activity($1, $2)",
+              [other.tenant, other.entity],
+            )
+          ).code,
+        ).toBe("42501");
+      });
+    });
+
+    it("keeps one unforked line per entity, each destination dated after the last", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        const { B } = await seedTwoTenants(db);
+
+        const insert = async (over: JsonObject) => {
+          const row = {
+            tenant: org.tenant,
+            sequence: 1,
+            kind: "xero",
+            from: "2026-01-02",
+            replaces: null,
+            replacesFrom: null,
+            preparation: null,
+            outcome: null,
+            ...over,
+          };
+
+          await role(db, null);
+
+          const answer = await attempt(
+            db,
+            `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from,
+               replaces_sequence, replaces_effective_from, native_preparation, native_outcome)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              row.tenant,
+              org.entity,
+              row.sequence,
+              row.kind,
+              row.from,
+              row.replaces,
+              row.replacesFrom,
+              row.preparation,
+              row.outcome,
+            ],
+          );
+
+          return answer.ok ? "stored" : answer.constraint;
+        };
+
+        const next = {
+          sequence: 2,
+          replaces: 1,
+          replacesFrom: "2026-01-02",
+          from: "2026-02-01",
+        };
+
+        await expect(insert({ kind: "sage" })).resolves.toBe(
+          "accounting_destinations_kind_check",
+        );
+        await expect(insert({ sequence: 2 })).resolves.toBe(
+          "accounting_destinations_line_check",
+        );
+        await expect(insert(next)).resolves.toBe(
+          "accounting_destinations_line_fk",
+        );
+        await expect(insert({ kind: "core_ledger" })).resolves.toBe(
+          "accounting_destinations_native_check",
+        );
+        await expect(insert({ preparation: 1 })).resolves.toBe(
+          "accounting_destinations_native_check",
+        );
+        await expect(
+          insert({ kind: "core_ledger", preparation: 1, outcome: "approved" }),
+        ).resolves.toBe("accounting_destinations_approval_fk");
+        await expect(insert({ tenant: B.tenant })).resolves.toBe(
+          "accounting_destinations_root_fk",
+        );
+        await expect(insert({})).resolves.toBe("stored");
+        await expect(insert({})).resolves.toBe("accounting_destinations_pkey");
+        await expect(insert({ ...next, from: "2026-01-02" })).resolves.toBe(
+          "accounting_destinations_line_check",
+        );
+        await expect(
+          insert({ ...next, replacesFrom: "2026-01-01" }),
+        ).resolves.toBe("accounting_destinations_line_fk");
+        await expect(insert({ ...next, sequence: 3 })).resolves.toBe(
+          "accounting_destinations_line_check",
+        );
+        await expect(insert(next)).resolves.toBe("stored");
+      });
+    });
+
+    it("reads the newest destination that has begun, not one that starts later", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        await insertOutsideBooks(db, org, "xero");
+        await insertOutsideBooks(db, org, "quickbooks_online", 2);
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          kind: "quickbooks_online",
+        });
+        await role(db, null);
+        await db.query(
+          `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from, replaces_sequence, replaces_effective_from)
+           SELECT tenant_id, legal_entity_id, 3, 'xero', clock_timestamp() + interval '1 day', sequence, effective_from
+             FROM ${DESTINATIONS} WHERE tenant_id = $1 AND sequence = 2`,
+          [org.tenant],
+        );
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          kind: "quickbooks_online",
+        });
+      });
+    });
+
+    it("never takes an abandoned preparation for an approved one, even from the owner", async () => {
+      await inTx(db, async () => {
+        const org = await preparedOrg(db);
+        await abandon(db, org);
+        await role(db, null);
+        expect(
+          (
+            await attempt(
+              db,
+              `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from, native_preparation, native_outcome)
+               VALUES ($1, $2, 1, 'core_ledger', now(), 1, 'approved')`,
+              [org.tenant, org.entity],
+            )
+          ).constraint,
+        ).toBe("accounting_destinations_approval_fk");
+      });
+    });
+
+    it("asks for accounting.view to read and accounting.manage_setup for the rest, before and after the locks", async () => {
+      await inTx(db, async () => {
+        const { rows } = await db.query(
+          `SELECT p.proname AS name,
+                  ARRAY(SELECT m[1] FROM regexp_matches(p.prosrc, '(accounting[.][a-z_]+)', 'g') AS m) AS asked
+             FROM pg_proc p
+            WHERE p.pronamespace = 'tenant_guard'::regnamespace AND p.proname = ANY($1)
+            ORDER BY 1`,
+          [BOOKS_CALLS],
+        );
+
+        const manage = ["accounting.manage_setup", "accounting.manage_setup"];
+        expect(rows).toEqual([
+          { name: "abandon_native_books", asked: manage },
+          { name: "approve_native_books", asked: manage },
+          { name: "prepare_native_books", asked: manage },
+          { name: "read_accounting_books", asked: ["accounting.view"] },
+        ]);
+      });
+    });
+
+    it("lets no other function read or lock these tables", async () => {
+      await inTx(db, async () => {
+        const { rows } = await db.query(
+          `SELECT n.nspname || '.' || p.proname AS name
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE p.prosrc ~ '(accounting_destinations|accounting_native_|accounting_books_state|accounting_books:)'
+            ORDER BY 1`,
+        );
+
+        expect(rows.map(({ name }) => name)).toEqual([
+          "private.accounting_books_state",
+          "private.accounting_earlier_activity",
+          "private.native_books_refusal",
+          "private.native_books_waiting_for",
+          "tenant_guard.abandon_native_books",
+          "tenant_guard.approve_native_books",
+          "tenant_guard.prepare_native_books",
+          "tenant_guard.read_accounting_books",
+        ]);
+      });
+    });
+
+    it("lets one of two preparations at once through", async () => {
+      await withTwoBookSessions(
+        db,
+        committed,
+        { prepared: false },
+        async ({ org, s1, s2, pid }) => {
+          const two = await preparation(s2, org, { field_offices: "all_usd" });
+          expect((await prepare(s1, org)).data).toMatchObject({
+            outcome: "applied",
+          });
+
+          const waiting = callBooks(
+            s2,
+            org.finance,
+            "prepare_native_books",
+            two,
+          );
+
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          expect((await waiting).data).toEqual(STALE);
+          await s2.query("COMMIT");
+          await expect(bookEffects(db, [org.tenant])).resolves.toEqual({
+            ...NOTHING,
+            preparations: 1,
+            audits: 1,
+          });
+        },
+      );
+    });
+
+    it("starts the books once when two people approve at once", async () => {
+      await withTwoBookSessions(
+        db,
+        committed,
+        { prepared: true },
+        async ({ org, s1, s2, pid }) => {
+          const two = await approval(s2, org);
+          expect((await start(s1, org)).data).toMatchObject({
+            outcome: "applied",
+          });
+
+          const waiting = callBooks(
+            s2,
+            org.finance,
+            "approve_native_books",
+            two,
+          );
+
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          expect((await waiting).data).toEqual(STALE);
+          await s2.query("COMMIT");
+          await expect(bookEffects(db, [org.tenant])).resolves.toMatchObject({
+            destinations: 1,
+            decisions: 1,
+          });
+        },
+      );
+    });
+
+    it.each(["approve", "abandon"] as const)(
+      "lets only the first through when %s comes first",
+      async (first) => {
+        await withTwoBookSessions(
+          db,
+          committed,
+          { prepared: true },
+          async ({ org, s1, s2, pid }) => {
+            const approving = await approval(s2, org);
+
+            const winner =
+              first === "approve"
+                ? await start(s1, org)
+                : await abandon(s1, org);
+
+            expect(winner.data).toMatchObject({ outcome: "applied" });
+
+            const waiting =
+              first === "approve"
+                ? abandon(s2, org)
+                : callBooks(s2, org.finance, "approve_native_books", approving);
+
+            await expect(blockedBy(db, pid)).resolves.toBe(true);
+            await launch(s1, "COMMIT");
+            expect((await waiting).data).toEqual(STALE);
+            await s2.query("COMMIT");
+            await expect(booksOfCommitted(org)).resolves.toMatchObject({
+              state: first === "approve" ? "native" : "not_managed",
+            });
+          },
+        );
+      },
+    );
+
+    const booksOfCommitted = async (org: Parameters<typeof booksOf>[1]) => {
+      await db.query("BEGIN");
+
+      try {
+        return await booksOf(db, org);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    };
+
+    it("refuses the approval when the gift commits first", async () => {
+      await withGiftOnItsWay(
+        db,
+        committed,
+        async ({ org, books, giving, postTheGift }) => {
+          await postTheGift();
+          await giving.query("COMMIT");
+          expect((await start(books, org)).data).toEqual(
+            refused("earlier_activity"),
+          );
+          await books.query("ROLLBACK");
+        },
+      );
+    });
+
+    it("lets a gift be paid and posted while an approval is open, and shows it beside the zero opening", async () => {
+      await withGiftOnItsWay(
+        db,
+        committed,
+        async ({ org, books, giving, postTheGift }) => {
+          expect((await start(books, org)).data).toMatchObject({
+            outcome: "applied",
+          });
+          await giving.query("SET LOCAL lock_timeout = '2s'");
+          await postTheGift();
+          await giving.query("COMMIT");
+          await books.query("COMMIT");
+          await expect(booksOfCommitted(org)).resolves.toMatchObject({
+            state: "native",
+            earlier_activity: ["gifts", "books"],
+          });
+        },
+      );
+    });
+
+    it("lets an approval through while a gift is posting, and shows the gift once it is there", async () => {
+      await withGiftOnItsWay(
+        db,
+        committed,
+        async ({ org, books, giving, postTheGift }) => {
+          await postTheGift();
+          await books.query("SET LOCAL lock_timeout = '2s'");
+          expect((await start(books, org)).data).toMatchObject({
+            outcome: "applied",
+          });
+          await books.query("COMMIT");
+          await giving.query("COMMIT");
+          await expect(booksOfCommitted(org)).resolves.toMatchObject({
+            state: "native",
+            earlier_activity: ["gifts", "books"],
+          });
+        },
+      );
+    });
+  },
+);
