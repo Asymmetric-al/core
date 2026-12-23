@@ -115,9 +115,7 @@ function fingerprintOf(baseline: EngagementSnapshot): string {
 
 function hasInFlightOp(state: EngagementEngineState): boolean {
   return (
-    state.kinds.love.inFlight !== null ||
-    state.kinds.prayer.inFlight !== null ||
-    state.kinds.fire.inFlight !== null
+    state.kinds.love.inFlight !== null || state.kinds.prayer.inFlight !== null
   );
 }
 

@@ -39,7 +39,9 @@ function actionLabel(action: Action, kind: ParkedProviderWorkItem["kind"]) {
     return kind === "event" ? "Retry event" : "Retry operation";
   }
 
-  return action === "adopt" ? "Adopt collection" : "Abandon operation";
+  return action === "adopt"
+    ? "Record verified payment as a gift"
+    : "Abandon operation";
 }
 
 function decisionLabel(action: Action, item: ParkedProviderWorkItem) {

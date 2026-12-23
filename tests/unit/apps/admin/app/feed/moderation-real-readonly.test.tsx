@@ -168,6 +168,24 @@ test("loads server-authorized posts even when the shell identity is unresolved, 
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
 
+test("shows recent comments without claiming a total when another page exists", async () => {
+  serveFeed(
+    vi.fn(async (url: string) => {
+      const data = response(url);
+
+      return Response.json(
+        url.includes("comments")
+          ? { ...data, total: null, nextCursor: "more-comments" }
+          : data,
+      );
+    }),
+  );
+  mount();
+
+  await expect(screen.findByText("Real comment")).resolves.toBeTruthy();
+  expect(screen.getByText(/recent comments.*total unavailable/i)).toBeTruthy();
+});
+
 test("uses staff labels, semantic badges and the shared date formatter", async () => {
   serveFeed(
     vi.fn(async (url: string) => {
@@ -223,6 +241,11 @@ test("shows the review queue (AL-2680) and comments with list ranges, and offers
   ).toBe("true");
   expect(screen.getByText("Real comment")).toBeTruthy();
   expect(screen.getByText("Updates wait for review")).toBeTruthy();
+  expect(
+    screen.getByText(
+      /unless staff have confirmed the missionary’s security level as Standard, the missionary is not marked do not publish and their publication policy publishes it without review\./,
+    ),
+  ).toBeTruthy();
 
   const postsMetric = within(
     screen.getByRole("region", { name: "Moderation summary" }),

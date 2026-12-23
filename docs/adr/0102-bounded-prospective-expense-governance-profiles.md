@@ -1,6 +1,7 @@
 # ADR-0102: Bounded prospective Expense Governance Profiles
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D13)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D13; amended
+2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 ## Context
 
@@ -91,8 +92,10 @@ disclosure of variants and history. Healthy work creates no recurring admin
 task.
 
 Expense approval, Reimbursement Obligation, Field Account Funding Coverage,
-External Payment Occurrence, Phase 20 handoff, Accounting Release, and final
-QBO/Xero truth remain independently authoritative. Phase 20 receives only the
+External Payment Occurrence, Phase 20 handoff, Accounting Release, and the
+final truth of the Legal Entity's books of record _(amended 2026-12-22 by
+ADR-0246; before, "final QBO/Xero truth")_ remain independently authoritative.
+Phase 20 receives only the
 PII-minimized approved and governance-decision lineage its existing contract
 requires, never receipt bytes, policy configuration, approval queues, mutable
 routes, or authority to decide eligibility.

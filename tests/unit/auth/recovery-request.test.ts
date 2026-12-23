@@ -135,7 +135,11 @@ function submit(request: Request) {
   return inRequest(request, POST);
 }
 
-function ask(email: unknown, headers: Record<string, string> = {}) {
+function ask(
+  email: unknown,
+  headers: Record<string, string> = {},
+  extra: Record<string, string> = {},
+) {
   return submit(
     new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
       method: "POST",
@@ -146,7 +150,7 @@ function ask(email: unknown, headers: Record<string, string> = {}) {
         "x-asym-front-visitor": "198.51.100.23",
         ...headers,
       },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, ...extra }),
     }),
   );
 }
@@ -582,6 +586,21 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await settle();
     expect(h.send).not.toHaveBeenCalled();
     expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
+  });
+
+  it("keeps no gift in the browser: only a registration does (FR-102)", async () => {
+    h.token.mockResolvedValueOnce(null);
+
+    const response = await ask(
+      "nobody@example.test",
+      {},
+      { next: "/checkout?fund_id=40000000-0000-4000-8000-000000000001" },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    await expect(response.json()).resolves.toEqual(RECOVERY_SENT);
+    await settle();
   });
 
   it("answers that it cannot send a link right now, before scheduling anything, when the request carries no client address (fix round F6)", async () => {

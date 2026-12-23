@@ -45,31 +45,6 @@ const pinned = (kind, table, text, uses) =>
 
 export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
   {
-    path: "packages/api/src/auth/cleanup-demo-users.ts",
-    references: [
-      pinned(
-        "chain",
-        "missionaries",
-        'supabase.from("missionaries").select("id").eq("profile_id", userId),',
-        ["eq:profile_id"],
-      ),
-      pinned(
-        "chain",
-        "donors",
-        'supabase.from("donors").select("id").eq("profile_id", userId),',
-        ["eq:profile_id"],
-      ),
-      pinned(
-        "chain",
-        "profiles",
-        'supabase.from("profiles").select("tenant_id").eq("id", userId),',
-        ["select:tenant_id"],
-      ),
-    ],
-    reason:
-      "Wave 2A's giving-history check keeps its legacy-column fallback so no login is deleted while any row still names it; the contract drop removes the columns and this fallback together.",
-  },
-  {
     path: "supabase/seed.sql",
     references: [
       pinned("sql-write", "profiles", "INSERT INTO public.profiles (", [

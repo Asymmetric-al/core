@@ -308,6 +308,7 @@ async function withDonorLogin(
     await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
       login,
     ]);
+    await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [login]);
   } catch (error: unknown) {
     cleanupErrors.push(toError(error));
   }

@@ -31,7 +31,7 @@ function save(input: Parameters<typeof saveSupportCannedResponse>[0]) {
     if (init?.method === "POST") {
       const row = await parsePostgrestJsonBody(
         init,
-        z.record(z.string(), z.json()),
+        z.looseObject({ id: z.string(), updated_at: z.string() }),
       );
 
       writes(row);
@@ -71,7 +71,16 @@ describe("canned response shortcode saves", () => {
     await expect(save({ ...input, shortCode: "Follow_Up" })).rejects.toThrow(
       "Use lowercase letters, numbers and hyphens.",
     );
-    expect(writes).toHaveBeenCalledOnce();
+    expect(writes).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        tenant_id: "tenant-a",
+        owner_agent_id: null,
+        short_code: "receipt",
+        title: "Receipt",
+        body_text: "Thank you",
+        body_html: null,
+      }),
+    );
   });
 
   it("rejects a case-insensitive collision for the same owner", async () => {

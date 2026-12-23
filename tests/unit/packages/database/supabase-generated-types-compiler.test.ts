@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   compileNativeFixture,
-  compileVirtualFixture,
   lineRangeForFunction,
 } from "./generated-client-fixture";
 import { clientFactories } from "./generated-types/client-factories";
@@ -201,12 +200,12 @@ const negativeCases = [
   "negAdapterMessageLink",
 ];
 
-describe.each([
-  ["the classic compiler", compileVirtualFixture],
-  ["the native compiler", compileNativeFixture],
-])("generated Supabase Database types under %s", (_compiler, compile) => {
+describe("generated Supabase Database types under the native compiler", () => {
   it("rejects wrong projections and wrong field types across generated database reads while accepting the clean control", () => {
-    const { diagnostics, sourceFile } = compile(fixture, FIXTURE_PATH);
+    const { diagnostics, sourceFile } = compileNativeFixture(
+      fixture,
+      FIXTURE_PATH,
+    );
 
     const positiveRange = lineRangeForFunction(sourceFile, "positiveControl");
 

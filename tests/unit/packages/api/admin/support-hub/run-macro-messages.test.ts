@@ -1,7 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { seedSupportMacro } from "../../../../../../packages/api/tests/fixtures/support-macro";
 import { __resetInMemorySupportHubStore } from "../../../../../../packages/api/src/admin/support-hub/adapter";
 import { runSupportMacroOnServer } from "../../../../../../packages/api/src/admin/support-hub/mutations/run-macro";
+import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 
 afterEach(__resetInMemorySupportHubStore);
 
@@ -25,6 +30,52 @@ test("reports names and honest unavailable team assignment without IDs or implem
     "Skipped: conversations can't be assigned to a team yet.",
   ]);
   expect(result.outcomes[2]?.status).toBe("skipped");
+  expect(result.ok).toBe(true);
+
+  const conversation = await adapter.conversations.get(input.conversationId);
+
+  expect(conversation?.assignee?.id).toBe(agentId);
+  expect(conversation?.labels.map((label) => label.name)).toContain("Receipts");
+});
+
+test("delegates to the tenant-scoped macro RPC by default", async () => {
+  const input = {
+    conversationId: "conversation-secret",
+    macroId: "macro-secret",
+  };
+
+  const result = { ...input, outcomes: [], ok: true };
+  const requests: { path: string; method?: string; body: unknown }[] = [];
+
+  const sessionClient = createFakeSupabaseClient(async (url, init) => {
+    const body: unknown = await new Response(init?.body).json();
+
+    requests.push({
+      path: postgrestRequestUrl(url).pathname,
+      method: init?.method,
+      body,
+    });
+
+    return Response.json(result);
+  });
+
+  await expect(
+    runWithSupportHubRequestContext(
+      { tenantId: "tenant-a", sessionClient },
+      () => runSupportMacroOnServer({ ...input, authorAgentId: "author" }),
+    ),
+  ).resolves.toEqual(result);
+  expect(requests).toEqual([
+    {
+      path: "/rest/v1/rpc/support_run_macro",
+      method: "POST",
+      body: {
+        p_tenant_id: "tenant-a",
+        p_conversation_id: input.conversationId,
+        p_macro_id: input.macroId,
+      },
+    },
+  ]);
 });
 
 test("does not leak adapter errors into action messages", async () => {
@@ -44,5 +95,10 @@ test("does not leak adapter errors into action messages", async () => {
   expect(result.outcomes[0]?.message).toBe(
     "Could not complete this action. Try again.",
   );
+  expect(result.outcomes.map((outcome) => outcome.status)).toEqual([
+    "failed",
+    "ok",
+    "skipped",
+  ]);
   expect(result.ok).toBe(false);
 });

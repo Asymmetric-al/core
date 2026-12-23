@@ -115,7 +115,7 @@ export function GiftHistoryViewSettingsMenu({
               })
             }
           >
-            Receipt / CRM status
+            Receipt status
           </DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

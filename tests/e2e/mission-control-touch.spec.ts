@@ -107,6 +107,69 @@ async function home(page: Page, width: number, height: number) {
 const top = (element: Locator) =>
   element.evaluate((node) => node.getBoundingClientRect().top);
 
+test("a phone opens on the first gift and keeps the jump link in reach with a fund selected", async ({
+  page,
+}) => {
+  const { endpoints } = buildPopulatedBodies();
+  const response = endpoints["GET /api/admin/contributions"];
+  const rows = response.rows.slice(0, 10);
+
+  await page.route(
+    (url) => url.pathname === "/api/admin/contributions",
+    (route) =>
+      route.fulfill({
+        json: { ...response, rows, hasMore: false, nextCursor: null },
+      }),
+  );
+  await page.route("**/api/admin/mission-control/needs-attention**", (route) =>
+    route.fulfill({ json: { items: [], groups: [] } }),
+  );
+  await page.route("**/api/admin/organization-funds/gifts**", (route) =>
+    route.fulfill({
+      json: {
+        fund: null,
+        donationIds: rows.map((row) => row.id),
+        giftCount: rows.length,
+        netGivingCents: 12_345,
+        currencies: ["USD"],
+        completeness: {
+          complete: true,
+          includedGiftCount: rows.length,
+          donationLimit: null,
+        },
+      },
+    }),
+  );
+  const url = new URL(demoTenantPath("/contributions"), adminBaseURL);
+
+  const firstGift = page
+    .getByRole("list", { name: "Gifts" })
+    .getByRole("listitem")
+    .first()
+    .getByRole("button");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url.href);
+  await expect(firstGift).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByRole("region", { name: "Summary" })).toBeInViewport();
+  await expect.soft(firstGift).toBeInViewport({ ratio: 1 });
+  const jump = page.getByRole("link", { name: "Jump to gifts" });
+  await jump.tap();
+  await expect(firstGift).toBeFocused();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  url.searchParams.set("funds", "organization");
+  await page.goto(url.href);
+  await expect(page.getByRole("region", { name: "Fund filter" })).toContainText(
+    "$123.45",
+  );
+  await expect(jump).toBeInViewport({ ratio: 1 });
+  await jump.tap();
+  await expect(firstGift).toBeFocused();
+  await expect(firstGift).toBeInViewport({ ratio: 1 });
+});
+
 test("the gift card keeps fund, amount and receipt in view at narrow widths", async ({
   page,
 }) => {
@@ -259,7 +322,7 @@ test("CRM notes and the location list show full titles on a phone", async ({
   ).toBeVisible();
 });
 
-test("the relationship list can load its second page by touch", async ({
+test("the relationship list shows the first card and loads its second page by touch", async ({
   page,
 }) => {
   const { datasets, endpoints } = buildPopulatedBodies();
@@ -297,12 +360,30 @@ test("the relationship list can load its second page by touch", async ({
     exact: true,
   });
 
-  await expect(list.getByRole("listitem")).toHaveCount(initial.rows.length);
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(initial.rows.length);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(cards.first()).toBeInViewport({ ratio: 1 });
+
+  const toggle = page.getByRole("button", { name: "Relationship summary" });
+  const summary = page.getByRole("region", { name: "Relationship summary" });
+  await expect(summary).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(summary).toBeVisible();
+  await expect(summary.getByText("Monthly commitments")).toBeVisible();
+  await toggle.tap();
+  await expect(summary).toBeHidden();
+  await expect(cards.first()).toBeInViewport({ ratio: 1 });
   await more.tap();
   await expect(list.getByRole("listitem")).toHaveCount(
     datasets.crmRelationships.length,
   );
   await expect(more).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(summary).toBeVisible();
+  await expect(toggle).toBeHidden();
 });
 
 test("Support search keeps the query visible and shows full assignee options", async ({

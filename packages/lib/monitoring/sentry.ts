@@ -64,8 +64,24 @@ export function captureError(
 export function captureMessage(
   message: string,
   level: Sentry.SeverityLevel = "info",
+  context?: Record<string, SentryContextValue>,
 ) {
-  Sentry.captureMessage(message, level);
+  Sentry.captureMessage(
+    message,
+    context === undefined ? level : { level, extra: context },
+  );
+}
+
+export function captureWithoutRequest(capture: () => void) {
+  Sentry.withScope((scope) => {
+    scope.addEventProcessor((event) => {
+      delete event.breadcrumbs;
+      delete event.request;
+
+      return event;
+    });
+    capture();
+  });
 }
 
 export function startTransaction(name: string, op: string) {
