@@ -32,8 +32,6 @@ export const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
 export const BACKUP = `private.storage_bucket_limits_${VERSION}`;
 export const DOC = "docs/security/storage-editor-images.md";
 export const RUNTIME_MAP = "docs/guides/architecture/runtime-map.md";
-export const DIR = "tests/unit/acceptance/issue-2407";
-export const REALSTACK = `${DIR}/editor-images.realstack.acceptance.test.ts`;
 
 /** Editor image bucket (B1); PR (a) adds no bucket. */
 export const BUCKET = "document-uploads";

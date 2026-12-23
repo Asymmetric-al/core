@@ -12,10 +12,10 @@ on every push to `production`, and on the GitHub merge queue's
 `develop` runs only the second of them (see
 [After a commit lands](#after-a-commit-lands)):
 
-| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                        | Target time                        |
-| ----------------- | -------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~7 min (slowest `test-unit` shard) |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                               | ~5–25 min                          |
+| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                          | Target time                        |
+| ----------------- | -------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~7 min (slowest `test-unit` shard) |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                                                 | ~5–25 min                          |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -40,8 +40,9 @@ the commit that lands (AL-3450). The push to `develop` does not start
 | Pull request into `production`                             | run         | run                                                  |
 | Fork pull request                                          | run         | not deferred: required jobs fail at their first step |
 
-The fast checks are `format`, `integrity`, `lint`, `typecheck` and the build a
-change calls for. The long tests are `test-unit`, `acceptance-tests`, every
+The fast checks are `format`, `integrity`, `lint`, `typecheck`, the build a
+change calls for and, only on the pull requests that leave the long tests to
+the queue, [`affected-tests`](#affected-tests). The long tests are `test-unit`, `acceptance-tests`, every
 job of `ci-integration.yml` except `instant-nav` and the production-only
 `e2e-gate`, `api-contract`, and the three `local-supabase*` jobs.
 
@@ -50,8 +51,8 @@ the pull request can join the queue. The merge queue asks for the same eight
 contexts on its own commit, where the jobs do run. The triggers stay
 unfiltered: a workflow that a trigger filter leaves out never reports, and the
 pull request would wait for it. `ci-gate` accepts the skip only when
-`compilation-plan` reports `tests-deferred=true` and both `test-unit` and
-`acceptance-tests` were skipped. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
+`compilation-plan` reports `tests-deferred=true`, both `test-unit` and
+`acceptance-tests` were skipped, and `affected-tests` succeeded. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
 and `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
 
 The queue is now the only place these tests block a merge. Before anyone turns
@@ -125,7 +126,7 @@ Current workflow semantics:
 - A push to `develop` does not run `ci.yml`, compiles nothing and triggers no Vercel deployment. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
 - `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
-- `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), as three matrix shards (`bun run test:unit --no-coverage --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
+- `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), as three matrix shards (`bun run test:unit --no-coverage --shard=<i>/3`) that start when `typecheck` succeeds. In the merge queue the first red shard cancels the others; on every other event each shard finishes. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
 - `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. The required migration and smoke checks are long tests, so a same-repository pull request into `develop` leaves them to the merge queue.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
@@ -214,9 +215,11 @@ Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a cur
 The merge queue runs every unit and acceptance test, the
 database jobs, the browser smoke, the local Supabase jobs and the API contract
 check once, before the change lands. The pull request itself runs only the fast
-checks and the build of the apps a change calls for (every app on a pull
-request into `production`). So a handback or a push needs the checks the change
-itself calls for, and those are the only tests that run before the queue. The rule and its six items are in
+checks, the build of the apps a change calls for (every app on a pull
+request into `production`) and the unit tests that name a changed file
+([`affected-tests`](#affected-tests)). So a handback or a push needs the checks
+the change itself calls for: no browser spec or database suite runs again
+before the queue. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -275,6 +278,10 @@ on standard error the count for each changed file. A file is named:
   setting, search yourself
   (`git grep -l -F -e '"globalEnv"' -- 'tests/**/*.test.ts'`).
 
+A changed JavaScript or TypeScript source file under `apps/` or `packages/`
+also prints the tests in `SOURCE_GUARDS`, which scan all of that source and so
+name no single file. Add a new test of that kind to the list.
+
 `--run` passes the files of the root Vitest configuration to Vitest, started
 as `node` with Vitest's own entry file and no shell, so a path with a space
 arrives whole. It starts nothing when there are none: a bare
@@ -283,8 +290,8 @@ empty list. It prints every other file it found (a browser spec, a test with
 a runner of its own) under "not run here" and does not run it: run each of
 those with its own runner, a browser spec as the next search shows. The
 search cannot see a path that a test builds piece by piece
-(`join("scripts", "release", name)`) or a folder a test reads whole; the
-pins, item 4 of the rule, cover those.
+(`join("scripts", "release", name)`) or a folder a test outside
+`SOURCE_GUARDS` reads whole; the pins, item 4 of the rule, cover those.
 
 **The browser spec that drives a screen you changed.** A browser spec names
 routes and words on the screen, not source files, so the search above does not
@@ -334,7 +341,7 @@ production-targeting push always select full mode:
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 13. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-14. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
+14. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 15. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
 16. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
 17. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
@@ -723,10 +730,19 @@ building again. Reports can contain source code. Turbo excludes the report
 directory from build outputs, including on later builds that reuse the same
 workspace.
 
+### `affected-tests`
+
+- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`: the tests the pull request changed, every root Vitest file and oracle file that names a file it changed, and the tests that scan all app and package source (`SOURCE_GUARDS` in the script) when it changes such a source file. It is the search in [Local checks before a handback](#local-checks-before-a-handback).
+- _When it runs:_ Only on a same-repository pull request that leaves the long tests to the merge queue. Everywhere else the whole suites run and this job is skipped.
+- _Gate:_ `ci-gate` needs it. On those pull requests any result but `success` fails `ci-gate`, so the change cannot join the queue.
+- _Why it exists:_ On 22 and 23 December 2026 several changes entered the queue with a failing unit test that named a file they had changed, or that scans the source. Each removed itself from the queue about 10 to 15 minutes later and restarted the changes behind it (AL-3450).
+- _What it does not cover:_ Browser specs, database suites and the API contract check, a test that reaches a changed file only through other files, and a clash with a change that landed after the branch was last updated. The merge queue covers those.
+- _Debug locally:_ `node scripts/verify/tests-naming-changes.mjs --run`.
+
 ### `test-unit`
 
 - _What it checks:_ Runs `bun run test:unit --no-coverage` (Vitest, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each event that runs the long tests runs all of these files. Fork pull requests skip this job, a same-repository pull request leaves it to the merge queue, and there is no changed-path filter.
-- _Shards:_ A matrix of three jobs (`test-unit (1)` to `test-unit (3)` in the checks list), each running `bun run test:unit --no-coverage --shard=<i>/3`. Vitest assigns files to shards by a hash of their path, in equal counts, so each file runs in exactly one shard; `tests/unit/scripts/unit-test-shards.test.ts` checks that against Vitest's own assignment. `fail-fast: false` lets every shard finish, so one red shard cannot hide another's failures. `ci-gate` needs `test-unit` and requires `"unit": "success"`; a matrix job's result is `success` only when every shard succeeded.
+- _Shards:_ A matrix of three jobs (`test-unit (1)` to `test-unit (3)` in the checks list), each running `bun run test:unit --no-coverage --shard=<i>/3`. Vitest assigns files to shards by a hash of their path, in equal counts, so each file runs in exactly one shard; `tests/unit/scripts/unit-test-shards.test.ts` checks that against Vitest's own assignment. In the merge queue `fail-fast` is on, so the first red shard cancels the others and `ci-gate` fails once its remaining jobs finish, usually `build` and `acceptance-tests` within five minutes of the start; on every other event it is off and each shard finishes (AL-3450). In 24 queue groups with a unit failure on 22 and 23 December 2026, none had a failure in more than one shard. The shards wait for `typecheck` (median 1.6 minutes), so a compile error fails `ci-gate` without waiting for them. `ci-gate` needs `test-unit` and requires `"unit": "success"`; a matrix job's result is `success` only when every shard succeeded.
 - _Timing:_ Unsharded, the job took 795–1,222 s on the last five develop pushes (test step median about 971 s, with the acceptance directory). Modelled from the per-file times of three of those runs, each shard job takes about 5–7.5 minutes, of which setup (checkout, canvas packages, Node, Bun, install) is about 1.3–1.5 minutes, against about 12–18 minutes for one job without the acceptance directory. Each shard repeats the setup and GitHub rounds each job up to a whole minute, so billed minutes for `test-unit` rise from about 12–18 to about 17–23 per run; the repository is public, so hosted minutes are free. Real timings come from the first PR run.
 - _Coverage:_ The shards collect none (AL-3537): each report covered only the files its shard ran, and nothing merged or read them. `bun run test:unit` without `--no-coverage` still collects it.
 - _Why it exists:_ Validates pure logic, utilities, and shared package behaviour without a browser or network.
@@ -808,7 +824,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ### `test-e2e-smoke` (no `needs`; starts beside `migrate`)
 
-- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data. Playwright Chromium is installed before either dev server starts, so `bunx` does not mutate the module graph while Turbopack is compiling. The job then starts `apps/donor` on port 3005 with `E2E_AUTH_BYPASS=true` and `E2E_AUTH_TENANT_ID` set to the seed's demo organization (the demo login refuses with `503` without a canonical value), waits until `/api/health` and `/api/auth/demo-account` both succeed, starts `apps/admin` on port 3030, waits for admin `/api/health`, and runs the bounded Playwright smoke suite via `bun run test:e2e:smoke` (demo auth preflight, usability smoke, donate, upload-crop under the donor-auth project, and Support Hub smoke). The job has a 25-minute cap, the Playwright smoke step has a 15-minute cap, and on failure it prints the dev-server logs and uploads `playwright-report/` as `playwright-smoke-report`.
+- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data. Playwright Chromium is installed before either dev server starts, so `bunx` does not mutate the module graph while Turbopack is compiling. The job then starts `apps/donor` on port 3005 with `E2E_AUTH_BYPASS=true` and `E2E_AUTH_TENANT_ID` set to the seed's demo organization (the demo login refuses with `503` without a canonical value), waits until `/api/health` and `/api/auth/demo-account` both succeed, starts `apps/admin` on port 3030, waits for admin `/api/health`, and runs the bounded Playwright smoke suite via `bun run test:e2e:smoke` (demo auth preflight, usability smoke, donate, Support Hub smoke, `auth-state-setup`, `tenant-scope-read`, and upload-crop under the donor-auth project). The job has a 25-minute cap, the Playwright smoke step has a 15-minute cap, and on failure it prints the dev-server logs and uploads `playwright-report/` as `playwright-smoke-report`.
 - _Why it does not wait:_ It applies its own migrations and seed and starts its
   own servers, so it depends on neither `migrate` nor `smoke`. Running beside
   them makes the required path its own length (about five minutes) instead of

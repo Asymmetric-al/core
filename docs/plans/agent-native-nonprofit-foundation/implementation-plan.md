@@ -111,13 +111,14 @@ These go beyond what Core had accepted. Each is an addition. What stands beside 
   expenses, cash flows, issued statements, openings in mid-year, leaving and returning, and agents.
 - **A limit people must see.** An entity that banks cash and checks cannot close a year in Core until Phase 15 ships (#758).
 
-### 4.2 Agents get their own narrow way into the database
+### 4.2 Agents act on their owner's live rights, and never past them
 
-ADR-0225 gives each runtime one database role and has none for agents. An agent that used a person's own token would carry
-all of that person's rights past every limit. So agents get one role that can run only listed commands and readers. The owner
-approved this on 22 December 2026 with the earlier version of this plan. It needs one row in ADR-0225, one sentence in ADR-0224
-and one dated line in ADR-0238, whose title says that assistance acts on the token of the person it serves. All three come with
-#2310. What ADR-0238 protects stays: agents call the same commands as people, under the same policies, with no lane of their own.
+An agent's rights are its own grants limited by what its owner may do at that moment (`authz.assignment_capabilities`). #2310 builds
+that rule and two empty, closed tables. It adds no database role.
+
+An earlier version of this plan gave agents a database role of their own, together with #2310. ADR-0224, ADR-0225 and ADR-0238 allow
+none today: an agent acts through the caller's token and has no lane of its own. If a role is still wanted when the first agent reader
+is built, #2898 proposes it with its own changes to those three records. Until then the accepted text stands.
 
 ### 4.3 A donor or missionary confirms what their own agent prepared
 
@@ -150,12 +151,15 @@ code and the open pull requests again, because Core moves every day.
 
 **Missionary workspace**
 
-1. Repairs: #3542, #3535, #2070 (lists and a task saved once), then #3540. #3548 waits for the answer in section 8.
+1. Repairs: #3542, #3535, #2070 (lists and a task saved once), then #3540. #3548: the late-gift alert and the
+   filters that can never be right go, and the goal message is reworded.
 2. #3534, first part: a person who gave can read updates meant for partners.
 3. #2069: record what already landed (ADR-0227) and release the blockers that no longer apply. Then #2147, #2145 and #2141.
 4. #2350: an opt-out from one list stays with that list. It comes before the first newsletter.
 5. Newsletters: #2112, #2113, #2114, #2115, #2116, #2117, then #2380 and #2381, after the renderer of #878. The present mail
    gateway already does part of what #2112, #2113 and #2117 wait for, so their text and blockers are corrected first.
+   A missionary may send without a second person only where the organization publishes after checks and staff reviewed the worker
+   as standard. Everyone else waits for staff, and nobody approves their own.
 
 **Giving and receipts**
 
@@ -163,8 +167,9 @@ code and the open pull requests again, because Core moves every day.
 2. #575, then #578: what the donor received, a default for each issuer, and the wording on today's receipt until #961
    replaces that document.
 3. #573: the date facts of each contribution.
-4. #3547: finance and administrators see the donor of every monthly gift. The rule for other staff waits for section 8.
-5. #813: pause, skip and restart, once it is released (section 8).
+4. #3547: finance and administrators see the donor of every confirmed monthly gift (PR #3614). Other staff follow the donor export
+   rule, gift by gift. Restricted people stay hidden from everyone.
+5. #813: skip, pause and resume a monthly gift, then restart a stopped one as a new gift. The Stripe test-mode run comes first.
 
 **Accounting**
 
@@ -191,8 +196,10 @@ code and the open pull requests again, because Core moves every day.
 
 **Support and mail**
 
-1. #1656 and #2677: an administrator creates an inbox and marks a staff member as an agent on a screen.
-2. #553 without care, then #554, then #897, then #1743.
+1. #553 without care, then #554, then #897, then #1743.
+2. Then #1806, #1835 and #1668: an administrator sets up addresses, named inboxes and who covers them. These wait for #1743 on
+   purpose. A setup screen before it would need the placeholder addresses the accepted text forbids, and staff could write
+   replies that never leave Core.
 3. Every sender goes through the one gateway. There is no second queue.
 
 **Files and imports**
@@ -204,10 +211,11 @@ code and the open pull requests again, because Core moves every day.
 
 **Agents**
 
-1. #2310 with three changes to its text: the live ceiling comes from `authz.assignment_capabilities`, the audit row names the
-   agent and its owner, and #2282 and #2288 no longer block it. Agents owned by staff come first, because donors and
-   missionaries hold almost no capabilities of their own yet.
-2. #2311 and #2259, once they are released (section 8): a right that ends while work waits stops the work.
+1. #2310 as changed by its spec r2: the live ceiling comes from `authz.assignment_capabilities`, the audit row can name the agent
+   and its owner, and #2282 and #2288 no longer block it. Agents owned by staff come first, because donors and missionaries hold
+   almost no capabilities of their own yet. Code starts when the ticket is marked `Ready`.
+2. #2259 after a short spec: a right that ends while work waits stops the work. #2311 waits for its own blockers (#2683, #2284,
+   #2285, #2294, #2297, #666) and a new spec.
 3. #2898 in slices: the registry with its first real commands, then the MCP endpoint, the `asym` command line, limits and the
    console. An action opens to agents only after people can do it. Care and Support stay closed to agents until ADR-0240's
    clearance is met and somebody opens them on purpose.
@@ -258,16 +266,17 @@ These have a place in the roadmap and are not part of this order: a paid seat at
 (Phase 15), the deeper donor dashboard (Phase 25), generated documents (Phase 18), and Asym's own billing (Phase 45). Shared
 meaning for other kinds of nonprofit is not planned.
 
+Running Core on an organization's own servers: the license already allows it. A supported installation, with a guide, upgrades and
+help, is not planned yet and has no phase (owner, 23 December 2026).
+
 ## 8. Questions for the owner
 
-None of them holds up the first slices of 5.1. Until an answer comes, the accepted text stands and the ticket waits.
+The owner answered the seven earlier questions on 23 December 2026, on the condition that each answer agrees with the accepted text and
+the tickets. The answers are in 5.2 and 7 and on the tickets (#2310, #2259, #2117, #2112, #2121, #813, #3547, #3548, #2898). Three points
+are left. None of them holds up other work.
 
-| Question                                                                    | Why it is open                                                                                                                         | Recommended                                                                                                             |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| May the only person in an office review and send their own newsletter?      | #2117 asks for a second person every time. The accepted Phase 28 text and ADR-0121 ask for less                                        | Yes, where the organization's own review choice allows it. Sensitive and not yet reviewed workers always wait for staff |
-| May pausing, skipping and restarting a monthly gift be built?               | #813 waits for a founder decision by its own text                                                                                      | Yes                                                                                                                     |
-| May agent identity and the stop on ended rights be built?                   | #2310 and #2311 are "preparation only" until marked `Ready`. #2259 has an open question on how a background worker reads an assignment | Yes, #2310 first, with the changes in 5.2                                                                               |
-| Which staff may see who gives monthly, beside finance and administrators?   | #3547 leaves it to the owner                                                                                                           | The rule that already applies to donor exports                                                                          |
-| May the late-gift alert and the filters that can never be right be removed? | #3548 asks the owner to confirm                                                                                                        | Yes                                                                                                                     |
-| Where do agents and the API connect?                                        | ADR-0240 says the organization's own domain. `adopt-tenant-owned-domains` still lists it as open                                       | The organization's domain, with a Core address until it is verified. Needed when the MCP endpoint is built              |
-| Is running Core on an organization's own servers a promise?                 | No accepted text says so                                                                                                               | A later line in the roadmap                                                                                             |
+| Question                                                                                    | Why it is open                                                                                                                                   | Until it is answered                                      |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| Who releases #2310?                                                                         | Its text says building starts only after Blake marks it `Ready`                                                                                  | No agent code                                             |
+| May an organization without a verified domain use an address on a Core name for its agents? | The platform-surfaces contract and ADR-0240 put agent and API access on the organization's own domain only. A Core address changes accepted text | Agents connect on the organization's verified domain only |
+| Should asym.app say what self-hosting includes today?                                       | The site offers self-hosting, and Core has no installation guide, upgrades or support for it                                                     | The site stays as it is                                   |
