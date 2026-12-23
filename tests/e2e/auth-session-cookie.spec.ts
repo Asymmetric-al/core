@@ -206,11 +206,13 @@ test.beforeEach(({ page }) => {
   let openingDocument = false;
 
   page.on("request", (request) => {
-    openingDocument ||= request.isNavigationRequest();
-
     if (new URL(request.url()).pathname.startsWith("/api/")) {
       underWay.add(request);
     }
+  });
+  page.on("response", (response) => {
+    const redirects = response.status() >= 300 && response.status() < 400;
+    openingDocument ||= response.request().isNavigationRequest() && !redirects;
   });
   page.on("requestfinished", (request) => underWay.delete(request));
   page.on("requestfailed", (request) => underWay.delete(request));
