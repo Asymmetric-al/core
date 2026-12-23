@@ -119,6 +119,10 @@ Two examples of reading a green check correctly:
   payment. Only `bun run proof:giving:stripe-test` runs Level 2
   (`GIVING_STRIPE_TEST_PROOF=1`, Stripe test accounts): a Stripe test-mode
   payment and a readback of the paid row.
+  `bun run proof:recurring-controls:stripe-test`
+  (`RECURRING_CONTROLS_STRIPE_TEST_PROOF=1`, one connected account marked
+  `core_proof`) runs the monthly gift controls' own Stripe adapter on test
+  clocks and checks what Stripe does with a skipped date.
   No browser journey follows a gift across surfaces: gift, refund and posting
   continuity rest on the API unit suites and the `issue-2681/wp8b-*`
   real-stack suites.
