@@ -1338,6 +1338,264 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("a move finds no inbox, conversation or batch of another organization", () =>
+      inTx(async () => {
+        const reason = "Valid move reason";
+
+        const moves: [string, object][] = [
+          [
+            `support_move_conversation('${allIds.TA}', '${CONV_A1}', '${INBOX_B1}', '${reason}', true)`,
+            { status: "failed", code: "destination_not_found" },
+          ],
+          [
+            `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A1}'], '${INBOX_B1}', '${reason}', true)`,
+            {
+              batchOperationId: null,
+              moved: 0,
+              failed: 1,
+              items: [{ status: "failed", code: "destination_not_found" }],
+            },
+          ],
+          [
+            `support_move_conversation('${allIds.TA}', '${CONV_B1}', '${INBOX_A2}', '${reason}', true)`,
+            { status: "failed", code: "conversation_not_found" },
+          ],
+          [
+            `support_bulk_move_conversations('${allIds.TA}', array['${CONV_B1}'], '${INBOX_A2}', '${reason}', true)`,
+            {
+              moved: 0,
+              failed: 1,
+              items: [{ status: "failed", code: "conversation_not_found" }],
+            },
+          ],
+          [
+            `support_retry_bulk_move('${allIds.TA}', '${allIds.batchB1}', true)`,
+            { status: "nothing_to_retry" },
+          ],
+        ];
+
+        for (const [call, answer] of moves) {
+          await expect(runMove(call), call).resolves.toMatchObject(answer);
+        }
+
+        const conversations = await db.query(
+          `select id, inbox_id from public.support_conversations where id = any($1) order by id`,
+          [[CONV_A1, CONV_B1]],
+        );
+
+        expect(conversations.rows).toEqual([
+          { id: CONV_A1, inbox_id: INBOX_A1 },
+          { id: CONV_B1, inbox_id: INBOX_B1 },
+        ]);
+      }));
+
+    const MOVE_REASON = "Valid move reason";
+
+    const moveBothOneByOne = async () => {
+      const answers = [];
+
+      for (const conversation of [CONV_A1, CONV_A2]) {
+        answers.push(
+          await runMove(
+            `support_move_conversation('${allIds.TA}', '${conversation}', '${INBOX_A2}', '  ${MOVE_REASON} ', true)`,
+          ),
+        );
+      }
+
+      return { answers, batchOperationId: null };
+    };
+
+    const moveBothInBulk = async () => {
+      const batch = await runMove(
+        `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A1}', '${CONV_A2}'], '${INBOX_A2}', '  ${MOVE_REASON} ', true)`,
+      );
+
+      return {
+        answers: [batch],
+        batchOperationId: readText(batch.batchOperationId),
+      };
+    };
+
+    const retryBothTwice = async () => {
+      const batchOperationId = randomUUID();
+
+      await db.query(
+        `insert into public.support_bulk_move_operations (id, tenant_id, destination_inbox_id, reason, items, status)
+         values ($1, $2, $3, $4, $5, 'partial')`,
+        [
+          batchOperationId,
+          allIds.TA,
+          INBOX_A2,
+          MOVE_REASON,
+          JSON.stringify(
+            [CONV_A1, CONV_A2].map((conversationId) => ({
+              conversationId,
+              status: "failed",
+              code: "move_failed",
+            })),
+          ),
+        ],
+      );
+
+      const retry = `support_retry_bulk_move('${allIds.TA}', '${batchOperationId}', true)`;
+
+      return {
+        answers: [await runMove(retry), await runMove(retry)],
+        batchOperationId,
+      };
+    };
+
+    it.each([
+      {
+        kind: "single move",
+        move: moveBothOneByOne,
+        expected: [
+          { status: "moved", assigneeCleared: false },
+          { status: "moved", assigneeCleared: true },
+        ],
+        isRetry: false,
+      },
+      {
+        kind: "bulk move",
+        move: moveBothInBulk,
+        expected: [
+          {
+            status: "completed",
+            moved: 2,
+            failed: 0,
+          },
+        ],
+        isRetry: false,
+      },
+      {
+        kind: "bulk move retry",
+        move: retryBothTwice,
+        expected: [
+          { status: "retried", moved: 2, failed: 0 },
+          { status: "nothing_to_retry" },
+        ],
+        isRetry: true,
+      },
+    ])(
+      "a $kind keeps an active assignee, clears an inactive one and records both sides in the audit log",
+      ({ move, expected, isRetry }) =>
+        inTx(async () => {
+          const { answers, batchOperationId } = await move();
+
+          expect(answers).toMatchObject(expected);
+
+          const conversations = await db.query(
+            `select id, inbox_id, assignee_agent_id, status, priority
+               from public.support_conversations
+              where tenant_id = $1 and id = any($2) order by id`,
+            [allIds.TA, [CONV_A1, CONV_A2]],
+          );
+
+          expect(conversations.rows).toEqual([
+            {
+              id: CONV_A1,
+              inbox_id: INBOX_A2,
+              assignee_agent_id: AGENT_DEV,
+              status: "open",
+              priority: "normal",
+            },
+            {
+              id: CONV_A2,
+              inbox_id: INBOX_A2,
+              assignee_agent_id: null,
+              status: "resolved",
+              priority: "high",
+            },
+          ]);
+
+          const log = await db.query(
+            `select conversation_id, verb, metadata
+               from public.support_audit_log
+              where tenant_id = $1 and conversation_id = any($2)
+                and verb in ('conversation_moved', 'conversation_moved_out')
+              order by conversation_id, verb`,
+            [allIds.TA, [CONV_A1, CONV_A2]],
+          );
+
+          const shared = {
+            sourceInboxId: INBOX_A1,
+            destinationInboxId: INBOX_A2,
+            reason: MOVE_REASON,
+            batchOperationId,
+            isRetry,
+          };
+
+          const kept = {
+            ...shared,
+            assigneeCleared: false,
+            previousAssigneeId: null,
+            retained: { status: "open", priority: "normal" },
+          };
+
+          const cleared = {
+            ...shared,
+            assigneeCleared: true,
+            previousAssigneeId: AGENT_INACT,
+            retained: { status: "resolved", priority: "high" },
+          };
+
+          expect(log.rows).toMatchObject([
+            {
+              conversation_id: CONV_A1,
+              verb: "conversation_moved",
+              metadata: { ...kept, marker: "moved_from" },
+            },
+            {
+              conversation_id: CONV_A1,
+              verb: "conversation_moved_out",
+              metadata: { ...kept, marker: "moved_to" },
+            },
+            {
+              conversation_id: CONV_A2,
+              verb: "conversation_moved",
+              metadata: { ...cleared, marker: "moved_from" },
+            },
+            {
+              conversation_id: CONV_A2,
+              verb: "conversation_moved_out",
+              metadata: { ...cleared, marker: "moved_to" },
+            },
+          ]);
+        }),
+    );
+
+    it("a bulk move retry counts a conversation that is already in the inbox as moved and logs nothing more", () =>
+      inTx(async () => {
+        await expect(
+          runMove(
+            `support_move_conversation('${allIds.TA}', '${CONV_A1}', '${INBOX_A2}', 'Moved by staff', false)`,
+          ),
+        ).resolves.toMatchObject({ status: "moved" });
+
+        await expect(
+          runMove(
+            `support_retry_bulk_move('${allIds.TA}', '${allIds.batchA1}', false)`,
+          ),
+        ).resolves.toMatchObject({
+          status: "retried",
+          moved: 1,
+          failed: 0,
+          items: [{ conversationId: CONV_A1, status: "moved" }],
+        });
+
+        const log = await db.query(
+          `select metadata ->> 'reason' as reason from public.support_audit_log
+            where tenant_id = $1 and conversation_id = $2
+              and verb in ('conversation_moved', 'conversation_moved_out')`,
+          [allIds.TA, CONV_A1],
+        );
+
+        expect(log.rows).toEqual([
+          { reason: "Moved by staff" },
+          { reason: "Moved by staff" },
+        ]);
+      }));
+
     describe("two concurrent committed sessions", () => {
       const s1 = new Client({ connectionString: ADMIN_URL });
       const s2 = new Client({ connectionString: ADMIN_URL });

@@ -2,7 +2,6 @@ import { APPROVE_CORRECTION_CAPABILITY } from "./action-capabilities";
 import { isHighRiskContributionAction } from "./policy";
 import { CONTRIBUTION_ACTION_TYPES } from "./types";
 import type { ContributionActionType } from "./types";
-import { ApiHttpError } from "../../shared/api-http-error";
 
 export type CorrectionApprovalOwnershipMode =
   | "no_approval_required"
@@ -101,36 +100,4 @@ export function correctionRequiresApproval(input: {
     policy.ownershipMode === "separation_of_duties" ||
     !actorCapabilities.includes(APPROVE_CORRECTION_CAPABILITY)
   );
-}
-
-/**
- * Server-side approver check (ADR-CD-025). Separation of duties means the
- * requester can never approve or reject their own high-risk correction.
- */
-export function assertCanDecideCorrectionRequest(input: {
-  policy: CorrectionApprovalPolicy;
-  request: { requestedByProfileId: string | null };
-  deciderProfileId: string | null;
-  deciderCapabilities: string[];
-}): void {
-  if (
-    !input.deciderCapabilities.includes("contributions.approve_corrections")
-  ) {
-    throw new ApiHttpError(
-      403,
-      "Forbidden: requires contributions.approve_corrections",
-    );
-  }
-
-  if (
-    input.policy.ownershipMode === "separation_of_duties" &&
-    input.request.requestedByProfileId !== null &&
-    input.deciderProfileId !== null &&
-    input.request.requestedByProfileId === input.deciderProfileId
-  ) {
-    throw new ApiHttpError(
-      403,
-      "You cannot approve or reject your own correction request. Another approver must decide it.",
-    );
-  }
 }
