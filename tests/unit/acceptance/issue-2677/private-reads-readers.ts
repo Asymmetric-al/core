@@ -373,6 +373,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
   post_comments_for_reader: "comments on an update the caller may read",
+  preview_recurring_pause:
+    "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_policy:
@@ -433,6 +435,7 @@ export const CHANGES_SOMETHING = {
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
+  pause_recurring_gift: RECURRING,
   pin_organization_fund: FUND,
   platform_eve_retention_claim_artifact: REPLAY,
   platform_eve_retention_finalize_artifact: REPLAY,
@@ -448,6 +451,7 @@ export const CHANGES_SOMETHING = {
   request_receipt_resends: "asks for receipts to be sent again",
   request_site_publish: "publishes a site",
   resolve_gift_hold: "settles a hold on a gift",
+  resume_recurring_gift: RECURRING,
   review_staged_gift_allocations: "changes where a waiting gift goes",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { z } from "zod";
 
 import { AuthClient } from "@supabase/supabase-js";
@@ -12,12 +13,15 @@ import { offlineFetch } from "../../../../../packages/api/tests/unit/offline-sup
 import { callerHeaders, rpcFetch } from "../admin/organization-funds-fixture";
 import type { Caller } from "../admin/organization-funds-fixture";
 import type { DonorRecurringRpc } from "../../../../../packages/api/src/donor-portal/recurring";
+import { recurringDispatch } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 import * as routes from "../../../../../packages/api/src/donor-portal";
 
 import {
   createSetupAdapter,
   donorRecurring,
 } from "../../../../../packages/api/src/donor-portal/recurring";
+
+let send: MockInstance<typeof recurringDispatch.sendOperation>;
 
 const tenantId = randomUUID();
 const groupId = randomUUID();
@@ -48,6 +52,12 @@ const parkedStop = {
   status: "stop_pending",
   revision: 3,
 };
+
+beforeEach(() => {
+  send = vi
+    .spyOn(recurringDispatch, "sendOperation")
+    .mockResolvedValue(undefined);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -288,7 +298,10 @@ function signIn(role: "staff" | "donor") {
   const transport = rpcFetch(caller, rpc);
   const requests = offlineFetch((_url, outgoing) => transport(outgoing));
 
-  function request(path: string, body?: Record<string, string | number>) {
+  function request(
+    path: string,
+    body?: Record<string, string | number | null>,
+  ) {
     return new NextRequest(`http://localhost/api/donor/recurring${path}`, {
       method: body ? "POST" : "GET",
       headers: {
@@ -322,6 +335,30 @@ test.each([
     routes.skipRecurringGift,
     `/${groupId}/skip`,
     { revision: 2, key, date: "2027-02-10" },
+  ],
+  [
+    "pause",
+    routes.pauseRecurringGift,
+    `/${groupId}/pause`,
+    { revision: 2, key, startsOn: "2027-02-11", resumesOn: "2027-09-01" },
+  ],
+  [
+    "pause review",
+    routes.previewRecurringPause,
+    `/${groupId}/pause`,
+    undefined,
+  ],
+  [
+    "resume",
+    routes.resumeRecurringGift,
+    `/${groupId}/resume`,
+    { revision: 2, key, endsOn: "2027-04-01" },
+  ],
+  [
+    "resume review",
+    routes.previewRecurringResume,
+    `/${groupId}/resume`,
+    undefined,
   ],
   [
     "setup",
@@ -610,5 +647,227 @@ test("rejects a malformed monthly gift cursor before calling the database", asyn
   const { request, rpc } = signIn("donor");
   const response = await routes.getDonorRecurring(request("?after=not-an-id"));
   expect(response.status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+const plan = {
+  action: "pause",
+  revision: 2,
+  starts_on: "2027-02-11",
+  resumes_on: "2027-09-01",
+  ends_on: null,
+  today_goes_through: true,
+  today_stays_paused: false,
+  first_paused: "2027-03-10",
+  paused_count: 6,
+  paused_dates: ["2027-03-10"],
+  next_dates: ["2027-09-10", "2027-10-10", "2027-11-10"],
+  final_date: null,
+};
+
+const sentOp = randomUUID();
+
+const pauseBody = {
+  revision: 2,
+  key,
+  startsOn: "2027-02-11",
+  resumesOn: "2027-09-01",
+};
+
+const resumeBody = { revision: 2, key, endsOn: "2027-04-01" };
+
+test.each([
+  {
+    name: "a pause with an end date",
+    handler: routes.pauseRecurringGift,
+    path: "pause",
+    body: pauseBody,
+    command: "pause_recurring_gift",
+    args: { p_starts_on: "2027-02-11", p_resumes_on: "2027-09-01" },
+  },
+  {
+    name: "a pause without an end date",
+    handler: routes.pauseRecurringGift,
+    path: "pause",
+    body: { ...pauseBody, resumesOn: null },
+    command: "pause_recurring_gift",
+    args: { p_starts_on: "2027-02-11", p_resumes_on: null },
+  },
+  {
+    name: "a resume",
+    handler: routes.resumeRecurringGift,
+    path: "resume",
+    body: resumeBody,
+    command: "resume_recurring_gift",
+    args: { p_ends_on: "2027-04-01" },
+  },
+])(
+  "asks for $name on the donor's own session and sends it at once",
+  async ({ handler, path, body, command, args }) => {
+    vi.stubEnv("GUEST_GIVING_ENABLED", "false");
+    const { request, rpc } = signIn("donor");
+    rpc.mockResolvedValueOnce({
+      data: {
+        group_id: groupId,
+        op_id: sentOp,
+        outcome: "queued",
+        revision: 3,
+      },
+      error: null,
+    });
+
+    const response = await handler(request(`/${groupId}/${path}`, body), {
+      params: Promise.resolve({ groupId }),
+    });
+
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toEqual({ revision: 3 });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(command, {
+      p_tenant: tenantId,
+      p_group: groupId,
+      p_rev: 2,
+      p_key: key,
+      ...args,
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(sentOp);
+  },
+);
+
+test("records a pause that needs nothing at Stripe without sending anything", async () => {
+  const { portal, rpc, dispatch } = fixture();
+
+  const recorded = {
+    outcome: "recorded",
+    group_id: groupId,
+    revision: 3,
+    op_id: null,
+  };
+
+  rpc.mockResolvedValueOnce({ data: recorded, error: null });
+
+  await expect(portal.pause(groupId, pauseBody)).resolves.toEqual(recorded);
+  expect(dispatch.sendOperation).not.toHaveBeenCalled();
+});
+
+test("keeps a requested pause when it cannot be sent at once", async () => {
+  const { portal, dispatch } = fixture();
+  dispatch.sendOperation.mockRejectedValueOnce(new Error("offline"));
+
+  await expect(portal.pause(groupId, pauseBody)).resolves.toMatchObject({
+    outcome: "queued",
+    revision: 3,
+  });
+});
+
+test.each([
+  [
+    routes.previewRecurringPause,
+    "pause?resumesOn=2027-09-01",
+    "pause",
+    "2027-09-01",
+  ],
+  [routes.previewRecurringPause, "pause", "pause", null],
+  [routes.previewRecurringResume, "resume", "resume", null],
+] as const)(
+  "answers the review of %s %s from the database and changes nothing",
+  async (handler, path, action, resumesOn) => {
+    const { request, rpc, stripe } = signIn("donor");
+    rpc.mockResolvedValueOnce({ data: { ...plan, action }, error: null });
+
+    const response = await handler(request(`/${groupId}/${path}`), {
+      params: Promise.resolve({ groupId }),
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ...plan, action });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("preview_recurring_pause", {
+      p_tenant: tenantId,
+      p_group: groupId,
+      p_action: action,
+      p_resumes_on: resumesOn,
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(stripe).not.toHaveBeenCalled();
+  },
+);
+
+const pauseBusy =
+  "An earlier change to this gift is still being confirmed, so nothing was changed. Try again later.";
+
+test.each([
+  [
+    "recurring_pause_date_invalid",
+    "22023",
+    400,
+    "Choose a later day to resume.",
+  ],
+  [
+    "recurring_pause_unchanged",
+    "22023",
+    400,
+    "This gift is already paused that way.",
+  ],
+  ["recurring_not_paused", "55000", 409, "This gift is not paused any more."],
+  ["recurring_change_unsendable", "55000", 409, pauseBusy],
+  [
+    "Monthly gift changed",
+    "40001",
+    409,
+    "This gift has changed. Reload before trying again.",
+  ],
+  ["Unknown gift", "P0002", 404, "Monthly gift not found."],
+])(
+  "answers a pause or resume refused with %s in plain words",
+  async (message, code, status, words) => {
+    const { portal, rpc, dispatch } = fixture();
+    rpc.mockResolvedValue({ data: null, error: { code, message } });
+
+    await expect(portal.pause(groupId, pauseBody)).rejects.toMatchObject({
+      status,
+      message: words,
+    });
+    await expect(portal.resume(groupId, resumeBody)).rejects.toMatchObject({
+      status,
+      message: words,
+    });
+    expect(dispatch.sendOperation).not.toHaveBeenCalled();
+  },
+);
+
+test("says why a paused gift cannot be skipped", async () => {
+  const { portal, rpc } = fixture();
+  rpc.mockResolvedValueOnce({
+    data: null,
+    error: { code: "55000", message: "recurring_gift_paused" },
+  });
+
+  await expect(
+    portal.skip(groupId, { revision: 2, key, date: "2027-02-10" }),
+  ).rejects.toMatchObject({
+    status: 409,
+    message: "This gift is paused, so there is no gift to skip.",
+  });
+});
+
+test.each([
+  { revision: 2, key, resumesOn: null },
+  { revision: 2, key, startsOn: "2027-02-11" },
+  { ...pauseBody, resumesOn: "" },
+  { ...pauseBody, resumesOn: "2027-02-30" },
+  { ...pauseBody, months: 2 },
+])("refuses a pause that does not name both of its ends %j", async (body) => {
+  const { portal, rpc } = fixture();
+
+  await expect(portal.pause(groupId, body)).rejects.toThrow(z.ZodError);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test.each([
+  { revision: 2, key },
+  { ...resumeBody, endsOn: null },
+])("refuses a resume without the day it ends on %j", async (body) => {
+  const { portal, rpc } = fixture();
+
+  await expect(portal.resume(groupId, body)).rejects.toThrow(z.ZodError);
   expect(rpc).not.toHaveBeenCalled();
 });

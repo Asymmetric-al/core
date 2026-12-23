@@ -1,7 +1,10 @@
 import type { Database, Json } from "@asym/database/types";
 import { z } from "zod";
 
-import { DonorCommitment } from "../donate/recurring-contract";
+import {
+  DonorCommitment,
+  RecurringPausePreview,
+} from "../donate/recurring-contract";
 import type {
   RecurringDispatchPort,
   RecurringPaymentMethod,
@@ -30,18 +33,53 @@ const answer = z.object({
   outcome: z.string(),
   group_id: z.uuid(),
   revision,
-  op_id: z.uuid(),
+  op_id: z.uuid().nullable(),
   status: z.string().optional(),
   term_rev: z.int().optional(),
   effective_date: z.iso.date().optional(),
   new_total_cents: z.int().positive().optional(),
 });
 
-const SKIP_TOO_LATE =
-  "This gift is already being processed, so it was not skipped. You can choose to skip the one after it.";
+const CHANGED = "This gift has changed. Reload before trying again.";
 
-const SKIP_OPEN =
-  "You already asked to skip a gift. You can skip another one after that date.";
+const PAUSE_BUSY =
+  "An earlier change to this gift is still being confirmed, so nothing was changed. Try again later.";
+
+const REFUSALS = new Map([
+  [
+    "recurring_skip_too_late",
+    {
+      status: 409,
+      text: "This gift is already being processed, so it was not skipped. You can choose to skip the one after it.",
+    },
+  ],
+  [
+    "recurring_skip_open",
+    {
+      status: 409,
+      text: "You already asked to skip a gift. You can skip another one after that date.",
+    },
+  ],
+  [
+    "recurring_gift_paused",
+    {
+      status: 409,
+      text: "This gift is paused, so there is no gift to skip.",
+    },
+  ],
+  [
+    "recurring_not_paused",
+    { status: 409, text: "This gift is not paused any more." },
+  ],
+  [
+    "recurring_pause_date_invalid",
+    { status: 400, text: "Choose a later day to resume." },
+  ],
+  [
+    "recurring_pause_unchanged",
+    { status: 400, text: "This gift is already paused that way." },
+  ],
+]);
 
 type Options = {
   stripeAccount: string;
@@ -128,10 +166,13 @@ type ChangeCommand =
   | "change_recurring_amount"
   | "cancel_recurring"
   | "set_recurring_pm"
-  | "skip_recurring_gift";
+  | "skip_recurring_gift"
+  | "pause_recurring_gift"
+  | "resume_recurring_gift";
 
 type DonorCommand =
   | ChangeCommand
+  | "preview_recurring_pause"
   | "donor_recurring_commitments"
   | "donor_live_recurring_commitments"
   | "prepare_recurring_pm_setup"
@@ -183,23 +224,25 @@ export function donorRecurring({
       throw new ApiHttpError(404, "Monthly gift not found.");
     }
 
+    const refusal = REFUSALS.get(error.message ?? "");
+
+    if (refusal) {
+      throw new ApiHttpError(refusal.status, refusal.text);
+    }
+
     if (error.code === "22023") {
       throw new ApiHttpError(400, "Check the amount and try again.");
     }
 
-    if (error.message === "recurring_skip_too_late") {
-      throw new ApiHttpError(409, SKIP_TOO_LATE);
-    }
-
-    if (error.message === "recurring_skip_open") {
-      throw new ApiHttpError(409, SKIP_OPEN);
+    if (
+      error.message === "recurring_change_unsendable" &&
+      (name === "pause_recurring_gift" || name === "resume_recurring_gift")
+    ) {
+      throw new ApiHttpError(409, PAUSE_BUSY);
     }
 
     if (error.code === "40001" || error.code === "55000") {
-      throw new ApiHttpError(
-        409,
-        "This gift has changed. Reload before trying again.",
-      );
+      throw new ApiHttpError(409, CHANGED);
     }
 
     throw new ApiHttpError(503, "Monthly gifts are unavailable. Try again.");
@@ -223,7 +266,7 @@ export function donorRecurring({
   ) {
     const result = answer.parse(await call(name, args));
 
-    if (dispatch && result.outcome === "queued") {
+    if (dispatch && result.op_id && result.outcome === "queued") {
       try {
         await dispatch.sendOperation(result.op_id);
       } catch {
@@ -299,6 +342,45 @@ export function donorRecurring({
         ...changeArgs(groupId, input),
         p_date: input.date,
       });
+    },
+    async pause(groupId: string, body: Json) {
+      const input = z
+        .strictObject({
+          ...command,
+          startsOn: z.iso.date(),
+          resumesOn: z.iso.date().nullable(),
+        })
+        .parse(body);
+
+      return await enqueue("pause_recurring_gift", {
+        ...changeArgs(groupId, input),
+        p_starts_on: input.startsOn,
+        p_resumes_on: input.resumesOn,
+      });
+    },
+    async resume(groupId: string, body: Json) {
+      const input = z
+        .strictObject({ ...command, endsOn: z.iso.date() })
+        .parse(body);
+
+      return await enqueue("resume_recurring_gift", {
+        ...changeArgs(groupId, input),
+        p_ends_on: input.endsOn,
+      });
+    },
+    async preview(
+      groupId: string,
+      action: "pause" | "resume",
+      resumesOn: string | null,
+    ) {
+      return RecurringPausePreview.parse(
+        await call("preview_recurring_pause", {
+          p_tenant: tenantId,
+          p_group: groupId,
+          p_action: action,
+          p_resumes_on: z.iso.date().nullable().parse(resumesOn),
+        }),
+      );
     },
     async setup(groupId: string, body: Json) {
       const input = z.strictObject({ revision }).parse(body);

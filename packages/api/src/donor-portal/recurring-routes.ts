@@ -9,6 +9,7 @@ import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
 import { assertStripeTestModeKey } from "../stripe/test-mode-key";
+import { recurringDispatch } from "../workflows/functions/money-schedule";
 
 function readCursor(value: string | null) {
   if (value === null) {
@@ -44,6 +45,10 @@ type Action =
   | "amount"
   | "cancel"
   | "skip"
+  | "pause"
+  | "resume"
+  | "review-pause"
+  | "review-resume"
   | "setup"
   | "confirm";
 
@@ -82,6 +87,7 @@ function route(action: Action, ports?: typeof SUSPENDED_DONOR) {
           createSetupIntent: (input) => stripe().createSetupIntent(input),
           retrieveSetupIntent: (input) => stripe().retrieveSetupIntent(input),
         },
+        dispatch: recurringDispatch,
       });
 
       if (action === "list" || action === "live") {
@@ -111,6 +117,20 @@ function route(action: Action, ports?: typeof SUSPENDED_DONOR) {
       }
 
       const groupId = z.uuid().parse((await context?.params)?.groupId);
+
+      if (action === "review-pause" || action === "review-resume") {
+        return NextResponse.json(
+          action === "review-pause"
+            ? await portal.preview(
+                groupId,
+                "pause",
+                request.nextUrl.searchParams.get("resumesOn"),
+              )
+            : await portal.preview(groupId, "resume", null),
+          { headers: SESSION_CACHE_HEADERS },
+        );
+      }
+
       const body = await ensureJsonBody(request);
 
       if (action === "setup") {
@@ -156,6 +176,10 @@ export const getDonorRecurring = route("list");
 export const changeRecurringAmount = route("amount");
 export const cancelRecurring = route("cancel");
 export const skipRecurringGift = route("skip");
+export const pauseRecurringGift = route("pause");
+export const previewRecurringPause = route("review-pause");
+export const resumeRecurringGift = route("resume");
+export const previewRecurringResume = route("review-resume");
 export const setupRecurringCard = route("setup");
 export const confirmRecurringCard = route("confirm");
 export const getSuspendedDonorRecurring = route("live", SUSPENDED_DONOR);
