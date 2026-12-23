@@ -1,6 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import { expect, test } from "vitest";
 import { z } from "zod";
@@ -17,11 +16,15 @@ const report = z.object({
   rowCount: z.number(),
 });
 
-test("reads a file longer than one string can be, under a fixed memory limit", async () => {
-  const { stdout } = await promisify(execFile)(process.execPath, [
-    "--max-old-space-size=64",
-    path.join(import.meta.dirname, "read-large-file.mts"),
-  ]);
+test("reads a file longer than one string can be, under a fixed memory limit", () => {
+  const stdout = execFileSync(
+    process.execPath,
+    [
+      "--max-old-space-size=64",
+      path.join(import.meta.dirname, "read-large-file.mts"),
+    ],
+    { encoding: "utf-8" },
+  );
 
   const read = report.parse(JSON.parse(stdout));
 
