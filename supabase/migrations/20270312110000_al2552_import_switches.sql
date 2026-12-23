@@ -22,8 +22,10 @@
 --    imports_global_evidence_recorded() let the guard read one answer each
 --    from tables 3 and 4; the guard holds no privilege on those tables.
 -- 6. tenant_guard.imports_switch_states, write_imports_switch and
---    write_imports_gate_evidence: the guarded data path. Only postgres, which
---    owns the platform commands, may also execute them.
+--    write_imports_gate_evidence: the guarded data path, as command helpers
+--    (postgres-owned, SECURITY INVOKER). In a tenant_guard entry point they run
+--    as the guard, under its policies. In a platform command they run as
+--    postgres, so each also names the organization in every read and write.
 -- 7. Platform commands, on an operator's own token: change_imports_switch,
 --    record_imports_gate_evidence, set_import_reversal_everywhere,
 --    record_global_imports_gate_evidence and imports_switches.
@@ -302,14 +304,11 @@ REVOKE ALL ON FUNCTION private.imports_global_evidence_recorded(text, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.imports_global_evidence_recorded(text, text) TO tenant_guard;
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
 CREATE FUNCTION tenant_guard.imports_switch_states(p_tenant_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
@@ -339,9 +338,10 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.imports_switch_states(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.imports_switch_states(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.imports_switch_states(uuid) TO postgres;
+GRANT EXECUTE ON FUNCTION tenant_guard.imports_switch_states(uuid) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.write_imports_switch(
   p_tenant_id uuid,
@@ -356,7 +356,7 @@ CREATE FUNCTION tenant_guard.write_imports_switch(
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
@@ -470,9 +470,10 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.write_imports_switch(uuid, uuid, text, text, boolean, integer, jsonb, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.write_imports_switch(uuid, uuid, text, text, boolean, integer, jsonb, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.write_imports_switch(uuid, uuid, text, text, boolean, integer, jsonb, boolean) TO postgres;
+GRANT EXECUTE ON FUNCTION tenant_guard.write_imports_switch(uuid, uuid, text, text, boolean, integer, jsonb, boolean) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.write_imports_gate_evidence(
   p_tenant_id uuid,
@@ -484,7 +485,7 @@ CREATE FUNCTION tenant_guard.write_imports_gate_evidence(
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
@@ -505,9 +506,13 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.write_imports_gate_evidence(uuid, uuid, text, text, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.write_imports_gate_evidence(uuid, uuid, text, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.write_imports_gate_evidence(uuid, uuid, text, text, text) TO postgres;
+GRANT EXECUTE ON FUNCTION tenant_guard.write_imports_gate_evidence(uuid, uuid, text, text, text) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.read_imports_switches(p_tenant_id uuid)
 RETURNS jsonb

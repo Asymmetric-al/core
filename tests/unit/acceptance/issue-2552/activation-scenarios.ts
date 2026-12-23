@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   changeSwitch,
+  readSwitchesAsOperator,
   recordGateEvidence,
   setImportReversalEverywhere,
 } from "../../../../packages/api/src/admin/imports-migration/activation-operations";
@@ -234,6 +235,28 @@ export function describeActivation(name: string, setup: () => Promise<World>) {
             .map((gate) => gate.id),
         ),
       );
+    });
+
+    it("answers an operator from the named ministry's own switches alone", async () => {
+      await switchOn(world, world.A, "switch");
+      await change(world, world.A, "import_reversal", false);
+
+      const states = await readSwitchesAsOperator(
+        operator(world).client,
+        world.B,
+      );
+
+      expect(states?.switches).toEqual([]);
+
+      await satisfyAll(world, world.B, "switch_scheduling", ["switch_on"]);
+      await expect(
+        change(world, world.B, "switch_scheduling", true),
+      ).resolves.toEqual(missing("switch_on"));
+
+      await satisfyAll(world, world.B, "people_import");
+      await expect(
+        change(world, world.B, "people_import", true),
+      ).resolves.toEqual({ outcome: "changed", revision: 1 });
     });
 
     it("turns import reversal off for one ministry or for all, and gives each its own setting back", async () => {
