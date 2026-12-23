@@ -17,7 +17,7 @@ import {
 } from "./source-rules";
 
 const FILE = `${DOMAIN}fixture.ts`;
-const NAME = "20270313070000_al2554_import_source_namespaces.sql";
+const NAME = "20270350030000_al2554_import_source_namespaces.sql";
 const sources = repositorySources();
 const modules = [...phase30Files(sources).modules];
 
