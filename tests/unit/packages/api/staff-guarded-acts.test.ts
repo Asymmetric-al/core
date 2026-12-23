@@ -9,6 +9,7 @@ import { GET as report } from "../../../../packages/api/src/admin/crm/reports/ex
 import { createAdminDomainRouteHandlers } from "../../../../packages/api/src/domains/admin-routes";
 
 import { POST as revokeMember } from "../../../../packages/api/src/admin/members/revoke";
+import { POST as ownMemberCare } from "../../../../packages/api/src/admin/members/member-care";
 import { POST as revokeInvitation } from "../../../../packages/api/src/admin/members/revoke-invitation";
 import { POST_INVITE as inviteWorker } from "../../../../packages/api/src/admin/workers/commands";
 import { PATCH as taxId } from "../../../../packages/api/src/admin/payment-accounts/tax-id";
@@ -39,6 +40,7 @@ const cases = [
   ["role", role, {}],
   ["invitation", invite, {}],
   ["revoke membership", revokeMember, {}],
+  ["own Member Care access", ownMemberCare, {}],
   ["revoke invitation", revokeInvitation, {}],
   ["worker invitation", inviteWorker, {}],
   ["tax ID", taxId, {}],
