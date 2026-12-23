@@ -108,8 +108,11 @@ starts hours late or not at all in this repository. So a failure is reported at
 the first landing or timer start after the failed run ends, if that is within
 three days. It opens or reopens the issue and adds one comment that mentions
 the owner and lists those the bot has not listed there yet. Close the issue
-when `develop` is green. It is silent about a cancelled run, and GitHub also
-reports a run whose job reached its time limit as cancelled.
+when `develop` is green. A listed run that someone reruns and that fails again
+is listed once more. GitHub also calls a run cancelled when a job reached its
+time limit, so the alert lists each cancelled run that had started a job, even
+one that a person stopped. It is silent about a run that a newer run replaced
+while it waited.
 
 `ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
 trigger, rather than jobs that skip there, because GitHub counts a skipped job

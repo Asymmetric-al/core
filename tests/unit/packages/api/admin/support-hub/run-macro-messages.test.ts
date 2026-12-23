@@ -102,3 +102,34 @@ test("does not leak adapter errors into action messages", async () => {
   ]);
   expect(result.ok).toBe(false);
 });
+
+test("a legacy untimed snooze fails only its step in the adapter runner", async () => {
+  const { adapter, input } = await seedSupportMacro();
+
+  const macro = await adapter.macros.save({
+    name: "Old follow-up",
+    ownerAgentId: null,
+    description: null,
+    actions: [
+      { kind: "set_status", status: "snoozed" },
+      { kind: "set_priority", priority: "high" },
+    ],
+  });
+
+  const before = await adapter.conversations.get(input.conversationId);
+
+  const result = await runSupportMacroOnServer(
+    { ...input, macroId: macro.id },
+    adapter,
+  );
+
+  expect(result.ok).toBe(false);
+  expect(result.outcomes.map((step) => step.status)).toEqual(["failed", "ok"]);
+  await expect(
+    adapter.conversations.get(input.conversationId),
+  ).resolves.toMatchObject({
+    status: before?.status,
+    snoozedUntil: before?.snoozedUntil,
+    priority: "high",
+  });
+});
