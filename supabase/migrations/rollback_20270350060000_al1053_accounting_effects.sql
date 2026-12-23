@@ -20,6 +20,7 @@ DROP TABLE private.accounting_effect_lines;
 DROP TABLE private.accounting_posting_intents;
 DROP FUNCTION private.accounting_posting_intent_complete();
 DROP FUNCTION private.accounting_posting_intent_closed();
+DROP FUNCTION private.accounting_source_evidence(UUID, UUID, TEXT);
 DROP FUNCTION private.accounting_gift_content(JSONB, JSONB);
 DROP FUNCTION private.accounting_gift_kind(UUID, UUID);
 DROP FUNCTION private.accounting_books_position(UUID, UUID, TEXT, DATE);

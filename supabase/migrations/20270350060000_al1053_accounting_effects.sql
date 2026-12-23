@@ -14,31 +14,73 @@
 --    own facts, in one snapshot, into one closed word. Only gift_posted goes
 --    on. What cannot be recognized waits; it is never an ordinary gift. A gift
 --    with one waiting line waits whole.
+--    Contribution or exchange: Core stores no answer to that question, so a line
+--    goes on only when it is confirmed, as of now, that the donor got nothing
+--    back (fully_deductible). Staff's own answer for the line decides alone.
+--    Without one, the answer the receipt froze and the answer in force now
+--    (fund, legal entity, organization) are read together: either one names an
+--    exchange or a gift in kind, and two confirmed answers that differ wait. An
+--    unconfirmed answer is no answer. An answer for a line the gift lost makes
+--    the gift wait. Only the closed word is read, never the text beside it.
+--    A non_deductible gift waits too, and no command ends that wait today.
+--    A test payment (livemode false) waits in production, and where the
+--    environment is not known. Elsewhere it may pass, so the path can be tried.
 -- 4. private.accounting_gift_content(facts, lines): the one builder of the
 --    intent, the effect and the coverage manifest. The text is jsonb printed by
 --    PostgreSQL, as in private.accounting_policy_content, and the lines go in
 --    gift line order, so the same facts always give the same bytes. It takes a
---    closed set of facts: identifiers, amounts, dates and closed words.
--- 5. private.accounting_posting_intents, accounting_effect_lines and
+--    closed set of facts: identifiers, amounts, dates, digests and closed words.
+--    The closed words role, activity and purpose are the governed description of
+--    a line; screens turn them into plain words. The covered fee says
+--    not_applicable because no donor terms belong to it.
+-- 5. private.accounting_source_evidence(tenant, entity, family): the readiness
+--    record in force and its digest, which the intent freezes beside the answer
+--    word and origin of each line, the receipt's version and the dating fact.
+--    Call it under the shared lock of private.accounting_source_admission, after
+--    that answered ready.
+-- 6. private.accounting_posting_intents, accounting_effect_lines and
 --    accounting_coverage_units: what was admitted. Nothing changes or removes a
---    row. At commit the database proves the effect once more: debits equal
---    credits, ordinals have no gap, the rows equal the text, and every line of
---    the gift is named once with its own amount.
--- 6. tenant_guard.admit_posted_gift_to_accounting(...): the step a guarded
+--    row. At commit the database proves the effect once more: debits and credits
+--    equal the gift, ordinals have no gap, the rows equal the text, and every
+--    line of the gift is booked once, by a credit with its own amount and fund.
+--    A gift that is excluded is answered and not stored.
+-- 7. tenant_guard.admit_posted_gift_to_accounting(...): the step a guarded
 --    command runs after it entered the organization. It holds no authority of
---    its own: #1062 and #1063 bring the capability, the audit row and the
---    caller. It writes one intent with its effect and manifest, or nothing and
+--    its own. It writes one intent with its effect and manifest, or nothing and
 --    the reason.
 --
--- Locks, in this order: accounting_intent of the organization (exclusive),
--- accounting_source of the family (shared), accounting_policy of the
+-- An intent belongs to its release. The step runs only inside the release
+-- transaction of #1063, which brings the capability and the audit row, so a
+-- refused release rolls the intent back. #1062 builds its candidate from
+-- private.accounting_gift_kind and private.accounting_gift_content, which store
+-- nothing, and never calls the step.
+--
+-- The effect is for external books: one debit for the gift, without a Fund.
+-- Core's own ledger needs the Fund on every line and a balance within each Fund;
+-- the builder and accounting_effect_lines_shape_check must be extended before
+-- its periods replace private.accounting_books_position.
+--
+-- Locks the step takes, in this order: accounting_intent of the organization
+-- (exclusive), accounting_source of the family (shared), accounting_policy of the
 -- organization (shared), then the key-share locks of the foreign keys. Giving
 -- takes none of the three, and a key-share lock does not hold back a payment, a
 -- refund, a correction or a receipt, because those only add rows.
 --
 -- A corrected, voided or written-off gift waits: a correction is its own source
--- effect (D11) and #1090 owns it. A refund does not change what was posted, so
--- the original gift is still admitted at its full amount.
+-- effect (D11) and #1090 owns it. A refund or a dispute, open or lost, does not
+-- change what was posted, so the original gift is still admitted at its full
+-- amount.
+--
+-- Locks: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants,
+-- public.accounting_roots, public.posted_gifts, public.posted_gift_lines and
+-- private.accounting_policy_versions while the empty tables are created.
+-- lock_timeout = '5s' stops rather than queue behind traffic.
+--
+-- Recovery. A second run stops at the first CREATE FUNCTION (42723) and
+-- changes nothing. This file has committed when this read-only check is true:
+--   SELECT to_regclass('private.accounting_posting_intents') IS NOT NULL;
+-- Down: rollback_20270350060000_al1053_accounting_effects.sql, which refuses
+-- while any intent exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -117,9 +159,10 @@ DECLARE
   v_gift RECORD;
   v_dating RECORD;
   v_books RECORD;
+  v_receipt RECORD;
+  v_test_payment BOOLEAN;
   v_answers TEXT[];
   v_answered BOOLEAN;
-  v_line_count INTEGER;
   v_other_change BOOLEAN;
   v_imported_void BOOLEAN;
   v_entry_kinds TEXT[];
@@ -135,13 +178,16 @@ BEGIN
   END IF;
 
   SELECT g.legal_entity_id, g.posting_kind, g.recorded_outside_asym, g.amount, g.currency,
-         e.currency AS entity_currency, s.revision
+         g.staged_gift_id, g.donation_id, e.currency AS entity_currency, s.revision,
+         b.livemode
     INTO v_gift
     FROM public.posted_gifts AS g
     JOIN public.legal_entities AS e
       ON e.tenant_id = g.tenant_id AND e.id = g.legal_entity_id
     JOIN private.posted_gift_revision_state AS s
       ON s.tenant_id = g.tenant_id AND s.posted_gift_id = g.id
+    LEFT JOIN public.payment_account_bindings AS b
+      ON b.tenant_id = g.tenant_id AND b.id = g.payment_account_binding_id
    WHERE g.tenant_id = p_tenant_id
      AND g.id = p_posted_gift_id;
 
@@ -150,6 +196,9 @@ BEGIN
   END IF;
 
   revision := v_gift.revision;
+
+  v_test_payment := v_gift.livemode IS FALSE
+    AND (private.accounting_environment() IN ('disposable', 'shared')) IS NOT TRUE;
 
   SELECT COALESCE(pg_catalog.array_agg(DISTINCT e.entry_kind), ARRAY[]::TEXT[])
     INTO v_entry_kinds
@@ -164,7 +213,7 @@ BEGIN
    WHERE c.tenant_id = p_tenant_id
      AND c.posted_gift_id = p_posted_gift_id;
 
-  SELECT f.revision, f.gift_method, f.delivery_basis, f.gift_date
+  SELECT f.id, f.revision, f.gift_method, f.delivery_basis, f.gift_date, f.source_digest
     INTO v_dating
     FROM public.contribution_dating_facts AS f
    WHERE f.tenant_id = p_tenant_id
@@ -172,7 +221,62 @@ BEGIN
    ORDER BY f.revision DESC
    LIMIT 1;
 
-  SELECT pg_catalog.count(*),
+  SELECT r.facts_version, r.lines_snapshot
+    INTO v_receipt
+    FROM public.gift_receipt_facts AS r
+   WHERE r.tenant_id = p_tenant_id
+     AND r.posted_gift_id = p_posted_gift_id
+     AND r.fact_reason <> 'void'
+   ORDER BY r.facts_version DESC
+   LIMIT 1;
+
+  WITH staff AS MATERIALIZED (
+    SELECT a.line_number, a.answer ->> 'deductibility_policy' AS policy, a.is_confirmed
+      FROM private.gift_line_answers(p_tenant_id, v_gift.staged_gift_id, v_gift.donation_id) AS a
+  ), found AS (
+    SELECT l.id, l.is_fee_cover,
+           s.policy IS NOT NULL OR s.is_confirmed IS FALSE AS by_staff,
+           CASE WHEN s.is_confirmed THEN s.policy END AS staff_policy,
+           CASE WHEN f.answer -> 'is_confirmed' = 'true'::JSONB
+                THEN f.answer #>> '{answer,deductibility_policy}' END AS frozen_policy,
+           f.answer ->> 'source' AS frozen_source,
+           CASE WHEN n.answer -> 'is_confirmed' = 'true'::JSONB
+                THEN n.answer #>> '{answer,deductibility_policy}' END AS current_policy,
+           n.answer ->> 'source' AS current_source
+      FROM public.posted_gift_lines AS l
+      LEFT JOIN staff AS s
+        ON s.line_number = l.line_number
+      LEFT JOIN LATERAL (
+        SELECT r.line -> 'deductibility' AS answer
+          FROM pg_catalog.jsonb_array_elements(v_receipt.lines_snapshot) AS r(line)
+         WHERE r.line ->> 'line_number' = l.line_number::TEXT
+      ) AS f ON true
+     CROSS JOIN LATERAL (
+        SELECT private.deductibility_in_force(p_tenant_id, v_gift.legal_entity_id, l.fund_id) AS answer
+      ) AS n
+     WHERE l.tenant_id = p_tenant_id
+       AND l.posted_gift_id = p_posted_gift_id
+  ), decided AS (
+    SELECT d.id,
+           CASE
+             WHEN d.is_fee_cover THEN 'not_applicable'
+             WHEN d.by_staff THEN d.staff_policy
+             WHEN 'in_kind' IN (d.frozen_policy, d.current_policy) THEN 'in_kind'
+             WHEN 'has_goods_services' IN (d.frozen_policy, d.current_policy) THEN 'has_goods_services'
+             WHEN d.frozen_policy <> d.current_policy THEN NULL
+             ELSE COALESCE(d.current_policy, d.frozen_policy)
+           END AS policy,
+           CASE
+             WHEN d.is_fee_cover THEN 'fee_cover'
+             WHEN d.by_staff THEN 'line'
+             WHEN d.current_policy IS NOT NULL THEN d.current_source
+             WHEN d.frozen_policy IS NOT NULL THEN d.frozen_source
+           END AS source
+      FROM found AS d
+  )
+  SELECT pg_catalog.array_agg(DISTINCT d.policy) FILTER (WHERE d.policy IS NOT NULL),
+         pg_catalog.bool_and((d.policy IN ('fully_deductible', 'not_applicable')) IS TRUE)
+           AND NOT EXISTS (SELECT 1 FROM staff AS s WHERE s.line_number IS NULL),
          pg_catalog.bool_or(
            l.missionary_id IS NOT NULL
            OR COALESCE(f.missionary_id IS NOT NULL OR f.fund_kind = 'missionary', false)
@@ -196,34 +300,20 @@ BEGIN
              'amount', l.amount,
              'is_fee_cover', l.is_fee_cover,
              'fund_id', l.fund_id,
-             'donor_restriction', t.donor_restriction)
+             'donor_restriction', t.donor_restriction,
+             'deductibility_policy', d.policy,
+             'deductibility_source', d.source)
            ORDER BY l.line_number)
-    INTO v_line_count, v_toward_missionary, v_terms_known, v_conditional, v_agent, lines
+    INTO v_answers, v_answered, v_toward_missionary, v_terms_known, v_conditional, v_agent, lines
     FROM public.posted_gift_lines AS l
+    JOIN decided AS d
+      ON d.id = l.id
     LEFT JOIN public.funds AS f
       ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
     LEFT JOIN private.accounting_gift_line_terms(p_tenant_id, p_posted_gift_id) AS t
       ON t.posted_gift_line_id = l.id
    WHERE l.tenant_id = p_tenant_id
      AND l.posted_gift_id = p_posted_gift_id;
-
-  SELECT COALESCE(pg_catalog.array_agg(DISTINCT a.line #>> '{deductibility,answer,deductibility_policy}'), ARRAY[]::TEXT[]),
-         pg_catalog.count(*) = v_line_count
-           AND COALESCE(pg_catalog.bool_and(
-             a.line #>> '{deductibility,source}' = 'fee_cover'
-             OR (a.line #>> '{deductibility,answer,deductibility_policy}' = 'fully_deductible'
-                 AND a.line #> '{deductibility,is_confirmed}' = 'true'::JSONB) IS TRUE), false)
-    INTO v_answers, v_answered
-    FROM (
-      SELECT r.lines_snapshot
-        FROM public.gift_receipt_facts AS r
-       WHERE r.tenant_id = p_tenant_id
-         AND r.posted_gift_id = p_posted_gift_id
-         AND r.fact_reason <> 'void'
-       ORDER BY r.facts_version DESC
-       LIMIT 1
-    ) AS receipt
-   CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(receipt.lines_snapshot) AS a(line);
 
   SELECT p.books_state, p.accounting_period, p.posting_owner, p.owned_from, p.owned_until
     INTO v_books
@@ -235,6 +325,7 @@ BEGIN
 
   kind := CASE
     WHEN v_gift.recorded_outside_asym THEN 'gift_recorded_outside_asym'
+    WHEN v_test_payment THEN 'test_payment'
     WHEN v_imported_void OR 'void' = ANY (v_entry_kinds) THEN 'gift_void'
     WHEN 'write_off' = ANY (v_entry_kinds) THEN 'gift_write_off'
     WHEN v_other_change OR 'correction_delta' = ANY (v_entry_kinds) OR v_dating.revision > 1
@@ -276,7 +367,11 @@ BEGIN
     'accounting_period', v_books.accounting_period,
     'posting_owner', v_books.posting_owner,
     'owned_from', v_books.owned_from,
-    'owned_until', v_books.owned_until
+    'owned_until', v_books.owned_until,
+    'dating_fact_id', v_dating.id,
+    'dating_fact_revision', v_dating.revision,
+    'dating_fact_sha256', pg_catalog.encode(v_dating.source_digest, 'hex'),
+    'receipt_facts_version', v_receipt.facts_version
   );
 END;
 $$;
@@ -303,17 +398,21 @@ DECLARE
   v_lines_known BOOLEAN;
   v_adds_up BOOLEAN;
   v_source JSONB;
+  v_answers JSONB;
   v_credits JSONB;
   v_units JSONB;
 BEGIN
   SELECT pg_catalog.array_agg(f.name ORDER BY f.name COLLATE "C") = ARRAY[
            'accounting_date', 'accounting_date_basis', 'accounting_period', 'amount', 'amount_scale',
-           'contract_version', 'credit_role', 'currency', 'debit_role', 'delivery_basis',
-           'economic_event_date', 'event', 'legal_entity_id', 'occurrence_type', 'owned_from',
-           'owned_until', 'policy_sha256', 'policy_version', 'posted_gift_id', 'posting_owner',
-           'rules_version', 'source_date_basis', 'source_family', 'source_revision', 'tenant_id'
+           'contract_version', 'credit_role', 'currency', 'dating_fact_id', 'dating_fact_revision',
+           'dating_fact_sha256', 'debit_role', 'delivery_basis', 'economic_event_date', 'event',
+           'legal_entity_id', 'occurrence_type', 'owned_from', 'owned_until', 'policy_sha256',
+           'policy_version', 'posted_gift_id', 'posting_owner', 'readiness_revision',
+           'readiness_sha256', 'receipt_facts_version', 'rules_version', 'source_date_basis',
+           'source_family', 'source_revision', 'tenant_id'
          ]
-         AND pg_catalog.bool_and(f.value <> 'null'::JSONB OR f.name = 'owned_until')
+         AND pg_catalog.bool_and(
+           f.value <> 'null'::JSONB OR f.name IN ('owned_until', 'receipt_facts_version'))
     INTO v_facts_known
     FROM pg_catalog.jsonb_each(p_facts) AS f(name, value);
 
@@ -331,14 +430,20 @@ BEGIN
   SELECT pg_catalog.bool_and((
            (SELECT pg_catalog.array_agg(k.name ORDER BY k.name COLLATE "C")
               FROM pg_catalog.jsonb_object_keys(l.line) AS k(name)) = ARRAY[
-             'amount', 'donor_restriction', 'fund_id', 'is_fee_cover', 'line_number', 'posted_gift_line_id']
+             'amount', 'deductibility_policy', 'deductibility_source', 'donor_restriction', 'fund_id',
+             'is_fee_cover', 'line_number', 'posted_gift_line_id']
            AND l.line ->> 'posted_gift_line_id' IS NOT NULL
            AND l.line ->> 'fund_id' IS NOT NULL
            AND pg_catalog.jsonb_typeof(l.line -> 'line_number') = 'number'
            AND CASE l.line -> 'is_fee_cover'
-                 WHEN 'true'::JSONB THEN l.line ->> 'donor_restriction' = 'not_applicable'
-                 WHEN 'false'::JSONB THEN l.line ->> 'donor_restriction'
-                   IN ('with_donor_restrictions', 'without_donor_restrictions')
+                 WHEN 'true'::JSONB THEN
+                   l.line ->> 'donor_restriction' = 'not_applicable'
+                   AND l.line ->> 'deductibility_policy' = 'not_applicable'
+                   AND l.line ->> 'deductibility_source' = 'fee_cover'
+                 WHEN 'false'::JSONB THEN
+                   l.line ->> 'donor_restriction' IN ('with_donor_restrictions', 'without_donor_restrictions')
+                   AND l.line ->> 'deductibility_policy' = 'fully_deductible'
+                   AND l.line ->> 'deductibility_source' IN ('line', 'fund', 'legal_entity', 'tenant')
                END
            AND CASE WHEN pg_catalog.jsonb_typeof(l.line -> 'amount') = 'number'
                     THEN (l.line ->> 'amount')::NUMERIC > 0
@@ -365,6 +470,12 @@ BEGIN
   SELECT pg_catalog.jsonb_agg(o.line ORDER BY o.ordinal),
          pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
+             'posted_gift_line_id', o.line -> 'posted_gift_line_id',
+             'deductibility_policy', o.line -> 'deductibility_policy',
+             'deductibility_source', o.line -> 'deductibility_source')
+           ORDER BY o.ordinal),
+         pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
              'ordinal', o.ordinal,
              'line_key', 'credit:' || (o.line ->> 'posted_gift_line_id'),
              'side', 'credit',
@@ -384,7 +495,7 @@ BEGIN
              'exclusion_reason', NULL,
              'covered_by_ordinal', o.ordinal)
            ORDER BY o.ordinal)
-    INTO v_source, v_credits, v_units
+    INTO v_source, v_answers, v_credits, v_units
     FROM (
       SELECT l.line,
              (l.line ->> 'is_fee_cover')::BOOLEAN AS is_fee,
@@ -407,7 +518,20 @@ BEGIN
         pg_catalog.sha256(pg_catalog.convert_to(v_source::TEXT, 'UTF8')), 'hex'),
       'input_order', 'gift_line_number'
     ),
-    'eligibility', 'source_ready_and_rules_confirmed',
+    'eligibility', pg_catalog.jsonb_build_object(
+      'source', pg_catalog.jsonb_build_object(
+        'status', 'ready',
+        'readiness_revision', p_facts -> 'readiness_revision',
+        'evidence_sha256', p_facts -> 'readiness_sha256'
+      ),
+      'dating_fact', pg_catalog.jsonb_build_object(
+        'id', p_facts -> 'dating_fact_id',
+        'revision', p_facts -> 'dating_fact_revision',
+        'sha256', p_facts -> 'dating_fact_sha256'
+      ),
+      'receipt_facts_version', p_facts -> 'receipt_facts_version',
+      'lines', v_answers
+    ),
     'economic_purpose', 'contribution',
     'currency', p_facts -> 'currency',
     'amount_scale', p_facts -> 'amount_scale',
@@ -471,6 +595,32 @@ ALTER FUNCTION private.accounting_gift_content(JSONB, JSONB) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.accounting_gift_content(JSONB, JSONB)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.accounting_gift_content(JSONB, JSONB) TO tenant_guard;
+
+CREATE FUNCTION private.accounting_source_evidence(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_source_family TEXT,
+  OUT revision BIGINT,
+  OUT evidence_sha256 TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT h.revision, h.evidence_sha256
+    FROM private.accounting_source_readiness_changes AS h
+   WHERE h.tenant_id = p_tenant_id
+     AND h.legal_entity_id = p_legal_entity_id
+     AND h.source_family = p_source_family
+   ORDER BY h.revision DESC
+   LIMIT 1;
+$$;
+
+ALTER FUNCTION private.accounting_source_evidence(UUID, UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_source_evidence(UUID, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_source_evidence(UUID, UUID, TEXT) TO tenant_guard;
 
 CREATE TABLE private.accounting_posting_intents (
   id UUID NOT NULL DEFAULT gen_random_uuid(),
@@ -587,12 +737,10 @@ CREATE TABLE private.accounting_coverage_units (
   PRIMARY KEY (tenant_id, posting_intent_id, posted_gift_line_id),
   CONSTRAINT accounting_coverage_units_covered_key
     UNIQUE (tenant_id, posting_intent_id, covered_by_ordinal),
-  CONSTRAINT accounting_coverage_units_disposition_check CHECK ((
-    CASE disposition
-      WHEN 'included' THEN covered_by_ordinal IS NOT NULL AND exclusion_reason IS NULL
-      WHEN 'excluded' THEN covered_by_ordinal IS NULL
-                           AND exclusion_reason IN ('gift_recorded_outside_asym')
-    END) IS TRUE),
+  CONSTRAINT accounting_coverage_units_disposition_check CHECK (
+    disposition = 'included'
+    AND covered_by_ordinal IS NOT NULL
+    AND exclusion_reason IS NULL),
   CONSTRAINT accounting_coverage_units_intent_fk
     FOREIGN KEY (tenant_id, posting_intent_id, posted_gift_id, legal_entity_id, currency)
     REFERENCES private.accounting_posting_intents
@@ -666,15 +814,26 @@ LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = ''
 AS $$
+DECLARE
+  v_line_count INTEGER;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM private.accounting_posting_intents AS i
-     WHERE i.tenant_id = NEW.tenant_id
-       AND i.id = NEW.posting_intent_id
-       AND i.admitted_at = pg_catalog.transaction_timestamp()
-  ) THEN
+  SELECT pg_catalog.jsonb_array_length(i.effect_content::JSONB -> 'lines')
+    INTO v_line_count
+    FROM private.accounting_posting_intents AS i
+   WHERE i.tenant_id = NEW.tenant_id
+     AND i.id = NEW.posting_intent_id
+     AND i.admitted_at = pg_catalog.transaction_timestamp();
+
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'accounting_posting_intent_closed'
       USING ERRCODE = '23514';
+  END IF;
+
+  IF TG_TABLE_NAME = 'accounting_effect_lines' THEN
+    IF (NEW.ordinal <= v_line_count) IS NOT TRUE THEN
+      RAISE EXCEPTION 'accounting_posting_intent_closed'
+        USING ERRCODE = '23514';
+    END IF;
   END IF;
 
   RETURN NEW;
@@ -747,6 +906,11 @@ BEGIN
      AND g.posted_gift_id = NEW.posted_gift_id;
 
   IF (v_balanced
+      AND NEW.amount = (
+        SELECT g.amount
+          FROM public.posted_gifts AS g
+         WHERE g.tenant_id = NEW.tenant_id
+           AND g.id = NEW.posted_gift_id)
       AND v_lines = v_effect -> 'lines'
       AND v_units = v_coverage -> 'units'
       AND v_effect ->> 'intent_sha256' = NEW.intent_sha256
@@ -781,6 +945,24 @@ BEGIN
            AND l.posting_intent_id = NEW.id
            AND l.credit_amount IS NOT NULL
            AND (l.credit_amount = g.amount
+                AND l.fund_id = g.fund_id
+                AND (l.purpose = 'fee_cover') = g.is_fee_cover) IS NOT TRUE
+      )
+      AND NOT EXISTS (
+        SELECT 1
+          FROM public.posted_gift_lines AS g
+          LEFT JOIN private.accounting_coverage_units AS u
+            ON u.tenant_id = g.tenant_id
+           AND u.posting_intent_id = NEW.id
+           AND u.posted_gift_line_id = g.id
+          LEFT JOIN private.accounting_effect_lines AS l
+            ON l.tenant_id = u.tenant_id
+           AND l.posting_intent_id = u.posting_intent_id
+           AND l.ordinal = u.covered_by_ordinal
+         WHERE g.tenant_id = NEW.tenant_id
+           AND g.posted_gift_id = NEW.posted_gift_id
+           AND (u.disposition = 'included'
+                AND l.credit_amount = g.amount
                 AND l.fund_id = g.fund_id
                 AND (l.purpose = 'fee_cover') = g.is_fee_cover) IS NOT TRUE
       )) IS NOT TRUE THEN
@@ -820,7 +1002,7 @@ COMMENT ON TABLE private.accounting_posting_intents IS
 COMMENT ON TABLE private.accounting_effect_lines IS
   'The lines of an admitted effect: one positive debit or credit each, with an account role and never an account number (AL-1053).';
 COMMENT ON TABLE private.accounting_coverage_units IS
-  'Every line of an admitted gift once: booked by one effect line, or left out for one closed reason (AL-1053).';
+  'Every line of an admitted gift once, booked by one effect line. Nothing may be left out; exclusion_reason stays empty (AL-1053).';
 
 CREATE FUNCTION tenant_guard.admit_posted_gift_to_accounting(
   p_tenant_id UUID,
@@ -838,10 +1020,12 @@ AS $$
 DECLARE
   v_stored private.accounting_posting_intents;
   v_outcome TEXT := 'applied';
+  v_present JSONB := '{}';
   v_gift RECORD;
   v_policy RECORD;
   v_rule JSONB;
   v_source_status TEXT;
+  v_evidence RECORD;
   v_content RECORD;
 BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
@@ -880,6 +1064,16 @@ BEGIN
       RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
     END IF;
 
+    IF NOT EXISTS (
+      SELECT 1 FROM public.accounting_roots AS r
+       WHERE r.tenant_id = p_tenant_id
+         AND r.legal_entity_id = p_legal_entity_id
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
+    ELSIF v_gift.revision <> p_expected_revision THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_gift.revision);
+    END IF;
+
     SELECT * INTO v_stored
       FROM private.accounting_posting_intents AS i
      WHERE i.tenant_id = p_tenant_id
@@ -888,14 +1082,7 @@ BEGIN
 
     IF FOUND THEN
       v_outcome := 'already_admitted';
-    ELSIF NOT EXISTS (
-      SELECT 1 FROM public.accounting_roots AS r
-       WHERE r.tenant_id = p_tenant_id
-         AND r.legal_entity_id = p_legal_entity_id
-    ) THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
-    ELSIF v_gift.revision <> p_expected_revision THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_gift.revision);
+      v_present := pg_catalog.jsonb_build_object('revision', v_gift.revision);
     END IF;
   END IF;
 
@@ -922,6 +1109,10 @@ BEGIN
       RETURN pg_catalog.jsonb_build_object('outcome', 'policy_not_ready', 'reason', v_policy.status);
     END IF;
 
+    SELECT e.revision, e.evidence_sha256
+      INTO v_evidence
+      FROM private.accounting_source_evidence(p_tenant_id, p_legal_entity_id, 'posted_contributions') AS e;
+
     v_rule := v_policy.content -> 'events' -> 'gift_posted';
 
     IF ((v_policy.content ->> 'rules_version') = '1'
@@ -944,7 +1135,9 @@ BEGIN
           'policy_sha256', v_policy.content_sha256,
           'rules_version', v_policy.content -> 'rules_version',
           'debit_role', v_rule -> 'debit',
-          'credit_role', v_rule -> 'credit'),
+          'credit_role', v_rule -> 'credit',
+          'readiness_revision', v_evidence.revision,
+          'readiness_sha256', v_evidence.evidence_sha256),
         v_gift.lines) AS c;
 
     INSERT INTO private.accounting_posting_intents (
@@ -994,11 +1187,12 @@ BEGIN
     'outcome', v_outcome,
     'posting_intent_id', v_stored.id,
     'posted_gift_id', v_stored.posted_gift_id,
+    'source_revision', v_stored.source_revision,
     'policy_version', v_stored.policy_version,
     'intent_sha256', v_stored.intent_sha256,
     'effect_sha256', v_stored.effect_sha256,
     'coverage_sha256', v_stored.coverage_sha256
-  );
+  ) || v_present;
 END;
 $$;
 

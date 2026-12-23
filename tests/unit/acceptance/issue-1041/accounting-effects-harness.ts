@@ -11,7 +11,12 @@ import {
   readText,
 } from "../issue-2681/postgres-result";
 import { ledgerKit } from "../issue-2681/void-order-line-names-harness";
-import { ADMIN_URL, role, staff } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  ADMIN_URL,
+  asCaller,
+  role,
+  staff,
+} from "../issue-2681/wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { callDoorway } from "./accounting-doorway-harness";
 import { confirm } from "./accounting-policy-harness";
@@ -151,6 +156,49 @@ export function effectsKit(db: Client) {
       JSON.stringify(value),
     ]);
 
+  async function review(who: Staff, sql: string, args: unknown[]) {
+    const done = await asCaller(db, who, sql, args);
+    await role(db, null);
+
+    if (!done.ok) {
+      throw new Error(done.message);
+    }
+  }
+
+  const answerFund = (org: Books, answer: JsonObject | null) =>
+    review(
+      org.admin,
+      "select public.set_fund_deductibility($1,$2,$3::jsonb,'Reviewed') r",
+      [org.tenant, org.fund, answer && JSON.stringify(answer)],
+    );
+
+  const answerDefault = (org: Books, entity: string | null, policy: string) =>
+    review(
+      org.admin,
+      "select public.set_deductibility_default($1,$2,$3,'Reviewed') r",
+      [org.tenant, entity, policy],
+    );
+
+  async function answerLine(
+    org: Books,
+    posted: string,
+    line: number,
+    answer: JsonObject | null,
+  ) {
+    const [row] = await kit.rows(
+      `select i.id from public.donation_intake_lines i
+         join public.posted_gifts g on (g.tenant_id,g.donation_id)=(i.tenant_id,i.donation_id)
+        where g.id=$1 and i.line_number=$2`,
+      [posted, line],
+    );
+
+    await review(
+      org.admin,
+      "select public.set_gift_line_deductibility($1,$2,$3::jsonb,'Reviewed') r",
+      [org.tenant, readRowId(row), answer && JSON.stringify(answer)],
+    );
+  }
+
   async function storedFor(tenant: string) {
     const [row] = await kit.rows(
       `select (select count(*)::int from ${INTENTS} where tenant_id=$1) intents,
@@ -206,6 +254,9 @@ export function effectsKit(db: Client) {
     books,
     gift,
     setting,
+    answerFund,
+    answerDefault,
+    answerLine,
     storedFor,
     intentOf,
     linesOf,
@@ -282,6 +333,12 @@ export function contentFacts(amount: number, extra: JsonObject = {}) {
     posting_owner: "asym",
     owned_from: "2020-01-01",
     owned_until: null,
+    readiness_revision: 1,
+    readiness_sha256: "b".repeat(64),
+    dating_fact_id: "00000000-0000-4000-8000-000000000004",
+    dating_fact_revision: 1,
+    dating_fact_sha256: "c".repeat(64),
+    receipt_facts_version: 1,
     ...extra,
   } satisfies JsonObject;
 }

@@ -40,6 +40,8 @@ import {
   enter,
 } from "./accounting-effects-harness";
 import type { Books } from "./accounting-effects-harness";
+import { COMBINATIONS, confirm } from "./accounting-policy-harness";
+import { declare } from "./accounting-source-readiness-harness";
 
 const NOTHING = { intents: 0, lines: 0, units: 0 };
 
@@ -134,6 +136,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "applied",
           posting_intent_id: intent.id,
           posted_gift_id: gift,
+          source_revision: 0,
           policy_version: 1,
           intent_sha256: intent.intent_sha256,
           effect_sha256: intent.effect_sha256,
@@ -201,8 +204,11 @@ describe.skipIf(!ADMIN_URL)(
         const intent = parsed(readText(row.intent_content));
 
         const [source] = await kit.rows(
-          `select g.gift_date::text as day, v.content_sha256 as rules
+          `select g.gift_date::text as day, v.content_sha256 as rules, s.evidence_sha256 as proof,
+                  d.id as dated, encode(d.source_digest,'hex') as dated_by
              from public.posted_gifts g join private.accounting_policy_versions v on v.tenant_id=g.tenant_id
+             join private.accounting_source_readiness_changes s on s.tenant_id=g.tenant_id
+             join public.contribution_dating_facts d on d.posted_gift_id=g.id
             where g.id=$1`,
           [gift],
         );
@@ -233,6 +239,26 @@ describe.skipIf(!ADMIN_URL)(
           policy: { version: 1, sha256: source?.rules, rules_version: 1 },
           posting_owner: { owner: "asym", from: "2020-01-01", until: null },
           corrects: null,
+        });
+        expect(intent.eligibility).toStrictEqual({
+          source: {
+            status: "ready",
+            readiness_revision: 1,
+            evidence_sha256: source?.proof,
+          },
+          dating_fact: {
+            id: source?.dated,
+            revision: 1,
+            sha256: source?.dated_by,
+          },
+          receipt_facts_version: 1,
+          lines: [
+            {
+              posted_gift_line_id: await kit.lineId(gift, 1),
+              deductibility_policy: "fully_deductible",
+              deductibility_source: "legal_entity",
+            },
+          ],
         });
 
         for (const part of ["intent", "effect", "coverage"]) {
@@ -338,19 +364,24 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    const replaced = async (sql: string, args: unknown[]) => {
+      await kit.rows("set constraints all immediate");
+      await kit.rows("set constraints all deferred");
+      await kit.rows("set local session_replication_role=replica");
+      await kit.rows(sql, args);
+      await kit.rows("set local session_replication_role=origin");
+    };
+
     const changed = async (
       table: "posted_gifts" | "posted_gift_lines" | "contribution_dating_facts",
       sql: string,
       args: unknown[],
     ) => {
       await kit.rows("set constraints all immediate");
-      await kit.rows("set constraints all deferred");
       await kit.rows(
         `alter table public.${table} disable trigger ${table}_no_mutate`,
       );
-      await kit.rows("set local session_replication_role=replica");
-      await kit.rows(sql, args);
-      await kit.rows("set local session_replication_role=origin");
+      await replaced(sql, args);
     };
 
     it("excludes a gift recorded outside Asym and lets one outside the processor wait", () =>
@@ -467,7 +498,230 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("lets a corrected, voided or partly written-off gift wait, and still admits a refunded one", () =>
+    const goods = {
+      deductibility_policy: "has_goods_services",
+      goods_services_fmv: 1000,
+      quid_pro_quo: "A dinner",
+    };
+
+    const inKind = {
+      deductibility_policy: "in_kind",
+      in_kind_description: "A used van",
+    };
+
+    const nothingBack = { deductibility_policy: "fully_deductible" };
+
+    const evidenceOf = async (gift: string) => {
+      const row = await kit.intentOf(gift);
+
+      return readRow(parsed(readText(row.intent_content)).eligibility);
+    };
+
+    it.each<[string, JsonObject, string]>([
+      ["exchange_payment", goods, "event_not_covered"],
+      ["gift_in_kind", inKind, "event_not_covered"],
+      [
+        "contribution_not_confirmed",
+        { deductibility_policy: "non_deductible" },
+        "event_unknown",
+      ],
+    ])(
+      "lets a gift wait as %s when staff answer for the line after posting",
+      (reason, answer, status) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          const gift = await kit.gift(org, await split(org));
+          await kit.answerLine(org, gift, 2, answer);
+          await expect(seen(org, gift)).resolves.toStrictEqual(
+            waits(reason, status),
+          );
+        }),
+    );
+
+    it.each<[string, JsonObject, string]>([
+      ["exchange_payment", goods, "event_not_covered"],
+      ["gift_in_kind", inKind, "event_not_covered"],
+      [
+        "contribution_not_confirmed",
+        { deductibility_policy: "non_deductible" },
+        "event_unknown",
+      ],
+    ])(
+      "lets a gift wait as %s when the fund's answer changes after posting",
+      (reason, answer, status) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          const gift = await kit.gift(org);
+          await kit.answerFund(org, answer);
+          await expect(seen(org, gift)).resolves.toStrictEqual(
+            waits(reason, status),
+          );
+        }),
+    );
+
+    it("admits a gift whose receipt froze a wrong dinner once staff answer that nothing was given back", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        await kit.answerFund(org, goods);
+        const gift = await kit.gift(org);
+        await kit.answerFund(org, null);
+        await expect(seen(org, gift)).resolves.toStrictEqual(
+          waits("exchange_payment"),
+        );
+        await kit.answerLine(org, gift, 1, nothingBack);
+        await expect(admit(db, { ...org, gift })).resolves.toMatchObject({
+          outcome: "applied",
+        });
+        await expect(evidenceOf(gift)).resolves.toMatchObject({
+          receipt_facts_version: 1,
+          lines: [
+            {
+              deductibility_policy: "fully_deductible",
+              deductibility_source: "line",
+            },
+          ],
+        });
+      }));
+
+    it.each([
+      ["the legal entity's default", "legal_entity", true],
+      ["the organization's default", "tenant", true],
+      ["the line", "line", true],
+      ["the legal entity's default, without a receipt", "legal_entity", false],
+      ["the line, without a receipt", "line", false],
+    ])(
+      "admits an unanswered gift after an answer for %s",
+      (_, source, receipted) =>
+        inTx(db, async () => {
+          const org = await kit.books({ answered: false });
+
+          if (!receipted) {
+            await kit.rows(
+              "update public.legal_entities set tax_id=null where id=$1",
+              [org.entity],
+            );
+          }
+
+          const gift = await kit.gift(org);
+          await expect(
+            countOf(
+              db,
+              "select count(*)::int n from public.gift_receipt_facts where posted_gift_id=$1",
+              [gift],
+            ),
+          ).resolves.toBe(receipted ? 1 : 0);
+          await expect(seen(org, gift)).resolves.toStrictEqual(
+            waits("contribution_not_confirmed", "event_unknown"),
+          );
+          await (source === "line"
+            ? kit.answerLine(org, gift, 1, nothingBack)
+            : kit.answerDefault(
+                org,
+                source === "tenant" ? null : org.entity,
+                "fully_deductible",
+              ));
+          await expect(admit(db, { ...org, gift })).resolves.toMatchObject({
+            outcome: "applied",
+          });
+          await expect(evidenceOf(gift)).resolves.toMatchObject({
+            receipt_facts_version: receipted ? 1 : null,
+            lines: [
+              {
+                deductibility_policy: "fully_deductible",
+                deductibility_source: source,
+              },
+            ],
+          });
+        }),
+    );
+
+    it("lets a gift wait when an answer belongs to a line the gift no longer has, or to a line whose amount changed", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const lost = await kit.gift(org, [{ amount: 3000 }, { amount: 2000 }]);
+        await kit.answerLine(org, lost, 2, nothingBack);
+        await replaced(
+          `delete from public.staged_gift_allocations a using public.posted_gifts g
+            where g.id=$1 and a.staged_gift_id=g.staged_gift_id and a.line_number=2`,
+          [lost],
+        );
+        await expect(
+          kit.rows(
+            `select a.line_number from public.posted_gifts g
+              cross join private.gift_line_answers(g.tenant_id,g.staged_gift_id,g.donation_id) a
+              where g.id=$1 and a.line_number is null`,
+            [lost],
+          ),
+        ).resolves.toHaveLength(1);
+        await expect(seen(org, lost)).resolves.toStrictEqual(
+          waits("contribution_not_confirmed", "event_unknown"),
+        );
+
+        const moved = await kit.gift(org);
+        await kit.answerLine(org, moved, 1, nothingBack);
+        await replaced(
+          `update public.staged_gift_allocations a set amount=a.amount-1 from public.posted_gifts g
+            where g.id=$1 and a.staged_gift_id=g.staged_gift_id`,
+          [moved],
+        );
+        await expect(seen(org, moved)).resolves.toStrictEqual(
+          waits("contribution_not_confirmed", "event_unknown"),
+        );
+      }));
+
+    it("lets a test payment wait in production and where the environment is not known, and a live one pass", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const tried = await kit.gift(org);
+        const live = await kit.gift(org);
+
+        const sort = async (gift: string, livemode: boolean) => {
+          await replaced(
+            `update public.payment_account_bindings b set livemode=$2 from public.posted_gifts g
+              where g.id=$1 and b.id=g.payment_account_binding_id`,
+            [gift, livemode],
+          );
+          await db.query(
+            "SELECT set_config('app.current_tenant_id', $1, true)",
+            [org.tenant],
+          );
+
+          const [row] = await kit.rows(
+            "select kind from private.accounting_gift_kind($1,$2)",
+            [org.tenant, gift],
+          );
+
+          return row?.kind;
+        };
+
+        for (const [marker, kind] of [
+          ["update platform.environment set kind='shared'", "gift_posted"],
+          ["update platform.environment set kind='production'", "test_payment"],
+          [
+            `alter table platform.environment disable trigger environment_marker_forward_only;
+             delete from platform.environment;`,
+            "test_payment",
+          ],
+        ] as const) {
+          await role(db, null);
+          await db.query(marker);
+          await expect(sort(tried, false), marker).resolves.toBe(kind);
+          await expect(sort(live, true), marker).resolves.toBe("gift_posted");
+        }
+      }));
+
+    it("answers a test payment in production with the reason and stores nothing", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const gift = await kit.gift(org);
+        await kit.rows("update platform.environment set kind='production'");
+        await declare(db, org, "posted_contributions", { expectedRevision: 1 });
+        await expect(seen(org, gift)).resolves.toStrictEqual(
+          waits("test_payment", "event_unknown"),
+        );
+      }));
+
+    it("lets a corrected, voided or partly written-off gift wait, and still admits a refunded or disputed one at its full amount", () =>
       inTx(db, async () => {
         const org = await kit.books();
         await kit.directCorrections(org.admin);
@@ -508,21 +762,30 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await expect(kit.storedFor(org.tenant)).resolves.toStrictEqual(NOTHING);
-        const refunded = await kit.gift(org);
-        await kit.rows(
-          `insert into public.posted_gift_entries
-             (tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)
-           values ($1,$2,$3,$4,'usd','refund_reversal',-100,'re_fixture/1')`,
-          [org.tenant, refunded, await kit.lineId(refunded, 1), org.entity],
-        );
-        await expect(
-          admit(db, {
-            ...org,
-            gift: refunded,
-            revision: await kit.revision(org.tenant, refunded),
-          }),
-        ).resolves.toMatchObject({ outcome: "applied" });
-        expect((await kit.intentOf(refunded)).total).toBe("5000");
+
+        for (const kind of ["refund_reversal", "dispute_reversal"]) {
+          const reduced = await kit.gift(org);
+          await kit.rows(
+            `insert into public.posted_gift_entries
+               (tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)
+             values ($1,$2,$3,$4,'usd',$5,-5000,'fixture/1')`,
+            [
+              org.tenant,
+              reduced,
+              await kit.lineId(reduced, 1),
+              org.entity,
+              kind,
+            ],
+          );
+          await expect(
+            admit(db, {
+              ...org,
+              gift: reduced,
+              revision: await kit.revision(org.tenant, reduced),
+            }),
+          ).resolves.toMatchObject({ outcome: "applied" });
+          expect((await kit.intentOf(reduced)).total).toBe("5000");
+        }
       }));
 
     it("asks for readiness and for the rules, and neither implies the other", () =>
@@ -613,11 +876,58 @@ describe.skipIf(!ADMIN_URL)(
         await expect(admit(db, { ...org, gift })).resolves.toStrictEqual({
           ...applied,
           outcome: "already_admitted",
+          revision: 0,
         });
         await expect(kit.storedFor(org.tenant)).resolves.toStrictEqual({
           intents: 1,
           lines: 2,
           units: 1,
+        });
+      }));
+
+    it("answers for the gift as it is now, and names the revision it was admitted at", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        await kit.directCorrections(org.admin);
+        const gift = await kit.gift(org);
+        const applied = await admit(db, { ...org, gift });
+        await kit.correct(org.admin, gift, "amount_correction", {
+          amountCents: 4000,
+        });
+        const revision = await kit.revision(org.tenant, gift);
+        expect(revision).toBeGreaterThan(0);
+        await expect(admit(db, { ...org, gift })).resolves.toStrictEqual({
+          outcome: "stale",
+          revision,
+        });
+        await expect(
+          admit(db, { ...org, gift, revision }),
+        ).resolves.toStrictEqual({
+          ...applied,
+          outcome: "already_admitted",
+          source_revision: 0,
+          revision,
+        });
+      }));
+
+    it("keeps the rules a gift was admitted under when the rules are replaced", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const gift = await kit.gift(org);
+        const applied = await admit(db, { ...org, gift });
+        await confirm(db, org, COMBINATIONS[1]);
+        const later = await kit.gift(org);
+        await expect(admit(db, { ...org, gift: later })).resolves.toMatchObject(
+          {
+            outcome: "applied",
+            policy_version: 2,
+          },
+        );
+        await expect(admit(db, { ...org, gift })).resolves.toStrictEqual({
+          ...applied,
+          outcome: "already_admitted",
+          policy_version: 1,
+          revision: 0,
         });
       }));
 
@@ -763,8 +1073,17 @@ describe.skipIf(!ADMIN_URL)(
       is_fee_cover: false,
       fund_id: "00000000-0000-4000-8000-000000000009",
       donor_restriction: "without_donor_restrictions",
+      deductibility_policy: "fully_deductible",
+      deductibility_source: "legal_entity",
       ...extra,
     });
+
+    const feeLine = {
+      is_fee_cover: true,
+      donor_restriction: "not_applicable",
+      deductibility_policy: "not_applicable",
+      deductibility_source: "fee_cover",
+    };
 
     const splits = sample(
       array(
@@ -785,12 +1104,9 @@ describe.skipIf(!ADMIN_URL)(
           line(index + 1, {
             posted_gift_line_id: id,
             amount: Number(amount),
-            is_fee_cover:
-              run % 2 === 0 && index === parts.length - 1 && index > 0,
-            donor_restriction:
-              run % 2 === 0 && index === parts.length - 1 && index > 0
-                ? "not_applicable"
-                : "with_donor_restrictions",
+            ...(run % 2 === 0 && index === parts.length - 1 && index > 0
+              ? feeLine
+              : { donor_restriction: "with_donor_restrictions" }),
           }),
         );
 
@@ -843,7 +1159,27 @@ describe.skipIf(!ADMIN_URL)(
       [
         "a restriction on the fee line",
         contentFacts(100),
-        [line(1, { is_fee_cover: true })],
+        [
+          line(1, {
+            ...feeLine,
+            donor_restriction: "without_donor_restrictions",
+          }),
+        ],
+      ],
+      [
+        "a line that is no confirmed contribution",
+        contentFacts(100),
+        [line(1, { deductibility_policy: "has_goods_services" })],
+      ],
+      [
+        "an answer nobody gave",
+        contentFacts(100),
+        [line(1, { deductibility_source: "built_in" })],
+      ],
+      [
+        "no proof that the source is ready",
+        contentFacts(100, { readiness_sha256: null }),
+        [line(1)],
       ],
       [
         "a missing restriction",
@@ -968,6 +1304,94 @@ describe.skipIf(!ADMIN_URL)(
       }),
     );
 
+    const FAULTY = `
+      ALTER FUNCTION private.accounting_gift_content(JSONB, JSONB) RENAME TO accounting_gift_content_true;
+      CREATE FUNCTION private.accounting_gift_content(
+        p_facts JSONB, p_lines JSONB, OUT intent TEXT, OUT effect TEXT, OUT coverage TEXT)
+      LANGUAGE plpgsql SET search_path = '' AS $$
+      DECLARE
+        v_lines JSONB; v_units JSONB;
+      BEGIN
+        SELECT c.intent, c.effect, c.coverage, c.effect::JSONB -> 'lines', c.coverage::JSONB -> 'units'
+          INTO intent, effect, coverage, v_lines, v_units
+          FROM private.accounting_gift_content_true(p_facts, p_lines) AS c;
+        /*fault*/
+        effect := pg_catalog.jsonb_set(effect::JSONB, '{lines}', v_lines)::TEXT;
+        coverage := pg_catalog.jsonb_set(
+          pg_catalog.jsonb_set(coverage::JSONB, '{units}', v_units), '{effect_sha256}',
+          pg_catalog.to_jsonb(pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(effect, 'UTF8')), 'hex')))::TEXT;
+      END;
+      $$;
+      GRANT EXECUTE ON FUNCTION private.accounting_gift_content(JSONB, JSONB) TO tenant_guard;
+      GRANT EXECUTE ON FUNCTION private.accounting_gift_content_true(JSONB, JSONB) TO tenant_guard;`;
+
+    const SHORT_SOURCE = `
+      ALTER FUNCTION private.accounting_gift_kind(UUID, UUID) RENAME TO accounting_gift_kind_true;
+      CREATE FUNCTION private.accounting_gift_kind(
+        p_tenant_id UUID, p_posted_gift_id UUID, OUT kind TEXT, OUT revision INTEGER, OUT facts JSONB, OUT lines JSONB)
+      LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
+        SELECT k.kind, k.revision, k.facts || '{"amount": 9900}', k.lines - 2
+          FROM private.accounting_gift_kind_true(p_tenant_id, p_posted_gift_id) AS k
+      $$;
+      GRANT EXECUTE ON FUNCTION private.accounting_gift_kind(UUID, UUID) TO tenant_guard;`;
+
+    it.each<[string, string]>([
+      ["keeps the gift whole", ""],
+      [
+        "books one cent more on the debit",
+        "v_lines := pg_catalog.jsonb_set(v_lines, '{0,amount}', '10001');",
+      ],
+      [
+        "falls short of the gift",
+        "v_lines := pg_catalog.jsonb_set(v_lines - 3, '{0,amount}', '9900'); v_units := v_units - 2;",
+      ],
+      [
+        "covers a gift line by the debit",
+        "v_lines := pg_catalog.jsonb_set(v_lines - 3, '{0,amount}', '9900'); v_units := pg_catalog.jsonb_set(v_units, '{2,covered_by_ordinal}', '1');",
+      ],
+      ["leaves a gift line without a unit", "v_units := v_units - 2;"],
+      ["takes only a part of the gift from its source", SHORT_SOURCE],
+    ])("proves at commit a builder that %s", (_, fault) =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const gift = await kit.gift(org, await split(org));
+        await role(db, null);
+        await db.query(
+          fault === SHORT_SOURCE ? fault : FAULTY.replace("/*fault*/", fault),
+        );
+        await enter(db, org.tenant);
+        await db.query(ADMIT, admitArguments({ ...org, gift }));
+        await role(db, null);
+        const done = await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE", []);
+        expect(done).toMatchObject(
+          fault === ""
+            ? { ok: true }
+            : {
+                ok: false,
+                code: "23514",
+                message: "accounting_effect_incomplete",
+              },
+        );
+      }),
+    );
+
+    it("accepts no further line after the effect was proved in the same transaction", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        await admit(db, { ...org, gift: await kit.gift(org) });
+        await expect(
+          attempt(
+            db,
+            `INSERT INTO ${LINES} (tenant_id, posting_intent_id, ordinal, line_key, currency, account_role, debit_amount)
+               SELECT tenant_id, id, 3, 'debit:late', currency, 'processor_clearing', 1 FROM ${INTENTS} WHERE tenant_id='${org.tenant}'`,
+            [],
+          ),
+        ).resolves.toMatchObject({
+          ok: false,
+          message: "accounting_posting_intent_closed",
+        });
+      }));
+
     const removable = async (
       run: (org: Books, gift: string) => Promise<void>,
     ) => {
@@ -1080,7 +1504,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const { rows } = await db.query(
         `SELECT n.nspname || '.' || p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE p.prosrc ~ 'accounting_(posting_intent|effect_line|coverage_unit|gift_|books_position)|admit_posted_gift_to_accounting'
+          WHERE p.prosrc ~ 'accounting_(posting_intent|effect_line|coverage_unit|gift_|books_position|source_evidence)|admit_posted_gift_to_accounting'
           ORDER BY 1`,
       );
 
