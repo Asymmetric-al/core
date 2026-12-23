@@ -205,7 +205,7 @@ function fakeDatabase(
     ),
   ];
 
-  const tables = strictTableClient({
+  const tables = strictTableClient<JsonObject>({
     payment_account_bindings: connections,
     payment_provider_accounts: [
       { tenant_id: OTHER, provider_account_id: "acct_other", livemode: false },
