@@ -1062,12 +1062,12 @@ const governed = {
 };
 
 async function chooseRefund(amountText: string) {
-  const change = await screen.findByLabelText("Proposed change");
-  fireEvent.mouseDown(change);
+  const picker = await screen.findByLabelText("Proposed change");
+  fireEvent.mouseDown(picker);
   const refund = await screen.findByRole("option", { name: "Refund gift" });
   fireEvent.pointerDown(refund, { pointerType: "mouse", buttons: 1 });
   fireEvent.click(refund);
-  await waitFor(() => expect(change.textContent).toContain("Refund gift"));
+  await waitFor(() => expect(picker.textContent).toContain("Refund gift"));
   fireEvent.change(screen.getByLabelText("Amount (USD)"), {
     target: { value: amountText },
   });
