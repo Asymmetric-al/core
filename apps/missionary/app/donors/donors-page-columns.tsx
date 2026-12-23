@@ -14,11 +14,7 @@ import { format } from "date-fns";
 import { ChevronRight } from "lucide-react";
 import * as React from "react";
 
-import {
-  formatCurrency,
-  getGiftTypeIcon,
-  getStatusBadge,
-} from "./donors-model";
+import { formatCurrency, getGiftTypeIcon } from "./donors-model";
 import { parseDisplayDate } from "./donors-page-dates";
 
 import type { Activity, Donor } from "./donor-types";
@@ -30,11 +26,9 @@ import type { Activity, Donor } from "./donor-types";
 function PartnerSummary({
   donor,
   isSelected = false,
-  includeStatus = false,
 }: {
   donor: Donor;
   isSelected?: boolean;
-  includeStatus?: boolean;
 }) {
   return (
     <span className="flex min-w-0 items-center gap-3 py-1 whitespace-normal">
@@ -60,13 +54,8 @@ function PartnerSummary({
           <span className="font-semibold text-sm wrap-anywhere text-foreground">
             {donor.name}
           </span>
-          {includeStatus || donor.has_active_pledge ? (
-            <span className="flex flex-wrap items-center gap-1">
-              {donor.has_active_pledge ? (
-                <Badge variant="secondary">Monthly</Badge>
-              ) : null}
-              {includeStatus ? getStatusBadge(donor.status) : null}
-            </span>
+          {donor.has_active_pledge ? (
+            <Badge variant="secondary">Monthly</Badge>
           ) : null}
         </span>
         <span className="block min-w-0 text-xs wrap-anywhere text-muted-foreground">
@@ -112,7 +101,6 @@ function PartnerRowButton({ donor }: { donor: Donor }) {
   );
 }
 
-/** A partner on phones: the same summary, the status, and a way in. */
 export function PartnerCard({
   donor,
   onOpen,
@@ -128,7 +116,7 @@ export function PartnerCard({
       className="press-feedback flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/50"
     >
       <span className="min-w-0 flex-1">
-        <PartnerSummary donor={donor} includeStatus />
+        <PartnerSummary donor={donor} />
       </span>
       <ChevronRight
         aria-hidden
@@ -149,15 +137,6 @@ export function createDonorColumns(): ColumnDef<Donor>[] {
         <DataTableColumnHeader column={column} title="Partner" />
       ),
       cell: ({ row }) => <PartnerRowButton donor={row.original} />,
-    },
-    {
-      accessorKey: "status",
-      enableSorting: false,
-      enableHiding: false,
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Status" />
-      ),
-      cell: ({ row }) => getStatusBadge(row.original.status),
     },
     {
       accessorKey: "frequency",
