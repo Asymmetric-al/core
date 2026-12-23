@@ -130,6 +130,10 @@ export async function removeTenantsAndLogins(
     }
 
     if (users.length > 0) {
+      await db.query(
+        "DELETE FROM authz.platform_operators WHERE user_id = ANY($1::uuid[])",
+        [users],
+      );
       await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
         users,
       ]);

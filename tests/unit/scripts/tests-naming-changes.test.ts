@@ -252,6 +252,36 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     ).toBe(true);
   });
 
+  it("finds a relative import from a folder above a file whose name and folder others share", () => {
+    const file = "packages/auth/principal/types.ts";
+
+    const tracked = [
+      ...TRACKED,
+      file,
+      "packages/api/src/principal/types.ts",
+      "packages/ui/types.ts",
+    ];
+
+    const finds = (body: string, test: string) =>
+      findTests({
+        changed: [file],
+        tracked: [...tracked, test],
+        testFiles: [test],
+        read: (name: string) => (name === test ? body : null),
+      }).files.includes(test);
+
+    const above = "packages/auth/context.test.ts";
+    expect(finds('from "./principal/types";', above)).toBe(true);
+    expect(finds('from "./types";', above)).toBe(false);
+    expect(finds('from "../api/src/principal/types";', above)).toBe(false);
+    expect(
+      finds('from "../principal/types";', "packages/auth/tests/a.test.ts"),
+    ).toBe(true);
+    expect(
+      finds('from "./principal/types";', "packages/api/src/context.test.ts"),
+    ).toBe(false);
+  });
+
   it("searches a file with a name of its own by that name, with or without the extension", () => {
     const file = "scripts/release/release-blockers.mjs";
     expect(localsOf(searchFor(file, TRACKED))).toEqual([]);
