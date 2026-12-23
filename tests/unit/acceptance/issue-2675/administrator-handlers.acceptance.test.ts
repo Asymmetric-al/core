@@ -288,6 +288,7 @@ const dataRequests = new Set([
   "POST /rest/v1/rpc/read_eve_governance_snapshot_for_session",
   "POST /rest/v1/rpc/request_contribution_change",
   "POST /rest/v1/rpc/set_contribution_approval_policy",
+  "POST /rest/v1/rpc/staff_contribution_list",
   "POST /rest/v1/rpc/tenant_member_directory",
 ]);
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { contributionGridRowSchema } from "../../../../packages/api/src/admin/contributions/answers";
 import { buildContributionGridRow } from "../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./admin/contribution-giver-fixture";
 import {
   moderationCommentsAnswerSchema,
   moderationPostsAnswerSchema,
@@ -16,6 +17,7 @@ import type { Json } from "@asym/database/types";
 
 function storedGift(created_at: string | null, updated_at: string | null) {
   return buildContributionGridRow({
+    giver: shownGiver(),
     donation: {
       id: "donation-legacy",
       donor_id: null,

@@ -19,6 +19,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "../../../packages/api/admin/contribution-giver-fixture";
 
 import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
 
@@ -56,6 +57,7 @@ const { ContributionsMainBody } =
 
 function contribution(giftDate: string): Contribution {
   return buildContributionGridRow({
+    giver: shownGiver(),
     donation: {
       id: "00000000-0000-4000-8000-000000000003",
       donor_id: null,
