@@ -32,10 +32,10 @@ export function DocumentUndoneText({
       return () => undefined;
     }
 
-    if (
-      status?.outcome.kind === "saved" &&
-      savedBy.current !== status.decidedBy
-    ) {
+    const isNewlySaved =
+      status?.outcome.kind === "saved" && savedBy.current !== status.decidedBy;
+
+    if (isNewlySaved) {
       savedBy.current = status.decidedBy;
       savedText.current =
         status.sentText === null ? null : comparableSentText(status.sentText);
@@ -50,6 +50,12 @@ export function DocumentUndoneText({
     }
 
     if (text !== savedText.current) {
+      return () => undefined;
+    }
+
+    if (isNewlySaved) {
+      form.setModified(false);
+
       return () => undefined;
     }
 

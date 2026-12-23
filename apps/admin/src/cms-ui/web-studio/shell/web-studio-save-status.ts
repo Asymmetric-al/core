@@ -45,7 +45,7 @@ export type SaveStatus = {
   readonly decidedBy: number;
   readonly failures: number;
   readonly hasUnsentText: boolean;
-  readonly inFlight: ReadonlySet<number>;
+  readonly inFlight: ReadonlyMap<number, string | null>;
   readonly isOutcomeUnknown: boolean;
   readonly outcome: SaveOutcome;
   readonly retry: SaveRetry;
@@ -67,7 +67,7 @@ const NEVER_SAVED: SaveStatus = {
   decidedBy: 0,
   failures: 0,
   hasUnsentText: false,
-  inFlight: new Set(),
+  inFlight: new Map(),
   isOutcomeUnknown: false,
   outcome: { kind: "none" },
   retry: NO_RETRY,
@@ -214,7 +214,7 @@ export function startSave(key: string, sentText: string | null): number {
       ...current,
       attempt: lastAttempt,
       hasUnsentText: false,
-      inFlight: new Set([...current.inFlight, lastAttempt]),
+      inFlight: new Map([...current.inFlight, [lastAttempt, sentText]]),
       sentText,
       startedAt: Date.now(),
     });
@@ -283,18 +283,21 @@ function decide(
 function checkText(
   key: string,
   settled: SaveStatus,
+  acceptedText: string | null,
   spokenBefore: SaveStatus["spoken"],
 ): SaveStatus {
   if (settled.outcome.kind !== "saved") {
     return settled;
   }
 
+  const hasUnsentText = isTextUnsent(key, acceptedText);
+
   if (settled.inFlight.size > 0) {
-    return { ...settled, spoken: spokenBefore };
+    return { ...settled, hasUnsentText, spoken: spokenBefore };
   }
 
-  if (!isTextUnsent(key, settled.sentText)) {
-    return { ...settled, corrections: 0 };
+  if (!hasUnsentText) {
+    return { ...settled, corrections: 0, hasUnsentText };
   }
 
   const corrections = hasPersonActedSince(settled.startedAt)
@@ -302,8 +305,8 @@ function checkText(
     : settled.corrections + 1;
 
   return corrections > MOST_CORRECTIONS
-    ? settled
-    : { ...settled, corrections, hasUnsentText: true, spoken: spokenBefore };
+    ? { ...settled, hasUnsentText: false }
+    : { ...settled, corrections, hasUnsentText, spoken: spokenBefore };
 }
 
 export function settleSave(
@@ -317,7 +320,8 @@ export function settleSave(
     return;
   }
 
-  const inFlight = new Set(current.inFlight);
+  const inFlight = new Map(current.inFlight);
+  const sentText = inFlight.get(attempt) ?? null;
   inFlight.delete(attempt);
 
   const settled = {
@@ -327,7 +331,12 @@ export function settleSave(
     inFlight,
   };
 
-  publish(key, checkText(key, settled, current.spoken));
+  publish(
+    key,
+    attempt < current.decidedBy
+      ? settled
+      : checkText(key, settled, sentText, current.spoken),
+  );
 }
 
 export function refuseSave(key: string, result: SaveResult): void {

@@ -90,11 +90,16 @@ export function useAutosaveRetry({
   const typedAt = useRef(0);
   const lastFields = useRef(fields);
   const { hasUnsentText } = status;
+  const isSending = status.inFlight.size > 0;
   const isWanted = status.outcome.kind === "retrying" || hasUnsentText;
   const isAllowed = isOnline || status.retry.isAsked;
 
   const isReady =
-    isWanted && isAllowed && !processing && !hasInvalidField(fields);
+    isWanted &&
+    isAllowed &&
+    !isSending &&
+    !processing &&
+    !hasInvalidField(fields);
 
   const send = useEffectEvent(async () => {
     if (readSaveStatus(saveKey)?.inFlight.size !== 0) {

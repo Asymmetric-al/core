@@ -161,7 +161,7 @@ describe("FR-88: which answer decides", () => {
 
     expect(current()).toMatchObject({
       failures: 0,
-      inFlight: new Set([waiting]),
+      inFlight: new Map([[waiting, "two"]]),
       outcome: { kind: "none" },
       sentText: null,
     });

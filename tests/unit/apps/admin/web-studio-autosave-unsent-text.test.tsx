@@ -276,4 +276,67 @@ describe("FR-88: the check for unsent text cannot send again and again", () => {
     expect(titles().at(-1)).toBe("Two");
     expectSaved();
   });
+
+  it.each([
+    ["is accepted after 3 s", 200, 3000, 1500, after(3000, saved)],
+    ["takes 25 s", 200, 3000, 1500, after(25_000, saved)],
+    ["fails with 503 after 3 s", 200, 3000, 1500, after(3000, failed(503))],
+    ["overlaps a quick form state", 50, 2700, 1000, after(1000, saved)],
+  ])(
+    "never says Saved over unsent text when a copy of an earlier save %s",
+    async (_name, formStateMs, first, second, copy) => {
+      await openStudioEditor();
+      formStatePace.ms = formStateMs;
+      network.answers.push(after(first, saved), after(second, saved), copy);
+      await typeAndWait("One");
+      type("title", "One two");
+      await waitForSaves(2);
+      await pass(500);
+      type("title", "One two three");
+
+      const unsaid: number[] = [];
+
+      for (let waited = 0; waited < 40_000; waited += 100) {
+        await pass(100);
+
+        const isSaidToBeSaved =
+          !asksBeforeUnload() || state().badge === "Autosaved draft";
+
+        if (isSaidToBeSaved && !titles().includes("One two three")) {
+          unsaid.push(waited);
+        }
+      }
+
+      expect(unsaid).toEqual([]);
+      expect(titles().at(-1)).toBe("One two three");
+      expectSaved();
+    },
+  );
+
+  it("asks before leaving while the newest text is only on its way", async () => {
+    await openStudioEditor();
+    formStatePace.ms = 1500;
+    network.answers.push(
+      after(3000, saved),
+      after(3000, saved),
+      after(6000, failed(503)),
+    );
+    await typeAndWait("One");
+    type("title", "One two");
+    await waitForSaves(2);
+    type("title", "One two three");
+    await waitForSaves(3);
+
+    const unasked: number[] = [];
+
+    for (let waited = 0; waited < 8000; waited += 100) {
+      await pass(100);
+
+      if (network.saves.length === 3 && !asksBeforeUnload()) {
+        unasked.push(waited);
+      }
+    }
+
+    expect(unasked).toEqual([]);
+  });
 });
