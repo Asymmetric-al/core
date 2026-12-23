@@ -12,7 +12,7 @@ import { PHASE_30_TABLE_PREFIX } from "./harness";
 const MIGRATIONS = "supabase/migrations";
 const GUARD = "packages/api/src/identity/tenant-guard.ts";
 
-const PHASE_30_MIGRATION = new RegExp(
+export const PHASE_30_MIGRATION = new RegExp(
   String.raw`\bphase[ -]?30\b|\bP30-|${PHASE_30_TABLE_PREFIX}`,
   "i",
 );
