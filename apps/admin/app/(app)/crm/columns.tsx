@@ -38,7 +38,7 @@ import {
   formatCrmDate,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 
 import { isString } from "../_lib/route-guards";
@@ -355,8 +355,7 @@ export function CrmRecordIdentity({
       ? record.primaryOrganization
       : record.title;
 
-  const recordType =
-    showType && record.recordType ? toCrmLabel(record.recordType) : null;
+  const recordType = showType ? crmRecordTypeLabel(record.recordType) : null;
 
   const owner = showOwner ? crmRecordOwner(record).label : null;
 
@@ -490,9 +489,7 @@ export function getCrmColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => (
         <TextCell
-          value={
-            row.original.recordType ? toCrmLabel(row.original.recordType) : null
-          }
+          value={crmRecordTypeLabel(row.original.recordType, "Not known")}
         />
       ),
       filterFn: cellIsOneOf,

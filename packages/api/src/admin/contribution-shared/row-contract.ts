@@ -54,6 +54,7 @@ export interface SharedContributionDonationInput {
   is_recurring?: boolean | null;
   recurring_interval?: string | null;
   pledge_id?: string | null;
+  intake_format?: string | null;
 }
 
 export interface SharedContributionDonorInput {
@@ -356,11 +357,15 @@ export function deriveSharedRefundState(
 export function deriveSharedRecurringLinkState(
   donation: Pick<
     SharedContributionDonationInput,
-    "is_recurring" | "recurring_interval" | "pledge_id"
+    "is_recurring" | "recurring_interval" | "pledge_id" | "intake_format"
   >,
   pledgeLinked = false,
 ): "agreement_linked" | "provider_only" | "none" {
   if (donation.pledge_id || pledgeLinked) {
+    return "agreement_linked";
+  }
+
+  if (donation.is_recurring && donation.intake_format === "line_based") {
     return "agreement_linked";
   }
 

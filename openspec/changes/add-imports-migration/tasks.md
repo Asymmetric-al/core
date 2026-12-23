@@ -88,7 +88,7 @@ These confirm owner delivery; they are not Phase 30 work. Where the main documen
 
 ## 6. Mission Control UI
 
-- [ ] 6.1 Add the shared stepper, file input with drop zone and resumable transfer, live-region announcer and task-list composition to `packages/ui` in exact `base-maia`.
+- [x] 6.1 Add the shared stepper, file input with drop zone and resumable transfer, live-region announcer and task-list composition to `packages/ui` in exact `base-maia`.
 - [ ] 6.2 Add the Data Tools entry, tabs and addresses to `apps/admin` with `PageShell`, a segment error boundary keeping the import's identity, and streamed uncached per-tenant status.
 - [ ] 6.3 Build the Import page steps for People imports and Gift files, saved after every change and protected by plan revision.
 - [ ] 6.4 Build Review and import with outcome counts, write-mode choices, decisions in reason groups, cell fixing in Phase 15's grid and the result-naming Confirm button.
