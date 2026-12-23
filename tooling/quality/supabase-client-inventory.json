@@ -1312,7 +1312,7 @@
   {
     "file": "packages/api/src/cms/public/release.ts",
     "scope": "production",
-    "line": 103,
+    "line": 105,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -6423,7 +6423,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 118,
+    "line": 119,
     "column": 22,
     "kind": "wrapper",
     "name": "client",
@@ -6432,7 +6432,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 120,
     "column": 9,
     "kind": "factory",
     "name": "createClient",
@@ -6442,7 +6442,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 124,
+    "line": 125,
     "column": 9,
     "kind": "call",
     "name": "client",
@@ -6451,7 +6451,25 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 219,
+    "line": 133,
+    "column": 26,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 267,
+    "column": 48,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 280,
     "column": 41,
     "kind": "call",
     "name": "client",
@@ -6460,7 +6478,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 231,
+    "line": 292,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -9167,7 +9185,7 @@
   {
     "file": "tests/unit/cms/publish-endpoints.test.ts",
     "scope": "test",
-    "line": 183,
+    "line": 184,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
