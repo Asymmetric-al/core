@@ -345,7 +345,7 @@ mailbox share it. Nothing changes the address of an existing donor record today,
 and a change of sign-in e-mail changes neither address; code that comes to change
 one of them must carry the opt-out over.
 
-Until `20270276170000` the switch stored "off" as `do_not_email`, while its page
+Until `20270312020000` the switch stored "off" as `do_not_email`, while its page
 said that receipts always arrive. That migration converted those choices: each
 flagged donor with a linked login and a usable address got the opt-out with no
 list, and the flag was cleared. Other flagged donors kept the flag. Nothing in
