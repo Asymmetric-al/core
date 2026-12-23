@@ -147,8 +147,6 @@ describe("the HTTP engagement transport reads reaction and comment answers", () 
 
   it.each([
     [{ success: true }, true],
-    [{ success: true, readOnlyDemo: false }, true],
-    [{ success: true, readOnlyDemo: true }, false],
     [{ success: "true" }, false],
     [null, false],
   ])("reads %j as persisted: %s", async (body, persisted) => {
@@ -157,6 +155,14 @@ describe("the HTTP engagement transport reads reaction and comment answers", () 
     await expect(
       httpEngagementTransport.addComment("update-1", "Amen"),
     ).resolves.toEqual({ persisted });
+  });
+
+  it("rejects a comment the server refuses, and does not call it worth retrying", async () => {
+    answerJson({ error: "Comments can’t be saved yet." }, 403);
+
+    await expect(
+      httpEngagementTransport.addComment("update-1", "Amen"),
+    ).rejects.toMatchObject({ code: "unavailable", retryable: false });
   });
 
   it("sends love to the like route", async () => {

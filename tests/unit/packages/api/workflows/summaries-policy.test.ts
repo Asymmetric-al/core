@@ -1,9 +1,63 @@
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+
 import { describe, expect, it } from "vitest";
 
 import {
   countWorkflowNotifications,
   evaluateWorkflowNotification,
 } from "../../../../../packages/api/src/workflows/notification-policy";
+import { loadInboundEmailOutcomes } from "../../../../../packages/api/src/workflows/summaries";
+import { strictReadFetch } from "../admin/organization-funds-fixture";
+
+const TENANT_ID = "11111111-1111-4111-8111-111111111111";
+const OTHER_TENANT_ID = "22222222-2222-4222-8222-222222222222";
+
+describe("inbound email outcomes", () => {
+  it("holds only the organization's own emails that still wait for its own routing review", async () => {
+    const email = (tenantId: string, id: string) => ({
+      tenant_id: tenantId,
+      id,
+      body_retrieval_status: "available",
+      support_message_id: null,
+      routing_failure_dispatch_id: null,
+    });
+
+    const review = (tenantId: string, id: string, status: string) => ({
+      tenant_id: tenantId,
+      inbound_email_id: id,
+      status,
+    });
+
+    const client = createFakeSupabaseClient(
+      strictReadFetch({
+        email_inbound_messages: [
+          email(TENANT_ID, "waiting"),
+          email(TENANT_ID, "resolved"),
+          email(TENANT_ID, "waiting-elsewhere"),
+          email(OTHER_TENANT_ID, "not-ours"),
+        ],
+        support_inbound_routing_reviews: [
+          review(TENANT_ID, "waiting", "pending"),
+          review(TENANT_ID, "resolved", "resolved"),
+          review(OTHER_TENANT_ID, "waiting-elsewhere", "pending"),
+        ],
+      }),
+    );
+
+    const { outcomes } = await loadInboundEmailOutcomes(client, TENANT_ID, [
+      "waiting",
+      "resolved",
+      "waiting-elsewhere",
+      "not-ours",
+    ]);
+
+    expect(Object.fromEntries(outcomes)).toEqual({
+      waiting: "action_required",
+      resolved: "processing",
+      "waiting-elsewhere": "processing",
+    });
+  });
+});
 
 describe("workflow notification policy (#298)", () => {
   it("treats dead-letter work as urgent everywhere (stuck infrastructure)", () => {

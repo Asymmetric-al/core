@@ -19,6 +19,7 @@ import {
   DEMO_ADMIN_PASSWORD,
 } from "../cms/lib/local-data.mjs";
 import { authMailPorts } from "./auth-mail-ports.mjs";
+import { testRunEnv } from "./server-env.mjs";
 
 import {
   LOOPBACK_DATABASE_HOSTS,
@@ -136,6 +137,17 @@ export function authMailCmsEnv(env) {
   };
 }
 
+export function authMailRunEnv(suiteEnv, ambient = process.env) {
+  const env = testRunEnv(
+    { ...suiteEnv, ...authMailDeliveryEnv(ambient) },
+    ambient,
+  );
+
+  return env.CMS_LOCAL_STRICT === "1"
+    ? { ...env, ...authMailCmsEnv(env) }
+    : env;
+}
+
 function main(args) {
   const status = spawnSync(
     process.execPath,
@@ -161,11 +173,9 @@ function main(args) {
     return 1;
   }
 
-  const env = { ...process.env, ...suiteEnv, ...authMailDeliveryEnv() };
+  const env = authMailRunEnv(suiteEnv);
 
   if (env.CMS_LOCAL_STRICT === "1") {
-    Object.assign(env, authMailCmsEnv(env));
-
     for (const script of ["cms:migrate", "cms:fixtures"]) {
       const setup = spawnSync("bun", ["run", script], {
         cwd: repoRoot,

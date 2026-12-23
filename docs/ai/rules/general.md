@@ -40,16 +40,16 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   Continue independent review and local work while waiting. A snapshot
   never grants authority to enqueue, cancel or retry work.
 
-- **Required CI is the whole-suite gate.** Every push to a same-repository
-  pull request runs the whole unit suite, the whole acceptance suite, the
-  `migrate` job, the browser smoke and the API contract check on clean
-  machines, and the build of the apps the change calls for (every app on a
-  pull request into `production`), and `develop` merges only when the
+- **Required CI is the whole-suite gate.** Except into `production` (which also
+  builds every app) or from a fork, a push to a pull request runs only the fast
+  checks and the build of the apps the change calls for. The merge queue runs the whole unit suite, the whole acceptance suite, the
+  `migrate` job, the browser smoke and the API contract check once, on clean
+  machines, before the change lands. `develop` merges only when the
   required checks are green on the exact head. PR readiness is that state,
   read from GitHub, not a local run. A ready pull request goes into the
   merge queue (**Merge when ready**; from a shell, the `enqueuePullRequest`
   call in `docs/ci.md`, "Live required checks"):
-  GitHub runs the required checks once more on its merge with `develop` and
+  GitHub runs the required checks on its merge with `develop` and
   merges it when they pass, and refuses a direct merge. Do not update a
   branch only because it is behind `develop`. Routine develop merges do not
   trigger Vercel deployments.

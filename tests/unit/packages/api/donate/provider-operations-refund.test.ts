@@ -148,10 +148,16 @@ describe("connected refund dispatch", () => {
       refunded({ payment_intent: "pi_other" }),
     ],
     [
-      "a refund of another amount",
+      "a refund of a smaller amount",
       "unknown",
       "stripe_unexpected_object",
       refunded({ amount: 6999 }),
+    ],
+    [
+      "a refund of a larger amount",
+      "unknown",
+      "stripe_unexpected_object",
+      refunded({ amount: 7001 }),
     ],
     [
       "a refund for another operation",

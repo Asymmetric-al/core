@@ -1,6 +1,7 @@
 # Local-currency-first, proof-gated multicurrency accounting
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D20)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D20; amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -21,7 +22,11 @@ relationship required by the Phase 20 accounting contracts. A retained
 foreign-currency lane also depends on independently changeable Stripe, bank,
 QuickBooks Online or Xero, subscription, currency, and account capabilities.
 
-Asym is not a foreign-exchange engine or general ledger. Phase 20 must preserve
+Asym is not a foreign-exchange engine. Under this decision it is also not a
+general ledger: the decision covers delivery to QuickBooks Online and Xero.
+Native books, where Core's ledger is the books, hold no foreign currency in their
+first release ([ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md)).
+Phase 20 must preserve
 exact provider evidence and hand off a balanced economic effect without
 manufacturing a conversion rate, revaluation, realized gain or loss, or
 cross-currency equivalence.

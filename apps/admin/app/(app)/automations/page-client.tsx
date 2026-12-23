@@ -297,8 +297,7 @@ export function AutomationsPageView({
         />
         <p role="note" className="text-sm text-muted-foreground">
           Rules are managed by the platform and can’t be edited here. Run and
-          failure counts cover up to 1,000 most recent logged runs in the last
-          24 hours. Busy periods may be incomplete.
+          failure counts cover all runs logged in the last 24 hours.
         </p>
 
         {isError ? (

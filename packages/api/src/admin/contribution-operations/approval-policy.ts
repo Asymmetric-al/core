@@ -1,15 +1,7 @@
+import { APPROVE_CORRECTION_CAPABILITY } from "./action-capabilities";
 import { isHighRiskContributionAction } from "./policy";
 import { CONTRIBUTION_ACTION_TYPES } from "./types";
 import type { ContributionActionType } from "./types";
-
-/**
- * Tenant-configurable correction approval policy (ADR-CD-005 / ADR-CD-025).
- *
- * Externally visible (high-risk) corrections require approval by default.
- * Super admins may suppress individual gates, but stronger approval
- * categories stay gated regardless of suppression or relaxed ownership, and
- * suppression never bypasses audit, reasons, concurrency, or idempotency.
- */
 
 export type CorrectionApprovalOwnershipMode =
   | "no_approval_required"
@@ -36,6 +28,8 @@ export interface CorrectionApprovalPolicyRow {
   escalation_hours?: number | null;
 }
 
+const DEFAULT_OWNERSHIP_MODE: CorrectionApprovalOwnershipMode = "one_approver";
+
 function ownershipModeFor(
   mode: CorrectionApprovalPolicyRow["ownership_mode"],
 ): CorrectionApprovalOwnershipMode {
@@ -60,7 +54,9 @@ export function resolveCorrectionApprovalPolicy(
   row: CorrectionApprovalPolicyRow | null | undefined,
 ): CorrectionApprovalPolicy {
   return {
-    ownershipMode: ownershipModeFor(row?.ownership_mode),
+    ownershipMode: row
+      ? ownershipModeFor(row.ownership_mode)
+      : DEFAULT_OWNERSHIP_MODE,
     suppressedGates: normalizeActionTypes(row?.suppressed_gates),
     strongerApprovalCategories: normalizeActionTypes(
       row?.stronger_approval_categories,
@@ -77,8 +73,9 @@ export function resolveCorrectionApprovalPolicy(
 export function correctionRequiresApproval(input: {
   actionType: ContributionActionType;
   policy: CorrectionApprovalPolicy;
+  actorCapabilities: readonly string[];
 }): boolean {
-  const { actionType, policy } = input;
+  const { actionType, actorCapabilities, policy } = input;
 
   if (actionType === "donor_relink") {
     return false;
@@ -92,9 +89,15 @@ export function correctionRequiresApproval(input: {
     return false;
   }
 
-  if (policy.ownershipMode === "no_approval_required") {
+  if (
+    policy.ownershipMode === "no_approval_required" ||
+    policy.suppressedGates.includes(actionType)
+  ) {
     return false;
   }
 
-  return !policy.suppressedGates.includes(actionType);
+  return (
+    policy.ownershipMode === "separation_of_duties" ||
+    !actorCapabilities.includes(APPROVE_CORRECTION_CAPABILITY)
+  );
 }

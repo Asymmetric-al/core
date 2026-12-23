@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import type pg from "pg";
+import { expect } from "vitest";
+
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
+import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
-  readBoolean,
   readText,
   readCommand,
   readRow,
@@ -220,6 +223,10 @@ export type Side = {
 
 export type Fixture = { A: Side; B: Side };
 
+type Seeded = { tenants: string[]; users: string[] };
+
+export const seeded: Seeded = { tenants: [], users: [] };
+
 export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
   const side = (): Side => ({
     tenant: randomUUID(),
@@ -231,6 +238,7 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
   });
 
   const fx = { A: side(), B: side() };
+  seeded.tenants.push(fx.A.tenant, fx.B.tenant);
   await role(db, null);
 
   const zoned = await db.query<{ present: boolean }>(
@@ -293,109 +301,20 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
 }
 
 export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
-  let tenants = [fx.A.tenant, fx.B.tenant];
-  await db.query("BEGIN");
+  await removeTenantsAndLogins(db, {
+    tenants: [fx.A.tenant, fx.B.tenant],
+    users: [],
+  });
+}
 
+export async function endClean(db: pg.Client) {
   try {
-    const pinned = new Set<string>();
-
-    for (const immutable of [
-      "public.posted_gifts",
-      "public.gift_receipt_facts",
-      "public.legal_entity_receipt_sequences",
-    ]) {
-      const hasTable = readBoolean(
-        readRow(
-          (
-            await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
-              immutable,
-            ])
-          ).rows[0],
-        ).present,
-      );
-
-      if (!hasTable) {
-        continue;
-      }
-
-      const found = await db.query<{ tenant_id: string }>(
-        `SELECT DISTINCT tenant_id FROM ${immutable} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-
-      for (const r of found.rows) {
-        pinned.add(r.tenant_id);
-      }
-    }
-
-    tenants = tenants.filter((t) => !pinned.has(t));
-
-    if (tenants.length === 0) {
-      await db.query("COMMIT");
-
-      return;
-    }
-
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "public.mission_control_attention_items",
-      "public.mission_control_task_links",
-      "public.mission_control_tasks",
-      "public.audit_logs",
-      "public.payment_observations",
-      "public.staged_gift_holds",
-      "public.staged_gift_allocations",
-      "public.staged_gifts",
-      "public.payment_repair_cases",
-      "public.payment_event_cases",
-      "public.donation_saga_outbox",
-      "public.donation_intake_lines",
-      "public.donation_intake_contacts",
-      "public.contribution_adjustments",
-      "public.donations",
-      "public.contribution_approval_policies",
-      "public.account_links",
-      "authz.memberships",
-      "private.giving_month",
-      "private.donor_giving",
-      "public.donors",
-      "public.missionaries",
-      "public.parties",
-      "private.staff_session_proofs",
-      "public.stripe_connect_events",
-      "public.giving_target_entity_locks",
-      "public.funds",
-      "public.payment_account_bindings",
-      "public.payment_provider_accounts",
-      "public.payment_onboarding_intents",
-      "public.legal_entities",
-    ]) {
-      const present = readBoolean(
-        readRow(
-          (
-            await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
-              table,
-            ])
-          ).rows[0],
-        ).present,
-      );
-
-      if (present) {
-        await db.query(
-          `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
-          [tenants],
-        );
-      }
-    }
-
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
     await db.query("ROLLBACK");
-    throw error;
+    await removeTenantsAndLogins(db, seeded);
+    expect(await leftovers(db, seeded)).toEqual({});
+    expect((await foreignKeyOrphans(db)).orphans).toEqual([]);
+  } finally {
+    await db.end();
   }
 }
 

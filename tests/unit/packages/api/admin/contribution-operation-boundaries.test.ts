@@ -107,11 +107,24 @@ describe("contribution operation boundaries", () => {
     });
 
     expect(policy.ownershipMode).toBe("separation_of_duties");
+    const approver = ["contributions.approve_corrections"];
+
     expect(
-      buildCorrectionRequestAvailability(policy).map(
+      buildCorrectionRequestAvailability(policy, approver).map(
         (entry) => entry.actionType,
       ),
     ).toEqual(["amount_correction"]);
+
+    const nothingSaved = resolveCorrectionApprovalPolicy(null);
+
+    expect(buildCorrectionRequestAvailability(nothingSaved, approver)).toEqual(
+      [],
+    );
+    expect(
+      buildCorrectionRequestAvailability(nothingSaved, []).map(
+        (entry) => entry.actionType,
+      ),
+    ).toEqual(["amount_correction", "fund_correction"]);
 
     const input = {
       stagedGift: { id: "s", status: "received", receiptStatus: null },
