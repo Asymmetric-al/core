@@ -260,7 +260,7 @@ BEGIN
            AND NOT EXISTS (
              SELECT 1 FROM public.email_suppressions e
               WHERE (e.tenant_id,e.email) = (tenant,mailbox.key)
-             HAVING pg_catalog.count(*) > 50 OR pg_catalog.bool_or(e.suppression_type IN ('bounce','spam','manual'))
+             HAVING pg_catalog.count(*) > 150 OR pg_catalog.bool_or(e.suppression_type IN ('bounce','spam','manual'))
            )
            AND EXISTS (
              SELECT 1 FROM private.current_receipt_source(tenant,g.id) src
@@ -343,16 +343,17 @@ AS $function$
       FROM posted_rows g
      WHERE NOT ((SELECT v.map FROM voided v) ? g.id::text)
   ), adjustments AS MATERIALIZED (
-    -- One row: a map from posted gift id to its net correction delta and
-    -- reversed amount (refunds and disputes, net of reinstatements), taken in
-    -- one read of the entries.
+    -- One row: a map from posted gift id to its net correction delta (voids
+    -- and write-offs with it, because that money was never given) and reversed
+    -- amount (refunds and disputes, net of reinstatements), taken in one read
+    -- of the entries.
     SELECT coalesce(jsonb_object_agg(x.posted_gift_id::text, jsonb_build_object(
              'correction', x.correction,
              'reversed', x.reversed)),'{}') AS map
       FROM (
         SELECT e.posted_gift_id,
                coalesce(sum(e.amount_delta_cents) FILTER (
-                 WHERE e.entry_kind = 'correction_delta'), 0)::bigint AS correction,
+                 WHERE e.entry_kind IN ('correction_delta','void','write_off')), 0)::bigint AS correction,
                coalesce(-sum(e.amount_delta_cents) FILTER (
                  WHERE e.entry_kind IN ('refund_reversal','refund_reinstatement',
                                         'dispute_reversal','dispute_reinstatement')), 0)::bigint AS reversed
@@ -545,7 +546,6 @@ BEGIN
                    'id', m.id,
                    'tenant_id', m.tenant_id,
                    'worker_public_profile', public.worker_public_profile(m),
-                   'mission_field', m.mission_field,
                    'funding_goal', m.funding_goal,
                    'current_funding', m.current_funding,
                    'created_at', m.created_at,
@@ -560,7 +560,6 @@ BEGIN
                    'id', m.id,
                    'tenant_id', NULL,
                    'worker_public_profile', NULL,
-                   'mission_field', NULL,
                    'funding_goal', NULL,
                    'current_funding', NULL,
                    'created_at', m.created_at,
@@ -720,7 +719,7 @@ BEGIN
     IF EXISTS (
       SELECT 1
         FROM pg_catalog.jsonb_object_keys(v_missionary_patch) AS k
-       WHERE k NOT IN ('phone', 'location', 'mission_field', 'social_links')
+       WHERE k NOT IN ('phone', 'location', 'social_links')
     ) THEN
       RAISE EXCEPTION 'Missionary public profile fields must be submitted for review'
         USING ERRCODE = '42501';
@@ -748,7 +747,6 @@ BEGIN
 
     UPDATE public.missionaries AS missionary
        SET phone = CASE WHEN v_missionary_patch ? 'phone' THEN v_missionary_patch->>'phone' ELSE missionary.phone END,
-           mission_field = CASE WHEN v_missionary_patch ? 'mission_field' THEN v_missionary_patch->>'mission_field' ELSE missionary.mission_field END,
            location = CASE WHEN v_missionary_patch ? 'location' THEN v_missionary_patch->>'location' ELSE missionary.location END,
            social_links = CASE
              WHEN v_missionary_patch ? 'social_links' THEN

@@ -127,6 +127,7 @@ let registrations: ReturnType<typeof observeClient>;
 
 afterEach(() => {
   registrations.mockRestore();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -291,11 +292,24 @@ describe("admin shell identity", () => {
     });
     expect(redirectInTenantMock).not.toHaveBeenCalled();
 
+    vi.useFakeTimers();
+    profileQuery.mockClear();
     profileQuery.mockRejectedValue(new TypeError("fetch failed"));
-    await expect(getTenantShell("/")).rejects.toMatchObject({
-      name: "AdminShellUnavailableError",
-      retryable: true,
-    });
+    const settled = vi.fn<(outcome: unknown) => void>();
+    const read = getTenantShell("/").then(settled).catch(settled);
+    await vi.advanceTimersByTimeAsync(6900);
+    expect(profileQuery).toHaveBeenCalledTimes(3);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(profileQuery).toHaveBeenCalledTimes(4);
+    await read;
+    expect(settled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "AdminShellUnavailableError",
+        retryable: true,
+      }),
+    );
+    vi.useRealTimers();
     expect(redirectInTenantMock).not.toHaveBeenCalled();
 
     createClient.mockRejectedValueOnce(new TypeError("session unavailable"));

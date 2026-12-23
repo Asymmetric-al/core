@@ -1,9 +1,11 @@
-import { sameSitePageOptions, sameTenantOptions } from "./page-builders";
+import { sameSitePageOptions } from "./page-builders";
+import { siteField } from "./site-field";
 import { isNativeCollectionWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
-import { navigationItemsRule } from "../tenancy/navigation-rules";
+import { blankAsNull, navigationItemsRule } from "../tenancy/navigation-rules";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
+import type { JsonBodyValue } from "../../../lib/value-guards";
 import type { CollectionConfig } from "payload";
 
 const navigationAdmin: NonNullable<CollectionConfig["admin"]> = {
@@ -34,14 +36,7 @@ export const Navigation: CollectionConfig = tenantScoped(
     versions: false,
     admin: navigationAdmin,
     fields: [
-      {
-        name: "site",
-        label: "Site",
-        type: "relationship",
-        relationTo: "site-presentations",
-        required: true,
-        filterOptions: sameTenantOptions,
-      },
+      siteField(),
       {
         name: "label",
         type: "text",
@@ -67,6 +62,11 @@ export const Navigation: CollectionConfig = tenantScoped(
             name: "href",
             label: "Web address",
             type: "text",
+            hooks: {
+              beforeValidate: [
+                ({ value }: { value?: JsonBodyValue }) => blankAsNull(value),
+              ],
+            },
           },
           {
             name: "openInNewTab",

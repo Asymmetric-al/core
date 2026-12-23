@@ -19,10 +19,9 @@ import type {
   PostedContributionRowsSourceClient,
   StaffPostedContributionRow,
 } from "./posted-rows";
-import { resolveContributionProfileLabel } from "./profile-label";
 import { SHARED_FEE_COVER_FUND_NAME } from "./row-contract";
 import { ApiHttpError } from "../../shared/api-http-error";
-import { missionariesWithLoginProfiles } from "../../shared/queries";
+import { loadCrmMissionaryLabels } from "../crm/member-labels";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ContributionDesignationSet } from "@asym/database/types";
@@ -356,41 +355,13 @@ function assertNoRowInputError(
   }
 }
 
-async function loadContributionMissionaryLabels(
-  client: Pick<AdminSupabaseClient, "from" | "rpc">,
-  tenantId: string,
-  missionaryLookupIds: string[],
-) {
-  if (missionaryLookupIds.length === 0) {
-    return new Map<string, string | null>();
-  }
-
-  const missionariesResult = await missionariesWithLoginProfiles(
-    client,
-    tenantId,
-    missionaryLookupIds,
-  );
-
-  assertNoRowInputError(
-    missionariesResult.error,
-    "Failed to load missionary labels.",
-  );
-
-  return new Map<string, string | null>(
-    missionariesResult.data.map((row) => [
-      row.id,
-      resolveContributionProfileLabel(row.profile, null),
-    ]),
-  );
-}
-
 /**
  * Loads and assembles every shared row input for one page of donations. Both
  * the Contributions Hub list and CRM donor gift history call this, so the
  * same gift always derives the same shared fields regardless of surface.
  */
 export async function loadSharedContributionRowInputs(
-  client: Pick<AdminSupabaseClient, "from" | "rpc">,
+  client: AdminSupabaseClient | Pick<AdminSupabaseClient, "from">,
   input: {
     tenantId: string;
     donations: SharedRowDonationSource[];
@@ -564,7 +535,7 @@ export async function loadSharedContributionRowInputs(
       ? await client
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind, restriction_class",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", fundIds)
@@ -587,6 +558,7 @@ export async function loadSharedContributionRowInputs(
         end_date: fund.end_date,
         system_purpose: fund.system_purpose ?? null,
         fund_kind: fund.fund_kind ?? null,
+        restriction_class: fund.restriction_class ?? null,
       },
     ]),
   );
@@ -610,7 +582,7 @@ export async function loadSharedContributionRowInputs(
 
   const missionaryLabelsById = input.readMissionaryLabels
     ? await input.readMissionaryLabels(missionaryLookupIds)
-    : await loadContributionMissionaryLabels(
+    : await loadCrmMissionaryLabels(
         client,
         input.tenantId,
         missionaryLookupIds,

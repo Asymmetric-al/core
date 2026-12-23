@@ -125,9 +125,9 @@ test.describe("Donor giving history (live query)", () => {
       timeout: 120_000,
     });
     await expect(
-      page.locator(
-        '[data-testid="giving-history-live"], [data-testid="giving-history-unlinked"]',
-      ),
+      page
+        .getByTestId("giving-history-live")
+        .or(page.getByTestId("giving-history-unlinked")),
     ).toBeVisible({ timeout: 90_000 });
   });
 });

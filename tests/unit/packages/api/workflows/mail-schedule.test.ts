@@ -226,7 +226,7 @@ function receiptQueries(targetKey?: string) {
     ),
     wireRead(
       "email_suppressions",
-      `select=id,suppression_type&${tenantFilter}&email=eq.giver@example.test&limit=51`,
+      `select=id,suppression_type,group_id&${tenantFilter}&email=eq.giver@example.test&limit=151`,
     ),
     wireRead(
       "email_send_logs",

@@ -23,6 +23,7 @@ import {
   aptFixture,
   endLockHolder,
   lockHolderRunning,
+  outlastTwoProcessScans,
   runnerImageAptFiles,
 } from "./support/github-apt-fixture";
 
@@ -429,7 +430,7 @@ if [ "$(wc -l < attempts)" -eq 1 ]; then
   if [ ${holderKind} = started ]; then
     /usr/bin/sleep 30 > /dev/null 2>&1 < /dev/null &
     echo "$!" > holder
-    /usr/bin/sleep 1
+    ${outlastTwoProcessScans}
   fi
   exit 1
 fi

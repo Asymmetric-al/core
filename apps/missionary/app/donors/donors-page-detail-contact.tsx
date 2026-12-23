@@ -301,7 +301,7 @@ function DonorMailingAddress({
               </>
             ) : (
               <p className="text-sm text-muted-foreground italic">
-                No address on file
+                Mailing addresses aren’t shown here
               </p>
             )}
           </div>

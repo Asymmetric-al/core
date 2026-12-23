@@ -43,6 +43,7 @@ const NOT_A_TENANT_READER = new Set([
   "donor_own_donations true",
   "update_donor_portal_profile true",
   "update_own_profile true",
+  "record_mail_communication true",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {

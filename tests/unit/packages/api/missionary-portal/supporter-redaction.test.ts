@@ -208,7 +208,10 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
   const build = (donor: MissionaryDonorSourceRow) =>
     buildMissionaryDonorRows({
       workerId: caller,
-      donors: [donor, sageDonor],
+      donors: [
+        { ...donor, has_gift_history: true },
+        { ...sageDonor, has_gift_history: true },
+      ],
       activities,
       pledges,
     });
@@ -225,11 +228,12 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
       assert.isDefined(rook);
       expect(rook).toEqual({
         id: ROOK,
-        type: "Individual",
+        type: null,
         status: "Active",
         total_given: null,
         last_gift_date: "2026-11-01",
         last_gift_amount: null,
+        has_gift_history: null,
         frequency: "Monthly",
         score: 7,
         joined_date: "2026-01-05",
@@ -267,6 +271,7 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
     expect(sage.name).toBe("Donor Sage");
     expect(sage.email).toBe("sage@example.test");
     expect(sage.is_anonymous).toBe(false);
+    expect(sage.has_gift_history).toBe(true);
     expect(sage.activities.map((a) => a.id)).toEqual(["act-sage"]);
   });
 });

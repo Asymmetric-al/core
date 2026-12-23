@@ -1,0 +1,89 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
+
+const SERVICE = "packages/api/src/admin/accounting/service.ts";
+
+const DATABASE_NAMES =
+  /accounting_roots|accounting_source_|accounting_policy|read_accounting_doorway|start_accounting_setup/u;
+
+const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
+
+function filesNamingTheDatabase() {
+  return execFileSync(
+    "git",
+    [
+      "grep",
+      "--untracked",
+      "-lE",
+      DATABASE_NAMES.source,
+      "--",
+      "apps",
+      "packages",
+    ],
+    { cwd: ROOT, encoding: "utf-8" },
+  )
+    .trim()
+    .split("\n")
+    .toSorted();
+}
+
+describe("AL-1041: one way in to Accounting", () => {
+  it("names the accounting table and commands in the service alone, besides the generated types", () => {
+    expect(filesNamingTheDatabase()).toStrictEqual([
+      SERVICE,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+  });
+
+  it("never touches the accounting table from the service, only the four commands", () => {
+    const service = read(SERVICE);
+
+    expect(service).not.toMatch(/accounting_roots|accounting_policy_versions/u);
+    expect(service).not.toContain(".from(");
+    expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
+      '.rpc("read_accounting_doorway"',
+      '.rpc("start_accounting_setup"',
+      '.rpc("read_accounting_policy"',
+      '.rpc("confirm_accounting_policy"',
+    ]);
+  });
+
+  it("keeps the app route a re-export and the route's own code free of database calls", () => {
+    expect(read("apps/admin/app/api/admin/accounting/route.ts").trim()).toBe(
+      'export { GET, POST } from "@asym/api/admin/accounting";',
+    );
+    expect(
+      read("apps/admin/app/api/admin/accounting/policy/route.ts").trim(),
+    ).toBe('export { GET, POST } from "@asym/api/admin/accounting/policy";');
+
+    for (const file of ["index.ts", "policy.ts", "responses.ts"]) {
+      expect(read(`packages/api/src/admin/accounting/${file}`)).not.toMatch(
+        /\.rpc\(|\.from\(/u,
+      );
+    }
+  });
+
+  it("gives the page the answer shapes only, never the service", () => {
+    const page = [
+      "accounting-api.ts",
+      "gift-rules-form.tsx",
+      "gift-rules-words.ts",
+      "gift-rules.tsx",
+      "moment.tsx",
+      "page-client.tsx",
+      "page.tsx",
+      "rule-list.tsx",
+    ]
+      .map((file) => read(`apps/admin/app/(app)/accounting/${file}`))
+      .join("\n");
+
+    expect(new Set(page.match(/@asym\/api\/[a-z/-]+/gu))).toStrictEqual(
+      new Set(["@asym/api/admin/accounting/answer"]),
+    );
+  });
+});

@@ -127,7 +127,9 @@ test("a payment contradiction from a signed event can be dismissed", async () =>
 
   const row = rowAt(rows, 0);
   expect(row.getByRole("button", { name: "Dismiss case" })).toBeTruthy();
-  expect(row.queryByRole("button", { name: "Adopt collection" })).toBeNull();
+  expect(
+    row.queryByRole("button", { name: "Record verified payment as a gift" }),
+  ).toBeNull();
 });
 
 test.each([
@@ -150,7 +152,9 @@ test.each([
 
     const row = rowAt(rows, 0);
     expect(row.getByRole("button", { name: "Dismiss case" })).toBeTruthy();
-    expect(row.queryByRole("button", { name: "Adopt collection" })).toBeNull();
+    expect(
+      row.queryByRole("button", { name: "Record verified payment as a gift" }),
+    ).toBeNull();
   },
 );
 
@@ -165,7 +169,9 @@ test("a reconciliation unmatched payment with verified collection offers both ad
   ]);
 
   const row = rowAt(rows, 0);
-  expect(row.getByRole("button", { name: "Adopt collection" })).toBeTruthy();
+  expect(
+    row.getByRole("button", { name: "Record verified payment as a gift" }),
+  ).toBeTruthy();
   expect(row.getByRole("button", { name: "Dismiss case" })).toBeTruthy();
 });
 

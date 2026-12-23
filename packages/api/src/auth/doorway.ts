@@ -10,11 +10,13 @@ import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
+import { NextResponse } from "next/server";
 
 import { refusedClaim } from "./doorway-account-claim";
 import {
   clearLanding,
   CSRF_COOKIE,
+  DOORWAY_HEADERS,
   doorwayCookie,
   doorwayRefused,
   doorwayResponse,
@@ -22,9 +24,12 @@ import {
   LANDING_COOKIE,
   refusedView,
   replayedView,
+  signOutFailedView,
   surfaceOfRequest,
+  SWITCH_STEP,
 } from "./doorway-page";
 import type { DoorwayContext, DoorwaySurface } from "./doorway-page";
+import { signInPath } from "./doorway-password";
 import { doorwayProducer } from "./doorway-producers";
 import {
   CORE_LINK_GENERATION,
@@ -35,6 +40,7 @@ import {
   sealWithLanding,
   verifierDigest,
 } from "./link-seal";
+import { endBrowserSession } from "./signout";
 import {
   pressProtectedLink,
   readProtectedLanding,
@@ -162,10 +168,42 @@ function trustedPost(request: Request, form: URLSearchParams): boolean {
   return !!sent && !!kept && sameText(sent, kept);
 }
 
+type SignedOutAnswer = (response: NextResponse) => NextResponse;
+
+async function switchAccount(
+  request: Request,
+  place: { path: string; csrf: string },
+  onSignedOut: SignedOutAnswer,
+): Promise<Response> {
+  let ended: Awaited<ReturnType<typeof endBrowserSession>>;
+
+  try {
+    ended = await endBrowserSession(
+      request,
+      () =>
+        new NextResponse(null, {
+          status: 303,
+          headers: { ...DOORWAY_HEADERS, Location: signInPath() },
+        }),
+    );
+  } catch {
+    ended = "failed";
+  }
+
+  if (ended instanceof NextResponse) {
+    return onSignedOut(ended);
+  }
+
+  console.error("[auth] doorway_sign_out_failed");
+
+  return doorwayResponse(signOutFailedView(place), { status: 503 });
+}
+
 export async function postToDoorway(
   request: Request,
   route: Selector,
   producerFor: typeof doorwayProducer,
+  onSignedOut: SignedOutAnswer = (response) => response,
 ) {
   const { selector } = await route.params;
   const surface = served(request);
@@ -187,13 +225,18 @@ export async function postToDoorway(
     return doorwayResponse(refusedView(recoveryPath), { status: 403 });
   }
 
-  const kept = readCookie(request, LANDING_COOKIE);
   const step = form.get("step");
+
+  if (step === SWITCH_STEP) {
+    return await switchAccount(request, { path, csrf }, onSignedOut);
+  }
+
+  const kept = readCookie(request, LANDING_COOKIE);
 
   const refused = () =>
     surface === "donor_account" && step === "claim"
       ? refusedClaim(path)
-      : doorwayRefused({ path, recoveryPath });
+      : doorwayRefused({ path, recoveryPath }, step);
 
   try {
     const origin = await readProtectedLinkOrigin(selector);
@@ -246,15 +289,18 @@ export async function postToDoorway(
         landingSealed: null,
       });
 
-      if (answer.status === "resumed") {
+      if (answer.status === "resumed" || answer.status === "sealable") {
         if (answer.surface !== surface) {
           return refused();
         }
 
-        const stop = await producerFor(answer.kind)?.admit?.(
-          answer.recipientUserId,
+        const stop = await producerFor(answer.kind)?.admit?.({
+          press: answer.status === "resumed" ? "resumed" : "fresh",
+          recipientUserId: answer.recipientUserId,
+          path,
           recoveryPath,
-        );
+          csrf,
+        });
 
         if (stop) {
           return stop;
@@ -262,19 +308,6 @@ export async function postToDoorway(
       }
 
       if (answer.status === "sealable") {
-        if (answer.surface !== surface) {
-          return refused();
-        }
-
-        const stop = await producerFor(answer.kind)?.admit?.(
-          answer.recipientUserId,
-          recoveryPath,
-        );
-
-        if (stop) {
-          return stop;
-        }
-
         const link = {
           tenantId: name.tenantId,
           nameGeneration: name.nameGeneration,
@@ -363,6 +396,9 @@ export async function postToDoorway(
   }
 }
 
-export async function POST(request: Request, route: Selector) {
-  return await postToDoorway(request, route, doorwayProducer);
+export function doorwayPost(onSignedOut?: SignedOutAnswer) {
+  return async (request: Request, route: Selector) =>
+    await postToDoorway(request, route, doorwayProducer, onSignedOut);
 }
+
+export const POST = doorwayPost();

@@ -114,7 +114,6 @@ const profilePatchSchema = z
     displayName: z.string().trim().max(240).optional(),
     bio: z.string().trim().max(5000).nullable().optional(),
     tagline: z.string().trim().max(280).nullable().optional(),
-    missionField: z.string().trim().max(240).nullable().optional(),
     location: z.string().trim().max(240).nullable().optional(),
     phone: z.string().trim().max(80).nullable().optional(),
     avatarUrl: z.string().min(1).max(2048).nullable().optional(),
@@ -609,10 +608,6 @@ export async function patchProfile({
 
   if (!scope && patch.tagline !== undefined) {
     missionaryUpdate.tagline = patch.tagline || null;
-  }
-
-  if (patch.missionField !== undefined) {
-    missionaryUpdate.mission_field = patch.missionField || null;
   }
 
   if (patch.location !== undefined) {

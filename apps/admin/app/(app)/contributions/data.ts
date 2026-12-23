@@ -32,6 +32,7 @@ function boneyardRow(
     | "fundName"
     | "transactionId"
     | "isAnonymous"
+    | "giverWithheld"
     | "receiptSent"
   > &
     Partial<Contribution>,
@@ -107,6 +108,7 @@ function boneyardRow(
     notes: row.notes ?? null,
     notesPreview: row.notesPreview ?? null,
     isAnonymous: row.isAnonymous,
+    giverWithheld: row.giverWithheld,
     id: row.id,
     donorId: row.donorId,
     donorName: row.donorName,
@@ -134,6 +136,7 @@ export const boneyardContributionsFixture: Contribution[] = [
     fundName: "General Fund",
     transactionId: "pi_fixture_1",
     isAnonymous: false,
+    giverWithheld: false,
     receiptSent: true,
     receiptStatus: "sent",
   }),
@@ -155,6 +158,7 @@ export const boneyardContributionsFixture: Contribution[] = [
     fundName: "Outreach",
     transactionId: null,
     isAnonymous: false,
+    giverWithheld: false,
     receiptSent: false,
     receiptStatus: "pending",
   }),

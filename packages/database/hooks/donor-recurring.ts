@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
+  skipToken,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -21,7 +22,7 @@ const sources = {
   },
 } as const;
 
-const key = (donorId: string, source: MonthlyGiftSource) =>
+const key = (donorId: string | undefined, source: MonthlyGiftSource) =>
   ["donor", sources[source].list, donorId] as const;
 
 const pageSchema = z.object({
@@ -69,32 +70,34 @@ function awaitingProvider(gift: MonthlyGift) {
 }
 
 export function useDonorRecurring<T extends MonthlyGift>(
-  donorId: string,
+  donorId: string | undefined,
   parse: (rows: MonthlyPage["commitments"]) => T[],
   source: MonthlyGiftSource = "portal",
 ) {
+  async function readPage({
+    signal,
+    pageParam,
+  }: QueryFunctionContext<QueryKey, string | null>) {
+    const { root } = sources[source];
+
+    const path = pageParam
+      ? `${root}?after=${encodeURIComponent(pageParam)}`
+      : root;
+
+    const response = await ownApiFetch(path, { signal, cache: "no-store" });
+
+    const { commitments, nextCursor } = await parseJsonResponse(
+      response,
+      pageSchema,
+    );
+
+    return { gifts: parse(commitments), nextCursor };
+  }
+
   return useInfiniteQuery({
     queryKey: key(donorId, source),
     initialPageParam: null,
-    queryFn: async ({
-      signal,
-      pageParam,
-    }: QueryFunctionContext<QueryKey, string | null>) => {
-      const { root } = sources[source];
-
-      const path = pageParam
-        ? `${root}?after=${encodeURIComponent(pageParam)}`
-        : root;
-
-      const response = await ownApiFetch(path, { signal, cache: "no-store" });
-
-      const { commitments, nextCursor } = await parseJsonResponse(
-        response,
-        pageSchema,
-      );
-
-      return { gifts: parse(commitments), nextCursor };
-    },
+    queryFn: donorId ? readPage : skipToken,
     getNextPageParam: (page) => page.nextCursor,
     select: (data) => currentGifts(data.pages),
     refetchInterval: ({ state }) => {
