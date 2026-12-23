@@ -24,7 +24,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_source_namespaces') IS NOT NULL;
--- Down: rollback_20270350030000_al2554_import_source_namespaces.sql, only while the table is empty.
+-- Down: rollback_20270322510000_al2554_import_source_namespaces.sql, only while the table is empty.
 -- After the first row, repair forward.
 
 BEGIN;

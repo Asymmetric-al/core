@@ -36,7 +36,7 @@ import type {
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const NAME = "20270268160500_al2546_imports_migration_storage_contract.sql";
 const SWITCHES = "20270313050000_al2552_import_switches.sql";
-const NAMESPACES = "20270350030000_al2554_import_source_namespaces.sql";
+const NAMESPACES = "20270322510000_al2554_import_source_namespaces.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();

@@ -1,4 +1,4 @@
--- Rollback of 20270350030000_al2554_import_source_namespaces.sql.
+-- Rollback of 20270322510000_al2554_import_source_namespaces.sql.
 -- It refuses while a namespace is recorded: a source ID saved under one would
 -- no longer say which source it came from.
 
