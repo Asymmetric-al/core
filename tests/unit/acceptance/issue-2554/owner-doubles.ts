@@ -21,9 +21,18 @@ export interface World {
     parts?: Partial<Omit<SourceNamespace, "tenantId">>,
   ) => { readonly id: string; readonly namespace: SourceNamespace };
   readonly saved: () => readonly SourceRecordBinding[];
-  readonly merge: (loser: BindingTarget, survivor: BindingTarget) => void;
+  readonly merge: (
+    tenantId: string,
+    loser: BindingTarget,
+    survivor: BindingTarget,
+  ) => void;
   readonly erase: (source: SourceRecord) => void;
-  readonly show: (actorId: string, target: BindingTarget) => void;
+  readonly eraseTarget: (tenantId: string, target: BindingTarget) => void;
+  readonly show: (
+    tenantId: string,
+    actorId: string,
+    target: BindingTarget,
+  ) => void;
   readonly saveGift: (identity: MoneyIdentity) => string;
   readonly holdFromFirstImport: (binding: SourceRecordBinding) => void;
   readonly calls: () => readonly string[];
@@ -43,6 +52,9 @@ const sourceText = ({ namespace, recordFamily, sourceId }: SourceRecord) =>
 const keyText = (key: BindingKey) => `${sourceText(key)}${key.role}`;
 const targetText = ({ kind, id }: BindingTarget) => `${kind}:${id}`;
 
+const recordText = (tenantId: string, target: BindingTarget) =>
+  `${tenantId}${targetText(target)}`;
+
 const moneyText = (identity: MoneyIdentity) =>
   JSON.stringify([
     identity.tenantId,
@@ -56,17 +68,35 @@ export function ownerDoubles(): World {
   const spaces = new Map<string, SourceNamespace>();
   const bindings = new Map<string, SourceRecordBinding>();
   const survivors = new Map<string, BindingTarget>();
-  const merged: BindingTarget[] = [];
+  const merged = new Map<string, BindingTarget[]>();
   const erased = new Set<string>();
   const visible = new Set<string>();
   const gifts = new Map<string, string>();
   const calls: string[] = [];
 
-  const survivorOf = (target: BindingTarget): BindingTarget => {
-    const next = survivors.get(targetText(target));
+  const survivorOf = (
+    tenantId: string,
+    target: BindingTarget,
+  ): BindingTarget => {
+    const next = survivors.get(recordText(tenantId, target));
 
-    return next === undefined ? target : survivorOf(next);
+    return next === undefined ? target : survivorOf(tenantId, next);
   };
+
+  const mergedInto = (tenantId: string, survivor: BindingTarget) =>
+    (merged.get(tenantId) ?? []).filter(
+      (loser) =>
+        targetText(survivorOf(tenantId, loser)) === targetText(survivor),
+    );
+
+  const boundTo = (tenantId: string, targets: readonly BindingTarget[]) =>
+    [...bindings.values()].filter(
+      (binding) =>
+        binding.namespace.tenantId === tenantId &&
+        targets.some(
+          (target) => targetText(target) === targetText(binding.target),
+        ),
+    );
 
   const answer = async <T>(call: string, value: () => T) => {
     calls.push(call);
@@ -118,25 +148,13 @@ export function ownerDoubles(): World {
             ),
           ),
         byTarget: async (tenantId, targets) =>
-          await answer("byTarget", () =>
-            [...bindings.values()].filter(
-              (binding) =>
-                binding.namespace.tenantId === tenantId &&
-                targets.some(
-                  (target) => targetText(target) === targetText(binding.target),
-                ),
-            ),
-          ),
+          await answer("byTarget", () => boundTo(tenantId, targets)),
       },
       survivors: {
-        survivorOf: async (_tenantId, target) =>
-          await answer("survivorOf", () => survivorOf(target)),
-        mergedInto: async (_tenantId, survivor) =>
-          await answer("mergedInto", () =>
-            merged.filter(
-              (loser) => targetText(survivorOf(loser)) === targetText(survivor),
-            ),
-          ),
+        survivorOf: async (tenantId, target) =>
+          await answer("survivorOf", () => survivorOf(tenantId, target)),
+        mergedInto: async (tenantId, survivor) =>
+          await answer("mergedInto", () => mergedInto(tenantId, survivor)),
       },
       tombstones: {
         isErased: async (source) =>
@@ -174,17 +192,22 @@ export function ownerDoubles(): World {
       return { id, namespace };
     },
     saved: () => [...bindings.values()],
-    merge: (loser, survivor) => {
-      survivors.set(targetText(loser), survivor);
-      merged.push(loser);
+    merge: (tenantId, loser, survivor) => {
+      survivors.set(recordText(tenantId, loser), survivor);
+      merged.set(tenantId, [...(merged.get(tenantId) ?? []), loser]);
     },
     erase: (source) => {
       erased.add(sourceText(source));
     },
-    show: (actorId, target) => {
-      for (const { tenantId } of spaces.values()) {
-        visible.add(`${tenantId}${actorId}${targetText(target)}`);
+    eraseTarget: (tenantId, target) => {
+      const records = [target, ...mergedInto(tenantId, target)];
+
+      for (const binding of boundTo(tenantId, records)) {
+        erased.add(sourceText(binding));
       }
+    },
+    show: (tenantId, actorId, target) => {
+      visible.add(`${tenantId}${actorId}${targetText(target)}`);
     },
     saveGift: (identity) => {
       const giftId = randomUUID();

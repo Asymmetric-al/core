@@ -3,7 +3,10 @@ import ts from "typescript";
 import { calledName, parse } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
 import { PHASE_30_TABLE_PREFIX } from "../issue-2546/harness";
-import { withoutComments } from "../issue-2546/source-rules";
+import {
+  PHASE_30_MIGRATION,
+  withoutComments,
+} from "../issue-2546/source-rules";
 
 const RETIRED_CARRIER =
   /crm_?(?:record_?links?|merge_?candidates?)|twenty[_-]?(?:object|record|crm)|_twenty_|[/@-]twenty\b|\btwenty\//i;
@@ -22,6 +25,12 @@ const SOURCE_ID =
 const EFFECT =
   /charge|refund|updat|contact|capture|payment|invoice|subscri|email|sms|send|notif|messag|enrol/i;
 
+const ASSIGNMENTS = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+]);
+
 const PLATFORM_WRITES = new Set(["public.field_policies"]);
 
 export function carrierProblems(file: string, text: string): string[] {
@@ -30,16 +39,59 @@ export function carrierProblems(file: string, text: string): string[] {
     : [];
 }
 
+const literalText = (node: ts.Node) =>
+  ts.isIdentifier(node) || ts.isStringLiteralLike(node)
+    ? node.text
+    : node.getText();
+
+function eachNode(tree: ts.Node, look: (node: ts.Node) => void) {
+  const visit = (node: ts.Node) => {
+    look(node);
+    ts.forEachChild(node, visit);
+  };
+
+  visit(tree);
+}
+
+function destructuredFrom(tree: ts.Node): ReadonlySet<string> {
+  const names = new Set<string>();
+
+  eachNode(tree, (node) => {
+    if (
+      ts.isBindingElement(node) &&
+      literalText(node.propertyName ?? node.name) === "from"
+    ) {
+      names.add(node.name.getText());
+    }
+  });
+
+  return names;
+}
+
+function callsFrom(node: ts.Expression, names: ReadonlySet<string>): boolean {
+  if (ts.isIdentifier(node)) {
+    return names.has(node.text);
+  }
+
+  const member = ts.isElementAccessExpression(node)
+    ? literalText(node.argumentExpression)
+    : calledName(node);
+
+  return (
+    member === "from" &&
+    (ts.isPropertyAccessExpression(node) ||
+      ts.isElementAccessExpression(node)) &&
+    !PLAIN_FROM.has(node.expression.getText())
+  );
+}
+
 export function writeProblems(file: string, text: string): string[] {
   const problems = new Set<string>();
+  const tree = parse(file, text);
+  const fromNames = destructuredFrom(tree);
 
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === "from" &&
-      !PLAIN_FROM.has(node.expression.expression.getText())
-    ) {
+  eachNode(tree, (node) => {
+    if (ts.isCallExpression(node) && callsFrom(node.expression, fromNames)) {
       problems.add(`${file}: reaches a table without a guarded command`);
     }
 
@@ -51,18 +103,14 @@ export function writeProblems(file: string, text: string): string[] {
     ) {
       problems.add(`${file}: holds SQL that writes`);
     }
-
-    ts.forEachChild(node, visit);
-  };
-
-  visit(parse(file, text));
+  });
 
   return [...problems];
 }
 
 export function migrationProblems(migrations: Sources): string[] {
   return [...migrations]
-    .filter(([, sql]) => sql.includes(PHASE_30_TABLE_PREFIX))
+    .filter(([, sql]) => PHASE_30_MIGRATION.test(sql))
     .flatMap(([file, sql]) => {
       const code = withoutComments(sql);
 
@@ -108,64 +156,159 @@ function boundNames(name: ts.BindingName): string[] {
       );
 }
 
+const isFunction = (node: ts.Node) =>
+  ts.isArrowFunction(node) || ts.isFunctionExpression(node);
+
+function assignedNames(node: ts.Expression): string[] {
+  if (
+    ts.isPropertyAccessExpression(node) ||
+    ts.isElementAccessExpression(node)
+  ) {
+    return assignedNames(node.expression);
+  }
+
+  return ts.isIdentifier(node) ||
+    ts.isObjectLiteralExpression(node) ||
+    ts.isArrayLiteralExpression(node)
+    ? namesOf(node)
+    : [];
+}
+
+function importedNames(tree: ts.Node): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+
+  eachNode(tree, (node) => {
+    if (ts.isImportSpecifier(node)) {
+      names.set(node.name.text, (node.propertyName ?? node.name).text);
+    }
+  });
+
+  return names;
+}
+
 export function inertIdentifierProblems(file: string, text: string): string[] {
   const tree = parse(file, text);
+  const imported = importedNames(tree);
   const carriers = new Set<string>();
 
   const carries = (node: ts.Node) =>
     namesOf(node).some((name) => SOURCE_ID.test(name) || carriers.has(name));
 
+  const keep = (names: readonly string[], value: ts.Node) => {
+    if (!isFunction(value) && carries(value)) {
+      for (const name of names) {
+        carriers.add(name);
+      }
+    }
+  };
+
   const collect = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
+      keep(boundNames(node.name), node.initializer);
+    }
+
     if (
-      ts.isVariableDeclaration(node) &&
-      node.initializer !== undefined &&
-      !ts.isArrowFunction(node.initializer) &&
-      !ts.isFunctionExpression(node.initializer) &&
-      ts.isIdentifier(node.name) &&
-      carries(node.initializer)
+      ts.isBinaryExpression(node) &&
+      ASSIGNMENTS.has(node.operatorToken.kind)
     ) {
-      carriers.add(node.name.text);
+      keep(
+        assignedNames(node.left),
+        ts.isObjectLiteralExpression(node.left) ? node : node.right,
+      );
     }
 
     if (
       ts.isBindingElement(node) &&
-      SOURCE_ID.test((node.propertyName ?? node.name).getText())
+      SOURCE_ID.test(literalText(node.propertyName ?? node.name))
     ) {
       for (const name of boundNames(node.name)) {
         carriers.add(name);
       }
     }
-
-    ts.forEachChild(node, collect);
   };
 
   for (let known = -1; known !== carriers.size;) {
     known = carriers.size;
-    collect(tree);
+    eachNode(tree, collect);
   }
 
   const problems = new Set<string>();
 
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      const [first] = node.arguments;
-
-      const called =
-        calledName(node.expression) === "rpc" &&
-        first !== undefined &&
-        ts.isStringLiteralLike(first)
-          ? first.text
-          : node.expression.getText();
-
-      if (EFFECT.test(called) && node.arguments.some(carries)) {
-        problems.add(`${file}: passes a source ID to ${called}`);
-      }
+  eachNode(tree, (node) => {
+    if (!ts.isCallExpression(node) || !node.arguments.some(carries)) {
+      return;
     }
 
-    ts.forEachChild(node, visit);
-  };
+    const [first] = node.arguments;
+    const written = node.expression.getText();
+    let called = imported.get(written) ?? written;
 
-  visit(tree);
+    if (calledName(node.expression) === "rpc" && first !== undefined) {
+      if (!ts.isStringLiteralLike(first)) {
+        problems.add(`${file}: passes a source ID to an unnamed command`);
+
+        return;
+      }
+
+      called = first.text;
+    }
+
+    if (EFFECT.test(called)) {
+      problems.add(`${file}: passes a source ID to ${called}`);
+    }
+  });
+
+  return [...problems];
+}
+
+const BINDING_FUNCTIONS = new Set([
+  "recordSourceBinding",
+  "lookUpSource",
+  "lookUpMoneyReference",
+  "readProvenance",
+]);
+
+const passesLiveOwners = (ports: ts.Expression | undefined) =>
+  ports !== undefined &&
+  ts.isObjectLiteralExpression(ports) &&
+  !ports.properties.some(ts.isSpreadAssignment) &&
+  ports.properties.some(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      property.name.getText() === "owners" &&
+      property.initializer.getText() === "LIVE_OWNERS",
+  );
+
+export function ownerProblems(file: string, text: string): string[] {
+  const tree = parse(file, text);
+  const imported = importedNames(tree);
+  const problems = new Set<string>();
+
+  eachNode(tree, (node) => {
+    if (!ts.isIdentifier(node) || ts.isImportSpecifier(node.parent)) {
+      return;
+    }
+
+    const name = imported.get(node.text) ?? node.text;
+
+    if (!BINDING_FUNCTIONS.has(name)) {
+      return;
+    }
+
+    const callee = ts.isPropertyAccessExpression(node.parent)
+      ? node.parent
+      : node;
+
+    const call = callee.parent;
+
+    if (
+      !ts.isCallExpression(call) ||
+      call.expression !== callee ||
+      !passesLiveOwners(call.arguments[0])
+    ) {
+      problems.add(`${file}: uses ${name} without LIVE_OWNERS`);
+    }
+  });
 
   return [...problems];
 }

@@ -68,3 +68,41 @@ describe("#2554 without a live carrier", () => {
     });
   });
 });
+
+describe("#2554 a namespace reader that answers for another organization", () => {
+  it("is refused before any owner is asked", async () => {
+    const world = ownerDoubles();
+    const { id, namespace } = world.addNamespace(world.B);
+
+    const ports = {
+      owners: world.owners,
+      namespaces: async () =>
+        await Promise.resolve({ outcome: "found", namespace } as const),
+    };
+
+    const context = {
+      tenantId: world.A,
+      actorId: randomUUID(),
+      runId: randomUUID(),
+    };
+
+    const source = { namespaceId: id, recordFamily: "person", sourceId: "P-1" };
+    const refused = { outcome: "refused", code: "unexpected_failure" };
+
+    await expect(
+      recordSourceBinding(ports, context, {
+        ...source,
+        role: "person_1",
+        target: { kind: "person", id: randomUUID() },
+      }),
+    ).resolves.toEqual(refused);
+    await expect(lookUpSource(ports, context, source)).resolves.toEqual(
+      refused,
+    );
+    await expect(lookUpMoneyReference(ports, context, source)).resolves.toEqual(
+      refused,
+    );
+    expect(world.calls()).toEqual([]);
+    expect(world.saved()).toEqual([]);
+  });
+});

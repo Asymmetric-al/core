@@ -117,6 +117,10 @@ async function openSource<T extends z.output<typeof lookupSchema>>(
     return answer;
   }
 
+  if (answer.namespace.tenantId !== tenantId) {
+    return refuse("unexpected_failure");
+  }
+
   const source: SourceRecord = {
     namespace: answer.namespace,
     recordFamily,

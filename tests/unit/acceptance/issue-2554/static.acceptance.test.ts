@@ -13,6 +13,7 @@ import {
   carrierProblems,
   inertIdentifierProblems,
   migrationProblems,
+  ownerProblems,
   writeProblems,
 } from "./source-rules";
 
@@ -66,6 +67,38 @@ describe("#2554 binding carrier", () => {
   });
 });
 
+describe("#2554 live owners", () => {
+  it("are the only owners a production module passes on", () => {
+    expect(
+      [...sources].flatMap(([file, text]) =>
+        file === `${DOMAIN}source-bindings.ts` ? [] : ownerProblems(file, text),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "lookUpSource({ namespaces, owners: mine }, context, request);",
+    "lookUpMoneyReference({ namespaces, owners }, context, request);",
+    "recordSourceBinding(ports, context, request);",
+    "readProvenance({ owners: LIVE_OWNERS, ...mine }, context, request);",
+    "bindings.readProvenance({ owners: mine }, context, request);",
+    'import { lookUpSource as find } from "./source-bindings"; find(ports);',
+    "run(recordSourceBinding);",
+    'export { readProvenance as read } from "./source-bindings";',
+  ])("would be missed in %s", (text) => {
+    expect(ownerProblems(FILE, text)).toHaveLength(1);
+  });
+
+  it("are fine in a call that names them", () => {
+    expect(
+      ownerProblems(
+        FILE,
+        'import { lookUpSource } from "./source-bindings"; lookUpSource({ namespaces, owners: LIVE_OWNERS }, context, request);',
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("#2554 direct writes", () => {
   it("happen in no Phase 30 module", () => {
     expect(problemsOf(writeProblems)).toEqual([]);
@@ -74,6 +107,9 @@ describe("#2554 direct writes", () => {
   it.each([
     'client.from("donors").insert({});',
     "context.db.from(table).update({});",
+    'client["from"]("donors").insert({});',
+    'const { from } = client; from("donors").insert({});',
+    'const { from: table } = client; table("donors").insert({});',
     'const sql = "insert into public.donors (id) values ($1)";',
     'const sql = "UPDATE public.donors SET name = $1";',
     "const sql = `delete from public.donors`;",
@@ -83,7 +119,10 @@ describe("#2554 direct writes", () => {
 
   it("lets plain code be", () => {
     expect(
-      writeProblems(FILE, "Array.from(rows); hash.update(bytes);"),
+      writeProblems(
+        FILE,
+        "Array.from(rows); hash.update(bytes); const { from, to } = range; show(from);",
+      ),
     ).toEqual([]);
   });
 
@@ -100,6 +139,19 @@ describe("#2554 direct writes", () => {
   });
 });
 
+describe("#2554 Phase 30 migrations", () => {
+  it.each(["-- Phase 30", "-- P30-F09", "-- imports_migration_"])(
+    "are judged when they say %s",
+    (words) => {
+      const sql = `${words}\nUPDATE public.donors SET name = '';`;
+
+      expect(migrationProblems(new Map([["x.sql", sql]]))).toEqual([
+        "x.sql: writes public.donors",
+      ]);
+    },
+  );
+});
+
 describe("#2554 source IDs stay inert", () => {
   it("reach no command that charges, refunds, updates or contacts", () => {
     expect(problemsOf(inertIdentifierProblems)).toEqual([]);
@@ -113,6 +165,13 @@ describe("#2554 source IDs stay inert", () => {
     "const id = binding.sourceId; const copy = id; updateDonor(copy);",
     "const args = { reference: row.source_object_id }; contactDonor(args);",
     "chargeCard(row.externalId);",
+    'import { chargeCard as run } from "../payments"; run(binding.sourceId);',
+    "client.rpc(name, { p_id: binding.sourceId });",
+    'let id = ""; id = binding.sourceId; chargeCard(id);',
+    "const args = {}; args.reference = binding.sourceId; contactDonor(args);",
+    "const box = { id: binding.sourceId }; const { id } = box; chargeCard(id);",
+    "let id; ({ sourceId: id } = binding); chargeCard(id);",
+    'const { "sourceId": id } = binding; chargeCard(id);',
   ])("would be found in %s", (text) => {
     expect(inertIdentifierProblems(FILE, text)).toHaveLength(1);
   });
@@ -120,6 +179,8 @@ describe("#2554 source IDs stay inert", () => {
   it.each([
     "lookUp({ sourceId });",
     "sendEmail(person.id);",
+    "client.rpc(name, { p_id: person.id });",
+    'import { find as run } from "./find"; run(binding.sourceId);',
     'client.rpc("read_source", { p_source_id: sourceId });',
   ])("are fine in %s", (text) => {
     expect(inertIdentifierProblems(FILE, text)).toEqual([]);

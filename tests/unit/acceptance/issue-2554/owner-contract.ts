@@ -132,7 +132,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
           ...request,
           target: loser,
         });
-        world.merge(loser, survivor);
+        world.merge(world.A, loser, survivor);
 
         await expect(
           recordSourceBinding(world, context, { ...request, target: survivor }),
@@ -208,8 +208,8 @@ export function describeOwnerContract(name: string, setup: () => World) {
         const first = await bind("P-1");
         const second = make("person");
         const last = make("person");
-        world.merge(first, second);
-        world.merge(second, last);
+        world.merge(world.A, first, second);
+        world.merge(world.A, second, last);
 
         await expect(lookUpSource(world, context, row("P-1"))).resolves.toEqual(
           { outcome: "bound", targets: [{ role: "person_1", target: last }] },
@@ -239,6 +239,80 @@ export function describeOwnerContract(name: string, setup: () => World) {
           }),
         ).resolves.toEqual({ outcome: "erased" });
         expect(world.saved()).toHaveLength(before);
+      });
+
+      it("erases one source record, and nothing that only shares its source ID", async () => {
+        const { id, namespace } = world.addNamespace(world.A);
+        world.erase({ namespace, recordFamily: "person", sourceId: "P-1" });
+        const erased = { ...row("P-1"), namespaceId: id };
+
+        await expect(lookUpSource(world, context, erased)).resolves.toEqual({
+          outcome: "erased",
+        });
+
+        const others = [
+          { ...erased, recordFamily: "household" },
+          { ...erased, sourceId: "P-2" },
+          ...(
+            [
+              { installation: "second" },
+              { sourceSystem: "donorbox" },
+              { mode: "test" },
+              { environment: "production" },
+            ] as const
+          ).map((parts) => ({
+            ...erased,
+            namespaceId: world.addNamespace(world.A, parts).id,
+          })),
+        ].map((source) => ({ tenantId: world.A, source }));
+
+        others.push({
+          tenantId: world.B,
+          source: { ...erased, namespaceId: world.addNamespace(world.B).id },
+        });
+
+        for (const { tenantId, source } of others) {
+          const viewer = { ...context, tenantId };
+
+          await expect(lookUpSource(world, viewer, source)).resolves.toEqual({
+            outcome: "unbound",
+          });
+          await expect(
+            recordSourceBinding(world, viewer, {
+              ...source,
+              role: "person_1",
+              target: make("person"),
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+        }
+      });
+
+      it("answers erased for the source IDs of records merged into an erased one", async () => {
+        const loser = await bind("P-1");
+        const survivor = await bind("P-2");
+        const bystander = await bind("P-3");
+        world.merge(world.A, loser, survivor);
+        world.eraseTarget(world.A, survivor);
+
+        for (const sourceId of ["P-1", "P-2"]) {
+          await expect(
+            lookUpSource(world, context, row(sourceId)),
+          ).resolves.toEqual({ outcome: "erased" });
+          await expect(
+            recordSourceBinding(world, context, {
+              ...row(sourceId),
+              role: "person_1",
+              target: make("person"),
+            }),
+          ).resolves.toEqual({ outcome: "erased" });
+        }
+
+        await expect(lookUpSource(world, context, row("P-3"))).resolves.toEqual(
+          {
+            outcome: "bound",
+            targets: [{ role: "person_1", target: bystander }],
+          },
+        );
       });
 
       it("answers unbound for a source ID nobody saved", async () => {
@@ -438,6 +512,16 @@ export function describeOwnerContract(name: string, setup: () => World) {
         await expect(
           lookUpMoneyReference(world, context, row("G-9", "refund")),
         ).resolves.toEqual({ outcome: "unknown" });
+        await expect(
+          lookUpMoneyReference(
+            world,
+            { ...context, tenantId: world.B },
+            {
+              ...row("G-9", "gift"),
+              namespaceId: world.addNamespace(world.B).id,
+            },
+          ),
+        ).resolves.toEqual({ outcome: "unknown" });
       });
     });
 
@@ -455,8 +539,8 @@ export function describeOwnerContract(name: string, setup: () => World) {
           role: "contact",
           target: survivor,
         });
-        world.merge(loser, survivor);
-        world.show(context.actorId, survivor);
+        world.merge(world.A, loser, survivor);
+        world.show(world.A, context.actorId, survivor);
 
         const namespace = {
           environment: "preview",
@@ -492,7 +576,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
 
       it("shows an empty list for a visible record that no import touched", async () => {
         const target = make("person");
-        world.show(context.actorId, target);
+        world.show(world.A, context.actorId, target);
 
         await expect(readProvenance(world, context, target)).resolves.toEqual({
           outcome: "found",
@@ -500,27 +584,94 @@ export function describeOwnerContract(name: string, setup: () => World) {
         });
       });
 
+      it("rests on the bindings and merges of the viewer's own organization", async () => {
+        const loser = make("person");
+        const survivor = make("person");
+        const theirs = { ...context, tenantId: world.B };
+        const { id, namespace } = world.addNamespace(world.B);
+        const source = { ...row("P-1"), namespaceId: id };
+
+        for (const [sourceId, target] of [
+          ["P-1", loser],
+          ["P-2", survivor],
+        ] as const) {
+          await recordSourceBinding(world, context, {
+            ...row(sourceId),
+            role: "person_1",
+            target,
+          });
+        }
+
+        world.merge(world.A, loser, survivor);
+
+        await expect(
+          recordSourceBinding(world, theirs, {
+            ...source,
+            role: "contact",
+            target: loser,
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+        world.show(world.B, context.actorId, loser);
+        world.show(world.B, context.actorId, survivor);
+
+        await expect(lookUpSource(world, theirs, source)).resolves.toEqual({
+          outcome: "bound",
+          targets: [{ role: "contact", target: loser }],
+        });
+        await expect(readProvenance(world, theirs, survivor)).resolves.toEqual({
+          outcome: "found",
+          bindings: [],
+        });
+
+        const { tenantId: _tenantId, ...shown } = namespace;
+
+        await expect(readProvenance(world, theirs, loser)).resolves.toEqual({
+          outcome: "found",
+          bindings: [
+            {
+              namespace: shown,
+              recordFamily: "person",
+              sourceId: "P-1",
+              role: "contact",
+              runId: context.runId,
+            },
+          ],
+        });
+      });
+
       it("answers a hidden record byte for byte as an unknown one, by the same steps", async () => {
-        const hidden = make("person");
+        const target = make("person");
         await recordSourceBinding(world, context, {
           ...row(),
           role: "person_1",
-          target: hidden,
+          target,
         });
 
-        const read = async (target: typeof hidden) => {
+        const read = async (viewer: RunContext, record: typeof target) => {
           const from = world.calls().length;
-          const answer = await readProvenance(world, context, target);
+          const answer = await readProvenance(world, viewer, record);
 
           return JSON.stringify([answer, world.calls().slice(from)]);
         };
 
-        const answer = await read(hidden);
+        const unknown = await read(context, make("person"));
 
-        await expect(read(make("person"))).resolves.toBe(answer);
-        expect(answer).toBe(
+        expect(unknown).toBe(
           JSON.stringify([NOT_FOUND, ["survivorOf", "canSee"]]),
         );
+        await expect(read(context, target)).resolves.toBe(unknown);
+
+        world.show(world.A, context.actorId, target);
+        await expect(
+          readProvenance(world, context, target),
+        ).resolves.toMatchObject({ outcome: "found" });
+
+        for (const viewer of [
+          { ...context, actorId: randomUUID() },
+          { ...context, tenantId: world.B },
+        ]) {
+          await expect(read(viewer, target)).resolves.toBe(unknown);
+        }
       });
     });
   });
