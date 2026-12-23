@@ -399,7 +399,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     const dialog = await view.findByRole("alertdialog", {
       name: "Close Building Fund?",
       description:
-        /^Closing can’t be undone\. You can’t reopen this fund, and no new gift can name it\.$/,
+        /^Closing can’t be undone\. You can’t reopen this fund, and no new gift can name it\. Its code is fund-[0-9a-f]{32}\.$/,
     });
 
     const effects = within(dialog).getAllByRole("listitem");
@@ -410,7 +410,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
         ),
         expect.stringMatching(/shortcut.*Home, Reports and search/),
         expect.stringMatching(
-          /can’t close a fund yet.*active monthly gift.*money still to collect/,
+          /can’t close a fund yet.*active monthly gift.*money still to collect.*nobody has allocated yet/,
         ),
         expect.stringMatching(/Web Studio/),
       ]),
@@ -435,8 +435,11 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       funds = [
         fund(STARTER, "Clean Water", {
           fund_kind: kind,
+          public_visibility: "direct_link_only",
           restriction_class: null,
+          fund_code: "clean-water",
         }),
+        fund(OLD, "Dry Wells", { fund_kind: kind, restriction_class: null }),
       ];
       const view = await loaded();
       const item = itemOf(view, "Clean Water");
@@ -444,7 +447,9 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       expect(item.textContent).toContain(
         `${label} · Restriction: Not recorded · Open`,
       );
-      expect(item.textContent).not.toContain("Hidden");
+      expect(itemOf(view, "Dry Wells").textContent).toContain(
+        `${label} · Restriction: Not recorded · Hidden`,
+      );
       expect(item.textContent).toContain(
         "Nobody has said what donors receive.",
       );
@@ -462,6 +467,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
         name: "Close Clean Water?",
       });
 
+      expect(dialog.textContent).toContain("Its code is clean-water.");
       expect(dialog.textContent).not.toMatch(/shortcut|worker/i);
       expectWebStudioWarning(dialog);
     },
@@ -495,11 +501,13 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     funds = [
       fund(STARTER, "Worker 12", {
         fund_kind: "missionary",
+        public_visibility: "direct_link_only",
         restriction_class: null,
         fund_code: "field-one",
       }),
       fund(OLD, "Worker 12", {
         fund_kind: "missionary",
+        public_visibility: "direct_link_only",
         restriction_class: null,
         fund_code: "field-two",
       }),
@@ -522,6 +530,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       name: "Close Worker 12 (field-two)?",
     });
 
+    expect(dialog.textContent).not.toContain("Its code is");
     expect(dialog.textContent).toContain(
       "Gifts made on the page of Worker 12 name the worker and not this fund, so they go on.",
     );

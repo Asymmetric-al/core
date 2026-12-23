@@ -18,8 +18,9 @@
 --    a live page and reports it to Web Studio; and
 --    tenant_guard.adopt_recurring_invoice_case puts a late monthly payment,
 --    collected before the stop, on the closed fund it was given to.
---    "Hidden" still counts only for an organization fund: the other kinds
---    start hidden by default and staff cannot change that.
+--    In Web Studio "hidden" still counts only for an organization fund.
+--    Checkout, monthly sign-up and corrections refuse a hidden fund of any
+--    kind, as before.
 --
 -- public.read_public_project_frame is not replaced. It returns the card of a
 -- closed fund of another kind, and the page leaves out the Give button because
@@ -713,7 +714,7 @@ BEGIN
      ORDER BY f0.id
      LIMIT 1;
     IF v_closed_or_hidden_fund IS NOT NULL THEN
-      RAISE EXCEPTION 'Cannot publish a page that gives to a closed or hidden organization fund'
+      RAISE EXCEPTION 'Cannot publish a page that gives to a closed or hidden fund'
         USING ERRCODE = '42501',
               HINT = 'fund_closed_or_hidden',
               DETAIL = 'fund_id=' || v_closed_or_hidden_fund::TEXT;

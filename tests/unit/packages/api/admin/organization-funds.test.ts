@@ -376,7 +376,12 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
           fund("h", "project", "Wells"),
           fund("i", "campaign", "Year end"),
           fund("j", "other", "Zebra"),
-          { ...fund("k", "organization", "Zoo"), shortcut_rank: 1 },
+          {
+            ...fund("k", "organization", "Zoo"),
+            shortcut_rank: 1,
+            is_active: null,
+            currency: null,
+          },
         ],
         error: null,
       },
@@ -442,6 +447,12 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       ["j", "other", "Zebra", null, "Zebra"],
     ]);
     expect(body.funds.map((row) => row.fund_code)).toContain("code-a");
+    expect(
+      body.funds.slice(0, 2).map((row) => [row.is_active, row.currency]),
+    ).toEqual([
+      [false, "usd"],
+      [true, "usd"],
+    ]);
     expect(requests[3]?.pathname).toBe("/rest/v1/missionaries");
     expect(requests[3]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_ID}`);
   });

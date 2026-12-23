@@ -738,6 +738,13 @@ function CloseFundDialog({
           <AlertDialogDescription>
             <strong>Closing can’t be undone.</strong> You can’t reopen this
             fund, and no new gift can name it.
+            {fund.fund_kind === "missionary" ? null : (
+              <>
+                {" "}
+                Its code is{" "}
+                <span className="wrap-anywhere">{fund.fund_code}</span>.
+              </>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
@@ -755,8 +762,9 @@ function CloseFundDialog({
             <li>Closing removes any shortcut from Home, Reports and search.</li>
           ) : null}
           <li>
-            You can’t close a fund yet while it has an active monthly gift or
-            money still to collect.
+            You can’t close a fund yet while it has an active monthly gift,
+            money still to collect, or monthly money that nobody has allocated
+            yet.
           </li>
           <li>{WEB_STUDIO_WARNING}</li>
         </ul>
@@ -938,7 +946,7 @@ function ShortcutsSection({
 
 function fundFacts(fund: OrganizationFund) {
   const openLabel =
-    fund.fund_kind === "organization"
+    fund.fund_kind === "organization" || fund.public_visibility === "hidden"
       ? VISIBILITY_LABELS[fund.public_visibility]
       : "Open";
 

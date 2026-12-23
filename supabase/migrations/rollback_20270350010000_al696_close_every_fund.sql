@@ -3,7 +3,9 @@
 -- 20270268160800, 20261203020000 and 20270311070000) and the earlier condition
 -- of the trigger (20270235020000). A fund that was closed stays closed. A closed
 -- fund that is not an organization fund can then be published in Web Studio
--- again, but checkout still refuses it.
+-- again, but checkout still refuses it. A late monthly payment for such a fund can
+-- then no longer be put on it ('Allocation target unavailable'): its case stays
+-- open in monthly gift review until this change is applied again.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

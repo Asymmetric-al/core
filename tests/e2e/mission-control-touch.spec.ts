@@ -1147,7 +1147,8 @@ for (const width of [375, 1280]) {
               id: `c1000000-0000-4000-8000-00000000001${index}`,
               name,
               fund_kind: kind,
-              public_visibility: "hidden",
+              public_visibility:
+                kind === "organization" ? "hidden" : "direct_link_only",
               restriction_class: restriction,
               public_note: null,
               is_active: !(closed && code === "field-two"),

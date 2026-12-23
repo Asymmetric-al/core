@@ -55,6 +55,8 @@ export const GET = withOperation(
         funds: rows
           .map(({ missionary_id: missionaryId, ...fund }) => ({
             ...fund,
+            is_active: fund.is_active === true,
+            currency: fund.currency ?? "usd",
             ...(missionaryId && {
               name: workerNames.get(missionaryId) ?? staffWorkerName(null),
               public_note: null,
