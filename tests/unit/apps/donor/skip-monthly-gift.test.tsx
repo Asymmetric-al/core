@@ -311,6 +311,27 @@ test.each([
   ).toEqual(["Stop monthly gift"]);
 });
 
+test.each(["Change amount for General fund", "Change card"])(
+  "closes an open form (%s) when a requested skip becomes uncertain",
+  async (name) => {
+    const client = await open(requested);
+    press(name);
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+    send.mockResolvedValueOnce(
+      list({
+        ...requested,
+        skip: { date: "2027-02-10", state: "uncertain" },
+      }),
+    );
+    await client.invalidateQueries();
+    await screen.findByText(/^We couldn’t confirm that your gift/);
+
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Stop monthly gift"]);
+  },
+);
+
 test("offers no skip for a gift that awaits proof", async () => {
   send.mockResolvedValueOnce(
     Response.json({

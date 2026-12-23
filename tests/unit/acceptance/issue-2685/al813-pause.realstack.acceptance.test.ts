@@ -767,6 +767,24 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(tasksOf(db, gift)).resolves.toEqual([]);
       }));
 
+    it("ends although the payment of the last paused date was tried and failed", () =>
+      inTx(db, async () => {
+        const { gift, op } = await endedPause();
+        const today = await daysPass(db, gift, 2);
+        await invoiceEvent(db, gift, "payment_failed", invoiceFor(gift, today));
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused" },
+        });
+        await look(db, op);
+
+        await expect(
+          claim(db, await lastOp(db, gift, "resume_collection")),
+        ).resolves.toMatchObject({
+          outcome: "claimed",
+          request: { automatic: true, hold: false },
+        });
+      }));
+
     it("does not collect a gift that was voided while Core was away, and still ends the pause", () =>
       inTx(db, async () => {
         async function inPause(target: Gift) {
@@ -1100,6 +1118,29 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         const gift = await giftDueIn(db, 10);
         await claim(db, await skipOp(db, gift));
         await expect(pause(db, gift)).resolves.toMatchObject(BUSY);
+      }));
+
+    it("takes a pause again once the invoice settled a skip that was unknown", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 1);
+        const skipped = await skipOp(db, gift);
+        await claim(db, skipped);
+        await report(db, skipped, 1, LOST);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          skip: { state: "uncertain" },
+          can_pause: false,
+        });
+
+        const today = await daysPass(db, gift, 1);
+        await invoiceEvent(db, gift, "payment_failed", invoiceFor(gift, today));
+        await expect(operation(db, skipped)).resolves.toMatchObject({
+          status: "refused",
+        });
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          skip: null,
+          can_pause: true,
+        });
+        await expect(pauseOp(db, gift)).resolves.toEqual(expect.any(String));
       }));
 
     it("puts a confirmed skip back when the donor resumes early", () =>

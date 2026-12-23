@@ -1634,6 +1634,8 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.recurring_skip_facts(uuid, uuid, date);
+DROP FUNCTION private.recurring_settle_skip(uuid, uuid);
+DROP FUNCTION private.recurring_skip_invoice(uuid, uuid);
 DROP FUNCTION private.recurring_terms_on(uuid, uuid, uuid, date, timestamptz);
 
 NOTIFY pgrst, 'reload schema';

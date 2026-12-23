@@ -49,12 +49,7 @@ AS $$
      ) AS d
   ), named AS (
     SELECT o.id, o.status, o.unknown_out, (o.req_params #>> '{change,date}')::date AS gift,
-           (SELECT i.invoice_status
-              FROM public.recurring_invoices AS i
-             WHERE i.tenant_id = p_tenant AND i.group_id = o.group_id
-               AND i.occurrence_id = (o.req_params ->> 'occurrence_id')::uuid
-             ORDER BY i.created_at DESC, i.id DESC
-             LIMIT 1) AS invoice_status
+           private.recurring_skip_invoice(p_tenant, o.id) AS invoice_status
       FROM public.recurring_provider_ops AS o
      WHERE o.tenant_id = p_tenant AND o.cohort_id = p_cohort AND o.request_kind = 'skip_occurrence'
      ORDER BY o.cohort_seq DESC
@@ -62,10 +57,11 @@ AS $$
   ), skip AS (
     SELECT n.gift,
            CASE
-             WHEN p_next IS NULL OR n.gift < e.today - 14
-               OR n.invoice_status IN ('paid', 'void', 'zero_due', 'reconciliation_needed') THEN NULL
+             WHEN p_next IS NULL THEN NULL
+             WHEN n.unknown_out OR n.status = 'parked' THEN 'uncertain'
+             WHEN n.gift < e.today - 14
+               OR n.invoice_status IN ('paid', 'payment_failed', 'void', 'zero_due', 'reconciliation_needed') THEN NULL
              WHEN n.status = 'linked' THEN 'confirmed'
-             WHEN n.unknown_out THEN 'uncertain'
              WHEN n.status = 'sending' OR (n.status IN ('queued', 'retry_wait') AND n.gift > e.today) THEN 'requested'
              WHEN n.gift >= e.today THEN 'failed'
            END AS state
@@ -443,7 +439,8 @@ AS $$
     'skip',skips.facts->'skip','skipped_dates',skips.facts->'skipped_dates',
     'can_skip',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due')
       AND skips.facts->>'next_date' IS NOT NULL
-      AND coalesce(skips.facts#>>'{skip,state}','failed')='failed',
+      AND coalesce(skips.facts#>>'{skip,state}','failed')='failed'
+      AND private.share_lock_tenant(p_tenant)='active',
     'invoice_status',(SELECT i.invoice_status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
         ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
     'card_change',card.outcome,
@@ -595,6 +592,12 @@ BEGIN
   -- Never send a skip once its gift date has come. One that may already have
   -- been sent is only read back.
   IF op.request_kind='skip_occurrence' THEN
+    IF unknown_result THEN
+      terminal := private.recurring_settle_skip(p_tenant_id,p_op);
+      IF terminal IS NOT NULL THEN
+        RETURN jsonb_build_object('outcome',terminal,'op_id',p_op,'status',terminal);
+      END IF;
+    END IF;
     SELECT (ts AT TIME ZONE e.giving_tz)::date>=(op.req_params#>>'{change,date}')::date INTO STRICT skip_passed
       FROM public.recurring_schedule_epochs e
      WHERE e.tenant_id=p_tenant_id AND e.cohort_id=op.cohort_id ORDER BY e.epoch_num DESC LIMIT 1;
@@ -645,7 +648,7 @@ BEGIN
     UPDATE public.recurring_provider_ops SET status='abandoned',updated_at=ts
      WHERE tenant_id=p_tenant_id AND cohort_id=op.cohort_id AND cohort_seq<op.cohort_seq
        AND request_kind IN ('update_item_amount','set_payment_method','skip_occurrence')
-       AND status IN ('queued','retry_wait') AND sent_at IS NULL;
+       AND status IN ('queued','retry_wait') AND NOT unknown_out;
   END IF;
 
   SELECT * INTO STRICT leg FROM public.recurring_execution_legs
@@ -911,6 +914,13 @@ BEGIN
   ELSE
     IF (result IN ('unknown','not_performed','refused') AND p_res->>'errorCode' ~ '^[a-z][a-z0-9_]{0,63}$') IS NOT TRUE THEN
       RAISE EXCEPTION 'invalid recurring result' USING ERRCODE='22023';
+    END IF;
+    -- The invoice of the date may have answered while this attempt ran.
+    IF op.request_kind='skip_occurrence' THEN
+      new_status := private.recurring_settle_skip(p_tenant_id,p_op);
+      IF new_status IS NOT NULL THEN
+        RETURN payload || jsonb_build_object('outcome',new_status,'op_id',p_op,'status',new_status);
+      END IF;
     END IF;
     -- A skip is refused only after reading the subscription, so that answer
     -- also settles an earlier attempt whose outcome was unknown.
@@ -1297,15 +1307,9 @@ BEGIN
            updated_at = pg_catalog.clock_timestamp()
      WHERE o.tenant_id = p_tenant_id
        AND o.id = inv.occurrence_id
-       AND o.status IN ('scheduled', 'invoiced');
-
-    -- A payment tried for the date shows that an unanswered skip did not hold.
-    UPDATE public.recurring_provider_ops AS s
-       SET status = 'refused', unknown_out = false, lease_at = NULL, park_reason = NULL, parked_at = NULL,
-           last_error = 'skip_date_failed', updated_at = pg_catalog.clock_timestamp()
-     WHERE s.tenant_id = p_tenant_id
-       AND s.id = v_skip
-       AND s.unknown_out AND s.status <> 'sending';
+       AND (o.status IN ('scheduled', 'invoiced')
+            OR (o.status = 'skipped'
+                AND inv.invoice_status NOT IN ('paid', 'void', 'zero_due', 'reconciliation_needed')));
 
     IF v_due > 0
        AND v_reason IS DISTINCT FROM 'subscription_create'
@@ -1341,14 +1345,6 @@ BEGIN
      WHERE o.tenant_id = p_tenant_id
        AND o.id = inv.occurrence_id
        AND (o.status IN ('scheduled', 'invoiced', 'failed') OR (v_skip IS NOT NULL AND o.status = 'cancelled'));
-
-    -- The voided invoice settles a skip whose answer never came.
-    UPDATE public.recurring_provider_ops AS s
-       SET status = 'linked', unknown_out = false, lease_at = NULL, park_reason = NULL, parked_at = NULL,
-           res_payload = '{}'::jsonb, last_error = NULL, updated_at = pg_catalog.clock_timestamp()
-     WHERE s.tenant_id = p_tenant_id
-       AND s.id = v_skip
-       AND s.unknown_out AND s.status <> 'sending';
   ELSIF v_effect = 'paid' THEN
     v_paid_at := CASE
       WHEN (v_obj #>> '{status_transitions,paid_at}') ~ '^[0-9]{1,11}$' THEN
@@ -1582,14 +1578,6 @@ BEGIN
       v_outcome := 'applied';
     END IF;
 
-    -- Money collected for the date shows that an unanswered skip did not hold.
-    UPDATE public.recurring_provider_ops AS s
-       SET status = 'refused', unknown_out = false, lease_at = NULL, park_reason = NULL, parked_at = NULL,
-           last_error = 'skip_date_paid', updated_at = pg_catalog.clock_timestamp()
-     WHERE s.tenant_id = p_tenant_id
-       AND s.id = v_skip
-       AND s.unknown_out AND s.status <> 'sending';
-
     -- A report can omit billing dates and leave an expired period on the leg.
     -- Record the money, but only a period still current or later can clear debt.
     v_next := g.commitment_status;
@@ -1621,6 +1609,13 @@ BEGIN
          AND x.id = g.id;
     END IF;
   END IF;
+
+  -- The invoice settles a skip whose answer never came. One that is being
+  -- sent is settled by its report or its next claim, behind the cohort's lock.
+  PERFORM private.recurring_settle_skip(p_tenant_id, s.id)
+     FROM public.recurring_provider_ops AS s
+    WHERE s.tenant_id = p_tenant_id AND s.cohort_id = c.id AND s.request_kind = 'skip_occurrence'
+      AND s.unknown_out AND s.status <> 'sending';
 
   RETURN private.recurring_event_close(p_tenant_id, p_event, p_attempt, pg_catalog.jsonb_build_object(
     'outcome', v_outcome,

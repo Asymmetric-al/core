@@ -368,7 +368,7 @@ export async function prepareInvoiceEvent(
   type: "created" | "finalized" | "voided" | "paid" | "payment_failed",
   invoice: ReturnType<typeof invoiceFor>,
 ) {
-  const paid = type === "paid";
+  const paid = type === "paid" && invoice.amount_due > 0;
 
   const object = paid
     ? { ...invoice, amount_paid: invoice.amount_due }
@@ -467,6 +467,51 @@ export async function parkUnknown(db: Client, op: string) {
   );
 }
 
+export async function lastAttempt(
+  db: Client,
+  op: string,
+  earlierUnknown: boolean,
+) {
+  await rowsOf(
+    db,
+    `UPDATE public.recurring_provider_ops
+        SET attempts=max_attempts-1, unknown_out=$2,
+            sent_at=CASE WHEN $2 THEN now() END,
+            send_deadline=CASE WHEN $2 THEN now()+interval '1 hour' END
+      WHERE id=$1`,
+    [op, earlierUnknown],
+  );
+}
+
+export async function endLease(db: Client, op: string) {
+  await rowsOf(
+    db,
+    "UPDATE public.recurring_provider_ops SET lease_at=now()-interval '1 second' WHERE id=$1",
+    [op],
+  );
+}
+
+export async function dateSkip(
+  db: Client,
+  gift: Gift,
+  op: string,
+  daysAgo: number,
+) {
+  await rowsOf(
+    db,
+    `UPDATE public.recurring_provider_ops
+        SET req_params=jsonb_set(req_params,'{change,date}',to_jsonb((current_date-$2::integer)::text))
+      WHERE id=$1`,
+    [op, daysAgo],
+  );
+  await rowsOf(
+    db,
+    `UPDATE public.recurring_occurrences SET scheduled_date=current_date-$3::integer
+      WHERE tenant_id=$1 AND id=(SELECT (req_params->>'occurrence_id')::uuid FROM public.recurring_provider_ops WHERE id=$2)`,
+    [gift.side.tenant, op, daysAgo],
+  );
+}
+
 export async function reviewTasks(db: Client, gift: Gift) {
   return await rowsOf(
     db,
@@ -486,18 +531,5 @@ export async function giftCount(db: Client, gift: Gift) {
   return readInteger(readRow(row).gifts);
 }
 
-export async function movePast(db: Client, gift: Gift, op: string) {
-  await rowsOf(
-    db,
-    `UPDATE public.recurring_provider_ops
-        SET req_params=jsonb_set(req_params,'{change,date}',to_jsonb(current_date::text))
-      WHERE id=$1`,
-    [op],
-  );
-  await rowsOf(
-    db,
-    `UPDATE public.recurring_occurrences SET scheduled_date=current_date
-      WHERE tenant_id=$1 AND cohort_id=$2 AND scheduled_date=$3`,
-    [gift.side.tenant, gift.cohort, gift.next],
-  );
-}
+export const movePast = (db: Client, gift: Gift, op: string) =>
+  dateSkip(db, gift, op, 0);
