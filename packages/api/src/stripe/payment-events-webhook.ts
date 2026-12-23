@@ -8,6 +8,7 @@ import type { NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { z } from "zod";
 
+import { readInvoicePayments } from "../donate/recurring-operations/invoice-payments";
 import { createStripeClient } from "./client";
 import {
   INVOICE_READ_TIMEOUT_MS,
@@ -15,6 +16,7 @@ import {
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
   invoiceApplyArgs,
   paymentEventRoute,
+  storedEventPayload,
   subscriptionApplyArgs,
 } from "./payment-event-types";
 import { assertStripeTestModeKey } from "./test-mode-key";
@@ -23,6 +25,8 @@ import type {
   RecurringInvoice,
   RecurringInvoiceReader,
 } from "../donate/recurring-contract";
+import { withAllInvoiceLines } from "../donate/recurring-operations/invoice-lines";
+import type { InvoiceLinePage } from "../donate/recurring-operations/invoice-lines";
 import {
   recurringDispatch,
   sendCancelPayment,
@@ -62,6 +66,11 @@ export interface InvoiceRetriever {
       params: { expand: string[] },
       options: { stripeAccount: string; timeout: number },
     ) => Promise<RecurringInvoice>;
+    listLineItems: (
+      id: string,
+      params: { limit: number },
+      options: { stripeAccount: string; timeout: number },
+    ) => Promise<InvoiceLinePage>;
   };
 }
 
@@ -163,17 +172,32 @@ export function createInvoiceReader(
 ): InvoicePaymentsReader {
   return {
     async retrieveInvoiceWithPayments({ account, invoiceId, timeoutMs }) {
-      const invoice = await stripe.invoices.retrieve(
-        invoiceId,
-        { expand: ["payments"] },
-        { stripeAccount: account, timeout: timeoutMs },
+      const deadline = Date.now() + timeoutMs;
+
+      const invoice = await readInvoicePayments((expand) =>
+        stripe.invoices.retrieve(
+          invoiceId,
+          { expand },
+          { stripeAccount: account, timeout: timeoutMs },
+        ),
       );
 
       if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
         throw new Error("invoice_mismatch");
       }
 
-      return invoice;
+      return await withAllInvoiceLines(invoice, async (params) => {
+        const timeout = deadline - Date.now();
+
+        if (timeout <= 0) {
+          throw new Error("invoice_lines_unread");
+        }
+
+        return await stripe.invoices.listLineItems(invoiceId, params, {
+          stripeAccount: account,
+          timeout,
+        });
+      });
     },
   };
 }
@@ -312,7 +336,8 @@ export function createStripePaymentEventsWebhookHandler(
         provider_account_id: accountId,
         event_created_at: new Date(event.created * 1000).toISOString(),
         payload_sha256: createHash("sha256").update(rawBody).digest("hex"),
-        raw_payload: toJson(JSON.parse(rawBody)) ?? {},
+        raw_payload:
+          storedEventPayload(event.type, toJson(JSON.parse(rawBody))) ?? {},
         processing_status: tenantId ? "received" : "ignored",
         processing_outcome: resolveInitialProcessingOutcome(
           modeMismatch,

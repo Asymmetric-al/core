@@ -25,7 +25,9 @@ import { z } from "zod";
 import TeamsPage from "../../../../../apps/admin/app/(app)/settings/teams/page-client";
 import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
+import type { Worker } from "../../../../../apps/admin/features/mission-control/workers/workers-api";
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -50,6 +52,11 @@ const fetchMock =
 
 let client: QueryClient;
 
+const MARIA = "00000000-0000-4000-8000-00000000c001";
+const PETER = "00000000-0000-4000-8000-00000000c002";
+
+const workerRoutes = { served: false };
+
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -73,6 +80,14 @@ beforeEach(() => {
       "/api/admin/members/revoke",
       "/api/admin/members/invitations/inv-pending-1/revoke",
     ];
+
+    if (workerRoutes.served) {
+      reads.push("/api/admin/workers");
+      writes.push(
+        `/api/admin/workers/${MARIA}/invite`,
+        `/api/admin/workers/${PETER}/invite`,
+      );
+    }
 
     if (
       (method === "GET" && reads.map(withAppBasePath).includes(url)) ||
@@ -121,6 +136,8 @@ afterEach(() => {
   workspace.currentMembershipId = "m-self";
   workspace.userId = "u-self";
   workspace.pathname = "/00000000-0000-4000-8000-000000000001/settings/teams";
+  workerRoutes.served = false;
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
 
   vi.unstubAllEnvs();
@@ -148,6 +165,58 @@ function show() {
       </PathnameContext.Provider>
     </QueryClientProvider>,
   );
+}
+
+function unavailable(element: HTMLElement) {
+  return (
+    ("disabled" in element && element.disabled === true) ||
+    element.getAttribute("aria-disabled") === "true"
+  );
+}
+
+function worker(
+  assignmentId: string,
+  displayName: string,
+  overrides: Partial<Worker> = {},
+): Worker {
+  return {
+    assignmentId,
+    partyId: assignmentId.replace("c0", "d0"),
+    displayName,
+    publicAlias: null,
+    securityLevel: "standard",
+    securityLevelSource: "manual",
+    doNotPublish: false,
+    hasLegalIdentity: null,
+    hasLogin: false,
+    createdAt: "2026-11-26T00:00:00+00:00",
+    ...overrides,
+  };
+}
+
+async function chooseClass(
+  view: ReturnType<typeof show>,
+  name: "Staff" | "Missionary",
+) {
+  fireEvent.click(view.getByRole("combobox", { name: "Membership class" }));
+  const option = await view.findByRole("option", { name });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+}
+
+async function openWorkerPicker(view: ReturnType<typeof show>) {
+  const picker = await view.findByRole("combobox", { name: "Worker record" });
+  await waitFor(() => expect(unavailable(picker)).toBe(false));
+  fireEvent.click(picker);
+  await view.findAllByRole("option");
+
+  return picker;
+}
+
+async function chooseWorker(view: ReturnType<typeof show>, name: RegExp) {
+  const picker = await openWorkerPicker(view);
+  fireEvent.click(await view.findByRole("option", { name }));
+  await waitFor(() => expect(picker.textContent).toMatch(name));
 }
 
 describe("Members screen", () => {
@@ -537,25 +606,36 @@ describe("Members screen", () => {
     async (_mode, value, base) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("CORE_APP_BASE_PATH", base);
+      workerRoutes.served = true;
       let delivery: "mailed" | "not-mailed" = "mailed";
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          url === `${base}/api/admin/members/invitations` &&
+          url === `${base}/api/admin/workers/${MARIA}/invite` &&
           init?.method === "POST"
         ) {
+          const { email } = z
+            .object({ email: z.string() })
+            .parse(JSON.parse(z.string().parse(init.body)));
+
           return {
             ok: true,
+            status: 201,
             json: async () => ({
               invitation: {
-                invitation_id: "inv-miss-on-1",
-                tenant_id: "tenant-1",
-                expires_at: "2026-11-30T00:00:00.000Z",
-                role: "missionary",
-                staff_role: null,
-                is_tenant_admin: false,
+                invitationId: "00000000-0000-4000-8000-00000000f001",
+                email,
+                expiresAt: "2026-11-30T00:00:00.000Z",
               },
               delivery,
             }),
+          };
+        }
+
+        if (url === `${base}/api/admin/workers`) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ workers: [worker(MARIA, "Maria Santos")] }),
           };
         }
 
@@ -574,6 +654,8 @@ describe("Members screen", () => {
         fireEvent.change(view.getByLabelText("Email address"), {
           target: { value: email },
         });
+        await chooseClass(view, "Missionary");
+        await chooseWorker(view, /Maria Santos/);
         fireEvent.change(view.getByLabelText("Reason"), {
           target: { value: "Missionary onboarding under paths" },
         });
@@ -627,8 +709,8 @@ describe("Members screen", () => {
                 invitation_id: "inv-announce-1",
                 tenant_id: "tenant-1",
                 expires_at: "2026-12-30T00:00:00.000Z",
-                role: "missionary",
-                staff_role: null,
+                role: "staff",
+                staff_role: "development",
                 is_tenant_admin: false,
               },
               delivery,
@@ -1278,14 +1360,18 @@ describe("Members screen", () => {
         return within(row);
       };
 
-      for (const label of ["Missionary", "Member care"]) {
-        const own = membership(label);
-        expect(own.queryByRole("button")).toBeNull();
-        expect(
-          own.getByText("You can’t revoke your own membership."),
-        ).toBeTruthy();
-        expect(own.getByText("You")).toBeTruthy();
-      }
+      const missionary = membership("Missionary");
+      expect(missionary.queryByRole("button")).toBeNull();
+      expect(
+        missionary.getByText("You can’t revoke your own membership."),
+      ).toBeTruthy();
+      expect(missionary.getByText("You")).toBeTruthy();
+
+      const care = membership("Member care");
+      expect(
+        care.getAllByRole("button").map((button) => button.textContent),
+      ).toEqual(["Give up Member Care"]);
+      expect(care.getByText("You")).toBeTruthy();
 
       const current = membership("Give up admin");
       expect(current.getByText("You")).toBeTruthy();
@@ -1538,13 +1624,6 @@ describe("a members write whose outcome is unknown is never offered again until 
     expires_at: "2099-01-01T00:00:00.000Z",
     created_at: "2026-11-23T09:00:00.000Z",
   };
-
-  function unavailable(element: HTMLElement) {
-    return (
-      ("disabled" in element && element.disabled === true) ||
-      element.getAttribute("aria-disabled") === "true"
-    );
-  }
 
   function serving(write: {
     url: string;
@@ -2403,5 +2482,543 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
     ).resolves.toBeTruthy();
     expect(view.getByText("Revoked")).toBeTruthy();
     expect(view.queryByText("null")).toBeNull();
+  });
+});
+
+describe("inviting a missionary names their worker record (FR-109)", () => {
+  const NO_WORKER_TO_INVITE =
+    "Every missionary signs in to a worker record. Add the worker first.";
+
+  const NO_SENDER =
+    "This organization can’t send email yet, so the invitation wasn’t created. Connect the organization’s email first.";
+
+  const HAS_LOGIN = "This worker already has a login.";
+
+  const maria = worker(MARIA, "Maria Santos", {
+    publicAlias: "Joy Light",
+    securityLevel: "sensitive",
+    doNotPublish: true,
+  });
+
+  const peter = worker(PETER, "Peter Okafor", {
+    securityLevelSource: "unreviewed_default",
+  });
+
+  const linda = worker("00000000-0000-4000-8000-00000000c003", "Linda Linked", {
+    hasLogin: true,
+  });
+
+  beforeEach(() => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    vi.stubEnv("CORE_APP_BASE_PATH", "");
+    workerRoutes.served = true;
+  });
+
+  type WorkerMail = {
+    delivery: "mailed" | "not-mailed" | "queued";
+    reason?: string;
+  };
+
+  const MAILED: WorkerMail = { delivery: "mailed" };
+
+  type RouteBody = Partial<WorkerMail> & {
+    workers?: Worker[];
+    users?: [];
+    invitations?: [];
+    invitation?: Record<string, string | boolean>;
+    error?: string;
+    code?: string;
+  };
+
+  function answer(status: number, body: RouteBody): MemberReply {
+    return { ok: status < 300, status, json: async () => body };
+  }
+
+  function listing(...workers: Worker[]) {
+    return async () => answer(200, { workers });
+  }
+
+  function invited(mail = MAILED) {
+    return async () =>
+      answer(201, {
+        invitation: {
+          invitationId: "00000000-0000-4000-8000-00000000f002",
+          email: "new@example.org",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        },
+        ...mail,
+      });
+  }
+
+  function refusing(status: number, code: string, error: string) {
+    return async () => answer(status, { error, code });
+  }
+
+  function serving({
+    workers = listing(maria, peter, linda),
+    invite = invited(),
+  }: {
+    workers?: () => Promise<MemberReply>;
+    invite?: () => Promise<MemberReply>;
+  } = {}) {
+    const served = { workers, invite, workerReads: 0, invitationReads: 0 };
+
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/admin/workers") {
+        served.workerReads += 1;
+
+        return await served.workers();
+      }
+
+      if (url === "/api/admin/members/invitations" && init?.method === "POST") {
+        return answer(201, {
+          invitation: {
+            invitation_id: "inv-staff-1",
+            tenant_id: "t-1",
+            expires_at: "2099-01-01T00:00:00.000Z",
+            role: "staff",
+            staff_role: "development",
+            is_tenant_admin: false,
+          },
+          delivery: "queued",
+        });
+      }
+
+      if (init?.method === "POST") {
+        return await served.invite();
+      }
+
+      if (url === "/api/admin/members/invitations") {
+        served.invitationReads += 1;
+
+        return answer(200, { invitations: [] });
+      }
+
+      return answer(200, { users: [] });
+    });
+
+    return served;
+  }
+
+  function posts() {
+    return fetchMock.mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([url, init]) => ({
+        url,
+        body: z
+          .record(z.string(), z.unknown())
+          .parse(JSON.parse(z.string().parse(init?.body))),
+      }));
+  }
+
+  async function openInvite(view = show()) {
+    await view.findByText("No members found");
+    fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+    await view.findByRole("dialog");
+
+    return view;
+  }
+
+  function describeInvitee(view: ReturnType<typeof show>) {
+    fireEvent.change(view.getByLabelText("Email address"), {
+      target: { value: "new@example.org" },
+    });
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Joining the field team" },
+    });
+  }
+
+  function submit(view: ReturnType<typeof show>) {
+    fireEvent.click(view.getByRole("button", { name: "Create invitation" }));
+  }
+
+  async function inviteMaria() {
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    await chooseWorker(view, /Maria Santos/);
+    describeInvitee(view);
+    submit(view);
+
+    return view;
+  }
+
+  function worksOnce(view: ReturnType<typeof show>) {
+    return view.findByText("Invitation sent");
+  }
+
+  it("asks which worker the missionary is in place of the staff fields, and reads the workers only once Missionary is chosen", async () => {
+    const served = serving();
+    const view = await openInvite();
+    expect(view.getByLabelText("Staff sub-role")).toBeTruthy();
+    expect(view.queryByLabelText("Worker record")).toBeNull();
+    expect(served.workerReads).toBe(0);
+
+    await chooseClass(view, "Missionary");
+
+    const picker = await view.findByRole("combobox", {
+      name: "Worker record",
+      description: "Workers who already sign in aren't listed.",
+    });
+
+    await waitFor(() => expect(picker.textContent).toBe("Choose a worker"));
+    expect(view.queryByLabelText("Staff sub-role")).toBeNull();
+    expect(view.queryByLabelText("Organization administrator")).toBeNull();
+    expect(served.workerReads).toBe(1);
+  });
+
+  it("never reads the workers to invite staff", async () => {
+    const served = serving();
+    const view = await openInvite();
+    describeInvitee(view);
+    submit(view);
+    await view.findByRole("button", { name: "Done" });
+    expect(posts().map(({ url }) => url)).toEqual([
+      "/api/admin/members/invitations",
+    ]);
+    expect(served.workerReads).toBe(0);
+  });
+
+  it("offers each worker without a login by name, alias and level, and no worker who already signs in", async () => {
+    serving();
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    await openWorkerPicker(view);
+
+    expect(
+      view
+        .getAllByRole("option")
+        .map((option) => option.textContent.replaceAll(/\s+/g, " ")),
+    ).toEqual([
+      "Maria SantosAlias: Joy LightSensitiveDo not publish",
+      "Peter OkaforStandardSecurity level unreviewed",
+    ]);
+    expect(document.body.textContent).not.toContain("Linda Linked");
+  });
+
+  it("finds a worker by alias as well as by name", async () => {
+    serving();
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    await openWorkerPicker(view);
+    fireEvent.change(
+      view.getByRole("combobox", { name: "Search workers by name or alias" }),
+      { target: { value: "joy" } },
+    );
+
+    await waitFor(() => expect(view.getAllByRole("option")).toHaveLength(1));
+    expect(view.getByRole("option", { name: /Maria Santos/ })).toBeTruthy();
+  });
+
+  it("invites the missionary through the chosen worker's own route and never through Members", async () => {
+    const served = serving();
+    const view = await inviteMaria();
+    await expect(worksOnce(view)).resolves.toBeTruthy();
+    expect(
+      view.getByText(
+        "We’ve emailed new@example.org a link to accept the invitation. It works once, until the invitation expires.",
+      ),
+    ).toBeTruthy();
+    expect(posts()).toEqual([
+      {
+        url: `/api/admin/workers/${MARIA}/invite`,
+        body: { email: "new@example.org", reason: "Joining the field team" },
+      },
+    ]);
+    await waitFor(() => expect(served.invitationReads).toBe(2));
+  });
+
+  it("says why the missionary's invitation was not mailed", async () => {
+    serving({
+      invite: invited({ delivery: "not-mailed", reason: "suppressed" }),
+    });
+    const view = await inviteMaria();
+    await expect(view.findByText("Invitation not sent")).resolves.toBeTruthy();
+    expect((await view.findByRole("alert")).textContent).toContain(
+      "mail to this address bounced, was reported as spam, or was blocked",
+    );
+  });
+
+  it("sends nothing until a worker is chosen", async () => {
+    serving();
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    describeInvitee(view);
+    const create = view.getByRole("button", { name: "Create invitation" });
+    await waitFor(() => expect(unavailable(create)).toBe(false));
+    const form = create.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
+
+    await expect(
+      view.findByText("Choose the worker this invitation is for."),
+    ).resolves.toBeTruthy();
+    expect(posts()).toEqual([]);
+  });
+
+  it("offers no worker and no invitation while the workers are being read", async () => {
+    let answerWorkers: (value: MemberReply) => void = () => {};
+
+    serving({
+      workers: () =>
+        new Promise((resolve) => {
+          answerWorkers = resolve;
+        }),
+    });
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    const picker = await view.findByRole("combobox", { name: "Worker record" });
+    expect(picker.textContent).toBe("Loading workers…");
+    expect(unavailable(picker)).toBe(true);
+    expect(
+      unavailable(view.getByRole("button", { name: "Create invitation" })),
+    ).toBe(true);
+    expect(view.queryByText(NO_WORKER_TO_INVITE, { exact: false })).toBeNull();
+
+    answerWorkers(answer(200, { workers: [maria] }));
+    await waitFor(() => expect(unavailable(picker)).toBe(false));
+    expect(
+      unavailable(view.getByRole("button", { name: "Create invitation" })),
+    ).toBe(false);
+  });
+
+  it("says the workers could not be read, never that there are none, and reads them again on request", async () => {
+    const served = serving({ workers: async () => answer(503, {}) });
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    const alert = await view.findByRole("alert");
+    expect(alert.textContent).toContain("Workers could not be loaded.");
+    expect(view.queryByText(NO_WORKER_TO_INVITE, { exact: false })).toBeNull();
+    expect(view.queryByRole("combobox", { name: "Worker record" })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Create invitation" }),
+    ).toBeNull();
+
+    served.workers = listing(maria);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await chooseWorker(view, /Maria Santos/);
+    expect(served.workerReads).toBe(2);
+    expect(view.queryByText("Workers could not be loaded.")).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Create invitation" }),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["there are no workers", listing()],
+    ["every worker already signs in", listing(linda)],
+  ])(
+    "sends the administrator to Workers and offers no invitation when %s",
+    async (_case, workers) => {
+      serving({ workers });
+      const view = await openInvite();
+      await chooseClass(view, "Missionary");
+      await expect(
+        view.findByText(NO_WORKER_TO_INVITE, { exact: false }),
+      ).resolves.toBeTruthy();
+      expect(
+        view.getByRole("link", { name: "Open Workers" }).getAttribute("href"),
+      ).toBe("/workers");
+      expect(
+        view.queryByRole("button", { name: "Create invitation" }),
+      ).toBeNull();
+      expect(
+        view.queryByRole("combobox", { name: "Worker record" }),
+      ).toBeNull();
+    },
+  );
+
+  it("says the worker already has a login, reads the workers again and asks for another choice", async () => {
+    const served = serving({ invite: refusing(409, "HAS_LOGIN", HAS_LOGIN) });
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    await chooseWorker(view, /Maria Santos/);
+    describeInvitee(view);
+    let answerWorkers: (value: MemberReply) => void = () => {};
+
+    served.workers = () =>
+      new Promise((resolve) => {
+        answerWorkers = resolve;
+      });
+    submit(view);
+
+    expect((await view.findByRole("alert")).textContent).toBe(HAS_LOGIN);
+    await waitFor(() => expect(served.workerReads).toBe(2));
+    const picker = view.getByRole("combobox", { name: "Worker record" });
+    expect(picker.textContent).toBe("Choose a worker");
+    answerWorkers(
+      answer(200, { workers: [{ ...maria, hasLogin: true }, peter] }),
+    );
+    await openWorkerPicker(view);
+    await waitFor(() => expect(view.getAllByRole("option")).toHaveLength(1));
+    fireEvent.click(view.getByRole("option", { name: /Peter Okafor/ }));
+    await waitFor(() => expect(picker.textContent).toBe("Peter Okafor"));
+    served.invite = invited();
+    submit(view);
+    await expect(worksOnce(view)).resolves.toBeTruthy();
+    expect(posts().map(({ url }) => url)).toEqual([
+      `/api/admin/workers/${MARIA}/invite`,
+      `/api/admin/workers/${PETER}/invite`,
+    ]);
+  });
+
+  it("gives the route's own sentence when the organization has no email sender, keeps the draft and says nothing was left unconfirmed", async () => {
+    serving({
+      invite: refusing(503, "INVITATION_MAIL_UNAVAILABLE", NO_SENDER),
+    });
+    const view = await inviteMaria();
+    expect((await view.findByRole("alert")).textContent).toBe(NO_SENDER);
+    expect(
+      view.getByRole("combobox", { name: "Worker record" }).textContent,
+    ).toContain("Maria Santos");
+    expect(view.getByLabelText("Email address")).toHaveProperty(
+      "value",
+      "new@example.org",
+    );
+    expect(view.queryByLabelText("Private invitation link")).toBeNull();
+    expect(
+      unavailable(view.getByRole("button", { name: "Create invitation" })),
+    ).toBe(false);
+  });
+
+  it("holds the invitation back after a lost answer, in Members' own words, until the invitations are read again", async () => {
+    const served = serving({
+      invite: () => Promise.reject(new TypeError("Failed to fetch")),
+    });
+
+    const view = await openInvite();
+    const settled = fetchMock.getMockImplementation();
+    assert.isDefined(settled);
+    let answerInvitations: (value: MemberReply) => void = () => {};
+
+    await chooseClass(view, "Missionary");
+    await chooseWorker(view, /Maria Santos/);
+    describeInvitee(view);
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/admin/members/invitations") {
+        served.invitationReads += 1;
+
+        return await new Promise((resolve) => {
+          answerInvitations = resolve;
+        });
+      }
+
+      return await settled(url, init);
+    });
+    submit(view);
+
+    await expect(
+      view.findByText(
+        "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(document.body.textContent).not.toContain("Reload this worker");
+    await waitFor(() => expect(served.invitationReads).toBe(2));
+    const create = view.getByRole("button", { name: "Create invitation" });
+    expect(unavailable(create)).toBe(true);
+
+    answerInvitations(answer(200, { invitations: [] }));
+    await waitFor(() => expect(unavailable(create)).toBe(false));
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("offers neither a second invitation nor another worker while one is being created", async () => {
+    let answerInvite: (value: MemberReply) => void = () => {};
+
+    serving({
+      invite: () =>
+        new Promise((resolve) => {
+          answerInvite = resolve;
+        }),
+    });
+    const view = await inviteMaria();
+
+    expect(
+      unavailable(await view.findByRole("button", { name: "Creating…" })),
+    ).toBe(true);
+    expect(
+      unavailable(view.getByRole("combobox", { name: "Worker record" })),
+    ).toBe(true);
+
+    answerInvite(await invited()());
+    await expect(worksOnce(view)).resolves.toBeTruthy();
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("forgets the worker on a change back to Staff and sends a staff invitation with no worker", async () => {
+    serving();
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    await chooseWorker(view, /Maria Santos/);
+    await chooseClass(view, "Staff");
+    await view.findByLabelText("Staff sub-role");
+    await chooseClass(view, "Missionary");
+    const picker = await view.findByRole("combobox", { name: "Worker record" });
+    await waitFor(() => expect(picker.textContent).toBe("Choose a worker"));
+
+    await chooseWorker(view, /Maria Santos/);
+    await chooseClass(view, "Staff");
+    await view.findByLabelText("Staff sub-role");
+    describeInvitee(view);
+    submit(view);
+    await view.findByRole("button", { name: "Done" });
+    const issuanceKey: unknown = expect.any(String);
+    expect(posts()).toEqual([
+      {
+        url: "/api/admin/members/invitations",
+        body: {
+          email: "new@example.org",
+          role: "staff",
+          staffRole: "development",
+          isTenantAdmin: false,
+          reason: "Joining the field team",
+          issuanceKey,
+        },
+      },
+    ]);
+  });
+
+  it("forgets the worker when the dialog closes, and never shows the late answer to an abandoned invitation", async () => {
+    let answerInvite: (value: MemberReply) => void = () => {};
+
+    serving({
+      invite: () =>
+        new Promise((resolve) => {
+          answerInvite = resolve;
+        }),
+    });
+    const view = await inviteMaria();
+    await view.findByRole("button", { name: "Creating…" });
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await openInvite(view);
+    await chooseClass(view, "Missionary");
+    const picker = await view.findByRole("combobox", { name: "Worker record" });
+    await waitFor(() => expect(picker.textContent).toBe("Choose a worker"));
+
+    answerInvite(await invited()());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(view.queryByText("Invitation sent")).toBeNull();
+    expect(picker.isConnected).toBe(true);
+  });
+
+  it("sends an invitation that waited for the connection to the worker it was made for, not to one chosen since", async () => {
+    serving();
+    const view = await openInvite();
+    await chooseClass(view, "Missionary");
+    await chooseWorker(view, /Maria Santos/);
+    describeInvitee(view);
+    onlineManager.setOnline(false);
+    submit(view);
+    await view.findByRole("button", { name: "Creating…" });
+    expect(posts()).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await openInvite(view);
+    await chooseClass(view, "Missionary");
+    await chooseWorker(view, /Peter Okafor/);
+
+    onlineManager.setOnline(true);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]?.url).toBe(`/api/admin/workers/${MARIA}/invite`);
   });
 });

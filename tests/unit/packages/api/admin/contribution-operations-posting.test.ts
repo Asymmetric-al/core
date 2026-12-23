@@ -4,7 +4,11 @@ import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
 } from "@asym/auth/e2e-auth";
-import { administrator, callerHeaders } from "./organization-funds-fixture";
+import {
+  administrator,
+  callerHeaders,
+  contributionListRows,
+} from "./organization-funds-fixture";
 import {
   getAdminClient,
   inContributionRequest,
@@ -206,6 +210,25 @@ function makeAdminStub(options: {
         return Response.json(null);
       }
 
+      if (name === "staff_contribution_list") {
+        const params = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        const rows = contributionListRows(
+          tables.get("donations") ?? [],
+          params,
+        );
+
+        return Response.json(
+          new Headers(init?.headers).get("accept") ===
+            "application/vnd.pgrst.object+json"
+            ? (rows[0] ?? null)
+            : rows,
+        );
+      }
+
       throw new Error(`Unexpected RPC ${name}`);
     }
 
@@ -258,7 +281,10 @@ function stubSession(
   const dispatch = vi.fn<typeof fetch>(async (input, init) => {
     const { pathname } = postgrestRequestUrl(input);
 
-    if (!pathname.includes("/rpc/")) {
+    if (
+      !pathname.includes("/rpc/") ||
+      pathname.endsWith("/rpc/staff_contribution_list")
+    ) {
       return await tables.read(input, init);
     }
 

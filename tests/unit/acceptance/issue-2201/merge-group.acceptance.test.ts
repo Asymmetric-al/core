@@ -85,9 +85,10 @@ const allJobs = [CI, CII].flatMap((f) => Object.entries(jobs(f)));
 const ids = (pick: (j: Job) => boolean) =>
   allJobs.flatMap(([id, j]) => (pick(j) ? [id] : [])).join(" ");
 
-/** "*" = every need (ci-gate: plan/format/integrity/lint/typecheck/build/unit). */
 const heavyOf = (job: Job, heavy: string) =>
-  heavy === "*" ? W.needsList(job) : heavy.split(" ");
+  heavy === "*"
+    ? W.needsList(job).filter((id) => runs(requiredJob(jobs(CI), id)))
+    : heavy.split(" ");
 
 const usesSecrets = (j: Job) => JSON.stringify(j).includes("secrets");
 

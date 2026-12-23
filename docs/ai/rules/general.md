@@ -25,7 +25,7 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 
 - Complexity: `complexity:simple | complexity:easy | complexity:medium | complexity:hard`
 - Readiness: `Ready` when fully specified (see `docs/agents/triage-labels.md`); the retired `status:*` labels are not used.
-- Factory state: `factory:*`, applied only by the factory and only to in-flight work.
+- Factory state: `factory:*`, applied only by the Samson workflow and only to in-flight work.
 - Type: `type:bug | type:feature | type:chore | type:refactor | type:docs`
 - Release: `release-blocker` (optional; an open issue with it blocks `bun run release:production`; see `docs/ops/production-release.md`).
 
@@ -61,7 +61,8 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   2. every test file that names a file you changed:
      `node scripts/verify/tests-naming-changes.mjs --run` finds them,
      uncommitted changes included, and runs the ones the root Vitest
-     configuration includes. It prints each other one as "not run here": run
+     configuration includes. The required `affected-tests` job runs the same
+     command on the pull request. It prints each other one as "not run here": run
      each of those with its own runner (a browser spec as item 3 says).
      `docs/ci.md`, "Local checks before a handback", says how a file is named;
   3. when you changed a screen or a route a person sees, the browser spec
@@ -82,7 +83,7 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   State which checks you ran and which ran in CI.
 - The full profile, `bun run ci:preflight`, stays the local mirror of CI's
   blocking stages (`-- --full` compiles every app). A push to `production`
-  runs it, the Core factory's publish step runs it, and you may run it on a
+  runs it, the Samson workflow's publish step runs it, and you may run it on a
   machine you do not share. It is not required before a pull request.
 - Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`)
   automatically, so do not run it yourself first: formatting of the changed
@@ -211,7 +212,7 @@ base refresh and discussion requirements above still apply.
 ### Issue checklist
 
 - [ ] Issue uses `AL-###` format
-- [ ] Exactly one `type:*` and one `complexity:*` label; `Ready` only when ready for an agent, and `factory:*` only from the factory
+- [ ] Exactly one `type:*` and one `complexity:*` label; `Ready` only when ready for an agent, and `factory:*` only from the Samson workflow
 
 ### PR checklist
 

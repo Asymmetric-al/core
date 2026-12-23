@@ -1,0 +1,232 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportProfile } from "@asym/lib/import/profiles";
+
+import { DOMAIN, repositorySources } from "../shared/phase-30-sources";
+import type { Sources } from "../shared/phase-30-sources";
+import { selfImportVersion, withSetting } from "./fixtures";
+import type { SettingTree } from "./fixtures";
+import { profileProblems } from "./profile-rules";
+import { callerProblems, libraryProblems, limitProblems } from "./reader-rules";
+
+const staff = importProfiles.exact("staff-import", "1");
+const everyVersion = [...importProfiles.versions, selfImportVersion];
+
+function later(changes: SettingTree): ImportProfile {
+  let profile = withSetting(staff, "version", "2");
+
+  for (const [setting, value] of Object.entries(changes)) {
+    profile = withSetting(profile, setting, value);
+  }
+
+  return profile;
+}
+
+const raised = {
+  chunkRows: 200,
+  "change.changedValues": [{ setting: "chunkRows", from: 100, to: 200 }],
+};
+
+describe("#2551 profile record", () => {
+  it("holds for every registered profile and the self-import fixture", () => {
+    expect(importProfiles.versions.length).toBeGreaterThan(0);
+    expect(profileProblems(importProfiles.versions)).toEqual([]);
+    expect(profileProblems([selfImportVersion])).toEqual([]);
+  });
+
+  it("accepts a later version that records what it changed", () => {
+    expect(profileProblems([staff, later(raised)])).toEqual([]);
+  });
+
+  it.each([
+    ["no reason", { "change.reason": " " }, "has no reason"],
+    ["no evidence", { "change.evidence": [] }, "has no evidence"],
+    [
+      "no reason for a value",
+      { "change.valueReasons.chunkRows": "" },
+      "has no reason for chunkRows",
+    ],
+    [
+      "a person's handle as operator",
+      { limitOperator: "cobmojo" },
+      "names a limit operator that is not a role",
+    ],
+    [
+      "a setting that skips the File safety check",
+      { skipFileSafetyCheck: true },
+      "has the setting skipFileSafetyCheck",
+    ],
+    [
+      "a scan exception for one type",
+      { fileSafety: { txt: "structure_only" } },
+      "has the setting fileSafety.txt",
+    ],
+    [
+      "a hold review on a profile that queues",
+      { holdReviewDays: 90 },
+      "has the setting holdReviewDays",
+    ],
+    [
+      "a refused second job",
+      { secondHeavyJob: "refused" },
+      "has no holdReviewDays",
+    ],
+  ])("refuses a version with %s", (_name, changes, problem) => {
+    const first = later({ version: "1", ...changes });
+
+    expect(profileProblems([first])).toContain(`staff-import 1 ${problem}`);
+  });
+
+  it.each([
+    [
+      "wrong changed values",
+      {
+        ...raised,
+        "change.changedValues": [{ setting: "chunkRows", from: 100, to: 300 }],
+      },
+      "records other changed values than it has",
+    ],
+    [
+      "no changed values",
+      { chunkRows: 200 },
+      "records other changed values than it has",
+    ],
+    ["nothing changed", {}, "changes nothing"],
+    ["a repeated number", { ...raised, version: "1" }, "is out of order"],
+    ["a skipped number", { ...raised, version: "3" }, "is out of order"],
+  ])("refuses a later version with %s", (_name, changes, problem) => {
+    expect(
+      profileProblems([staff, later(changes)]).map((found) =>
+        found.replace(/^staff-import \d /, ""),
+      ),
+    ).toContain(problem);
+  });
+});
+
+describe("#2551 reader code", () => {
+  let sources: Sources;
+
+  beforeAll(() => {
+    sources = repositorySources();
+  });
+
+  const reader = "packages/lib/import/text/reader.ts";
+  const profiles = "packages/lib/import/profiles/index.ts";
+  const phase30 = `${DOMAIN}fixture.ts`;
+
+  const withLine = (file: string, line: string): Sources =>
+    new Map([...sources, [file, `${sources.get(file) ?? ""}\n${line}`]]);
+
+  it("states no profile limit and imports no file library", () => {
+    expect([...sources.keys()]).toEqual(
+      expect.arrayContaining([reader, profiles]),
+    );
+    expect(limitProblems(sources, everyVersion)).toEqual([]);
+    expect(libraryProblems(sources)).toEqual([]);
+  });
+
+  it.each([
+    [reader, "const limit = 2_000_000_000;"],
+    [reader, "const limit = 2 * 1000 ** 3;"],
+    [reader, "const limit = 98301;"],
+    [phase30, "export const limit = 16_384;"],
+    [phase30, "export const limit = 50 * 1_000_000;"],
+    [phase30, "export const limit = 10_000;"],
+    [phase30, "export const limit = 10 * 1_048_576;"],
+  ])("refuses a limit written in %s: %s", (file, line) => {
+    expect(limitProblems(withLine(file, line), everyVersion)).toEqual([
+      expect.stringContaining(`${file}: states the profile limit`),
+    ]);
+  });
+
+  it.each([
+    [phase30, 'import { parse } from "csv-parse/sync";'],
+    [phase30, 'import { read } from "xlsx";'],
+    [phase30, 'const zip = await import("jszip");'],
+    [profiles, 'import { inflateRawSync } from "node:zlib";'],
+    [profiles, 'const { unzipSync } = require("fflate");'],
+  ])("refuses a file library in %s: %s", (file, line) => {
+    expect(libraryProblems(withLine(file, line))).toEqual([
+      expect.stringContaining(`${file}: imports`),
+    ]);
+  });
+
+  it("accepts Core's own CSV writer and shared reader", () => {
+    const line =
+      'import { readText } from "@asym/lib/import/text"; import "@asym/lib/csv";';
+
+    expect(libraryProblems(withLine(phase30, line))).toEqual([]);
+  });
+
+  const outside = "packages/api/src/anything/read-file.ts";
+
+  const caller = (
+    body: string,
+  ) => `import * as text from "@asym/lib/import/text";
+import { readText, readText as read, readTextInParts, readTextInParts as readParts } from "@asym/lib/import/text";
+import { checkImportFile, createImportProfiles, importProfiles } from "@asym/lib/import/profiles";
+import type { ImportFileAccepted } from "@asym/lib/import/profiles";
+${body}`;
+
+  const checked =
+    'const check = checkImportFile(importProfiles.current("staff-import"), file, fields);';
+
+  it("finds no caller that goes past the check", () => {
+    expect(callerProblems(sources)).toEqual([]);
+  });
+
+  it.each([
+    `${checked} if (check.ok) { readText(source, options, check.target); }`,
+    `${checked} if (check.ok) { text.readText(source, options, check.target); }`,
+    `${checked} if (check.ok) { readTextInParts(source, options, check.target); }`,
+    "const run = (accepted: ImportFileAccepted) => readText(source, options, accepted.target);",
+    'const shown = { limit: importProfiles.current("staff-import").maxFileBytes.csv };',
+    "const { bounds, maxFileBytes } = profile;",
+  ])("accepts a caller that keeps to the check: %s", (body) => {
+    for (const file of [phase30, outside]) {
+      expect(callerProblems(withLine(file, caller(body)))).toEqual([]);
+    }
+  });
+
+  const READS = "reads a file with a profile that no check handed out";
+
+  it.each([
+    [
+      'readText(source, options, { ...importProfiles.current("staff-import"), fields });',
+      READS,
+    ],
+    ["read(source, options, profile);", READS],
+    ["text.readText(source, options, profile);", READS],
+    ["readTextInParts(source, options, profile);", READS],
+    ["readParts(source, options, profile);", READS],
+    ["text.readTextInParts(source, options, profile);", READS],
+    ["readText(source, options);", READS],
+    ["readText(...args);", READS],
+    ["readText(source, options, event.target);", READS],
+    ["const made = { target }; readText(source, options, made.target);", READS],
+    [
+      `${checked} const other = (check: Made) => readText(source, options, check.target);`,
+      READS,
+    ],
+    ["const loose = { ...profile, maxFileBytes };", "sets maxFileBytes"],
+    ["const loose = { bounds: { ...bounds } };", "sets bounds"],
+    ["const loose = { maxRows: 40_000_000 };", "sets maxRows"],
+    ['const loose = { "maxSlots": 9e9 };', "sets maxSlots"],
+    ['const loose = { ["maxCellBytes"]: 9e9 };', "sets maxCellBytes"],
+    ["const loose = { maxColumns: 1_000_000 };", "sets maxColumns"],
+    ["createImportProfiles([loose]);", "makes its own list of profiles"],
+  ])("refuses a caller that goes past the check: %s", (body, problem) => {
+    for (const file of [phase30, outside]) {
+      expect(callerProblems(withLine(file, caller(body)))).toEqual([
+        `${file}: ${problem}`,
+      ]);
+    }
+  });
+
+  it("leaves a file that uses neither the reader nor the profiles", () => {
+    expect(
+      callerProblems(withLine(outside, "export const map = { bounds: 1 };")),
+    ).toEqual([]);
+  });
+});

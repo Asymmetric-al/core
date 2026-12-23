@@ -148,6 +148,7 @@ function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
     notes: null,
     notesPreview: null,
     isAnonymous: false,
+    giverWithheld: false,
     ...overrides,
   };
 }
@@ -610,7 +611,7 @@ describe("staff monthly gifts", () => {
     expect(screen.queryByText("Last payment failed")).toBeNull();
   });
 
-  it("can record money already collected after losing provider control, without offering a stop", async () => {
+  it("can record money already collected after losing provider control, and offers only a recorded stop, never a sent cancellation", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(page([{ ...held, ctrl_state: "control_lost" }]));
@@ -623,6 +624,73 @@ describe("staff monthly gifts", () => {
     expect(
       screen.queryByRole("button", { name: "Cancel monthly gift" }),
     ).toBeNull();
+    expect(screen.getByRole("button", { name: "Record stop" })).toBeTruthy();
+    expect(
+      screen.getByText(/sends nothing to the payment provider/i),
+    ).toBeTruthy();
+  });
+
+  it("records a staff stop on a gift Core no longer controls and says the provider may keep charging", async () => {
+    const lost = { ...gift, ctrl_state: "control_lost" };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([lost]))
+      .mockResolvedValueOnce(
+        Response.json({
+          result: {
+            outcome: "stop_recorded",
+            group_id: group,
+            status: "stop_pending",
+            revision: 4,
+            op_id: "10000000-0000-4000-8000-000000000077",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        page([
+          { ...lost, status: "stop_pending", stop_failed: false, revision: 4 },
+        ]),
+      );
+
+    await open(fetchMock);
+    await screen.findByRole("button", { name: "Record stop" });
+    fireEvent.change(screen.getByLabelText("Reason to stop"), {
+      target: { value: "Guest phoned the office" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Record stop" }));
+
+    await waitFor(() => {
+      expect(
+        receiptToasts().some(
+          (entry) =>
+            "type" in entry &&
+            entry.type === "success" &&
+            /stop recorded.*cannot send.*payments may continue/i.test(
+              z.string().parse(entry.title),
+            ),
+        ),
+      ).toBe(true);
+    });
+
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      `/api/admin/recurring/${group}/cancel`,
+    );
+    const body = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(JSON.parse(body)).toEqual({
+      reason: "Guest phoned the office",
+      revision: 3,
+    });
+    await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Record stop" })).toBeNull();
+    expect(
+      receiptToasts().some(
+        (entry) =>
+          "title" in entry &&
+          /until the provider confirms/i.test(z.string().parse(entry.title)),
+      ),
+      "a recorded stop is never announced as sent to the provider",
+    ).toBe(false);
   });
 
   it("withholds cancellation until a pending gift has a current subscription", async () => {
