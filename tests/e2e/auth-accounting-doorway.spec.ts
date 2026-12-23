@@ -557,8 +557,13 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     const reason = books.getByRole("textbox");
     await expect(reason).toBeFocused();
     await abandon.press("Enter");
-    await expect(books.getByRole("alert")).toBeFocused();
-    await books.getByRole("alert").getByRole("link").press("Enter");
+
+    const missing = books
+      .getByRole("alert")
+      .filter({ hasText: "Something is missing" });
+
+    await expect(missing).toBeFocused();
+    await missing.getByRole("link").press("Enter");
     await expect(reason).toBeFocused();
     await page.keyboard.type("We chose another opening date.");
     await expect(reason).toHaveValue("We chose another opening date.");

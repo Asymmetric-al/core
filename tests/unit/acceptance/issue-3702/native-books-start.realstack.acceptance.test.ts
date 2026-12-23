@@ -82,7 +82,10 @@ import {
   paidWhileParked,
   processedEvent,
   recurringCase,
+  paidUnposted,
   stagedForUnpaid,
+  stagedThenFailed,
+  stagedWithoutEntity,
   successHeldAsEvidence,
 } from "./held-payments-harness";
 
@@ -366,42 +369,36 @@ describe.skipIf(!ADMIN_URL)(
         const org = await startedOrg(db);
         await role(db, null);
 
-        const { zone, month, year } = readRow(
+        const { definition } = readRow(
           (
             await db.query(
-              `SELECT z.name AS zone,
-                      date_part('month', z.local)::int AS month,
-                      date_part('year', z.local)::int AS year
-                 FROM (SELECT name, (now() AT TIME ZONE name)::date AS local
-                         FROM (VALUES ('Pacific/Kiritimati'), ('Pacific/Pago_Pago')) AS v(name)) AS z
-                WHERE z.local <> (now() AT TIME ZONE 'UTC')::date LIMIT 1`,
+              "SELECT pg_get_functiondef(oid) AS definition FROM pg_proc WHERE pronamespace = 'tenant_guard'::regnamespace AND proname = 'prepare_native_books'",
             )
           ).rows[0],
         );
 
+        const clock = "pg_catalog.clock_timestamp() AT TIME ZONE";
+        expect(String(definition).split(clock)).toHaveLength(2);
         await db.query(
-          "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
-          [org.entity, zone],
+          String(definition).replace(
+            clock,
+            "'2027-01-01T05:00:00Z'::timestamptz AT TIME ZONE",
+          ),
         );
-        const first = `-${String(month).padStart(2, "0")}-01`;
-        const answers = { fiscal_year_first_month: month };
+        await db.query(
+          "UPDATE public.legal_entities SET tax_time_zone = 'America/Los_Angeles' WHERE id = $1",
+          [org.entity],
+        );
 
-        expect(
-          (
-            await prepare(db, org, {
-              ...answers,
-              opening_date: `${Number(year) - 1}${first}`,
-            })
-          ).data,
-        ).toEqual(refused("opening_date_not_offered"));
-        expect(
-          (
-            await prepare(db, org, {
-              ...answers,
-              opening_date: `${Number(year) + 1}${first}`,
-            })
-          ).data,
-        ).toMatchObject({ outcome: "applied" });
+        const open = (opening_date: string) =>
+          prepare(db, org, { fiscal_year_first_month: 1, opening_date });
+
+        expect((await open("2028-01-01")).data).toEqual(
+          refused("opening_date_not_offered"),
+        );
+        expect((await open("2026-01-01")).data).toMatchObject({
+          outcome: "applied",
+        });
       });
     });
 
@@ -457,6 +454,10 @@ describe.skipIf(!ADMIN_URL)(
           await postGift(db, side, await addDonor(db, side.tenant)),
       ],
       [
+        "a completed payment without a posted gift",
+        async (side) => await paidUnposted(db, side),
+      ],
+      [
         "a payment that names no entity",
         async (side) => {
           const donor = await addDonor(db, side.tenant);
@@ -479,6 +480,10 @@ describe.skipIf(!ADMIN_URL)(
       [
         "a gift waiting for review whose payment is not marked paid",
         async (side) => await stagedForUnpaid(db, side),
+      ],
+      [
+        "a gift waiting for review that names no entity",
+        async (side) => await stagedWithoutEntity(db, side),
       ],
       [
         "a payment that came after staff abandoned the gift",
@@ -589,6 +594,10 @@ describe.skipIf(!ADMIN_URL)(
           );
           await processedEvent(db, side, "payment_intent.canceled", "canceled");
         },
+      ],
+      [
+        "a gift in review whose payment failed",
+        async (side) => await stagedThenFailed(db, side),
       ],
       [
         "a payment the provider does not have",
