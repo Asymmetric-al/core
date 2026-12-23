@@ -7,7 +7,7 @@
   "apps/admin/app/(app)/contributions/columns.tsx": 39,
   "apps/admin/app/(app)/contributions/contribution-detail-overlay.tsx": 12,
   "apps/admin/app/(app)/contributions/contribution-detail-query.ts": 3,
-  "apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx": 58,
+  "apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx": 49,
   "apps/admin/app/(app)/contributions/contribution-status.tsx": 1,
   "apps/admin/app/(app)/contributions/data.ts": 6,
   "apps/admin/app/(app)/contributions/freshness-indicator.tsx": 3,
