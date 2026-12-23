@@ -40,7 +40,7 @@ export type Stage = {
   stageId: string;
 };
 
-export function postingKit(db: pg.Client) {
+export function postingKit(db: pg.Client, eventTime?: () => number) {
   function resultOf(answer: { rows: unknown[] }) {
     expect(answer.rows).toHaveLength(1);
 
@@ -105,7 +105,7 @@ export function postingKit(db: pg.Client) {
       anonymous: options.anonymous,
     });
 
-    const { pi } = await pay(db, intake);
+    const { pi } = await pay(db, intake, undefined, eventTime?.());
     const row = readStagedGift(await giftOf(db, intake.donationId));
     expect(row.donor_id).toBe(person.id);
 
@@ -191,6 +191,7 @@ export function postingKit(db: pg.Client) {
 
     const e = await storeEvent(db, s.side, {
       type,
+      created: eventTime?.(),
       payload: (base) => ({
         ...base,
         data: {

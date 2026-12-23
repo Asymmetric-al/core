@@ -903,6 +903,22 @@ describe("a receipt with no one to send it to is refused before it is queued", (
     await expect(runAfterTasks()).resolves.toBe(0);
   });
 
+  it("a refunded line-based gift is still queued, so the command answers from its stored result", async () => {
+    const { calls } = sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      },
+    });
+
+    loadDetail.mockResolvedValue(giftDetail("refunded"));
+
+    const response = await post(resendBody);
+
+    expect(response.status).toBe(202);
+    expect(calls.map(([fn]) => fn)).toEqual(["request_receipt_resend"]);
+  });
+
   it("a gift with no donor is answered 409 and nothing is queued", async () => {
     const { calls } = sessionWith({
       request_receipt_resend: {
@@ -1013,6 +1029,36 @@ describe("the route refuses before any command", () => {
     }
   });
 
+  it("a relink that names no donor is 400 and runs nothing", async () => {
+    const { calls } = sessionWith({});
+    const response = await post({ ...relinkBody, payload: {} });
+    const answer = errorAnswer.parse(await response.json());
+
+    expect(response.status).toBe(400);
+    expect(answer.error).toBe("donorId is required.");
+    expect(calls).toEqual([]);
+  });
+
+  it("a relink without a reason, or without a confirmation token, is 400 and runs nothing", async () => {
+    for (const blank of [undefined, null, "  "]) {
+      for (const [field, message] of [
+        ["reason", "A reason is required for donor_relink."],
+        [
+          "confirmationToken",
+          "A confirmation token is required for donor_relink.",
+        ],
+      ] as const) {
+        const { calls } = sessionWith({});
+        const response = await post({ ...relinkBody, [field]: blank });
+        const answer = errorAnswer.parse(await response.json());
+
+        expect(response.status, `${field} ${blank}`).toBe(400);
+        expect(answer.error).toBe(message);
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
   it("a retired refund asks for a fresh proof on the route's own session client before its 410", async () => {
     const countClients = observeClients();
     const { proof, calls, observed } = sessionWith({});
@@ -1045,7 +1091,12 @@ describe("the route refuses before any command", () => {
     for (const actionType of [
       "refund",
       "amount_correction",
+      "designation_correction",
       "fund_correction",
+      "allocation_correction",
+      "receipt_correction",
+      "statement_correction",
+      "payment_state_correction",
     ]) {
       const { calls } = sessionWith({});
 
@@ -1064,23 +1115,26 @@ describe("the route refuses before any command", () => {
     }
   });
 
-  it("a retired current-receipt choice is 409 and runs nothing", async () => {
-    const { calls } = sessionWith({});
+  it.each(["email", "pdf"])(
+    "a retired current-receipt choice of %s is 409 and runs nothing",
+    async (choice) => {
+      const { calls } = sessionWith({});
 
-    const response = await post({
-      ...resendBody,
-      payload: {
-        resendOf: PARENT_DELIVERY_ID,
-        currentReceipt: {
-          adjustmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-          choice: "email",
+      const response = await post({
+        ...resendBody,
+        payload: {
+          resendOf: PARENT_DELIVERY_ID,
+          currentReceipt: {
+            adjustmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            choice,
+          },
         },
-      },
-    });
+      });
 
-    expect(response.status).toBe(409);
-    expect(calls).toEqual([]);
-  });
+      expect(response.status).toBe(409);
+      expect(calls).toEqual([]);
+    },
+  );
 });
 
 describe("non-JSON bodies do not stall the route before dispatch", () => {

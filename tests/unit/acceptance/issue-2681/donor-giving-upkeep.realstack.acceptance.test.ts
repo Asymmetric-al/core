@@ -19,6 +19,7 @@ import {
 import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
+import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
 import {
   readBlockingPids,
   readInteger,
@@ -1470,6 +1471,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await unwindMonthLayers(db);
         await db.query(downOf(MONTHS));
         await db.query(downOf(UPKEEP));
 
@@ -1479,6 +1481,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upOf(UPKEEP));
         await db.query(upOf(MONTHS));
+        await restoreMonthLayers(db);
 
         await expect(
           rowOf(fx.A.tenant, d),
@@ -1511,6 +1514,7 @@ describe.skipIf(!ADMIN_URL)(
         const books = await usd(fx.A);
 
         await role(db, null);
+        await unwindMonthLayers(db);
         await db.query(downOf(MONTHS));
         await db.query(downOf(UPKEEP));
         const d = await donor(fx.A);
@@ -1521,6 +1525,7 @@ describe.skipIf(!ADMIN_URL)(
         await post(fx.A, books, d, "2026-01-01", [{ amount: 800 }]);
         await db.query(upOf(UPKEEP));
         await db.query(upOf(MONTHS));
+        await restoreMonthLayers(db);
 
         await expect(
           rowOf(fx.A.tenant, d),
@@ -1573,6 +1578,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const months = "giving_month";
         const maintainer = "proc private.maintain_donor_giving(";
+        const layered = must(await catalog());
+        await unwindMonthLayers(db);
         const withMonths = must(await catalog());
         await db.query(downOf(MONTHS));
         const full = must(await catalog());
@@ -1639,6 +1646,8 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalog()).resolves.toEqual(full);
         await db.query(upOf(MONTHS));
         await expect(catalog()).resolves.toEqual(withMonths);
+        await restoreMonthLayers(db);
+        await expect(catalog()).resolves.toEqual(layered);
       }));
 
     it("refuses its own Down with 2BP01 while the giving month migration's objects exist and leaves the maintainer and the row type in place, as the giving month migration's header tells the operator: that migration is rolled back first and applied again last", () =>
@@ -1835,6 +1844,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows;
 
           await committed(async () => {
+            await unwindMonthLayers(db);
             await db.query(downOf(MONTHS));
             await db.query(downOf(BACKFILL));
             await db.query(downOf(UPKEEP));
@@ -1921,7 +1931,10 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           if (monthsDown) {
-            await committed(() => db.query(upOf(MONTHS)));
+            await committed(async () => {
+              await db.query(upOf(MONTHS));
+              await restoreMonthLayers(db);
+            });
           }
 
           try {
