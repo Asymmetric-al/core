@@ -20,6 +20,15 @@ const row = {
   id: "fund-1",
   label: "General Fund",
   amountCents: 12_500,
+  amounts: [
+    {
+      currency: "USD",
+      amountCents: 12_500,
+      giftCount: 1,
+      donorCount: 1,
+      lastGiftAt: "2026-05-10T00:00:00.000Z",
+    },
+  ],
   giftCount: 1,
   donorCount: 1,
   lastGiftAt: null,
@@ -40,6 +49,7 @@ const assignment = {
 const fields = policies("mission_control", "crm_report_groups", [
   { fieldKey: "label" },
   { fieldKey: "net_amount_cents" },
+  { fieldKey: "currency" },
 ]);
 
 const bound = {
@@ -69,11 +79,20 @@ describe("report group revision", () => {
   it("exports a group whose values, group and tenant are those it was bound to", () => {
     const exported = serialize(bound);
     expect(exported.groupIds).toEqual(["funds:fund-1"]);
-    expect(exported.csv).toContain('"General Fund","12500"');
+    expect(exported.csv).toContain('"General Fund","12500","USD"');
   });
 
   it.each([
     ["a value", { row: { ...row, amountCents: row.amountCents + 1 } }],
+    [
+      "a currency's amount",
+      {
+        row: {
+          ...row,
+          amounts: row.amounts.map((amount) => ({ ...amount, amountCents: 1 })),
+        },
+      },
+    ],
     ["the group", { groupId: "funds:fund-2", row: { ...row, id: "fund-2" } }],
     ["the tenant", { tenant_id: "tenant-2" }],
   ])("fails the export when %s changed after binding", (_name, change) => {

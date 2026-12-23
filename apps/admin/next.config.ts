@@ -3,6 +3,7 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 import { withEve } from "eve/next";
 import { z } from "zod";
 
+import { dataToolsDoubles } from "./data-tools-doubles";
 import { normalizeEveVercelEnvironment } from "./eve-runtime-environment";
 import { legacyRedirects } from "./lib/legacy-redirects";
 import { copyMaplibreWorkerAssetsForApp } from "../../scripts/copy-maplibre-worker-assets.mjs";
@@ -120,6 +121,7 @@ export const nextConfig: NextConfig & {
   },
   turbopack: {
     root: WORKSPACE_ROOT,
+    resolveAlias: dataToolsDoubles(),
   },
   transpilePackages: [
     "@asym/api",

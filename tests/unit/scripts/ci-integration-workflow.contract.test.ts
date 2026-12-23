@@ -418,6 +418,22 @@ describe("ci-integration workflow contract", () => {
     }
   });
 
+  it("runs the Data Tools shell spec in the end-to-end job, on the admin server the job started (AL-2556)", () => {
+    const testE2e = jobBlock(workflow, "test-e2e");
+    const steps = stepNames(testE2e);
+    const rootScripts = readPackageScripts();
+    const step = "Data Tools shell (admin app)";
+
+    expect(steps).toContain(step);
+    expect(steps.indexOf(step)).toBe(
+      steps.indexOf("Request scope (admin app)") + 1,
+    );
+    expect(testE2e).toContain("run: bun run test:e2e:data-tools:admin");
+    expect(rootScripts["test:e2e:data-tools:admin"]).toContain(
+      "-c playwright.admin.config.ts tests/e2e/admin-data-tools.spec.ts --project=admin-boneyard",
+    );
+  });
+
   // Council round 1 on slice B, SB1 (record D-18): the request-scope specs
   // carry the end-to-end proof that every request a page makes names its
   // tenant and assignment. They run in the end-to-end job, as the
