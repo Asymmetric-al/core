@@ -5421,7 +5421,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 271,
+    "line": 275,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
@@ -5431,7 +5431,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 321,
+    "line": 325,
     "column": 34,
     "kind": "call",
     "name": "createClient",
@@ -7624,7 +7624,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1394,
+    "line": 1396,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7912,7 +7912,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1892,
+    "line": 1904,
     "column": 28,
     "kind": "call",
     "name": "receiptClient",
@@ -7921,7 +7921,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2236,
+    "line": 2248,
     "column": 28,
     "kind": "call",
     "name": "receiptClient",
@@ -8852,6 +8852,16 @@
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-3581/assignment-legal-entities.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 131,
+    "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/apps/admin/admin-shell-profile-query.test.ts",

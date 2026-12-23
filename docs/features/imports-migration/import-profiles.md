@@ -18,12 +18,13 @@ is registered: `staff-import`, for People imports and Gift files.
    or version throws a `TypeError`.
 2. Call `checkImportFile(profile, { type, sizeBytes }, fields)`. The caller
    supplies the target fields, because one profile serves several kinds of file.
-3. When it accepts, pass `target` to `readText`. Record `profileId` and
-   `profileVersion` with the file, so that a later read uses the same version.
+3. When it accepts, pass `target` to `readText` or `readTextInParts`.
+   Record `profileId` and `profileVersion` with the file, so that a later read
+   uses the same version.
 
 `sizeBytes` is the size that custody measured, never the size that the browser
-states. Run the check before `proposeSeparator` too: that function reads the
-start of the file and takes no profile.
+states. Run the check before a separator proposal too: that reads the start of
+the file and takes no profile.
 
 | Result                | Meaning                                                                                        |
 | --------------------- | ---------------------------------------------------------------------------------------------- |
@@ -72,9 +73,6 @@ Each profile stands alone. A change to one never changes another.
 
 ## Not here yet
 
-- **Large text files.** The reader still takes the whole file at once, so it
-  cannot read every file that `staff-import` accepts. See
-  [Limits](import-text-reader.md#limits) and #3649.
 - **XLSX.** The limits on expanded bytes and the 100:1 ratio come in a later
   version. #2087 makes the reader's field for the expanded bytes.
 - **ZIP files, and the Switch profile** with its totals of 10 GB and 20 million
