@@ -63,6 +63,30 @@ test("Back is kept from the page while it is covered, and reaches it again after
   expect(heard).toEqual(["popstate"]);
 });
 
+test("a page that is covered already when the shield is set up is shielded at once", () => {
+  document.body.innerHTML = "<span data-concealed></span><input />";
+
+  const dropShield = shieldPageWhile(
+    document.querySelector("span"),
+    "data-concealed",
+  );
+
+  const field = document.querySelector("input");
+  assert.isNotNull(field);
+
+  const heard = vi.fn<(event: Event) => void>();
+  field.addEventListener("keydown", heard);
+
+  const press = () =>
+    field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+
+  press();
+  expect(heard).not.toHaveBeenCalled();
+  dropShield();
+  press();
+  expect(heard).toHaveBeenCalledOnce();
+});
+
 test.each(["admin", "donor", "missionary"])(
   "the %s app hears Back before its router does, from the entry that runs before hydration",
   (app) => {

@@ -190,41 +190,26 @@ describe.each([
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
 
-  it.each([
-    ["ends it at the provider", 204],
-    ["still answers when the provider cannot end it", 500],
-  ])(
-    "names the session that expired after the proxy let the request through, clears its cookies and %s",
-    async (_label, status) => {
-      h.rpc.mockResolvedValue({ data: { state: "expired" }, error: null });
-      h.logout.mockReturnValue(
-        new Response(status === 204 ? null : "{}", { status }),
-      );
+  it("names the session that expired after the proxy let the request through, and touches no cookie the next session uses", async () => {
+    h.rpc.mockResolvedValue({ data: { state: "expired" }, error: null });
 
-      const response = await handler(
-        request(_method, {
-          cookie: `${SIGNED_IN.name}=${SIGNED_IN.value}; __Host-asym-session=signal`,
-        }),
-      );
+    const response = await handler(
+      request(_method, {
+        cookie: `${SIGNED_IN.name}=${SIGNED_IN.value}; __Host-asym-session=signal`,
+      }),
+    );
 
-      const written = response.headers.getSetCookie();
-
-      expect(response.status).toBe(401);
-      await expect(response.json()).resolves.toMatchObject({
-        code: "SESSION_EXPIRED",
-      });
-      expect(written[0]).toContain(
-        `__Host-asym-session-end=expired.${await signedInSignal()}; `,
-      );
-      expect(written).toContainEqual(
-        expect.stringMatching(/^__Host-asym-session=;.*Max-Age=0/),
-      );
-      expect(written).toContainEqual(
-        expect.stringMatching(/^__Host-sb-127-auth-token=;.*Max-Age=0/),
-      );
-      expect(h.logout).toHaveBeenCalledOnce();
-    },
-  );
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "SESSION_EXPIRED",
+    });
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringContaining(
+        `__Host-asym-session-end=expired.${await signedInSignal()}.`,
+      ),
+    ]);
+    expect(h.logout).not.toHaveBeenCalled();
+  });
 
   it("answers 503 when the session cannot be read", async () => {
     h.rpc.mockResolvedValue({ data: null, error: { message: "down" } });

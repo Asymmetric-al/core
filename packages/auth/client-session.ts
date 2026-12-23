@@ -417,7 +417,7 @@ export function subscribeToClientAuthState(
       return;
     }
 
-    if (!continuesDocumentSession(request.signal)) {
+    if (request.signal !== readBrowserSessionSignal()) {
       request.refresh ??= requestSession(request.includeProfile);
       await load(request.signal, retry, request.refresh);
 

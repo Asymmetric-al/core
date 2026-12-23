@@ -222,20 +222,16 @@ describe("GET /api/assignment (AL-2671, FR-108)", () => {
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
 
-  it("ends an expired staff session in the same answer, so the page learns why", async () => {
+  it("names the expired staff session in the same answer, so the page learns why, and touches no cookie the next session uses", async () => {
     database.rows.mockImplementation(answers([]));
     database.staffSession.mockImplementation(answers({ state: "expired" }));
 
     const response = await ask();
-    const written = response.headers.getSetCookie();
 
-    expect(written[0]).toMatch(/^__Host-asym-session-end=expired\.[\w-]+; /);
-    expect(written).toContainEqual(
-      expect.stringMatching(
-        /^__Host-sb-assignment-fixture-auth-token=;.*Max-Age=0/,
-      ),
-    );
-    expect(database.logout).toHaveBeenCalledOnce();
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^__Host-asym-session-end=expired\.[\w-]+\.\d+; /),
+    ]);
+    expect(database.logout).not.toHaveBeenCalled();
   });
 
   it("is served by the donor portal too, for a donor's own membership", async () => {

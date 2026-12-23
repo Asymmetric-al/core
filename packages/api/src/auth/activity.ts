@@ -1,11 +1,12 @@
 import { getBearerToken } from "@asym/auth/bearer";
 import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
-import { endRefusedSession, readStaffSession } from "@asym/auth/staff-session";
+import { readStaffSession } from "@asym/auth/staff-session";
 import {
   isSessionCookieName,
   preReleaseSessionPolicy,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
+import { sessionEndCookies } from "@asym/database/session-end";
 import { createClient } from "@asym/database/supabase/server";
 import { cookies } from "next/headers";
 
@@ -52,14 +53,17 @@ export async function answerEndedStaffSession(request: Request) {
     return response;
   }
 
-  const client = await createClient(null);
   const carried = (await cookies()).getAll();
 
-  return await endRefusedSession(response, {
+  for (const { name, value, options } of await sessionEndCookies(
     policy,
+    "expired",
     carried,
-    endSession: () => client.auth.signOut({ scope: "local" }),
-  });
+  )) {
+    response.cookies.set(name, value, options);
+  }
+
+  return response;
 }
 
 async function answerDeadlines(request: Request) {

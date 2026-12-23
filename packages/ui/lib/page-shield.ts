@@ -151,17 +151,20 @@ export function shieldPageWhile(
 ): () => void {
   let dropShield: (() => void) | null = null;
 
-  const watch = new MutationObserver(() => {
+  function follow() {
     if (marker?.hasAttribute(attribute)) {
       dropShield ??= shieldPage();
     } else {
       dropShield?.();
       dropShield = null;
     }
-  });
+  }
+
+  const watch = new MutationObserver(follow);
 
   if (marker) {
     watch.observe(marker, { attributeFilter: [attribute] });
+    follow();
   }
 
   return () => {

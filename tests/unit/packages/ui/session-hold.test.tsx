@@ -65,7 +65,7 @@ function setCookie(text: string) {
 function setMarker(marker: string) {
   const name = marker.startsWith("signed_out") ? "out" : "end";
 
-  setCookie(`asym-session-${name}=${marker}; path=/`);
+  setCookie(`asym-session-${name}=${marker}.${Date.now()}; path=/`);
 }
 
 function endSession(...markers: (string | null)[]) {
@@ -348,6 +348,12 @@ async function signIn(signal: string) {
   await elapse(0);
 }
 
+const namedAsEnded = () => {
+  setMarker("expired.signal-a");
+
+  return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
+};
+
 describe("a session that expires while a person is typing", () => {
   it("keeps the form on the page, covered, when the answer clears the session cookies and says the session expired", async () => {
     await holdNote();
@@ -355,6 +361,41 @@ describe("a session that expires while a person is typing", () => {
     expect(
       screen.getByRole("alertdialog", { name: "Your session has ended" }),
     ).toBeTruthy();
+  });
+
+  it("keeps the form when the answer only names the session that ended, and gives it back to the same person", async () => {
+    answers.set(ACTIVITY, namedAsEnded);
+    await openPage();
+    const field = typeNote();
+    await elapse(UNTIL_ASKED);
+    expect(pageOf(field)).toEqual(HELD);
+    sent = [];
+    await elapse(HOUR);
+    expect(sent).toEqual([]);
+
+    answers.set(ACTIVITY, deadlines);
+    await signIn("signal-a2");
+    expect(pageOf(field)).toEqual(RETURNED);
+  });
+
+  it("reloads at once when the answer only names the session that ended and nothing was typed", async () => {
+    answers.set(ACTIVITY, namedAsEnded);
+    await openPage();
+    await elapse(UNTIL_ASKED);
+
+    expect(note()).toBeNull();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("does not take the end of an earlier session for the end of its own", async () => {
+    setMarker("expired.signal-0");
+    answers.set(ACTIVITY, deadlines);
+    const { continuesDocumentSession } = await openPage();
+    const field = typeNote();
+    await elapse(UNTIL_ASKED);
+
+    expect(pageOf(field)).toEqual(RETURNED);
+    expect(continuesDocumentSession("signal-a")).toBe(true);
   });
 
   it("covers the page in the same task as the answer, before anything can be painted", async () => {
@@ -1214,6 +1255,80 @@ describe("the page's own requests around an expired session", () => {
     expect(asked(RECORD)).toEqual([{ path: RECORD, method: "POST" }]);
   });
 
+  describe("a read that gets no answer", () => {
+    const noAnswer = new TypeError("Failed to fetch");
+
+    async function readUnderWay(signal?: AbortSignal) {
+      const page = await openPage();
+      typeNote();
+      const late = Promise.withResolvers<Response>();
+      answers.set(RECORD, () => late.promise);
+      const read = Promise.allSettled([page.ownApiFetch(RECORD, { signal })]);
+      await elapse(0);
+      expect(asked(RECORD)).toHaveLength(1);
+
+      return {
+        read,
+        lose: async () => {
+          late.reject(noAnswer);
+          await elapse(0);
+        },
+      };
+    }
+
+    const readsAgain = async () => {
+      answers.set(RECORD, () => Response.json({ name: "Ada" }));
+      answers.set(ACTIVITY, deadlines);
+      await signIn("signal-a2");
+    };
+
+    it("while the page is held waits for the return and is asked again", async () => {
+      const { read, lose } = await readUnderWay();
+      endSession("expired.signal-a");
+      await lose();
+      expect(covered()).toBe(true);
+      await readsAgain();
+
+      await expect(read).resolves.toMatchObject([{ value: { status: 200 } }]);
+      expect(asked(RECORD)).toHaveLength(2);
+    });
+
+    it("until after the return is asked again too", async () => {
+      const { read, lose } = await readUnderWay();
+      endSession("expired.signal-a");
+      await readsAgain();
+      await lose();
+
+      await expect(read).resolves.toMatchObject([{ value: { status: 200 } }]);
+      expect(asked(RECORD)).toHaveLength(2);
+    });
+
+    it("fails as before while the session is live", async () => {
+      const { read, lose } = await readUnderWay();
+      await lose();
+
+      await expect(read).resolves.toEqual([
+        { status: "rejected", reason: noAnswer },
+      ]);
+      expect(asked(RECORD)).toHaveLength(1);
+    });
+
+    it("is forgotten when its caller has given up", async () => {
+      const caller = new AbortController();
+      const { read, lose } = await readUnderWay(caller.signal);
+      endSession("expired.signal-a");
+      await elapse(0);
+      caller.abort(new Error("No longer needed"));
+      await lose();
+      await expect(read).resolves.toMatchObject([
+        { status: "rejected", reason: { message: "No longer needed" } },
+      ]);
+      await readsAgain();
+
+      expect(asked(RECORD)).toHaveLength(1);
+    });
+  });
+
   it("refuses the waiting reads when the page is wiped", async () => {
     const { page } = await holdNote();
     const read = page.ownApiFetch(RECORD);
@@ -1540,6 +1655,59 @@ describe("what else follows the session while a page is held", () => {
     expect(changed()).not.toContain(false);
   });
 
+  it.each([
+    ["before the session ended", false],
+    ["while the page was held", true],
+  ])(
+    "does not take a person for signed out by a read that began %s and is refused after the return",
+    async (_label, whileHeld) => {
+      const { subscribeToClientAuthState } =
+        await import("../../../../packages/auth/client-session");
+
+      const late = Promise.withResolvers<Response>();
+      answers.set(SESSION, () => late.promise);
+      const states = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
+
+      const subscribe = () => {
+        undo.push(subscribeToClientAuthState(states));
+      };
+
+      await openPage();
+      const field = typeNote();
+
+      if (!whileHeld) {
+        subscribe();
+      }
+
+      await elapse(UNTIL_ASKED);
+      expect(pageOf(field)).toEqual(HELD);
+
+      if (whileHeld) {
+        subscribe();
+      }
+
+      await elapse(0);
+      expect(asked(SESSION)).toHaveLength(1);
+      answers.set(ACTIVITY, deadlines);
+      await signIn("signal-a2");
+      expect(states).not.toHaveBeenCalled();
+
+      answers.set(SESSION, () =>
+        Response.json({ user: person, profile: null }),
+      );
+      late.resolve(Response.json({ code: "SESSION_EXPIRED" }, { status: 401 }));
+      await elapse(0);
+
+      expect(states).toHaveBeenCalledExactlyOnceWith({
+        user: person,
+        profile: null,
+        loading: false,
+      });
+      expect(asked(SESSION)).toHaveLength(2);
+      expect(pageOf(field)).toEqual(RETURNED);
+    },
+  );
+
   it("does not read the person again for an ended session, and reads again for the next person", async () => {
     const { subscribeToClientAuthState } =
       await import("../../../../packages/auth/client-session");
@@ -1590,7 +1758,7 @@ describe("Back to a page the browser kept", () => {
     const field = typeNote();
     await turnPage("pagehide");
     jsdom.cookieJar.setCookieSync(
-      "asym-session-end=expired.signal-a; path=/",
+      `asym-session-end=expired.signal-a.${Date.now()}; path=/`,
       document.URL,
     );
     jsdom.cookieJar.setCookieSync(

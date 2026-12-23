@@ -24,11 +24,12 @@ export function readBrowserSessionSignal(): string | null | undefined {
     return undefined;
   }
 
-  const signal = browserCookies().find(
-    ({ name }) => name === policy.signalName,
-  )?.value;
+  const cookies = browserCookies();
+  const signal = cookies.find(({ name }) => name === policy.signalName)?.value;
 
-  return signal || null;
+  return signal && signal !== readSessionEnd(policy, cookies)?.signal
+    ? signal
+    : null;
 }
 
 export function readBrowserSessionEnd(): SessionEnd | null {

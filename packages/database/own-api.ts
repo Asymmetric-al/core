@@ -182,6 +182,26 @@ async function noteChangeThatMetExpiry(
   }
 }
 
+async function readAgainAfterHold(
+  sent: Promise<Response>,
+  holdsBegun: number,
+  readAfterReturn: () => Promise<Response>,
+): Promise<Response> {
+  try {
+    const response = await sent;
+
+    if (sessionHoldsBegun() === holdsBegun) {
+      return response;
+    }
+  } catch (error) {
+    if (sessionHoldsBegun() === holdsBegun) {
+      throw error;
+    }
+  }
+
+  return await readAfterReturn();
+}
+
 /**
  * `fetch` for an own-API path (`/api/...`, relative to the document), with
  * the document's scope. The tenant headers never leave the app's origin: any
@@ -295,9 +315,7 @@ export function ownApiFetch(
   }
 
   return guardedRead
-    ? settled.then((response) =>
-        sessionHoldsBegun() === holdsBegun ? response : readAfterReturn(),
-      )
+    ? readAgainAfterHold(settled, holdsBegun, readAfterReturn)
     : settled;
 }
 

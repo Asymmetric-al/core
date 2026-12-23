@@ -9,10 +9,10 @@ const sessionEndReason = z.enum(["expired", "signed_out"]);
 
 const sessionEnd = z
   .string()
-  .regex(/^[a-z_]+\.[\w-]+$/)
+  .regex(/^[a-z_]+\.[\w-]+\.\d+$/)
   .transform((value) => value.split("."))
-  .pipe(z.tuple([sessionEndReason, z.string()]))
-  .transform(([reason, signal]) => ({ reason, signal }));
+  .pipe(z.tuple([sessionEndReason, z.string(), z.coerce.number<string>()]))
+  .transform(([reason, signal, at]) => ({ reason, signal, at }));
 
 export type SessionEndReason = z.output<typeof sessionEndReason>;
 
@@ -54,7 +54,13 @@ export function readSessionEnd(
   const expired = markerOf(policy, "expired", cookies);
   const signedOut = markerOf(policy, "signed_out", cookies);
 
-  return expired && expired.signal !== signedOut?.signal ? expired : signedOut;
+  if (!expired || !signedOut) {
+    return expired ?? signedOut;
+  }
+
+  return expired.signal !== signedOut.signal && expired.at > signedOut.at
+    ? expired
+    : signedOut;
 }
 
 export async function sessionEndCookies(
@@ -68,28 +74,17 @@ export async function sessionEndCookies(
     return [];
   }
 
-  const options = {
-    path: "/",
-    sameSite: "lax",
-    httpOnly: false,
-    secure: policy.secure,
-    maxAge: LIFETIME_SECONDS,
-  } as const;
-
-  const marker = {
-    name: nameOf(policy, reason),
-    value: `${reason}.${signal}`,
-    options,
-  };
-
-  return reason === "expired"
-    ? [marker]
-    : [
-        marker,
-        {
-          name: nameOf(policy, "expired"),
-          value: "",
-          options: { ...options, maxAge: 0 },
-        },
-      ];
+  return [
+    {
+      name: nameOf(policy, reason),
+      value: `${reason}.${signal}.${Date.now()}`,
+      options: {
+        path: "/",
+        sameSite: "lax",
+        httpOnly: false,
+        secure: policy.secure,
+        maxAge: LIFETIME_SECONDS,
+      },
+    },
+  ];
 }

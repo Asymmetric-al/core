@@ -26,6 +26,7 @@ const SESSION = "sb-local-db-auth-token";
 const MARKER = "asym-session-end";
 const SIGN_OUT_MARKER = "asym-session-out";
 const DAY = 24 * 60 * 60;
+const START = Date.parse("2026-12-20T10:00:00Z");
 
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -84,6 +85,7 @@ let staffSession = "expired";
 let signOutStatus = 204;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: START });
   staffSession = "expired";
   signOutStatus = 204;
   vi.stubGlobal(
@@ -113,6 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -148,6 +151,8 @@ async function openWithSession(
   );
 }
 
+const passes = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
 const location = (response: Response) => {
   const value = response.headers.get("location");
   assert.isNotNull(value);
@@ -162,7 +167,7 @@ describe("the answer that ends an expired staff session", () => {
 
     expect(response.status).toBe(401);
     expect(response.cookies.get(MARKER)).toMatchObject({
-      value: `expired.${await signalOf("session-a")}`,
+      value: `expired.${await signalOf("session-a")}.${START}`,
       path: "/",
       sameSite: "lax",
       maxAge: DAY,
@@ -178,6 +183,16 @@ describe("the answer that ends an expired staff session", () => {
     expect(written).toContain("asym-session");
   });
 
+  it("is the same when the provider cannot end the session", async () => {
+    const usual = await openWithSession("/crm");
+    signOutStatus = 500;
+    const answer = await openWithSession("/crm");
+
+    expect(answer.status).toBe(307);
+    expect(location(answer)).toBe(location(usual));
+    expect(answer.headers.getSetCookie()).toEqual(usual.headers.getSetCookie());
+  });
+
   it("sends a page to sign-in with the reason and the way back", async () => {
     const response = await openWithSession("/account?tab=security");
 
@@ -186,7 +201,7 @@ describe("the answer that ends an expired staff session", () => {
       "/login?reason=expired&next=%2Faccount%3Ftab%3Dsecurity",
     );
     expect(response.cookies.get(MARKER)?.value).toBe(
-      `expired.${await signalOf("session-a")}`,
+      `expired.${await signalOf("session-a")}.${START}`,
     );
   });
 
@@ -245,7 +260,7 @@ describe("a page opened with no session", () => {
     "is sent to sign-in with the reason %s that the marker holds",
     async (reason, marker) => {
       const response = await open("/account", {
-        [marker]: `${reason}.${await signalOf("session-a")}`,
+        [marker]: `${reason}.${await signalOf("session-a")}.${START}`,
       });
 
       expect(location(response)).toBe(
@@ -256,10 +271,12 @@ describe("a page opened with no session", () => {
 
   it.each([
     ["no marker", undefined],
-    ["a reason nobody writes", "hacked.signal"],
+    ["a reason nobody writes", "hacked.signal.1"],
     ["a marker without a session", "expired"],
-    ["a marker with an empty session", "expired."],
-    ["text beside the marker", "expired.signal.more<b>"],
+    ["a marker with an empty session", "expired..1"],
+    ["a marker without a time", "expired.signal"],
+    ["a marker with a time that is not a number", "expired.signal.now"],
+    ["text beside the marker", "expired.signal.1.more<b>"],
   ])("is sent there with no reason for %s", async (_label, marker) => {
     const response = await open(
       "/account",
@@ -271,7 +288,7 @@ describe("a page opened with no session", () => {
 
   it("gives no reason when the browser still names another session than the marker does", async () => {
     const response = await open("/account", {
-      [MARKER]: `expired.${await signalOf("session-a")}`,
+      [MARKER]: `expired.${await signalOf("session-a")}.${START}`,
       "asym-session": await signalOf("session-b"),
     });
 
@@ -285,7 +302,7 @@ describe("a page opened with no session", () => {
     "gives the reason %s holds when the session cookies were emptied but not removed",
     async (marker, reason) => {
       const response = await open("/account", {
-        [marker]: `${reason}.${await signalOf("session-a")}`,
+        [marker]: `${reason}.${await signalOf("session-a")}.${START}`,
         [SESSION]: "",
         "asym-session": "",
       });
@@ -337,7 +354,7 @@ describe("signing out", () => {
     expect(response.status).toBe(200);
     const [first] = response.headers.getSetCookie();
     expect(first).toContain(
-      `${SIGN_OUT_MARKER}=signed_out.${await signalOf("session-a")}; `,
+      `${SIGN_OUT_MARKER}=signed_out.${await signalOf("session-a")}.${START}; `,
     );
     expect(first).toContain(`Max-Age=${DAY}`);
     expect(first).not.toMatch(/httponly/i);
@@ -349,14 +366,15 @@ describe("signing out", () => {
   ])(
     "stays a sign-out when a request under way is told %s it that the session expired",
     async (_label, expiryFirst) => {
-      const late = await openWithSession("/api/admin/domains");
       const signedOut = await press(await signedIn());
+      passes(1);
+      const late = await openWithSession("/api/admin/domains");
 
       const jar = browserAfter(
         ...(expiryFirst ? [late, signedOut] : [signedOut, late]),
       );
 
-      expect(endToldBy(jar)).toEqual({
+      expect(endToldBy(jar)).toMatchObject({
         reason: "signed_out",
         signal: await signalOf("session-a"),
       });
@@ -367,28 +385,43 @@ describe("signing out", () => {
   );
 
   it("does not hide that a later session expired", async () => {
+    const signedOut = await press(await signedIn("session-a"));
+    passes(DAY);
+
     const jar = browserAfter(
-      await press(await signedIn("session-a")),
+      signedOut,
       await openWithSession("/api/admin/domains", "session-b"),
     );
 
-    expect(endToldBy(jar)).toEqual({
+    expect(endToldBy(jar)).toMatchObject({
       reason: "expired",
       signal: await signalOf("session-b"),
     });
   });
 
-  it("takes the place of an earlier session's expiry", async () => {
-    const jar = browserAfter(
-      await openWithSession("/api/admin/domains", "session-a"),
-      await press(await signedIn("session-b")),
-    );
+  it.each([
+    ["when it is told in order", false],
+    ["when the expiry is told last", true],
+  ])(
+    "takes the place of an earlier session's expiry %s",
+    async (_label, expiryLast) => {
+      const expired = await openWithSession("/api/admin/domains", "session-a");
+      passes(1);
+      const signedOut = await press(await signedIn("session-b"));
 
-    expect(endToldBy(jar)).toEqual({
-      reason: "signed_out",
-      signal: await signalOf("session-b"),
-    });
-  });
+      const jar = browserAfter(
+        ...(expiryLast ? [signedOut, expired] : [expired, signedOut]),
+      );
+
+      expect(endToldBy(jar)).toMatchObject({
+        reason: "signed_out",
+        signal: await signalOf("session-b"),
+      });
+      expect(location(await open("/account", jar))).toBe(
+        "/login?next=%2Faccount&reason=signed_out",
+      );
+    },
+  );
 
   it("writes nothing when nobody is signed in", async () => {
     const response = await press("theme=dark");
@@ -415,17 +448,19 @@ describe("reading the marker", () => {
     const secure = { ...policy(), signalName: "__Host-asym-session" };
 
     const cookies = [
-      { name: MARKER, value: "expired.other" },
-      { name: `__Host-${SIGN_OUT_MARKER}`, value: "signed_out.signal" },
+      { name: MARKER, value: "expired.other.2" },
+      { name: `__Host-${SIGN_OUT_MARKER}`, value: "signed_out.signal.1" },
     ];
 
     expect(readSessionEnd(secure, cookies)).toEqual({
       reason: "signed_out",
       signal: "signal",
+      at: 1,
     });
     expect(readSessionEnd(policy(), cookies)).toEqual({
       reason: "expired",
       signal: "other",
+      at: 2,
     });
   });
 
