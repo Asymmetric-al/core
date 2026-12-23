@@ -190,7 +190,7 @@ function AccountForm({
             />
           )}
           <div className="flex flex-wrap items-start gap-3">
-            <div className="w-32">
+            <div className="w-full sm:w-48">
               <TextField
                 id={`${id}-number`}
                 label="Number"

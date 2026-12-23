@@ -81,7 +81,7 @@ function AccountFields({
     <FieldSet className="gap-2">
       <FieldLegend variant="label">{label}</FieldLegend>
       <div className="flex flex-wrap items-start gap-3">
-        <div className="w-32">
+        <div className="w-full sm:w-48">
           <TextField
             id={numberField}
             label="Number"
