@@ -9,7 +9,6 @@ import {
   fundTermsOf,
   shownTermsContact,
 } from "../../../../packages/api/src/donate/guest/fund-terms";
-import { RESTRICTION_PHRASES } from "../../../../packages/api/src/receipt-files/template";
 import { monthlyKit } from "../issue-2685/al695-signup-terms-harness";
 import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 import {
@@ -38,7 +37,9 @@ const MIGRATION = "20270350080000_al695_checkout_terms.sql";
 
 const NOTE = "Wells in the north";
 
-const WORDS = "Clean water\nWells in the north\nRestricted to this purpose";
+const WORDS = "Clean water\nWells in the north";
+
+const CLASS_WORDS = /restrict|general work|this purpose/i;
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
@@ -215,7 +216,8 @@ describe.skipIf(!ADMIN_URL)(
           signedInStep(
             db,
             { host: w.hosts.home, actor: w.actor, ...oneTime(w, request) },
-            "begin",
+            "checked_begin",
+            { repeat_check: "clear" },
           ),
         id: "donation_id",
         terms: donationTerms,
@@ -279,7 +281,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const notCaptured = { state: "not_captured" };
 
-    it("builds the words from the fund record only, with the class wording of the receipts for the organization's own funds", () =>
+    it("builds the words from a fund's name and public note, and has none without a note", () =>
       inTx(db, async () => {
         const w = await world();
         const missionary = await worker(db, w.A, "restricted");
@@ -287,26 +289,21 @@ describe.skipIf(!ADMIN_URL)(
         const words = async (target: Target) =>
           (await shownOn(w.hosts.site, [target])).map(({ text }) => text);
 
-        await expect(words({ fund: await fundOf(w.A) })).resolves.toEqual([
-          `Clean water\n${NOTE}\n${RESTRICTION_PHRASES.purpose_restricted}`,
-        ]);
-        await expect(
-          words({
-            fund: await fundOf(w.A, {
-              name: "General fund",
-              note: null,
-              restriction: "unrestricted",
-            }),
-          }),
-        ).resolves.toEqual([
-          `General fund\n${RESTRICTION_PHRASES.unrestricted}`,
-        ]);
+        for (const kind of ["organization", "project", "campaign", "other"]) {
+          for (const restriction of ["purpose_restricted", "unrestricted"]) {
+            const about = `${kind} ${restriction}`;
+            await expect(
+              words({ fund: await fundOf(w.A, { kind, restriction }) }),
+              about,
+            ).resolves.toEqual([WORDS]);
 
-        for (const kind of ["project", "campaign", "other"]) {
-          await expect(
-            words({ fund: await fundOf(w.A, { kind }) }),
-            kind,
-          ).resolves.toEqual([`Clean water\n${NOTE}`]);
+            for (const note of [null, " "]) {
+              await expect(
+                words({ fund: await fundOf(w.A, { kind, restriction, note }) }),
+                about,
+              ).resolves.toEqual([]);
+            }
+          }
         }
 
         await expect(words({ missionary })).resolves.toEqual([]);
@@ -367,9 +364,10 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(config.fund_terms).toEqual(
-          await savedOn(w.hosts.site, [{ fund }]),
-        );
+        const words = await savedOn(w.hosts.site, [{ fund }]);
+        expect(config.fund_terms).toEqual(words);
+        expect(JSON.stringify(words)).toContain(NOTE);
+        expect(JSON.stringify([config, words])).not.toMatch(CLASS_WORDS);
 
         for (const host of ["unknown.example.test", w.hostsB.site]) {
           await role(db, "service_role");
@@ -386,6 +384,38 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("names a hidden fund to the donor who already started a gift to it, without its words", () =>
+      inTx(db, async () => {
+        const w = await world();
+        const fund = await fundOf(w.A);
+        const key = randomUUID();
+        await given(WAYS[1], w, { lines: [{ fund, cents: 2500 }], key });
+        await kit.rows(
+          "update public.funds set public_visibility='hidden', public_note='Not for the public' where id=$1",
+          [fund],
+        );
+
+        const config = outcomeOf(
+          await signedInStep(
+            db,
+            {
+              host: w.hosts.home,
+              actor: w.actor,
+              key,
+              lines: [{ fund, amount: 2500 }],
+            },
+            "config",
+            { targets: [{ fund_id: fund }] },
+          ),
+        );
+
+        expect(config).toMatchObject({
+          recipient_name: "Clean water",
+          verified_held_key: key,
+          fund_terms: [],
+        });
+      }));
+
     describe.each(WAYS)("$way", (way) => {
       it("saves exactly the words of each fund when the digests match", () =>
         inTx(db, async () => {
@@ -394,12 +424,20 @@ describe.skipIf(!ADMIN_URL)(
 
           const general = await fundOf(w.A, {
             name: "General fund",
-            note: null,
+            note: "Where it is needed most",
             restriction: "unrestricted",
           });
 
+          const project = await fundOf(w.A, { kind: "project", note: null });
           const missionary = await worker(db, w.A, "standard");
-          const targets = [{ fund }, { missionary }, { fund: general }];
+
+          const targets = [
+            { fund },
+            { missionary },
+            { fund: general },
+            { fund: project },
+          ];
+
           const shown = await shownOn(w.hosts.site, targets);
           expect(shown).toHaveLength(2);
 
@@ -413,11 +451,15 @@ describe.skipIf(!ADMIN_URL)(
             notCaptured,
             captured(
               general,
-              "General fund\nFor the organization's general work",
+              "General fund\nWhere it is needed most",
               requiredFixture(shown[1]).digest,
             ),
+            notCaptured,
           ]);
-          expect(gift.terms[1]).not.toHaveProperty("text");
+
+          for (const line of [gift.terms[1], gift.terms[3]]) {
+            expect(line).not.toHaveProperty("text");
+          }
         }));
 
       it("saves nothing and answers with the new words when a fund changed after the donor saw it", () =>
@@ -453,7 +495,7 @@ describe.skipIf(!ADMIN_URL)(
             { state: "captured" },
             {
               state: "captured",
-              text: "Clean water and schools\nSchools in the south\nRestricted to this purpose",
+              text: "Clean water and schools\nSchools in the south",
             },
           ]);
         }));
@@ -722,7 +764,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(gift.terms.state).toBe("changed_in_review");
+        expect(gift.terms.state).toBe("not_captured");
         expect(gift.terms).not.toHaveProperty("text");
         await expect(donationTerms(gift.donation)).resolves.toMatchObject([
           { donor_terms: { state: "captured", text: WORDS } },
@@ -907,6 +949,35 @@ describe.skipIf(!ADMIN_URL)(
         await expect(given(WAYS[0], w, request)).resolves.toMatchObject({
           terms: [{ state: "captured" }],
         });
+      }));
+
+    it("says in the catalogue what each column keeps and where a correction's donor words are", () =>
+      inTx(db, async () => {
+        const comments = await kit.rows(
+          `select a.attrelid::regclass::text as name, col_description(a.attrelid,a.attnum) as about
+             from pg_attribute a
+            where a.attname='purpose_snapshot' and a.attnum>0 and col_description(a.attrelid,a.attnum) is not null`,
+        );
+
+        const about = (table: string) =>
+          readText(
+            requiredFixture(
+              comments.find((row) => String(row.name).endsWith(table)),
+            ).about,
+          );
+
+        expect(about("donation_intake_lines")).toContain(
+          "text is exactly what checkout showed for this fund when the gift was started; a repeated request keeps it",
+        );
+        expect(about("posted_gift_lines")).not.toMatch(
+          /changed_in_review when staff changed the split of a gift whose donor saw words/,
+        );
+        expect(about("posted_gift_successors")).toContain(
+          "monthly_signup_terms.donor_terms",
+        );
+        expect(about("posted_gift_successors")).not.toContain(
+          "not_captured today",
+        );
       }));
 
     it("lets staff read nothing new: the saved words stay closed to signed-in callers", () =>

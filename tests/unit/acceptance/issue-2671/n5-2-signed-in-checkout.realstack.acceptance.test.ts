@@ -35,7 +35,6 @@ import {
   website,
   world,
   writes,
-  wordsOfFund,
 } from "./n5-2-signed-in-checkout-harness";
 import type { Anchor, Side } from "./n5-2-signed-in-checkout-harness";
 import {
@@ -214,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
             way_back_host: w.siteA.host,
             recipient_name: "R1a fund",
             needs_legal_name: true,
-            fund_terms: [wordsOfFund(w.A.fund)],
+            fund_terms: [],
           });
 
           const other = answer(
@@ -230,7 +229,7 @@ describe.skipIf(!ADMIN_URL)(
             way_back_host: null,
             recipient_name: "R1a fund",
             needs_legal_name: true,
-            fund_terms: [wordsOfFund(w.A.fund)],
+            fund_terms: [],
           });
 
           const worker = answer(

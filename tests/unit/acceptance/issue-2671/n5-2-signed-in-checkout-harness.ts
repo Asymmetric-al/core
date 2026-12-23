@@ -1,4 +1,3 @@
-import { expect } from "vitest";
 import { z } from "zod";
 import {
   readCommand,
@@ -513,14 +512,4 @@ export async function stepIn(
   } finally {
     await client.query("RESET ROLE");
   }
-}
-
-export function wordsOfFund(fund: string): object {
-  const words: unknown = expect.objectContaining({
-    fund_id: fund,
-    name: "R1a fund",
-    text: "R1a fund",
-  });
-
-  return z.instanceof(Object).parse(words);
 }

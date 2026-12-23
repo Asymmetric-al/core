@@ -5,20 +5,21 @@
 -- sign-up). There is no new table and no new column.
 --
 -- 1. private.checkout_fund_terms() is the only place that builds the words.
---    They repeat the fund record and add nothing, one part on each line:
---      the fund's name, from private.posted_line_name
---      its public note, when it has one
---      its class, for an organization's own fund only, in the words of the
---      receipt (RESTRICTION_PHRASES in
---      packages/api/src/receipt-files/template.ts; a test keeps them equal).
---      The class of an older fund was filled in bulk, so it has none
---    A worker, a worker's fund, a system fund and a fund without a name have
---    no words. The digest covers the text and the reference, which names the
---    fund, so the digest of another fund never fits.
+--    They repeat the fund record and add nothing: the fund's name, from
+--    private.posted_line_name, and its public note on the next line.
+--    The restriction class is not among them: checkout never gives
+--    restriction metadata (identity-and-access, add-organization-level-funds).
+--    organization_fund_class still saves it with the gift.
+--    A fund without a public note has no words, because checkout then shows
+--    only where the gift goes. A worker, a worker's fund, a system fund and a
+--    fund without a name have none either. The digest covers the text and the
+--    reference, which names the fund, so the digest of another fund never fits.
 -- 2. public.checkout_shown_terms() answers these words for a guest, for a
 --    request that checkout_giving_config() admits. Only the server may call
 --    it, and checkout works without its answer. The config step of
---    tenant_guard.signed_in_gift() answers them for a signed-in donor.
+--    tenant_guard.signed_in_gift() answers them for a signed-in donor, but
+--    not for a closed or hidden fund, which a donor with a gift in progress
+--    may still open.
 -- 3. The browser sends back digests only, in p_contact.shown_terms: an object
 --    from fund ID to digest. That needs no new signature beside the running
 --    release, as anchor_date of a monthly sign-up did before. Text from a
@@ -31,8 +32,8 @@
 --    text, reference and digest beside the evidence, with the state captured,
 --    only when the digest fits. Otherwise the line stays not_captured.
 -- 5. A posted line takes the words from the donor's own line. When staff
---    changed the split and the donor had seen words, it says
---    changed_in_review: the intake lines keep them. A monthly payment names
+--    changed the split it stays not_captured, because the donor saw no words
+--    for the new split. The intake lines keep theirs. A monthly payment names
 --    the words of the sign-up in monthly_signup_terms.donor_terms; its own
 --    donor_terms stays not_captured, because nobody saw a page that day.
 --
@@ -47,8 +48,8 @@
 -- a repeat keeps the first gift and its saved words.
 --
 -- No rename can come between the check and the lines: both commands hold the
--- funds, and every command that changes a fund's name, note or class takes the
--- row FOR UPDATE first.
+-- funds, and every command that changes a fund's name or note takes the row
+-- FOR UPDATE first.
 --
 -- Nothing here raises but terms_changed. A shown_terms of another shape counts
 -- as absent. A fund that closed in between still answers target_not_found,
@@ -92,7 +93,7 @@ AS $$
          )
     FROM (
       SELECT fund.name,
-             pg_catalog.concat_ws(E'\n', fund.name, fund.note, fund.class_words) AS text,
+             pg_catalog.concat_ws(E'\n', fund.name, fund.note) AS text,
              pg_catalog.jsonb_build_object(
                'kind', 'checkout_fund_terms',
                'version', 1,
@@ -101,13 +102,7 @@ AS $$
         FROM (
           SELECT f.id,
                  NULLIF(pg_catalog.btrim(private.posted_line_name(p_tenant_id, f.id, NULL)), '') AS name,
-                 NULLIF(pg_catalog.btrim(f.public_note), '') AS note,
-                 CASE WHEN f.fund_kind = 'organization' THEN
-                   CASE f.restriction_class
-                     WHEN 'unrestricted' THEN 'For the organization''s general work'
-                     WHEN 'purpose_restricted' THEN 'Restricted to this purpose'
-                   END
-                 END AS class_words
+                 NULLIF(pg_catalog.btrim(f.public_note), '') AS note
             FROM public.funds AS f
            WHERE f.tenant_id = p_tenant_id
              AND f.id = p_fund_id
@@ -115,6 +110,7 @@ AS $$
              AND f.fund_kind IN ('organization', 'project', 'campaign', 'other')
         ) AS fund
        WHERE fund.name IS NOT NULL
+         AND fund.note IS NOT NULL
     ) AS words;
 $$;
 
@@ -233,28 +229,16 @@ DECLARE
   v_given JSONB := NEW.purpose_snapshot #> '{donor_terms,evidence,reference}';
   v_terms JSONB;
 BEGIN
-  IF NEW.purpose_snapshot #>> '{allocation,state}' = 'changed_in_review' THEN
-    IF EXISTS (
-      SELECT 1
-        FROM public.donation_intake_lines AS l
-       WHERE l.tenant_id = NEW.tenant_id
-         AND l.donation_id = (v_given ->> 'donation_id')::UUID
-         AND l.purpose_snapshot #>> '{donor_terms,state}' = 'captured'
-    ) THEN
-      v_terms := '{"state": "changed_in_review"}'::JSONB;
-    END IF;
-  ELSE
-    SELECT private.donor_terms_at_posting(
-             l.purpose_snapshot -> 'donor_terms',
-             private.line_purpose_target(NEW.tenant_id, NEW.fund_id, NEW.missionary_id)
-           )
-      INTO v_terms
-      FROM public.donation_intake_lines AS l
-     WHERE l.tenant_id = NEW.tenant_id
-       AND l.donation_id = (v_given ->> 'donation_id')::UUID
-       AND l.line_number = (v_given ->> 'line_number')::INTEGER
-       AND l.purpose_snapshot #>> '{donor_terms,state}' = 'captured';
-  END IF;
+  SELECT private.donor_terms_at_posting(
+           l.purpose_snapshot -> 'donor_terms',
+           private.line_purpose_target(NEW.tenant_id, NEW.fund_id, NEW.missionary_id)
+         )
+    INTO v_terms
+    FROM public.donation_intake_lines AS l
+   WHERE l.tenant_id = NEW.tenant_id
+     AND l.donation_id = (v_given ->> 'donation_id')::UUID
+     AND l.line_number = (v_given ->> 'line_number')::INTEGER
+     AND l.purpose_snapshot #>> '{donor_terms,state}' = 'captured';
 
   IF v_terms IS NOT NULL THEN
     NEW.purpose_snapshot := pg_catalog.jsonb_set(
@@ -1519,7 +1503,7 @@ BEGIN
       'way_back_host', v_config.way_back_host,
       'recipient_name', v_config.recipient_name,
       'needs_legal_name', v_needs_legal_name,
-      'fund_terms', private.checkout_terms_for(p_tenant_id, p_request -> 'targets')
+      'fund_terms', CASE WHEN v_live THEN private.checkout_terms_for(p_tenant_id, p_request -> 'targets') ELSE '[]'::jsonb END
     ) || CASE WHEN v_held THEN pg_catalog.jsonb_build_object('verified_held_key', p_request ->> 'key') ELSE '{}'::jsonb END;
   END IF;
 
@@ -1569,16 +1553,18 @@ CREATE TRIGGER posted_gift_lines_shown_terms
   FOR EACH ROW
   WHEN (
     NEW.purpose_snapshot #>> '{donor_terms,state}' = 'not_captured'
-    AND NEW.purpose_snapshot #>> '{allocation,state}' IN ('as_intake', 'changed_in_review')
+    AND NEW.purpose_snapshot #>> '{allocation,state}' = 'as_intake'
   )
   EXECUTE FUNCTION private.shown_terms_of_posted_line();
 
 COMMENT ON COLUMN public.donation_intake_lines.purpose_snapshot IS
-  'What the gift was for at giving, filled by the table itself; NULL on lines from before AL-695, which are never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms.state is captured: text is exactly what checkout showed for this fund, built by private.checkout_fund_terms() and never sent by the browser, with its reference and digest; not_captured: checkout showed no such words, or an older page did not say; not_applicable on the fee line. That digest is lowercase hex SHA-256 of the UTF-8 bytes of (jsonb with text and reference)::text. A worker is saved by ID only: missionary_display_name is always null here. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. monthly_signup_terms is not_applicable when the gift is not monthly, not_recorded on monthly lines from before sign-up terms were kept, and otherwise an object with a state. found: what the donor signed up for, in the version this payment was charged under. allocated_by_staff: the same, but the payment did not match the terms and staff divided it, so the amounts may differ. signup_older_than_record: the donor signed up before Core kept this. terms_version_not_found: no terms are known for this payment or line. line_not_identified: staff divided the payment and two sign-up lines have this target. Its digest covers its own identity in the same way. Its donor_terms has the words of the sign-up page. Only postgres reads it.';
+  'What the gift was for at giving, filled by the table itself; NULL on lines from before AL-695, which are never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms.state is captured: text is exactly what checkout showed for this fund when the gift was started; a repeated request keeps it. It is built by private.checkout_fund_terms() and never sent by the browser, and is saved with its reference and digest. not_captured: checkout showed no such words, or an older page did not say; not_applicable on the fee line. That digest is lowercase hex SHA-256 of the UTF-8 bytes of (jsonb with text and reference)::text. A worker is saved by ID only: missionary_display_name is always null here. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. monthly_signup_terms is not_applicable when the gift is not monthly, not_recorded on monthly lines from before sign-up terms were kept, and otherwise an object with a state. found: what the donor signed up for, in the version this payment was charged under. allocated_by_staff: the same, but the payment did not match the terms and staff divided it, so the amounts may differ. signup_older_than_record: the donor signed up before Core kept this. terms_version_not_found: no terms are known for this payment or line. line_not_identified: staff divided the payment and two sign-up lines have this target. Its digest covers its own identity in the same way. Its donor_terms has the words of the sign-up page. Only postgres reads it.';
 COMMENT ON COLUMN public.recurring_line_terms.purpose_snapshot IS
   'What this line of the monthly gift was for, filled by the table itself. identity_as_of signup: as it was on the day the donor signed up. A change of amount copies the previous version, but has its own amount as coverage and asks for a worker''s name again. terms_change: the fund or worker is another one than before, taken that day. NULL when the sign-up is from before AL-695, also on later changes of its amount; never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms is as on donation_intake_lines, from the sign-up page, and a change of amount keeps it. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
 COMMENT ON COLUMN public.posted_gift_lines.purpose_snapshot IS
-  'What the gift was for, filled by the table itself at posting; NULL on lines from before AL-695, which are never filled in later. A fund keeps the donor''s version from the intake line; a worker''s name is asked at posting. allocation.state chosen_by_staff means that staff chose the fund or worker of a payment that had no checkout. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. Evidence digest, as lowercase hex SHA-256 of UTF-8 bytes: of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text; when allocation.state is changed_in_review, of the text of allocation.donor_lines as a jsonb array, each element without missionary_display_name; for an import, the row_hash of the import row, NULL when that row was not found. monthly_signup_terms has the states described on donation_intake_lines, and changed_in_review when staff changed the split: the intake lines then keep the terms. donor_terms has the state and words of the donor''s intake line, with text null when the fund is a worker''s now, and changed_in_review when staff changed the split of a gift whose donor saw words. Only postgres reads it: a worker may since have been restricted.';
+  'What the gift was for, filled by the table itself at posting; NULL on lines from before AL-695, which are never filled in later. A fund keeps the donor''s version from the intake line; a worker''s name is asked at posting. allocation.state chosen_by_staff means that staff chose the fund or worker of a payment that had no checkout. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. Evidence digest, as lowercase hex SHA-256 of UTF-8 bytes: of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text; when allocation.state is changed_in_review, of the text of allocation.donor_lines as a jsonb array, each element without missionary_display_name; for an import, the row_hash of the import row, NULL when that row was not found. monthly_signup_terms has the states described on donation_intake_lines, and changed_in_review when staff changed the split: the intake lines then keep the terms. donor_terms has the state and words of the donor''s intake line, with text null when the fund is a worker''s now, and is not_captured when staff changed the split: the intake lines then keep the words. Only postgres reads it: a worker may since have been restricted.';
+COMMENT ON COLUMN public.posted_gift_successors.purpose_snapshot IS
+  'For a fund correction, the fund the money was moved to, as it was that day, filled by the table itself; coverage is the amount moved. NULL on every other action and on rows from before AL-695, which are never filled in later. Staff moved the money, so donor_terms is not_applicable here and the correction changes nothing about the donor''s terms. What Core knows of those terms is on the original posted line: in donor_terms, or for a monthly payment in monthly_signup_terms.donor_terms, and nothing at all on lines from before AL-695. Digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
