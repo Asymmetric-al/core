@@ -12,6 +12,8 @@ import { resolveContributionCapabilities } from "./permissions";
 import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
 import { loadContributionDetailFromSupabase } from "./store";
 import { projectContributionDetailForViewer } from "./viewer-projection";
+import { loadSharedGiftDisputes } from "../contribution-shared/gift-disputes";
+import { openReviewReason } from "../contribution-shared/gift-state";
 import {
   loadStaffReceiptDeliveryStates,
   receiptDeliveryStateForViewer,
@@ -73,10 +75,16 @@ export const GET = withOperation(
         donorId: null,
       });
 
-      const receiptStates = await loadStaffReceiptDeliveryStates(
-        sessionClient,
-        [detail.id],
-      );
+      const [receiptStates, disputes] = await Promise.all([
+        loadStaffReceiptDeliveryStates(sessionClient, [detail.id]),
+        loadSharedGiftDisputes(
+          sessionClient,
+          auth.tenantId,
+          detail.isLineBasedGift ? [detail.id] : [],
+        ),
+      ]);
+
+      const dispute = disputes.get(detail.id);
 
       const pdfVisible = holdsReceiptSnapshotPdfCapability({
         policy: receiptContext.policy,
@@ -189,7 +197,14 @@ export const GET = withOperation(
 
       const contribution = {
         ...projected,
-        shared,
+        shared: dispute ? { ...shared, dispute } : shared,
+        stagedGift: projected.stagedGift && {
+          ...projected.stagedGift,
+          reviewReason: openReviewReason(
+            shared,
+            projected.stagedGift.reviewReason,
+          ),
+        },
         receipt: receiptStatus
           ? { ...projected.receipt, status: receiptStatus }
           : projected.receipt,

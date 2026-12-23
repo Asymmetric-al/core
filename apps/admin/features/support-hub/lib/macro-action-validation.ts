@@ -32,8 +32,13 @@ export function macroActionIssue(action: SupportMacroAction): string | null {
       return action.bodyText.trim() ? null : "Enter a note.";
     }
 
-    case "set_priority":
     case "set_status": {
+      return action.status === "snoozed"
+        ? "Choose Snooze and enter the number of hours."
+        : null;
+    }
+
+    case "set_priority": {
       return null;
     }
 

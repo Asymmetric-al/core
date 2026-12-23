@@ -16,6 +16,7 @@ import {
   likeContainsPattern,
   postgrestQuoted,
 } from "../shared/postgrest-filter-values";
+import { loadSharedGiftDisputes } from "../contribution-shared/gift-disputes";
 import {
   CONTRIBUTION_GIVER_COLUMNS,
   contributionGiverFromColumns,
@@ -386,7 +387,7 @@ async function fetchContributionRelations(
       ? sessionClient
           .from("staged_gifts")
           .select(
-            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
+            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status, gift_date",
           )
           .eq("tenant_id", tenantId)
           .in("donation_id", donationIds)
@@ -514,10 +515,19 @@ export async function listAdminContributions(
     stagedGifts: relationData.stagedGiftRows,
   });
 
-  const receiptStates = await loadStaffReceiptDeliveryStates(
-    sessionClient,
-    pageRows.map((row) => row.id),
-  );
+  const [receiptStates, disputes] = await Promise.all([
+    loadStaffReceiptDeliveryStates(
+      sessionClient,
+      pageRows.map((row) => row.id),
+    ),
+    loadSharedGiftDisputes(
+      sessionClient,
+      tenantId,
+      pageRows.flatMap((row) =>
+        row.intake_format === "line_based" ? [row.id] : [],
+      ),
+    ),
+  ]);
 
   const gridRows = pageRows.map((donationRow) => {
     const donation = applyEffectiveContributionToDonation(
@@ -562,6 +572,8 @@ export async function listAdminContributions(
         // Effective amounts drive display; refund truth uses the provider charge.
         refundBasis: { originalAmountCents: donationRow.amount },
         amountNetOfRefunds: isPosted,
+        isPosted,
+        dispute: disputes.get(donationRow.id),
         donor,
         profile: donorProfile,
         giver: contributionGiverFromColumns(donationRow),

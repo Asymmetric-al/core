@@ -36,7 +36,6 @@ import {
   restoreContributionTestDom,
 } from "./contribution-test-dom";
 import type { ContributionTestDom } from "./contribution-test-dom";
-import { buildContributionCrmPostState } from "../../../../../packages/api/src/admin/contribution-operations/crm-post-state";
 
 type ContributionDetailOverlayComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay").ContributionDetailOverlay;
@@ -134,6 +133,7 @@ describe("ContributionDetailSheet gift calendar date", () => {
 
       const contribution = {
         ...firstContribution,
+        shared: { ...firstContribution.shared, giftDate: "2026-07-01" },
         date: "2026-07-01",
       };
 
@@ -400,7 +400,7 @@ describe("ContributionDetailSheet honest presentation", () => {
 
     it.each([
       ["resend_receipt", "Receipt"],
-      ["approve_staged_gift", "Import review"],
+      ["approve_staged_gift", "Posting"],
     ])("after an unconfirmed %s, %s", (thing, label) => {
       const contribution = {
         ...firstContribution,
@@ -690,7 +690,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
 
   function workflowDot(view: ReturnType<typeof render>) {
     const term = view
-      .getAllByText("Import review")
+      .getAllByText("Posting")
       .find((node) => node.tagName === "DT");
 
     return term?.nextElementSibling?.querySelector('[aria-hidden="true"]');
@@ -748,7 +748,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
     const view = renderClosed();
 
     expect(view.getAllByText("Reversed")).toHaveLength(2);
-    expect(detailFieldValue(view, "Import review")).toBe("Reversed");
+    expect(detailFieldValue(view, "Posting")).toBe("Reversed");
 
     const dot = workflowDot(view);
 
@@ -1841,339 +1841,65 @@ describe("ContributionDetailSheet designation set", () => {
   });
 });
 
-describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
-  const contributionWithStagedGift = () => ({
-    ...firstContribution,
-    stagedGiftId: "staged-1",
-    stagedGiftStatus: "posted" as const,
-    crmPostStatus: "failed" as const,
-  });
-
-  it("renders parent and child post state with per-line errors", async () => {
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contributionWithStagedGift()}
-        onClose={vi.fn<() => void>()}
-        crmPostState={{
-          parent: {
-            status: "posted",
-            twentyRecordId: "twenty-parent-1",
-            lastError: null,
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-1",
-              status: "posted",
-              twentyRecordId: "twenty-child-1",
-              lastError: null,
-            },
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [{ scope: "designation", allocationId: "alloc-2" }],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(view.getByText("Historical CRM posting")).toBeTruthy();
-
-    // Scope to the CRM section: the gift's own staged review status also
-    // reads "Posted" in the details grid.
-    const crmSection = within(
-      view.getByRole("region", { name: "Historical CRM posting" }),
-    );
-
-    const rows = crmSection.getAllByRole("listitem");
-    expect(rows[0]?.textContent).toMatch(/Parent gift record/);
-    expect(crmSection.getAllByText("Posted")).toHaveLength(2);
-    expect(crmSection.getByText("Failed")).toBeTruthy();
-    expect(view.getByText("Designation alloc-2")).toBeTruthy();
-    expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
-
-    // Retired record IDs are audit detail: folded away, not on each row.
-    expect(rows.some((row) => row.textContent?.includes("twenty-"))).toBe(
-      false,
-    );
-
-    const trigger = crmSection.getByRole("button", {
-      name: "Historical record IDs",
-    });
-
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(crmSection.getByText("twenty-parent-1")).toBeTruthy();
-    expect(crmSection.getByText("twenty-child-1")).toBeTruthy();
-    await expect(
-      crmSection.findByRole("button", {
-        name: "Copy parent gift record ID",
-      }),
-    ).resolves.toBeTruthy();
-    expect(
-      crmSection.getByRole("button", {
-        name: "Copy Designation alloc-1 record ID",
-      }),
-    ).toBeTruthy();
-  });
-
-  it("copies a historical record ID and says when the copy fails", async () => {
-    const { toast } = await import("sonner");
-    const success = vi.spyOn(toast, "success").mockReturnValue("");
-    const failure = vi.spyOn(toast, "error").mockReturnValue("");
-    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-
-    const writeText = vi
-      .fn()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error("denied"));
-
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
-
-    try {
+describe("ContributionDetailSheet without CRM posting (AL-695)", () => {
+  it.each([
+    "posted",
+    "queued",
+    "failed",
+    "blocked",
+    "not_required",
+    null,
+  ] as const)(
+    "shows no CRM post section or field for a stored status of %s, and keeps the other sections in order",
+    (crmPostStatus) => {
       const view = render(
         <ContributionDetailSheet
-          contribution={contributionWithStagedGift()}
+          contribution={{
+            ...firstContribution,
+            stagedGiftId: "staged-1",
+            stagedGiftStatus: "needs_review",
+            stagedGiftReviewReason: "manual review",
+            crmPostStatus,
+            notes: "Called the donor.",
+          }}
           onClose={vi.fn<() => void>()}
-          crmPostState={{
-            parent: {
-              status: "posted",
-              twentyRecordId: "twenty-parent-1",
-              lastError: null,
-            },
-            designationRecords: [],
-            failedScopes: [],
-            adapterLimitation: null,
+          designations={fullContributionDetail("gift-1").designations}
+          recurring={{
+            isRecurring: true,
+            interval: "month",
+            pledgeId: null,
+            agreement: null,
+            providerRecurrenceWithoutAgreement: true,
+          }}
+          providerProof={{
+            paymentIntentId: "pi_1",
+            chargeId: null,
+            refundIds: [],
+            replayContext: null,
+            dashboardUrls: { paymentIntent: null, charge: null },
           }}
         />,
       );
 
-      fireEvent.click(
-        view.getByRole("button", { name: "Historical record IDs" }),
-      );
-
-      const copy = await view.findByRole("button", {
-        name: "Copy parent gift record ID",
-      });
-
-      fireEvent.click(copy);
-      await waitFor(() =>
-        expect(success).toHaveBeenCalledWith("Record ID copied"),
-      );
-      expect(writeText).toHaveBeenCalledWith("twenty-parent-1");
-      fireEvent.click(copy);
-      await waitFor(() =>
-        expect(failure).toHaveBeenCalledWith("Could not copy to clipboard"),
-      );
-    } finally {
-      success.mockRestore();
-      failure.mockRestore();
-
-      if (clipboard) {
-        Object.defineProperty(navigator, "clipboard", clipboard);
-      } else {
-        Reflect.deleteProperty(navigator, "clipboard");
-      }
-    }
-  });
-
-  it("offers no record ID disclosure when the history has no IDs", () => {
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contributionWithStagedGift()}
-        onClose={vi.fn<() => void>()}
-        crmPostState={{
-          parent: {
-            status: "failed",
-            twentyRecordId: null,
-            lastError: "Timed out while creating the gift record.",
-          },
-          designationRecords: [],
-          failedScopes: [{ scope: "parent" }],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    const history = within(
-      view.getByRole("region", { name: "Historical CRM posting" }),
-    );
-
-    expect(history.getByText(/timed out while creating/i)).toBeTruthy();
-    expect(
-      history.queryByRole("button", { name: "Historical record IDs" }),
-    ).toBeNull();
-  });
-
-  it("labels child records with the matching designation fund name", () => {
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contributionWithStagedGift()}
-        onClose={vi.fn<() => void>()}
-        designations={{
-          lines: [
-            {
-              id: "alloc-2",
-              amountCents: 15_000,
-              currencyCode: "USD",
-              fundId: "fund-2",
-              fundName: "Martinez Family Support",
-              fundType: "missionary",
-              missionaryId: "missionary-1",
-              missionaryName: "John Martinez",
-              memo: null,
-              restriction: null,
-              correctionState: "none",
-            },
-          ],
-          totalAmountCents: 15_000,
-          reconcilesToGiftAmount: true,
-          issues: [],
-        }}
-        crmPostState={{
-          parent: {
-            status: "posted",
-            twentyRecordId: null,
-            lastError: null,
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [{ scope: "designation", allocationId: "alloc-2" }],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(view.getAllByText("Martinez Family Support")).toHaveLength(2);
-    expect(view.queryByText("Designation alloc-2")).toBeNull();
-  });
-
-  it("surfaces the adapter limitation as an informational note", () => {
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contributionWithStagedGift()}
-        onClose={vi.fn<() => void>()}
-        crmPostState={{
-          parent: {
-            status: "posted",
-            twentyRecordId: "twenty-parent-1",
-            lastError: null,
-          },
-          designationRecords: [],
-          failedScopes: [],
-          adapterLimitation:
-            "The historical CRM posting record represents this gift as a single parent record and has no child record for each designation line.",
-        }}
-      />,
-    );
-
-    const limitation = view.getByText(/single parent record/i);
-
-    // History, not an alarm: no live alert region, and the limitation sits
-    // in the one "CRM posting is retired" note instead of a second callout.
-    const history = view.getByRole("region", {
-      name: "Historical CRM posting",
-    });
-
-    expect(within(history).queryAllByRole("alert")).toHaveLength(0);
-    const note = limitation.closest("[data-slot='crm-history-note']");
-    assert.isNotNull(note);
-
-    const trigger = within(history).getByRole("button", {
-      name: /CRM posting is retired/i,
-    });
-
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    const disclosure = trigger.closest('[data-slot="collapsible"]');
-    expect(disclosure?.contains(limitation)).toBe(true);
-    assert.isNotNull(disclosure);
-    expect(disclosure.querySelector("details")).toBeNull();
-    expect(note.textContent).toContain(
-      "CRM posting is retired; posting state is shown for history only.",
-    );
-    expect(
-      history.querySelectorAll("[data-slot='crm-history-note']"),
-    ).toHaveLength(1);
-  });
-
-  it("keeps the scalar CRM post-status field when no CRM post state is provided", () => {
-    const contribution = {
-      ...firstContribution,
-      crmPostStatus: "not_required" as const,
-    };
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn<() => void>()}
-        crmPostState={null}
-      />,
-    );
-
-    expect(view.queryByText("Historical CRM posting")).toBeNull();
-    expect(view.queryByText("Twenty")).toBeNull();
-    expect(view.getByText("CRM post status")).toBeTruthy();
-    expect(view.getByText("Not required")).toBeTruthy();
-  });
-
-  it.each([1, 2])(
-    "shows no CRM history for the staging default (designation count %i)",
-    (designationLineCount) => {
-      const contribution = {
-        ...contributionWithStagedGift(),
-        crmPostStatus: "not_required" as const,
-      };
-
-      const view = render(
-        <ContributionDetailSheet
-          contribution={contribution}
-          onClose={vi.fn<() => void>()}
-          crmPostState={buildContributionCrmPostState({
-            stagedGiftCrmPostStatus: contribution.crmPostStatus,
-            stagedGiftTwentyRecordId: null,
-            links: [],
-            designationLineCount,
-          })}
-        />,
-      );
-
-      expect(view.queryByText("Historical CRM posting")).toBeNull();
-      expect(view.queryByText("CRM post status")).toBeNull();
-      expect(view.getByText("Posted")).toBeTruthy();
+      expect(view.queryByText(/CRM post/i)).toBeNull();
+      expect(view.queryByText("Historical record IDs")).toBeNull();
+      expect(detailFieldValue(view, "Posting")).toBe("Needs review");
+      expect(
+        view
+          .getAllByRole("heading", { level: 3 })
+          .map((heading) => heading.textContent),
+      ).toEqual([
+        firstContribution.donorName,
+        "Actions",
+        "Details",
+        "Designations",
+        "Notes",
+        "Review reason",
+        "Recurring giving",
+      ]);
+      expect(view.getByRole("button", { name: "Provider proof" })).toBeTruthy();
     },
   );
-
-  it("keeps a recorded failure without a section when detailed history is empty", () => {
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contributionWithStagedGift()}
-        onClose={vi.fn<() => void>()}
-        crmPostState={{
-          parent: { status: null, twentyRecordId: null, lastError: null },
-          designationRecords: [],
-          failedScopes: [],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(view.queryByText("Historical CRM posting")).toBeNull();
-    expect(view.queryByText("Parent gift record")).toBeNull();
-    expect(detailFieldValue(view, "CRM post status")).toBe("Failed");
-  });
 });
 
 describe("ContributionDetailSheet receipt file field (note 9)", () => {

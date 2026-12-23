@@ -507,6 +507,31 @@ ROLLBACK;
 - `tests/unit/packages/api/operator-tenant-status-route.test.ts` and `operator-core-handoff.test.ts` (the two operator area paths).
 - `tests/unit/acceptance/issue-2685/wp12-suspended-stop.realstack.acceptance.test.ts` (a donor of a suspended organization stops a monthly gift).
 
+## Import switches
+
+Asym operations switches the Phase 30 import kinds and their unlocks for one organization at a time with `scripts/platform/imports-switches.ts`. Everything starts off, and import reversal starts on. The older People import under CRM does not read these switches.
+
+Set three variables in the shell, then run a command. The token is the `aal2` access token of an [API session](#the-two-sessions); discard it when you finish.
+
+```text
+IMPORTS_SWITCHES_SUPABASE_URL      the project's Supabase origin
+IMPORTS_SWITCHES_PUBLISHABLE_KEY   the project's publishable key
+IMPORTS_SWITCHES_OPERATOR_TOKEN    your own aal2 access token
+```
+
+```bash
+bun scripts/platform/imports-switches.ts gates --target people_import
+bun scripts/platform/imports-switches.ts status --project-ref <ref> --tenant <organization id>
+bun scripts/platform/imports-switches.ts evidence --project-ref <ref> --target data_tools_release --gate o102 --reference <document or suite>
+bun scripts/platform/imports-switches.ts evidence --project-ref <ref> --tenant <organization id> --target people_import --gate o41 --reference <document or suite>
+bun scripts/platform/imports-switches.ts on --project-ref <ref> --tenant <organization id> --target people_import --revision <n>
+bun scripts/platform/imports-switches.ts off --project-ref <ref> --target import_reversal --everywhere --revision <n>
+```
+
+`--revision` is the revision `status` shows for that target, or 0 when it shows none, so a change made on an older view is refused. Leave `--tenant` out for a gate whose scope is `global`. An organization ID that no organization has is refused, and nothing changes. A refused switch-on names each gate that has no evidence. A reference is an identifier such as a path or a link, never a person's name. Evidence and changes cannot be edited or removed.
+
+Run the script from the release you are operating. The gate list is in its code, so an older checkout checks an older list; the recorded change keeps the gates that were checked.
+
 ## Recovery
 
 A tenant administrator can engage Emergency off on a hosted project. The operator area raises an operator's session to `aal2` (set up an authenticator, or pass the challenge); the break-glass steps below stay for an operator who cannot reach the area.

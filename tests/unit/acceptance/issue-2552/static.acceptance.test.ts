@@ -1,0 +1,152 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { runServiceRoleClientGate } from "../../../../scripts/verify/service-role-client-gate.mjs";
+import {
+  DOMAIN,
+  importsOf,
+  phase30Files,
+  repositorySources,
+  resolve,
+} from "../shared/phase-30-sources";
+import type { Sources } from "../shared/phase-30-sources";
+import { expectRealstackStep } from "../shared/realstack-step";
+
+const NAME = "20270313050000_al2552_import_switches.sql";
+const OPERATIONS = `${DOMAIN}activation-operations.ts`;
+const STATE = `${DOMAIN}switch-state.ts`;
+const SCRIPT = "scripts/platform/imports-switches.ts";
+
+const COMMANDS = [
+  "change_imports_switch",
+  "set_import_reversal_everywhere",
+  "record_imports_gate_evidence",
+  "record_global_imports_gate_evidence",
+  "halt_imports_kind",
+];
+
+const READS = [
+  "read_imports_switches",
+  "read_job_imports_switches",
+  "imports_switches",
+];
+
+const read = (file: string) => readFileSync(file, "utf-8");
+const sources = repositorySources();
+
+const importersOf = (files: Sources, target: string) =>
+  [...files].flatMap(([file, text]) =>
+    importsOf(text).some(
+      (specifier) => resolve(files, file, specifier) === target,
+    )
+      ? [file]
+      : [],
+  );
+
+const filesNaming = (files: Sources, names: readonly string[]) =>
+  [...files].flatMap(([file, text]) =>
+    names.some((name) => new RegExp(`["'\`]${name}["'\`]`).test(text))
+      ? [file]
+      : [],
+  );
+
+const environmentReaders = (files: Sources) =>
+  [...phase30Files(files).modules].filter((file) =>
+    /process\.env|@asym\/env|import\.meta\.env/.test(files.get(file) ?? ""),
+  );
+
+describe("#2552 operations command", () => {
+  it("is imported by no application, route or other package file", () => {
+    expect(importersOf(sources, OPERATIONS)).toEqual([]);
+    expect(filesNaming(sources, COMMANDS)).toEqual([OPERATIONS]);
+  });
+
+  it.each([
+    'import { changeSwitch } from "../../../../../packages/api/src/admin/imports-migration/activation-operations";',
+    'export * from "../../../../../packages/api/src/admin/imports-migration/activation-operations";',
+  ])("would be found in a route that holds %s", (text) => {
+    const route = "apps/admin/app/api/data-tools/route.ts";
+
+    const files = new Map([
+      [route, text],
+      [OPERATIONS, ""],
+    ]);
+
+    expect(importersOf(files, OPERATIONS)).toEqual([route]);
+  });
+
+  it("runs on the operator's own token and adds no service-role client", () => {
+    expect(
+      z.looseObject({ ok: z.boolean() }).parse(runServiceRoleClientGate()).ok,
+    ).toBe(true);
+    expect(read(SCRIPT)).not.toMatch(
+      /service_?role|secret_?key|DATABASE_URL|createAdminClient/i,
+    );
+  });
+});
+
+describe("#2552 switch reads", () => {
+  it("happen only in the one state module and the operations command", () => {
+    expect(filesNaming(sources, READS)).toEqual(
+      expect.arrayContaining([OPERATIONS, STATE]),
+    );
+    expect(filesNaming(sources, READS)).toHaveLength(2);
+  });
+
+  it("never come from an environment setting in a Phase 30 module", () => {
+    expect(environmentReaders(sources)).toEqual([]);
+    expect(
+      environmentReaders(
+        new Map([
+          [`${DOMAIN}gate.ts`, "export const on = process.env.IMPORTS_ON;"],
+        ]),
+      ),
+    ).toEqual([`${DOMAIN}gate.ts`]);
+  });
+});
+
+describe("#2552 migration", () => {
+  const sql = read(`supabase/migrations/${NAME}`);
+
+  const topLevel = sql
+    .replaceAll(/\$\$.*?\$\$/gs, "")
+    .replaceAll(/^\s*--.*$/gm, "");
+
+  it("switches nothing on and records no evidence", () => {
+    const inserts = topLevel.match(/INSERT INTO [\w.]+/g);
+
+    expect(inserts).toEqual(["INSERT INTO public.field_policies"]);
+    expect(topLevel).not.toMatch(
+      /^\s*(?:PERFORM|CALL|DO|SELECT (?!field\.record_type))\b/m,
+    );
+
+    for (const file of ["supabase/seed.sql", "supabase/config.toml"]) {
+      expect(read(file)).not.toMatch(
+        /imports_migration_(?:switch|gate|global)|imports_switch|imports_gate/,
+      );
+    }
+  });
+
+  it("names its rollback, which drops each table it creates", () => {
+    const rollback = read(`supabase/migrations/rollback_${NAME}`);
+    const created = [...topLevel.matchAll(/CREATE TABLE (public\.\w+)/g)];
+
+    expect(sql).toContain(`rollback_${NAME}`);
+    expect(created).toHaveLength(4);
+
+    for (const [, table = ""] of created) {
+      expect(rollback).toContain(`DROP TABLE ${table};`);
+    }
+  });
+});
+
+describe("#2552 CI", () => {
+  it("runs the real-database suite in the integration job", () => {
+    expect.hasAssertions();
+    expectRealstackStep("Verify tenant isolation (real stack)", [
+      "tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts",
+    ]);
+  });
+});

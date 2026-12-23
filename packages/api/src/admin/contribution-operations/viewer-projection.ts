@@ -81,9 +81,6 @@ export interface ContributionViewerProjectionOptions {
   approvalPolicy?: CorrectionApprovalPolicy | null;
 }
 
-const REDACTED_HISTORICAL_CRM_ERROR =
-  "Historical CRM posting failed. Provider details are available to authorized operators.";
-
 /**
  * Viewer-scoped operation entries appended to the detail contract (#270).
  *
@@ -127,11 +124,37 @@ function viewerScopedActionAvailability(input: {
   return [...baseEntries, ...correctionEntries];
 }
 
-export function projectContributionDetailForViewer(
+function withoutUnreadableDisputes(
   detail: ContributionDetail,
+  viewerCapabilities: string[],
+): ContributionDetail {
+  const { stagedGift } = detail;
+
+  if (
+    !stagedGift?.holds ||
+    viewerCapabilities.includes("contributions.apply_corrections")
+  ) {
+    return detail;
+  }
+
+  return {
+    ...detail,
+    stagedGift: {
+      ...stagedGift,
+      holds: stagedGift.holds.filter(
+        ({ reason }) => reason !== "dispute_review",
+      ),
+    },
+  };
+}
+
+export function projectContributionDetailForViewer(
+  source: ContributionDetail,
   viewerCapabilities: string[],
   options: ContributionViewerProjectionOptions = {},
 ): ViewerProjectedContributionDetail {
+  const detail = withoutUnreadableDisputes(source, viewerCapabilities);
+
   const approvalPolicy =
     options.approvalPolicy ?? resolveCorrectionApprovalPolicy(null);
 
@@ -166,22 +189,6 @@ export function projectContributionDetailForViewer(
       stagedGift: detail.stagedGift
         ? { ...detail.stagedGift, twentyRecordId: null }
         : null,
-      crm: {
-        ...detail.crm,
-        twentyRecordId: null,
-        parent: {
-          ...detail.crm.parent,
-          twentyRecordId: null,
-          lastError: detail.crm.parent.lastError
-            ? REDACTED_HISTORICAL_CRM_ERROR
-            : null,
-        },
-        designationRecords: detail.crm.designationRecords.map((record) => ({
-          ...record,
-          twentyRecordId: null,
-          lastError: record.lastError ? REDACTED_HISTORICAL_CRM_ERROR : null,
-        })),
-      },
       // Hide provider/admin actions entirely for unauthorized viewers
       // (ADR-CD-018 mixed visibility: irrelevant or unauthorized → hidden).
       actionAvailability,

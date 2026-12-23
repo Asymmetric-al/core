@@ -298,7 +298,8 @@ describe("contribution operations detail read model", () => {
     expect(detail.refund.amount).toBe(12_000);
     expect(detail.receipt.status).toBe("sent");
     expect(detail.recurring.isRecurring).toBe(true);
-    expect(detail.crm.postStatus).toBe("posted");
+    expect(detail.shared.crmPostStatus).toBe("posted");
+    expect(detail).not.toHaveProperty("crm");
     expect(detail.auditEvents).toHaveLength(1);
     expect(detail.corrections).toHaveLength(1);
     expect(detail.donorVisible.status).toBe("Refunded");
@@ -1379,41 +1380,6 @@ describe("contribution operations detail read model", () => {
     });
   });
 
-  it("keeps designation failure evidence", () => {
-    const detail = buildContributionDetail({
-      donation: donationInput(),
-      stagedGift: {
-        id: "staged_1",
-        status: "posted",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-        reviewReason: null,
-        twentyRecordId: "twenty_parent",
-      },
-      crmLinks: [
-        {
-          id: "link_child",
-          scope: "designation",
-          allocationId: "alloc_1",
-          linkStatus: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the designation record.",
-        },
-      ],
-    });
-
-    expect(detail.crm.failedScopes).toEqual([
-      { scope: "designation", allocationId: "alloc_1" },
-    ]);
-    expect(detail.crm.designationRecords).toEqual([
-      expect.objectContaining({
-        allocationId: "alloc_1",
-        status: "failed",
-        lastError: "Twenty rejected the designation record.",
-      }),
-    ]);
-  });
-
   it("keeps revision bytes for reordered correction fields and excludes unowned keys", () => {
     for (const effectiveValues of [
       { ignored: 12, missionaryId: null, amountCents: 0, fundId: null },
@@ -1425,7 +1391,7 @@ describe("contribution operations detail read model", () => {
       });
 
       expect(detail.revision).toBe(
-        "2026-05-21T00:00:00.000Z#1#7dfb9d5732ebf497",
+        "2026-05-21T00:00:00.000Z#1#80d9a003fe9de7f8",
       );
     }
   });
@@ -1489,41 +1455,5 @@ describe("contribution operations detail read model", () => {
     });
 
     expect(posted.revision).not.toBe(pending.revision);
-  });
-
-  it("changes revision when CRM links change", () => {
-    const donation = donationInput({
-      updatedAt: "2026-05-21T00:00:00.000Z",
-    });
-
-    const queued = buildContributionDetail({
-      donation,
-      crmLinks: [
-        {
-          id: "link_parent",
-          scope: "parent",
-          allocationId: null,
-          linkStatus: "queued",
-          twentyRecordId: null,
-          lastError: null,
-        },
-      ],
-    });
-
-    const failed = buildContributionDetail({
-      donation,
-      crmLinks: [
-        {
-          id: "link_parent",
-          scope: "parent",
-          allocationId: null,
-          linkStatus: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the parent record.",
-        },
-      ],
-    });
-
-    expect(failed.revision).not.toBe(queued.revision);
   });
 });
