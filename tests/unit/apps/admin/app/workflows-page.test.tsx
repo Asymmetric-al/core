@@ -482,6 +482,22 @@ describe("The workflow runs page reads the summaries through the route's schema"
     ).toContain("State not known1");
   });
 
+  it("counts an unconfirmed run as not confirmed, not as a state it doesn't know", async () => {
+    answer({
+      summaries: [run("a", "unconfirmed", "visible", "Outcome unknown")],
+      counts: { urgent: 0, visible: 1 },
+    });
+    render(<WorkflowsRoute />);
+    await screen.findAllByText("Unconfirmed");
+
+    const { textContent } = screen.getByRole("region", {
+      name: "Workflow summary",
+    });
+
+    expect(textContent).toContain("Not confirmed1");
+    expect(textContent).not.toContain("State not known");
+  });
+
   it("shows a state named like an object's own property as itself too", async () => {
     answer({
       summaries: [run("a", "constructor", "visible", "Refund notice")],

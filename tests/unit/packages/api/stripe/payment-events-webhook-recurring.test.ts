@@ -3,7 +3,15 @@ import { createHash } from "node:crypto";
 import type { JsonObject } from "@asym/database/types";
 import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
 import { NextRequest } from "next/server";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { createStripeClient } from "../../../../../packages/api/src/stripe/client";
@@ -727,6 +735,15 @@ describe("the inline monthly dispatch budget", () => {
 });
 
 describe("AL-2685 WP12: the default invoice reader", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("passes the connected account as a request option, never as a parameter", async () => {
     const retrieve = vi.fn(async () => ({ id: "in_alpha1" }));
 
@@ -826,6 +843,50 @@ describe("AL-2685 WP12: the default invoice reader", () => {
         },
       }).retrieveInvoiceWithPayments(asked),
     ).rejects.toThrow("timeout");
+  });
+
+  it("gives a second invoice read only the time the first one left", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const refusedAfter = (elapsed: number) =>
+      vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          vi.setSystemTime(Date.now() + elapsed);
+
+          throw Object.assign(new Error("refused"), {
+            type: "StripePermissionError",
+            statusCode: 403,
+          });
+        })
+        .mockResolvedValue({ id: "in_alpha1" });
+
+    const asked = {
+      account: "acct_alpha1",
+      invoiceId: "in_alpha1",
+      timeoutMs: 5000,
+    };
+
+    const inTime = refusedAfter(3000);
+
+    await expect(
+      createInvoiceReader({
+        invoices: { retrieve: inTime, listLineItems: vi.fn() },
+      }).retrieveInvoiceWithPayments(asked),
+    ).resolves.toEqual({ id: "in_alpha1" });
+    expect(inTime.mock.calls.map((call) => call[2])).toEqual([
+      { stripeAccount: "acct_alpha1", timeout: 5000 },
+      { stripeAccount: "acct_alpha1", timeout: 2000 },
+    ]);
+
+    const late = refusedAfter(5000);
+
+    await expect(
+      createInvoiceReader({
+        invoices: { retrieve: late, listLineItems: vi.fn() },
+      }).retrieveInvoiceWithPayments(asked),
+    ).rejects.toThrow("invoice_read_deadline_passed");
+    expect(late).toHaveBeenCalledOnce();
   });
 
   it("refuses an invoice other than the one asked for", async () => {
