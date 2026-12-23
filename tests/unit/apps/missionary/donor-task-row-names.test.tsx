@@ -1,32 +1,46 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { answerTaskRead, renderWithQueries } from "./task-server";
+import type { Task } from "@asym/lib/hooks/use-tasks";
 
 const tasks = vi.hoisted(() => ({
   completeTask: vi.fn(),
   reopenTask: vi.fn(),
 }));
 
-const rows = [
+const row: Task = {
+  id: "task-anna",
+  title: "Call Anna",
+  status: "not_started",
+  task_type: "call",
+  donor_id: "donor-anna",
+  priority: "none",
+  sort_key: 0,
+  is_auto_generated: false,
+  created_at: "2026-10-01T00:00:00.000Z",
+  updated_at: "2026-10-01T00:00:00.000Z",
+};
+
+const rows: Task[] = [
+  row,
   {
-    id: "task-anna",
-    title: "Call Anna",
-    status: "not_started",
-    task_type: "call",
-  },
-  {
+    ...row,
     id: "task-ben",
     title: "Email Ben",
     status: "in_progress",
     task_type: "email",
+    sort_key: 1,
   },
   {
+    ...row,
     id: "task-cara",
     title: "Thank Cara",
     status: "completed",
     task_type: "thank_you",
     completed_at: "2026-10-03T00:00:00.000Z",
+    sort_key: 2,
   },
 ];
 
@@ -50,18 +64,10 @@ function offlineRequest(path: string, init?: RequestInit) {
     });
   }
 
-  if (request === "GET /api/missionary/tasks?donorId=donor-anna") {
-    return Response.json({
-      tasks: rows.map((task, index) => ({
-        ...task,
-        donor_id: "donor-anna",
-        priority: "none",
-        sort_key: index,
-        is_auto_generated: false,
-        created_at: "2026-10-01T00:00:00.000Z",
-        updated_at: "2026-10-01T00:00:00.000Z",
-      })),
-    });
+  const read = answerTaskRead(path, init?.method, rows);
+
+  if (read) {
+    return read;
   }
 
   const target = rows.find(
@@ -105,7 +111,7 @@ afterEach(() => {
 });
 
 test("names each active task's actions menu for its own task", async () => {
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  renderWithQueries(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
 
   const anna = screen.getByRole("button", { name: "Actions for Call Anna" });
@@ -121,7 +127,7 @@ test("names each active task's actions menu for its own task", async () => {
 // A real checkbox: the name stays put and the checked state says whether the
 // task is complete, so unchecking a finished task is what reopens it.
 test("names the completion checkbox the same way for active and completed tasks", async () => {
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  renderWithQueries(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
 
   const active = screen.getByRole("checkbox", {

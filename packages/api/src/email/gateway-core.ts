@@ -37,6 +37,11 @@ export type MailPurpose =
   | "auth_address_changed"
   | "auth_account_claim";
 
+const RECEIPT_PURPOSES: ReadonlySet<MailPurpose> = new Set([
+  "receipt",
+  "updated_receipt",
+]);
+
 export type MailSourceKind =
   | "staged_gift"
   | "receipt_snapshot"
@@ -208,6 +213,7 @@ export interface MailDependencies {
     email: string;
     donorId: string | null;
     everyDonorAtAddress?: boolean;
+    receipt?: boolean;
   }) => Promise<EmailConsentRecord>;
   audit?: (entry: SuppressionAuditEntry) => Promise<void>;
   now?: () => Date;
@@ -278,6 +284,7 @@ export function buildMailDependencies(
         email: input.email,
         donorId: input.donorId,
         everyDonorAtAddress: input.everyDonorAtAddress === true,
+        receipt: input.receipt === true,
         messageType: "transactional",
       }),
     audit: suppressionAudit(supabaseAdmin),
@@ -634,6 +641,10 @@ function consentInput(request: MailRefusal): ConsentInput {
 
   if (request.recipient.kind === "typed") {
     input.everyDonorAtAddress = true;
+  }
+
+  if (RECEIPT_PURPOSES.has(request.purpose)) {
+    input.receipt = true;
   }
 
   return input;

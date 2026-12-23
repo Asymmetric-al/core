@@ -30,7 +30,7 @@ const MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
 const LATER_ROLLBACKS = [
   "rollback_20270350080000_al695_checkout_terms.sql",
-  "rollback_20270326510000_al695_monthly_signup_purpose.sql",
+  "rollback_20270356610000_al695_monthly_signup_purpose.sql",
 ];
 
 const transactionBody = (file: string) => {

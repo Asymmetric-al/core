@@ -304,13 +304,14 @@ function serviceKey() {
         {
           id: PROFILE,
           user_id: USER,
-          email: "operator@example.test",
+          email: "operator.before@example.test",
           display_name: "Operator",
           full_name: null,
           tenant_id: TENANT,
         },
       ],
     },
+    logins: [{ id: USER, email: "operator@example.test" }],
   });
 }
 

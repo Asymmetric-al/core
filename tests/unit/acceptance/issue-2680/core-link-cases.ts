@@ -97,6 +97,20 @@ export const CORE_LINK_CASES: CoreLinkCase[] = [
     fundIds: [LINK_FUND],
   },
   { href: "/give/monthly", ...none },
+  { ...none, href: "/missionaries", pagePaths: ["/missionaries"] },
+  { ...none, href: "/Missionaries/", pagePaths: ["/missionaries"] },
+  {
+    ...none,
+    href: "/en/missionaries",
+    pagePaths: ["/en/missionaries", "/missionaries"],
+  },
+  { ...none, href: "/missionaries/x" },
+  { ...toWorker, href: `/missionaries/${LINK_WORKER}` },
+  {
+    ...toWorker,
+    href: `/en/missionaries/${LINK_WORKER}`,
+    pagePaths: [`/en/missionaries/${LINK_WORKER}`],
+  },
   { ...none, href: "/donate", pagePaths: ["/donate"] },
   { ...none, href: "/donate/monthly", pagePaths: ["/donate/monthly"] },
   {

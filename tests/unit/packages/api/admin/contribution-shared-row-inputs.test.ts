@@ -1081,7 +1081,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
         twenty_record_id: null,
       },
       corrections: correctionsByDonationId.get("donation-1"),
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: null },
+      hasProviderCharge: true,
     });
 
     // The acceptance criterion: same gift, same shared field values.

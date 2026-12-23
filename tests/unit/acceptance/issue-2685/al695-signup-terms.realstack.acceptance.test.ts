@@ -16,7 +16,7 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import { monthlyKit } from "./al695-signup-terms-harness";
 
-const MIGRATION = "20270326510000_al695_monthly_signup_purpose.sql";
+const MIGRATION = "20270356610000_al695_monthly_signup_purpose.sql";
 
 const LATER = "20270350080000_al695_checkout_terms.sql";
 

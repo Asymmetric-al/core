@@ -11,6 +11,10 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { DashboardHome } from "../../../packages/missionary/components/dashboard-home";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+} from "../apps/missionary/task-server";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../packages/database/hooks/missionary-portal";
 
 const transport = vi.fn(async (path: string, init: RequestInit) => {
@@ -19,6 +23,10 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
     path === "/api/missionaries/explicit-fixture/metrics?months=25"
   ) {
     return Response.json({ currency: "USD", donations: [] });
+  }
+
+  if (isTaskCountsRead(path, init.method)) {
+    return taskCountsAnswer(path, []);
   }
 
   throw new Error(`Unexpected dashboard request: ${path}`);
@@ -93,7 +101,6 @@ function setup(updates: Update[] = creationUpdates) {
   const client = getQueryClient();
   client.setQueryData(["missionary", "portal"], {
     support: null,
-    tasks: [],
     ministryUpdates: updates.map(update),
   });
   client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, 0);

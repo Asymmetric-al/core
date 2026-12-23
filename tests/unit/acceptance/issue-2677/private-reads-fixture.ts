@@ -634,6 +634,8 @@ async function seedMessages(db: pg.Client) {
 
   await insertRow(db, "audit_logs", {
     ...tenant,
+    action: "'staged_gift_posted'",
+    resource_id: quoted("staged"),
     details: `'{"amount":${GIFT_CENTS}}'::jsonb`,
   });
   await insertRow(db, "notification_queue", {

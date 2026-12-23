@@ -59,20 +59,12 @@ export const POST = withOperation(
       );
 
       if (error) {
-        return rpcErrorResponse(
-          error,
-          "Failed to close organization-level fund.",
-          requestId,
-        );
+        return rpcErrorResponse(error, "Failed to close fund.", requestId);
       }
 
       return noStoreJson({ fund: data, requestId });
     } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to close organization-level fund.",
-        requestId,
-      );
+      return toErrorResponse(error, "Failed to close fund.", requestId);
     }
   },
   { capability: ORGANIZATION_FUNDS_CAPABILITY },

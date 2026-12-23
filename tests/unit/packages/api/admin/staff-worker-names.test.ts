@@ -17,6 +17,10 @@ import {
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
+  staffGiftReaderResponse,
+  staffGiftReaderRows,
+} from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
+import {
   standardWorker,
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
@@ -287,6 +291,17 @@ async function answer(url: URL, request: Request): Promise<Response> {
   if (url.pathname.includes("/rpc/") && !giftList) {
     if (name === "crm_missionary_labels") {
       return Response.json(loginLabels(await request.json()));
+    }
+
+    const gifts = staffGiftReaderRows(
+      name,
+      await request.json(),
+      Object.fromEntries(tables),
+      TENANT,
+    );
+
+    if (gifts) {
+      return staffGiftReaderResponse(gifts, request.headers);
     }
 
     if (!NO_ANSWER.has(name)) {

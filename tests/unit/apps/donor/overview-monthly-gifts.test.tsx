@@ -43,6 +43,7 @@ const donor = {
   preferredLanguage: "en",
   doNotContact: false,
   doNotEmail: false,
+  newsOptOut: false,
   givingPreferences: {},
   address: null,
   stripeCustomerConfigured: false,

@@ -173,8 +173,10 @@ below record the set as #2256 froze it, not current authorization:
     and names no profile, so it leaves the set.
   - `eve_notification_recipient_eligible`: added by the Eve human
     commands, B (AL-2681, `20261224020000`): a live administrator of the
-    tenant (a staff row with the flag) whose profile has an email, and since
-    AL-2910 whose login is on the platform operator list. The recipient
+    tenant (a staff row with the flag) who has an email, and since AL-2910 whose
+    login is on the platform operator list. Since `20270318010000`
+    (AL-2671) the email is the login's current address, not the profile's
+    copy. The recipient
     command, the trigger above and the notification worker's read ask it; it
     names profiles beside the membership's `tenant_id` and reads no
     profile's tenant.
@@ -212,6 +214,19 @@ below record the set as #2256 froze it, not current authorization:
     `profiles.tenant_id` (checked lexically for qualified `profiles.tenant_id`
     references by `profilesTenantIdReads(...)` in `issue-2256`, which is not an
     exhaustive proof against unqualified references).
+  - `posted_gift_change_history` (AL-2671 R30c, `20270329010000`; DEFINER, in
+    `private`): a posted gift's change history, run only by `tenant_guard`
+    through `read_contribution_change_approvals` for finance and tenant
+    administrators. It names a correction's author from `profiles.first_name`
+    and `last_name` by `user_id`, only when `authz.memberships` holds a row of
+    that login in the tenant, and never reads `profiles.tenant_id` (checked by
+    the same lexical probe in `issue-2256`).
+  - `worker_known_names` (`private`; AL-2671, `20270326010000`): the names
+    Core holds for the workers it is asked about, read by the publish check
+    and by the alias rule. It reaches a profile through the Party's account
+    link in the tenant it is given, by the link's login, reads the profile's
+    names only and never reads `profiles.tenant_id`; only its owner may
+    execute it.
   - `donor_own_donations`, `update_donor_portal_profile`, and
     `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the

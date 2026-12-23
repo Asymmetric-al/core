@@ -516,6 +516,34 @@ export function serviceClient(url: string, session?: SessionContext) {
   return { from, rpc };
 }
 
+export async function receiptAuditRequest(
+  url: string,
+  serviceKey: string,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) {
+  const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+  const headers = new Headers(init?.headers);
+
+  if (
+    origin !== FAKE_SUPABASE_URL ||
+    init?.method !== "POST" ||
+    pathname !== "/rest/v1/rpc/record_export_audit" ||
+    searchParams.size !== 0 ||
+    headers.get("apikey") !== serviceKey ||
+    headers.get("authorization") !== `Bearer ${serviceKey}`
+  ) {
+    throw new Error("Expected the audit writer's one command");
+  }
+
+  const { data, error } = await serviceClient(url).rpc(
+    "record_export_audit",
+    readRow(await new Response(init.body).json()),
+  );
+
+  return error ? Response.json(error, { status: 400 }) : Response.json(data);
+}
+
 type ReceiptData = {
   from: ReturnType<typeof serviceClient>["from"];
   rpc: (
@@ -588,15 +616,14 @@ const access = {
     ],
     commands: [
       ...deliveryCommands,
+      "tenant_login_emails",
       "mail_receipt_clock",
       "receipt_resend_authorized",
     ],
   },
   detail: {
     tables: [
-      "donations",
       "donors",
-      "donor_pledges",
       "staged_gifts",
       "posted_gifts",
       "staged_gift_allocations",
@@ -607,13 +634,14 @@ const access = {
       "contribution_corrections",
       "contribution_correction_requests",
       "contribution_receipt_delivery_policies",
-      "audit_logs",
-      "email_send_logs",
     ],
     commands: [
       "staff_contribution_list",
       "staff_staged_gift_holds",
       "staff_receipt_delivery_states",
+      "staff_contribution_agreement",
+      "staff_gift_receipt_attempt",
+      "staff_gift_command_history",
     ],
   },
   settings: {
@@ -1325,6 +1353,7 @@ export function mailDeps(
         email: input.email,
         donorId: input.donorId,
         everyDonorAtAddress: input.everyDonorAtAddress === true,
+        receipt: input.receipt === true,
         messageType: "transactional",
       });
     },

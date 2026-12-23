@@ -2,10 +2,14 @@
 
 import { serveWorkspace } from "../../layout-shell";
 import {
+  answerTaskRead,
+  isTaskViewRead,
+  renderLoaded,
+} from "../../task-server";
+import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -55,10 +59,14 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
   serveWorkspace("missionary-1", (path, init) => {
-    if (path === "/api/missionary/tasks?" && init.method === "GET") {
-      reads();
+    const read = answerTaskRead(path, init.method, [task]);
 
-      return Response.json({ tasks: [task] });
+    if (read) {
+      if (isTaskViewRead(path, init.method)) {
+        reads();
+      }
+
+      return read;
     }
 
     writes(path, init);
@@ -69,9 +77,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 test("names the actual task page's icon-only view and refresh controls", async () => {
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
 
   expect(screen.getByRole("button", { name: "Board view" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "List view" })).toBeTruthy();
@@ -79,9 +85,7 @@ test("names the actual task page's icon-only view and refresh controls", async (
 });
 
 test("exposes the selected view while switching the actual task page content", async () => {
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
 
   const board = screen.getByRole("button", {
     name: "Board view",
@@ -119,9 +123,7 @@ test("exposes the selected view while switching the actual task page content", a
 });
 
 test("offers the two views as one named group with a single tab stop and arrow keys", async () => {
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
 
   const group = screen.getByRole("group", { name: "Task view" });
   const views = within(group).getAllByRole("button");
@@ -147,9 +149,7 @@ test("offers the two views as one named group with a single tab stop and arrow k
 });
 
 test("keeps the current view selected when its own control is activated again", async () => {
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
   const board = screen.getByRole("button", { name: "Board view" });
   const list = screen.getByRole("button", { name: "List view" });
 
@@ -168,9 +168,7 @@ test("keeps the current view selected when its own control is activated again", 
 });
 
 test("keeps the named refresh control connected to the existing task refresh", async () => {
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh tasks" }));
@@ -189,9 +187,7 @@ function figure(label: string) {
 // One control filters the list. The summary figures report counts; the tabs
 // filter, and use the same words as the figures.
 test("filters with the tabs only, while the summary figures just report", async () => {
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
 
   expect(figure("Open")).toBe("1");
   expect(figure("Done")).toBe("0");
@@ -224,16 +220,14 @@ test("filters with the tabs only, while the summary figures just report", async 
 });
 
 test("uses the same page header as the other missionary pages", async () => {
-  const { container } = await act(async () => render(<TasksPage />));
+  const { container } = await renderLoaded(<TasksPage />);
 
   expect(screen.getByRole("heading", { level: 1, name: "Tasks" })).toBeTruthy();
   expect(container.querySelector('[data-slot="page-shell-header"]')).toBeNull();
 });
 
 test("leaves no empty filter row when nothing is filtered", async () => {
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
 
   expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
   const search = screen.getByRole("textbox", { name: "Search" });
@@ -243,9 +237,7 @@ test("leaves no empty filter row when nothing is filtered", async () => {
 
 test("opens on the list on phones, where the board would scroll sideways", async () => {
   media.phone = true;
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
   expect(
     screen
       .getByRole("button", { name: "List view" })

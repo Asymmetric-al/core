@@ -5023,6 +5023,27 @@ describe("every-policy snapshot (AL-2671 lane A3, B1-S4)", () => {
   });
 });
 
+describe("locked-column snapshot (AL-2671)", () => {
+  it("are read by the column's effective privilege, which a table grant and a grant to PUBLIC also give", () => {
+    const start = TENANT_RLS_CATALOG_SQL.indexOf("'locked_read_columns', ");
+
+    const sql = TENANT_RLS_CATALOG_SQL.slice(
+      start,
+      TENANT_RLS_CATALOG_SQL.indexOf("'policies', coalesce((", start),
+    );
+
+    expect(start).toBeGreaterThan(-1);
+    expect(sql).toContain(
+      "has_column_privilege(g.r, a.attrelid, a.attnum, 'SELECT')",
+    );
+    expect(sql).toContain("array['authenticated', 'anon']");
+
+    for (const column of tenantRlsCatalog.LOCKED_READ_COLUMNS) {
+      expect(sql).toContain(`'${column}'`);
+    }
+  });
+});
+
 describe("same-tenant keys validation (AL-2671)", () => {
   const compositeRef = (convalidated: boolean) => ({
     table: "public.follower_requests",
