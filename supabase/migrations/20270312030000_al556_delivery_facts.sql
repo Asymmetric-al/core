@@ -58,7 +58,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270277100000_al556_delivery_facts.sql. The history stops
+-- Down: rollback_20270312030000_al556_delivery_facts.sql. The history stops
 -- moving and keeps every fact, so the columns stay. This file can run again.
 
 BEGIN;

@@ -29,10 +29,10 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 
-const FORWARD = "supabase/migrations/20270277100000_al556_delivery_facts.sql";
+const FORWARD = "supabase/migrations/20270312030000_al556_delivery_facts.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270277100000_al556_delivery_facts.sql";
+  "supabase/migrations/rollback_20270312030000_al556_delivery_facts.sql";
 
 const DIGEST = "a".repeat(64);
 
