@@ -85,7 +85,6 @@ const cases = [
     "tests/integration/api-contract/contract.test.ts",
     "packages/api/tests/oracles/contract.oracle.ts",
     "packages/auth/tests/oracles/contract.oracle.ts",
-    "tests/unit/acceptance/issue-2206/probe/contract.probe.ts",
   ].map(
     (file) =>
       [
@@ -247,21 +246,12 @@ const oracles = "packages/{api,auth}/tests/oracles/**/*.oracle.ts";
 const rootGlobs = [unitTests, apiTests, "packages/auth/**/*.test.ts"];
 
 const contract = "tests/integration/api-contract/**/*.test.ts";
-const locale = "tests/unit/acceptance/issue-2206/probe/*.probe.ts";
 
 const liveConfigs = new Map([
   ["vitest.config.mts", rootGlobs],
   ["tests/integration/api-contract/vitest.config.mts", [contract, unitTests]],
   ["packages/api/vitest.oracle.config.mjs", [oracles]],
   ["packages/auth/vitest.oracle.config.mjs", [oracles]],
-  [
-    "tests/unit/acceptance/issue-2068/mutation/vitest.mutation.config.mts",
-    rootGlobs,
-  ],
-  [
-    "tests/unit/acceptance/issue-2206/probe/vitest.locale.config.mts",
-    [...rootGlobs, locale],
-  ],
 ]);
 
 test(

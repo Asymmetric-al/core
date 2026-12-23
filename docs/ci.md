@@ -550,8 +550,11 @@ Turbo hashes the Sentry build inputs.
 environment for `admin`, `donor`, and `missionary`. It does not print values.
 
 `verify:backup-restore` runs `pg_dump` and `pg_restore` between disposable
-Postgres containers and reports restored row counts and marker ranges. It must
-not be pointed at production data.
+Postgres containers and reports restored row counts and marker ranges. With
+`-- --database-url-env <NAME>` it restores a migrated database of this machine
+into a new container and compares schema, migrations and rows
+([runbook](./ops/scale-observability-reliability.md#backup-and-restore-proof)).
+It must not be pointed at production data.
 
 ### CRM production cutover gate
 
@@ -790,7 +793,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 All five jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
-- Three jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689. Issue 2681 holds about half of the files, so it is divided. `migrate-program-1` runs issues 2670 through 2674 and the 2681 files that do not start with `w`. `migrate-program-2` runs 2675 through 2679 and 2682 through 2689. `migrate-program-3` runs 2680 and the 2681 files that start with `w`. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
+- Three jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689. Issue 2681 holds about half of the files, so it is divided. `migrate-program-1` runs issues 2670 through 2674 and the 2681 files that do not start with `w`. `migrate-program-2` runs 2675 through 2679 and 2682 through 2689. The suite of issue 2683 there also starts Postgres containers: it restores the job's migrated and seeded database into a new server. `migrate-program-3` runs 2680 and the 2681 files that start with `w`. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
 - The split follows measured test time. On 22 December 2026 the per-file medians of nine `develop` and queue runs added up to 314, 631 and 1,316 seconds for the former split by issue range, and project 754, 664 and 842 seconds for this one. The former split's third job was the last required result in every queue run read. When one job again takes far longer than the others, measure per file and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
@@ -1086,7 +1089,7 @@ Three jobs start in parallel on independent stacks. `local-supabase` runs the re
   even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
 - Each job first reserves ports 54320-54329, where the stack listens. Without that, Linux can give one of them to an outgoing download, and the stack cannot start while that connection is open or lingers after it closes.
 - Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
-- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher. Issue 2269's separately provisioned PostgREST sign-off remains manual.
+- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher.
 - _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
 - After setup, proofs run when the stack and PostgreSQL client succeeded and the job is still active. Browser journeys also require a successful Chromium install. The suite runner uses one Vitest worker and continues after a failed invocation, then returns failure if any suite failed. Each job keeps its failure logs and uploads its own artifact.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".

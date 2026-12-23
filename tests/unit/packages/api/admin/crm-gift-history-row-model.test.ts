@@ -117,6 +117,7 @@ describe("admin/crm/gift-history-row-model", () => {
     const pendingCorrection = giftRow({
       id: "pending-correction",
       correctionState: "pending",
+      crmPostStatus: "blocked",
     });
 
     const failedCrmPost = giftRow({
@@ -124,8 +125,16 @@ describe("admin/crm/gift-history-row-model", () => {
       crmPostStatus: "failed",
     });
 
+    const failedPayment = giftRow({
+      id: "failed-payment",
+      paymentStatus: "failed",
+      crmPostStatus: "failed",
+    });
+
+    const gifts = [cleanGift, pendingCorrection, failedCrmPost, failedPayment];
+
     const pendingResult = deriveGiftHistoryRows({
-      gifts: [cleanGift, pendingCorrection, failedCrmPost],
+      gifts,
       filtersSort: {
         ...defaultFiltersSort,
         issue: "pending_correction",
@@ -133,7 +142,7 @@ describe("admin/crm/gift-history-row-model", () => {
     });
 
     const needsAttentionResult = deriveGiftHistoryRows({
-      gifts: [cleanGift, pendingCorrection, failedCrmPost],
+      gifts,
       filtersSort: {
         ...defaultFiltersSort,
         issue: "needs_attention",
@@ -143,7 +152,10 @@ describe("admin/crm/gift-history-row-model", () => {
     expect(pendingResult.map((row) => row.id)).toEqual(["pending-correction"]);
     expect(needsAttentionResult.map((row) => row.id)).toEqual([
       "pending-correction",
-      "failed-crm-post",
+      "failed-payment",
     ]);
+    expect(
+      deriveGiftHistoryRows({ gifts, filtersSort: defaultFiltersSort }),
+    ).toContainEqual(failedCrmPost);
   });
 });

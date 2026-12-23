@@ -561,7 +561,6 @@ function apiPost(fixture: {
     },
     user_liked: false,
     user_prayed: false,
-    user_fired: false,
   };
 }
 
@@ -1303,6 +1302,9 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await hydrated(page, firstName);
       await expect(firstName).toHaveValue("Avery");
       await expect(lastName).toHaveValue("Brooks");
+      await expect(
+        form.getByRole("group", { name: "Sign-in email" }),
+      ).toContainText("hermetic-donor@example.test");
       await expect(firstName).not.toHaveAttribute("readonly", "");
 
       // Enter in a field submits the form once.
@@ -1455,10 +1457,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         timeout: 60_000,
       });
       await expect(retry).toHaveText("Try again");
-      await expect(more).toContainText("Updates couldn’t load right now.");
+      await expect(more).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+        1,
+      );
       await expect(
-        more.getByRole("button", { name: "Try again" }),
-      ).toBeVisible();
+        latest.getByRole("link", { name: "Go to Updates" }),
+      ).toHaveAttribute("href", "/donor-dashboard/feed");
       const failedLoads = feedRequests.length;
       expect(failedLoads).toBe(4);
       await snap(
@@ -1470,8 +1475,6 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         await axeViolations(page, testInfo, "donor-overview-updates-error"),
       ).toEqual([]);
 
-      // Try again from the keyboard: it keeps focus while the retry runs,
-      // and both cards show the one shared retry.
       await heading.click();
       await tabTo(page, retry);
       feedLoads = true;
@@ -1480,9 +1483,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(retry).toHaveText("Trying again…");
       await expect(retry).toBeFocused();
       await expect(retry).toHaveAttribute("aria-disabled", "true");
+      await expect(more).toHaveCount(0);
       await expect(
-        more.getByRole("button", { name: "Trying again…" }),
-      ).toBeVisible();
+        page.getByRole("button", { name: "Trying again…" }),
+      ).toHaveCount(1);
       await expect.poll(() => feedRequests.length).toBe(failedLoads + 1);
       // Pressing it again while it retries sends nothing more.
       await page.keyboard.press("Enter");

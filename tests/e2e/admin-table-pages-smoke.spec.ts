@@ -224,7 +224,7 @@ async function expectMissionControlChrome(page: Page) {
   const brand = page.getByRole("link", { name: /Mission Control/i });
 
   const mobileSearch = page.getByRole("banner").getByRole("button", {
-    name: "Open Mission Control search",
+    name: "Search pages in Mission Control",
     exact: true,
   });
 

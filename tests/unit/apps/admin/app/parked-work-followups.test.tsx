@@ -424,6 +424,16 @@ function sentDecisions() {
     );
 }
 
+function parkedUntilDecided(
+  item: Record<string, string | number | boolean | undefined>,
+  decisions = 1,
+) {
+  return Response.json({
+    items: sentDecisions().length < decisions ? [item] : [],
+    next: null,
+  });
+}
+
 type Queue = ReturnType<typeof show>;
 
 async function openDecision(ui: Queue, name?: string) {
@@ -464,18 +474,13 @@ function holdCollection(collectedAmount: number, collectedCurrency: string) {
       return Response.json(["field", "water", "ada"]);
     }
 
-    return Response.json({
-      items: [
-        {
-          ...operation,
-          requiresLines: true,
-          amount: 10_300,
-          currency: "usd",
-          collectedAmount,
-          collectedCurrency,
-        },
-      ],
-      next: null,
+    return parkedUntilDecided({
+      ...operation,
+      requiresLines: true,
+      amount: 10_300,
+      currency: "usd",
+      collectedAmount,
+      collectedCurrency,
     });
   });
 }
@@ -527,6 +532,7 @@ test("keeps Save disabled until the allocations equal the verified capture, then
   allocate(ui, 1, "28.05");
   fireEvent.click(save);
   await ui.findByText("Verified outcome recorded.");
+  await ui.findByText("No parked payments.");
   expect(sentDecisions()).toEqual([
     {
       kind: "operation",
@@ -564,6 +570,7 @@ test("reads a yen collection in whole yen and sends a missionary's line as a mis
   await choose(ui, 0, "Missionary", "Ada Field");
   fireEvent.click(save);
   await ui.findByText("Verified outcome recorded.");
+  await ui.findByText("No parked payments.");
   expect(sentDecisions()).toMatchObject([
     { lines: [{ missionary_id: "ada", amount: 7805 }] },
   ]);
@@ -577,18 +584,16 @@ test("sends the same reviewed retry again after a refusal", async () => {
         : Response.json({ outcome: "retried" });
     }
 
-    return Response.json({
-      items: [
-        {
-          ...operation,
-          state: "dead_letter",
-          generation: 3,
-          evidenceStatus: undefined,
-          evidenceEventId: undefined,
-        },
-      ],
-      next: null,
-    });
+    return parkedUntilDecided(
+      {
+        ...operation,
+        state: "dead_letter",
+        generation: 3,
+        evidenceStatus: undefined,
+        evidenceEventId: undefined,
+      },
+      2,
+    );
   });
   const ui = show();
   await openDecision(ui, "Retry operation");
@@ -596,6 +601,7 @@ test("sends the same reviewed retry again after a refusal", async () => {
   await ui.findByText("Review the evidence.");
   fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
   await ui.findByText("Operation queued for retry.");
+  await ui.findByText("No parked payments.");
 
   const decision = {
     kind: "operation",
@@ -613,21 +619,17 @@ test("abandons a cancellation with the signed payment that overtook it", async (
   request.mockImplementation(async (_url, options) =>
     options?.method === "POST"
       ? Response.json({ outcome: "abandoned" })
-      : Response.json({
-          items: [
-            {
-              ...operation,
-              state: "dead_letter",
-              requestKind: "cancel_payment",
-            },
-          ],
-          next: null,
+      : parkedUntilDecided({
+          ...operation,
+          state: "dead_letter",
+          requestKind: "cancel_payment",
         }),
   );
   const ui = show();
   await openDecision(ui);
   fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
   await ui.findByText("Operation abandoned.");
+  await ui.findByText("No parked payments.");
   expect(sentDecisions()).toEqual([
     {
       kind: "operation",

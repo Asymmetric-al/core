@@ -213,6 +213,35 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   pass. This holds for every contributor. The same rule governs a law in an
   oracle file (`docs/ai/rules/oracles.md`).
 
+## What a browser runner hands the servers it starts
+
+A browser runner never hands an app server its own environment: a login shell
+may hold live provider credentials (FR-106). `scripts/e2e/server-env.mjs`
+builds every such environment from an allowlist, and the caller names
+everything else:
+
+- `playwrightServerEnv(values)` is the `env` of a Playwright `webServer`.
+  Playwright adds its own `process.env` under that `env`, so this one also
+  unsets every name it does not pass; leaving a name out is not enough.
+- `testRunEnv(values)` is for the Playwright process a runner starts.
+  `serverEnv(values)` is for a server a script starts itself.
+- `appSettings()` offers the shell's test settings for the apps, and
+  `localStackKeys()` the Supabase keys, only beside a
+  `NEXT_PUBLIC_SUPABASE_URL` on this machine. A `PAYLOAD_DATABASE_URI` that is
+  not on this machine is never passed.
+- A shell launcher starts its app with
+  `node scripts/run-with-ci-env.mjs --app-server[=<NAME,...>] -- <command>`,
+  which names the further variables the app needs.
+
+A server that needs one more setting gets it by name: in the caller's values,
+or in `appSettings()` when every runner should offer it. A provider key goes
+only through an opt-in the runner names, as `GIVING_STRIPE_TEST_PROOF=1` does.
+`tests/unit/e2e/server-env.test.ts` and
+`tests/unit/scripts/browser-runner-env.test.ts` start each environment with
+planted credentials and fail on any that arrives. The apps still read the
+repository's `.env.local` themselves; that file is yours to keep free of live
+keys.
+
 ## The tenant-address specs on production builds
 
 `tests/e2e/admin-tenant-address.spec.ts` and
@@ -222,8 +251,8 @@ every tenant, holding no tenant; sign-in through the form; the D-19 guard on a
 server bound to `127.0.0.1`) runs only on production builds:
 `bun run test:e2e:tenant-address:production [admin|missionary] [-- <playwright args>]`
 (`scripts/e2e/tenant-address-production.sh`). It builds each app against the
-Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database
-migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
+Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
+this machine, migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
 extra production builds and a Payload database in a job of its own.
 
 ## The content policy on production builds

@@ -6,9 +6,9 @@ import {
   updateDonorDetails,
 } from "../../../../../../apps/missionary/app/donors/donor-mutation-client";
 
-import type { EditDonorFormValues } from "../../../../../../apps/missionary/app/donors/edit-donor-form-model";
+import type { EditDonorPatch } from "../../../../../../apps/missionary/app/donors/edit-donor-form-model";
 
-const donorFormValues: EditDonorFormValues = {
+const donorFormValues: EditDonorPatch = {
   name: "Ada Lovelace",
   phone: "",
   mobile: "",

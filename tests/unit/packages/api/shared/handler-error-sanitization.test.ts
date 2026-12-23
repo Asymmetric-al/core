@@ -4,18 +4,9 @@ import {
 } from "../admin/organization-funds-fixture";
 import { z } from "zod";
 import { NextRequest } from "next/server";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
 import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
-import { POST as cleanupDemoUsersPOST } from "../../../../../packages/api/src/auth/cleanup-demo-users";
 import { GET as postCommentsGET } from "../../../../../packages/api/src/posts/comments";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
@@ -23,13 +14,6 @@ const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
 const TARGET_ROW = "00000000-0000-4000-8000-00000000a0a3";
 const POST_ID = "50000000-0000-4000-8000-000000000001";
 const OTHER_POST_ID = "50000000-0000-4000-8000-000000000002";
-const DEMO_USER_ID = "60000000-0000-4000-8000-000000000001";
-const OTHER_USER_ID = "60000000-0000-4000-8000-000000000002";
-
-vi.hoisted(() => {
-  vi.stubEnv("CRON_SECRET", "cron-secret-value");
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-cleanup");
-});
 
 const transport = vi.fn<typeof fetch>();
 
@@ -411,157 +395,4 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       consoleSpy.mockRestore();
     }
   });
-
-  it("POST /api/auth/cleanup-demo-users never leaks raw listUsers or deleteUser database error text or logs raw error details", async () => {
-    const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
-
-    try {
-      transport.mockImplementation(async (input, init) => {
-        const call = new Request(input, init);
-        const url = new URL(call.url);
-
-        if (
-          url.origin !== "http://127.0.0.1:54321" ||
-          call.headers.get("authorization") !== "Bearer fixture-cleanup" ||
-          call.method !== "GET" ||
-          url.pathname !== "/auth/v1/admin/users"
-        ) {
-          throw new Error(`Unexpected admin request ${url}`);
-        }
-
-        return Response.json(
-          {
-            code: "XX000",
-            message: 'relation "auth.users" permission failure',
-            details: "Key (email)=(secret@example.test) leaked",
-          },
-          { status: 400 },
-        );
-      });
-
-      const listFailRes = await cleanupDemoUsersPOST(
-        new Request("https://example.test/api/auth/cleanup-demo-users", {
-          method: "POST",
-          headers: { authorization: "Bearer cron-secret-value" },
-        }),
-      );
-
-      expect(listFailRes.status).toBe(500);
-      const listFailBody = await listFailRes.text();
-      expect(listFailBody).not.toContain("auth.users");
-      expect(listFailBody).not.toContain("secret@example.test");
-      expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain(
-        "secret@example.test",
-      );
-      expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain("auth.users");
-
-      consoleSpy.mockClear();
-      const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
-
-      const readCleanupTable = strictReadFetch({
-        account_links: [
-          { user_id: OTHER_USER_ID, party_id: "p-1", tenant_id: TENANT },
-          { user_id: OTHER_USER_ID, party_id: "p-2", tenant_id: OTHER_TENANT },
-        ],
-        missionaries: [
-          { id: "m-1", profile_id: OTHER_USER_ID, tenant_id: TENANT },
-          { id: "m-2", profile_id: OTHER_USER_ID, tenant_id: OTHER_TENANT },
-        ],
-        donors: [
-          { id: "d-1", profile_id: OTHER_USER_ID, tenant_id: TENANT },
-          { id: "d-2", profile_id: OTHER_USER_ID, tenant_id: OTHER_TENANT },
-        ],
-        profiles: [
-          { id: OTHER_USER_ID, tenant_id: TENANT },
-          {
-            id: "60000000-0000-4000-8000-000000000003",
-            tenant_id: OTHER_TENANT,
-          },
-        ],
-      });
-
-      transport.mockImplementation(async (input, init) => {
-        const call = new Request(input, init);
-        const url = new URL(call.url);
-
-        if (
-          url.origin !== "http://127.0.0.1:54321" ||
-          call.headers.get("authorization") !== "Bearer fixture-cleanup"
-        ) {
-          throw new Error(`Unexpected cleanup client ${url}`);
-        }
-
-        if (call.method === "GET" && url.pathname === "/auth/v1/admin/users") {
-          return Response.json({
-            users: [
-              {
-                id: DEMO_USER_ID,
-                email: "demo-old@example.test",
-                created_at: old,
-              },
-            ],
-          });
-        }
-
-        if (
-          call.method === "DELETE" &&
-          url.pathname === `/auth/v1/admin/users/${DEMO_USER_ID}`
-        ) {
-          return Response.json(
-            {
-              code: "23503",
-              message:
-                'update or delete on table "users" violates foreign key constraint "account_links_user_id_fkey"',
-              details: "Key (id)=(secret-id) is still referenced.",
-            },
-            { status: 400 },
-          );
-        }
-
-        if (
-          call.method === "POST" &&
-          url.pathname === "/rest/v1/rpc/user_membership_tenants"
-        ) {
-          z.strictObject({ p_user_id: z.literal(DEMO_USER_ID) }).parse(
-            await call.json(),
-          );
-
-          return Response.json([]);
-        }
-
-        if (
-          call.method === "GET" &&
-          /^\/rest\/v1\/(?:account_links|missionaries|donors|profiles)$/.test(
-            url.pathname,
-          )
-        ) {
-          return await readCleanupTable(input, init);
-        }
-
-        throw new Error(`Unexpected cleanup request ${url}`);
-      });
-
-      const delFailRes = await cleanupDemoUsersPOST(
-        new Request("https://example.test/api/auth/cleanup-demo-users", {
-          method: "POST",
-          headers: { authorization: "Bearer cron-secret-value" },
-        }),
-      );
-
-      expect(delFailRes.status).toBe(500);
-      const delFailBody = await delFailRes.text();
-      expect(delFailBody).not.toContain("account_links_user_id_fkey");
-      expect(delFailBody).not.toContain("secret-id");
-      const delLogged = JSON.stringify(consoleSpy.mock.calls);
-      expect(delLogged).not.toContain("secret-id");
-      expect(delLogged).not.toContain("account_links_user_id_fkey");
-      expect(delLogged).not.toContain("foreign key constraint");
-    } finally {
-      consoleSpy.mockRestore();
-    }
-  });
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
 });

@@ -99,9 +99,10 @@ generated `next-env.d.ts` out of version control.
 
 Each workspace typecheck depends on the root `typecheck:programs` task.
 That task uses the same TSRS launcher for the root configuration, scripts,
-tooling and central tests. The [program tests](../../tests/unit/scripts/typescript-root-programs.test.ts)
-also compile each of those programs in the unit matrix on same-repository
-pull requests, even when Turbo selects no workspace.
+tooling and central tests. The required `typecheck` job requests it by name on
+every pull request, even when Turbo selects no workspace. The
+[program test](../../tests/unit/scripts/typescript-root-programs.test.ts)
+holds the list of programs that task compiles.
 
 The Node programs `tsconfig.root.json`, `scripts/tsconfig.json` and
 `tooling/tsconfig.json` use Node types, ES2023 and ES2023.Intl without DOM,
