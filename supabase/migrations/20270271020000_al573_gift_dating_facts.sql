@@ -17,13 +17,12 @@
 --
 -- What a row says:
 --   settlement       a payment the provider settled. gift_method is card or
---                    ach only when the provider's own event names that one
---                    method; otherwise it is NULL, which means not known. For
---                    a monthly gift the event names the only method its
---                    invoice allowed. A payment that someone attached to the
---                    invoice by hand in Stripe can differ from that; its date
---                    is right all the same. The kind of card (credit, debit,
---                    prepaid) is not in the event and is not claimed.
+--                    ach only when the event's payment names that one method;
+--                    otherwise it is NULL, which means not known. A monthly
+--                    gift comes with an invoice. An invoice says which methods
+--                    it allows and not which one was used, so its gift_method
+--                    is NULL. The kind of card (credit, debit, prepaid) is not
+--                    in the event and is not claimed.
 --   source_recorded  a gift recorded outside Asym (ADR-IM-013). The date is
 --                    the source's own. No U.S. rule, time zone or tender is
 --                    claimed for it.
@@ -210,19 +209,17 @@ CREATE POLICY tenant_guard_isolation
   TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
--- The tender, from the provider's own payment object: a PaymentIntent or an
--- invoice. An object that allows several methods does not say which one the
--- giver used.
+-- The tender, from the provider's own payment (a PaymentIntent). One that
+-- allows several methods does not say which one the giver used. Neither does an
+-- invoice: a payment attached to it by hand can use a method its settings do
+-- not name.
 CREATE FUNCTION private.provider_gift_method(p_object JSONB)
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $$
-  SELECT CASE COALESCE(
-                p_object -> 'payment_method_types',
-                p_object #> '{payment_settings,payment_method_types}'
-              )
+  SELECT CASE p_object -> 'payment_method_types'
            WHEN '["card"]'::JSONB THEN 'card'
            WHEN '["us_bank_account"]'::JSONB THEN 'ach'
          END;
