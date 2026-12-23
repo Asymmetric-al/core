@@ -51,7 +51,7 @@ const splitPreview = z.strictObject({
   giftId: z.guid(),
   action: z.enum(["refund", "amount_correction"]),
   amountCents: wholeNumber.pipe(z.number().int().positive()),
-  revision: wholeNumber.pipe(z.number().int().nonnegative()),
+  revision: wholeNumber.pipe(z.int32().nonnegative()),
 });
 
 function result(data: Json, error: { code: string; message: string } | null) {

@@ -331,6 +331,7 @@ test("passes a preview to the staff session in cents and returns its lines", asy
 test.each([
   ["an unknown action", { action: "imported_void" }],
   ["a missing revision", { revision: "" }],
+  ["a revision no gift can have", { revision: "2147483648" }],
   ["a zero amount", { amountCents: "0" }],
   ["a part of a cent", { amountCents: "7.5" }],
   ["an exponent", { amountCents: "1e3" }],
