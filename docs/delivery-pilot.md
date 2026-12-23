@@ -201,4 +201,5 @@ Check each landed change for a revert or a corrective fix for seven days.
 This runs beside normal work and holds nothing back. On a lost test, a
 material regression, a permission or financial mismatch or an unexpected
 charge, revert the affected improvement and recheck the affected revisions.
-Leave post-merge checks, production and factory publication intact.
+Leave post-merge checks, production and the Samson workflow's publish step
+intact.

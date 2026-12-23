@@ -49,8 +49,8 @@ files included, and options SHALL NOT bring the acceptance directory back.
 ### Requirement: Each change runs the long tests once before it merges
 
 A same-repository pull request that does not target `production` SHALL run
-only the fast checks, the build its change calls for and the non-required
-reports. The merge queue SHALL run every long test that a required check
+only the fast checks, the build its change calls for, the unit tests that name
+a file it changed and the non-required reports. The merge queue SHALL run every long test that a required check
 stands for on the commit that lands, and a failure there SHALL stop the merge. The owner decided this on 2026-12-22 (AL-3450).
 
 #### Scenario: A same-repository pull request into develop
@@ -66,6 +66,26 @@ stands for on the commit that lands, and a failure there SHALL stop the merge. T
 - **WHEN** GitHub tests the queued commit
 - **THEN** every required check runs its work, and a skipped test job fails
   `ci-gate`
+
+### Requirement: A pull request passes the tests that name its changes before it joins the queue
+
+A pull request that defers the long tests SHALL run the tests it changed,
+every root unit test and oracle file that names a file it changed, and, when it
+changes app or package source, the tests that scan all of that source.
+`ci-gate` SHALL fail unless they succeeded. The search SHALL be the one authors
+run locally. The merge queue SHALL still run every test.
+
+#### Scenario: A change breaks a test that names it
+
+- **WHEN** a pull request into `develop` changes a file and a unit test that
+  names the file fails
+- **THEN** `ci-gate` fails on the pull request, which cannot join the queue
+
+#### Scenario: The whole suites run anyway
+
+- **WHEN** CI runs in the merge queue, on a push to `production`, by hand or
+  for a pull request into `production`
+- **THEN** the job is skipped and `ci-gate` requires the whole suites instead
 
 ### Requirement: Only same-repository pull requests outside production defer the long tests
 
@@ -188,9 +208,8 @@ run or a pull request.
 The unit-test job SHALL run every unit test file outside the acceptance
 directory on every event that runs the long tests, whatever the change is. It SHALL split them
 across parallel shards by the test runner's own shard assignment, so that
-together the shards run each of those files exactly once. A failing shard
-SHALL NOT cancel the others, and the CI gate SHALL pass only when every shard
-succeeded. No required status check SHALL be renamed.
+together the shards run each of those files exactly once. The CI gate SHALL
+pass only when every shard succeeded. No required status check SHALL be renamed.
 
 #### Scenario: A pull request changes only documents
 
@@ -206,12 +225,30 @@ succeeded. No required status check SHALL be renamed.
   exactly one shard
 - **AND** no acceptance file runs in any shard
 
-#### Scenario: One shard fails
+### Requirement: The merge queue learns of a failure early
 
-- **WHEN** one shard fails
+The unit-test shards SHALL start only after the type check succeeds. In the
+merge queue a failing shard SHALL cancel the others, so the changes queued
+behind it restart sooner. On every other event it SHALL NOT.
+
+#### Scenario: One shard fails outside the merge queue
+
+- **WHEN** one shard fails on a push to `production`, a manual run or a pull
+  request into `production`
 - **THEN** the other shards still run to completion and report their own
   failures
 - **AND** the CI gate fails
+
+#### Scenario: One shard fails in the merge queue
+
+- **WHEN** one shard fails for a queued commit
+- **THEN** the other shards are cancelled, and the CI gate fails when the other
+  jobs it needs have finished
+
+#### Scenario: The type check fails
+
+- **WHEN** the type check fails for a queued commit
+- **THEN** no shard starts and the CI gate fails without waiting for one
 
 ### Requirement: Required integration checks run in parallel where independent
 
