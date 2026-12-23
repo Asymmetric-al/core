@@ -51,12 +51,20 @@ export const change = z.object({
     .max(20),
 });
 
+export const skip = z.object({
+  sub_id: subscriptionId,
+  gift_date: z.iso.date(),
+  giving_tz: z.string().min(1),
+  confirm_only: z.boolean(),
+});
+
 export const methods = {
   create_subscription: "createSubscription",
   update_item_amount: "updateItemAmount",
   set_payment_method: "setPaymentMethod",
   cancel_subscription: "cancelSubscription",
   disable_invoice_auto_advance: "disableInvoiceAutoAdvance",
+  skip_occurrence: "skipOccurrence",
 } as const;
 
 export const operationOutcome = z.looseObject({ outcome: z.string() });

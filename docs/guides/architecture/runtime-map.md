@@ -377,6 +377,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Own monthly gift stop, session client                                   |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/confirm`        | Node.js (no `runtime` segment export) | Own monthly gift card change, Stripe SetupIntent, session client        |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/setup`          | Node.js (no `runtime` segment export) | Own monthly gift card setup, Stripe SetupIntent, session client         |
+| donor      | `/api/donor/recurring/[groupId]/skip`                          | Node.js (no `runtime` segment export) | Own monthly gift skip, session client                                   |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
 | donor      | `/api/donor/suspended/recurring`                               | Node.js (no `runtime` segment export) | Own live monthly gifts, organization suspended, session client          |
 | donor      | `/api/donor/suspended/recurring/[groupId]/cancel`              | Node.js (no `runtime` segment export) | Own monthly gift stop, organization suspended, session client           |
