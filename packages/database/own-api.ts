@@ -1,3 +1,4 @@
+import { runDetached } from "./detached";
 import { withAppBasePath } from "./document-reload";
 import {
   checkSessionPerson,
@@ -15,7 +16,11 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
-import { sessionHoldEnded, sessionHoldsBegun } from "./session-hold";
+import {
+  noteUnconfirmedChange,
+  sessionHoldEnded,
+  sessionHoldsBegun,
+} from "./session-hold";
 
 export { OwnApiPathError } from "./own-api-path-error";
 
@@ -76,6 +81,7 @@ const sessionEnded = () =>
   );
 
 const UNGUARDED_PATH = /^\/api\/(?:auth\/|assignment(?:[?#]|$))/;
+const SESSION_PATH = /^\/api\/auth\/(?:activity|session|signout)(?:[/?#]|$)/;
 const READ_METHOD = /^(?:GET|HEAD)$/i;
 const SLOW_READ_MS = 2000;
 
@@ -150,6 +156,32 @@ async function confirmedRead(
   return live ? response : unconfirmed();
 }
 
+async function isUnconfirmed(
+  sent: Promise<Response>,
+  caller: AbortSignal | null | undefined,
+): Promise<boolean> {
+  try {
+    const { status } = await sent;
+
+    return status === 401 || status >= 500;
+  } catch {
+    return caller?.aborted !== true;
+  }
+}
+
+async function noteChangeThatMetExpiry(
+  sent: Promise<Response>,
+  holdsBegun: number,
+  caller: AbortSignal | null | undefined,
+): Promise<void> {
+  if (
+    (await isUnconfirmed(sent, caller)) &&
+    sessionHoldsBegun() !== holdsBegun
+  ) {
+    noteUnconfirmedChange();
+  }
+}
+
 /**
  * `fetch` for an own-API path (`/api/...`, relative to the document), with
  * the document's scope. The tenant headers never leave the app's origin: any
@@ -181,13 +213,20 @@ export function ownApiFetch(
 
   const scope = state.kind === "unscoped" ? null : state.scope;
   const guarded = scope !== null && !UNGUARDED_PATH.test(path);
-  const guardedRead = guarded && READ_METHOD.test(init.method ?? "GET");
+  const read = READ_METHOD.test(init.method ?? "GET");
+  const guardedRead = guarded && read;
 
   const readAfterReturn = () =>
     sessionHoldEnded(init.signal).then(() => ownApiFetch(path, init));
 
   if (state.kind === "held" && guarded) {
-    return guardedRead ? readAfterReturn() : Promise.resolve(sessionEnded());
+    if (guardedRead) {
+      return readAfterReturn();
+    }
+
+    noteUnconfirmedChange();
+
+    return Promise.resolve(sessionEnded());
   }
 
   const holdsBegun = sessionHoldsBegun();
@@ -250,6 +289,10 @@ export function ownApiFetch(
       ? confirmedRead(response, sentAt, init.signal)
       : response;
   });
+
+  if (scope && !read && !SESSION_PATH.test(path)) {
+    runDetached(noteChangeThatMetExpiry(settled, holdsBegun, init.signal));
+  }
 
   return guardedRead
     ? settled.then((response) =>

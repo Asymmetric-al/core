@@ -19,6 +19,16 @@ const SECRET =
 const SEARCH_ROLES = new Set(["combobox", "searchbox"]);
 const EDITABLE = '[contenteditable]:not([contenteditable="false" i])';
 
+const HANDLED_BY_EDITORS = [
+  "keydown",
+  "keypress",
+  "beforeinput",
+  "compositionend",
+  "paste",
+  "cut",
+  "drop",
+] as const;
+
 const typedFields = new Set<HTMLElement>();
 const sources = new Set<() => boolean>();
 
@@ -75,6 +85,22 @@ function recordTyping(event: Event): void {
   }
 }
 
+function recordHandledTyping(event: Event): void {
+  const field = event.isTrusted ? typedFieldOf(event.target) : null;
+
+  if (!field?.matches(EDITABLE)) {
+    return;
+  }
+
+  const changes = new MutationObserver(() => recordField(field));
+  changes.observe(field, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  setTimeout(() => changes.disconnect(), 0);
+}
+
 function recordEarlierTyping(): void {
   const fields = document.querySelectorAll<
     HTMLInputElement | HTMLTextAreaElement
@@ -89,10 +115,20 @@ function recordEarlierTyping(): void {
 
 export function watchTyping(): () => void {
   document.addEventListener("input", recordTyping, true);
+
+  for (const type of HANDLED_BY_EDITORS) {
+    document.addEventListener(type, recordHandledTyping, true);
+  }
+
   recordEarlierTyping();
 
   return () => {
     document.removeEventListener("input", recordTyping, true);
+
+    for (const type of HANDLED_BY_EDITORS) {
+      document.removeEventListener(type, recordHandledTyping, true);
+    }
+
     typedFields.clear();
   };
 }

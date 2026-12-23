@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { staffSessionRefusal } from "../../../packages/auth/staff-session";
 
@@ -79,5 +79,23 @@ describe("an expired staff session's page redirect, which says why and keeps the
     ],
   ] as const)("%s", async (_label, url, host, basePath, location) => {
     await expect(loginLocationFor(url, host, basePath)).resolves.toBe(location);
+  });
+
+  it.each([
+    [
+      "the page that expired, never an address the page's own next names",
+      "http://localhost:3000/settings?next=https%3A%2F%2Fevil.example",
+      "/settings?next=https%3A%2F%2Fevil.example",
+    ],
+    [
+      "nothing for a page address that is not a plain path here, and nothing from its next",
+      "http://localhost:3000//evil.example/settings?next=https%3A%2F%2Fevil.example",
+      null,
+    ],
+  ])("keeps as the way back %s", async (_label, url, next) => {
+    const location = await loginLocationFor(url, "localhost:3000");
+    assert.isNotNull(location);
+
+    expect(new URL(location).searchParams.get("next")).toBe(next);
   });
 });

@@ -186,12 +186,21 @@ async function elapse(ms: number) {
   });
 }
 
-function Note({ label = "Note", type }: { label?: string; type?: string }) {
+function Note({
+  label = "Note",
+  type,
+  autoComplete,
+}: {
+  label?: string;
+  type?: string;
+  autoComplete?: string;
+}) {
   const [text, setText] = useState("");
 
   return type === undefined ? (
     <textarea
       aria-label={label}
+      autoComplete={autoComplete}
       value={text}
       onChange={(event) => setText(event.target.value)}
     />
@@ -250,14 +259,22 @@ async function openPage({
     ...documentScope,
     ...ownApi,
     render: (sessionSignal?: string) => view.rerender(page(sessionSignal)),
+    leaveLayout: () =>
+      view.rerender(
+        <SessionDocument signal={scope.sessionSignal}>
+          <DocumentScopeProvider scope={scope}>
+            {children}
+          </DocumentScopeProvider>
+        </SessionDocument>,
+      ),
   };
 }
 
-function trustInput(field: HTMLElement) {
+function trustInput(field: HTMLElement, type = "input") {
   for (const [name, listener] of documentListeners.mock.calls) {
-    if (name === "input" && isCallable(listener)) {
+    if (name === type && isCallable(listener)) {
       // @ts-expect-error AL-2671: A synthetic DOM Event cannot set isTrusted, so the registered listener gets the record a person's input would give it.
-      listener({ type: "input", isTrusted: true, target: field });
+      listener({ type, isTrusted: true, target: field });
     }
   }
 }
@@ -418,26 +435,127 @@ describe("a session that expires while a person is typing", () => {
     });
   });
 
-  it("counts text typed into an editable region", async () => {
-    await openPage({
-      children: (
-        <div
-          aria-label="Note"
-          contentEditable
-          suppressContentEditableWarning
-          role="textbox"
-        />
-      ),
-    });
-    const field = screen.getByLabelText("Note");
-    field.textContent = NOTE;
-    trustInput(field);
+  it("does not count a one-time code", async () => {
+    await openPage({ children: <Note autoComplete="one-time-code" /> });
+    const field = note();
+    assert.isNotNull(field);
+    typeInto(field, "123456");
     await elapse(HOUR);
 
-    expect(field.isConnected).toBe(true);
-    expect(field.textContent).toBe(NOTE);
-    expect(covered()).toBe(true);
-    expect(reload).not.toHaveBeenCalled();
+    expect(pageOf(field)).toEqual(WIPED);
+  });
+
+  it("does not count what a script put into a field, even through an input event", async () => {
+    await openPage();
+    const field = note();
+    assert.isNotNull(field);
+    fireEvent.input(field, { target: { value: NOTE } });
+    expect(field.value).toBe(NOTE);
+    await elapse(HOUR);
+
+    expect(pageOf(field)).toEqual(WIPED);
+  });
+
+  it("does not count what a script puts into a plain field after a key", async () => {
+    await openPage();
+    const field = note();
+    assert.isNotNull(field);
+    trustInput(field, "keydown");
+    field.textContent = NOTE;
+    await elapse(HOUR);
+
+    expect(pageOf(field)).toEqual(WIPED);
+  });
+
+  describe("in an editable region", () => {
+    async function openEditor(text = "") {
+      await openPage({
+        children: (
+          <div
+            aria-label="Note"
+            contentEditable
+            suppressContentEditableWarning
+            role="textbox"
+          >
+            <p>{text}</p>
+          </div>
+        ),
+      });
+      const editor = screen.getByLabelText("Note");
+      const paragraph = editor.querySelector("p");
+      assert.isNotNull(paragraph);
+
+      return { editor, paragraph };
+    }
+
+    const outcomeOf = (editor: HTMLElement) => ({
+      text: editor.isConnected ? editor.textContent : null,
+      covered: covered(),
+      signIn: heldDialog() !== null,
+      reloads: reload.mock.calls.length,
+    });
+
+    it("counts typed text", async () => {
+      const { editor, paragraph } = await openEditor();
+      paragraph.textContent = NOTE;
+      trustInput(paragraph);
+      await elapse(HOUR);
+
+      expect(outcomeOf(editor)).toEqual(HELD);
+    });
+
+    it.each([
+      "paste",
+      "drop",
+      "cut",
+      "keydown",
+      "keypress",
+      "beforeinput",
+      "compositionend",
+    ])(
+      "counts a %s the editor handles itself, without an input event",
+      async (type) => {
+        const { editor, paragraph } = await openEditor("From the server");
+        trustInput(paragraph, type);
+        paragraph.textContent = NOTE;
+        await elapse(HOUR);
+
+        expect(outcomeOf(editor)).toEqual(HELD);
+      },
+    );
+
+    it("counts a formatting key that leaves the words as they were", async () => {
+      const { editor, paragraph } = await openEditor(NOTE);
+      trustInput(paragraph, "keydown");
+      const bold = document.createElement("strong");
+      bold.append(...paragraph.childNodes);
+      paragraph.append(bold);
+      await elapse(HOUR);
+
+      expect(outcomeOf(editor)).toEqual(HELD);
+    });
+
+    it("does not count a key or a paste that changes nothing", async () => {
+      const { editor, paragraph } = await openEditor(NOTE);
+      trustInput(paragraph, "keydown");
+      trustInput(paragraph, "paste");
+      await elapse(HOUR);
+
+      expect(outcomeOf(editor)).toEqual(WIPED);
+    });
+
+    it("does not count what a script changes, with or without an event of its own, or later than the key", async () => {
+      const { editor, paragraph } = await openEditor("From the server");
+      fireEvent.paste(paragraph);
+      fireEvent.keyDown(paragraph, { key: "Enter" });
+      paragraph.textContent = "From a script";
+      trustInput(paragraph, "keydown");
+      await elapse(10);
+      paragraph.textContent = "From a later script";
+      await elapse(HOUR);
+
+      expect(outcomeOf(editor)).toEqual(WIPED);
+    });
   });
 
   it("stays through re-renders, whether the server's props name the old session or not", async () => {
@@ -501,6 +619,14 @@ describe("a session that expires while a person is typing", () => {
     expect(pageOf(field)).toEqual(WIPED);
   });
 
+  it("is wiped when the layout that covers it goes away", async () => {
+    const { page, field } = await holdNote();
+    page.leaveLayout();
+    await elapse(0);
+
+    expect(pageOf(field)).toEqual(WIPED);
+  });
+
   it("is wiped by Discard this page", async () => {
     const { field } = await holdNote();
     fireEvent.click(screen.getByRole("button", { name: "Discard this page" }));
@@ -518,6 +644,212 @@ describe("a session that expires while a person is typing", () => {
 
     expect(pageOf(field)).toEqual(HELD);
     expect(asked(ACTIVITY)).toEqual([]);
+  });
+});
+
+describe("input while a page is covered", () => {
+  const PRESSES = [
+    "keydown",
+    "keypress",
+    "keyup",
+    "pointerdown",
+    "pointerup",
+    "mousedown",
+    "mouseup",
+    "click",
+    "dblclick",
+    "auxclick",
+    "contextmenu",
+    "touchstart",
+    "touchend",
+    "wheel",
+    "mousemove",
+    "paste",
+    "copy",
+    "cut",
+    "dragover",
+    "drop",
+    "submit",
+  ] as const;
+
+  const FOCUS = ["focusin", "focusout", "blur"] as const;
+
+  function heardByThePage(types: readonly string[]) {
+    const heard: string[] = [];
+
+    const hear = (event: Event) => {
+      heard.push(event.type);
+    };
+
+    for (const type of types) {
+      document.addEventListener(type, hear, true);
+      undo.push(() => document.removeEventListener(type, hear, true));
+    }
+
+    return heard;
+  }
+
+  const send = (target: EventTarget, type: string, init: EventInit = {}) =>
+    target.dispatchEvent(
+      new Event(type, { bubbles: true, cancelable: true, ...init }),
+    );
+
+  const cover = () =>
+    screen.getByRole("alertdialog", { name: "Your session has ended" });
+
+  const signInLink = () => {
+    const link = heldDialog();
+    assert.isNotNull(link);
+
+    return link;
+  };
+
+  it("reaches nothing on the page: no key, press, paste, drop or submission beside the cover, and no focus change of a hidden field", async () => {
+    const { field } = await holdNote();
+    const heard = heardByThePage([...PRESSES, ...FOCUS]);
+
+    for (const type of PRESSES) {
+      send(document.body, type);
+      send(field, type);
+    }
+
+    for (const type of FOCUS) {
+      send(field, type);
+    }
+
+    expect(heard).toEqual([]);
+    expect(pageOf(field)).toEqual(HELD);
+  });
+
+  it("does not reach the page from a key pressed on the cover either", async () => {
+    await holdNote();
+    const heard = heardByThePage(["keydown", "keyup", "pointerdown", "click"]);
+    fireEvent.keyDown(signInLink(), { key: "Escape" });
+    fireEvent.keyUp(signInLink(), { key: "Escape" });
+    fireEvent.pointerDown(signInLink());
+    fireEvent.click(signInLink());
+
+    expect(heard).toEqual([]);
+  });
+
+  it.each(["mousedown", "click", "submit", "paste", "drop", "dragover"])(
+    "a %s beside the cover does nothing in the browser either, so the focus stays where it is",
+    async (type) => {
+      await holdNote();
+
+      expect(send(document.body, type)).toBe(false);
+      expect(send(signInLink(), type)).toBe(true);
+    },
+  );
+
+  it("leaves the browser's own answer to every key, so Tab, Enter and Space work on the cover", async () => {
+    await holdNote();
+
+    for (const key of ["Tab", "Enter", " ", "Escape"]) {
+      expect(fireEvent.keyDown(signInLink(), { key })).toBe(true);
+    }
+  });
+
+  it("holds a Tab that lands on the edge of the cover before the focus has moved on", async () => {
+    await holdNote();
+
+    const edge = cover().parentElement?.querySelector(
+      "[data-base-ui-focus-guard]",
+    );
+
+    assert.isDefined(edge);
+    assert.isNotNull(edge);
+
+    expect(fireEvent.keyDown(edge, { key: "Tab" })).toBe(false);
+  });
+
+  it("brings the focus back to the cover when it has drifted to the page", async () => {
+    await holdNote();
+    const discard = screen.getByRole("button", { name: "Discard this page" });
+    discard.focus();
+    discard.blur();
+    expect(document.activeElement).toBe(document.body);
+    send(document.body, "keydown");
+    await elapse(0);
+    expect(document.activeElement).toBe(discard);
+    expect(cover().contains(document.activeElement)).toBe(true);
+  });
+
+  it("lets the page see the release of a key or a press that began before the cover", async () => {
+    await openPage();
+    const field = typeNote();
+    fireEvent.keyDown(field, { key: "Shift", code: "ShiftLeft" });
+    fireEvent.mouseDown(field);
+    await elapse(UNTIL_ASKED);
+    expect(pageOf(field)).toEqual(HELD);
+    const heard = heardByThePage(["keyup", "mouseup"]);
+    fireEvent.keyDown(document.body, { key: "a", code: "KeyA" });
+    fireEvent.keyUp(document.body, { key: "a", code: "KeyA" });
+    expect(heard).toEqual([]);
+    fireEvent.keyUp(document.body, { key: "Shift", code: "ShiftLeft" });
+    fireEvent.mouseUp(document.body);
+    expect(heard).toEqual(["keyup", "mouseup"]);
+  });
+
+  it("puts the page's address back after Back, and the page's router does not hear of it", async () => {
+    const { href } = window.location;
+    window.history.pushState({ page: "earlier" }, "", "?tab=people");
+    window.history.pushState({ page: "notes" }, "", href);
+    await holdNote();
+    const heard: Event[] = [];
+
+    const router = (event: Event) => {
+      heard.push(event);
+    };
+
+    window.addEventListener("popstate", router);
+    window.addEventListener("hashchange", router);
+    window.dispatchEvent(new Event("hashchange"));
+    vi.useRealTimers();
+    window.history.replaceState({ page: "notes, scrolled" }, "", href);
+    window.history.back();
+    await vi.waitFor(() =>
+      expect(window.history.state).toEqual({ page: "notes" }),
+    );
+
+    expect(document.URL).toBe(href);
+    expect(heard).toEqual([]);
+  });
+
+  it("goes to the page again once the same person is back", async () => {
+    const { field } = await holdNote();
+    answers.set(ACTIVITY, deadlines);
+    await signIn("signal-a2");
+    expect(pageOf(field)).toEqual(RETURNED);
+    const heard = heardByThePage(["keydown", "click"]);
+    fireEvent.keyDown(field, { key: "Escape" });
+    fireEvent.click(field);
+
+    expect(heard).toEqual(["keydown", "click"]);
+  });
+
+  it("goes to the page again once a covered page is wiped", async () => {
+    const { page } = await holdNote();
+    act(() => page.retireDocumentScope());
+    const heard = heardByThePage(["keydown"]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(heard).toEqual(["keydown"]);
+  });
+
+  it("is kept from the page while the return is still being checked", async () => {
+    const { field } = await holdNote();
+    answers.set(ACTIVITY, unavailable);
+    await signIn("signal-a2");
+    await elapse(0);
+    expect(covered()).toBe(true);
+    expect(heldDialog()).toBeNull();
+    const heard = heardByThePage(["keydown", "mousedown"]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.mouseDown(document.body);
+
+    expect(heard).toEqual([]);
+    expect(field.isConnected).toBe(true);
   });
 });
 
@@ -620,6 +952,22 @@ describe("signing in again while a page is held", () => {
 
     expect(covered()).toBe(false);
     expect(field.value).toBe(NOTE);
+  });
+
+  it("does not take another session for its own while nothing is held", async () => {
+    const page = await openPage();
+    const field = typeNote();
+    jsdom.cookieJar.setCookieSync(
+      "asym-session=signal-b; path=/",
+      document.URL,
+    );
+
+    expect(page.resumeHeldDocument("signal-b")).toBe(false);
+    await act(async () => {
+      cookieStore?.dispatchEvent(new Event("change"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(pageOf(field)).toEqual(WIPED);
   });
 
   it("asks again when somebody else signed in while the server was answering", async () => {
@@ -820,6 +1168,208 @@ describe("the page's own requests around an expired session", () => {
       });
     },
   );
+});
+
+describe("a save that met the expiry", () => {
+  const TOLD = "Your last change may not have been saved";
+
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () =>
+      Object.assign(new EventTarget(), { matches: false }),
+    );
+  });
+
+  const inTheCover = () =>
+    screen
+      .getByRole("alertdialog")
+      .querySelector('[role="alert"]')
+      ?.textContent?.startsWith(TOLD) ?? false;
+
+  const afterTheReturn = () => screen.queryAllByText(TOLD).length;
+
+  async function openWithToasts() {
+    const { Toaster } =
+      await import("../../../../packages/ui/components/shadcn/sonner");
+
+    const page = await openPage({
+      children: (
+        <>
+          <Note />
+          <Toaster />
+        </>
+      ),
+    });
+
+    return { page, field: typeNote() };
+  }
+
+  async function comeBack() {
+    answers.set(ACTIVITY, deadlines);
+    await signIn("signal-a2");
+    await elapse(100);
+    expect(covered()).toBe(false);
+  }
+
+  it("is told in the cover, as part of what a screen reader reads when it opens, and again after the return until it is dismissed", async () => {
+    const { page, field } = await openWithToasts();
+    answers.set(RECORD, sessionExpired());
+    await page.ownApiFetch(RECORD, { method: "POST" });
+    await elapse(0);
+
+    expect(pageOf(field)).toEqual(HELD);
+    expect(inTheCover()).toBe(true);
+    const cover = screen.getByRole("alertdialog");
+    const described = cover.getAttribute("aria-describedby");
+    assert.isNotNull(described);
+    expect(
+      document.querySelector(`[id="${described}"]`)?.textContent,
+    ).toContain(TOLD);
+
+    await comeBack();
+    expect(field.value).toBe(NOTE);
+    expect(afterTheReturn()).toBe(1);
+    expect(
+      screen.getByText(TOLD).closest("[aria-live]")?.getAttribute("aria-live"),
+    ).toBe("polite");
+    await elapse(5 * MINUTE);
+    expect(afterTheReturn()).toBe(1);
+    expect(asked(RECORD)).toEqual([{ path: RECORD, method: "POST" }]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await elapse(1000);
+    expect(afterTheReturn()).toBe(0);
+  });
+
+  it.each([
+    ["made while the page is held", "PATCH", null],
+    ["answered 401 after the page was covered", "POST", () => refused()],
+    ["answered 503 after the page was covered", "POST", () => unavailable()],
+    [
+      "that lost its connection after the page was covered",
+      "DELETE",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+    ],
+  ])("is told for a change %s", async (_label, method, answer) => {
+    const { page } = await openWithToasts();
+    const late = Promise.withResolvers<null>();
+
+    if (answer) {
+      answers.set(RECORD, () => late.promise.then(answer));
+    }
+
+    const early = answer
+      ? Promise.allSettled([page.ownApiFetch(RECORD, { method })])
+      : null;
+
+    endSession("expired.signal-a");
+    await elapse(0);
+    expect(covered()).toBe(true);
+    expect(inTheCover()).toBe(false);
+
+    if (early) {
+      late.resolve(null);
+      await early;
+    } else {
+      await page.ownApiFetch(RECORD, { method });
+    }
+
+    await elapse(0);
+    expect(inTheCover()).toBe(true);
+    await comeBack();
+    expect(afterTheReturn()).toBe(1);
+  });
+
+  it("says nothing when nothing was being saved", async () => {
+    await openWithToasts();
+    endSession("expired.signal-a");
+    await elapse(0);
+    expect(covered()).toBe(true);
+    expect(inTheCover()).toBe(false);
+    await comeBack();
+
+    expect(afterTheReturn()).toBe(0);
+  });
+
+  it.each([
+    {
+      when: "the change was saved after all",
+      method: "POST",
+      answer: () => Response.json({}),
+    },
+    {
+      when: "the change was refused for a reason of its own",
+      method: "POST",
+      answer: () => Response.json({ error: "Too long" }, { status: 422 }),
+    },
+    {
+      when: "only a read met the expiry",
+      method: "GET",
+      answer: () => refused(),
+    },
+    {
+      when: "the page itself gave the change up",
+      method: "POST",
+      answer: () => Promise.reject(new DOMException("Given up", "AbortError")),
+      givenUp: true,
+    },
+  ])("says nothing when $when", async ({ method, answer, givenUp = false }) => {
+    const { page } = await openWithToasts();
+    const late = Promise.withResolvers<null>();
+    const caller = new AbortController();
+    answers.set(RECORD, () => late.promise.then(answer));
+
+    const early = Promise.allSettled([
+      page.ownApiFetch(RECORD, { method, signal: caller.signal }),
+    ]);
+
+    endSession("expired.signal-a");
+    await elapse(0);
+
+    if (givenUp) {
+      caller.abort();
+    }
+
+    late.resolve(null);
+    await elapse(0);
+    expect(covered()).toBe(true);
+    expect(inTheCover()).toBe(false);
+    answers.set(RECORD, () => Response.json({}));
+    await comeBack();
+    await early;
+
+    expect(afterTheReturn()).toBe(0);
+  });
+
+  it("says nothing of a change that fails while the session is live", async () => {
+    const { page } = await openWithToasts();
+    answers.set(RECORD, unavailable);
+    await page.ownApiFetch(RECORD, { method: "POST" });
+    await elapse(100);
+
+    expect(covered()).toBe(false);
+    expect(afterTheReturn()).toBe(0);
+  });
+
+  it("does not count the page's own report that the person is there", async () => {
+    const { page } = await openWithToasts();
+    await page.ownApiFetch(ACTIVITY, { method: "POST" });
+    await elapse(0);
+
+    expect(covered()).toBe(true);
+    expect(inTheCover()).toBe(false);
+  });
+
+  it("is not told again when a later session expires with nothing being saved", async () => {
+    const { page } = await openWithToasts();
+    answers.set(RECORD, sessionExpired());
+    await page.ownApiFetch(RECORD, { method: "POST" });
+    await comeBack();
+    endSession("expired.signal-a2");
+    await elapse(0);
+
+    expect(covered()).toBe(true);
+    expect(inTheCover()).toBe(false);
+  });
 });
 
 describe("what else follows the session while a page is held", () => {

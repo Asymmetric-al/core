@@ -137,7 +137,8 @@ When a session expires on a page that holds unsaved typing, the page is covered
 rather than wiped until the same person signs in again. Meanwhile an
 `ownApiFetch` read waits and is sent after the return, and a write answers `401`
 without being sent, so page code must let the person save again and must never
-repeat a write by itself (decision 10 there).
+repeat a write by itself (decision 10 there). The cover, and a notice after the
+return, tell the person that the change may not have been saved.
 
 The browser query cache keys every query by the document's person, tenant and
 assignment, and keys in browser storage carry the person and the tenant

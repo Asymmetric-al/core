@@ -21,7 +21,21 @@ interface SessionHold {
 let holder: SessionHolder | null = null;
 let hold: SessionHold | null = null;
 let begun = 0;
+let changeUnconfirmed = false;
 const continued = new Set<string>();
+const changeListeners = new Set<() => void>();
+
+function setChangeUnconfirmed(next: boolean): void {
+  if (changeUnconfirmed === next) {
+    return;
+  }
+
+  changeUnconfirmed = next;
+
+  for (const listener of changeListeners) {
+    listener();
+  }
+}
 
 function heldFor({ wall, elapsed }: SessionHold): number {
   return Math.max(Date.now() - wall, performance.now() - elapsed);
@@ -81,6 +95,26 @@ export function isSessionHeld(): boolean {
 
 export function sessionHoldsBegun(): number {
   return begun;
+}
+
+export function noteUnconfirmedChange(): void {
+  setChangeUnconfirmed(true);
+}
+
+export function forgetUnconfirmedChange(): void {
+  setChangeUnconfirmed(false);
+}
+
+export function hasUnconfirmedChange(): boolean {
+  return changeUnconfirmed;
+}
+
+export function subscribeUnconfirmedChange(listener: () => void): () => void {
+  changeListeners.add(listener);
+
+  return () => {
+    changeListeners.delete(listener);
+  };
 }
 
 export function endSessionHold(): void {

@@ -41,6 +41,11 @@ import { Button, ButtonLink } from "./shadcn/button";
 import { hasCodeText } from "../lib/api-body";
 import { runDetached } from "../lib/detached";
 import { isNumeric, isObjectValue } from "../lib/guards";
+import { shieldPageWhile } from "../lib/page-shield";
+import {
+  UnconfirmedChangeNote,
+  useUnconfirmedChangeToast,
+} from "./unconfirmed-change";
 
 export const STAFF_ACTIVITY_SENT_KEY = "asym-staff-activity-sent";
 export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
@@ -274,10 +279,13 @@ function HeldPageDialog({ unverified }: { unverified: boolean }) {
       >
         <AlertDialogHeader>
           <AlertDialogTitle>Your session has ended</AlertDialogTitle>
-          <AlertDialogDescription>
-            What you were typing is still on this page. Sign in again in a new
-            tab, as yourself, and it comes back here. It is discarded after 12
-            hours, or if someone else signs in.
+          <AlertDialogDescription render={<div />} className="grid gap-2">
+            <p>
+              What you were typing is still on this page. Sign in again in a new
+              tab, as yourself, and it comes back here. It is discarded after 12
+              hours, or if someone else signs in.
+            </p>
+            <UnconfirmedChangeNote />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <p role="status" className="text-sm text-muted-foreground">
@@ -382,6 +390,8 @@ export function StaffIdleLimit({
       mounted.current = false;
     };
   }, []);
+  useEffect(() => shieldPageWhile(concealment.current, CONCEALED), []);
+  useUnconfirmedChangeToast(holding === null && isVerified(status));
 
   const transition = useCallback((next: SessionStatus) => {
     const wasConcealed = concealsPage(session.current);

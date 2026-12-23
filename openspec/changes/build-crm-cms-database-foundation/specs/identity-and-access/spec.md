@@ -103,6 +103,29 @@ When a session expires while a page of Mission Control, the missionary workspace
 - **THEN** the page never shows the typing to them
 - **AND** the typing is gone from the page
 
+### Requirement: A Covered Page Takes No Input
+
+While a page is covered, no key, press, focus change, paste or drop MUST reach anything outside the cover, and focus MUST stay in the cover or return to it. The cover's own controls MUST keep working by pointer, by keyboard and with a screen reader.
+
+#### Scenario: A press beside the cover, then Escape
+
+- **GIVEN** a page is covered while a dialog on it holds unsaved typing
+- **WHEN** the person presses beside the cover and then presses Escape
+- **THEN** the cover and the dialog under it both stay open
+- **AND** the typing is there when the same person signs in again
+
+### Requirement: A Save That Met The Expiry Is Told
+
+When a change was refused or left unconfirmed because the session ended, the cover MUST say that it may not have been saved, and the page MUST say so again after the same person returns. Both MUST be announced to screen readers. The page MUST NOT say it when no change was refused or left unconfirmed.
+
+#### Scenario: Save is pressed after the session has expired
+
+- **GIVEN** a person's session has expired while they typed a note
+- **WHEN** they press Save
+- **THEN** the cover says that the last change may not have been saved
+- **AND** the page says so again after they sign in again
+- **AND** nothing is saved until they press Save again
+
 ### Requirement: Kept Typing Is Discarded And Never Stored
 
 Typing kept behind a cover MUST be discarded when another person signs in, when a person signs out in any tab, when the person chooses to discard it, and after 12 hours. It MUST NOT be written to browser storage, a cookie, an address or a log.
