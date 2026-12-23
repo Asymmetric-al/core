@@ -69,12 +69,8 @@ function shieldPage(): () => void {
   let lastFocus: HTMLElement | null = null;
 
   function returnFocusToCover() {
-    if (
-      !signal.aborted &&
-      lastFocus?.isConnected &&
-      !document.activeElement?.closest(COVER)
-    ) {
-      lastFocus.focus({ preventScroll: true });
+    if (!signal.aborted) {
+      lastFocus?.focus({ preventScroll: true });
     }
   }
 
