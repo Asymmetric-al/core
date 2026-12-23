@@ -313,6 +313,24 @@ describe.skipIf(!ADMIN_URL)(
         "private.parked_held_collection",
         "private.recurring_gift",
         "tenant_guard.begin_line_gift",
+        "tenant_guard.set_gift_line_deductibility",
+      ]);
+
+      const [answer] = await bodiesOf(
+        "tenant_guard.set_gift_line_deductibility",
+      );
+
+      const assigned = answer?.match(
+        /UPDATE public\.donation_intake_lines AS l\s+SET([\s\S]*?)WHERE/,
+      )?.[1];
+
+      expect(
+        [...(assigned ?? "").matchAll(/(\w+) = /g)].map(([, column]) => column),
+      ).toEqual([
+        "deductibility_policy",
+        "goods_services_fmv",
+        "quid_pro_quo",
+        "in_kind_description",
       ]);
       await expect(
         functionsWhere(String.raw`private\.parked_held_collection\M`),
