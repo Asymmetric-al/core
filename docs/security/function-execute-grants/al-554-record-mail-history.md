@@ -1,4 +1,4 @@
-## AL-554 mail history capture
+## AL-554 record mail history
 
 | Function                              | Security | EXECUTE grantees (exact) |
 | ------------------------------------- | -------- | ------------------------ |
