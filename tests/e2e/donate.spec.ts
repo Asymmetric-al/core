@@ -110,7 +110,7 @@ test.describe("Donation flow", () => {
 
     test.skip(
       !session.synthetic,
-      "This run's demo session is a verified sign-in; the verified case covers it.",
+      "This run's demo session is a verified sign-in; tests/unit/apps/donor/checkout-client.test.tsx covers it.",
     );
     const donatePosts: string[] = [];
     const configPosts: string[] = [];
@@ -164,54 +164,6 @@ test.describe("Donation flow", () => {
       status: 503,
       body: { error: "giving_unavailable" },
     });
-    expect(donatePosts).toHaveLength(0);
-  });
-
-  test("with giving off, a verified demo session on Core's name is told giving is unavailable: each config post answers 503, and it makes no donate post", async ({
-    page,
-  }) => {
-    const session = await requireDonorDemoSession(page);
-
-    test.skip(
-      session.synthetic,
-      "This run's demo session is synthetic, not a verified sign-in; the synthetic case covers it.",
-    );
-    const donatePosts: string[] = [];
-    const configAnswers: number[] = [];
-    page.on("request", (request) => {
-      if (
-        request.method() === "POST" &&
-        new URL(request.url()).pathname === "/api/donate"
-      ) {
-        donatePosts.push(request.url());
-      }
-    });
-    page.on("response", (response) => {
-      if (
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname === "/api/checkout/config"
-      ) {
-        configAnswers.push(response.status());
-      }
-    });
-
-    await page.goto(
-      "/checkout?amount=100&missionary_id=20000000-0000-0000-0000-000000000001",
-    );
-
-    await expect(page).toHaveURL(/\/checkout/);
-    await expect(
-      page.getByText(/Giving here is unavailable right now\./),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Sign in to give from your account" }),
-    ).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
-    await expect(
-      page.getByRole("heading", { name: /secure payment/i }),
-    ).toHaveCount(0);
-    expect(configAnswers).not.toHaveLength(0);
-    expect(configAnswers.filter((status) => status !== 503)).toEqual([]);
     expect(donatePosts).toHaveLength(0);
   });
 });

@@ -555,6 +555,27 @@ $seed$;
 -- ---------------------------------------------------------------------------
 INSERT INTO public.legal_entities(id,tenant_id,name,country_code,currency,legal_name)
 SELECT md5(id::text||':legal')::uuid,id,name,'US','usd',name FROM public.tenants;
+-- Each seeded legal entity's verified tax time zone, which dates its online
+-- gifts (AL-2671). As with the flag above, acceptance suites that apply this
+-- seed to an older schema have no such column, so it is named only when it
+-- exists.
+DO $seed$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'legal_entities'
+       AND column_name = 'tax_time_zone'
+  ) THEN
+    EXECUTE $zone$
+      UPDATE public.legal_entities
+         SET tax_time_zone = 'America/New_York'
+       WHERE tax_time_zone IS NULL
+    $zone$;
+  END IF;
+END
+$seed$;
 UPDATE public.legal_entities
    SET tax_id = '00-0000001'
  WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
@@ -562,7 +583,7 @@ INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,system_purpo
 SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Fee cover',currency,'fee_cover','system','hidden','unrestricted',true FROM public.legal_entities;
 INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,fund_kind,public_visibility,restriction_class,is_active)
 SELECT md5(id::text||':starter_org_fund')::uuid,tenant_id,id,'General Fund',currency,'organization','hidden','unrestricted',true FROM public.legal_entities;
-INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'no_approval_required' FROM public.tenants;
+INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'one_approver' FROM public.tenants;
 
 -- Parties (AL-2678, WP5): one per person or organisation in a tenant. The six
 -- display-only field teams, the demo owner (a donor and a missionary in the

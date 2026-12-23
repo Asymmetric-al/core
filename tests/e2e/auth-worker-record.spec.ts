@@ -753,4 +753,74 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       }),
     ).toEqual([]);
   });
+
+  test("W8: Add worker keeps its actions and legal entity feedback in view with a long list (UI-037)", async ({
+    page,
+  }) => {
+    const legalEntities = Array.from({ length: 18 }, (_, index) => ({
+      id: randomUUID(),
+      name: `Regional Mission Organization ${index + 1}`,
+    }));
+
+    await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+    await page.route("**/api/admin/workers/legal-entities", (route) =>
+      route.fulfill({ json: { legalEntities } }),
+    );
+    await page.goto(`/${DEMO}/workers`);
+    await waitForHydratedForm(page);
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const opener = page.getByRole("button", { name: "Add worker" });
+      await opener.click();
+      const dialog = page.getByRole("dialog");
+      await waitForOverlayOpen(dialog);
+
+      const entities = dialog
+        .getByRole("radiogroup", { name: "Legal entity" })
+        .getByRole("radio");
+
+      const submit = dialog.getByRole("button", { name: "Add worker" });
+      const cancel = dialog.getByRole("button", { name: "Cancel" });
+
+      await expect(entities).toHaveCount(legalEntities.length);
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      await expect(cancel).toBeInViewport({ ratio: 1 });
+
+      await dialog.getByLabel("Display name").fill(addedName);
+      await dialog.getByLabel("Legal name").fill(addedLegal);
+      const publicAlias = dialog.getByLabel("Public alias");
+      await tabToTarget(page, publicAlias, 8);
+      await expect(publicAlias).toBeFocused();
+      await expect(publicAlias).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Tab");
+      const reason = dialog.getByLabel("Reason");
+      await expect(reason).toBeFocused();
+      await expect(reason).toBeInViewport({ ratio: 1 });
+      await page.keyboard.type("New field worker");
+
+      await page.keyboard.press("Tab");
+      await expect(entities.first()).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(cancel).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(submit).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      await expect(entities.first()).toBeFocused();
+      await expect(entities.first()).toBeInViewport({ ratio: 1 });
+      await expect(
+        dialog.getByText("Choose the legal entity this worker serves under."),
+      ).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("ArrowUp");
+      await expect(entities.last()).toBeChecked();
+      await expect(entities.last()).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+  });
 });

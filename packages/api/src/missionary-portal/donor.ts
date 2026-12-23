@@ -25,16 +25,16 @@ const donorActivitySchema = z
   })
   .strict();
 
-const donorTypeSchema = z.enum(["Individual", "Organization", "Church"]);
-const donorStatusSchema = z.enum(["Active", "Lapsed", "New", "At Risk"]);
-const preferredContactSchema = z.enum(["email", "phone", "text"]);
+const preferredContactSchema = z.enum(["email", "phone", "text"], {
+  error: "Nothing was saved. Preferred contact must be email, phone or text.",
+});
 
 const missionaryEditableFields = {
   name: z.string().trim().min(2).max(240),
   phone: z.string().max(80),
   mobile: z.string().max(80),
   work_phone: z.string().max(80),
-  preferred_contact: preferredContactSchema.nullable(),
+  preferred_contact: preferredContactSchema,
   location: z.string().max(240),
   website: z.string().max(300),
   organization: z.string().max(240),
@@ -43,24 +43,14 @@ const missionaryEditableFields = {
   anniversary: z.string().max(40),
 };
 
-const fieldsNotWrittenByMissionary = {
-  type: donorTypeSchema,
-  status: donorStatusSchema,
-  frequency: z.string().trim().max(120),
-  title: z.string().max(180),
-  notes: z.string().max(4000),
-  street: z.string().max(240),
-  street2: z.string().max(240),
-  city: z.string().max(180),
-  state: z.string().max(80),
-  zip: z.string().max(40),
-  tags: z.array(z.string().trim().min(1).max(80)).max(40),
-};
-
 const donorUpdateSchema = z
-  .object({ ...missionaryEditableFields, ...fieldsNotWrittenByMissionary })
+  .strictObject(missionaryEditableFields, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? `Nothing was saved. These fields can’t be changed here: ${issue.keys.join(", ")}.`
+        : undefined,
+  })
   .partial()
-  .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
     error: "Change at least one field",
   });
@@ -118,10 +108,7 @@ function toDonorUpdatePayload(input: DonorUpdateInput): JsonObject {
     }
   }
 
-  if (
-    input.preferred_contact !== null &&
-    input.preferred_contact !== undefined
-  ) {
+  if (input.preferred_contact !== undefined) {
     payload.preferred_contact = input.preferred_contact;
   }
 

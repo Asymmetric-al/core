@@ -481,19 +481,25 @@ function OverviewTab({
   partialNeeds?: boolean;
   activities: ActivityLogEntry[];
 }) {
+  const matchesDefault = HEALTH_SIGNALS.every(
+    ({ key }) => personnel.healthSignals[key] === 50,
+  );
+
+  let description = "Wellbeing scores out of 100.";
+
+  if (matchesDefault) {
+    description =
+      "All four values match the default of 50 out of 100. This record can’t confirm an assessment.";
+  } else if (
+    HEALTH_SIGNALS.every(({ key }) => personnel.healthSignals[key] === null)
+  ) {
+    description = "No wellbeing assessment has been recorded.";
+  }
+
   return (
     <TabsContent value="overview" className="flex flex-col gap-6">
       <div className="grid gap-6 md:grid-cols-2">
-        <ProfileCard
-          title="Health signals"
-          description={
-            Object.values(personnel.healthSignals).every(
-              (value) => value === null,
-            )
-              ? "No wellbeing assessment has been recorded."
-              : "Recorded wellbeing assessments, out of 100."
-          }
-        >
+        <ProfileCard title="Health signals" description={description}>
           <ul className="flex flex-col gap-4">
             {HEALTH_SIGNALS.map(({ key, label }) => {
               const value = personnel.healthSignals[key];
@@ -507,7 +513,7 @@ function OverviewTab({
                     </span>
                   </div>
                   {/* A measurement on a 0–100 scale, not a task's progress. */}
-                  {value === null ? null : (
+                  {value === null || matchesDefault ? null : (
                     <Meter
                       value={value}
                       aria-label={`${label} health ${value} out of 100`}
@@ -1316,7 +1322,7 @@ export function ProfileWorkspace({
         </Select>
       </div>
       <div className="hidden overflow-x-auto sm:block">
-        <TabsList aria-label="Personnel profile" variant="line">
+        <TabsList aria-label="Care profile" variant="line">
           {PROFILE_TABS.map((entry) => (
             <TabsTrigger key={entry.value} value={entry.value}>
               {entry.label}

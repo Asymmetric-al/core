@@ -4,8 +4,8 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
-import { DonorCommitment } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
+import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
 import type {
   MonthlyCardSetup as Setup,
@@ -15,6 +15,7 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { useFocusHandoff } from "@asym/ui/hooks";
 import {
   CardElement,
   Elements,
@@ -22,8 +23,11 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
-import { useState } from "react";
+import { CircleStop } from "lucide-react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
+
+import { monthlyGiftAnchor, parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const statusText = {
   active: "Active",
@@ -65,6 +69,25 @@ function money(gift: Gift, cents: number) {
     style: "currency",
     currency: gift.currency,
   }).format(cents / 100);
+}
+
+function billingTimeZone(timeZone: string, nextDate: string) {
+  if (timeZone === "UTC") {
+    return "Coordinated Universal Time (UTC)";
+  }
+
+  try {
+    const name = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "longGeneric",
+    })
+      .formatToParts(new Date(nextDate))
+      .find((part) => part.type === "timeZoneName")?.value;
+
+    return name ? `${name} (${timeZone})` : timeZone;
+  } catch {
+    return timeZone;
+  }
 }
 
 function renewals(gift: Gift) {
@@ -207,6 +230,13 @@ function Controls({
   const [setup, setSetup] = useState<Setup | null>(null);
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
+  const stopId = useId();
+
+  const handOffStopFocus = useFocusHandoff(() => {
+    document.querySelector<HTMLElement>(`[id="${stopId}"]`)?.focus();
+
+    return true;
+  });
 
   function choose(next: Edit | null) {
     setKey(crypto.randomUUID());
@@ -243,6 +273,8 @@ function Controls({
 
     return (
       <Button
+        id={stopId}
+        ref={handOffStopFocus}
         className="justify-self-start"
         variant="outline"
         onClick={() => choose({ kind: "cancel" })}
@@ -299,7 +331,13 @@ function Controls({
           </Button>
         )}
         {wallet ? null : (
-          <Button variant="outline" onClick={() => choose({ kind: "cancel" })}>
+          <Button
+            id={stopId}
+            ref={handOffStopFocus}
+            variant="ghost"
+            onClick={() => choose({ kind: "cancel" })}
+          >
+            <CircleStop aria-hidden="true" />
             Stop monthly gift
           </Button>
         )}
@@ -358,7 +396,7 @@ function Controls({
     const fees = fee ? `, including ${money(gift, fee)} for processing` : "";
 
     preview = valid
-      ? `Request ${money(gift, cents)} for ${line.label} from ${gift.next_date}. If confirmed, your monthly total would be ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
+      ? `Request ${money(gift, cents)} for ${line.label} from ${formatPledgeDate(gift.next_date, "en-US")}. If confirmed, your monthly total would be ${money(gift, subtotal + fee)}${fees}. Other destinations stay the same. A change on a gift date applies next month.`
       : "Enter a different positive amount with up to two decimal places.";
   }
 
@@ -430,6 +468,12 @@ function Controls({
     notify("card");
   }
 
+  const stopping = edit.kind === "cancel";
+
+  const stopNotice = recordOnly
+    ? "Recording this request won’t charge your card."
+    : "This request won’t charge your card. A payment already in progress may still go through.";
+
   return (
     <div className="grid gap-3 border-t pt-4">
       {line ? (
@@ -446,19 +490,26 @@ function Controls({
           />
         </label>
       ) : null}
-      <p aria-live="polite">{preview}</p>
-      <p className="text-muted-foreground">
-        {recordOnly
-          ? "Recording this request won’t charge your card."
-          : "No charge today. Missed payments won’t be collected by this change."}
-      </p>
+      <div
+        id={stopping ? stopId : undefined}
+        tabIndex={stopping ? -1 : undefined}
+        className="grid gap-3"
+      >
+        <p aria-live="polite">{preview}</p>
+        <p className="text-muted-foreground">
+          {stopping
+            ? stopNotice
+            : "No charge today. Missed payments won’t be collected by this change."}
+        </p>
+      </div>
       {error ? <p role="alert">{error}</p> : null}
       {setup ? (
         <CardSetup setup={setup} save={save} close={close} />
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button
-            variant={edit.kind === "cancel" ? "destructive" : "default"}
+            variant={stopping ? "destructive" : "default"}
+            aria-describedby={stopping ? stopId : undefined}
             disabled={mutation.isPending || Boolean(line && !valid)}
             onClick={() => {
               confirm().catch(() => setError("Try again."));
@@ -467,6 +518,7 @@ function Controls({
             {mutation.isPending ? "Working…" : labels[edit.kind]}
           </Button>
           <Button
+            ref={stopping ? handOffStopFocus : undefined}
             variant="outline"
             disabled={mutation.isPending}
             onClick={close}
@@ -481,6 +533,12 @@ function Controls({
 
 function focusHeading(heading: HTMLHeadingElement | null) {
   heading?.focus();
+}
+
+function focusLinkedHeading(heading: HTMLHeadingElement | null) {
+  if (heading && window.location.hash === `#${heading.id}`) {
+    heading.focus();
+  }
 }
 
 function MonthlyGift({
@@ -519,9 +577,10 @@ function MonthlyGift({
         <div className="grid gap-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <h2
-              ref={focus ? focusHeading : undefined}
+              id={monthlyGiftAnchor(gift.group_id)}
+              ref={focus ? focusHeading : focusLinkedHeading}
               tabIndex={-1}
-              className="text-lg font-semibold tabular-nums"
+              className="scroll-mt-24 text-lg font-semibold tabular-nums"
             >
               {money(gift, gift.amount_cents)} a month
             </h2>
@@ -545,10 +604,11 @@ function MonthlyGift({
             </p>
           ) : null}
           <div className="grid gap-1 text-muted-foreground">
-            <p>Started {gift.anchor_date}</p>
+            <p>Started {formatPledgeDate(gift.anchor_date, "en-US")}</p>
             {gift.next_date && !parkedStop ? (
-              <p>
-                Next gifts ({gift.giving_tz}) · {renewals(gift)}
+              <p className="wrap-anywhere">
+                Next gifts in {billingTimeZone(gift.giving_tz, gift.next_date)}{" "}
+                · {renewals(gift)}
               </p>
             ) : null}
             {gift.pm_last4 ? (
@@ -608,11 +668,7 @@ export function MonthlyGifts({
   hasLegacy: boolean;
   children: ReactNode;
 }) {
-  const query = useDonorRecurring(
-    donorId,
-    (rows) => DonorCommitment.array().parse(rows),
-    source,
-  );
+  const query = useDonorRecurring(donorId, parseMonthlyGifts, source);
 
   const [focusGift, setFocusGift] = useState<string>();
 

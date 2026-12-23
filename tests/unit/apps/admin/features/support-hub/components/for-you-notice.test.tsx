@@ -69,11 +69,14 @@ afterEach(() => {
 });
 
 describe("ForYouNotice", () => {
-  it("shows my unread and at-risk counts, and opens the Mine view", () => {
+  it("describes assigned incoming mail without claiming personal unread and opens Mine", () => {
     const conversations = [
       mine({ unreadCount: 1 }),
-      mine({ unreadCount: 4 }),
-      mine({ firstResponseDueAt: "2026-04-15T11:00:00.000Z" }),
+      mine({ unreadCount: 0 }),
+      mine({
+        lastCustomerMessageAt: null,
+        firstResponseDueAt: "2026-04-15T11:00:00.000Z",
+      }),
     ];
 
     const onShowMine = vi.fn<() => void>();
@@ -83,7 +86,7 @@ describe("ForYouNotice", () => {
     );
     const notice = screen.getByRole("status", { name: "For you" });
     expect(notice.textContent).toContain(
-      "2 unread conversations assigned to you",
+      "2 open or pending conversations with incoming mail assigned to you",
     );
     expect(notice.textContent).toContain(
       "1 of yours overdue or due within the hour",
@@ -101,7 +104,10 @@ describe("ForYouNotice", () => {
 
     const conversations = [
       mine({ unreadCount: 1 }),
-      mine({ firstResponseDueAt: "2026-04-15T11:00:00.000Z" }),
+      mine({
+        lastCustomerMessageAt: null,
+        firstResponseDueAt: "2026-04-15T11:00:00.000Z",
+      }),
     ];
 
     renderNotice(
@@ -110,7 +116,7 @@ describe("ForYouNotice", () => {
       preferences,
     );
     const notice = screen.getByRole("status", { name: "For you" });
-    expect(notice.textContent).not.toContain("unread");
+    expect(notice.textContent).not.toContain("incoming mail");
     expect(notice.textContent).toContain(
       "1 of yours overdue or due within the hour",
     );
@@ -135,7 +141,9 @@ describe("ForYouNotice", () => {
   });
 
   it("renders nothing when there is nothing for me", () => {
-    const conversations = [mine({})];
+    const conversations = [
+      mine({ lastCustomerMessageAt: null, unreadCount: 5 }),
+    ];
 
     const { container } = renderNotice(
       <ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />,

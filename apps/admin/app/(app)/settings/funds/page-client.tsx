@@ -49,7 +49,7 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
@@ -91,7 +91,7 @@ const VISIBILITY_HINTS: Record<FundVisibility, string> = {
   listed:
     "Can appear on your website’s home page. It checks only the first 12 listed funds by name and shows the ones that can take gifts now. Donors can also give with a direct link.",
   direct_link_only: "Not listed; donors can give with a direct link.",
-  hidden: "Not offered to donors.",
+  hidden: "Donors can’t start new gifts, even with a direct link.",
 };
 
 const VISIBILITY_ORDER: FundVisibility[] = [
@@ -105,7 +105,17 @@ const CLASS_ORDER: FundRestrictionClass[] = [
   "purpose_restricted",
 ];
 
+const RESTRICTION_CLASS_HINTS: Record<FundRestrictionClass, string> = {
+  unrestricted:
+    "For general use. Financial activity locks the restriction. You can still rename the fund.",
+  purpose_restricted:
+    "For a specific purpose. Financial activity locks the restriction and the fund name.",
+};
+
 const REASON_TEXT = "Give a reason of at least 3 characters.";
+
+const WEB_STUDIO_WARNING =
+  "Web Studio can’t publish pages that give to a closed or hidden fund. Give links to this fund stop working on published pages. Republish those pages without this fund to keep them available.";
 
 interface VisibilityUpdatePayload {
   publicVisibility: FundVisibility;
@@ -325,7 +335,7 @@ function FundFormDialog({
           <DialogDescription>
             {fund
               ? "Change the name, class or public note. Gifts already given keep their fund."
-              : "A new fund starts open. Choose who can see it."}
+              : "The fund opens for staff when you create it. It’s hidden from donors by default."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -353,11 +363,12 @@ function FundFormDialog({
             value={restrictionClass}
             options={CLASS_ORDER}
             labels={RESTRICTION_CLASS_LABELS}
+            hints={RESTRICTION_CLASS_HINTS}
             onChange={setRestrictionClass}
           />
           {fund ? null : (
             <ChoiceGroup
-              legend="Who can see it"
+              legend="Donor visibility"
               value={publicVisibility}
               options={VISIBILITY_ORDER}
               labels={VISIBILITY_LABELS}
@@ -464,14 +475,18 @@ function VisibilityDialog({
     >
       <DialogContent scrollable>
         <DialogHeader>
-          <DialogTitle>Who can see {fund.name}</DialogTitle>
+          <DialogTitle>
+            Change visibility of{" "}
+            <span className="wrap-anywhere">{fund.name}</span>
+          </DialogTitle>
           <DialogDescription>
-            Staff always see every fund. This only changes what donors see.
+            A hidden fund stays open for staff. You can make it visible to
+            donors again.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <ChoiceGroup
-            legend="Who can see it"
+            legend="Donor visibility"
             value={visibility}
             options={VISIBILITY_ORDER}
             labels={VISIBILITY_LABELS}
@@ -483,13 +498,7 @@ function VisibilityDialog({
           />
           {visibility === "hidden" && fund.public_visibility !== "hidden" ? (
             <Alert role="note">
-              <AlertDescription>
-                Donors can&apos;t give to a hidden fund, and Web Studio pages
-                that give to it can&apos;t be published while it&apos;s hidden.
-                Pages already public that give to this fund stay public, and
-                their Give link stops working until the page is published again
-                without it.
-              </AlertDescription>
+              <AlertDescription>{WEB_STUDIO_WARNING}</AlertDescription>
             </Alert>
           ) : null}
           <Field data-invalid={reasonMissing || undefined}>
@@ -547,6 +556,7 @@ function CloseFundDialog({
   onClose: () => void;
   onSettled: Settle;
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const reasonId = useId();
   const reasonErrorId = useId();
   const [reason, setReason] = useState("");
@@ -577,19 +587,28 @@ function CloseFundDialog({
         }
       }}
     >
-      <AlertDialogContent scrollable>
+      <AlertDialogContent scrollable initialFocus={titleRef}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Close {fund.name}?</AlertDialogTitle>
+          <AlertDialogTitle ref={titleRef} tabIndex={-1}>
+            Close <span className="wrap-anywhere">{fund.name}</span>?
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Closing stops new gifts to this fund and hides it from donors. It
-            leaves the shortcuts on Home, Reports and search, and Web Studio
-            pages that give to it can&apos;t be published while it&apos;s
-            closed. Pages already public that give to this fund stay public, and
-            their Give link stops working until the page is published again
-            without it. Its gifts stay in Reports. This page can&apos;t reopen
-            it.
+            <strong>You can’t reopen this fund here.</strong> Closing hides it
+            from donors and stops new gifts.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
+          <li>
+            Gifts already in progress can still go through. Past gifts stay in
+            Reports.
+          </li>
+          <li>Closing removes any shortcut from Home, Reports and search.</li>
+          <li>
+            Active monthly gifts or unallocated monthly payments can block
+            closure.
+          </li>
+          <li>{WEB_STUDIO_WARNING}</li>
+        </ul>
         <Field data-invalid={reasonMissing || undefined}>
           <FieldLabel htmlFor={reasonId}>Reason</FieldLabel>
           <Textarea
@@ -811,69 +830,74 @@ function FundsSection({
           Six funds are pinned. Unpin one to pin another.
         </p>
       ) : null}
-      <ul aria-label="Organization funds" className="flex flex-col gap-3">
+      <ul
+        aria-label="Organization funds"
+        className="flex flex-col gap-3 wrap-anywhere"
+      >
         {funds.map((fund) => {
           const pinned = shortcuts.pinnedIds.includes(fund.id);
 
           return (
-            <li key={fund.id} className="wrap-anywhere">
-              <Item variant="outline">
-                <ItemContent className="min-w-0 basis-64">
-                  <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {fundFacts(fund)}
-                  </ItemDescription>
-                  <p className="text-sm break-words text-muted-foreground">
-                    {fund.public_note ?? "No public note."}
-                  </p>
-                </ItemContent>
-                <ItemActions className="max-w-full flex-wrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Edit ${fund.name}`}
-                    onClick={() => setDialog({ kind: "edit", fund })}
-                  >
-                    Edit
-                  </Button>
-                  {fund.is_active ? (
-                    <>
+            <Item key={fund.id} variant="outline" render={<li />}>
+              <ItemContent className="min-w-0 basis-64">
+                <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {fundFacts(fund)}
+                </ItemDescription>
+                <p className="text-sm break-words text-muted-foreground">
+                  {fund.public_note ?? "No public note."}
+                </p>
+              </ItemContent>
+              <ItemActions className="max-w-full flex-wrap">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Edit ${fund.name}`}
+                  onClick={() => setDialog({ kind: "edit", fund })}
+                >
+                  Edit
+                </Button>
+                {fund.is_active ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Change visibility of ${fund.name}`}
+                      onClick={() => setDialog({ kind: "visibility", fund })}
+                    >
+                      Change visibility
+                    </Button>
+                    {pinned ? null : (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Change visibility of ${fund.name}`}
-                        onClick={() => setDialog({ kind: "visibility", fund })}
+                        aria-label={`Pin ${fund.name}`}
+                        disabled={shortcuts.pending || shortcuts.atLimit}
+                        onClick={() => shortcuts.pin(fund.id)}
                       >
-                        Visibility
+                        Pin
                       </Button>
-                      {pinned ? null : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Pin ${fund.name}`}
-                          disabled={shortcuts.pending || shortcuts.atLimit}
-                          onClick={() => shortcuts.pin(fund.id)}
-                        >
-                          Pin
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Close ${fund.name}`}
-                        onClick={() => setDialog({ kind: "close", fund })}
-                      >
-                        Close
-                      </Button>
-                    </>
-                  ) : null}
-                </ItemActions>
-              </Item>
-            </li>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Close ${fund.name}`}
+                      onClick={() => setDialog({ kind: "close", fund })}
+                    >
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="text-destructive"
+                      />
+                      Close
+                    </Button>
+                  </>
+                ) : null}
+              </ItemActions>
+            </Item>
           );
         })}
       </ul>

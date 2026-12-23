@@ -5,6 +5,10 @@ import { defineConfig, devices } from "@playwright/test";
 import type { PlaywrightTestConfig } from "@playwright/test";
 
 import { repositoryRoot } from "../../playwright.root-dir.cjs";
+import {
+  appSettings,
+  playwrightServerEnv,
+} from "../../scripts/e2e/server-env.mjs";
 import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary-reporter.cjs";
 
 /**
@@ -288,19 +292,18 @@ export function defineBoneyardConfig(
     isLocalBaseUrl(baseURL) &&
     !(surface.skipWebServerWhenBaseUrlConfigured && baseUrlConfigured);
 
-  const webServerEnv: Record<string, string> = {};
+  const webServerEnv = playwrightServerEnv(
+    {
+      ...appSettings(env),
+      E2E_AUTH_BYPASS: env.E2E_AUTH_BYPASS || "true",
+      E2E_AUTH_TENANT_ID:
+        env.E2E_AUTH_TENANT_ID || "00000000-0000-0000-0000-000000000001",
+      // The E2E cookie is chosen by port for the default ports only.
+      ASYM_E2E_AUTH_SURFACE: surface.app,
+    },
+    env,
+  );
 
-  for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined) {
-      webServerEnv[key] = value;
-    }
-  }
-
-  webServerEnv.E2E_AUTH_BYPASS = env.E2E_AUTH_BYPASS || "true";
-  webServerEnv.E2E_AUTH_TENANT_ID =
-    env.E2E_AUTH_TENANT_ID || "00000000-0000-0000-0000-000000000001";
-  // The E2E cookie is chosen by port for the default ports only.
-  webServerEnv.ASYM_E2E_AUTH_SURFACE = surface.app;
   const port = Number(new URL(baseURL).port) || surface.defaultPort;
 
   const config: PlaywrightTestConfig = {

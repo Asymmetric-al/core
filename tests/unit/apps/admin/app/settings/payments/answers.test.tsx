@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { Activity } from "react";
 import {
   afterEach,
   assert,
@@ -36,6 +37,7 @@ const entity = {
   country_code: "US",
   currency: "usd",
   tax_id: null,
+  tax_time_zone: null,
   currentBinding: null,
   bindings: [],
 };
@@ -105,7 +107,7 @@ afterEach(() => {
 
 async function startOnboarding() {
   await screen.findByText("GiveHope Organization");
-  fireEvent.change(screen.getByLabelText("Audit reason"), {
+  fireEvent.change(screen.getByLabelText("Stripe onboarding audit reason"), {
     target: { value: "Connect the account" },
   });
   fireEvent.click(
@@ -197,7 +199,7 @@ const taxIdReceipt = (overrides: { legal_entity_id?: string } = {}) => ({
 });
 
 function taxIdField() {
-  const field = screen.getByLabelText("Tax identifier");
+  const field = screen.getByLabelText("Tax ID");
   assert.instanceOf(field, HTMLInputElement);
 
   return field;
@@ -205,7 +207,7 @@ function taxIdField() {
 
 async function saveTaxId(value: string) {
   await screen.findByText("GiveHope Organization");
-  fireEvent.change(screen.getByLabelText("Tax identifier"), {
+  fireEvent.change(screen.getByLabelText("Tax ID"), {
     target: { value },
   });
   fireEvent.change(screen.getByLabelText("Tax ID audit reason"), {
@@ -219,6 +221,445 @@ type Answer = () => Promise<Response>;
 const throwsAfterSending: Answer = async () => {
   throw new TypeError("Failed to fetch");
 };
+
+describe("Payment account refresh", () => {
+  const stored = accounts([
+    { ...entity, tax_id: "11-1111111", currentBinding: pendingBinding },
+  ]);
+
+  const refresh = () => screen.getByRole("button", { name: "Refresh" });
+
+  it("keeps the same cards visible but prevents changes during refresh and after a server failure until a successful retry", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockReturnValueOnce(read.promise)
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "22-2222222" }])),
+      );
+    render(<PaymentAccountsPage />);
+    const cardTitle = await screen.findByText(entity.legal_name);
+    const field = taxIdField();
+    const save = screen.getByRole("button", { name: "Save tax ID" });
+
+    const start = screen.getByRole("button", {
+      name: "Continue Stripe onboarding",
+    });
+
+    const reason = screen.getByLabelText("Stripe onboarding audit reason");
+    const taxReason = screen.getByLabelText("Tax ID audit reason");
+    fireEvent.change(reason, { target: { value: "Continue setup" } });
+    fireEvent.change(taxReason, { target: { value: "Check letter" } });
+    const form = field.form;
+
+    function checkReadOnly() {
+      expect(screen.getByText(entity.legal_name)).toBe(cardTitle);
+      expect(screen.getByText("acct_test123")).toBeTruthy();
+      expect(taxIdField()).toBe(field);
+      expect(field.value).toBe("11-1111111");
+
+      for (const control of [save, start, field, reason, taxReason]) {
+        expect(unavailable(control)).toBe(true);
+      }
+
+      fireEvent.click(start);
+      assert.isNotNull(form);
+      fireEvent.submit(form);
+      expect(mocks.fetch).toHaveBeenCalledTimes(2);
+      expect(mocks.loadDocument).not.toHaveBeenCalled();
+    }
+
+    fireEvent.click(refresh());
+    checkReadOnly();
+    expect(screen.getByRole("status").textContent).toContain(
+      "Refreshing payment accounts",
+    );
+    expect(unavailable(refresh())).toBe(true);
+    read.answer(json({ error: "Could not reach accounts." }, 503));
+    await screen.findByText("Could not reach accounts.");
+    expect(screen.getByRole("alert").textContent).toContain("last loaded");
+    checkReadOnly();
+
+    fireEvent.click(refresh());
+    await screen.findByText("Not connected");
+    expect(taxIdField().value).toBe("22-2222222");
+    expect(unavailable(save)).toBe(false);
+    expect(screen.queryByText("Could not reach accounts.")).toBeNull();
+  });
+
+  it.each([
+    ["network outage", throwsAfterSending],
+    ["timeout", async () => json({}, 408)],
+    ["rate limit", async () => json({}, 429)],
+  ] as const)("keeps the last loaded cards on a %s", async (_, failure) => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockImplementationOnce(failure);
+    render(<PaymentAccountsPage />);
+    const field = await screen.findByLabelText("Tax ID");
+    fireEvent.click(refresh());
+    await screen.findByRole("alert");
+    expect(taxIdField()).toBe(field);
+    expect(unavailable(field)).toBe(true);
+  });
+
+  it("does not present a failed first read or failed refresh of an empty result as no accounts", async () => {
+    mocks.fetch
+      .mockImplementationOnce(throwsAfterSending)
+      .mockResolvedValueOnce(json(accounts([])))
+      .mockImplementationOnce(throwsAfterSending);
+    render(<PaymentAccountsPage />);
+    await screen.findByText("Unable to load payment accounts");
+    expect(screen.queryByText("No legal entities found")).toBeNull();
+    fireEvent.click(refresh());
+    await screen.findByText("No legal entities found");
+    fireEvent.click(refresh());
+    await screen.findByText("Unable to load payment accounts");
+    expect(screen.queryByText("No legal entities found")).toBeNull();
+    expect(unavailable(refresh())).toBe(false);
+  });
+
+  it.each([
+    ["an expired session", () => json({ error: "Sign in again." }, 401)],
+    ["a lost permission", () => json({ error: "Forbidden" }, 403)],
+    ["an unreadable answer", () => cutOff('{"legalEntities":')],
+    ["another tenant", () => json({ ...stored, tenantId: "other-tenant" })],
+  ] as const)(
+    "withdraws cards and drafts on %s, including through a failed retry",
+    async (_, refusal) => {
+      mocks.fetch
+        .mockResolvedValueOnce(json(stored))
+        .mockResolvedValueOnce(refusal())
+        .mockResolvedValueOnce(json({ error: "Still unavailable." }, 503))
+        .mockResolvedValueOnce(json(stored));
+      render(<PaymentAccountsPage />);
+      await screen.findByText(entity.legal_name);
+      fireEvent.change(
+        screen.getByLabelText("Stripe onboarding audit reason"),
+        {
+          target: { value: "Private reason" },
+        },
+      );
+
+      fireEvent.click(refresh());
+      await screen.findByText("Unable to load payment accounts");
+      expect(screen.queryByText(entity.legal_name)).toBeNull();
+      expect(screen.queryByLabelText("Tax ID")).toBeNull();
+      fireEvent.click(refresh());
+      await screen.findByText("Still unavailable.");
+      expect(screen.queryByText("acct_test123")).toBeNull();
+      fireEvent.click(refresh());
+      await screen.findByText(entity.legal_name);
+      expect(screen.queryByDisplayValue("Private reason")).toBeNull();
+    },
+  );
+
+  it("does not release an unconfirmed save or enable commands when an older read finishes during Refresh", async () => {
+    const older = heldRead();
+    const latest = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(latest.promise);
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    await screen.findByText(UNKNOWN_CHANGE);
+    fireEvent.click(refresh());
+    await act(async () => older.answer(json(accounts([]))));
+    expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(
+      unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+    ).toBe(true);
+    latest.answer(json(stored));
+    await waitFor(() => expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull());
+    expect(
+      unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+    ).toBe(false);
+  });
+
+  it("withdraws a retained card when a concurrent read reports lost access", async () => {
+    const older = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce(json({ error: "Unavailable" }, 503));
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    await screen.findByText(UNKNOWN_CHANGE);
+    fireEvent.click(refresh());
+    await screen.findByText("Unavailable");
+    expect(screen.getByText(entity.legal_name)).toBeTruthy();
+    await act(async () => older.answer(json({ error: "Forbidden" }, 403)));
+    expect(screen.queryByText(entity.legal_name)).toBeNull();
+    expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+  });
+
+  it("does not restore cards from a pending refresh after the save reports lost permission", async () => {
+    const save = heldRead();
+    const refreshRead = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockReturnValueOnce(save.promise)
+      .mockReturnValueOnce(refreshRead.promise);
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    fireEvent.click(refresh());
+    await act(async () => save.answer(json({ error: "Forbidden" }, 403)));
+    expect(screen.queryByText(entity.legal_name)).toBeNull();
+    await act(async () => refreshRead.answer(json(stored)));
+    expect(screen.queryByText(entity.legal_name)).toBeNull();
+    expect(screen.getByText("Forbidden")).toBeTruthy();
+  });
+
+  it("keeps the form for a staff proof challenge, which does not revoke read access", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockResolvedValueOnce(
+        json(
+          { code: "FRESH_PROOF_REQUIRED", error: "Confirm your identity." },
+          403,
+        ),
+      );
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    await screen.findByText("Confirm your identity.");
+    expect(taxIdField().value).toBe("98-7654321");
+  });
+
+  it.each([401, 403])(
+    "withdraws accounts and blocks a late Stripe link after a truncated %i save refusal, even if the reread fails",
+    async (status) => {
+      const link = heldRead();
+      mocks.fetch
+        .mockResolvedValueOnce(json(accounts([entity])))
+        .mockReturnValueOnce(link.promise)
+        .mockResolvedValueOnce(cutOff('{"error":', status))
+        .mockResolvedValueOnce(json({ error: "Unavailable" }, 503))
+        .mockResolvedValueOnce(json(stored));
+      render(<PaymentAccountsPage />);
+      await startOnboarding();
+      await saveTaxId("22-2222222");
+      await screen.findByText("Unavailable");
+      expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+      await act(async () =>
+        link.answer(json(onboarding({ onboardingUrl: V2_ACCOUNT_LINK }), 201)),
+      );
+      expect(mocks.loadDocument).not.toHaveBeenCalled();
+      expect(screen.queryByText(entity.legal_name)).toBeNull();
+      fireEvent.click(refresh());
+      await screen.findByText(entity.legal_name);
+      expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+      expect(screen.queryByDisplayValue("Connect the account")).toBeNull();
+      expect(
+        screen.queryByDisplayValue("Recorded the determination letter"),
+      ).toBeNull();
+    },
+  );
+
+  it("withdraws accounts on a truncated onboarding refusal without dropping the hold", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(cutOff('{"error":', 403))
+      .mockResolvedValueOnce(json({ error: "Unavailable" }, 503));
+    render(<PaymentAccountsPage />);
+    await startOnboarding();
+    await screen.findByText("Unavailable");
+    expect(screen.queryByText(entity.legal_name)).toBeNull();
+    expect(screen.getByText(UNKNOWN_ONBOARDING)).toBeTruthy();
+  });
+
+  it("honors a fresh proof header on a truncated 403 while holding the unknown write", async () => {
+    const challenge = cutOff('{"code":', 403);
+    challenge.headers.set("x-asym-fresh-proof", "required");
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockResolvedValueOnce(challenge)
+      .mockResolvedValueOnce(json({ error: "Unavailable" }, 503));
+    render(<PaymentAccountsPage />);
+    await saveTaxId("22-2222222");
+    await screen.findByText("Unavailable");
+    expect(screen.getByText("acct_test123")).toBeTruthy();
+    expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(unavailable(taxIdField())).toBe(true);
+  });
+
+  it("separates the last loaded tax ID from an unsaved edit after a failed onboarding reread", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "11-1111111" }])),
+      )
+      .mockResolvedValueOnce(json({}, 503))
+      .mockResolvedValueOnce(json({ error: "Unavailable" }, 503))
+      .mockResolvedValueOnce(json(stored));
+    render(<PaymentAccountsPage />);
+    await screen.findByText(entity.legal_name);
+    const field = taxIdField();
+    fireEvent.change(field, { target: { value: "22-2222222" } });
+    await startOnboarding();
+    await screen.findByText("Unavailable");
+    expect(field.value).toBe("11-1111111");
+    expect(screen.getByText(/draft tax ID.*22-2222222/i)).toBeTruthy();
+    expect(unavailable(field)).toBe(true);
+    expect(
+      unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+    ).toBe(true);
+    expect(
+      unavailable(
+        screen.getByRole("button", { name: /start stripe onboarding/i }),
+      ),
+    ).toBe(true);
+    fireEvent.click(refresh());
+    await screen.findByText("acct_test123");
+    expect(field.value).toBe("22-2222222");
+  });
+
+  const page = (mode: "visible" | "hidden") => (
+    <Activity mode={mode}>
+      <PaymentAccountsPage />
+    </Activity>
+  );
+
+  it("distinguishes a confirmed save from the last loaded tax ID when its reread fails", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockResolvedValueOnce(json(taxIdReceipt()))
+      .mockResolvedValueOnce(json({ error: "Unavailable" }, 503))
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "33-3333333" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveTaxId("22-2222222");
+    await screen.findByText("Unavailable");
+    expect(taxIdField().value).toBe("11-1111111");
+    expect(screen.getByText(/saved tax ID.*22-2222222/i)).toBeTruthy();
+    expect(unavailable(taxIdField())).toBe(true);
+    fireEvent.click(refresh());
+    await screen.findByText("Not connected");
+    expect(taxIdField().value).toBe("33-3333333");
+    expect(screen.queryByText(/22-2222222/)).toBeNull();
+  });
+
+  it("preserves a later correction and its reason through a failed automatic reread and retry", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(stored))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(read.promise)
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "33-3333333" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveTaxId("22-2222222");
+    await screen.findByText(UNKNOWN_CHANGE);
+    fireEvent.change(taxIdField(), { target: { value: "44-4444444" } });
+    fireEvent.change(screen.getByLabelText("Tax ID audit reason"), {
+      target: { value: "New correction" },
+    });
+    await act(async () => read.answer(json({ error: "Unavailable" }, 503)));
+    expect(taxIdField().value).toBe("11-1111111");
+    expect(screen.getByText(/draft tax ID.*44-4444444/i)).toBeTruthy();
+    fireEvent.click(refresh());
+    await screen.findByText("Not connected");
+    expect(taxIdField().value).toBe("44-4444444");
+    expect(screen.getByDisplayValue("New correction")).toBeTruthy();
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+  });
+
+  it.each(["while hidden", "after returning"])(
+    "keeps controls unavailable until the return read even when the read after a save completes %s",
+    async (timing) => {
+      const first = heldRead();
+      const latest = heldRead();
+      mocks.fetch
+        .mockResolvedValueOnce(json(stored))
+        .mockResolvedValueOnce(json(taxIdReceipt()))
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(latest.promise);
+      const { rerender } = render(page("visible"));
+      await saveTaxId("22-2222222");
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      expect(taxIdField().value).toBe("22-2222222");
+      rerender(page("hidden"));
+
+      if (timing === "while hidden") {
+        await act(async () => first.answer(json(stored)));
+      }
+
+      rerender(page("visible"));
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+      ).toBe(true);
+      await act(async () =>
+        latest.answer(json(accounts([{ ...entity, tax_id: "33-3333333" }]))),
+      );
+      expect(taxIdField().value).toBe("33-3333333");
+      fireEvent.change(taxIdField(), { target: { value: "44-4444444" } });
+      fireEvent.change(screen.getByLabelText("Tax ID audit reason"), {
+        target: { value: "New correction" },
+      });
+
+      if (timing === "after returning") {
+        await act(async () => first.answer(json(stored)));
+      }
+
+      expect(taxIdField().value).toBe("44-4444444");
+      expect(screen.getByDisplayValue("New correction")).toBeTruthy();
+    },
+  );
+
+  it.each(["while hidden", "after returning"])(
+    "discards a successful tax draft and reason when its receipt arrives %s",
+    async (timing) => {
+      const save = heldRead();
+      mocks.fetch
+        .mockResolvedValueOnce(json(stored))
+        .mockReturnValueOnce(save.promise)
+        .mockResolvedValueOnce(
+          json(accounts([{ ...entity, tax_id: "33-3333333" }])),
+        );
+      const { rerender } = render(page("visible"));
+      await saveTaxId("22-2222222");
+      rerender(page("hidden"));
+
+      if (timing === "while hidden") {
+        await act(async () => save.answer(json(taxIdReceipt())));
+      }
+
+      rerender(page("visible"));
+      await screen.findByText("Not connected");
+
+      if (timing === "after returning") {
+        await act(async () => save.answer(json(taxIdReceipt())));
+      }
+
+      await waitFor(() => expect(taxIdField().disabled).toBe(false));
+      expect(taxIdField().value).toBe("33-3333333");
+      expect(
+        screen.queryByDisplayValue("Recorded the determination letter"),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save tax ID" }));
+      expect(mocks.fetch).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("does not open a pending onboarding link after a refresh refuses access", async () => {
+    const link = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockReturnValueOnce(link.promise)
+      .mockResolvedValueOnce(json({ error: "Sign in again." }, 401));
+    render(<PaymentAccountsPage />);
+    await startOnboarding();
+    fireEvent.click(refresh());
+    await screen.findByText("Sign in again.");
+    await act(async () =>
+      link.answer(json(onboarding({ onboardingUrl: V2_ACCOUNT_LINK }), 201)),
+    );
+    expect(mocks.loadDocument).not.toHaveBeenCalled();
+  });
+});
 
 describe("a payment account write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
   const onboardingUnknown: [string, Answer][] = [
@@ -418,12 +859,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
         unavailable(screen.getByRole("button", { name: "Save tax ID" })),
       ).toBe(true);
       expect(toast.success).not.toHaveBeenCalled();
-      expect(toast.error).toHaveBeenCalledWith(
-        "Tax identifier may have been saved",
-        {
-          description: UNKNOWN_CHANGE,
-        },
-      );
+      expect(toast.error).toHaveBeenCalledWith("Tax ID may have been saved", {
+        description: UNKNOWN_CHANGE,
+      });
       expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
       expect(
         screen.queryAllByText(/Failed to fetch|Failed to update/),
@@ -453,7 +891,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(taxIdField().value).toBe("98-7654321"));
     expect(toast.success).toHaveBeenCalledWith(
-      "Tax identifier saved",
+      "Tax ID saved",
       expect.anything(),
     );
     expect(
@@ -527,7 +965,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockReturnValueOnce(second.promise);
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
-    const reasons = screen.getAllByLabelText("Audit reason");
+    const reasons = screen.getAllByLabelText("Stripe onboarding audit reason");
     const reason = reasons[0];
     assert.isDefined(reason);
     fireEvent.change(reason, { target: { value: "Connect the US" } });
@@ -569,7 +1007,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockResolvedValueOnce(json({ error: "Enter a valid tax ID." }, 400));
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
-    const taxIds = screen.getAllByLabelText("Tax identifier");
+    const taxIds = screen.getAllByLabelText("Tax ID");
     const reasons = screen.getAllByLabelText("Tax ID audit reason");
     const saves = screen.getAllByRole("button", { name: "Save tax ID" });
 
@@ -592,18 +1030,15 @@ describe("a payment account write whose outcome is unknown is never offered agai
     fireEvent.click(save1);
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "Unable to save tax identifier",
-        {
-          description: "Enter a valid tax ID.",
-        },
-      ),
+      expect(toast.error).toHaveBeenCalledWith("Unable to save tax ID", {
+        description: "Enter a valid tax ID.",
+      }),
     );
     expect(unavailable(save)).toBe(true);
     expect(unavailable(save1)).toBe(false);
   });
 
-  it("shows each entity's stored tax identifier once one read newer than both unconfirmed saves releases them (note 11)", async () => {
+  it("shows each entity's stored tax ID once one read newer than both unconfirmed saves releases them (note 11)", async () => {
     const firstRead = heldRead();
     const secondRead = heldRead();
 
@@ -621,7 +1056,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
 
-    const taxIds = screen.getAllByLabelText("Tax identifier").map((field) => {
+    const taxIds = screen.getAllByLabelText("Tax ID").map((field) => {
       assert.instanceOf(field, HTMLInputElement);
 
       return field;
@@ -830,5 +1265,336 @@ describe("The payment accounts screen reads each answer through the route's sche
         },
       ),
     );
+  });
+});
+
+describe("tax time zone drafts after the authoritative read (AL-2671 FR-01, review thread B)", () => {
+  const zoneReceipt = (zone: string) => ({
+    result: {
+      tenant_id: "00000000-0000-0000-0000-000000000001",
+      legal_entity_id: entity.id,
+      tax_time_zone: zone,
+      changed: true,
+    },
+    requestId: "request-zone",
+  });
+
+  const zoneField = () =>
+    screen.getByRole("combobox", { name: "Tax time zone" });
+
+  async function chooseZone(name: string) {
+    fireEvent.click(zoneField());
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search time zones",
+    });
+
+    fireEvent.change(search, { target: { value: name } });
+    await screen.findByRole("option", { name });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(zoneField().textContent).toContain(name));
+  }
+
+  async function saveZone(name: string) {
+    await screen.findByText("GiveHope Organization");
+    await chooseZone(name);
+    fireEvent.change(screen.getByLabelText("Time zone audit reason"), {
+      target: { value: "The ministry files its taxes there" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save time zone" }));
+  }
+
+  it("after an unconfirmed save, shows the zone the read that releases it finds stored, never the zone it sent", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(read.promise);
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    expect(toast.error).toHaveBeenCalledWith(
+      "Tax time zone may have been saved",
+      { description: UNKNOWN_CHANGE },
+    );
+
+    read.answer(json(accounts([entity])));
+
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save time zone" })),
+      ).toBe(false),
+    );
+    expect(zoneField().textContent).toContain("Not set");
+    expect(zoneField().textContent).not.toContain("America/Chicago");
+  });
+
+  it("keeps a zone chosen while an unconfirmed save is read again, once that read releases the save", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(read.promise);
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    await chooseZone("America/Denver");
+
+    read.answer(json(accounts([entity])));
+
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save time zone" })),
+      ).toBe(false),
+    );
+    expect(zoneField().textContent).toContain("America/Denver");
+  });
+
+  it("keeps the zone save locked across Refresh until the write finishes", async () => {
+    const write = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, legal_name: "Refreshed Organization" }])),
+      )
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/Chicago" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText("Refreshed Organization");
+
+    const save = () => screen.getByRole("button", { name: "Save time zone" });
+    expect(unavailable(save())).toBe(true);
+    write.answer(json(zoneReceipt("America/Chicago")));
+
+    await waitFor(() =>
+      expect(zoneField().textContent).toContain("America/Chicago"),
+    );
+    expect(unavailable(save())).toBe(false);
+  });
+
+  it.each(["confirmed", "unconfirmed"])(
+    "keeps a newer choice of the same zone during readback of a save (%s)",
+    async (outcome) => {
+      const read = heldRead();
+      mocks.fetch
+        .mockResolvedValueOnce(json(accounts([entity])))
+        .mockResolvedValueOnce(
+          outcome === "confirmed"
+            ? json(zoneReceipt("America/Chicago"))
+            : cutOff('{"result":'),
+        )
+        .mockReturnValueOnce(read.promise);
+      render(<PaymentAccountsPage />);
+      await saveZone("America/Chicago");
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      await chooseZone("America/Denver");
+      await chooseZone("America/Chicago");
+
+      read.answer(
+        json(
+          accounts([
+            {
+              ...entity,
+              legal_name: "Updated Organization",
+              tax_time_zone: "America/New_York",
+            },
+          ]),
+        ),
+      );
+
+      await screen.findByText("Updated Organization");
+      expect(zoneField().textContent).toContain("America/Chicago");
+    },
+  );
+
+  it("after the route's receipt, shows the zone the read after it finds stored", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json(zoneReceipt("America/Chicago")))
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/New_York" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(zoneField().textContent).toContain("America/New_York"),
+    );
+  });
+
+  it("Refresh shows the stored zone in place of a zone chosen and not saved", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json(accounts([entity])));
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Organization");
+    await chooseZone("America/Chicago");
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(zoneField().textContent).toContain("Not set"));
+  });
+
+  it("after a saved zone, a later Refresh shows what is stored then, not the zone this screen sent", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json(zoneReceipt("America/Chicago")))
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/Chicago" }])),
+      )
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/New_York" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Chicago");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Tax time zone saved",
+        expect.anything(),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(4));
+    await waitFor(() =>
+      expect(zoneField().textContent).toContain("America/New_York"),
+    );
+  });
+
+  const chicago = { ...entity, tax_time_zone: "America/Chicago" };
+
+  it("with Chicago stored, after a Los Angeles save that did not commit, shows the Chicago the reread finds, never Los Angeles", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([chicago])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(read.promise);
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Los_Angeles");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+
+    read.answer(json(accounts([chicago])));
+
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save time zone" })),
+      ).toBe(false),
+    );
+    expect(zoneField().textContent).toContain("America/Chicago");
+    expect(zoneField().textContent).not.toContain("America/Los_Angeles");
+  });
+
+  it("with Chicago stored, keeps a zone chosen while the reread of a Los Angeles save that did not commit is pending", async () => {
+    const read = heldRead();
+    mocks.fetch
+      .mockResolvedValueOnce(json(accounts([chicago])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockReturnValueOnce(read.promise);
+    render(<PaymentAccountsPage />);
+    await saveZone("America/Los_Angeles");
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+    await chooseZone("America/Denver");
+
+    read.answer(json(accounts([chicago])));
+
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save time zone" })),
+      ).toBe(false),
+    );
+    expect(zoneField().textContent).toContain("America/Denver");
+  });
+});
+
+describe("tax time zone choices beyond the runtime's own list (AL-2671 FR-01)", () => {
+  const zoneField = () =>
+    screen.getByRole("combobox", { name: "Tax time zone" });
+
+  async function chooseZone(name: string) {
+    fireEvent.click(zoneField());
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search time zones",
+    });
+
+    fireEvent.change(search, { target: { value: name } });
+    await screen.findByRole("option", { name });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(zoneField().textContent).toContain(name));
+  }
+
+  it("shows a stored zone the runtime does not list, and keeps it selectable after another zone is chosen", async () => {
+    expect(Intl.supportedValuesOf("timeZone")).not.toContain("Etc/UTC");
+    mocks.fetch.mockResolvedValueOnce(
+      json(accounts([{ ...entity, tax_time_zone: "Etc/UTC" }])),
+    );
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Organization");
+    expect(zoneField().textContent).toContain("Etc/UTC");
+
+    await chooseZone("America/Denver");
+    await chooseZone("Etc/UTC");
+  });
+
+  it("offers the current name of a zone the runtime lists by an older one, the name the database accepts, and not the older one", async () => {
+    mocks.fetch.mockResolvedValueOnce(json(accounts([entity])));
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Organization");
+
+    await chooseZone("Asia/Kolkata");
+    fireEvent.click(zoneField());
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search time zones",
+    });
+
+    fireEvent.change(search, { target: { value: "Asia/Calcutta" } });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("option", { name: "Asia/Calcutta" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("offers UTC, which the database accepts though the runtime does not list it, and saves it", async () => {
+    expect(Intl.supportedValuesOf("timeZone")).not.toContain("UTC");
+    mocks.fetch
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_time_zone: "America/Chicago" }])),
+      )
+      .mockResolvedValueOnce(json({ error: "Not now" }, 400));
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Organization");
+
+    await chooseZone("UTC");
+    fireEvent.change(screen.getByLabelText("Time zone audit reason"), {
+      target: { value: "The ministry files its taxes in UTC" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save time zone" }));
+
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    expect(mocks.fetch.mock.calls[1]).toEqual([
+      "/api/admin/payment-accounts/tax-time-zone",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({
+          legalEntityId: entity.id,
+          timeZone: "UTC",
+          reason: "The ministry files its taxes in UTC",
+        }),
+      }),
+    ]);
   });
 });

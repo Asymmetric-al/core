@@ -41,6 +41,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   inTx,
   person,
   requiredFixture,
@@ -88,9 +89,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     await db.connect();
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   const session = (who: Staff) => ({
     rpc: async <Name extends CallerCommand>(

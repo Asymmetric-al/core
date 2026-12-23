@@ -139,14 +139,6 @@ export function hasSharedContributionIssue(
   return (
     isReceiptAffected(input) ||
     matchesSharedContributionFilter(input, { id: "pending_correction" }) ||
-    matchesSharedContributionFilter(input, {
-      id: "crm_post_state",
-      value: "failed",
-    }) ||
-    matchesSharedContributionFilter(input, {
-      id: "crm_post_state",
-      value: "blocked",
-    }) ||
     matchesSharedContributionFilter(input, { id: "designation_issue" }) ||
     matchesSharedContributionFilter(input, {
       id: "recurring_link",

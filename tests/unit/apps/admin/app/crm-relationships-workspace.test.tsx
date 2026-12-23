@@ -75,6 +75,15 @@ function makeRow(
   };
 }
 
+const emptyDomainCounts: CrmRelationshipReport["domainCounts"] = {
+  people: 0,
+  organizations: 0,
+  churches: 0,
+  households: 0,
+  pledges: 0,
+  activity: 0,
+};
+
 const report: CrmRelationshipReport = {
   sourceSystems: {
     auth: "Asym auth",
@@ -86,9 +95,9 @@ const report: CrmRelationshipReport = {
   domainCounts: {
     people: 46,
     organizations: 8,
-    churches: 6,
+    churches: 4,
     households: 6,
-    pledges: 8,
+    pledges: 14,
     activity: 12,
   },
   activeCommitments: {
@@ -325,6 +334,43 @@ describe("CRM relationships workspace", () => {
     expect(screen.getByText("50 of 72 relationships loaded")).toBeTruthy();
     expect(report.totalRows).not.toBe(72);
     expect(screen.queryByText(/showing the first/i)).toBeNull();
+  });
+
+  it("accounts for every authorized relationship even when the selected type has no matches", async () => {
+    response = Response.json({
+      configured: true,
+      missing: [],
+      mode: "local",
+      rows: [],
+      totalCount: 0,
+      report: {
+        totalRows: 44,
+        domainCounts: {
+          ...emptyDomainCounts,
+          people: 19,
+          churches: 5,
+          households: 2,
+          pledges: 18,
+        },
+      },
+    });
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+    const types = screen.getByRole("group", { name: "Relationship types" });
+    fireEvent.click(within(types).getByRole("button", { name: "Activity" }));
+    await screen.findByText(
+      "No relationship records match this search or type.",
+    );
+
+    const summary = screen.getByRole("region", {
+      name: "Relationship summary",
+    });
+
+    expect(within(summary).getByText("44")).toBeTruthy();
+    expect(
+      within(summary).getByText(
+        "19 people, 5 churches, 2 households, 18 pledges",
+      ),
+    ).toBeTruthy();
   });
 
   it("keeps 60% of the window for the list, not a five-row slot at 1024", () => {
@@ -859,6 +905,14 @@ describe("CRM relationships workspace", () => {
   });
 
   describe("below the md breakpoint", () => {
+    function openSummary() {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Relationship summary" }),
+      );
+
+      return screen.getByRole("region", { name: "Relationship summary" });
+    }
+
     const innerWidth = window.innerWidth;
     beforeEach(() => {
       window.innerWidth = 390;
@@ -870,9 +924,7 @@ describe("CRM relationships workspace", () => {
     it("keeps the four summary figures compact in the shared metric cards", () => {
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
-      const summary = screen.getByRole("region", {
-        name: "Relationship summary",
-      });
+      const summary = openSummary();
 
       // The shared MetricCard, so the totals read like every other module's.
       const cards = summary.querySelectorAll('[data-slot="metric-card"]');
@@ -915,9 +967,7 @@ describe("CRM relationships workspace", () => {
     it("gives every summary card a line from the data, compact on phones", () => {
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
-      const summary = screen.getByRole("region", {
-        name: "Relationship summary",
-      });
+      const summary = openSummary();
 
       const cards = [
         ...summary.querySelectorAll<HTMLElement>('[data-slot="metric-card"]'),
@@ -929,9 +979,10 @@ describe("CRM relationships workspace", () => {
         expect(card.dataset.compact).toBe("phone");
       }
 
-      // 46 people; 8 organizations and 6 churches.
       expect(
-        within(summary).getByText("46 people, 14 churches and organizations"),
+        within(summary).getByText(
+          "46 people, 8 organizations, 4 churches, 6 households, 14 pledges, 12 activities",
+        ),
       ).toBeTruthy();
       expect(
         within(summary).getByText("Donors with a spouse on record"),
@@ -946,9 +997,7 @@ describe("CRM relationships workspace", () => {
       );
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
-      const summary = screen.getByRole("region", {
-        name: "Relationship summary",
-      });
+      const summary = openSummary();
 
       expect(within(summary).getByText("From Member Care")).toBeTruthy();
     });
@@ -1260,20 +1309,67 @@ describe("CRM relationships workspace", () => {
     ).toBeTruthy();
   });
 
-  it("keeps the empty-state copy and the source-system context", () => {
-    seed(relationshipsState({ relationships: [] }));
+  it("counts a lone missionary as one person", () => {
+    seed(
+      relationshipsState({
+        relationships: [makeRow(0, { recordKind: "missionary" })],
+        report: {
+          totalRows: 1,
+          domainCounts: { ...emptyDomainCounts, people: 1 },
+        },
+      }),
+    );
     render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    const summary = screen.getByRole("region", {
+      name: "Relationship summary",
+    });
+
+    expect(within(summary).getByText("1 person")).toBeTruthy();
+  });
+
+  it("keeps the empty-state copy and the source-system context", () => {
+    seed(
+      relationshipsState({
+        relationships: [],
+        report: { totalRows: 0, domainCounts: emptyDomainCounts },
+      }),
+    );
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    const summary = screen.getByRole("region", {
+      name: "Relationship summary",
+    });
+
+    expect(within(summary).getByText("0")).toBeTruthy();
+    expect(summary.textContent).not.toMatch(/0 people/);
     expect(screen.getByText("No CRM relationships")).toBeTruthy();
     const sources = screen.getByRole("group", { name: "Data sources" });
     expect(within(sources).getByText("Mission Control")).toBeTruthy();
+
+    const details = screen.getByRole("button", {
+      name: "About this report",
+      expanded: false,
+    });
+
+    expect(screen.queryByText(/read-only summary/)).toBeNull();
+    fireEvent.click(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/filters only affect the list/i)).toBeTruthy();
     // Plain-language boundary notes, not the API's engineering copy.
     expect(
       screen.getByText(/Commitments are a read-only summary/),
     ).toBeTruthy();
+    expect(screen.getByText(/Contributions.*gift records/i)).toBeTruthy();
+    expect(
+      screen.getByText(/only active pledges.*monthly.*currency/i),
+    ).toBeTruthy();
     expect(screen.queryByText(/local read-only overlay/)).toBeNull();
     // Everyday care activity is listed; only sensitive entries are left out.
     expect(
-      screen.getByText(/sensitive care entries are always left out/),
+      screen.getByText(
+        /Member Care.*sensitive care entries are always left out/i,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/unless you have care access/)).toBeNull();
   });

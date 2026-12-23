@@ -15,6 +15,7 @@ import {
   role,
   seedTwoTenants,
   staff,
+  unwindGiftDateAtPayment,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
@@ -28,6 +29,7 @@ import {
   readRowId,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -481,6 +483,11 @@ describe.skipIf(!ADMIN_URL)(
       }[],
     ) {
       await role(db, null);
+
+      if (list.some((item) => item.line === null)) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
            currency,entry_kind,amount_delta_cents,source_key,created_at,effective_at)
@@ -1631,6 +1638,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query("SAVEPOINT previous_release");
+        await unwindGiftDateAtPayment(db);
         expect(
           RETURNED_GIFT_ROLLBACKS.at(-1),
           "the returned gift closing rollbacks end with 20270202010000",

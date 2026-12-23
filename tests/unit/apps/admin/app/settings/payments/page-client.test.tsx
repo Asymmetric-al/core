@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   afterEach,
@@ -35,6 +36,7 @@ const entityA = {
   country_code: "US",
   currency: "usd",
   tax_id: null,
+  tax_time_zone: null,
   currentBinding: null,
   bindings: [],
 };
@@ -42,6 +44,7 @@ const entityA = {
 const readAccounts = "GET /api/admin/payment-accounts";
 const onboard = "POST /api/admin/payment-accounts";
 const taxId = "PATCH /api/admin/payment-accounts/tax-id";
+const taxTimeZone = "PATCH /api/admin/payment-accounts/tax-time-zone";
 const requests: string[] = [];
 const unexpected: string[] = [];
 
@@ -100,6 +103,69 @@ afterEach(() => {
 });
 
 describe("Mission Control payment accounts screen", () => {
+  it("keeps both audit errors on their own fields and legal entity until corrected", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        livemode: false,
+        liveModeRefused: false,
+        configured: true,
+        requestId: "req-accounts",
+        legalEntities: [
+          { ...entityA, tax_id: "11-1111111" },
+          {
+            ...entityA,
+            id: "00000000-0000-0000-0000-000000000011",
+            legal_name: "Second organization",
+          },
+        ],
+      }),
+    );
+
+    render(<PaymentAccountsPage />);
+    await screen.findByText("Second organization");
+    const [save] = screen.getAllByRole("button", { name: "Save tax ID" });
+
+    const [start] = screen.getAllByRole("button", {
+      name: "Start Stripe onboarding",
+    });
+
+    assert.isDefined(save);
+    assert.isDefined(start);
+    fireEvent.click(save);
+    fireEvent.click(start);
+
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+
+    const taxReason = screen.getByRole("textbox", {
+      name: "Tax ID audit reason",
+      description: /3 to 500 characters/,
+    });
+
+    const onboardingReason = screen.getByRole("textbox", {
+      name: "Stripe onboarding audit reason",
+      description: /reason for Stripe onboarding/,
+    });
+
+    const invalidFields = () =>
+      screen
+        .getAllByRole("textbox")
+        .filter((field) => field.getAttribute("aria-invalid") === "true");
+
+    expect(screen.getAllByLabelText("Tax ID audit reason")[0]).toBe(taxReason);
+    expect(screen.getAllByLabelText("Stripe onboarding audit reason")[0]).toBe(
+      onboardingReason,
+    );
+    expect(invalidFields()).toEqual([taxReason, onboardingReason]);
+    expect(toast.getHistory().slice(historyStart)).toHaveLength(0);
+    fireEvent.change(onboardingReason, { target: { value: "x" } });
+    expect(invalidFields()).toEqual([taxReason]);
+    fireEvent.change(taxReason, { target: { value: "Updated receipts" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(invalidFields()).toHaveLength(0);
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+
   it("loads legal entities, validates reason, starts onboarding, and redirects via loadDocument", async () => {
     requests.push(onboard);
     mocks.fetch
@@ -145,22 +211,22 @@ describe("Mission Control payment accounts screen", () => {
 
     await screen.findByText("GiveHope Organization");
     expect(screen.getByText("Not connected")).toBeTruthy();
+    expect(screen.queryByText(/no Stripe connected account/i)).toBeNull();
+    expect(screen.getByText("Stripe")).toBeTruthy();
     expect(screen.getByText("Test mode")).toBeTruthy();
 
+    const input = screen.getByLabelText("Stripe onboarding audit reason");
+    assert.instanceOf(input, HTMLInputElement);
+    expect(input.maxLength).toBe(500);
+    fireEvent.change(input, { target: { value: "   " } });
     fireEvent.click(
       screen.getByRole("button", { name: /start stripe onboarding/i }),
     );
-    expect(toast.getHistory().slice(historyStart)).toContainEqual(
-      expect.objectContaining({
-        type: "error",
-        title: "Reason required",
-        description:
-          "Enter a brief audit reason before starting Stripe onboarding.",
-      }),
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /reason for Stripe onboarding/,
     );
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
-    const input = screen.getByLabelText("Audit reason");
     fireEvent.change(input, {
       target: { value: "Initial US Stripe Connect setup" },
     });
@@ -183,6 +249,57 @@ describe("Mission Control payment accounts screen", () => {
         }),
       }),
     );
+  });
+
+  it("FR-75 (a): says No access, with a way out, to a person the server refuses for want of the capability, never the raw refusal or a Refresh that cannot help", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json(
+        { error: "Forbidden: requires payments.manage_account" },
+        { status: 403 },
+      ),
+    );
+
+    render(<PaymentAccountsPage />);
+
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toContain("No access to payment accounts");
+    expect(note.textContent).toContain("Ask an administrator");
+    expect(within(note).getByRole("link", { name: "Go to home" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Payment accounts" }),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("payments.manage_account");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  });
+
+  it("FR-75 (a): keeps the failure and Refresh for a load that broke, which trying again can mend", async () => {
+    requests.push(readAccounts);
+    mocks.fetch
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Failed to load payment accounts." },
+          { status: 500 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Forbidden: requires payments.manage_account" },
+          { status: 403 },
+        ),
+      );
+
+    render(<PaymentAccountsPage />);
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Failed to load payment accounts.",
+    );
+    expect(screen.queryByText("No access to payment accounts")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await expect(
+      screen.findByText("No access to payment accounts"),
+    ).resolves.toBeTruthy();
   });
 
   it("reads an onboarding answer for another legal entity as an answer it cannot read: it opens no link, says onboarding may have started, and reads again", async () => {
@@ -230,7 +347,7 @@ describe("Mission Control payment accounts screen", () => {
 
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Organization");
-    fireEvent.change(screen.getByLabelText("Audit reason"), {
+    fireEvent.change(screen.getByLabelText("Stripe onboarding audit reason"), {
       target: { value: "Initial US Stripe Connect setup" },
     });
     fireEvent.click(
@@ -288,6 +405,8 @@ describe("Mission Control payment accounts screen", () => {
     await screen.findByText("Returned from Stripe onboarding");
     expect(screen.getByText("Active (v1)")).toBeTruthy();
     expect(screen.getByText("acct_live123")).toBeTruthy();
+    expect(screen.getByText("Connection version")).toBeTruthy();
+    expect(screen.queryByText(/binding (version|status)/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /onboarding/i })).toBeNull();
   });
 
@@ -334,9 +453,11 @@ describe("Mission Control payment accounts screen", () => {
     const note = await screen.findByText(/Radar/);
     expect(note.textContent).toMatch(/connected Stripe account/);
     expect(note.textContent).toMatch(/direct charges/);
+    expect(note.textContent).toMatch(/fraud/);
+    expect(note.textContent).toMatch(/screened or blocked/);
   });
 
-  it("validates and saves a legal entity tax identifier via PATCH /api/admin/payment-accounts/tax-id", async () => {
+  it("validates and saves a legal entity tax ID via PATCH /api/admin/payment-accounts/tax-id", async () => {
     requests.push(taxId, readAccounts);
     mocks.fetch
       .mockResolvedValueOnce(
@@ -385,7 +506,7 @@ describe("Mission Control payment accounts screen", () => {
 
     await screen.findByText("GiveHope Organization");
 
-    const taxIdInput = screen.getByLabelText("Tax identifier");
+    const taxIdInput = screen.getByLabelText("Tax ID");
     assert.instanceOf(taxIdInput, HTMLInputElement);
 
     const taxReasonInput = screen.getByLabelText("Tax ID audit reason");
@@ -394,20 +515,19 @@ describe("Mission Control payment accounts screen", () => {
     const saveButton = screen.getByRole("button", { name: "Save tax ID" });
 
     expect(taxIdInput.value).toBe("11-1111111");
+    expect(taxReasonInput.maxLength).toBe(500);
 
     fireEvent.change(taxIdInput, { target: { value: "   " } });
     fireEvent.click(saveButton);
-    expect(
-      screen.getByText(/enter a tax identifier before saving/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/enter a tax ID before saving/i)).toBeTruthy();
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
+    expect(taxIdInput.getAttribute("aria-invalid")).toBe("true");
+    expect(taxReasonInput.hasAttribute("aria-invalid")).toBe(false);
     fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
     fireEvent.change(taxReasonInput, { target: { value: "no" } });
     fireEvent.click(saveButton);
-    expect(
-      screen.getByText(/enter an audit reason of at least 3 characters/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/3 to 500 characters/i)).toBeTruthy();
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
     fireEvent.change(taxReasonInput, {
@@ -432,9 +552,8 @@ describe("Mission Control payment accounts screen", () => {
       expect(toast.getHistory().slice(historyStart)).toContainEqual(
         expect.objectContaining({
           type: "success",
-          title: "Tax identifier saved",
-          description:
-            "Updated receipt tax identifier for GiveHope Organization.",
+          title: "Tax ID saved",
+          description: "Updated receipt tax ID for GiveHope Organization.",
         }),
       );
     });
@@ -442,7 +561,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(taxReasonInput.value).toBe("");
   });
 
-  it("surfaces server errors when saving a legal entity tax identifier fails", async () => {
+  it("surfaces server errors when saving a legal entity tax ID fails", async () => {
     requests.push(taxId);
     mocks.fetch
       .mockResolvedValueOnce(
@@ -470,7 +589,7 @@ describe("Mission Control payment accounts screen", () => {
     render(<PaymentAccountsPage />);
 
     await screen.findByText("GiveHope Organization");
-    fireEvent.change(screen.getByLabelText("Tax identifier"), {
+    fireEvent.change(screen.getByLabelText("Tax ID"), {
       target: { value: "98-7654321" },
     });
     fireEvent.change(screen.getByLabelText("Tax ID audit reason"), {
@@ -486,9 +605,215 @@ describe("Mission Control payment accounts screen", () => {
     expect(toast.getHistory().slice(historyStart)).toContainEqual(
       expect.objectContaining({
         type: "error",
-        title: "Unable to save tax identifier",
+        title: "Unable to save tax ID",
         description: "Forbidden: missing payments.manage_account",
       }),
     );
+  });
+
+  describe("tax time zone (AL-2671 FR-01)", () => {
+    const accounts = (taxTimeZoneValue: string | null) =>
+      Response.json(
+        {
+          tenantId: "00000000-0000-0000-0000-000000000001",
+          livemode: false,
+          liveModeRefused: false,
+          requestId: "req-accounts",
+          configured: true,
+          legalEntities: [{ ...entityA, tax_time_zone: taxTimeZoneValue }],
+        },
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+
+    async function chooseZone(name: string) {
+      fireEvent.click(screen.getByRole("combobox", { name: "Tax time zone" }));
+
+      const search = await screen.findByRole("combobox", {
+        name: "Search time zones",
+      });
+
+      fireEvent.change(search, { target: { value: name } });
+      await screen.findByRole("option", { name });
+      fireEvent.keyDown(search, { key: "ArrowDown" });
+      fireEvent.keyDown(search, { key: "Enter" });
+      await waitFor(() => {
+        expect(
+          screen.getByRole("combobox", { name: "Tax time zone" }).textContent,
+        ).toContain(name);
+      });
+    }
+
+    it("shows an unset zone, refuses to save without a zone or a reason, then saves the chosen IANA zone and reads the accounts again", async () => {
+      requests.push(taxTimeZone, readAccounts);
+      mocks.fetch
+        .mockResolvedValueOnce(accounts(null))
+        .mockResolvedValueOnce(
+          Response.json(
+            {
+              result: {
+                tenant_id: "00000000-0000-0000-0000-000000000001",
+                legal_entity_id: entityA.id,
+                tax_time_zone: "America/Los_Angeles",
+                changed: true,
+              },
+              requestId: "req-tax-time-zone",
+            },
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(accounts("America/Los_Angeles"));
+
+      render(<PaymentAccountsPage />);
+
+      await screen.findByText("GiveHope Organization");
+
+      const trigger = screen.getByRole("combobox", { name: "Tax time zone" });
+      expect(trigger.textContent).toContain("Not set");
+
+      const saveButton = screen.getByRole("button", {
+        name: "Save time zone",
+      });
+
+      fireEvent.click(saveButton);
+      expect(
+        screen.getByText(
+          /choose the legal entity's tax time zone before saving/i,
+        ),
+      ).toBeTruthy();
+      expect(mocks.fetch).toHaveBeenCalledOnce();
+
+      await chooseZone("America/Los_Angeles");
+
+      const reasonInput = screen.getByLabelText("Time zone audit reason");
+      fireEvent.change(reasonInput, { target: { value: "no" } });
+      fireEvent.click(saveButton);
+      expect(
+        screen.getByText(/enter an audit reason of at least 3 characters/i),
+      ).toBeTruthy();
+      expect(mocks.fetch).toHaveBeenCalledOnce();
+
+      fireEvent.change(reasonInput, {
+        target: { value: "The ministry files its taxes in California" },
+      });
+      fireEvent.click(saveButton);
+
+      await waitFor(() => {
+        expect(mocks.fetch).toHaveBeenCalledWith(
+          "/api/admin/payment-accounts/tax-time-zone",
+          expect.objectContaining({
+            method: "PATCH",
+            body: JSON.stringify({
+              legalEntityId: entityA.id,
+              timeZone: "America/Los_Angeles",
+              reason: "The ministry files its taxes in California",
+            }),
+          }),
+        );
+      });
+      await waitFor(() => {
+        expect(toast.getHistory().slice(historyStart)).toContainEqual(
+          expect.objectContaining({
+            type: "success",
+            title: "Tax time zone saved",
+            description:
+              "GiveHope Organization now dates gifts in America/Los_Angeles.",
+          }),
+        );
+      });
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      expect(
+        screen.getByLabelText<HTMLInputElement>("Time zone audit reason").value,
+      ).toBe("");
+    });
+
+    it("locks the zone form while the accounts are read again", async () => {
+      requests.push(readAccounts);
+      const reread = Promise.withResolvers<Response>();
+      mocks.fetch
+        .mockResolvedValueOnce(accounts("America/Chicago"))
+        .mockReturnValueOnce(reread.promise);
+
+      render(<PaymentAccountsPage />);
+      await screen.findByText("GiveHope Organization");
+      fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+
+      const reason = () =>
+        screen.getByLabelText<HTMLInputElement>("Time zone audit reason");
+
+      const save = () =>
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: "Save time zone",
+        });
+
+      await screen.findByText(/Refreshing payment accounts/);
+      expect(reason().disabled).toBe(true);
+      expect(save().disabled).toBe(true);
+
+      reread.resolve(accounts("America/Chicago"));
+      await waitFor(() => expect(save().disabled).toBe(false));
+      expect(reason().disabled).toBe(false);
+    });
+
+    it("withdraws the accounts when a zone save is refused for lost access", async () => {
+      requests.push(taxTimeZone);
+      mocks.fetch
+        .mockResolvedValueOnce(accounts("America/Chicago"))
+        .mockResolvedValueOnce(
+          Response.json(
+            { error: "You no longer have access to payment accounts." },
+            { status: 403, headers: { "content-type": "application/json" } },
+          ),
+        );
+
+      render(<PaymentAccountsPage />);
+      await screen.findByText("GiveHope Organization");
+      fireEvent.change(screen.getByLabelText("Time zone audit reason"), {
+        target: { value: "Moved the filing office" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save time zone" }));
+
+      await screen.findByText("Unable to load payment accounts");
+      expect(screen.queryByText("GiveHope Organization")).toBeNull();
+    });
+
+    it("shows the saved zone and the server's refusal in plain words", async () => {
+      requests.push(taxTimeZone);
+      mocks.fetch
+        .mockResolvedValueOnce(accounts("America/Chicago"))
+        .mockResolvedValueOnce(
+          Response.json(
+            {
+              error:
+                "That is not a time zone the database knows. Choose one from the list.",
+            },
+            { status: 400, headers: { "content-type": "application/json" } },
+          ),
+        );
+
+      render(<PaymentAccountsPage />);
+
+      await screen.findByText("GiveHope Organization");
+      expect(
+        screen.getByRole("combobox", { name: "Tax time zone" }).textContent,
+      ).toContain("America/Chicago");
+
+      await chooseZone("Pacific/Kiritimati");
+      fireEvent.change(screen.getByLabelText("Time zone audit reason"), {
+        target: { value: "Moved the filing office" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save time zone" }));
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert").textContent).toContain(
+          "That is not a time zone the database knows. Choose one from the list.",
+        );
+      });
+      expect(toast.getHistory().slice(historyStart)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Unable to save tax time zone",
+        }),
+      );
+    });
   });
 });

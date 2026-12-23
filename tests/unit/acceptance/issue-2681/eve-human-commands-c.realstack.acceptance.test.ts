@@ -20,6 +20,7 @@ import {
   verifiedOperator,
 } from "./eve-human-commands-harness";
 import type { Answer, Caller } from "./eve-human-commands-harness";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { evaluateEveLaunchReadiness } from "../../../../packages/api/src/eve/launch-readiness/evaluator";
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {
@@ -2299,49 +2300,14 @@ describe.skipIf(!ADMIN_URL)(
         const retryId = randomUUID();
 
         async function cleanup() {
-          await db.query("BEGIN");
-
-          try {
-            await db.query("SET LOCAL session_replication_role = replica");
-            await db.query(
-              "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_policy_decisions WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_budget_emergency_overrides WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_policy_permission_grants WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM authz.memberships WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM authz.platform_operators WHERE user_id = $1",
-              [adminA.user],
-            );
-            await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM public.profiles WHERE id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM auth.users WHERE id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM public.tenants WHERE id = $1", [A]);
-            await db.query("COMMIT");
-          } catch (error) {
-            await db.query("ROLLBACK");
-            throw error;
-          }
+          await db.query(
+            "DELETE FROM authz.platform_operators WHERE user_id = $1",
+            [adminA.user],
+          );
+          await removeTenantsAndLogins(db, {
+            tenants: [A],
+            users: [adminA.user],
+          });
         }
 
         try {

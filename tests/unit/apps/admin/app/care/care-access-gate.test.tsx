@@ -184,7 +184,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     );
 
     const entry = adminView.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
@@ -207,7 +207,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     );
 
     const entry1 = careView.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry1);
@@ -239,6 +239,9 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     expect(
       screen.queryByRole("link", { name: /Follow up on member care/ }),
     ).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "View care directory" }),
+    ).toBeNull();
     cleanup();
 
     renderWithBootstrap(<MissionControlHome />, {
@@ -253,19 +256,18 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     expect(
       within(staffModules).getByRole("link", { name: /Open Member Care/ }),
     ).toBeTruthy();
+    const quick = within(screen.getByRole("region", { name: "Quick actions" }));
     expect(
-      screen.getByRole("link", { name: /Follow up on member care/ }),
-    ).toBeTruthy();
-
-    const quickSection = screen
-      .getByRole("heading", { name: "Quick actions" })
-      .closest("section");
-
-    assert.isNotNull(quickSection);
-
+      quick
+        .getByRole("link", { name: "Follow up on member care" })
+        .getAttribute("href"),
+    ).toBe("/care");
     expect(
-      within(quickSection).getByRole("link", { name: "Open Member Care" }),
-    ).toBeTruthy();
+      quick
+        .getByRole("link", { name: "View care directory" })
+        .getAttribute("href"),
+    ).toBe("/care/directory");
+    expect(screen.queryByRole("region", { name: "Common tasks" })).toBeNull();
   });
 });
 
