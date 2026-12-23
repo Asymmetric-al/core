@@ -250,6 +250,24 @@ export function isReservedPathInAnotherCase(pathname: string): boolean {
   return first !== first.toLowerCase() && isReservedPublicPageSlug(pathname);
 }
 
+const EMPTY_NOT_FOUND_SEGMENTS = new Set(["_next", "api", "auth"]);
+
+export function keepsEmptyNotFound(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+
+  return (
+    EMPTY_NOT_FOUND_SEGMENTS.has(publicPageFirstSegment(pathname)) ||
+    lower === DONOR_NOT_FOUND_ROUTE ||
+    lower === SITE_NOT_FOUND_ROUTE
+  );
+}
+
+const PLAIN_DASHBOARD_PATH = /^\/(?:admin|missionary)(?:\/[\w-]+)*\/?$/;
+
+export function isPlainDashboardPath(pathname: string): boolean {
+  return PLAIN_DASHBOARD_PATH.test(pathname);
+}
+
 export function isCatchAllOnlyPath(pathname: string): boolean {
   const paths: readonly string[] = DONOR_CODE_ROUTE_PATHS;
 

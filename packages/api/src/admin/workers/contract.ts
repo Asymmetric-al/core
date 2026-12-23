@@ -62,6 +62,7 @@ const reason = z.string().max(REASON_MAX);
 export const restrictBodySchema = z.strictObject({
   level: z.enum(SECURITY_LEVELS).optional(),
   alias: z.string().max(ALIAS_MAX).optional(),
+  aliasIsPseudonym: z.boolean().optional(),
   doNotPublish: z.literal(true).optional(),
   reason,
 });
@@ -86,6 +87,7 @@ export const createBodySchema = z.strictObject({
   preciseLocation: z.string().max(REASON_MAX).optional(),
   level: z.enum(SECURITY_LEVELS).optional(),
   alias: z.string().max(ALIAS_MAX).optional(),
+  aliasIsPseudonym: z.boolean().optional(),
   legalEntityId: z.guid().optional(),
   reason,
 });
@@ -154,6 +156,14 @@ export const WORKER_ERRORS = {
   ALIAS_IS_LEGAL_NAME: {
     status: 400,
     text: "The public alias must differ from the worker's legal name.",
+  },
+  ALIAS_ALREADY_KNOWN: {
+    status: 400,
+    text: "Core already uses this name for the worker, so people may know it. Choose a different alias, or confirm below.",
+  },
+  PSEUDONYM_NOT_CONFIRMABLE: {
+    status: 400,
+    text: "This name can't be confirmed as a pseudonym. Choose a different alias.",
   },
   RETRY: { status: 503, text: "Mission Control is busy. Try again." },
   INVALID_INPUT: { status: 400, text: "Check the form and try again." },
@@ -239,6 +249,7 @@ export function inviteNotPermitted(
 export type WorkersOperation =
   | "list"
   | "count"
+  | "aliasWarnings"
   | "record"
   | "restrict"
   | "lift"
@@ -295,7 +306,15 @@ export async function workersOutcomeUnknown(
 export interface RpcError {
   code?: string | null;
   message?: string | null;
+  hint?: string | null;
 }
+
+const ALIAS_REFUSAL_HINTS = new Map<string | null | undefined, WorkerErrorCode>(
+  [
+    ["alias_repeats_known_name", "ALIAS_ALREADY_KNOWN"],
+    ["alias_confirmation_refused", "PSEUDONYM_NOT_CONFIRMABLE"],
+  ],
+);
 
 function refusalOf(error: RpcError): WorkerErrorCode | null {
   const code = error.code ?? null;
@@ -365,6 +384,12 @@ function refusalOf(error: RpcError): WorkerErrorCode | null {
   }
 
   if (code === "23514") {
+    const hinted = ALIAS_REFUSAL_HINTS.get(error.hint);
+
+    if (hinted) {
+      return hinted;
+    }
+
     if (message.endsWith("needs a public alias")) {
       return "ALIAS_REQUIRED";
     }

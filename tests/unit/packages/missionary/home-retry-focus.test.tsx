@@ -15,6 +15,10 @@ import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+} from "../../apps/missionary/task-server";
 import { SupportCard } from "../../../../packages/missionary/components/home/home-cards";
 
 const mocks = { refetch: vi.fn<() => void>() };
@@ -60,7 +64,6 @@ const snapshot = {
   support: null,
   donorRelationships: [],
   recentGifts: [],
-  tasks: [],
   ministryUpdates: [],
 };
 
@@ -81,6 +84,10 @@ async function failedHome() {
 
     if (request === "GET /api/follower-requests?status=pending") {
       return Response.json({ requests: [] });
+    }
+
+    if (isTaskCountsRead(path, init?.method)) {
+      return taskCountsAnswer(path, []);
     }
 
     if (request === "GET /api/missionary/portal") {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { servePartners } from "./layout-shell";
+import { answerTaskRead, renderWithQueries } from "./task-server";
 import {
   act,
   cleanup,
@@ -18,6 +19,7 @@ import {
   useDonorsPageViewFields,
 } from "../../../../apps/missionary/app/donors/use-donors-page-view";
 
+import type { Task } from "@asym/lib/hooks/use-tasks";
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const { ProfileHeaderActions, UnsavedChangesBar } =
@@ -182,27 +184,33 @@ describe("partner tasks", () => {
         });
       }
 
-      if (path === "/api/missionary/tasks?donorId=donor-anna") {
-        return Response.json({
-          tasks: [
-            { id: "task-anna", title: "Call Anna", status: "not_started" },
-            {
-              id: "task-cara",
-              title: "Thank Cara",
-              status: "completed",
-              completed_at: "2026-10-03T00:00:00.000Z",
-            },
-          ].map((task, index) => ({
-            ...task,
-            task_type: "call",
-            donor_id: "donor-anna",
-            priority: "none",
-            sort_key: index,
-            is_auto_generated: false,
-            created_at: "2026-10-01T00:00:00.000Z",
-            updated_at: "2026-10-01T00:00:00.000Z",
-          })),
-        });
+      const row: Task = {
+        id: "task-anna",
+        title: "Call Anna",
+        status: "not_started",
+        task_type: "call",
+        donor_id: "donor-anna",
+        priority: "none",
+        sort_key: 0,
+        is_auto_generated: false,
+        created_at: "2026-10-01T00:00:00.000Z",
+        updated_at: "2026-10-01T00:00:00.000Z",
+      };
+
+      const read = answerTaskRead(path, "GET", [
+        row,
+        {
+          ...row,
+          id: "task-cara",
+          title: "Thank Cara",
+          status: "completed",
+          completed_at: "2026-10-03T00:00:00.000Z",
+          sort_key: 1,
+        },
+      ]);
+
+      if (read) {
+        return read;
       }
 
       throw new Error(`Unexpected request ${path}`);
@@ -210,7 +218,7 @@ describe("partner tasks", () => {
   });
 
   it("completion checkboxes add no wrapper stop", async () => {
-    render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+    renderWithQueries(<DonorTasks donorId="donor-anna" donorName="Anna" />);
     await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
     await screen.findByRole("checkbox", { name: "Mark Thank Cara complete" });
     expect(inertStops()).toEqual([]);

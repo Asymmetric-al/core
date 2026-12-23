@@ -435,6 +435,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     /staged_gift_posted/,
   ),
   read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
+  read("staff_gift_commitment", id("donation"), STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
     "staff_giving_report",
@@ -448,6 +449,11 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
   read("staff_pledge_givers", "", STAFF),
+  read(
+    "staff_giving_report_snapshot",
+    "'missionaries', current_date - 30, current_date + 1",
+    STAFF,
+  ),
   read(
     "staff_posted_contribution_rows",
     `${organization}, ${list("donation")}`,
@@ -490,6 +496,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
   missionary_own_tasks: "a worker's own to-do list",
+  missionary_task_counts: "how many of a worker's own tasks are open or late",
+  missionary_task_page: "one page of a worker's own to-do list",
   organization_fund_fixed_codes:
     "the ids of the caller's funds whose code can no longer change",
   organization_website_host: "the organization's public web address",

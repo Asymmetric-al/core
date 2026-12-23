@@ -162,6 +162,7 @@ export interface ContributionDetailInput {
     /** Most recent gift date among the donations linked to this agreement. */
     lastLinkedGiftAt: string | null;
   } | null;
+  commitmentLinked?: boolean;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
   lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
@@ -625,6 +626,7 @@ export function buildContributionDetail(
       created_at: donation.createdAt,
       updated_at: donation.updatedAt,
       is_recurring: donation.isRecurring,
+      commitment_linked: input.commitmentLinked,
       recurring_interval: donation.recurringInterval,
       pledge_id: donation.pledgeId,
       intake_format: isLineBasedGift ? "line_based" : donation.intakeFormat,

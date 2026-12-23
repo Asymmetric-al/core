@@ -138,6 +138,15 @@ test.skipIf(!url && process.env.FIELD_POLICY_IT_REQUIRED !== "1")(
             id: "fund",
             label: "Local relief",
             amountCents: 4700,
+            amounts: [
+              {
+                currency: "USD",
+                amountCents: 4700,
+                giftCount: 1,
+                donorCount: 1,
+                lastGiftAt: null,
+              },
+            ],
             donorCount: 1,
             giftCount: 1,
             lastGiftAt: null,

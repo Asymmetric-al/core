@@ -69,7 +69,7 @@ BEGIN
   SELECT string_agg(DISTINCT p.record_type||'.'||p.field_key, ', ') INTO bad
     FROM public.field_policies p
     WHERE NOT (p.record_type='crm_report_groups' AND p.field_key IN
-      ('id','tenant_id','label','net_amount_cents','gift_count','donor_count','last_gift_at','report_complete','report_gift_limit'))
+      ('id','tenant_id','label','net_amount_cents','gift_count','donor_count','last_gift_at','report_complete','report_gift_limit','currency'))
       AND NOT (p.record_type='missionary_partner_naming' AND p.field_key='named_to_worker')
       AND NOT (p.record_type='public_worker_frames' AND p.field_key IN ('name','updates'))
       AND NOT (p.record_type='public_project_frames' AND p.field_key='name')

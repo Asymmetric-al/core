@@ -385,8 +385,10 @@ visible on the public surface alone, never editable or exportable.
 `public_worker_frames.name` is `contact`: the worker's alias, else the approved
 profile's display name, never the Party's display name or the legal name.
 `public_worker_frames.updates` is `public`: at most three approved, published,
-public posts that are not withheld, each its title, text and date created; the
-page renders the text as plain paragraphs, never a link, image or embed.
+public posts that are not withheld, each its title, text and date created, and
+the organization's time zone name (`tenants.default_timezone`), which the page
+uses to draw that date; the page renders the text as plain paragraphs, never a
+link, image or embed.
 `public_project_frames.name` is `contact`: an organization fund's own name;
 for every fund that belongs to a worker, of any kind, the worker, as checkout
 names a worker's fund and as `public_worker_frames.name` names the worker (the
@@ -406,8 +408,10 @@ organization fund only.
 requires the same five policy rows per field and refuses a physical relation of
 the same name. Mission Control's CRM export intersects the caller's selected
 staff assignment and report permissions with the `bulk_export` policies for
-`crm_report_groups`. Each group carries the tenant used for every source query,
-its slice and group ID, and a revision: a digest of its tenant, slice, group ID
+`crm_report_groups`. Every figure comes from one database answer
+(`public.staff_giving_report_snapshot`), and a group with gifts in several
+currencies has one line for each, named in the `currency` column. Each group
+carries its tenant, its slice and group ID, and a revision: a digest of its tenant, slice, group ID
 and values, recomputed when the CSV is built. A group that fails that binding
 fails the whole export (a logged 500, no file, no audit row) instead of being
 left out. The CSV uses only resolved scalar cells. It exports no raw IDs,
@@ -417,16 +421,18 @@ can read that row, so a donor who explicitly chose anonymity is recorded only as
 a count (`anonymousGroups`), never by reference, whoever exported, finance
 included.
 
-Donor groups are one per donor, and the projection resolver decides each name.
-The audience is `finance` for an assignment that holds the finance sub-role or
-`contributions.manage_settings`, and `identity_restricted` for every other
-staff assignment. Finance sees every donor's name. Any other audience sees a
-donor's name unless that donor explicitly chose anonymity (either
-default-anonymous preference `true`); a donor with no stated choice is named on
-this surface. A withheld name leaves an unlabeled row. Search runs after the
-projection, so it never matches a name the audience may not see. This governs
-report egress, not interactive CRM detail or a contact list; the missionary and
-public surfaces keep their own anonymity rules.
+Donor groups are one per donor. Finance and tenant administrators see every
+donor's name. For any other staff assignment the database answer already leaves
+out the givers it must not name: every anonymous gift, and every gift of a donor
+who chose a default-anonymous preference or has an anonymous legacy gift in the
+report, is in one group, "Anonymous donor", with no reference to a donor. A
+donor with no stated choice is named on this surface. The projection resolver
+then decides each name once more with the audience `finance` for an assignment
+that holds the finance sub-role or `contributions.manage_settings`, and
+`identity_restricted` for every other one. Search runs after the projection, so
+it never matches a name the audience may not see. This governs report egress,
+not interactive CRM detail or a contact list; the missionary and public surfaces
+keep their own anonymity rules.
 
 ## History: the AL-491 census
 
