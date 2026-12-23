@@ -5921,6 +5921,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "fund_code": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "payment_onboarding_intents": {

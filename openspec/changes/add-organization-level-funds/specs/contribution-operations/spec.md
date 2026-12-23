@@ -44,6 +44,36 @@ Every create, edit, visibility change, shortcut-pin change, and close of an orga
 - WHEN a signed-in user attempts a direct table write to `public.funds` or an administrator attempts to delete a fund with gift history
 - THEN the database rejects the direct write and the governed command refuses deletion of any fund with history
 
+### Requirement: Every Fund Has A Stable Code
+
+The fund ID or the ministry assignment ID is what Phase 13 calls the Designation, and the fund's code is its readable, stable name. Every row of `public.funds` MUST have a `fund_code` that is unique in its organization, is 1 to 64 characters of `a-z`, `0-9`, `.`, `_`, `:` and `-`, and starts with a letter or a number. A new fund MUST get a code made only from its own ID, whoever inserts it. Staff with `contributions.manage_settings` MUST be able to change the code of an organization-level fund through a governed, audited command until a gift, a monthly sign-up or a correction of a posted gift names the fund. The code MUST NOT be shown to donors, missionaries or the public.
+
+#### Scenario: A fund is created by any path
+
+- GIVEN a fund is inserted by a staff command, an import, provisioning or the seed without a code
+- WHEN the row is saved
+- THEN its code is made from the whole of its own ID and holds neither the fund's name nor a worker's name
+- AND two funds whose IDs start with the same characters have different codes
+
+#### Scenario: Staff choose a code before the first gift
+
+- GIVEN an organization-level fund that no gift, monthly sign-up or correction names
+- WHEN an actor with `contributions.manage_settings` sets a valid code that no other fund of the organization has
+- THEN the code changes and an audit event records actor, tenant, fund ID and the code before and after
+- AND another organization may use the same code
+
+#### Scenario: A code that a record may already use does not change
+
+- GIVEN a gift, a monthly sign-up or a correction of a posted gift names the fund
+- WHEN staff try to change its code
+- THEN the command refuses and the Funds page says that the code can no longer change
+
+#### Scenario: A code would name a restricted worker
+
+- GIVEN a worker whose name the organization withholds
+- WHEN staff set a code that contains that worker's legal name
+- THEN the command refuses without repeating the name
+
 ## MODIFIED Requirements
 
 ### Requirement: Mission Control Contribution Operations Has Gift-First And Donor-First Entry Points

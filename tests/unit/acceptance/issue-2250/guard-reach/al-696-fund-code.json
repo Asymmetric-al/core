@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-696 (20270276200000): the fund code command and its reader run as tenant_guard. private.fund_code_is_fixed answers whether a gift, a monthly sign-up or a correction of a posted gift names one fund, and private.fund_code_names_worker answers whether a code contains the name of a worker the organization withholds. Both are postgres-owned SECURITY DEFINER functions with an empty search path that refuse a tenant other than the one the guard set and answer only true or false, so the guard gains no privilege on public.posted_gift_successors or on the withheld names."
+  ],
+  "entries": [
+    "private.fund_code_is_fixed(uuid,uuid) EXECUTE",
+    "private.fund_code_names_worker(uuid,text) EXECUTE"
+  ]
+}
