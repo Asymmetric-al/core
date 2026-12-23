@@ -5,7 +5,6 @@ import { Client } from "pg";
 import {
   afterAll,
   afterEach,
-  assert,
   beforeAll,
   describe,
   expect,
@@ -32,10 +31,6 @@ import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
 import { readRow, readRows, readText } from "./postgres-result";
-
-function isText(value: unknown): value is string {
-  return typeof value === "string";
-}
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-sweep-token";
 
@@ -190,15 +185,8 @@ async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
           "due_eve_notification_records",
           "claim_eve_notification_record",
           "read_eve_notification_worker_context",
-          "tenant_member_profiles",
           "complete_eve_notification_attempt",
           "defer_eve_notification_attempt",
-          "mail_suppression_key",
-          "mail_delivery_open_anchored",
-          "mail_delivery_claim_anchored",
-          "mail_delivery_settle_anchored",
-          "mail_delivery_repair_anchored",
-          "record_mail_suppression_audit",
         ].includes(rpc)
       ) {
         throw new Error(`Unexpected notification RPC ${rpc}`);
@@ -232,14 +220,7 @@ async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
     if (
       !table ||
       init?.method !== "GET" ||
-      ![
-        "eve_session_ownership",
-        "profiles",
-        "eve_notification_recipient_configs",
-        "eve_notification_records",
-        "tenant_email_settings",
-        "email_suppressions",
-      ].includes(table)
+      !["eve_session_ownership", "eve_notification_records"].includes(table)
     ) {
       throw new Error(`Unexpected notification read ${pathname}`);
     }
@@ -255,12 +236,6 @@ async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
 
       if (value.startsWith("eq.")) {
         query.eq(field, value.slice(3));
-      } else if (field === "email" && value === "not.is.null") {
-        query.not(field, "is", null);
-      } else if (field === "order" && value === "profile_id.asc") {
-        query.order("profile_id");
-      } else if (field === "id" && /^in\.\([0-9a-f,-]+\)$/.test(value)) {
-        query.in(field, value.slice(4, -1).split(","));
       } else {
         throw new Error(`Unexpected notification filter ${field}`);
       }
@@ -337,19 +312,29 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows.map((row) => row.tenant_id);
 
+    const auditOutcomes = async (id: string) =>
+      readRows(
+        (
+          await db.query(
+            "SELECT tenant_id, action, evidence_summary::jsonb ->> 'errorCode' AS error_code, evidence_summary::jsonb ->> 'reason' AS reason FROM public.eve_audit_events WHERE target = $1",
+            [`notification:${id}`],
+          )
+        ).rows,
+      );
+
     const mailOrg = async (label: string) => {
       const made = await org(label, null);
       await laneChannel(db, made.tenant, "email");
       const admin = await laneAdmin(db, made, label);
-      const key = `re_${label.toLowerCase()}_${randomUUID().slice(0, 8)}`;
-      const fromEmail = `ops-${label.toLowerCase()}-${made.tenant.slice(0, 8)}@example.test`;
       await laneSender(db, made.tenant, {
-        fromEmail,
+        fromEmail: `ops-${label.toLowerCase()}-${made.tenant.slice(0, 8)}@example.test`,
         fromName: `Operations ${label}`,
-        sealedKey: encryptResendApiKey(key),
+        sealedKey: encryptResendApiKey(
+          `re_${label.toLowerCase()}_${randomUUID().slice(0, 8)}`,
+        ),
       });
 
-      return { ...made, admin, key, fromEmail };
+      return { ...made, admin };
     };
 
     beforeAll(async () => {
@@ -382,7 +367,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    it("the configured organization's Discord record goes out on the webhook, each organization's email goes out with its own sender, key and recipient, each session and audit row is stored in the record's organization; an organization with no enabled channel gets nothing and its records, more than the list holds, do not hold up the others; a record past its deadline is never sent", async () => {
+    const mailsSent = () =>
+      http.calls.filter((call) =>
+        call.url.startsWith("https://api.resend.com/"),
+      );
+
+    it("the configured organization's Discord record goes out on the webhook, each organization's email ends as a recorded failure and nothing is mailed although both organizations have connected a mail account of their own, each session and audit row is stored in the record's organization; an organization with no enabled channel gets nothing and its records, more than the list holds, do not hold up the others; a record past its deadline is never sent", async () => {
       const a = await org("Sweep A", { maxAttempts: 3 });
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
       const mailA = await mailOrg("MailA");
@@ -435,41 +425,36 @@ describe.skipIf(!ADMIN_URL)(
           provider_message_id: discordMessageId,
         });
 
-        const mails = http.calls.filter((call) =>
-          call.url.startsWith("https://api.resend.com/"),
-        );
-
-        expect(mails).toHaveLength(2);
-
-        for (const side of [mailA, mailB]) {
-          const sent = mails.filter(
-            (call) => call.authorization === `Bearer ${side.key}`,
-          );
-
-          expect(sent).toHaveLength(1);
-          const [delivery] = sent;
-          assert.isDefined(delivery);
-          const { from, to } = delivery.body;
-          expect(String(from)).toContain(side.fromEmail);
-
-          if (!Array.isArray(to) || !to.every(isText)) {
-            throw new TypeError("Expected recipient addresses");
-          }
-
-          expect(to).toHaveLength(1);
-          expect(to[0]).toContain(side.admin.email);
-        }
+        expect(mailsSent()).toEqual([]);
 
         for (const [side, id] of [
-          [a, aRecord],
           [mailA, aMail],
           [mailB, bMail],
         ] as const) {
           await expect(laneRow(db, id)).resolves.toMatchObject({
-            status: "delivered",
+            status: "terminal_failed",
+            provider_response_class: "configuration_error",
+            last_error_code: "platform_sender_unavailable",
+            provider_message_id: null,
+            lease_token: null,
           });
+          await expect(auditOutcomes(id)).resolves.toEqual([
+            {
+              tenant_id: side.tenant,
+              action: "notification.delivery_failed",
+              error_code: "platform_sender_unavailable",
+              reason: null,
+            },
+          ]);
+        }
+
+        for (const [side, id, status] of [
+          [a, aRecord, "delivered"],
+          [mailA, aMail, "terminal_failed"],
+          [mailB, bMail, "terminal_failed"],
+        ] as const) {
           await expect(laneAttempts(db, id)).resolves.toEqual([
-            { tenant_id: side.tenant, attempt_number: 1, status: "delivered" },
+            { tenant_id: side.tenant, attempt_number: 1, status },
           ]);
           await expect(sessionOrg(id)).resolves.toBe(side.tenant);
           await expect(auditOrgs(id)).resolves.toEqual([side.tenant]);
@@ -485,6 +470,69 @@ describe.skipIf(!ADMIN_URL)(
         }
       } finally {
         await pauseLaneOrgs(db, [a, mailA, mailB, off, old]);
+      }
+    });
+
+    it("AL-2910: a notice already queued for someone who is no longer a platform operator, no longer an administrator of the organization, or has switched notices off is cancelled as ineligible before any policy is asked, and audited as suppressed in its organization", async () => {
+      const left = await mailOrg("Left");
+      const demoted = await mailOrg("Demoted");
+      const quiet = await mailOrg("Quiet");
+      const sides = [left, demoted, quiet];
+      vi.stubEnv("EVE_GITHUB_TENANT_ID", left.tenant);
+
+      try {
+        const ids: string[] = [];
+
+        for (const side of sides) {
+          ids.push(
+            await laneRecord(db, side.tenant, {
+              channel: "email",
+              recipientProfileId: side.admin.profile,
+              nextIn: -20,
+            }),
+          );
+        }
+
+        await db.query(
+          "DELETE FROM authz.platform_operators WHERE user_id = $1",
+          [left.admin.profile],
+        );
+        await db.query(
+          "UPDATE authz.memberships SET is_tenant_admin = false WHERE user_id = $1",
+          [demoted.admin.profile],
+        );
+        await db.query(
+          "UPDATE public.eve_notification_recipient_configs SET enabled = false WHERE profile_id = $1",
+          [quiet.admin.profile],
+        );
+
+        await runEveNotificationSweep();
+
+        for (const [index, id] of ids.entries()) {
+          await expect(laneRow(db, id)).resolves.toMatchObject({
+            status: "cancelled",
+            provider_response_class: "recipient_ineligible",
+            provider_message_id: null,
+            lease_token: null,
+          });
+          await expect(auditOutcomes(id)).resolves.toEqual([
+            {
+              tenant_id: sides[index]?.tenant,
+              action: "notification.delivery_suppressed",
+              error_code: null,
+              reason: "recipient_ineligible",
+            },
+          ]);
+        }
+
+        expect(
+          consults.calls.filter((call) =>
+            sides.some((side) => side.tenant === call.tenantId),
+          ),
+        ).toEqual([]);
+        expect(mailsSent()).toEqual([]);
+      } finally {
+        await pauseLaneOrgs(db, sides);
       }
     });
 
@@ -625,7 +673,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("late item 12: the policy consult for each due record is made under that record's own organization, session and actor, and a refusal for one organization stops only that organization's record", async () => {
+    it("late item 12: the policy consult for a due record is made under that record's own organization, session and actor, an email ends before any policy is asked, and a refusal for one organization stops only that organization's record", async () => {
       const a = await org("Consult own");
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
       const b = await mailOrg("ConsultB");
@@ -639,7 +687,7 @@ describe.skipIf(!ADMIN_URL)(
           nextIn: -35,
         });
 
-        consults.refused.add(b.tenant);
+        consults.refused.add(a.tenant);
 
         await runEveNotificationSweep();
 
@@ -654,12 +702,9 @@ describe.skipIf(!ADMIN_URL)(
           return id !== undefined && owners.has(id);
         });
 
-        expect(mine.map((call) => call.targetKey).sort()).toEqual(
-          [
-            `eve_notification:${aRecord}:1`,
-            `eve_notification:${bRecord}:1`,
-          ].sort(),
-        );
+        expect(mine.map((call) => call.targetKey)).toEqual([
+          `eve_notification:${aRecord}:1`,
+        ]);
 
         for (const call of mine) {
           const id = readText(call.targetKey.split(":")[1]);
@@ -682,23 +727,20 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await expect(laneRow(db, aRecord)).resolves.toMatchObject({
-          status: "delivered",
-        });
-        await expect(laneRow(db, bRecord)).resolves.toMatchObject({
           status: "suppressed",
           last_error_code: "budget_exhausted",
           provider_response_class: "policy_denied",
           provider_message_id: null,
           lease_token: null,
         });
-        expect(
-          http.calls.filter((call) =>
-            call.url.startsWith("https://api.resend.com/"),
-          ),
-        ).toEqual([]);
+        await expect(laneRow(db, bRecord)).resolves.toMatchObject({
+          status: "terminal_failed",
+          last_error_code: "platform_sender_unavailable",
+        });
+        expect(mailsSent()).toEqual([]);
         expect(
           http.calls.filter((call) => call.url.startsWith(WEBHOOK)),
-        ).toHaveLength(1);
+        ).toEqual([]);
       } finally {
         await pauseLaneOrgs(db, [a, b]);
       }
@@ -726,7 +768,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(result.claimed).toBe(50);
         await expect(laneRow(db, newer)).resolves.toMatchObject({
-          status: "delivered",
+          status: "terminal_failed",
+          attempt_count: 1,
         });
 
         const states = (

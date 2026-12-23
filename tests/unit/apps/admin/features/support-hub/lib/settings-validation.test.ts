@@ -30,6 +30,9 @@ describe("Support settings validation", () => {
     expect(
       macroActionIssue({ kind: "add_private_note", bodyText: "  " }),
     ).toBeTruthy();
+    expect(macroActionIssue({ kind: "set_status", status: "snoozed" })).toMatch(
+      /snooze/i,
+    );
     expect(macroActionIssue({ kind: "snooze", hours: 2 })).toBeNull();
   });
 });
