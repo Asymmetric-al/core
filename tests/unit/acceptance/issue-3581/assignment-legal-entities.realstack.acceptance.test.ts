@@ -75,7 +75,7 @@ const quiet = (entity: string) => ({
 
 function backfill() {
   const migration = readFileSync(
-    "supabase/migrations/20270271050000_al3581_assignment_legal_entities.sql",
+    "supabase/migrations/20270276050000_al3581_assignment_legal_entities.sql",
     "utf-8",
   );
 
