@@ -123,7 +123,10 @@ AL-1041 added `accounting.view` (open Accounting and read where setup stands)
 and `accounting.manage_setup` (start setup for one Legal Entity), with
 `20270268113000_al1041_accounting_doorway.sql`. Finance staff and tenant
 administrators hold both. Neither gives a right over a gift, a payout, a bank
-fact, a release or an external provider.
+fact, a release or an external provider. Since AL-3702
+(`20270350100000_al3702_accounting_destinations.sql`)
+`accounting.manage_setup` also lets them prepare, abandon or approve the books
+of a Legal Entity in Asym.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with
