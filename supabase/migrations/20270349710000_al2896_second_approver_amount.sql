@@ -33,7 +33,7 @@
 -- organization) for the column and its check.
 -- Recovery probe: SELECT to_regprocedure('private.posted_change_needs_approval(uuid,text,uuid,bigint,uuid)') IS NOT NULL;
 -- One transaction; it runs again only after its rollback.
--- Down: rollback_20270350110000_al2896_second_approver_amount.sql.
+-- Down: rollback_20270349710000_al2896_second_approver_amount.sql.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 

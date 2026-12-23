@@ -1,4 +1,4 @@
--- Rollback of 20270350110000_al2896_second_approver_amount.sql (AL-2896).
+-- Rollback of 20270349710000_al2896_second_approver_amount.sql (AL-2896).
 -- Roll back the application first: its settings screen calls the functions this
 -- file drops. Restores the six commands and the body of
 -- tenant_guard.set_contribution_approval_policy, and drops the amount: each

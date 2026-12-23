@@ -55,7 +55,7 @@ const APPLY =
 const DECIDE =
   "SELECT public.decide_contribution_change_request($1,'approve','Checked the gift',true) AS answer";
 
-const MIGRATION = "20270350110000_al2896_second_approver_amount.sql";
+const MIGRATION = "20270349710000_al2896_second_approver_amount.sql";
 
 const FUNCTIONS = `SELECT p.oid::regprocedure::text AS routine,pg_catalog.pg_get_functiondef(p.oid) AS definition,
     p.proowner::regrole::text AS owner,
