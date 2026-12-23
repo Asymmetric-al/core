@@ -379,9 +379,7 @@ test("asking for a recovery link writes no auth cookie at all: Core's route issu
     await page.getByRole("textbox", { name: "Email" }).fill(email);
     await page.getByRole("button", { name: "Send reset link" }).click();
     await expect(
-      page
-        .getByRole("status")
-        .filter({ hasText: `If an account uses ${email}` }),
+      page.getByRole("status").filter({ hasText: `Any link goes to ${email}` }),
     ).toBeVisible();
 
     const names = (await page.evaluate(() => document.cookie))

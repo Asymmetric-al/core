@@ -44,6 +44,11 @@ function render(screenElement: React.ReactElement) {
   });
 }
 
+const RECOVERY_WORDS =
+  "If an account uses that address, we’ve sent it a link to choose a new password. If nothing arrives, start again from your organization’s website.";
+
+const recoverySent = () => Response.json({ ok: true, message: RECOVERY_WORDS });
+
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
@@ -90,7 +95,7 @@ const type = (label: string, value: string) =>
 describe("asking for a reset link, with the switch off: Core's route and its mailed link, as with the switch on (AL-2671)", () => {
   beforeEach(() => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    recoveryRoute.mockImplementation(async () => recoverySent());
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -142,9 +147,9 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
 
     const status = await screen.findByRole("status");
-    expect(status.textContent).toContain(
-      "If an account uses ada@example.com, we’ve sent it a link",
-    );
+    expect(status.textContent).toContain(RECOVERY_WORDS);
+    expect(status.textContent).toContain("ada@example.com");
+    expect(status.textContent).not.toContain("ask for a new link");
     expect(status.textContent).toContain(
       "It works once, in whichever browser you open it in.",
     );
@@ -202,7 +207,7 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
     expect(pendingButton.hasAttribute("disabled")).toBe(true);
     const back = screen.getByRole("link", { name: "Back to sign in" });
     back.focus();
-    finish(Response.json({ ok: true }));
+    finish(recoverySent());
 
     await screen.findByRole("status");
     expect(document.activeElement).toBe(back);
@@ -263,40 +268,69 @@ describe("asking for a reset link on the organization's name, with the switch on
   });
 
   it("asks Core's recovery route, never the provider, and answers every address the same way", async () => {
-    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    recoveryRoute.mockImplementation(async () => recoverySent());
     render(<ForgotPasswordScreen />);
     type("Email", "  Ada@Example.com ");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     await waitFor(() =>
       expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
     );
-    await expect(
-      screen.findByText(/If an account uses ada@example.com/),
-    ).resolves.toBeTruthy();
+    await expect(screen.findByText(RECOVERY_WORDS)).resolves.toBeTruthy();
   });
 
   it("says the link works in whichever browser opens it, never only in this one, since the doorway carries it", async () => {
-    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    recoveryRoute.mockImplementation(async () => recoverySent());
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     const status = await screen.findByRole("status");
-    expect(status.textContent).toContain(
-      "If an account uses ada@example.com, we’ve sent it a link",
-    );
+    expect(status.textContent).toContain(RECOVERY_WORDS);
+    expect(status.textContent).toContain("ada@example.com");
+    expect(status.textContent).not.toContain("ask for a new link");
     expect(status.textContent).toContain(
       "It works once, in whichever browser you open it in.",
     );
     expect(status.textContent).not.toContain("in this browser");
   });
 
-  it("says so when the organization cannot send email, in the route's words", async () => {
+  it("says the same to every address: only the address the person typed differs (FR-96)", async () => {
+    recoveryRoute.mockImplementation(async () => recoverySent());
+    const said: string[] = [];
+
+    for (const address of ["unknown@example.com", "member@example.com"]) {
+      const view = render(<ForgotPasswordScreen />);
+      type("Email", address);
+      fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+      const { textContent } = await screen.findByRole("status");
+      assert.isNotNull(textContent);
+      said.push(textContent.replaceAll(address, "<address>"));
+      view.unmount();
+    }
+
+    expect(said[0]).toContain("<address>");
+    expect(said[1]).toBe(said[0]);
+  });
+
+  it("claims nothing was sent when a 200 does not carry the route's words", async () => {
+    recoveryRoute.mockResolvedValue(new Response("<html></html>"));
+    render(<ForgotPasswordScreen />);
+    type("Email", "ada@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    await expect(
+      screen.findByText(
+        "The reset link couldn’t be sent. Try again in a moment.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("Check your email")).toBeNull();
+  });
+
+  it("says in the route's words that no link can be sent now", async () => {
     const error =
-      "This organization can’t send email right now, so we couldn’t send a reset link. Ask the organization for help.";
+      "We can’t send a reset link right now. Try again in a few minutes.";
 
     recoveryRoute.mockResolvedValue(
       Response.json(
-        { ok: false, code: "RECOVERY_MAIL_UNAVAILABLE", error },
+        { ok: false, code: "RECOVERY_UNAVAILABLE", error },
         { status: 503 },
       ),
     );
@@ -375,7 +409,7 @@ describe("choosing a new password", () => {
   });
 
   it("never tells a person whose link failed that it works only in the browser that asked for it, which the sent answer contradicts (UI-007)", async () => {
-    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+    recoveryRoute.mockImplementation(async () => recoverySent());
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));

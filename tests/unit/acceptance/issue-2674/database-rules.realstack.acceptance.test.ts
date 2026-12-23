@@ -113,6 +113,14 @@ describe.skipIf(!ADMIN_URL)(
         ...giftRecord(side),
         action_type: "refund",
       }),
+      contribution_corrections: (side: Organization): Values => ({
+        ...giftRecord(side),
+        correction_type: "refund",
+      }),
+      contribution_operation_audit_events: (side: Organization): Values => ({
+        ...giftRecord(side),
+        operation: "refund",
+      }),
       contribution_receipt_snapshots: (side: Organization): Values => ({
         tenant_id: side.tenant,
         donation_id: side.donation,
@@ -454,25 +462,41 @@ describe.skipIf(!ADMIN_URL)(
         await expect(claim(1)).resolves.toBe("accepted 1");
       }));
 
-    it("contribution_refund_attempts lets the service role update an attempt and never delete one", () =>
-      inTx(db, async () => {
-        const side = await organization("A");
-        await role(db, "service_role");
+    it.each([
+      ["contribution_refund_attempts", "idempotency_key", "refund-2"],
+      ["contribution_adjustments", "reason", "Changed"],
+      ["gift_receipt_records", "receipt_number", "R-2"],
+      ["contribution_corrections", "reason", "Changed"],
+      ["contribution_operation_audit_events", "reason", "Changed"],
+      ["contribution_correction_requests", "reason", "Changed"],
+      ["contribution_receipt_snapshots", "kind", "pdf"],
+    ] as const)(
+      "%s lets the service role add, read and update a row and never delete one",
+      (table, column, value) =>
+        inTx(db, async () => {
+          const side = await organization("A");
+          await role(db, "service_role");
 
-        const table = "contribution_refund_attempts";
-        const refusal = `42501 permission denied for table ${table}`;
-        const id = await create(table, validRow[table](side));
+          const refusal = `42501 permission denied for table ${table}`;
+          const id = await create(table, validRow[table](side));
 
-        await expect(
-          change(table, id, "idempotency_key", "refund-2"),
-        ).resolves.toBe("accepted 1");
-        await expect(
-          outcome(`DELETE FROM public.${table} WHERE id = $1`, [id]),
-        ).resolves.toBe(refusal);
-        await expect(outcome(`TRUNCATE public.${table}`)).resolves.toBe(
-          refusal,
-        );
-      }));
+          await expect(change(table, id, column, value)).resolves.toBe(
+            "accepted 1",
+          );
+          await expect(
+            outcome(`DELETE FROM public.${table} WHERE id = $1`, [id]),
+          ).resolves.toBe(refusal);
+          await expect(outcome(`TRUNCATE public.${table}`)).resolves.toBe(
+            refusal,
+          );
+          await expect(
+            outcome(
+              `SELECT 1 FROM public.${table} WHERE id = $1 AND ${column} = $2`,
+              [id, value],
+            ),
+          ).resolves.toBe("accepted 1");
+        }),
+    );
 
     describe("a row cannot point at another organization's record", () => {
       it.each([
