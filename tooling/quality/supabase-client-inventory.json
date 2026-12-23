@@ -15133,7 +15133,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 57,
+    "line": 80,
     "column": 1,
     "kind": "wrapper",
     "name": "fakeClient",
@@ -15142,7 +15142,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 138,
+    "line": 165,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15151,7 +15151,16 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 228,
+    "line": 251,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
+    "scope": "test",
+    "line": 330,
     "column": 22,
     "kind": "call",
     "name": "fakeClient",
@@ -15160,7 +15169,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 253,
+    "line": 355,
     "column": 7,
     "kind": "call",
     "name": "fakeClient",
@@ -15169,7 +15178,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 272,
+    "line": 374,
     "column": 22,
     "kind": "call",
     "name": "fakeClient",
@@ -15178,7 +15187,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 291,
+    "line": 393,
     "column": 20,
     "kind": "call",
     "name": "fakeClient",
@@ -15278,7 +15287,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 148,
+    "line": 151,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15287,7 +15296,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 259,
+    "line": 262,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",
@@ -15296,7 +15305,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 465,
+    "line": 468,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",
@@ -15812,7 +15821,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 615,
+    "line": 618,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15821,7 +15830,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 953,
+    "line": 956,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15830,7 +15839,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1042,
+    "line": 1045,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15839,7 +15848,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1093,
+    "line": 1096,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -15848,7 +15857,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1121,
+    "line": 1124,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -15857,7 +15866,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1207,
+    "line": 1210,
     "column": 47,
     "kind": "call",
     "name": "createFakeClient",
@@ -15866,7 +15875,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1243,
+    "line": 1246,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -15875,7 +15884,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1301,
+    "line": 1304,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -15884,7 +15893,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1345,
+    "line": 1348,
     "column": 26,
     "kind": "call",
     "name": "createFakeClient",
@@ -15893,7 +15902,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1430,
+    "line": 1433,
     "column": 36,
     "kind": "call",
     "name": "createFakeClient",
@@ -15902,7 +15911,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1464,
+    "line": 1467,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15911,7 +15920,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1529,
+    "line": 1532,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15920,7 +15929,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1598,
+    "line": 1601,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15929,7 +15938,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1769,
+    "line": 1772,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15938,7 +15947,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1896,
+    "line": 1899,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -15947,7 +15956,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1976,
+    "line": 1979,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
