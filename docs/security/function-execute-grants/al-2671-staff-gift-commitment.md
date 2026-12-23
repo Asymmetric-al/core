@@ -1,4 +1,4 @@
-## AL-2671 the monthly commitment behind a gift
+## AL-2671 staff reader of the monthly commitment behind a gift
 
 | Function                                                              | Security | EXECUTE grantees (exact)                |
 | --------------------------------------------------------------------- | -------- | --------------------------------------- |
