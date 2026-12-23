@@ -228,6 +228,13 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
 
   afterAll(() => endClean(db));
 
+  const disconnect = async (gift: Gift) =>
+    await rowsOf(
+      db,
+      "UPDATE public.payment_account_bindings SET status='disconnected' WHERE id=$1",
+      [gift.side.binding],
+    );
+
   describe("the dates", () => {
     it("names every gift that will not be taken and the first three after it", () =>
       inTx(db, async () => {
@@ -864,11 +871,7 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
       inTx(db, async () => {
         const { gift, op } = await endedPause();
         await daysPass(db, gift, 7);
-        await rowsOf(
-          db,
-          "UPDATE public.payment_account_bindings SET status='disconnected' WHERE id=$1",
-          [gift.side.binding],
-        );
+        await disconnect(gift);
         await look(db, op);
 
         await expect(holdOps(db, gift)).resolves.toHaveLength(1);
@@ -1005,6 +1008,59 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         });
       }));
 
+    it.each([
+      ["payment_failed", { state: "failed", reason: "pause_date_passed" }],
+      ["paid", { state: "failed", reason: "pause_date_passed" }],
+      ["voided", null],
+    ] as const)(
+      "does not call a pause that was never sent uncertain once its first date is %s",
+      async (type, shownPause) =>
+        await inTx(db, async () => {
+          const gift = await giftDueIn(db, 1);
+          const op = await pauseOp(db, gift);
+          await disconnect(gift);
+          await claim(db, op);
+          await expect(operation(db, op)).resolves.toMatchObject({
+            status: "parked",
+            unknown_out: false,
+          });
+          await expect(donorView(db, gift)).resolves.toMatchObject({
+            pause: { state: "uncertain" },
+          });
+
+          const today = await daysPass(db, gift, 1);
+          await invoiceEvent(db, gift, type, invoiceFor(gift, today));
+
+          await expect(donorView(db, gift)).resolves.toMatchObject({
+            pause: shownPause,
+          });
+        }),
+    );
+
+    it.each([
+      ["voided", { state: "resume_blocked", reason: "account_disconnected" }],
+      ["paid", null],
+    ] as const)(
+      "does not call a resume that was never sent uncertain once the next date is %s",
+      async (type, shownPause) =>
+        await inTx(db, async () => {
+          const { gift } = await pausedGift(db, { dueIn: 2 });
+          const op = await resumeOp(db, gift);
+          await disconnect(gift);
+          await claim(db, op);
+          await expect(donorView(db, gift)).resolves.toMatchObject({
+            pause: { state: "resume_uncertain" },
+          });
+
+          const today = await daysPass(db, gift, 2);
+          await invoiceEvent(db, gift, type, invoiceFor(gift, today));
+
+          await expect(donorView(db, gift)).resolves.toMatchObject({
+            pause: shownPause,
+          });
+        }),
+    );
+
     it("is never settled by an invoice", () =>
       inTx(db, async () => {
         const { gift } = await pausedGift(db, { dueIn: 3 });
@@ -1120,6 +1176,23 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(pause(db, gift)).resolves.toMatchObject(BUSY);
       }));
 
+    it("does not call a skip that was never sent uncertain once its date answered", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 1);
+        const skipped = await skipOp(db, gift);
+        await disconnect(gift);
+        await claim(db, skipped);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          skip: { state: "uncertain" },
+        });
+
+        const today = await daysPass(db, gift, 1);
+        await invoiceEvent(db, gift, "payment_failed", invoiceFor(gift, today));
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          skip: null,
+        });
+      }));
+
     it("takes a pause again once the invoice settled a skip that was unknown", () =>
       inTx(db, async () => {
         const gift = await giftDueIn(db, 1);
@@ -1207,6 +1280,32 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(donorView(db, gift)).resolves.toMatchObject({
           amount_change: "pending",
           pause: { state: "paused" },
+        });
+      }));
+
+    it("holds an older change with an unknown answer while the stop is being sent", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 10);
+
+        const amount = readText(
+          outcomeOf(await changeAmount(gift, await revisionOf(db, gift))(db))
+            .op_id,
+        );
+
+        await claim(db, amount);
+        await report(db, amount, 1, LOST);
+
+        const stop = readText(
+          outcomeOf(await cancel(gift, await revisionOf(db, gift))(db)).op_id,
+        );
+
+        await expect(claim(db, stop)).resolves.toMatchObject({
+          outcome: "claimed",
+        });
+        await makeDue(db, amount);
+
+        await expect(claim(db, amount)).resolves.toMatchObject({
+          outcome: "blocked",
         });
       }));
 

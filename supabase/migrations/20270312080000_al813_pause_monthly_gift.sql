@@ -777,13 +777,15 @@ DECLARE
   o public.recurring_provider_ops;
   r public.recurring_pause_events;
   v_today date;
+  v_tz text;
+  v_invoice text;
   v_state text;
   v_next date := p_next;
   v_blocked constant text[] := ARRAY['account_disconnected', 'card_missing', 'card_expired', 'collection_changed', 'subscription_inactive'];
   v_auto boolean;
 BEGIN
   IF p_next IS NOT NULL THEN
-    SELECT (pg_catalog.now() AT TIME ZONE e.giving_tz)::date INTO STRICT v_today
+    SELECT (pg_catalog.now() AT TIME ZONE e.giving_tz)::date, e.giving_tz INTO STRICT v_today, v_tz
       FROM public.recurring_schedule_epochs AS e
      WHERE e.tenant_id = p_tenant AND e.cohort_id = p_cohort ORDER BY e.epoch_num DESC LIMIT 1;
     SELECT * INTO o FROM public.recurring_provider_ops AS x
@@ -792,8 +794,23 @@ BEGIN
      ORDER BY x.cohort_seq DESC LIMIT 1;
     r := private.recurring_open_pause(p_tenant, p_cohort, v_today);
     v_auto := o.req_params ? 'pause_op';
+    -- A parked change that was never sent did not happen. The first gift date
+    -- after it says what happened instead.
+    IF o.status = 'parked' AND NOT o.unknown_out THEN
+      SELECT i.invoice_status INTO v_invoice
+        FROM public.recurring_invoices AS i
+       WHERE i.tenant_id = p_tenant AND i.group_id = o.group_id AND i.reason = 'subscription_cycle'
+         AND i.invoice_status NOT IN ('draft', 'open')
+         AND (i.period_start AT TIME ZONE v_tz)::date >= COALESCE((o.req_params ->> 'first_date')::date,
+               (o.req_params #>> '{change,ends_on}')::date)
+       ORDER BY i.period_start, i.created_at, i.id
+       LIMIT 1;
+    END IF;
     v_state := CASE
       WHEN private.recurring_hold_changed(p_tenant, p_cohort) THEN 'changed'
+      WHEN v_invoice IS NOT NULL THEN CASE
+        WHEN o.request_kind = 'resume_collection' THEN CASE WHEN v_invoice = 'void' THEN 'resume_blocked' END
+        WHEN v_invoice <> 'void' AND (o.req_params ->> 'first_date')::date >= v_today - 14 THEN 'failed' END
       WHEN o.unknown_out OR o.status = 'parked' THEN
         CASE o.request_kind WHEN 'pause_collection' THEN 'uncertain' ELSE 'resume_uncertain' END
       WHEN o.request_kind = 'pause_collection' THEN CASE
@@ -821,7 +838,9 @@ BEGIN
       'starts_on', r.starts_on,
       'resumes_on', r.resumes_on,
       'first_date', CASE WHEN v_state IN ('requested', 'uncertain', 'failed') THEN o.req_params -> 'first_date' END,
-      'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN o.last_error END) END,
+      'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
+        CASE WHEN v_invoice IS NULL THEN o.last_error
+             WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed' ELSE 'account_disconnected' END END) END,
     'can_change', p_next IS NOT NULL AND v_state IS DISTINCT FROM 'changed'
       AND NOT private.recurring_pause_busy(p_tenant, p_cohort));
 END;
@@ -854,9 +873,10 @@ AS $$
     SELECT n.gift,
            CASE
              WHEN p_next IS NULL THEN NULL
-             WHEN n.unknown_out OR n.status = 'parked' THEN 'uncertain'
+             WHEN n.unknown_out THEN 'uncertain'
              WHEN n.gift < e.today - 14
                OR n.invoice_status IN ('paid', 'payment_failed', 'void', 'zero_due', 'reconciliation_needed') THEN NULL
+             WHEN n.status = 'parked' THEN 'uncertain'
              WHEN n.status = 'abandoned' AND n.last_error = 'replaced_by_pause' THEN NULL
              WHEN n.status = 'linked' THEN 'confirmed'
              WHEN n.status = 'sending' OR (n.status IN ('queued', 'retry_wait') AND n.gift > e.today) THEN 'requested'
