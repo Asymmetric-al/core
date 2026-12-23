@@ -36,7 +36,7 @@
 -- Expected: true.
 --
 -- Down: roll back the application first, then run
--- rollback_20270276190000_al813_skip_monthly_gift.sql as the migrating postgres
+-- rollback_20270312050000_al813_skip_monthly_gift.sql as the migrating postgres
 -- role while no skip was requested. Once one exists the rollback stops at the
 -- narrower checks: keep this migration and repair forward.
 

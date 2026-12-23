@@ -15,4 +15,4 @@
 | `tenant_guard.skip_recurring_gift(uuid, uuid, date, integer, text)`                  | DEFINER  | `authenticated`, `tenant_guard` (owner) |
 | `tenant_guard.staff_recurring_commitments(uuid, uuid, text, integer)`                | DEFINER  | `authenticated`, `tenant_guard` (owner) |
 
-Migration `20270276190000_al813_skip_monthly_gift.sql` adds the skip command with its `public` wrapper and the two private helpers, and replaces the other eight bodies. The replaced functions keep their signatures, marks, owners and grants. Only a signed-in donor linked to the gift can ask for a skip.
+Migration `20270312050000_al813_skip_monthly_gift.sql` adds the skip command with its `public` wrapper and the two private helpers, and replaces the other eight bodies. The replaced functions keep their signatures, marks, owners and grants. Only a signed-in donor linked to the gift can ask for a skip.
