@@ -33,7 +33,7 @@ const fixture = vi.hoisted<{
   expected: number;
   support: Record<
     string,
-    string | string[] | Record<string, string | null> | null
+    string | string[] | Record<string, string | boolean | null> | null
   >;
 }>(() => ({
   currency: "USD",
