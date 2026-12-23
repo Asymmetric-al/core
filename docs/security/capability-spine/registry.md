@@ -119,7 +119,7 @@ fact, a release or an external provider.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with
-`20270271110000_al1052_accounting_policy.sql`. The same two subjects hold it.
+`20270276110000_al1052_accounting_policy.sql`. The same two subjects hold it.
 Confirming also needs a fresh sign-in proof, and it posts nothing.
 
 AL-2147 added `workspace_guide.manage` (write, preview, publish, change and
