@@ -13,9 +13,7 @@ export default async function ImportLayout({
   const { importId } = await params;
   const found = await readFoundImport(importId);
 
-  return found === undefined ? (
-    children
-  ) : (
-    <ShownImportProvider shown={found}>{children}</ShownImportProvider>
+  return (
+    <ShownImportProvider shown={found ?? null}>{children}</ShownImportProvider>
   );
 }

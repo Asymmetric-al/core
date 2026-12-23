@@ -24,7 +24,7 @@ export async function setHideValues(hide: boolean): Promise<void> {
     notFound();
   }
 
-  await saveHideValues(opened.subject, hide === true);
+  await saveHideValues(opened.subject, hide);
 }
 
 export async function reportDataToolsPageFailure(

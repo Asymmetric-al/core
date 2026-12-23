@@ -12,7 +12,7 @@ export function ShownImportProvider({
   shown,
 }: {
   children: ReactNode;
-  shown: ImportIdentity;
+  shown: ImportIdentity | null;
 }) {
   return <ShownImport value={shown}>{children}</ShownImport>;
 }

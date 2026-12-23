@@ -109,7 +109,7 @@ function tableProblems(file: string, text: string): string[] {
       const shared = SHARED_TABLES.get(from);
 
       const typeOnly = ts.isImportDeclaration(node)
-        ? node.importClause?.isTypeOnly === true
+        ? node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword
         : node.isTypeOnly;
 
       if (

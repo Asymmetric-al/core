@@ -149,11 +149,13 @@ describe("#2556 a hidden entry stays on the server", () => {
   });
 
   it("keeps one menu list and no assistant page list", () => {
-    expect(sources.has("apps/admin/components/app-shell/index.tsx")).toBe(
-      false,
-    );
-
-    expect(sources.has("apps/admin/app/eve/page-context.ts")).toBe(false);
+    expect(
+      [
+        "apps/admin/features/mission-control/components/app-shell/index.tsx",
+        "packages/lib/mission-control/nav.ts",
+        "apps/admin/app/eve/page-context.ts",
+      ].filter((file) => sources.has(file)),
+    ).toEqual([]);
 
     const lists = [...sources].flatMap(([file, text]) =>
       /^apps\/admin\/|^packages\/(?:config|lib)\//.test(file) &&
