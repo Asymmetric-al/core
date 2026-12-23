@@ -227,6 +227,11 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_recurring_support", organization, ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
+  read(
+    "preview_posted_gift_split",
+    `${id("posted")}, 0, 'amount_correction', 100`,
+    STAFF,
+  ),
   read("read_contribution_change_approvals", `${id("posted")}, false`, STAFF),
   read("resolve_signed_in_media_access", id("image"), [], YES, "a staff image"),
   read(

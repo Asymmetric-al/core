@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-695 (20270276210000): private.refund_allocations, which runs with the guard's rights, now shares a refund with private.split_by_weight(bigint,bigint[]), a postgres-owned SECURITY INVOKER function that touches no table. tenant_guard.preview_posted_gift_split reads the shares of a new amount from private.amount_correction_split, a postgres-owned SECURITY DEFINER reader that writes nothing. Both have an empty search path, so the guard gains no table privilege."
+  ],
+  "entries": [
+    "private.amount_correction_split(uuid,uuid,bigint) EXECUTE",
+    "private.split_by_weight(bigint,bigint[]) EXECUTE"
+  ]
+}
