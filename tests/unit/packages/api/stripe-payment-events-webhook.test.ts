@@ -315,6 +315,11 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     expect(
       (await handlerWith(db)(request(raw, signed(raw, "whsec_other")))).status,
     ).toBe(400);
+    const altered = raw.replaceAll("10330", "10331");
+    expect(altered).not.toBe(raw);
+    expect((await handlerWith(db)(request(altered, signed(raw)))).status).toBe(
+      400,
+    );
     expect(db.stored).toEqual([]);
     expect(db.rpcCalls).toEqual([]);
   });

@@ -14,6 +14,7 @@ import ts from "typescript";
 import { z } from "zod";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { manualTestsFile, testRunnerProblems } from "./test-runners.mts";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -1052,6 +1053,17 @@ async function checkPolicy() {
 
   const problems = programPolicyProblems(scopes, entries);
 
+  const unrun = testRunnerProblems(
+    listProgramInputs().filter(
+      (file) => !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
+    ),
+    (file) => readFileSync(path.join(root, file), "utf-8"),
+  );
+
+  if (unrun.length) {
+    console.error(unrun.join("\n"));
+  }
+
   if (problems.length) {
     console.error(
       [
@@ -1063,9 +1075,14 @@ async function checkPolicy() {
     return 1;
   }
 
+  if (unrun.length) {
+    return 1;
+  }
+
   console.log(
     `${inventoryFile}: each of ${entries.length} tracked TypeScript files has the class and kind its scope names, and each outside tests/ is compiled or named`,
   );
+  console.log(`Each test file runs in CI or is in ${manualTestsFile}`);
 
   return 0;
 }

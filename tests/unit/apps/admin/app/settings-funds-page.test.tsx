@@ -253,6 +253,18 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     ]);
   });
 
+  it("FR-75 (e): makes each fund one item of the list, with no list item outside a list", async () => {
+    const view = await loaded();
+    const list = view.getByRole("list", { name: "Organization funds" });
+    const items = within(list).getAllByRole("listitem");
+
+    expect(items).toHaveLength(funds.length);
+    expect(items.map((item) => item.parentElement)).toEqual(
+      funds.map(() => list),
+    );
+    expect(items.map((item) => item.tagName)).toEqual(funds.map(() => "LI"));
+  });
+
   it("pins, reorders and unpins with the whole order each time", async () => {
     const view = await loaded();
     const path = "/api/admin/organization-funds/shortcuts";

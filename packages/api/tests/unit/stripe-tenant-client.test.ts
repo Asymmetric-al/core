@@ -9,7 +9,7 @@ test("keeps the legacy tenant credential client out of billing, refunds, and fin
   for (const file of [
     "admin/contribution-operations/provider-dashboard.ts",
     "admin/contribution-operations/pending-refund-sweep.ts",
-    "stripe/refunds.ts",
+    "donate/provider-operations/stripe-adapter.ts",
     "donor-portal/billing.ts",
   ]) {
     expect(readFileSync(new URL(file, api), "utf-8")).not.toMatch(

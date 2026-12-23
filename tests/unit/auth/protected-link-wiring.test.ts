@@ -175,7 +175,7 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
 
       expect(route.GET).toBe(shared.GET);
       expect(route.HEAD).toBe(shared.HEAD);
-      expect(route.POST).toBe(shared.POST);
+      expect(route.POST === shared.POST).toBe(app !== "admin");
       expect(ask.POST).toBe(asking.POST);
     },
   );

@@ -68,8 +68,8 @@ branch first, dispatch the workflow on it:
 
 ### After a commit lands
 
-A push to `develop` starts three workflows: `ci-integration.yml`, the only one
-that runs `test-e2e` there, `oracles.yml`, and
+A push to `develop` starts four workflows: `ci-integration.yml`, the only one
+that runs `test-e2e` there, `oracles.yml`, `develop-alert.yml` (below), and
 `.github/workflows/develop-landed.yml`. The last has two jobs. Neither is a
 required check.
 
@@ -100,16 +100,20 @@ Two limits:
 
 A failure on `develop` reaches a person through one GitHub issue, "Checks
 failing on develop". GitHub emails only whoever started a run, and the merge
-queue's bot starts these. Every hour `.github/workflows/develop-alert.yml` looks
-for runs that a push, a schedule or a manual start put on `develop` and that
-failed or could not start. It opens or reopens the issue and adds one comment
-that mentions the owner and lists those the bot has not listed there yet. Close
-the issue when `develop` is green. It is silent about a cancelled run, and
-GitHub also reports a run whose job reached its time limit as cancelled.
+queue's bot starts these. `.github/workflows/develop-alert.yml` looks for runs
+that a push, a schedule or a manual start put on `develop` and that failed or
+could not start. It looks at each landing, and on an hourly timer that GitHub
+starts hours late or not at all in this repository. So a failure is reported at
+the first landing or timer start after the failed run ends, if that is within
+three days. It opens or reopens the issue and adds one comment that mentions
+the owner and lists those the bot has not listed there yet. Close the issue
+when `develop` is green. It is silent about a cancelled run, and GitHub also
+reports a run whose job reached its time limit as cancelled.
 
-The three workflows have no `develop` push trigger, rather than jobs that skip
-there, because GitHub counts a skipped job as a pass: on a release pull
-request, which shares its commit with `develop`, it could hide a failed check.
+`ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
+trigger, rather than jobs that skip there, because GitHub counts a skipped job
+as a pass: on a release pull request, which shares its commit with `develop`,
+it could hide a failed check.
 `tests/unit/workflows/develop-landed.test.ts` runs the proof against a
 stand-in GitHub and fails when its list differs from the eight required
 checks, when a workflow that no longer runs on the push is not started, or
@@ -1090,7 +1094,7 @@ Three jobs start in parallel on independent stacks. `local-supabase` runs the re
   even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
 - Each job first reserves ports 54320-54329, where the stack listens. Without that, Linux can give one of them to an outgoing download, and the stack cannot start while that connection is open or lingers after it closes.
 - Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
-- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher. Issue 2269's separately provisioned PostgREST sign-off remains manual.
+- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher.
 - _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
 - After setup, proofs run when the stack and PostgreSQL client succeeded and the job is still active. Browser journeys also require a successful Chromium install. The suite runner uses one Vitest worker and continues after a failed invocation, then returns failure if any suite failed. Each job keeps its failure logs and uploads its own artifact.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".
