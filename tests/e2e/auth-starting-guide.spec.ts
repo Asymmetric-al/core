@@ -396,7 +396,13 @@ test.describe("AL-2147: staff offer a starting guide and a missionary reads it",
 
     await page.evaluate(() => history.back());
     await expect(question).toHaveCount(1);
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings\/starting-guide$/);
     await expect(field).toHaveValue(`${title} unsaved`);
+
+    await page.evaluate(() => history.back());
+    await expect(question).toHaveCount(1);
     await question.getByRole("button", { name: "Discard changes" }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(question).toHaveCount(0);
