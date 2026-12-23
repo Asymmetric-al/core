@@ -291,7 +291,9 @@ BEGIN
 END $function$;
 
 DROP FUNCTION public.preview_posted_gift_split(uuid,integer,text,bigint);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.preview_posted_gift_split(uuid,uuid,integer,text,bigint);
+RESET ROLE;
 DROP FUNCTION private.amount_correction_split(uuid,uuid,bigint);
 DROP FUNCTION private.designated_split(uuid,uuid,bigint);
 DROP FUNCTION private.split_by_weight(bigint,bigint[]);
