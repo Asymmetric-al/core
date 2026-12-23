@@ -30,7 +30,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: run rollback_20270268172000_al3627_monthly_gift_card.sql as the
+-- Down: run rollback_20270271040000_al3627_monthly_gift_card.sql as the
 -- migrating postgres role after the application that routes payment_method
 -- events is rolled back.
 
