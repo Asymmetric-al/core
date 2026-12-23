@@ -68,7 +68,7 @@
     "donor_merge_redirects": "Dormant map from a merged donor to the kept one: no reader, no writer, no signed-in grant.",
     "email_events": "Signed delivery events from the email provider; one definer function writes them, no signed-in grant.",
     "email_inbound_messages": "Received support mail as parsed, with addresses, body and routing state. Staff-only read in the Support Hub.",
-    "email_suppression_groups": "Dormant suppression group names: no reader, no writer, no signed-in grant.",
+    "email_suppression_groups": "Suppression group names; the mail sender's consent check reads the ids of the organization's own groups on the server, no writer, no signed-in grant.",
     "email_suppressions": "Addresses mail must not be sent to; the mail sender's consent check reads them on the server, no signed-in grant.",
     "email_template_system_bindings": "Which template each system email uses. Read by organization administrators only.",
     "email_template_versions": "Saved versions of an email template's design and text, before any person's data is merged. Read by organization administrators only.",
