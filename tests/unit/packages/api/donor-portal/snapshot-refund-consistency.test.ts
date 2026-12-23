@@ -576,6 +576,7 @@ const snapshotOf = (client: ReturnType<typeof portalClient>) =>
     sessionClient: client,
     profileId: "prof-1",
     tenantId: TENANT,
+    loginEmail: null,
   });
 
 describe("donor portal snapshot: posted amounts and refunds from one consistent read (AL-2681 WP8c-2 Piece 7b)", () => {
@@ -584,6 +585,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       sessionClient: refundLandsAfterFirstPostedRead(),
       profileId: "prof-1",
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const byId = new Map(snapshot.donations.map((gift) => [gift.id, gift]));

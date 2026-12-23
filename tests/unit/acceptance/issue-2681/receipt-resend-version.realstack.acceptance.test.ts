@@ -171,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const gift = await files.posted(A, { missionary });
 
-      return { ...gift, side: A, finance, control, missionary };
+      return { ...gift, side: A, elsewhere: B, finance, control, missionary };
     }
 
     type Gift = Awaited<ReturnType<typeof setup>>;
@@ -770,7 +770,7 @@ describe.skipIf(!ADMIN_URL)(
       const key = randomUUID();
 
       for (const address of [null, "   ", "not-an-address"]) {
-        await db.query("update public.profiles set email=$2 where id=$1", [
+        await db.query("update auth.users set email=$2 where id=$1", [
           login.user,
           address,
         ]);
@@ -794,7 +794,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await expect(dispatches(g)).resolves.toHaveLength(0);
-      await db.query("update public.profiles set email=$2 where id=$1", [
+      await db.query("update auth.users set email=$2 where id=$1", [
         login.user,
         login.email,
       ]);
@@ -827,7 +827,7 @@ describe.skipIf(!ADMIN_URL)(
           (c) => c.options.idempotencyKey === linked.idempotency_key,
         )?.options.to,
       ).toMatchObject({ email: login.email });
-      await db.query("update public.profiles set email=null where id=$1", [
+      await db.query("update auth.users set email=null where id=$1", [
         login.user,
       ]);
       expect(outcomeOf(await single(g, key, 1))).toMatchObject({
@@ -838,6 +838,41 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(await dispatches(g))).not.toContain(login.email);
       await expect(logs(g.control)).resolves.toEqual([]);
     });
+
+    it.each([
+      ["the linked login's current address", null],
+      ["the donor record's own address first", "donor.record@example.test"],
+    ])(
+      "sends the receipt to %s after the login's address changed, never the stored copy (AL-2671, FR-37)",
+      async (_name, own) => {
+        const g = await setup();
+        const login = await commit(() => person(db, g.side));
+        const stranger = await commit(() => person(db, g.elsewhere));
+        const changed = `changed-${randomUUID()}@example.test`;
+        await db.query(
+          "update public.donors set email=$3 where tenant_id=$1 and id=$2",
+          [g.tenantId, g.donorId, own],
+        );
+        await db.query(
+          `insert into public.account_links (tenant_id,user_id,party_id,linked_via)
+      select tenant_id,$3,party_id,'account_claim' from public.donors where tenant_id=$1 and id=$2`,
+          [g.tenantId, g.donorId, login.user],
+        );
+        await db.query("update auth.users set email=$2 where id=$1", [
+          login.user,
+          changed,
+        ]);
+        const queued = outcomeOf(await single(g, randomUUID(), 1));
+        const before = transport.calls.length;
+        await run(g, String(queued.dispatch_request_id));
+        const sent = transport.calls.slice(before);
+        expect(sent.map((call) => call.options.to)).toMatchObject([
+          { email: own ?? changed },
+        ]);
+        expect(JSON.stringify(sent)).not.toContain(login.email);
+        expect(JSON.stringify(sent)).not.toContain(stranger.email);
+      },
+    );
 
     it("binds a request before the refund, rejects an old confirmation, and returns the original dispatch with today's state on replay", async () => {
       const g = await setup();

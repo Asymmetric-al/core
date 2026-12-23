@@ -277,7 +277,9 @@ export function AutomationActionRow({
             </SelectTrigger>
           </div>
           <SelectContent>
-            {SUPPORT_CONVERSATION_STATUSES.map((status) => (
+            {SUPPORT_CONVERSATION_STATUSES.filter(
+              (status) => status !== "snoozed",
+            ).map((status) => (
               <SelectItem key={status} value={status}>
                 {CONVERSATION_STATUS_LABELS[status]}
               </SelectItem>

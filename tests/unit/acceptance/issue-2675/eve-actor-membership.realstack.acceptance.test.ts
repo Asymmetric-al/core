@@ -652,10 +652,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           await onList(person);
         }
 
-        await db.query(
-          "update public.profiles set email = null where id = $1",
-          [people.staffProfileFlagged],
-        );
+        await db.query("update auth.users set email = null where id = $1", [
+          people.staffProfileFlagged,
+        ]);
 
         for (const person of [
           "platformOwner",
@@ -706,10 +705,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("requires a nonblank recipient email", () =>
       tx(async () => {
         await onList("staffProfileFlagged");
-        await db.query(
-          "update public.profiles set email = '   ' where id = $1",
-          [people.staffProfileFlagged],
-        );
+        await db.query("update auth.users set email = '   ' where id = $1", [
+          people.staffProfileFlagged,
+        ]);
         await expect(recipient("staffProfileFlagged")).resolves.toMatch(
           /eve_notification_platform_owner_required/,
         );

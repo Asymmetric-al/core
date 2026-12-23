@@ -182,7 +182,6 @@ function tableTransport(options: {
       [
         "staged_gift_holds",
         "contribution_adjustments",
-        "donation_crm_links",
         "staged_gift_allocations",
         "audit_logs",
         "rpc/line_based_gift_lines",

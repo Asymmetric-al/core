@@ -144,18 +144,6 @@ const DETAIL_SESSION_READS = {
     "requested_by_profile_id",
     "created_at",
   ],
-  donation_crm_links: [
-    "id",
-    "tenant_id",
-    "donation_id",
-    "staged_gift_id",
-    "scope",
-    "allocation_id",
-    "link_status",
-    "twenty_record_id",
-    "last_error",
-    "created_at",
-  ],
   donor_pledges: [
     "id",
     "tenant_id",

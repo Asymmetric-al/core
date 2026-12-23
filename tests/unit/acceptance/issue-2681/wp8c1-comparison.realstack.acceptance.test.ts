@@ -663,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
             readRow(
               (
                 await db.query(
-                  "SELECT count(*)::int AS n FROM public.money_due_work(1000) AS d WHERE d.kind = 'account' AND d.id = $1",
+                  "SELECT count(*)::int AS n FROM public.money_due_work(NULL) AS d WHERE d.kind = 'account' AND d.id = $1",
                   [accountRow],
                 )
               ).rows[0],

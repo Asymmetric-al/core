@@ -435,21 +435,25 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       ]);
 
       for (const [signature, definer] of receiptLookups) {
-        const lookup = fns.find((f) => f.signature === signature);
+        const [lookup] = await rows(
+          "SELECT prosecdef, prosrc FROM pg_proc WHERE oid = $1::regprocedure",
+          [signature],
+        );
 
         expect(lookup?.prosecdef, signature).toBe(definer);
         const source = String(lookup?.prosrc);
 
-        expect(source, signature).toMatch(/\bp\.email\b/);
+        expect(source, signature).toMatch(
+          /private\.login_current_email\((?:link\.profile_id|a\.user_id)\)/,
+        );
+        expect(source, signature).not.toMatch(/\bprofiles\b/);
         expect(source, signature).toMatch(
           /\(a\.tenant_id,\s*a\.party_id\)\s*=\s*\(d\.tenant_id,\s*d\.party_id\)/,
         );
-        expect(profilesTenantIdReads(source), signature).toEqual([]);
       }
 
       expect(
         fns
-          .filter((f) => !receiptLookups.has(String(f.signature)))
           .map((f) => `${readText(f.proname)} ${readBoolean(f.prosecdef)}`)
           .filter((f) => !NOT_A_TENANT_READER.has(f))
           .sort(),

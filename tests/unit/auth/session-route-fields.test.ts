@@ -26,10 +26,12 @@ const NAMED = [
   "user_id",
 ];
 
+const STORED = NAMED.filter((field) => field !== "email");
+
 const ROW = {
   id: "p-1",
   user_id: USER.id,
-  email: USER.email,
+  email: "ada.before@example.test",
   first_name: "Ada",
   last_name: "Lovelace",
   display_name: "Ada",
@@ -126,7 +128,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
       .map((column) => column.trim())
       .sort();
 
-    expect(columns).toEqual(NAMED);
+    expect(columns).toEqual(STORED);
   });
 
   it("answers exactly the named fields: no organization, no role, nothing added later", async () => {
@@ -139,6 +141,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
       .parse(await response.json());
 
     expect(Object.keys(body.profile).sort()).toEqual(NAMED);
+    expect(body.profile.email).toBe(USER.email);
     expect(body.profile).not.toHaveProperty("tenant_id");
     expect(body.profile).not.toHaveProperty("role");
   });

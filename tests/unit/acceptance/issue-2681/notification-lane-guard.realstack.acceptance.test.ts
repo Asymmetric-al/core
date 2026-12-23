@@ -80,8 +80,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeLaneOrgs(db, orgs).catch(() => undefined);
-      await db.end();
+      try {
+        await removeLaneOrgs(db, orgs);
+      } finally {
+        await db.end();
+      }
     });
 
     async function sameRefusal(
@@ -303,8 +306,8 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE authz.memberships SET is_tenant_admin = true WHERE user_id = $1",
         ],
         [
-          "UPDATE public.profiles SET email = '  ' WHERE id = $1",
-          `UPDATE public.profiles SET email = '${email}' WHERE id = $1`,
+          "UPDATE auth.users SET email = '  ' WHERE id = (SELECT user_id FROM public.profiles WHERE id = $1)",
+          `UPDATE auth.users SET email = '${email}' WHERE id = (SELECT user_id FROM public.profiles WHERE id = $1)`,
         ],
         [
           "UPDATE public.eve_notification_recipient_configs SET enabled = false WHERE profile_id = $1",

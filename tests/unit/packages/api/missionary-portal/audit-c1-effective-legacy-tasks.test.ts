@@ -74,7 +74,7 @@ function createFakeClient(
       }
 
       if (
-        name === "missionary_posted_effective_lines" ||
+        name === "missionary_posted_gift_history" ||
         name === "posted_gift_effective_lines_for_staff"
       ) {
         return answer(name, []);
@@ -343,6 +343,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const homeGifts = recentGifts(homeSnapshot(snapshot), 10);
@@ -479,6 +480,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const home = new Map(
@@ -644,6 +646,7 @@ describe("Audit 3 M11: Missionary Home overdue task count and oldest task includ
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const needsYou = buildNeedsYou({

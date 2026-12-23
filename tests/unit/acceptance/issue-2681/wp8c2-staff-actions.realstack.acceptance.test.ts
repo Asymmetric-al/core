@@ -1755,7 +1755,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const due = () =>
         machine(
-          "select exists(select from public.money_due_work(1000) where kind='auto_post' and id=$1) r",
+          "select exists(select from public.money_due_work(null) where kind='auto_post' and id=$1) r",
           [stage],
         );
 
@@ -1788,7 +1788,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select kind, detail from public.money_due_work(25) where id=$1",
+            "select kind, detail from public.money_due_work(null) where id=$1",
             [operation],
           )
         ).rows,
@@ -2509,7 +2509,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(100) where id=$1 and kind='refund_operation'",
+            "select id from public.money_due_work(null) where id=$1 and kind='refund_operation'",
             [next],
           )
         ).rowCount,
@@ -4533,7 +4533,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(500) where id=$1",
+            "select id from public.money_due_work(null) where id=$1",
             [id],
           )
         ).rowCount,

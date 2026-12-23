@@ -559,7 +559,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query(
         `UPDATE public.gift_receipt_files
-            SET created_at = timestamptz '2000-01-01', next_attempt_at = NULL
+            SET created_at = timestamptz '1900-01-01', next_attempt_at = NULL
           WHERE tenant_id = $1 AND status <> 'ready'`,
         [tenantId],
       );

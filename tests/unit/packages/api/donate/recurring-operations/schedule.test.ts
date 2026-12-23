@@ -111,6 +111,7 @@ function schedule(monthly: ScheduledWork[], legacy: ScheduledWork[] = []) {
       setPaymentMethod: vi.fn(),
       cancelSubscription: vi.fn(),
       disableInvoiceAutoAdvance: disable,
+      skipOccurrence: vi.fn(),
       retrieveInvoiceWithPayments: retrieve,
       retrieveInvoiceClientSecret: vi.fn(),
     }),

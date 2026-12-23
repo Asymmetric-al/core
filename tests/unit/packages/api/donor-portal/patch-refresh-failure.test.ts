@@ -40,6 +40,7 @@ async function patch(body: Row) {
       tenantId: T,
       profile: { id: "p-1" },
       donor: { id: "d-1" },
+      email: "donor@example.test",
       command: async (input, init) => {
         const request = new Request(input, init);
         const url = new URL(request.url);
@@ -149,6 +150,11 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
     m.refresh.mockResolvedValue(saved);
     const r = await patch({ newsOptOut: false });
     expect(r.status).toBe(200);
+    expect(m.refresh.mock.calls[0]?.[0]).toMatchObject({
+      profileId: "p-1",
+      tenantId: T,
+      loginEmail: "donor@example.test",
+    });
     expect(r.body).toEqual({
       portal: {
         ...saved,
