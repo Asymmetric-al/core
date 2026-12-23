@@ -792,10 +792,13 @@ writes a line-based intake, a provider request or a connected payment event.
        there is at least one and none is disconnected;
     3. reads the invoice, within 8 seconds in total. Only a `429` is
        repeated, after a random wait that grows;
-    4. claims the event for 30 seconds. On `account_busy` it waits until the
-       account is free and claims again, for at most 5 seconds and never
-       past 10 seconds after the request began. Every event type waits the
-       same way. A busy answer uses no attempt;
+    4. claims the event for 30 seconds. On `account_busy` it looks at the
+       lease until the account is free and claims again. It waits for at
+       most 5 seconds and never past 10 seconds after the request began. A
+       look that is still open at that limit is cancelled, and no claim is
+       sent after it. A claim already sent is never cancelled: the database
+       could still commit it, and nobody would use the lease it took. Every
+       event type waits the same way. A busy answer uses no attempt;
     5. applies the invoice, or records the failure, under that lease.
 
     **The claim still authorizes the read.** It decides under its locks
@@ -805,10 +808,16 @@ writes a line-based intake, a provider request or a connected payment event.
     failed is recorded under the claim too, as `invoice_fetch_failed`, so
     the event keeps its attempt count and its next due time.
 
-    An invoice read earlier is as good as one read under the lease: a paid
-    invoice keeps its payment and lines, and the database orders the card it
-    names by Stripe's own times, so an older read cannot replace a newer
-    card.
+    For the payment, an invoice read earlier is as good as one read under
+    the lease: a paid invoice keeps its payment and lines. The card it names
+    can change. If a card event is processed between the read and the claim,
+    the database keeps the event's details when the event is later than the
+    payment and the commitment already uses that card. Two cases remain in
+    which the older details are stored: the event has the same second as the
+    payment, or the commitment had no stored card or another one. The donor
+    then sees an old brand, last four digits or expiry date until the next
+    payment or card event. No charge uses these details. Closing this needs a
+    change to `private.record_recurring_card`.
 
     **Thirty seconds are enough** because the lease covers database calls
     only. Every function that applies, defers or fails an event locks the
