@@ -156,7 +156,7 @@ const RECEIPTS_NOT_EMAILED =
 const SAVE_FAILED_MESSAGE = "Couldn’t save that change. Try again.";
 
 const NO_EMAIL_ADDRESS_MESSAGE =
-  "We have no email address for you, so this choice can’t be saved.";
+  "We can’t find one email address for your giving record, so this choice can’t be saved.";
 
 type SettingsRetry = ReturnType<typeof useLoadRetry>;
 

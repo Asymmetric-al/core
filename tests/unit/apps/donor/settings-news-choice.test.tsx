@@ -149,7 +149,8 @@ test("shows news as off for do-not-email, and says what that means for receipts"
 
 test("says why nothing was saved when Core has no address for the donor", async () => {
   refusals.push({
-    error: "We have no email address for you, so this choice can’t be saved.",
+    error:
+      "We can’t find one email address for your giving record, so this choice can’t be saved.",
     code: "no_email_address",
   });
 
@@ -162,7 +163,7 @@ test("says why nothing was saved when Core has no address for the donor", async 
 
   const alert = await within(panel).findByRole("alert");
   expect(alert.textContent).toBe(
-    "We have no email address for you, so this choice can’t be saved.",
+    "We can’t find one email address for your giving record, so this choice can’t be saved.",
   );
   expect(news.getAttribute("aria-checked")).toBe("true");
 });

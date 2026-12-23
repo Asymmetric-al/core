@@ -363,7 +363,9 @@ opt-out with no list. Two lists that one address left cannot both be deleted,
 because each delete would leave it an opt-out with no list. No application code
 writes a list opt-out yet, and no marketing sender exists. The mail gateway judges
 every mail as transactional, so the first news sender must have its mail judged as
-marketing; otherwise no opt-out from news stops it.
+marketing; otherwise no opt-out from news stops it. It must also send to the
+address that `private.donor_mail_key` gives, because a donor's opt-out is on that
+address.
 
 Rationale: an `unsubscribe` row is an opt-out from news or from one list, a
 different fact from `do_not_email`, a bounce, a complaint or a manual block, so

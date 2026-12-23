@@ -33,7 +33,7 @@ const DONOR_PORTAL_REFRESH_ERROR =
 const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
 
 const NO_EMAIL_ADDRESS_ERROR =
-  "We have no email address for you, so this choice can’t be saved.";
+  "We can’t find one email address for your giving record, so this choice can’t be saved.";
 
 const PROFILE_NOT_FOUND_ERROR =
   "Your account profile was not found. Nothing was saved.";

@@ -176,7 +176,8 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
     expect(r.status).toBe(400);
     expect(r.body).toMatchObject({
       code: "no_email_address",
-      error: "We have no email address for you, so this choice can’t be saved.",
+      error:
+        "We can’t find one email address for your giving record, so this choice can’t be saved.",
     });
     expect(m.refresh).not.toHaveBeenCalled();
   });
