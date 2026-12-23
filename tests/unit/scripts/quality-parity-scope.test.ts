@@ -967,6 +967,12 @@ const nextShared = scopedShared.filter(isNext);
 const appDirs = workspaces.filter((dir) => dir.startsWith("apps/"));
 const packageDirs = workspaces.filter((dir) => dir.startsWith("packages/"));
 
+const appConfigs = appDirs.flatMap((dir) =>
+  readdirSync(path.join(root, dir))
+    .filter((name) => name.endsWith(".config.mjs"))
+    .map((name) => `${dir}/${name}`),
+);
+
 const onParityPaths = (rule: string, file: string) =>
   matches(file, parityPaths.get(rule)) && !matches(file, ["**/*.config.mjs"]);
 
@@ -993,6 +999,10 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
         .map(([name]) => full(name))
         .sort(),
     ).toEqual(["react/require-render-return", "typescript/no-require-imports"]);
+  });
+
+  it("leave out no app config file, because parity paths skip *.config.mjs", () => {
+    expect(appConfigs).toEqual([]);
   });
 
   it.each(reactShared)(

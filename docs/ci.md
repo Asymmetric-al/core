@@ -1215,11 +1215,13 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   **Turn the queue off** (repository admin, in this order, so `develop` is
   never unprotected):
   1. Put the push triggers for `develop` back first. Without the queue nothing
-     else tests the commit that lands. Revert the change that removed them
-     (AL-3537, pull request #3557) through the queue: it returns `develop` to
-     the push triggers of `ci.yml`, `local-supabase.yml` and `api-contract.yml`
-     and removes `develop-landed.yml`. Do not continue until the push of that
-     commit to `develop` has started all three workflows.
+     else tests the commit that lands. Revert commit `e95d838060` (AL-3537)
+     through the queue, and delete the two files Git reports as conflicts,
+     `develop-landed.yml` and its test. That returns `develop` to the push
+     triggers of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not
+     revert the whole pull request: #3557 landed inside #3572, and that merge
+     also holds the alert for failed runs on `develop`. Do not continue until
+     the push of the revert to `develop` has started all three workflows.
   2. Put the long tests back on pull requests. They run only in the queue, so
      without it a pull request would merge on skipped checks. Revert the change
      that moved them (AL-3450, pull request #3529) through the queue, then open
