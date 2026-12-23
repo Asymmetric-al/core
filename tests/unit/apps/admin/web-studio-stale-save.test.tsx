@@ -53,6 +53,9 @@ const REFUSED =
   "This was saved somewhere else after you opened it, so your last change was not saved. Copy anything you want to keep, then reload to continue from the newest version.";
 
 const fixture = vi.hoisted(() => ({
+  fields: {},
+  navigate: () => undefined,
+  router: { push: () => undefined },
   autosaved: false,
   info: {},
   getPreference: async () => undefined,
@@ -111,7 +114,13 @@ vi.mock(
     }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
-    useForm: () => ({ isValid: true }),
+    useAllFormFields: () => [fixture.fields],
+    useForm: () => ({ getData: () => fixture.fields, isValid: true }),
+    useFormFields: (select: (context: [object]) => boolean) =>
+      select([fixture.fields]),
+    useRouter: () => fixture.router,
+    useRouteTransition: () => ({ startRouteTransition: fixture.navigate }),
+    useTranslation: () => ({ t: (key: string) => key }),
     useFormBackgroundProcessing: () => false,
     useFormInitializing: () => false,
     useFormModified: () => false,
