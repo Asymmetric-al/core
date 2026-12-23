@@ -11,7 +11,10 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 import { readCommand } from "../issue-2681/postgres-result";
-import { MissionarySupportLine } from "../../../../packages/api/src/donate/recurring-contract";
+import {
+  MissionarySupportLine,
+  VerifiedDonorCommitment,
+} from "../../../../packages/api/src/donate/recurring-contract";
 import {
   adoptInvoiceCase,
   cancelCommitmentAsStaff,
@@ -973,17 +976,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       });
 
       const [mine] = await portal.list();
-      expect(mine).toMatchObject({
+      const gift = VerifiedDonorCommitment.parse(mine);
+      expect(gift).toMatchObject({
         group_id: first.gift.group,
         status: "active",
         amount_cents: 2500,
       });
-      const gift = requiredFixture(mine);
+      const lineId = requiredFixture(gift.lines[0]).line_id;
 
       const raised = await portal.amount(first.gift.group, {
         revision: gift.revision,
         key: randomUUID(),
-        lineId: requiredFixture(gift.lines[0]).line_id,
+        lineId,
         cents: 3000,
         fee: 0,
       });
@@ -993,7 +997,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         providerObjectId: first.gift.sub,
         items: [
           {
-            lineId: requiredFixture(gift.lines[0]).line_id,
+            lineId,
             itemId: first.gift.item,
             priceId: sid("price"),
           },

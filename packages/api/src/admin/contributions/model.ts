@@ -7,6 +7,7 @@ import type {
   BuildSharedContributionRowFieldsInput,
   SharedContributionCorrectionInput,
   SharedContributionCrmPostStatus,
+  SharedContributionGiverInput,
   SharedContributionPaymentStatus,
   SharedContributionReceiptStatus,
   SharedContributionRowFields,
@@ -107,6 +108,7 @@ export interface ContributionGridRow {
   notes: string | null;
   notesPreview: string | null;
   isAnonymous: boolean;
+  giverWithheld: boolean;
 }
 
 type RawDonation = {
@@ -336,8 +338,9 @@ function normalizeReconciliationStatus(
 
 export function buildContributionGridRow({
   donation,
-  donor,
-  profile,
+  donor: donorRecord,
+  profile: donorProfile,
+  giver,
   fund,
   missionary,
   stagedGift,
@@ -349,6 +352,7 @@ export function buildContributionGridRow({
   donation: RawDonation;
   donor: RawDonor;
   profile: RawProfile;
+  giver: SharedContributionGiverInput;
   fund: RawFund;
   missionary: RawMissionary;
   stagedGift?: RawStagedGift;
@@ -357,10 +361,14 @@ export function buildContributionGridRow({
   refundBasis?: BuildSharedContributionRowFieldsInput["refundBasis"];
   amountNetOfRefunds?: boolean;
 }): ContributionGridRow {
+  const donor = giver.withheld ? null : donorRecord;
+  const profile = giver.withheld ? null : donorProfile;
+
   const shared = buildSharedContributionRowFields({
     donation,
     donor,
     profile: profile ? { ...profile, first_name: null, last_name: null } : null,
+    giver,
     fund,
     missionary,
     stagedGift: stagedGift ?? null,
@@ -370,7 +378,12 @@ export function buildContributionGridRow({
     amountNetOfRefunds,
   });
 
-  const donorEmail = donor?.email?.trim() || profile?.email?.trim() || "";
+  const donorEmail =
+    donor?.email?.trim() ||
+    profile?.email?.trim() ||
+    giver.intakeContact?.email ||
+    "";
+
   const receiptStatus = shared.receiptStatus;
   const receiptSent = receiptStatus === "sent";
 
@@ -431,7 +444,8 @@ export function buildContributionGridRow({
     processorTransactionId: donation.stripe_payment_intent_id,
     notes: donation.notes,
     notesPreview: donation.notes?.trim() || donor?.notes?.trim() || null,
-    isAnonymous: !donation.donor_id,
+    isAnonymous: giver.isAnonymous,
+    giverWithheld: giver.withheld,
   };
 
   if (donation.intake_format === "line_based") {
