@@ -1,5 +1,5 @@
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { configure, render, waitFor } from "@testing-library/react";
+import { act, configure, render, waitFor } from "@testing-library/react";
 import { onTestFinished } from "vitest";
 import type { Task, TaskStatus } from "@asym/lib/hooks/use-tasks";
 import type { ReactElement } from "react";
@@ -227,6 +227,11 @@ export async function taskReadsAnswered() {
     if (open !== 0) {
       throw new Error(`Task reads still open: ${open}`);
     }
+  });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
 }
 

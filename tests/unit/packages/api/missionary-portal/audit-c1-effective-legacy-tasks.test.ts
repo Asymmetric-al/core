@@ -55,7 +55,7 @@ function createFakeClient(
   const strict = strictTableClient(tables);
 
   const answer = (name: string, rows: readonly Row[]) =>
-    new StrictTableQuery(name, rows);
+    new StrictTableQuery(name, rows, { functionCall: true });
 
   const fixture = {
     rpc(name: string, args?: { p_donation_ids?: string[] }) {

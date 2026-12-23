@@ -2,6 +2,7 @@
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { custodyImageSource } from "@asym/database/media-address";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import {
   Avatar,
   AvatarFallback,
@@ -261,6 +262,11 @@ export function SupportCard({
               value={monthlyPartners?.toString() ?? "Unavailable"}
             />
           </dl>
+        )}
+        {totalsRetry.error ? null : (
+          <p className="text-sm text-muted-foreground">
+            {OFFLINE_GIFTS_NOT_SHOWN}
+          </p>
         )}
       </div>
     </RegionCard>
