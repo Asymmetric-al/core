@@ -6450,6 +6450,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2681/crm-list-client.ts",
+    "scope": "test",
+    "line": 197,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 70,
@@ -7489,7 +7498,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1353,
+    "line": 1357,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -10763,7 +10772,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 21,
+    "line": 25,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10772,34 +10781,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 108,
-    "column": 31,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 121,
-    "column": 31,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 149,
-    "column": 33,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 160,
+    "line": 118,
     "column": 40,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10808,7 +10790,16 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 134,
+    "column": 31,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 162,
     "column": 33,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10817,8 +10808,17 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 246,
-    "column": 35,
+    "line": 173,
+    "column": 40,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 189,
+    "column": 33,
     "kind": "call",
     "name": "createRecordingSupabase",
     "database": "generated"
@@ -10827,6 +10827,15 @@
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
     "line": 259,
+    "column": 35,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 272,
     "column": 31,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10835,8 +10844,8 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 319,
-    "column": 40,
+    "line": 339,
+    "column": 42,
     "kind": "call",
     "name": "createRecordingSupabase",
     "database": "generated"
@@ -10844,7 +10853,43 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 352,
+    "line": 386,
+    "column": 31,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 430,
+    "column": 42,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 481,
+    "column": 49,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 509,
+    "column": 42,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 559,
     "column": 43,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10853,16 +10898,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 399,
-    "column": 40,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 417,
+    "line": 606,
     "column": 24,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10871,7 +10907,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 431,
+    "line": 620,
     "column": 24,
     "kind": "call",
     "name": "createRecordingSupabase",

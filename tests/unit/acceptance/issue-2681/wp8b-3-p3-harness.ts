@@ -1271,6 +1271,10 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
       "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
       [tenants],
     );
+    await db.query(
+      "DELETE FROM private.crm_donor_giving WHERE tenant_id = ANY($1::uuid[])",
+      [tenants],
+    );
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
       tenants,
     ]);

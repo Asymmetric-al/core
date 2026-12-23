@@ -18262,12 +18262,52 @@ export type Database = {
         };
         Returns: Json;
       };
+      crm_donor_giving_keys: {
+        Args: {
+          p_after_id?: string | null;
+          p_after_value?: string | null;
+          p_descending: boolean | null;
+          p_limit: number | null;
+          p_sort: string | null;
+          p_tenant_id: string;
+        };
+        Returns: {
+          donor_id: string;
+          given_cents: number;
+          last_gift_at: string;
+          ready: boolean;
+        }[];
+      };
       crm_donor_posted_summaries: {
         Args: { p_donor_ids: string[] | null; p_tenant_id: string };
         Returns: {
           donor_id: string;
           last_posted_at: string;
           posted_cents: number;
+        }[];
+      };
+      crm_donor_rows: {
+        Args: { p_tenant_id: string; p_term?: string | null };
+        Returns: {
+          avatar_url: string;
+          created_at: string;
+          email: string;
+          id: string;
+          last_gift_date: string;
+          location: string;
+          ministry_assignment_id: string;
+          name: string;
+          notes: string;
+          organization: string;
+          phone: string;
+          profile_id: string;
+          status: string;
+          tags: string[];
+          tenant_id: string;
+          title: string;
+          total_given: number;
+          type: string;
+          updated_at: string;
         }[];
       };
       crm_donor_text_page: {
@@ -18332,6 +18372,43 @@ export type Database = {
           isOneToOne: false;
           isSetofReturn: true;
         };
+      };
+      crm_donors_by_giving: {
+        Args: {
+          p_after_id?: string | null;
+          p_after_value?: string | null;
+          p_descending: boolean | null;
+          p_has_portal?: boolean | null;
+          p_limit: number | null;
+          p_sort: string | null;
+          p_statuses?: string[] | null;
+          p_tags?: string[] | null;
+          p_tenant_id: string;
+          p_term?: string | null;
+          p_types?: string[] | null;
+        };
+        Returns: {
+          avatar_url: string;
+          created_at: string;
+          email: string;
+          id: string;
+          last_gift_date: string;
+          location: string;
+          ministry_assignment_id: string;
+          name: string;
+          notes: string;
+          organization: string;
+          phone: string;
+          profile_id: string;
+          ready: boolean;
+          status: string;
+          tags: string[];
+          tenant_id: string;
+          title: string;
+          total_given: number;
+          type: string;
+          updated_at: string;
+        }[];
       };
       crm_donors_list: {
         Args: { p_tenant_id: string };

@@ -167,6 +167,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.caller_is_platform_operator()",
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
+  "public.crm_donor_giving_keys(p_tenant_id uuid, p_sort text, p_descending boolean, p_limit integer, p_after_value text, p_after_id uuid)",
   "public.crm_donor_posted_summaries(p_tenant_id uuid, p_donor_ids uuid[])",
   "public.current_tenant_shell()",
   "public.current_user_memberships(target_tenant uuid)",
