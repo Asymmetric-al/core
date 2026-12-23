@@ -1,6 +1,7 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
+import { watchSessionEnd } from "@asym/database/session-hold";
 import {
   answeredCode,
   isWorkerRecordNotSetUpError,
@@ -671,6 +672,8 @@ export function useProfilePageView(): ProfilePageViewModel {
           requestBody.submitPublicProfile = true;
         }
 
+        const metSessionEnd = watchSessionEnd();
+
         // fetchResult never throws, so no try/finally is needed here (the React
         // Compiler cannot lower those yet); HTTP error payloads arrive as data.
         const result = await fetchResult("/api/profile", {
@@ -698,7 +701,11 @@ export function useProfilePageView(): ProfilePageViewModel {
             finishSave(save, false);
           }
 
-          if (result.error.kind === "http" && result.error.status === 401) {
+          if (
+            result.error.kind === "http" &&
+            result.error.status === 401 &&
+            !metSessionEnd()
+          ) {
             revokeRead();
           }
 
@@ -736,7 +743,7 @@ export function useProfilePageView(): ProfilePageViewModel {
             break;
           }
 
-          if (saveQueuedRef.current) {
+          if (saveQueuedRef.current && !metSessionEnd()) {
             continue;
           }
 
@@ -869,6 +876,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       return;
     }
 
+    const metSessionEnd = watchSessionEnd();
     withdrawInFlightRef.current = true;
     setIsWithdrawing(true);
     setWithdrawNotice(null);
@@ -887,7 +895,11 @@ export function useProfilePageView(): ProfilePageViewModel {
     }
 
     if (!result.ok) {
-      if (result.error.kind === "http" && result.error.status === 401) {
+      if (
+        result.error.kind === "http" &&
+        result.error.status === 401 &&
+        !metSessionEnd()
+      ) {
         revokeRead();
 
         return;

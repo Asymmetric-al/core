@@ -97,6 +97,13 @@ export function sessionHoldsBegun(): number {
   return begun;
 }
 
+export function watchSessionEnd(): () => boolean {
+  const held = isSessionHeld();
+  const before = begun;
+
+  return () => held || begun !== before;
+}
+
 export function noteUnconfirmedChange(): void {
   setChangeUnconfirmed(true);
 }

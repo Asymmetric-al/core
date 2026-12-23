@@ -3,7 +3,11 @@
 import { registerClientSessionCleanup } from "@asym/auth/client-session";
 import { useAuth } from "@asym/auth/use-auth";
 import { useFixedDocumentScope } from "@asym/database/document-scope";
-import { isSessionHeld } from "@asym/database/session-hold";
+import {
+  isSessionHeld,
+  sessionHoldsBegun,
+  watchSessionEnd,
+} from "@asym/database/session-hold";
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import {
   createContext,
@@ -35,6 +39,7 @@ export type RetainedDraftSave<Value> = DraftEntry<Value> & {
   automatic: boolean;
   isCurrent: () => boolean;
   canDispatch: () => boolean;
+  metSessionEnd: () => boolean;
 };
 
 type DraftRevision = { dirty: boolean; revision: number };
@@ -66,6 +71,7 @@ class DraftStore {
   private readonly unreadable = new Set<string>();
   private readonly unwritable = new Set<string>();
   private readonly automaticBlocked = new Set<string>();
+  private readonly editedAfterHold = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
   private version = 0;
   private sequence = 0;
@@ -164,8 +170,9 @@ class DraftStore {
       draft.write({ ...write, revision: ++this.sequence }),
     );
 
-    if (write.dirty) {
+    if (write.dirty && !isSessionHeld()) {
       this.automaticBlocked.delete(resource);
+      this.editedAfterHold.set(resource, sessionHoldsBegun());
     }
 
     this.publish();
@@ -227,6 +234,8 @@ class DraftStore {
       return null;
     }
 
+    this.automaticBlocked.delete(resource);
+
     const epoch = this.epoch;
     const generation = this.generations.get(resource);
 
@@ -240,6 +249,7 @@ class DraftStore {
         generation === this.generations.get(resource) &&
         !this.unreadable.has(resource),
       canDispatch: () => save.isCurrent() && this.canWrite(resource),
+      metSessionEnd: watchSessionEnd(),
     };
 
     this.saves.add(save);
@@ -256,6 +266,14 @@ class DraftStore {
   ) {
     if (draft.name !== save.resource || !this.saves.delete(save)) {
       return false;
+    }
+
+    if (
+      !saved &&
+      save.metSessionEnd() &&
+      this.editedAfterHold.get(save.resource) !== sessionHoldsBegun()
+    ) {
+      this.automaticBlocked.add(save.resource);
     }
 
     const current = this.read(draft);
