@@ -25,6 +25,6 @@
 | `public.read_job_imports_switches(uuid)`                                                      | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.halt_imports_kind(uuid, text, text, integer)`                                         | INVOKER  | `postgres` (owner), `service_role`      |
 
-Migration `20270312110000_al2552_import_switches.sql` adds the switches of the Phase 30 import kinds, their unlocks, import reversal's own off switch and the gate evidence. It switches nothing on.
+Migration `20270313050000_al2552_import_switches.sql` adds the switches of the Phase 30 import kinds, their unlocks, import reversal's own off switch and the gate evidence. It switches nothing on.
 
 The five platform commands run on an operator's own token and start with `platform.require_operator()`. They reach an organization's rows only through the three helpers in `tenant_guard`. A helper runs as its caller: as the guard, under row security, in a `tenant_guard` entry point, and as `postgres` in a platform command. So each helper enters the organization first and names it in every read and write. `private.imports_reversal_everywhere()` and `private.imports_global_evidence_recorded(text, text)` are definers because the guard holds no privilege on the two tables without an organization; each returns one answer. `halt_imports_kind` lets a job switch People import or Gift file off for the organization of its stored dispatch request, and nothing else.

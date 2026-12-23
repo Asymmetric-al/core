@@ -1,4 +1,4 @@
--- Rollback of 20270312110000_al2552_import_switches.sql.
+-- Rollback of 20270313050000_al2552_import_switches.sql.
 -- It refuses while a switch, an unlock, an off or evidence is recorded: dropping
 -- the tables would lose the trail and turn import reversal back on.
 

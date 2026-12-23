@@ -46,7 +46,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_switch_changes') IS NOT NULL;
--- Down: rollback_20270312110000_al2552_import_switches.sql, only while all four tables are empty.
+-- Down: rollback_20270313050000_al2552_import_switches.sql, only while all four tables are empty.
 -- After the first row, repair forward.
 
 BEGIN;
