@@ -6,12 +6,34 @@ type Tables = Readonly<Record<string, readonly JsonObject[] | undefined>>;
 
 const donorArgs = z.strictObject({ p_donor_id: z.string() });
 
-const activityArgs = donorArgs.extend({ p_limit: z.number().int().positive() });
+const activityArgs = donorArgs.extend({
+  p_limit: z.number().int().min(1).max(1000),
+});
 
 const isVisibleTo = (donor: string) => (row: JsonObject) =>
   row.donor_id === donor && row.giver_withheld !== true;
 
-const dateOf = (row: JsonObject) => z.string().nullish().parse(row.date) ?? "";
+const ACTIVITY_COLUMNS = [
+  "id",
+  "type",
+  "title",
+  "description",
+  "amount",
+  "date",
+  "created_at",
+];
+
+const dateOf = (row: JsonObject) => z.string().nullish().parse(row.date);
+
+function byNewest(left: JsonObject, right: JsonObject): number {
+  const [before, after] = [dateOf(left), dateOf(right)];
+
+  if (before === after) {
+    return 0;
+  }
+
+  return !before || (after && after < before) ? -1 : 1;
+}
 
 export function staffGiverRows(
   reader: string,
@@ -37,8 +59,16 @@ export function staffGiverRows(
 
       return (tables.donor_activities ?? [])
         .filter(isVisibleTo(donor))
-        .sort((left, right) => dateOf(right).localeCompare(dateOf(left)))
-        .slice(0, limit);
+        .sort(byNewest)
+        .slice(0, limit)
+        .map((activity) =>
+          Object.fromEntries(
+            ACTIVITY_COLUMNS.map((column) => [
+              column,
+              activity[column] ?? null,
+            ]),
+          ),
+        );
     }
 
     default: {
