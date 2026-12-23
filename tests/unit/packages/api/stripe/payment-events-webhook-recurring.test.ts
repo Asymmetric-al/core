@@ -96,7 +96,11 @@ function invoiceObject(subscription: string | null = "sub_alpha1") {
   };
 }
 
-function eventBody(type: string, object: JsonObject) {
+function eventBody(
+  type: string,
+  object: JsonObject,
+  over: { livemode?: boolean; account?: string } = {},
+) {
   return JSON.stringify({
     id: `evt_${type.replaceAll(".", "_")}`,
     object: "event",
@@ -106,6 +110,7 @@ function eventBody(type: string, object: JsonObject) {
     livemode: false,
     type,
     data: { object },
+    ...over,
   });
 }
 
@@ -128,6 +133,36 @@ function request(raw: string) {
 
 const requestArgs = z.record(z.string(), z.json());
 
+type World = {
+  connections?: string[];
+  connectionsFail?: boolean;
+  delivered?: {
+    processing_status: string;
+    next_attempt_at?: string;
+    lease_expires_at?: string;
+  };
+  claims?: JsonObject[];
+  leaseEndsAt?: number;
+  leaseNeverReleased?: boolean;
+};
+
+const BUSY = { claimed: false, terminal: false, outcome: "account_busy" };
+
+const CLAIMED = {
+  provider_read_account: "acct_alpha1",
+  claimed: true,
+  terminal: false,
+  outcome: "claimed",
+  attempt: 3,
+};
+
+const connection = (
+  tenant_id: string,
+  provider_account_ref: string,
+  livemode: boolean,
+  status: string,
+) => ({ tenant_id, provider_account_ref, livemode, status });
+
 function fakeDatabase(
   answers: Record<
     string,
@@ -136,9 +171,21 @@ function fakeDatabase(
       error?: { code?: string; message: string };
     }
   > = {},
+  world: World = {},
 ) {
   const calls: { fn: string; args: JsonObject }[] = [];
+  const steps: string[] = [];
+  const claims = [...(world.claims ?? [])];
   let stored: JsonObject | null = null;
+
+  const connections = [
+    connection(TENANT, "acct_other", false, "disconnected"),
+    connection(TENANT, "acct_alpha1", true, "disconnected"),
+    connection(OTHER, "acct_alpha1", false, "disconnected"),
+    ...(world.connections ?? ["active"]).map((status) =>
+      connection(TENANT, "acct_alpha1", false, status),
+    ),
+  ];
 
   const accounts = strictTableClient({
     payment_provider_accounts: [
@@ -154,6 +201,72 @@ function fakeDatabase(
 
   const database: typeof fetch = async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (
+      pathname === "/rest/v1/payment_account_bindings" &&
+      init?.method === "GET"
+    ) {
+      steps.push("connections");
+
+      if (world.connectionsFail) {
+        return Response.json({ message: "unavailable" }, { status: 500 });
+      }
+
+      const asked = [...searchParams].filter(([name]) => name !== "select");
+
+      return Response.json(
+        connections.filter((row) =>
+          asked.every(([name, test]) =>
+            Object.entries(row).some(
+              ([column, value]) => column === name && test === `eq.${value}`,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (
+      pathname === "/rest/v1/stripe_connect_events" &&
+      init?.method === "GET"
+    ) {
+      return Response.json([
+        {
+          id: "00000000-0000-0000-0000-000000000201",
+          tenant_id: TENANT,
+          next_attempt_at: null,
+          lease_expires_at: null,
+          ...world.delivered,
+        },
+      ]);
+    }
+
+    if (
+      pathname === "/rest/v1/payment_provider_accounts" &&
+      init?.method === "GET" &&
+      searchParams.get("select")?.startsWith("sync_lease_")
+    ) {
+      steps.push("lease");
+
+      if (world.leaseNeverReleased) {
+        return Response.json([
+          {
+            sync_lease_event_id: "00000000-0000-0000-0000-000000000999",
+            sync_lease_expires_at: new Date(world.leaseEndsAt ?? 0),
+          },
+        ]);
+      }
+
+      return Response.json([
+        searchParams.get("provider_account_id") === "eq.acct_alpha1" &&
+        searchParams.get("livemode") === "eq.false" &&
+        Date.now() < (world.leaseEndsAt ?? 0)
+          ? {
+              sync_lease_event_id: "00000000-0000-0000-0000-000000000999",
+              sync_lease_expires_at: new Date(Date.now() + 20_000),
+            }
+          : { sync_lease_event_id: null, sync_lease_expires_at: null },
+      ]);
+    }
 
     if (
       pathname === "/rest/v1/payment_provider_accounts" &&
@@ -186,6 +299,13 @@ function fakeDatabase(
     const args = await parsePostgrestJsonBody(init, requestArgs);
 
     if (pathname === "/rest/v1/stripe_connect_events") {
+      if (world.delivered) {
+        return Response.json(
+          { code: "23505", message: "duplicate" },
+          { status: 409 },
+        );
+      }
+
       stored = { id: "00000000-0000-0000-0000-000000000201", ...args };
 
       return Response.json(stored, { status: 201 });
@@ -197,17 +317,10 @@ function fakeDatabase(
 
     const fn = pathname.slice("/rest/v1/rpc/".length);
     calls.push({ fn, args });
+    steps.push(fn);
 
     if (fn === "claim_provider_event") {
-      return Response.json(
-        answers[fn]?.data ?? {
-          provider_read_account: "acct_alpha1",
-          claimed: true,
-          terminal: false,
-          outcome: "claimed",
-          attempt: 3,
-        },
-      );
+      return Response.json(claims.shift() ?? answers[fn]?.data ?? CLAIMED);
     }
 
     const answer = answers[fn];
@@ -223,6 +336,7 @@ function fakeDatabase(
     client: createFakeSupabaseClient(database),
     database,
     calls,
+    steps,
     stored: () => stored,
   };
 }
@@ -243,11 +357,48 @@ function handler(
     post: createStripePaymentEventsWebhookHandler({
       getWebhookSecret: () => SECRET,
       adminClientFactory: () => ({ client: db.client, error: null }),
-      invoiceReader: () => ({ retrieveInvoiceWithPayments: reader }),
+      invoiceReader: () => ({
+        retrieveInvoiceWithPayments: async (input) => {
+          db.steps.push("read");
+
+          return await reader(input);
+        },
+      }),
       dispatch: { sendOperation },
     }),
   };
 }
+
+async function answered(
+  h: ReturnType<typeof handler>,
+  type = "invoice.paid",
+  object: JsonObject = invoiceObject(),
+) {
+  vi.useFakeTimers();
+  const started = Date.now();
+  const finished = new AbortController();
+
+  const sent = h.post(request(eventBody(type, object))).finally(() => {
+    finished.abort();
+  });
+
+  while (!finished.signal.aborted) {
+    await vi.advanceTimersByTimeAsync(10);
+  }
+
+  const took = Date.now() - started;
+  const response = await sent;
+  const body: unknown = await response.json();
+
+  return { status: response.status, body, took };
+}
+
+const FAILURE = "record_provider_event_failure";
+
+const refusedRead = (statusCode: number) =>
+  Object.assign(new Error("Invalid API key provided: sk_test_****beef"), {
+    statusCode,
+  });
 
 describe("AL-2685 WP12: invoice and subscription events reach the monthly reducers", () => {
   it("applies a signed zero-due renewal without asking for payment details", async () => {
@@ -496,7 +647,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
   });
 
   it.each([null, "acct_other"])(
-    "keeps a paid invoice unresolved if its lease does not allow this account read (%s)",
+    "discards the read and keeps a paid invoice unresolved if its lease does not allow this account read (%s)",
     async (permitted) => {
       const db = fakeDatabase({
         claim_provider_event: {
@@ -510,12 +661,15 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
         request(eventBody("invoice.paid", invoiceObject())),
       );
 
-      expect(h.reader).not.toHaveBeenCalled();
+      expect(h.reader).toHaveBeenCalledOnce();
       expect(res.status).toBe(503);
       expect(db.calls.map((call) => call.fn)).toEqual([
         "claim_provider_event",
         "record_provider_event_failure",
       ]);
+      expect(entryAt(db.calls, 1).args.p_error_code).toBe(
+        "invoice_read_unavailable",
+      );
     },
   );
 
@@ -630,6 +784,335 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
         p_attempt: 3,
       },
     });
+  });
+});
+
+describe("AL-2671 FR-54: the account lease covers database work only", () => {
+  it("reads a paid renewal from Stripe before it takes the account's lease", async () => {
+    const db = fakeDatabase();
+    const answer = await answered(handler(db));
+
+    expect(answer.status).toBe(200);
+    expect(db.steps).toEqual([
+      "connections",
+      "read",
+      "claim_provider_event",
+      "apply_invoice",
+    ]);
+  });
+
+  it("leases the account for 30 seconds", async () => {
+    const db = fakeDatabase();
+    await answered(handler(db));
+
+    expect(entryAt(db.calls, 0)).toEqual({
+      fn: "claim_provider_event",
+      args: {
+        p_event_id: "00000000-0000-0000-0000-000000000201",
+        p_lease_seconds: 30,
+      },
+    });
+  });
+
+  it.each(["invoice.paid", "payment_intent.succeeded", "invoice.voided"])(
+    "waits while another event holds the account, then applies %s once",
+    async (type) => {
+      const db = fakeDatabase({}, { claims: [BUSY, BUSY] });
+      const answer = await answered(handler(db), type);
+
+      expect(answer).toMatchObject({ status: 200, body: { received: true } });
+      expect(
+        db.calls.map(({ fn }) => fn).filter((fn) => fn.startsWith("apply_")),
+      ).toHaveLength(1);
+      expect(db.steps.filter((step) => step === "read")).toHaveLength(
+        type === "invoice.paid" ? 1 : 0,
+      );
+      expect(db.steps).not.toContain(FAILURE);
+    },
+  );
+
+  it("asks for the lease again only once it looks free, because a refused claim queues in front of the holder", async () => {
+    const db = fakeDatabase(
+      {},
+      { claims: [BUSY], leaseEndsAt: Date.now() + 2000 },
+    );
+
+    const answer = await answered(handler(db));
+
+    expect(answer.status).toBe(200);
+    expect(answer.took).toBeGreaterThanOrEqual(1900);
+    expect(answer.took).toBeLessThan(2500);
+    expect(
+      db.steps.filter((step) => step === "claim_provider_event"),
+    ).toHaveLength(2);
+    expect(
+      db.steps.filter((step) => step === "lease").length,
+    ).toBeGreaterThanOrEqual(12);
+  });
+
+  it("takes over an account as soon as the lease of a worker that died runs out", async () => {
+    const db = fakeDatabase(
+      {},
+      {
+        claims: [BUSY],
+        leaseEndsAt: Date.now() + 1000,
+        leaseNeverReleased: true,
+      },
+    );
+
+    const answer = await answered(handler(db));
+
+    expect(answer.status).toBe(200);
+    expect(answer.took).toBeGreaterThanOrEqual(900);
+    expect(answer.took).toBeLessThan(1500);
+    expect(
+      db.steps.filter((step) => step === "claim_provider_event"),
+    ).toHaveLength(2);
+  });
+
+  it("gives up after five seconds of waiting, asks Stripe to deliver again and records no failure", async () => {
+    const db = fakeDatabase(
+      { claim_provider_event: { data: BUSY } },
+      { leaseEndsAt: Date.now() + 60_000 },
+    );
+
+    const answer = await answered(handler(db));
+
+    expect(answer).toMatchObject({
+      status: 503,
+      body: { outcome: "account_busy", retry: true },
+    });
+    expect(answer.took).toBeGreaterThan(4500);
+    expect(answer.took).toBeLessThanOrEqual(5100);
+    expect(db.calls.map(({ fn }) => fn)).toEqual(["claim_provider_event"]);
+  });
+
+  it("answers within ten seconds of the request when a slow read is followed by a busy account", async () => {
+    const db = fakeDatabase({ claim_provider_event: { data: BUSY } });
+
+    const h = handler(
+      db,
+      vi.fn(async () => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 7000);
+        });
+
+        return { id: "in_alpha1", payments: { data: [] } };
+      }),
+    );
+
+    const answer = await answered(h);
+
+    expect(answer.status).toBe(503);
+    expect(answer.took).toBeGreaterThan(9500);
+    expect(answer.took).toBeLessThanOrEqual(10_100);
+    expect(db.steps).not.toContain(FAILURE);
+  });
+
+  it.each(["lease_active", "not_due"])(
+    "does not wait when the claim answers %s about this event itself",
+    async (outcome) => {
+      const db = fakeDatabase({
+        claim_provider_event: {
+          data: { claimed: false, terminal: false, outcome },
+        },
+      });
+
+      const answer = await answered(handler(db));
+
+      expect(answer).toMatchObject({ status: 503, body: { outcome } });
+      expect(answer.took).toBeLessThan(100);
+      expect(db.calls).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["processed", {}, 200, "processed"],
+    ["ignored", {}, 200, "ignored"],
+    ["dead_letter", {}, 200, "dead_letter"],
+    ["deferred", {}, 200, "deferred"],
+    ["processing", { lease_expires_at: 20_000 }, 503, "lease_active"],
+    ["failed", { next_attempt_at: 20_000 }, 503, "not_due"],
+  ] as const)(
+    "answers a second delivery of a %s renewal without calling Stripe",
+    async (processing_status, times, status, outcome) => {
+      const delivered = {
+        processing_status,
+        ...Object.fromEntries(
+          Object.entries(times).map(([column, ms]) => [
+            column,
+            new Date(Date.now() + ms).toISOString(),
+          ]),
+        ),
+      };
+
+      const db = fakeDatabase({}, { delivered });
+      const h = handler(db);
+      const answer = await answered(h);
+
+      expect(answer).toMatchObject({ status, body: { outcome } });
+      expect(h.reader).not.toHaveBeenCalled();
+      expect(db.calls).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["received", {}],
+    ["processing", { lease_expires_at: -1000 }],
+    ["failed", { next_attempt_at: -1000 }],
+  ] as const)(
+    "processes a second delivery of a %s renewal that nobody holds",
+    async (processing_status, times) => {
+      const delivered = {
+        processing_status,
+        ...Object.fromEntries(
+          Object.entries(times).map(([column, ms]) => [
+            column,
+            new Date(Date.now() + ms).toISOString(),
+          ]),
+        ),
+      };
+
+      const db = fakeDatabase({}, { delivered });
+      const answer = await answered(handler(db));
+
+      expect(answer.status).toBe(200);
+      expect(db.steps).toEqual([
+        "connections",
+        "read",
+        "claim_provider_event",
+        "apply_invoice",
+      ]);
+    },
+  );
+
+  it("records nothing when the read fails but another worker already applied the event", async () => {
+    const db = fakeDatabase({
+      claim_provider_event: {
+        data: { claimed: false, terminal: true, outcome: "processed" },
+      },
+    });
+
+    const h = handler(db);
+    h.reader.mockRejectedValue(new Error("timeout"));
+    const answer = await answered(h);
+
+    expect(answer).toMatchObject({
+      status: 200,
+      body: { outcome: "processed" },
+    });
+    expect(h.reader).toHaveBeenCalledOnce();
+    expect(db.calls.map(({ fn }) => fn)).toEqual(["claim_provider_event"]);
+  });
+
+  it("asks Stripe again after a 429, inside the read's own time limit", async () => {
+    const db = fakeDatabase();
+    const h = handler(db);
+    h.reader.mockRejectedValueOnce(refusedRead(429));
+    h.reader.mockRejectedValueOnce(refusedRead(429));
+    const answer = await answered(h);
+
+    expect(answer.status).toBe(200);
+    expect(h.reader).toHaveBeenCalledTimes(3);
+
+    const limits = h.reader.mock.calls.map(([input]) =>
+      z.object({ timeoutMs: z.number() }).parse(input),
+    );
+
+    expect(entryAt(limits, 0).timeoutMs).toBe(8000);
+    expect(entryAt(limits, 2).timeoutMs).toBeLessThan(7700);
+    expect(db.steps).not.toContain(FAILURE);
+  });
+
+  it("records one failure, by its code only, when Stripe answers 429 for the whole read", async () => {
+    const db = fakeDatabase();
+    const h = handler(db);
+    h.reader.mockRejectedValue(refusedRead(429));
+    const answer = await answered(h);
+
+    expect(answer).toMatchObject({
+      status: 503,
+      body: { outcome: "invoice_fetch_failed" },
+    });
+    expect(answer.took).toBeLessThanOrEqual(8000);
+    expect(db.calls.map(({ fn }) => fn)).toEqual([
+      "claim_provider_event",
+      FAILURE,
+    ]);
+    expect(entryAt(db.calls, 1).args).toMatchObject({
+      p_error_code: "invoice_fetch_failed",
+      p_error_message: "invoice_fetch_failed",
+    });
+  });
+
+  it("does not repeat a read that Stripe refused for another reason, and stores no text of it", async () => {
+    const db = fakeDatabase();
+    const h = handler(db);
+    h.reader.mockRejectedValue(refusedRead(401));
+    const answer = await answered(h);
+
+    expect(answer.status).toBe(503);
+    expect(h.reader).toHaveBeenCalledOnce();
+    expect(JSON.stringify(db.calls)).not.toContain("beef");
+    expect(entryAt(db.calls, 1).args.p_error_code).toBe("invoice_fetch_failed");
+  });
+
+  it.each([
+    ["no connection", []],
+    ["a disconnected connection", ["disconnected"]],
+    ["one disconnected of two", ["active", "disconnected"]],
+  ])(
+    "never reads Stripe for an account with %s, whatever the claim answers",
+    async (_name, connections) => {
+      const db = fakeDatabase({}, { connections });
+      const h = handler(db);
+      const answer = await answered(h);
+
+      expect(answer).toMatchObject({
+        status: 503,
+        body: { outcome: "invoice_read_unavailable" },
+      });
+      expect(h.reader).not.toHaveBeenCalled();
+      expect(db.calls.map(({ fn }) => fn)).toEqual([
+        "claim_provider_event",
+        FAILURE,
+      ]);
+      expect(entryAt(db.calls, 1).args.p_error_code).toBe(
+        "invoice_read_unavailable",
+      );
+    },
+  );
+
+  it.each([
+    ["live money", { livemode: true }],
+    ["an account no organization holds", { account: "acct_unknown" }],
+  ])(
+    "never reads Stripe for a renewal of %s, and never claims it",
+    async (_name, over) => {
+      const db = fakeDatabase();
+      const h = handler(db);
+
+      const response = await h.post(
+        request(eventBody("invoice.paid", invoiceObject(), over)),
+      );
+
+      expect(response.status).toBe(200);
+      expect(db.stored()).toMatchObject({ processing_status: "ignored" });
+      expect(db.steps).toEqual([]);
+    },
+  );
+
+  it("neither reads nor claims when the account's connection cannot be looked up", async () => {
+    const db = fakeDatabase({}, { connectionsFail: true });
+    const h = handler(db);
+    const answer = await answered(h);
+
+    expect(answer).toMatchObject({
+      status: 503,
+      body: { outcome: "account_lookup_failed" },
+    });
+    expect(h.reader).not.toHaveBeenCalled();
+    expect(db.calls).toEqual([]);
   });
 });
 
