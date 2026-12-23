@@ -354,6 +354,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   post_comments_for_reader: "comments on an update the caller may read",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
+  read_accounting_policy:
+    "the rules a legal entity confirmed for its gifts and who confirmed them",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
 };
@@ -395,6 +397,8 @@ export const CHANGES_SOMETHING = {
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
   complete_eve_replay_artifact: REPLAY,
+  confirm_accounting_policy:
+    "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
   create_giving_source_code: "adds a source code",
