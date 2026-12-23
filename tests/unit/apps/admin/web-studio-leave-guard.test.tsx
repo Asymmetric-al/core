@@ -205,6 +205,7 @@ describe("FR-88: leaving a page with unsaved text", () => {
     expect(asksBeforeUnload()).toBe(true);
     await followLink();
     expect(leaveButtons()).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
 
