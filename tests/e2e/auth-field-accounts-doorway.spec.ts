@@ -175,7 +175,7 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
     }
   });
 
-  test("staff without the right get no link, no page and no answer", async ({
+  test("staff without the right get no link, and the page asks the server nothing", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
