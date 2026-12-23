@@ -525,7 +525,12 @@ type ReceiptData = {
 };
 
 const consent = {
-  tables: ["email_suppressions", "donors", "account_links"],
+  tables: [
+    "email_suppressions",
+    "email_suppression_groups",
+    "donors",
+    "account_links",
+  ],
   commands: ["mail_suppression_key", "normalize_email", "login_ids_at_address"],
 };
 
@@ -1211,6 +1216,7 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
       "account_links",
       "email_events",
       "email_suppressions",
+      "email_suppression_groups",
       "staged_gifts",
       "email_send_logs",
       "audit_logs",

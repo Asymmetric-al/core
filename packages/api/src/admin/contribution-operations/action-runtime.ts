@@ -465,6 +465,7 @@ export function requiresCorrectionApproval(
   return correctionRequiresApproval({
     actionType: commandActionType(input),
     policy: approvalPolicy,
+    actorCapabilities: input.actorCapabilities ?? [],
   });
 }
 

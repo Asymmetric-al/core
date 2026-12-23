@@ -6,7 +6,7 @@
 | `public.validate_eve_notification_recipient()`                  | DEFINER  | `postgres` (owner)                     |
 | `tenant_guard.read_eve_notification_worker_context(uuid, uuid)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 
-`20270268116000_al2910_eve_notice_recipients.sql` replaces three functions with
+`20270268132000_al2910_eve_notice_recipients.sql` replaces three functions with
 `CREATE OR REPLACE`, which keeps their owners and grants, and grants nothing
 new. `private.eve_notification_recipient_eligible` also asks
 `private.is_platform_operator`. The trigger asks it in place of its own copy of

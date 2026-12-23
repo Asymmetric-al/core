@@ -4122,10 +4122,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "email_suppressions_group_id_fkey";
-            columns: ["group_id"];
+            columns: ["tenant_id", "group_id"];
             isOneToOne: false;
             referencedRelation: "email_suppression_groups";
-            referencedColumns: ["id"];
+            referencedColumns: ["tenant_id", "id"];
           },
           {
             foreignKeyName: "email_suppressions_tenant_id_fkey";
@@ -11276,6 +11276,7 @@ export type Database = {
           currency: string;
           effective_at: string;
           entry_kind: string;
+          entry_number: number | null;
           entry_reason: string | null;
           id: string;
           legal_entity_id: string;
@@ -11293,6 +11294,7 @@ export type Database = {
           currency: string;
           effective_at?: string;
           entry_kind: string;
+          entry_number?: number | null;
           entry_reason?: string | null;
           id?: string;
           legal_entity_id: string;
@@ -11309,6 +11311,7 @@ export type Database = {
           currency?: string;
           effective_at?: string;
           entry_kind?: string;
+          entry_number?: number | null;
           entry_reason?: string | null;
           id?: string;
           legal_entity_id?: string;
@@ -11375,6 +11378,7 @@ export type Database = {
           line_number: number;
           missionary_id: string | null;
           posted_gift_id: string;
+          posted_name: string | null;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -11389,6 +11393,7 @@ export type Database = {
           line_number: number;
           missionary_id?: string | null;
           posted_gift_id: string;
+          posted_name?: string | null;
           tenant_id: string;
         };
         Update: {
@@ -11402,6 +11407,7 @@ export type Database = {
           line_number?: number;
           missionary_id?: string | null;
           posted_gift_id?: string;
+          posted_name?: string | null;
           tenant_id?: string;
         };
         Relationships: [
