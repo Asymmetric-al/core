@@ -185,6 +185,9 @@ const tables = new Map<string, JsonObject[]>(
       gift_date: "2026-12-01",
       created_at: "2026-12-01T00:00:00.000Z",
       updated_at: "2026-12-01T00:00:00.000Z",
+      is_anonymous: false,
+      giver_withheld: false,
+      pledge_linked: false,
     })),
     donors: [
       ...PEOPLE.map((at) => ({
@@ -276,9 +279,11 @@ function loginLabels(args: unknown) {
 }
 
 async function answer(url: URL, request: Request): Promise<Response> {
-  const name = z.string().parse(url.pathname.split("/").at(-1));
+  const asked = z.string().parse(url.pathname.split("/").at(-1));
+  const giftList = asked === "staff_contribution_list";
+  const name = giftList ? "donations" : asked;
 
-  if (url.pathname.includes("/rpc/")) {
+  if (url.pathname.includes("/rpc/") && !giftList) {
     if (name === "crm_missionary_labels") {
       return Response.json(loginLabels(await request.json()));
     }

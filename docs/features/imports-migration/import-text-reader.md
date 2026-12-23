@@ -40,10 +40,15 @@ it is a fault in the caller and not in the file.
 | `maxCellBytes` | The decoded cell in UTF-8 bytes                                                            |
 | `maxColumns`   | The cells in any one record                                                                |
 
-The file's own size limit belongs to the caller, before the bytes reach the
-reader. The reader holds the whole file in memory, and the decoded text must fit
-in one JavaScript string: about 536 million characters on Node. A larger file
-throws instead of returning a code, so the caller's limit must stay below that.
+The file's own size limit is part of the [import profile](import-profiles.md) and
+is checked before the bytes reach the reader. It says what may be uploaded: 2 GB
+for a staff import.
+
+The reader cannot read every file of that size yet. It holds the whole file in
+memory, and the decoded text must fit in one JavaScript string: about 536 million
+characters on Node. A longer text throws instead of returning a code. Until the
+reader takes a file in parts (#3649), a caller must not read a file above that,
+although the profile accepts it.
 
 ## Codes
 

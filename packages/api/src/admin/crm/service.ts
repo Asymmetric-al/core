@@ -94,14 +94,23 @@ function cursorLiteral(value: string | number) {
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
+function rowOrder({ sort }: AdminCrmParams) {
+  const column = SORT_COLUMN_BY_FIELD[sort.field];
+  const ascending = sort.direction === "asc";
+
+  return {
+    column,
+    ascending,
+    nullsFirst: column === "last_gift_date" && ascending,
+  };
+}
+
 function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
   query: TQuery,
   params: AdminCrmParams,
 ): TQuery {
-  const { cursor, sort } = params;
-  const column = SORT_COLUMN_BY_FIELD[sort.field];
-  const ascending = sort.direction === "asc";
-  const nullsFirst = column === "last_gift_date" && ascending;
+  const { cursor } = params;
+  const { column, ascending, nullsFirst } = rowOrder(params);
 
   const orderedQuery = query
     .order(column, { ascending, nullsFirst })
@@ -226,6 +235,14 @@ const donorRowSchema = z.object({
 
 const donorRowsSchema = z.array(donorRowSchema);
 
+const DONOR_LIST_COLUMNS =
+  "ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at";
+
+const keptGivingPageSchema = z.union([
+  z.tuple([z.object({ ready: z.literal(false) })]).transform(() => null),
+  donorRowsSchema,
+]);
+
 async function loadDonorPostedSummaries(
   sessionClient: RequestSessionClient,
   tenantId: string,
@@ -268,6 +285,48 @@ async function loadDonorPostedSummaries(
   return summaries;
 }
 
+const orNull = <T>(values: T[]) => (values.length > 0 ? values : null);
+
+async function fetchDonorsByKeptGiving(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+  params: AdminCrmParams,
+  limit: number,
+): Promise<DonorRow[] | null> {
+  const { cursor, filters } = params;
+  const { column, ascending, nullsFirst } = rowOrder(params);
+
+  const { data, error } = await sessionClient
+    .rpc("crm_donors_by_giving", {
+      p_tenant_id: tenantId,
+      p_sort: column,
+      p_descending: !ascending,
+      p_limit: limit,
+      p_after_value: cursor?.value?.toString() ?? null,
+      p_after_id: cursor?.id ?? null,
+      p_term: params.search,
+      p_types: orNull(expandStoredValueSpellings(filters.recordTypes)),
+      p_statuses: orNull(expandStoredValueSpellings(filters.lifecycleStatuses)),
+      p_tags: orNull(filters.tags),
+      p_has_portal: filters.hasPortal,
+    })
+    .select(`ready, id, profile_id, ${DONOR_LIST_COLUMNS}`)
+    .order(column, { ascending, nullsFirst })
+    .order("id", { ascending });
+
+  if (error) {
+    throw new ApiHttpError(500, error.message);
+  }
+
+  const parsed = keptGivingPageSchema.safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Invalid CRM donor row.");
+  }
+
+  return parsed.data;
+}
+
 async function fetchFilteredDonorRows(
   sessionClient: RequestSessionClient,
   tenantId: string,
@@ -279,25 +338,38 @@ async function fetchFilteredDonorRows(
 
   const firstUnfilteredTextPage =
     ["name", "type", "status"].includes(sortColumn) &&
+    !params.search &&
     !params.cursor &&
     !filters.recordTypes.length &&
     !filters.lifecycleStatuses.length &&
     !filters.tags.length &&
     filters.hasPortal === null;
 
-  const sortNeedsFullPostedProjection =
-    params.sort.field === "lifetimeGiving" ||
-    params.sort.field === "lastGiftAt";
-
   let donors;
   let needsPostedEnrichment = false;
   let donorsFromTable = false;
 
-  if (params.search) {
-    donors = sessionClient.rpc("search_crm_donors", {
-      p_tenant_id: tenantId,
-      p_term: params.search,
-    });
+  if (
+    params.sort.field === "lifetimeGiving" ||
+    params.sort.field === "lastGiftAt"
+  ) {
+    const rows = await fetchDonorsByKeptGiving(
+      sessionClient,
+      tenantId,
+      params,
+      limit,
+    );
+
+    if (rows) {
+      return { rows, needsPostedEnrichment };
+    }
+
+    donors = params.search
+      ? sessionClient.rpc("search_crm_donors", {
+          p_tenant_id: tenantId,
+          p_term: params.search,
+        })
+      : sessionClient.rpc("crm_donors_list", { p_tenant_id: tenantId });
   } else if (firstUnfilteredTextPage) {
     donorsFromTable = true;
     donors = sessionClient.rpc("crm_donor_text_page", {
@@ -306,19 +378,21 @@ async function fetchFilteredDonorRows(
       p_limit: limit,
       p_tenant_id: tenantId,
     });
-  } else if (sortNeedsFullPostedProjection || filters.hasPortal !== null) {
-    donors = sessionClient.rpc("crm_donors_list", {
+  } else if (params.search || filters.hasPortal !== null) {
+    needsPostedEnrichment = true;
+    donors = sessionClient.rpc("crm_donor_rows", {
       p_tenant_id: tenantId,
+      p_term: params.search,
     });
   } else {
-    donors = sessionClient.from("donors");
-    donorsFromTable = true;
     needsPostedEnrichment = true;
+    donorsFromTable = true;
+    donors = sessionClient.from("donors");
   }
 
   let query = donors
     .select(
-      `id, ${donorsFromTable ? "party_id" : "profile_id"}, ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at`,
+      `id, ${donorsFromTable ? "party_id" : "profile_id"}, ${DONOR_LIST_COLUMNS}`,
     )
     .eq("tenant_id", tenantId);
 

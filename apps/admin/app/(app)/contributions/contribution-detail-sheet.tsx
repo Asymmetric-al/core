@@ -78,7 +78,11 @@ import {
 import { formatPaymentMethod } from "./data";
 import { GiftHoldsPanel } from "./gift-holds-panel";
 import type { GiftHoldView } from "./gift-holds-panel";
-import { effectiveContributionStatus } from "./hub-model";
+import {
+  ASKED_TO_BE_ANONYMOUS,
+  contributionAskedForAnonymity,
+  effectiveContributionStatus,
+} from "./hub-model";
 import { PostedGiftApprovalPanel } from "./posted-gift-approval-panel";
 import {
   ReceiptFileField,
@@ -552,7 +556,7 @@ function resolveDonorDisplayName(contribution: Contribution | null): string {
     return "selected contribution";
   }
 
-  if (contribution.isAnonymous) {
+  if (contribution.giverWithheld) {
     return "Anonymous";
   }
 
@@ -768,14 +772,14 @@ interface UnconfirmedFigures {
 function ContributionDonorSummary({
   donorAvatar,
   resolvedDonorDisplayName,
-  isAnonymous,
+  giverWithheld,
   donorEmail,
   contribution,
   unconfirmed,
 }: {
   donorAvatar: Contribution["donorAvatar"];
   resolvedDonorDisplayName: string;
-  isAnonymous: Contribution["isAnonymous"];
+  giverWithheld: Contribution["giverWithheld"];
   donorEmail: Contribution["donorEmail"];
   contribution: Contribution;
   unconfirmed: UnconfirmedFigures;
@@ -802,18 +806,21 @@ function ContributionDonorSummary({
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <Avatar aria-hidden="true" className="size-10">
-          {!isAnonymous && donorAvatar ? (
+          {!giverWithheld && donorAvatar ? (
             <AvatarImage src={donorAvatar} alt="" />
           ) : null}
           <AvatarFallback>
-            {isAnonymous ? "?" : getInitials(resolvedDonorDisplayName)}
+            {giverWithheld ? "?" : getInitials(resolvedDonorDisplayName)}
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-col">
           <h3 className="truncate text-base font-semibold text-foreground">
-            {isAnonymous ? "Anonymous donor" : resolvedDonorDisplayName}
+            {giverWithheld ? "Anonymous donor" : resolvedDonorDisplayName}
           </h3>
-          {!isAnonymous && donorEmail && (
+          {contributionAskedForAnonymity(contribution) ? (
+            <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+          ) : null}
+          {!giverWithheld && donorEmail && (
             <p className="truncate text-sm text-muted-foreground">
               {donorEmail}
             </p>
@@ -1940,9 +1947,9 @@ export function ContributionDetailSheet({
     );
   }
 
-  const { donorName, donorEmail, donorAvatar, isAnonymous } = contribution;
+  const { donorName, donorEmail, donorAvatar, giverWithheld } = contribution;
 
-  const resolvedDonorDisplayName = isAnonymous
+  const resolvedDonorDisplayName = giverWithheld
     ? "Anonymous"
     : (donorName ?? "Unknown");
 
@@ -2012,7 +2019,7 @@ export function ContributionDetailSheet({
         <ContributionDonorSummary
           donorAvatar={donorAvatar}
           resolvedDonorDisplayName={resolvedDonorDisplayName}
-          isAnonymous={isAnonymous}
+          giverWithheld={giverWithheld}
           donorEmail={donorEmail}
           contribution={contribution}
           unconfirmed={unconfirmed}

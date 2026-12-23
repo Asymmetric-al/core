@@ -33,6 +33,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   BookOpen,
+  CircleCheck,
   CircleDashed,
   CreditCard,
   HandCoins,
@@ -60,6 +61,7 @@ import type {
   AccountingAuthority,
   AccountingBlock,
   AccountingDoorwayAnswer,
+  AccountingSource,
   ReadyForAccounting,
 } from "@asym/api/admin/accounting/answer";
 
@@ -106,6 +108,31 @@ const RECORDS: Record<
     status: "Not set up yet",
     icon: BookOpen,
   },
+};
+
+const SOURCES: Record<AccountingSource["source"], string> = {
+  posted_contributions: "Gifts",
+  credit_adjustments: "Donor credit changes",
+  deposit_groups: "Check and cash deposits",
+  expense_handoffs: "Expenses and reimbursements",
+};
+
+const SOURCE_STATUS: Record<AccountingSource["status"], string> = {
+  ready: "Accounting can use these records.",
+  partly_ready:
+    "Accounting can use some of these records. Asym has to connect the rest first.",
+  not_recorded: "Asym has to connect these to accounting first.",
+  disabled: "Turned off for now. Asym has to turn it back on.",
+  contract_unsupported:
+    "Accounting can’t read these records yet. Asym has to update them.",
+  entity_not_attributed:
+    "These records don’t name your legal entity yet. Asym has to add it.",
+  evidence_stale: "The last check is out of date. Asym has to check again.",
+};
+
+const SOURCE_LABELS: Partial<Record<AccountingSource["status"], string>> = {
+  ready: "Ready",
+  partly_ready: "Partly connected",
 };
 
 const BLOCKS: Record<AccountingBlock, { title: string; description: string }> =
@@ -244,6 +271,56 @@ function RecordList({
   );
 }
 
+function SourceList({ sources }: { sources: readonly AccountingSource[] }) {
+  const headingId = useId();
+  const allReady = sources.every(({ status }) => status === "ready");
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+          What accounting can use
+        </h2>
+        {allReady ? null : (
+          <p className="text-sm text-muted-foreground">
+            There’s nothing for your team to turn on. Until these are ready,
+            keep your books the way you do today.
+          </p>
+        )}
+      </div>
+      <ItemGroup aria-labelledby={headingId} className="gap-3">
+        {sources.map(({ source, status }) => {
+          const ready = status === "ready";
+          const label = SOURCE_LABELS[status] ?? "Not ready";
+          const Icon = ready ? CircleCheck : CircleDashed;
+
+          return (
+            <Item
+              key={source}
+              variant="outline"
+              size="sm"
+              aria-label={`${SOURCES[source]}: ${label}`}
+            >
+              <ItemContent className="min-w-48">
+                <ItemTitle>{SOURCES[source]}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {SOURCE_STATUS[status]}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Badge variant={ready ? "success" : "outline"}>
+                  <Icon aria-hidden="true" />
+                  {label}
+                </Badge>
+              </ItemActions>
+            </Item>
+          );
+        })}
+      </ItemGroup>
+    </section>
+  );
+}
+
 function SetupProblem({ error }: { error: Error }) {
   return (
     <Alert variant="destructive">
@@ -283,8 +360,12 @@ function Doorway({
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [commandId, setCommandId] = useState(() => crypto.randomUUID());
-  const { legalEntity, setup, freshness, authorities } = doorway;
+  const { legalEntity, setup, freshness, authorities, sources } = doorway;
   const started = setup.status === "started";
+
+  const someReady = sources.some(
+    ({ status }) => status === "ready" || status === "partly_ready",
+  );
 
   const start = useMutation({
     mutationFn: () =>
@@ -293,7 +374,21 @@ function Doorway({
         expectedRevision: setup.revision,
         commandId,
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ legalEntityId, revision, startedAt }) => {
+      queryClient.setQueryData<AccountingDoorwayAnswer>(
+        ACCOUNTING_QUERY_KEY,
+        (answer) =>
+          answer?.state === "found" &&
+          answer.doorway.legalEntity.id === legalEntityId
+            ? {
+                ...answer,
+                doorway: {
+                  ...answer.doorway,
+                  setup: { status: "started", revision, startedAt },
+                },
+              }
+            : answer,
+      );
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
       heading.current?.focus();
     },
@@ -343,7 +438,11 @@ function Doorway({
             <EmptyMedia variant="icon">
               <Inbox aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>Nothing is ready for accounting yet</EmptyTitle>
+            <EmptyTitle>
+              {someReady
+                ? "Your books aren’t set up yet"
+                : "Nothing is ready for accounting yet"}
+            </EmptyTitle>
             <EmptyDescription>
               {setup.startedAt ? (
                 <>
@@ -374,6 +473,7 @@ function Doorway({
           )}
         </Empty>
       </section>
+      <SourceList sources={sources} />
       <RecordList authorities={authorities} />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">

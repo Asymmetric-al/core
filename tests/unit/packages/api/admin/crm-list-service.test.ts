@@ -18,7 +18,11 @@ import {
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
 
-function createRecordingSupabase(rows: Json[] = [], summaries: Json[] = []) {
+function createRecordingSupabase(
+  rows: Json[] = [],
+  summaries: Json[] = [],
+  { givingReady = true } = {},
+) {
   const calls: { method: string; args: object[] }[] = [];
   const queries: URLSearchParams[] = [];
   const fromTables: string[] = [];
@@ -55,9 +59,15 @@ function createRecordingSupabase(rows: Json[] = [], summaries: Json[] = []) {
           "search_crm_donors",
           "crm_donor_text_page",
           "crm_donors_list",
+          "crm_donor_rows",
+          "crm_donors_by_giving",
         ].includes(method)
       ) {
         throw new Error(`Unexpected list RPC: ${method}`);
+      }
+
+      if (method === "crm_donors_by_giving" && !givingReady) {
+        return Response.json([{ ready: false }]);
       }
     } else {
       throw new Error(`Unexpected donor request: ${pathname}`);
@@ -99,17 +109,20 @@ describe("CRM stored-value spellings", () => {
 });
 
 describe("CRM records list filters", () => {
-  it("passes raw search text including wildcards and punctuation verbatim to search_crm_donors (D-18: SQL now escapes LIKE metacharacters so TypeScript stops stripping or rewriting terms)", async () => {
-    const { calls, client } = createRecordingSupabase();
+  it("passes raw search text including wildcards and punctuation verbatim to crm_donor_rows (D-18: SQL now escapes LIKE metacharacters so TypeScript stops stripping or rewriting terms; AL-2671: the search returns people without totals, so the page is limited before it is totalled)", async () => {
+    const { calls, client, queries } = createRecordingSupabase();
     await listAdminCrmRecords(
       client,
       "tenant-1",
       parseAdminCrmParams(new URLSearchParams({ q: 'A*d_a,(b)%\\"x' })),
     );
-    expect(calls).toContainEqual({
-      method: "search_crm_donors",
-      args: [{ p_tenant_id: "tenant-1", p_term: 'A*d_a,(b)%\\"x' }],
-    });
+    expect(calls).toEqual([
+      {
+        method: "crm_donor_rows",
+        args: [{ p_tenant_id: "tenant-1", p_term: 'A*d_a,(b)%\\"x' }],
+      },
+    ]);
+    expect(queries[0]?.get("limit")).toBe("51");
   });
 
   it("bounds a first text page before merging the indexed and long-key ranges", async () => {
@@ -303,22 +316,216 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
     expect(JSON.stringify(list)).not.toContain("assignment-elsewhere");
   });
 
-  it("reads CRM donor list and lifetimeGiving sort through crm_donors_list so posted gifts are included (R3)", async () => {
-    const { calls, client, queries } = createRecordingSupabase();
-    await listAdminCrmRecords(
-      client,
-      "tenant-1",
-      parseAdminCrmParams(
-        new URLSearchParams({ sort: "lifetimeGiving", dir: "desc" }),
+  it.each([
+    ["lifetimeGiving", "desc", "total_given.desc.nullslast,id.desc"],
+    ["lifetimeGiving", "asc", "total_given.asc.nullslast,id.asc"],
+    ["lastGiftAt", "desc", "last_gift_date.desc.nullslast,id.desc"],
+    ["lastGiftAt", "asc", "last_gift_date.asc.nullsfirst,id.asc"],
+  ])(
+    "reads the %s %s sort from the kept giving rows, one page and one more person, so posted gifts are included (R3, A8(b); D-18, AL-2671: crm_donors_list totals every posted gift on each page)",
+    async (sort, dir, order) => {
+      const { calls, client, queries } = createRecordingSupabase([
+        {
+          ...donor,
+          ready: true,
+          total_given: 4200,
+          last_gift_date: "2026-04-01T00:00:00.000Z",
+        },
+      ]);
+
+      const list = await listAdminCrmRecords(
+        client,
+        "tenant-1",
+        parseAdminCrmParams(new URLSearchParams({ sort, dir })),
+      );
+
+      expect(calls).toEqual([
+        {
+          method: "crm_donors_by_giving",
+          args: [
+            {
+              p_tenant_id: "tenant-1",
+              p_sort: order.split(".")[0],
+              p_descending: dir === "desc",
+              p_limit: 51,
+              p_after_value: null,
+              p_after_id: null,
+              p_term: null,
+              p_types: null,
+              p_statuses: null,
+              p_tags: null,
+              p_has_portal: null,
+            },
+          ],
+        },
+      ]);
+      expect(queries[0]?.get("order")).toBe(order);
+      expect(list.rows).toEqual([
+        expect.objectContaining({
+          id: "donor-1",
+          lifetimeGiving: 4200,
+          lastGiftAt: "2026-04-01T00:00:00.000Z",
+        }),
+      ]);
+    },
+  );
+
+  it("sends a giving sort's search, filters and cursor to the kept reader, which applies them before its page is full", async () => {
+    const { calls, client } = createRecordingSupabase();
+
+    await listAdminCrmRecords(client, "tenant-1", {
+      ...parseAdminCrmParams(
+        new URLSearchParams(
+          "sort=lastGiftAt&q=A%25d&recordType=church&status=at_risk&tag=partner&hasPortal=false&limit=20",
+        ),
       ),
-    );
-    expect(calls).toContainEqual({
-      method: "crm_donors_list",
-      args: [{ p_tenant_id: "tenant-1" }],
+      cursor: { direction: "desc", field: "lastGiftAt", id: "last", value: "" },
     });
-    expect(queries[0]?.get("order")?.split(",")).toContain(
-      "total_given.desc.nullslast",
-    );
+    expect(calls).toEqual([
+      {
+        method: "crm_donors_by_giving",
+        args: [
+          {
+            p_tenant_id: "tenant-1",
+            p_sort: "last_gift_date",
+            p_descending: true,
+            p_limit: 21,
+            p_after_value: "",
+            p_after_id: "last",
+            p_term: "A%d",
+            p_types: expandStoredValueSpellings(["church"]),
+            p_statuses: expandStoredValueSpellings(["at_risk"]),
+            p_tags: ["partner"],
+            p_has_portal: false,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    ["lifetimeGiving", "", "crm_donors_list", { p_tenant_id: "tenant-1" }],
+    ["lastGiftAt", "", "crm_donors_list", { p_tenant_id: "tenant-1" }],
+    [
+      "lifetimeGiving",
+      "Ada",
+      "search_crm_donors",
+      { p_tenant_id: "tenant-1", p_term: "Ada" },
+    ],
+  ])(
+    "keeps the %s sort with search '%s' on %s while the organization's kept rows are not recorded complete",
+    async (sort, q, method, args) => {
+      const { calls, client, queries } = createRecordingSupabase(
+        [{ ...donor, total_given: 4200 }],
+        [],
+        { givingReady: false },
+      );
+
+      const list = await listAdminCrmRecords(
+        client,
+        "tenant-1",
+        parseAdminCrmParams(new URLSearchParams({ sort, dir: "desc", q })),
+      );
+
+      expect(calls.map((call) => call.method)).toEqual([
+        "crm_donors_by_giving",
+        method,
+      ]);
+      expect(calls[1]?.args).toEqual([args]);
+      expect(queries[0]?.get("order")).toBe(
+        sort === "lastGiftAt"
+          ? "last_gift_date.desc.nullslast,id.desc"
+          : "total_given.desc.nullslast,id.desc",
+      );
+      expect(queries[0]?.get("limit")).toBe("51");
+      expect(list.rows).toEqual([
+        expect.objectContaining({ id: "donor-1", lifetimeGiving: 4200 }),
+      ]);
+    },
+  );
+
+  it("loads any list page in at most four Data API calls, pending organizations included (plan 9.2)", async () => {
+    const filters = [
+      "",
+      "q=Ada",
+      "hasPortal=true",
+      "status=active",
+      "q=Ada&hasPortal=false&tag=partner&recordType=church",
+    ];
+
+    const sorts = [
+      "updatedAt",
+      "createdAt",
+      "name",
+      "recordType",
+      "lifecycleStatus",
+      "lifetimeGiving",
+      "lastGiftAt",
+    ];
+
+    for (const givingReady of [true, false]) {
+      for (const sort of sorts) {
+        for (const filter of filters) {
+          const { calls, client, fromTables, workerReads } =
+            createRecordingSupabase(
+              [{ ...donor, ministry_assignment_id: "assignment-a" }],
+              [{ donor_id: "donor-1", posted_cents: 1, last_posted_at: null }],
+              { givingReady },
+            );
+
+          await listAdminCrmRecords(
+            client,
+            "tenant-1",
+            parseAdminCrmParams(new URLSearchParams(`sort=${sort}&${filter}`)),
+          );
+          const label = `${sort} ${filter}: ${calls.map((call) => call.method).join(", ")}`;
+          const asked = calls.length + fromTables.length + workerReads.length;
+          expect(asked, label).toBeLessThanOrEqual(4);
+          expect(asked, label).toBeGreaterThan(1);
+        }
+      }
+    }
+  });
+
+  it("limits a search or a portal filter to its page first and totals only the people on it", async () => {
+    for (const query of [
+      "q=Ada",
+      "hasPortal=true",
+      "q=Ada&sort=name",
+      "sort=recordType&hasPortal=false",
+    ]) {
+      const { calls, client, queries } = createRecordingSupabase(
+        [{ ...donor, total_given: 500 }],
+        [
+          {
+            donor_id: "donor-1",
+            posted_cents: 250,
+            last_posted_at: "2026-05-05T00:00:00.000Z",
+          },
+        ],
+      );
+
+      const list = await listAdminCrmRecords(
+        client,
+        "tenant-1",
+        parseAdminCrmParams(new URLSearchParams(`${query}&limit=20`)),
+      );
+
+      expect(calls.map((call) => call.method)).toEqual([
+        "crm_donor_rows",
+        "crm_donor_posted_summaries",
+      ]);
+      expect(queries[0]?.get("limit")).toBe("21");
+      expect(calls[1]?.args).toEqual([
+        { p_tenant_id: "tenant-1", p_donor_ids: ["donor-1"] },
+      ]);
+      expect(list.rows).toEqual([
+        expect.objectContaining({
+          lifetimeGiving: 750,
+          lastGiftAt: "2026-05-05T00:00:00.000Z",
+        }),
+      ]);
+    }
   });
 
   it("A8(c): non-posted sorts (updatedAt, createdAt, filtered name) read indexed donors directly and enrich only page IDs through crm_donor_posted_summaries", async () => {
@@ -381,24 +588,6 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
         lastGiftAt: "2026-11-18T00:00:00.000Z",
       }),
     ]);
-  });
-
-  it("A8(b): lastGiftAt sort reads through crm_donors_list so posted gift dates determine order", async () => {
-    const { calls, client, queries } = createRecordingSupabase();
-    await listAdminCrmRecords(
-      client,
-      "tenant-1",
-      parseAdminCrmParams(
-        new URLSearchParams({ sort: "lastGiftAt", dir: "desc" }),
-      ),
-    );
-    expect(calls).toContainEqual({
-      method: "crm_donors_list",
-      args: [{ p_tenant_id: "tenant-1" }],
-    });
-    expect(queries[0]?.get("order")?.split(",")).toContain(
-      "last_gift_date.desc.nullslast",
-    );
   });
 
   it("throws 500 when fetchFilteredDonorRows receives a malformed donor row (#2763)", async () => {

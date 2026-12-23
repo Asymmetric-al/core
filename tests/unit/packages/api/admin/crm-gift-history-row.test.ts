@@ -9,6 +9,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import { isInlineContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { buildSharedContributionRowFields } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
 const donation = {
@@ -213,6 +214,7 @@ describe("admin/crm/detail/gift-history", () => {
     });
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         ...donation,
         donation_type: "one_time",
@@ -274,6 +276,7 @@ describe("admin/crm/detail/gift-history", () => {
     });
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         ...donation,
         donation_type: "one_time",

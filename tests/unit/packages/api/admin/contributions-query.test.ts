@@ -1,7 +1,11 @@
 import { AuthClient } from "@supabase/supabase-js";
 import { createAuthRequests } from "../../../auth/next-auth-request";
 import type { JsonObject } from "@asym/database/types";
-import { administrator, callerFetch } from "./organization-funds-fixture";
+import {
+  administrator,
+  callerFetch,
+  contributionListRows,
+} from "./organization-funds-fixture";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
@@ -761,7 +765,7 @@ function sessionOf(
 
   const strict = strictTableClient(tables);
   const read: string[] = [];
-  const donationSearches: string[] = [];
+  const listArgs: import("@asym/database/types").JsonObject[] = [];
   const donorSearches: string[] = [];
 
   const rpc = vi.fn(
@@ -802,19 +806,30 @@ function sessionOf(
     { pathname, searchParams }: URL,
     request: Request,
   ) {
-    if (pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") {
+    const listed =
+      pathname === "/rest/v1/rpc/staff_contribution_list" &&
+      request.method === "POST";
+
+    if (
+      !listed &&
+      pathname.startsWith("/rest/v1/rpc/") &&
+      request.method === "POST"
+    ) {
       const args = z.record(z.string(), z.json()).parse(await request.json());
       const { data, error } = await rpc(pathname.slice(13), args);
 
       return Response.json(error ?? data, { status: error ? 400 : 200 });
     }
 
-    if (!pathname.startsWith("/rest/v1/") || request.method !== "GET") {
+    if (
+      !listed &&
+      (!pathname.startsWith("/rest/v1/") || request.method !== "GET")
+    ) {
       throw new Error(`Unexpected contribution request ${pathname}`);
     }
 
-    const table = pathname.slice(9);
-    read.push(table);
+    const table = listed ? "donations" : pathname.slice(9);
+    read.push(listed ? "rpc/staff_contribution_list" : table);
 
     if (table === "missionaries") {
       return workerNamesResponse(new URL(request.url), SESSION_WORKERS);
@@ -827,7 +842,14 @@ function sessionOf(
 
     let query = strict.from(table);
 
-    if (donorSearch) {
+    if (listed) {
+      const args = z.record(z.string(), z.json()).parse(await request.json());
+      listArgs.push(args);
+
+      query = strictTableClient({
+        donations: contributionListRows(tables.donations ?? [], args),
+      }).from(table);
+    } else if (donorSearch) {
       query = strictTableClient({
         donors: (tables.donors ?? []).filter((row) =>
           donorMatches.includes(z.string().parse(row.id)),
@@ -853,7 +875,7 @@ function sessionOf(
           });
         }
       } else if (key === "or" && table === "donations") {
-        donationSearches.push(term.slice(1, -1));
+        continue;
       } else if (key === "or" && donorSearch) {
         donorSearches.push(term.slice(1, -1));
       } else if (key === "limit") {
@@ -884,7 +906,7 @@ function sessionOf(
     return Response.json(error ?? data, { status: error ? 400 : 200 });
   }
 
-  return { read, rpc, donationSearches, donorSearches, readRequest };
+  return { read, rpc, listArgs, donorSearches, readRequest };
 }
 
 const sessionHeaders = {
@@ -1010,7 +1032,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
         },
       },
     ]);
-    expect(text).not.toContain("held");
+    expect(text.replaceAll('"giverWithheld":', "")).not.toContain("held");
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
@@ -1058,12 +1080,10 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
 
       expect(response.status).toBe(200);
       expect(
-        session.donationSearches,
+        session.listArgs,
         "the linked login's donor narrows the donations read",
       ).toContainEqual(
-        expect.stringMatching(
-          /^donor_id\.in\.\(donor-a1\),stripe_payment_intent_id\.ilike\./,
-        ),
+        expect.objectContaining({ p_search_donor_ids: ["donor-a1"] }),
       );
     },
   );
@@ -1079,17 +1099,17 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
   });
 });
 
-const SEARCH_PATTERN_BY_CHARACTER: [string, string][] = [
-  ["_", String.raw`"%x\\_y%"`],
-  ["%", String.raw`"%x\\%y%"`],
-  ["\\", String.raw`"%x\\\\y%"`],
-  ['"', String.raw`"%x\"y%"`],
-  [",", String.raw`"%x,y%"`],
-  ["(", String.raw`"%x(y%"`],
-  [")", String.raw`"%x)y%"`],
-  [".", String.raw`"%x.y%"`],
-  [":", String.raw`"%x:y%"`],
-  ["*", String.raw`"%x*y%"`],
+const SEARCH_PATTERN_BY_CHARACTER: [string, string, string][] = [
+  ["_", String.raw`"%x\\_y%"`, String.raw`%x\_y%`],
+  ["%", String.raw`"%x\\%y%"`, String.raw`%x\%y%`],
+  ["\\", String.raw`"%x\\\\y%"`, String.raw`%x\\y%`],
+  ['"', String.raw`"%x\"y%"`, '%x"y%'],
+  [",", String.raw`"%x,y%"`, "%x,y%"],
+  ["(", String.raw`"%x(y%"`, "%x(y%"],
+  [")", String.raw`"%x)y%"`, "%x)y%"],
+  [".", String.raw`"%x.y%"`, "%x.y%"],
+  [":", String.raw`"%x:y%"`, "%x:y%"],
+  ["*", String.raw`"%x*y%"`, "%x*y%"],
 ];
 
 async function listAs(session: ReturnType<typeof sessionOf>, query: string) {
@@ -1108,8 +1128,8 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
   });
 
   it.each(SEARCH_PATTERN_BY_CHARACTER)(
-    "a term holding %s is sent as one quoted, LIKE-escaped value in all three or(...) filters",
-    async (character, quoted) => {
+    "a term holding %s is sent as one quoted, LIKE-escaped value in the donor search, and to the reader as one LIKE-escaped argument with the donors it matched",
+    async (character, quoted, pattern) => {
       const session = sessionOf(TENANT_A, DIRECTORY, ["donor-a2"]);
 
       const response = await listAs(
@@ -1121,21 +1141,26 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
       expect(session.donorSearches).toEqual([
         `name.ilike.${quoted},email.ilike.${quoted},organization.ilike.${quoted}`,
       ]);
-      expect(session.donationSearches).toContain(
-        `donor_id.in.(donor-a2),stripe_payment_intent_id.ilike.${quoted},stripe_charge_id.ilike.${quoted}`,
+      expect(session.listArgs).toContainEqual(
+        expect.objectContaining({
+          p_search_pattern: pattern,
+          p_search_donor_ids: ["donor-a2"],
+        }),
       );
     },
   );
 
-  it("a transaction search with no matching donor sends the two transaction filters only, quoted", async () => {
+  it("a transaction search with no matching donor sends the reader the LIKE-escaped term and no donors", async () => {
     const session = sessionOf(TENANT_A);
 
     const response = await listAs(session, "q=pi_3x");
 
     expect(response.status).toBe(200);
-    expect(session.donationSearches).toContain(
-      String.raw`stripe_payment_intent_id.ilike."%pi\\_3x%",stripe_charge_id.ilike."%pi\\_3x%"`,
-    );
+    expect(session.listArgs).toHaveLength(1);
+    expect(session.listArgs[0]).toMatchObject({
+      p_search_pattern: String.raw`%pi\_3x%`,
+    });
+    expect(session.listArgs[0]).not.toHaveProperty("p_search_donor_ids");
   });
 
   it.each([
@@ -1143,53 +1168,69 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
       "giftDate desc",
       "sort=giftDate&dir=desc",
       "2026-10-02",
-      `gift_date.lt."2026-10-02",and(gift_date.eq."2026-10-02",id.lt.${GIFT_ID})`,
+      { p_sort: "gift_date", p_descending: true, p_after_value: "2026-10-02" },
     ],
     [
       "amount asc",
       "sort=amount&dir=asc",
       2500,
-      `amount.gt.2500,and(amount.eq.2500,id.gt.${GIFT_ID})`,
+      { p_sort: "amount", p_descending: false, p_after_value: "2500" },
     ],
     [
       "createdAt desc",
       "sort=createdAt&dir=desc",
       "2026-10-02T10:00:00.5+00:00",
-      `created_at.lt."2026-10-02T10:00:00.5+00:00",and(created_at.eq."2026-10-02T10:00:00.5+00:00",id.lt.${GIFT_ID}),created_at.is.null`,
+      {
+        p_sort: "created_at",
+        p_descending: true,
+        p_after_value: "2026-10-02T10:00:00.5+00:00",
+      },
     ],
     [
       "status desc, a nullable column, so the rows with no status follow",
       "sort=status&dir=desc",
       "completed",
-      `status.lt."completed",and(status.eq."completed",id.lt.${GIFT_ID}),status.is.null`,
+      { p_sort: "status", p_descending: true, p_after_value: "completed" },
     ],
     [
       "paymentMethod asc from a stored value holding a space",
       "sort=paymentMethod&dir=asc",
       "Credit Card",
-      `payment_method.gt."Credit Card",and(payment_method.eq."Credit Card",id.gt.${GIFT_ID}),payment_method.is.null`,
+      {
+        p_sort: "payment_method",
+        p_descending: false,
+        p_after_value: "Credit Card",
+      },
     ],
     [
       "status desc from a stored value holding a double quote and a backslash",
       "sort=status&dir=desc",
       'held "manual" \\ review',
-      String.raw`status.lt."held \"manual\" \\ review",and(status.eq."held \"manual\" \\ review",id.lt.${GIFT_ID}),status.is.null`,
+      {
+        p_sort: "status",
+        p_descending: true,
+        p_after_value: 'held "manual" \\ review',
+      },
     ],
     [
-      "source asc from a forged value carrying a quote and ),or(, which stays one quoted value",
+      "source asc from a forged value carrying a quote and ),or(, which stays one value",
       "sort=source&dir=asc",
       '"),or(tenant_id.neq.x',
-      String.raw`source.gt."\"),or(tenant_id.neq.x",and(source.eq."\"),or(tenant_id.neq.x",id.gt.${GIFT_ID}),source.is.null`,
+      {
+        p_sort: "source",
+        p_descending: false,
+        p_after_value: '"),or(tenant_id.neq.x',
+      },
     ],
     [
       "source asc from a row with no source, so only later rows with no source follow",
       "sort=source&dir=asc",
       null,
-      `and(source.is.null,id.gt.${GIFT_ID})`,
+      { p_sort: "source", p_descending: false, p_after_value: undefined },
     ],
   ])(
-    "a valid cursor for %s becomes an or(...) of validated values, strings quoted",
-    async (_title, sort, value, filter) => {
+    "a valid cursor for %s reaches the reader as its sort, direction, value and id, never as filter text",
+    async (_title, sort, value, expected) => {
       const params = new URLSearchParams(sort);
       const session = sessionOf(TENANT_A);
 
@@ -1203,7 +1244,13 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
       const response = await listAs(session, `${sort}&after=${after}`);
 
       expect(response.status).toBe(200);
-      expect(session.donationSearches).toContain(filter);
+      expect(session.listArgs).toHaveLength(1);
+      expect(session.listArgs[0]).toMatchObject({
+        p_sort: expected.p_sort,
+        p_descending: expected.p_descending,
+        p_after_id: GIFT_ID,
+      });
+      expect(session.listArgs[0]?.p_after_value).toBe(expected.p_after_value);
     },
   );
 
@@ -1263,6 +1310,9 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
     const zeroResponse = await listAs(sessionZero, "amountMin=0&amountMax=0");
 
     expect(zeroResponse.status).toBe(200);
+    expect(sessionZero.listArgs).toContainEqual(
+      expect.objectContaining({ p_amount_min: 0, p_amount_max: 0 }),
+    );
     await expect(zeroResponse.json()).resolves.toMatchObject({
       rows: [],
       hasMore: false,
@@ -1303,8 +1353,13 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
     );
 
     expect(cursorResponse.status).toBe(200);
-    expect(sessionSecondPage.donationSearches).toContain(
-      `amount.lt.0,and(amount.eq.0,id.lt.${GIFT_ID})`,
+    expect(sessionSecondPage.listArgs).toContainEqual(
+      expect.objectContaining({
+        p_sort: "amount",
+        p_descending: true,
+        p_after_value: "0",
+        p_after_id: GIFT_ID,
+      }),
     );
   });
 });
@@ -1517,16 +1572,20 @@ function filteredSessionOf(tenantId: string) {
       const args = z.record(z.string(), z.json()).parse(await request.json());
       rpcCalls.push({ fn, args });
 
-      if (fn === "staff_filtered_contributions") {
+      if (fn === "staff_contribution_list") {
         const fundIds = ids.nullish().parse(args.p_fund_ids);
         const missionaryIds = ids.nullish().parse(args.p_missionary_ids);
         const receiptStatuses = ids.nullish().parse(args.p_receipt_statuses);
+
+        const filtering = [fundIds, missionaryIds, receiptStatuses].some(
+          (values) => (values?.length ?? 0) > 0,
+        );
 
         const matching = (tables.donations ?? []).filter((row) => {
           const target = FILTER_EFFECTIVE_TARGETS.get(z.string().parse(row.id));
 
           if (!target) {
-            return false;
+            return !filtering;
           }
 
           if (
@@ -1559,7 +1618,11 @@ function filteredSessionOf(tenantId: string) {
           return true;
         });
 
-        return await readFilteredRows("donations", matching, searchParams);
+        return await readFilteredRows(
+          "donations",
+          contributionListRows(matching, args),
+          searchParams,
+        );
       }
 
       if (fn === "staff_posted_contribution_rows") {

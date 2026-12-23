@@ -5,6 +5,7 @@ import {
   ACCOUNTING_AUTHORITIES,
   accountingBlockSchema,
   accountingSetupStartedSchema,
+  accountingSourceSchema,
 } from "./answer";
 
 import type { Json } from "@asym/database/types";
@@ -67,6 +68,12 @@ const foundRow = z.object({
   revision: z.number(),
   started_at: z.string().nullable(),
   observed_at: z.string(),
+  source_families: z.array(
+    z
+      .object({ source_family: z.string(), status: z.string() })
+      .transform((row) => ({ source: row.source_family, status: row.status }))
+      .pipe(accountingSourceSchema),
+  ),
 });
 
 const startedRow = z
@@ -162,6 +169,7 @@ export function createAccountingOperationsService(
             basis: "projection",
           },
           authorities: ACCOUNTING_AUTHORITIES.map((entry) => ({ ...entry })),
+          sources: row.data.source_families,
         },
       };
     },

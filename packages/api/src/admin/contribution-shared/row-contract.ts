@@ -81,6 +81,21 @@ export interface SharedContributionCorrectionInput {
   status: string;
 }
 
+export interface SharedContributionGiverInput {
+  isAnonymous: boolean;
+  withheld: boolean;
+  pledgeLinked: boolean;
+  intakeContact: {
+    firstName: string | null;
+    lastName: string | null;
+    email: string | null;
+  } | null;
+}
+
+export const WITHHELD_GIVER_NAME = "Anonymous";
+
+export const UNKNOWN_GIVER_NAME = "Unknown donor";
+
 export interface BuildSharedContributionRowFieldsInput {
   donation: SharedContributionDonationInput;
   donor: SharedContributionDonorInput | null;
@@ -104,6 +119,7 @@ export interface BuildSharedContributionRowFieldsInput {
    * otherwise a single-line summary is built from the fund/missionary inputs.
    */
   designationSet?: ContributionDesignationSet;
+  giver?: SharedContributionGiverInput;
 }
 
 /**
@@ -342,8 +358,9 @@ export function deriveSharedRecurringLinkState(
     SharedContributionDonationInput,
     "is_recurring" | "recurring_interval" | "pledge_id"
   >,
+  pledgeLinked = false,
 ): "agreement_linked" | "provider_only" | "none" {
-  if (donation.pledge_id) {
+  if (donation.pledge_id || pledgeLinked) {
     return "agreement_linked";
   }
 
@@ -375,6 +392,7 @@ export function deriveSharedCorrectionState(
 export function deriveSharedDonorName(
   donor: SharedContributionDonorInput | null,
   profile: SharedContributionProfileInput | null,
+  unnamed = WITHHELD_GIVER_NAME,
 ): string {
   const donorName = donor?.name?.trim();
 
@@ -403,7 +421,44 @@ export function deriveSharedDonorName(
     return email;
   }
 
-  return "Anonymous";
+  return unnamed;
+}
+
+function deriveSharedGiver(
+  input: Pick<
+    BuildSharedContributionRowFieldsInput,
+    "donation" | "donor" | "profile" | "giver"
+  >,
+) {
+  const { donation, donor, profile, giver } = input;
+
+  if (!giver) {
+    return {
+      donorId: donor?.id ?? donation.donor_id,
+      donorName: deriveSharedDonorName(donor, profile),
+    };
+  }
+
+  if (giver.withheld) {
+    return { donorId: null, donorName: WITHHELD_GIVER_NAME };
+  }
+
+  const contact = giver.intakeContact;
+
+  const intakeProfile =
+    !donor && !profile && contact
+      ? {
+          display_name: null,
+          first_name: contact.firstName,
+          last_name: contact.lastName,
+          email: contact.email,
+        }
+      : profile;
+
+  return {
+    donorId: donor?.id ?? donation.donor_id,
+    donorName: deriveSharedDonorName(donor, intakeProfile, UNKNOWN_GIVER_NAME),
+  };
 }
 
 /**
@@ -443,7 +498,7 @@ function buildFallbackDesignationSummary(input: {
 export function buildSharedContributionRowFields(
   input: BuildSharedContributionRowFieldsInput,
 ): SharedContributionRowContract {
-  const { donation, donor, profile, fund, missionary, stagedGift } = input;
+  const { donation, fund, missionary, stagedGift } = input;
 
   const refundState = deriveSharedRefundState({
     amount: input.refundBasis?.originalAmountCents ?? donation.amount,
@@ -465,8 +520,7 @@ export function buildSharedContributionRowFields(
     amountCents: donation.amount,
     currencyCode: normalizeSharedCurrencyCode(donation.currency),
     giftDate: deriveSharedGiftDate(donation),
-    donorId: donor?.id ?? donation.donor_id,
-    donorName: deriveSharedDonorName(donor, profile),
+    ...deriveSharedGiver(input),
     designationSummary: input.designationSet
       ? summarizeContributionDesignationSet(input.designationSet)
       : buildFallbackDesignationSummary({ donation, fund, missionary }),
@@ -476,7 +530,10 @@ export function buildSharedContributionRowFields(
     refundState,
     refundedAmountCents: Math.max(0, donation.refund_amount),
     correctionState: deriveSharedCorrectionState(input.corrections),
-    recurringLinkState: deriveSharedRecurringLinkState(donation),
+    recurringLinkState: deriveSharedRecurringLinkState(
+      donation,
+      input.giver?.pledgeLinked,
+    ),
   };
 
   if (stagedGift?.receipt_status === "suppressed") {

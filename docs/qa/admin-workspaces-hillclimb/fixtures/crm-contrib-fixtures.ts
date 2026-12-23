@@ -2830,6 +2830,12 @@ function buildHubRow(donation: DonationRecord): ContributionGridRow {
         }
       : null,
     profile: profileForDonor(donor),
+    giver: {
+      isAnonymous: donation.donor_id === null,
+      withheld: donation.donor_id === null,
+      pledgeLinked: donation.pledge_id !== null,
+      intakeContact: null,
+    },
     fund: effectiveDonation.fund_id
       ? {
           id: effectiveDonation.fund_id,
