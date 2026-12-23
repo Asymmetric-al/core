@@ -57,7 +57,9 @@ AS $$
       FROM public.recurring_provider_ops o
       WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='update_item_amount'
       ORDER BY o.cohort_seq DESC LIMIT 1),
-    'ctrl_state',CASE WHEN b.status NOT IN ('active','restricted') OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
+    'ctrl_state',CASE WHEN c.ctrl_state='quarantined' THEN 'quarantined'
+                      WHEN b.status NOT IN ('active','restricted') OR c.livemode THEN 'control_lost'
+                      ELSE c.ctrl_state END,
     'can_request_stop',NOT c.livemode AND g.commitment_status IN ('active','past_due')
       AND c.ctrl_state IN ('managed','control_lost') AND b.status IN ('active','restricted','disconnected')
       AND EXISTS (SELECT 1 FROM public.recurring_execution_legs leg
@@ -69,11 +71,7 @@ AS $$
     'invoice_status',(SELECT i.invoice_status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
         ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
     'card_change',card.outcome,
-    -- A confirmed replacement leaves the previous card summary on the cohort.
-    'pm_brand',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_brand END,
-    'pm_last4',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_last4 END,
-    'pm_exp_month',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_exp_month END,
-    'pm_exp_year',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_exp_year END
+    'pm_brand',c.pm_brand,'pm_last4',c.pm_last4,'pm_exp_month',c.pm_exp_month,'pm_exp_year',c.pm_exp_year
   ) ORDER BY g.current_gift DESC,g.created_at DESC,g.id DESC),'[]'::jsonb)
   FROM (
     SELECT v.* FROM visible v
@@ -91,8 +89,7 @@ AS $$
       WHEN o.unknown_out OR o.status='parked' THEN 'uncertain'
       WHEN o.status='linked' THEN 'succeeded'
       WHEN o.status IN ('refused','dead_letter','abandoned') THEN 'failed'
-      ELSE 'pending' END AS outcome,
-      bool_or(o.status='linked') OVER () AS replaced
+      ELSE 'pending' END AS outcome
       FROM public.recurring_provider_ops o
      WHERE o.tenant_id=p_tenant AND o.group_id=g.id AND o.cohort_id=c.id
        AND o.request_kind='set_payment_method'
