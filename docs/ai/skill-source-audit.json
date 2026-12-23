@@ -11893,8 +11893,8 @@
       "sourcePath": "packages/core/skills/ui-sdk/SKILL.md",
       "rawSkillHash": "ae96d59e4f575dbd28eb86b94a272adad34cd92271b4a8da2dd8cced1bbbf479",
       "lockHash": "3823077bab44eeb1a26c14cf9a39381fdcd75e7c04fe85d2ecc0b2200fd75e0e",
-      "entrypointHash": "0984f7a38009de7b80cf3fbc45fd3d82a5d25e27ed02203286a46236f786c21d",
-      "treeHash": "d3d669627bdf1bc8f1299cbf47a0ef4c521a6abe3c754a23c9b89105fa91e4ac",
+      "entrypointHash": "f5f747f3b53e20cba70d43a2c90d1e0af80405572cbb032694a94c01fd3a5f98",
+      "treeHash": "3c4853dd7faa6254585edbe3e52051927a7dc17a92abbfc1ea6d45e73a040eee",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
