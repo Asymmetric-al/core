@@ -24,6 +24,7 @@ import Link from "next/link";
 
 import { GIFT_TYPE_LABELS, STATUS_VARIANTS } from "./types";
 import type { Transaction } from "./types";
+import { NoFund } from "../no-fund";
 
 import { makeDisplayDate } from "@/lib/dates";
 import {
@@ -212,6 +213,11 @@ export const columns: ColumnDef<Transaction>[] = [
                 {GIFT_TYPE_LABELS["One-Time"]}
               </p>
             )}
+            {tx.isAnonymous ? (
+              <Badge variant="outline" className="mt-1">
+                Given anonymously
+              </Badge>
+            ) : null}
           </div>
         </div>
       );
@@ -223,9 +229,10 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Fund" />,
     cell: ({ row }) => (
       <span className="text-sm text-muted-foreground">
-        {row.original.fund ?? "General support"}
+        {row.original.fund ?? <NoFund />}
       </span>
     ),
+    sortFn: "alphanumeric",
     meta: { label: "Fund" },
   },
   {

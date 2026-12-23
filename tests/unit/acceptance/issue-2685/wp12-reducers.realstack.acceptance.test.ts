@@ -2930,6 +2930,160 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    async function recurringLinksOf(side: Side) {
+      return await rows(
+        `SELECT d.id, d.amount, d.intake_format, d.is_recurring, d.recurring_interval, d.pledge_id,
+                (SELECT pg_catalog.array_agg(i.invoice_id ORDER BY i.invoice_id)
+                   FROM public.recurring_invoices AS i
+                  WHERE i.tenant_id = d.tenant_id AND i.donation_id = d.id AND i.group_id IS NOT NULL) AS invoices
+           FROM public.donations AS d
+          WHERE d.tenant_id = $1
+          ORDER BY d.amount`,
+        [side.tenant],
+      );
+    }
+
+    it("a paid invoice and an adopted one each write a line-based recurring gift with exactly one invoice link (AL-2671 FR-115)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const c = await commitment(A, { status: "active" });
+
+        const linked = (id: unknown, amount: string, invoice: string) => ({
+          id,
+          amount,
+          intake_format: "line_based",
+          is_recurring: true,
+          recurring_interval: null,
+          pledge_id: null,
+          invoices: [invoice],
+        });
+
+        const collected = await paid(c);
+        expect(collected.outcome).toBe("applied");
+
+        const paidGift = linked(
+          collected.donation_id,
+          "7000",
+          collected.invoice,
+        );
+
+        await expect(recurringLinksOf(A)).resolves.toEqual([paidGift]);
+
+        const held = await paid(c, {
+          cycle: 1,
+          lines: [
+            { si: lineAt(c, 0).si, amount: 6000 },
+            { si: lineAt(c, 1).si, amount: 3000 },
+          ],
+        });
+
+        expect(held.outcome).toBe("reconciliation");
+        await expect(recurringLinksOf(A)).resolves.toEqual([paidGift]);
+
+        const split = [
+          { line_id: lineAt(c, 0).id, amount_cents: 6000 },
+          { line_id: lineAt(c, 1).id, amount_cents: 3000 },
+        ];
+
+        const adopted = outcomeOf(await adoptSplit(admin, held, split));
+        expect(adopted.outcome).toBe("adopted");
+
+        const both = [
+          paidGift,
+          linked(adopted.donation_id, "9000", held.invoice),
+        ];
+
+        await expect(recurringLinksOf(A)).resolves.toEqual(both);
+
+        expect(outcomeOf(await adoptSplit(admin, held, split)).outcome).toBe(
+          "already_adopted",
+        );
+        await expect(recurringLinksOf(A)).resolves.toEqual(both);
+      }));
+
+    async function recurringGiftWriters() {
+      return (
+        await rows(
+          `SELECT f.name
+             FROM (SELECT pg_catalog.format('%I.%I', n.nspname, p.proname) AS name,
+                          pg_catalog.regexp_replace(
+                            pg_catalog.regexp_replace(pg_catalog.pg_get_functiondef(p.oid),
+                              '/[*].*?[*]/', '', 'g'),
+                            '--[^\\n]*', '', 'g') AS body
+                     FROM pg_catalog.pg_proc AS p
+                     JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                    WHERE p.prokind IN ('f', 'p')
+                      AND n.nspname <> 'information_schema'
+                      AND n.nspname !~ '^pg_') AS f
+            WHERE (f.body ~* '\\mis_recurring\\M'
+                   AND f.body ~* '\\m(insert\\s+into|update|update\\s+only|merge\\s+into)\\s+("?public"?\\s*[.]\\s*)?"?donations\\M')
+               OR f.body ~* '\\mnew\\s*[.]\\s*"?is_recurring"?\\s*:?='
+               OR f.body ~* '\\minsert\\s+into\\s+("?public"?\\s*[.]\\s*)?"?donations"?\\s*[(]?\\s*\\m(select|values|table|with)\\M'
+            ORDER BY 1`,
+        )
+      ).map((row) => readText(row.name));
+    }
+
+    it("only the invoice reducer's gift writer can mark a gift recurring, and only a paid or adopted invoice calls it (AL-2671 FR-115)", () =>
+      inTx(db, async () => {
+        await expect(recurringGiftWriters()).resolves.toEqual([
+          "private.recurring_gift",
+        ]);
+        await expect(
+          rows(
+            `SELECT pg_catalog.format('%I.%I', n.nspname, p.proname) AS name
+               FROM pg_catalog.pg_proc AS p
+               JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+              WHERE p.prokind IN ('f', 'p')
+                AND n.nspname <> 'information_schema'
+                AND n.nspname !~ '^pg_'
+                AND pg_catalog.format('%I.%I', n.nspname, p.proname) <> 'private.recurring_gift'
+                AND pg_catalog.pg_get_functiondef(p.oid) ~* '\\mrecurring_gift\\s*[(]'
+              ORDER BY 1`,
+          ),
+        ).resolves.toEqual([
+          { name: "tenant_guard.adopt_recurring_invoice_case" },
+          { name: "tenant_guard.apply_invoice" },
+        ]);
+
+        const probes = {
+          fr115_a_names_the_column:
+            "BEGIN INSERT INTO public.donations (tenant_id, is_recurring) SELECT NULL, true; END",
+          fr115_b_names_no_column:
+            "BEGIN INSERT INTO donations SELECT * FROM public.donations; END",
+          fr115_c_updates:
+            "BEGIN UPDATE public.donations SET is_recurring = true WHERE false; END",
+          fr115_d_builds_text:
+            "BEGIN EXECUTE 'INSERT INTO public.donations (is_recurring) VALUES (true)'; END",
+          fr115_f_between_comments:
+            "/* one */ BEGIN UPDATE ONLY public.donations SET is_recurring = true WHERE false; END /* two */",
+        };
+
+        for (const [name, body] of Object.entries(probes)) {
+          await rows(
+            `CREATE FUNCTION private.${name}() RETURNS void LANGUAGE plpgsql AS $probe$ ${body} $probe$`,
+          );
+        }
+
+        await rows(
+          "CREATE FUNCTION private.fr115_e_trigger() RETURNS trigger LANGUAGE plpgsql AS $probe$ BEGIN NEW.is_recurring := true; RETURN NEW; END $probe$",
+        );
+        await rows(
+          `CREATE FUNCTION private.fr115_reader() RETURNS bigint LANGUAGE sql AS $probe$
+             -- INSERT INTO public.donations (is_recurring)
+             SELECT count(*) FROM public.donations WHERE is_recurring $probe$`,
+        );
+
+        await expect(recurringGiftWriters()).resolves.toEqual(
+          [
+            ...Object.keys(probes).map((name) => `private.${name}`),
+            "private.fr115_e_trigger",
+            "private.recurring_gift",
+          ].sort(),
+        );
+      }));
+
     it("a reducer reaches only its own tenant's commitments and events", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
