@@ -403,6 +403,7 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
         secondApproverAmountCents: 50_000,
         giftCents: 100_000,
         refundedCents: 30_000,
+        canChange: true,
       });
     }));
 

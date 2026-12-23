@@ -342,7 +342,8 @@ DECLARE
   after_1 constant text := $new$private.posted_change_needs_approval(v_ctx.tenant_id,a.action,v_gift.id,CASE a.action WHEN 'refund' THEN 1 END,NULL)$new$;
   before_2 constant text := $old$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),$old$;
   after_2 constant text := $new$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),
-    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id),$new$;
+    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id)
+      || pg_catalog.jsonb_build_object('canChange','contributions.manage_settings'=ANY(v_caps)),$new$;
   definition text := pg_catalog.pg_get_functiondef(routine);
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(definition,before_1),1) IS DISTINCT FROM 2 THEN

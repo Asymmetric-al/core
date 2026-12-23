@@ -435,6 +435,13 @@ export const navigation: NavItem[] = [
         keywords: ["organization funds", "fund shortcuts", "restricted funds"],
       },
       {
+        id: "admin-approval-policy",
+        title: "Approval policy",
+        href: "/settings/approval-policy",
+        requiredCapability: "contributions.manage_settings",
+        keywords: ["refunds", "corrections", "approver", "two people"],
+      },
+      {
         id: "admin-sites",
         title: "Sites",
         href: "/settings/sites",

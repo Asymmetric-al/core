@@ -1045,3 +1045,108 @@ test("names the unit before an amount is typed and blocks a currency without kno
     screen.getByText("Amount changes are not available for XYZ gifts."),
   ).toBeTruthy();
 });
+
+const governed = {
+  ...gift,
+  revision: 4,
+  directActions: ["refund"],
+  approval: {
+    ownershipMode: "one_approver",
+    stronger: [],
+    suppressed: [],
+    secondApproverAmountCents: 50_000,
+    giftCents: 100_000,
+    refundedCents: 30_000,
+    canChange: true,
+  },
+};
+
+async function chooseRefund(amountText: string) {
+  const change = await screen.findByLabelText("Proposed change");
+  fireEvent.mouseDown(change);
+  const refund = await screen.findByRole("option", { name: "Refund gift" });
+  fireEvent.pointerDown(refund, { pointerType: "mouse", buttons: 1 });
+  fireEvent.click(refund);
+  await waitFor(() => expect(change.textContent).toContain("Refund gift"));
+  fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+    target: { value: amountText },
+  });
+}
+
+test.each([
+  ["200.00", "Queue refund"],
+  ["200.01", "Submit for approval"],
+])(
+  "counts what was already refunded: %s is sent as %s",
+  async (amount, label) => {
+    show(vi.fn(), governed);
+    await chooseRefund(amount);
+
+    expect(screen.getByRole("button", { name: label })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Refunds above $500.00 need a second approver. What was already refunded or is waiting to be refunded on this gift counts too.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "See or change the approval policy" })
+        .getAttribute("href"),
+    ).toBe("/settings/approval-policy");
+  },
+);
+
+test("sends a refund above the amount as a request, never as a direct refund", async () => {
+  const fetcher = show(
+    vi.fn(async () => Response.json({ id: nextId, status: "pending" })),
+    governed,
+  );
+
+  await chooseRefund("200.01");
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Donor asked" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Submit for approval" }));
+  await screen.findByText("Request recorded.");
+
+  const body = postedGiftBody(
+    fetcher.mock.calls.find(([, init]) => init?.method === "POST")?.[1],
+  );
+
+  expect(body).toMatchObject({
+    action: "refund",
+    proposal: { amountCents: 20_001 },
+  });
+  expect(body).not.toHaveProperty("execute");
+});
+
+test("tells a person who can neither act nor ask what to do, and who can change the rule", async () => {
+  show(vi.fn(), {
+    ...governed,
+    canRequest: false,
+    approval: { ...governed.approval, canChange: false },
+  });
+  fireEvent.change(await screen.findByLabelText("Amount (USD)"), {
+    target: { value: "300" },
+  });
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Donor asked" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+  );
+
+  expect(screen.getByText(/Ask a colleague who can/)).toBeTruthy();
+  expect(
+    screen.getByText(/An administrator can change this under Administration/),
+  ).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /approval policy/ })).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: "Submit for approval" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+});

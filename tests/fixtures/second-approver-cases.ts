@@ -1,4 +1,4 @@
-import type { CorrectionApprovalOwnershipMode } from "../../packages/api/src/admin/contribution-operations/approval-policy";
+import type { ApprovalPolicySettings } from "../../packages/api/src/admin/contribution-operations/approval-policy-answer";
 
 export const SECOND_APPROVER_LIMIT = 50_000;
 
@@ -12,7 +12,7 @@ export type SecondApproverAction =
 
 export interface SecondApproverCase {
   name: string;
-  mode: CorrectionApprovalOwnershipMode;
+  mode: ApprovalPolicySettings["ownershipMode"];
   limit: number | null;
   action: SecondApproverAction;
   giftCents: number;

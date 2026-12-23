@@ -13,6 +13,7 @@ import {
 } from "vitest";
 
 import { GET as accounting } from "../../../../apps/admin/app/api/admin/accounting/route";
+import { GET as approvalPolicy } from "../../../../apps/admin/app/api/admin/contribution-operations/policy/route";
 import { GET as contributions } from "../../../../apps/admin/app/api/admin/contributions/route";
 import { GET as crmImports } from "../../../../apps/admin/app/api/admin/crm/imports/route";
 import { GET as crmNotes } from "../../../../apps/admin/app/api/admin/crm/notes/route";
@@ -82,6 +83,7 @@ const PAGE_READS = {
   "/settings/integrations/resend": emailConnection,
   "/settings/payments": paymentAccounts,
   "/settings/funds": organizationFunds,
+  "/settings/approval-policy": approvalPolicy,
   "/settings/sites": sites,
   "/settings/starting-guide": startingGuide,
 } satisfies Record<string, RouteRead>;

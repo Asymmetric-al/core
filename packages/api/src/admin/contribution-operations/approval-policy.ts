@@ -90,7 +90,7 @@ function moneyMoved(actionType: string, money: ContributionMoney): number {
     : money.giftCents;
 }
 
-const AMOUNT_GOVERNED_ACTIONS = new Set([
+export const AMOUNT_GOVERNED_ACTIONS: ReadonlySet<string> = new Set([
   "refund",
   "amount_correction",
   "fund_correction",
