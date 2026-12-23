@@ -1,4 +1,4 @@
--- Rollback of 20270277070000_al578_receipt_deductible_facts.sql (AL-578).
+-- Rollback of 20270311047000_al578_receipt_deductible_facts.sql (AL-578).
 -- The four replaced functions get their earlier text back and the three helpers
 -- are dropped. Issued receipt versions never change, so the deductibility key
 -- stays in them; the earlier functions carry it forward and do not read it.
