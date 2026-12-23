@@ -22495,6 +22495,16 @@ export type Database = {
         Args: { p_missionary_id: string | null; p_req: Json | null };
         Returns: Json;
       };
+      skip_recurring_gift: {
+        Args: {
+          p_date: string | null;
+          p_group: string | null;
+          p_key: string | null;
+          p_rev: number | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       sole_recovery_membership: {
         Args: { p_email: string | null };
         Returns: {

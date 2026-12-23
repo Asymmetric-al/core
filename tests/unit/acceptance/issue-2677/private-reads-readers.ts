@@ -567,6 +567,7 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
   set_recurring_pm: RECURRING,
+  skip_recurring_gift: RECURRING,
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,

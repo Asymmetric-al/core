@@ -87,6 +87,32 @@ test("keeps a parked cancellation pending and refreshes the donor list", async (
   expect(invalidated()).toBe(true);
 });
 
+test.each([
+  { status: 409, refreshed: true },
+  { status: 500, refreshed: false },
+])(
+  "refreshes the list after a refused skip ($status: $refreshed)",
+  async ({ status, refreshed }) => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ error: "No." }, { status })),
+    );
+    const { submit, invalidated } = monthlyChange();
+
+    await act(async () => {
+      await expect(
+        submit({
+          action: "skip",
+          body: { key, revision: 4, date: "2027-02-10" },
+        }),
+      ).rejects.toMatchObject({ status });
+    });
+    expect(invalidated()).toBe(refreshed);
+  },
+);
+
 const monthlyStops = z.array(
   z.object({
     group_id: z.uuid(),
@@ -102,6 +128,23 @@ function PendingStop() {
   );
 
   return <p>{query.data?.[0]?.status}</p>;
+}
+
+const skippedGifts = z.array(
+  z.object({
+    group_id: z.uuid(),
+    status: z.string(),
+    ctrl_state: z.string(),
+    skip: z.object({ date: z.iso.date(), state: z.string() }),
+  }),
+);
+
+function SkippedGift() {
+  const query = useDonorRecurring("current", (rows) =>
+    skippedGifts.parse(rows),
+  );
+
+  return <p>{query.data?.[0]?.skip.state}</p>;
 }
 
 test.each([
@@ -128,6 +171,40 @@ test.each([
 
     render(<PendingStop />, { wrapper: QueryProvider });
     await expect(screen.findByText("stop_pending")).resolves.toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(send).toHaveBeenCalledTimes(requests);
+  },
+);
+
+test.each([
+  { state: "requested", requests: 2 },
+  { state: "confirmed", requests: 1 },
+  { state: "uncertain", requests: 1 },
+  { state: "failed", requests: 1 },
+])(
+  "polls a skipped gift only while the request is open ($state)",
+  async ({ state, requests }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    const gift = {
+      group_id: group,
+      status: "active",
+      ctrl_state: "managed",
+      stop_failed: false,
+      skip: { date: "2027-02-10", state },
+    };
+
+    const send = vi.fn(async () =>
+      Response.json({ commitments: [gift], nextCursor: null }),
+    );
+
+    vi.stubGlobal("fetch", send);
+
+    render(<SkippedGift />, { wrapper: QueryProvider });
+    await expect(screen.findByText(state)).resolves.toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
