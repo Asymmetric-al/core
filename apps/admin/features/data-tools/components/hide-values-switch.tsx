@@ -48,7 +48,7 @@ export function HideValuesSwitch({ hidden }: { hidden: boolean }) {
   };
 
   return (
-    <Field orientation="horizontal" className="w-auto md:max-w-xs md:shrink-0">
+    <Field orientation="horizontal">
       <Switch
         id={id}
         checked={shown}

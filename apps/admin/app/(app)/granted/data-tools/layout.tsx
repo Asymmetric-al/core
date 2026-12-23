@@ -7,15 +7,13 @@ import { SectionBar } from "@/features/data-tools/components/section-bar";
 
 export default function DataToolsLayout({ children }: { children: ReactNode }) {
   return (
-    <PageShell
-      title={DATA_TOOLS_WORDS.name}
-      density="compact"
-      contentClassName="flex flex-col gap-6"
-    >
-      <Suspense fallback={null}>
-        <SectionBar />
-      </Suspense>
-      {children}
+    <PageShell title={DATA_TOOLS_WORDS.name} density="compact">
+      <div className="flex flex-col gap-6">
+        <Suspense fallback={null}>
+          <SectionBar />
+        </Suspense>
+        {children}
+      </div>
     </PageShell>
   );
 }

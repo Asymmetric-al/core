@@ -66,7 +66,7 @@ function shellProblems(sources: Sources): string[] {
   return [
     ...(importsOf(text).includes(PAGE_SHELL) &&
     renders(text, layout, "PageShell") &&
-    /\{\s*children\s*\}\s*<\/PageShell>/.test(text)
+    /\{\s*children\s*\}\s*(?:<\/div>\s*)*<\/PageShell>/.test(text)
       ? []
       : [`${layout} does not render its pages in PageShell`]),
     ...files.flatMap((file) =>
