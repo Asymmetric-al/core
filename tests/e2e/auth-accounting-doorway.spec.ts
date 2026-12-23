@@ -565,8 +565,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await capture(page, "books-preparing");
     await save.press("Enter");
 
+    await expect(books.getByText("These books can’t start yet")).toBeVisible();
     await expect(
-      books.getByText("Prepared, but Asym can’t start these books yet"),
+      books.getByText(/Confirm the rules for your books first/),
     ).toBeVisible();
     await expect(heading).toBeFocused();
     await expect(
