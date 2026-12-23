@@ -167,12 +167,12 @@ SHALL fail the CI Integration run.
 
 ### Requirement: A failure on develop reaches a person
 
-Every hour CI SHALL report, in one GitHub issue that all of them share, each run
-that this repository started on `develop` by a push, a schedule or by hand, that
-failed or could not start, and that the alert has not reported yet. It SHALL
-look back at least one day, so that a late or missed hour loses nothing. The
-alert SHALL run no repository code, SHALL write nothing but issues, and SHALL
-say nothing about a cancelled run or a pull request.
+On an hourly timer and at each push to `develop`, CI SHALL report, in one
+shared GitHub issue, each run that this repository started on `develop` by a
+push, a schedule or by hand, that failed or could not start, and that is not
+reported yet. It SHALL look back three days. The alert SHALL run no repository
+code, SHALL write nothing but issues, and SHALL say nothing about a cancelled
+run or a pull request.
 
 #### Scenario: The first failure
 
@@ -185,6 +185,12 @@ say nothing about a cancelled run or a pull request.
 - **WHEN** another run on `develop` failed and the issue exists, open or closed
 - **THEN** the alert leaves it open with one new comment that lists only the
   failures it did not list before, and opens no second issue
+
+#### Scenario: GitHub does not start the timer
+
+- **WHEN** a run on `develop` failed, the timer has not started since, and
+  another commit lands
+- **THEN** that push starts the alert, which reports the failed run
 
 #### Scenario: Someone outside the repository interferes
 
