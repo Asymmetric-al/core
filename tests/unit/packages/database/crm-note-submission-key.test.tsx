@@ -4,9 +4,14 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sessionEndsAndThePersonReturns } from "../../helpers/session-return";
 import { isString } from "../../helpers/workflow-values";
 import { useCreateLinkedCrmNote } from "../../../../packages/database/hooks/admin-crm-detail";
 import { useAdminCrmNotesGrid } from "../../../../packages/database/hooks/admin-crm-notes";
+import {
+  forgetUnconfirmedChange,
+  hasUnconfirmedChange,
+} from "../../../../packages/database/session-hold";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
@@ -180,5 +185,68 @@ describe("one submission key for each CRM note the screen submits", () => {
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).toBe(keys[0]);
     expect(keys[3]).not.toBe(keys[2]);
+  });
+});
+
+describe("a second note for a record while the first is being saved", () => {
+  const noteOf = (body: string) => ({
+    title: "Visit",
+    body,
+    linkedRecordId: "record-1",
+    linkedRecordType: "donor_profile" as const,
+  });
+
+  async function submitTwo() {
+    const { result } = renderHook(() => useCreateLinkedCrmNote("record-1"), {
+      wrapper: Wrapper,
+    });
+
+    const first = Promise.withResolvers<Response>();
+    replies.push(() => first.promise, saved, saved);
+    let results: Promise<PromiseSettledResult<unknown>[]> = Promise.resolve([]);
+    await act(async () => {
+      results = Promise.allSettled([
+        result.current.mutateAsync(noteOf("First")),
+        result.current.mutateAsync(noteOf("Second")),
+      ]);
+    });
+    expect(posted).toHaveLength(1);
+
+    return {
+      result,
+      finish: async () => {
+        await act(async () => {
+          first.resolve(await saved());
+          await results;
+        });
+
+        return (await results).map(({ status }) => status);
+      },
+    };
+  }
+
+  const bodies = () => posted.map(({ body }) => body);
+
+  it("goes out when its turn comes", async () => {
+    const { finish } = await submitTwo();
+
+    await expect(finish()).resolves.toEqual(["fulfilled", "fulfilled"]);
+    expect(bodies()).toMatchObject([{ body: "First" }, { body: "Second" }]);
+    expect(hasUnconfirmedChange()).toBe(false);
+  });
+
+  it("fails and says so when the session ended before its turn, and goes out when it is submitted again", async () => {
+    const { result, finish } = await submitTwo();
+    sessionEndsAndThePersonReturns();
+
+    await expect(finish()).resolves.toEqual(["fulfilled", "rejected"]);
+    expect(bodies()).toMatchObject([{ body: "First" }]);
+    expect(hasUnconfirmedChange()).toBe(true);
+    forgetUnconfirmedChange();
+
+    await act(async () => {
+      await result.current.mutateAsync(noteOf("Second"));
+    });
+    expect(bodies()).toMatchObject([{ body: "First" }, { body: "Second" }]);
   });
 });

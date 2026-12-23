@@ -32,6 +32,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
+import {
+  forgetUnconfirmedChange,
+  hasUnconfirmedChange,
+} from "@asym/database/session-hold";
+import { sessionEndsAndThePersonReturns } from "../../helpers/session-return";
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { isCallable } from "../../../../packages/ui/lib/guards";
 
@@ -524,6 +529,72 @@ describe("useEngagement", () => {
 
     expect(reactionCalls.length).toBeLessThanOrEqual(2);
     expect(reactionCalls.map((call) => call.args[2])).toEqual([true, false]);
+  });
+
+  it.each([
+    ["before", [true], { count: 5, mine: true }, true],
+    ["after", [true, false], { count: 4, mine: false }, false],
+  ])(
+    "sends a follow-up only for a change made %s the return, once the session has ended in between",
+    async (made, sent, shown, told) => {
+      const id = nextUpdateId();
+      const inner = createMemoryEngagementTransport();
+      const gate = gateSetReaction(inner);
+      const onError = vi.fn<() => void>();
+
+      const { result } = renderHook(() =>
+        useEngagement(
+          { id, like_count: 4 },
+          { transport: gate.transport, onError },
+        ),
+      );
+
+      const steps = [
+        () => act(() => result.current.toggle("love")),
+        sessionEndsAndThePersonReturns,
+      ];
+
+      act(() => result.current.toggle("love"));
+
+      for (const step of made === "before" ? steps : steps.toReversed()) {
+        step();
+      }
+
+      await gate.release();
+      await gate.release();
+      await waitFor(() => expect(result.current.isPending("love")).toBe(false));
+
+      expect(inner.calls.map((call) => call.args[2])).toEqual(sent);
+      expect(result.current.snapshot.love).toEqual(shown);
+      expect(hasUnconfirmedChange()).toBe(told);
+      expect(onError).not.toHaveBeenCalled();
+      forgetUnconfirmedChange();
+    },
+  );
+
+  it("does not send a waiting change of one kind because another kind is changed after the return", async () => {
+    const id = nextUpdateId();
+    const inner = createMemoryEngagementTransport();
+    const gate = gateSetReaction(inner);
+
+    const { result } = renderHook(() =>
+      useEngagement({ id, like_count: 4 }, { transport: gate.transport }),
+    );
+
+    act(() => result.current.toggle("love"));
+    act(() => result.current.toggle("love"));
+    sessionEndsAndThePersonReturns();
+    act(() => result.current.toggle("prayer"));
+    await gate.release();
+    await gate.release();
+    await gate.release();
+    await waitFor(() => expect(result.current.isPending("prayer")).toBe(false));
+
+    expect(inner.calls.map((call) => call.args.slice(1, 3))).toEqual([
+      ["love", true],
+      ["prayer", true],
+    ]);
+    forgetUnconfirmedChange();
   });
 
   it("keeps the optimistic value when the server answers applied:false", async () => {
