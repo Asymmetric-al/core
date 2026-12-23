@@ -420,6 +420,13 @@ export const navigation: NavItem[] = [
       // Same order as the Administration page: people and access, then
       // services (Email delivery, Eve).
       {
+        id: "admin-starting-guide",
+        title: "Starting guide",
+        href: "/settings/starting-guide",
+        requiredCapability: "workspace_guide.manage",
+        keywords: ["getting started", "missionary resources", "onboarding"],
+      },
+      {
         id: "admin-email-delivery",
         title: "Email delivery",
         href: "/settings/integrations/resend",
