@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { isText, isTruthValue } from "../../../../../packages/auth/guards";
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 
@@ -38,6 +40,22 @@ const ENDED_FOR_FOLLOW_UP = new Set(["failed", "not_sent", "suppressed"]);
 const OPEN = new Set(["pending", "submitting"]);
 const WENT = new Set(["sent", "bounced", "complained"]);
 const MINUTE = 60_000;
+
+function firstAnswerOf(row: Row) {
+  return isRecord(row.consent) && "at_open" in row.consent
+    ? row.consent.at_open
+    : row.consent;
+}
+
+function claimedConsent(row: Row, consent: Row) {
+  const { at_open: _first, ...stored } = isRecord(row.consent)
+    ? row.consent
+    : {};
+
+  return isDeepStrictEqual(stored, consent)
+    ? row.consent
+    : { ...consent, at_open: firstAnswerOf(row) };
+}
 
 function answerOf(row: Row, extra: Row = {}) {
   return {
@@ -369,7 +387,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
       status: repeat ? "unknown" : "suppressed",
       error_code: errorCode,
       error_message: null,
-      consent: { ...consent, at_open: row.consent },
+      consent: { ...consent, at_open: firstAnswerOf(row) },
     });
 
     if (!repeat && Boolean(row.staged_gift_id)) {
@@ -394,6 +412,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   await writeLog(world, row, {
     status: "submitting",
     claimed_at: new Date(now).toISOString(),
+    ...(isRecord(consent) && { consent: claimedConsent(row, consent) }),
     retry_count: Number(row.retry_count ?? 0) + (repeat ? 1 : 0),
   });
 

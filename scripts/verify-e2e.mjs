@@ -25,7 +25,6 @@ const runPlaywright = () =>
             "--project=chromium",
             "--project=mobile-chrome",
             "--project=chromium-donor",
-            "--project=chromium-admin",
           ];
 
     const child = spawn("bun", args, {

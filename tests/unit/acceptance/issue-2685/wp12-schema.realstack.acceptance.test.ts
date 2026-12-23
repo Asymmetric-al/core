@@ -6,6 +6,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
+  endClean,
   enterAs,
   existingDonor,
   inTx,
@@ -69,9 +70,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
     await db.connect();
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   async function createGroup(side: Side) {
     const id = randomUUID();

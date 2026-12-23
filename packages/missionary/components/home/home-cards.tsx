@@ -2,6 +2,7 @@
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { custodyImageSource } from "@asym/database/media-address";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import {
   Avatar,
   AvatarFallback,
@@ -21,13 +22,7 @@ import { Meter } from "@asym/ui/components/shadcn/meter";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
-import {
-  CircleAlert,
-  CircleCheck,
-  HandHeart,
-  ListChecks,
-  UserPlus,
-} from "lucide-react";
+import { CircleCheck, HandHeart, ListChecks, UserPlus } from "lucide-react";
 import Image from "next/image";
 import * as React from "react";
 
@@ -163,6 +158,11 @@ export function SupportCard({
       from?.closest('[role="region"]')?.querySelector<HTMLElement>("h2"),
   });
 
+  const goalUnavailableMessage =
+    goalCents !== null && goalCents > 0
+      ? "Goal comparison unavailable: the goal and commitments need the same known currency."
+      : "Goal progress isn’t available yet.";
+
   const goalProgressContent = hasGoal ? (
     <>
       <Meter
@@ -178,10 +178,7 @@ export function SupportCard({
       </p>
     </>
   ) : (
-    <p className="text-sm text-muted-foreground">
-      Goal comparison unavailable: the goal and commitments need the same known
-      currency.
-    </p>
+    <p className="text-sm text-muted-foreground">{goalUnavailableMessage}</p>
   );
 
   return (
@@ -262,14 +259,18 @@ export function SupportCard({
             />
           </dl>
         )}
+        {totalsRetry.error ? null : (
+          <p className="text-sm text-muted-foreground">
+            {OFFLINE_GIFTS_NOT_SHOWN}
+          </p>
+        )}
       </div>
     </RegionCard>
   );
 }
 
-const NEEDS_YOU_ICONS: Record<NeedsYouItem["kind"], typeof CircleAlert> = {
+const NEEDS_YOU_ICONS: Record<NeedsYouItem["kind"], typeof ListChecks> = {
   "overdue-tasks": ListChecks,
-  behind: CircleAlert,
   thank: HandHeart,
   "follow-requests": UserPlus,
 };

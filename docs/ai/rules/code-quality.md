@@ -1,6 +1,6 @@
 # Code Quality, Linting, Formatting, and Comments
 
-Core uses Ultracite `8.4.0` presets, Oxlint `1.99.0` with TSRS `7.1.0` for
+Core uses Ultracite `8.4.1` presets, Oxlint `1.99.0` with TSRS `7.1.0` for
 typed lint, Oxfmt `0.84.0` and three narrow ESLint bridges. TSRS also runs
 every type check, through `tooling/quality/typecheck.mts`. Workspaces and the
 root `@typescript/native` alias pin `typescript@7.1.2`, the release TSRS
@@ -43,7 +43,9 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 - **Single root lint policy:** `oxlint.config.mts` owns all general lint rules,
   combining Ultracite core and anti-slop with scoped React, Next.js and
-  Vitest rules, five TanStack Query rules and Playwright. Core adds
+  Vitest rules, five TanStack Query rules, Ultracite's whole Playwright
+  preset on browser specs and its Turborepo rule on app and package source.
+  Core adds
   `no-restricted-imports` tiers, `core/no-comments`, `core-testing/no-mock-evasion`,
   `core-testing/no-test-seam`, `own-api/no-direct-call` and `tenant-navigation/*`.
   `core-testing/no-test-seam` lets only tests use the seven test seams listed
@@ -104,7 +106,7 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   Only the UI bridge may use the reviewed shadcn ledger.
   - `bun run lint:ui` (`tooling/quality/eslint-ui.config.mjs`) — the six
     `shadcn/*` design-system rules, theme/component discovery, health probes,
-    and native suppressions across `apps/{admin,donor,missionary,factory-console}`,
+    and native suppressions across `apps/{admin,donor,missionary}`,
     `packages/ui`, and `packages/missionary`. Use `bun run lint:ui <path> --raw`
     to see inherited findings behind the separate shadcn suppression ledger.
   - `bun run lint:query` (`tooling/quality/eslint-query.config.mjs`) — the two
@@ -115,11 +117,28 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
     `@tanstack/eslint-plugin-oracles` (`oracle/*` with `--no-inline-config`),
     the three JavaScript TypeScript-directive/alias checks
     (`@typescript-eslint/{ban-ts-comment,no-this-alias,triple-slash-reference}`),
-    the remaining React compiler/deprecation rules (`react-hooks/config`,
-    `react-hooks/gating`, `react/no-deprecated`) and Ultracite's ESLint
-    Turborepo preset on Next configs. Its Oxlint counterpart has no rules.
-    Declare build inputs in the owning Turbo task. A variable listed for
-    another task can satisfy the lint rule without affecting the build hash.
+    and the remaining React compiler/deprecation rules (`react-hooks/config`,
+    `react-hooks/gating`, `react/no-deprecated`). The bridge gives
+    `eslint-plugin-react` the installed React version, because its own
+    detection calls an API that ESLint 10 removed.
+- **Environment variables and the build cache:** `turbo/no-undeclared-env-vars`
+  reports a `process.env` name in app or package source that no Turbo task
+  lists. Turbo reuses a cached build when only an undeclared variable
+  changed, so the old value would ship. A clean lint does not prove that the
+  build declares the name. The rule accepts a name that any task lists, even
+  under `passThroughEnv`, so every `CMS_*` and `PAYLOAD_*` name passes because
+  of the `cms:migrate` task. It sees only direct reads, not a computed name
+  such as `serverEnv[name]` or an alias such as `env = process.env`.
+  `tests/unit/scripts/quality-build-env.test.ts` holds the scope, the record,
+  the About page's build details, and each `process.env.NAME` in a Next config
+  against that app's own build task. A Next config gets no run-time list,
+  because it runs only in a build. For a new variable, decide when the value
+  is read:
+  - **During the build** (a Next config, a prerendered page, a `NEXT_PUBLIC_*`
+    name): add it to `env` of the build task, in `turbo.json` or the app's own.
+  - **Only when the server runs** (a request handler, a proxy, a job): add
+    it to the group in `runtimeEnv` in `oxlint.config.mts` whose reason
+    fits, or add a group with its own reason. A trailing `*` names a family.
 - **Enforcement scope** follows the root policy. Every applicable rule runs
   in its declared scope. The migration list and its count check have been
   retired. `bun run verify:ui-suppressions` rejects new entries or higher
@@ -141,7 +160,7 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
-uncached (`cache: false`). In the six UI workspaces the script then runs
+uncached (`cache: false`). In the five UI workspaces the script then runs
 `node ../../tooling/eslint-config/lint.mjs`, the UI bridge scoped to that
 workspace, and `bun run verify:eslint` fails when one of them leaves it out.
 Workspace `lint` scripts do not run `lint:residual` or `lint:query`; run root
@@ -192,7 +211,7 @@ from the rules below by hand rather than relying on autofix:
   comments (for narrow `shadcn/*` exceptions with a `TODO(...)` or `AL-###`
   reference); `lint:query` and `lint:residual` run with `--no-inline-config` and
   Oxlint ignores `eslint-disable` comments. An `eslint-disable` or
-  `eslint-enable` comment outside the six UI workspaces, or one that names a
+  `eslint-enable` comment outside the five UI workspaces, or one that names a
   rule other than `shadcn/*`, is read by nothing: `core/no-comments` counts it
   as a banned comment and `bun run verify:eslint` rejects it. The vendored ReUI
   grid files keep their upstream directives.

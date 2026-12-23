@@ -126,7 +126,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
     },
   );
 
-  it("removes profile_id and profiles.tenant_id reads from Wave 2A modules and cleanup-demo-users", () => {
+  it("removes profile_id and profiles.tenant_id reads from Wave 2A modules, and the demo clean-up that kept a legacy fallback stays retired with its route (FR-32)", () => {
     expect(readRepoFile("packages/api/src/missionaries/index.ts")).not.toMatch(
       /profile_id/,
     );
@@ -142,11 +142,16 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
     expect(readRepoFile("packages/api/src/donations/select.ts")).not.toMatch(
       /profiles!profile_id/,
     );
-    const cleanup = readRepoFile("packages/api/src/auth/cleanup-demo-users.ts");
-    expect(cleanup).toMatch(/\.from\("account_links"\)/);
-    expect(cleanup).toMatch(/user_membership_tenants/);
-    expect(cleanup).toMatch(/\.eq\("profile_id"/);
-    expect(cleanup).toMatch(/\.from\("profiles"\)\s*\.select\("tenant_id"\)/);
+    expect(
+      existsSync(
+        path.join(ROOT, "packages/api/src/auth/cleanup-demo-users.ts"),
+      ),
+    ).toBe(false);
+    expect(
+      existsSync(
+        path.join(ROOT, "apps/donor/app/api/auth/cleanup-demo-users/route.ts"),
+      ),
+    ).toBe(false);
   });
 
   it("aligns missionaries.social_links in manifest.json: contact category, ve- on mission_control and missionary, denied on donor/public/export", () => {
@@ -683,6 +688,10 @@ describe.skipIf(!ADMIN_URL)(
           `INSERT INTO public.donor_activities (id, tenant_id, donor_id, type, title, description, date)
            VALUES ($1, $2, $3, 'note', 'Initial Note', 'Hello', now())`,
           [ids.activityA, ids.tenantA, ids.donorA],
+        );
+        await admin.query(
+          "UPDATE public.parties SET security_level_source = 'manual' WHERE tenant_id = $1 AND id = $2",
+          [ids.tenantA, ids.partyMissA],
         );
         await admin.query(
           `INSERT INTO public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id)
@@ -1445,6 +1454,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, pPatch, mPatch] of [
           ["missionary bio", {}, { bio: "Unreviewed bio" }],
           ["missionary tagline", {}, { tagline: "Unreviewed tagline" }],
+          ["missionary mission_field", {}, { mission_field: "Own choice" }],
           [
             "missionary cover_url",
             {},
@@ -1840,6 +1850,63 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(profileSuspended).toMatchObject({ ok: false, code: "42501" });
+    });
+
+    it("AL-3632: a missionary's own save refuses mission_field alone or beside fields the missionary may save, and writes none of them", async () => {
+      const missionary = {
+        userId: ids.userMissA,
+        tenantId: ids.tenantA,
+        assignmentId: ids.memMissA,
+      };
+
+      const stored = async () =>
+        readRequiredRow(
+          (
+            await admin.query<{
+              mission_field: string | null;
+              location: string | null;
+              phone: string | null;
+            }>(
+              "SELECT mission_field, location, phone FROM public.missionaries WHERE id = $1",
+              [ids.workerA],
+            )
+          ).rows[0],
+        );
+
+      const original = await stored();
+
+      try {
+        await admin.query(
+          "UPDATE public.missionaries SET mission_field = 'Set by staff' WHERE id = $1",
+          [ids.workerA],
+        );
+        const before = await stored();
+        expect(before.mission_field).toBe("Set by staff");
+
+        for (const patch of [
+          { mission_field: "Own choice" },
+          { mission_field: null },
+          { mission_field: "Own choice", location: "After", phone: "1" },
+        ]) {
+          const refused = await asCaller(
+            admin,
+            missionary,
+            "SELECT public.update_own_profile($1, $2::jsonb, $3::jsonb)",
+            [ids.tenantA, "{}", JSON.stringify(patch)],
+          );
+
+          expect(refused, JSON.stringify(patch)).toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+          await expect(stored()).resolves.toEqual(before);
+        }
+      } finally {
+        await admin.query(
+          "UPDATE public.missionaries SET mission_field = $2 WHERE id = $1",
+          [ids.workerA, original.mission_field],
+        );
+      }
     });
 
     it("refuses concurrent writes under lock when membership is revoked in session 1 (missionary and donor) and keeps update_own_profile atomic", async () => {

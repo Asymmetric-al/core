@@ -14,6 +14,7 @@ import {
   EVENT_SCENARIOS,
   evaluateFlag,
   evaluateIfCondition,
+  ifExpression,
   loadWorkflowJobs,
   needsList,
   scenarioContext,
@@ -25,7 +26,7 @@ import type {
 } from "../helpers/workflow-yaml";
 
 const strategySchema = z.object({
-  "fail-fast": z.boolean().optional(),
+  "fail-fast": z.union([z.boolean(), z.string()]).optional(),
   "max-parallel": z.number().optional(),
 });
 
@@ -65,27 +66,40 @@ describe("test-unit runs every unit test as shards", () => {
   const steps = stepsOf(job);
   const tests = steps.find((s) => s.name === "Run unit tests");
 
-  it("lets every shard finish when another fails, so no failure hides another", () => {
-    expect(strategy["fail-fast"]).toBe(false);
+  it("stops the other shards at the first failure in the merge queue, and nowhere else (AL-3450)", () => {
+    for (const scenario of EVENT_SCENARIOS) {
+      expect(
+        evaluateFlag(strategy["fail-fast"], scenarioContext(scenario, {})),
+        scenario.label,
+      ).toBe(scenario.label.startsWith("merge_group"));
+    }
+
     expect(strategy["max-parallel"]).toBeUndefined();
   });
 
-  it("hands each shard its index and the shard count, and nothing else", () => {
+  it("starts after typecheck, so the gate reports a compile error without waiting for the shards (AL-3450)", () => {
+    expect(needsList(job)).toEqual(["typecheck"]);
+
+    for (const scenario of EVENT_SCENARIOS) {
+      expect(
+        evaluateIfCondition(
+          ifExpression(job),
+          scenarioContext(scenario, {
+            typecheck: { result: "failure", outputs: {} },
+          }),
+        ),
+        scenario.label,
+      ).toBe(false);
+    }
+  });
+
+  it("hands each shard its index and the shard count, and collects no coverage (AL-3537)", () => {
     expect(tests?.run).toBe(
-      `bun run test:unit --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`,
+      `bun run test:unit --no-coverage --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`,
     );
     expect(tests?.env).toBeUndefined();
     expect(tests?.if).toBeUndefined();
     expect(tests?.["continue-on-error"]).toBeUndefined();
-  });
-
-  it("uploads each shard's coverage under its own name", () => {
-    const upload = steps.find((s) =>
-      s.uses?.startsWith("actions/upload-artifact@"),
-    );
-
-    expect(upload?.if).toBe("always()");
-    expect(upload?.with?.name).toBe(`unit-test-coverage-\${{ matrix.shard }}`);
   });
 
   it("is still needed and read by ci-gate, which accepts only success", () => {
