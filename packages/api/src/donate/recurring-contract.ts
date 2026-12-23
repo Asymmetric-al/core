@@ -61,6 +61,11 @@ type ProviderReference = string | { id: string };
 export type RecurringInvoice = {
   id: string;
   object?: string;
+  lines?: {
+    object?: string;
+    has_more?: boolean;
+    data: unknown[];
+  };
   parent?: unknown;
   payment_method?: RecurringPaymentSummary;
   payments?: {
@@ -165,7 +170,8 @@ const commitment = z.object({
   invoice_status: invoiceStatus.nullable(),
 });
 
-export const DonorCommitment = commitment.extend({
+export const VerifiedDonorCommitment = commitment.extend({
+  unverified: z.never().optional(),
   can_edit: z.boolean().optional(),
   can_request_stop: z.boolean().optional(),
   card_change: z
@@ -181,7 +187,31 @@ export const DonorCommitment = commitment.extend({
   pm_exp_year: z.int().nullable(),
 });
 
+export const UnverifiedDonorCommitment = z.strictObject({
+  group_id: z.uuid(),
+  status,
+  revision: z.int().nonnegative(),
+  ctrl_state: commitment.shape.ctrl_state,
+  unverified: z.literal(true),
+  can_edit: z.literal(false).optional(),
+  can_request_stop: z.boolean(),
+  stop_failed: z.boolean(),
+});
+
+export const DonorCommitment = z.union([
+  UnverifiedDonorCommitment,
+  VerifiedDonorCommitment,
+]);
+
 export type DonorCommitmentRow = z.infer<typeof DonorCommitment>;
+
+export type VerifiedDonorCommitmentRow = z.infer<
+  typeof VerifiedDonorCommitment
+>;
+
+export type UnverifiedDonorCommitmentRow = z.infer<
+  typeof UnverifiedDonorCommitment
+>;
 
 export const StaffAllocation = z.object({
   line_id: z.uuid(),
