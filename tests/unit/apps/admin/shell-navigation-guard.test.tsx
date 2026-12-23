@@ -16,6 +16,10 @@ import {
   useStudioDirtyState,
   useStudioFullscreen,
 } from "../../../../apps/admin/components/studio/shell-navigation-guard";
+import { shieldPageWhile } from "../../../../packages/ui/lib/page-shield";
+import { hearTraversalsFirst } from "../../../../packages/ui/lib/traversals";
+
+hearTraversalsFirst();
 
 const push = vi.fn<(href: string) => void>();
 
@@ -169,6 +173,37 @@ describe("shell editor navigation", () => {
     } finally {
       window.removeEventListener("popstate", leave, true);
     }
+  });
+
+  it("still asks before Back leaves, once a covered page has refused Back", () => {
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+
+    const view = render(
+      <ShellNavigationProvider>
+        <Editor />
+        <span data-concealed="" />
+      </ShellNavigationProvider>,
+    );
+
+    history.pushState({}, "", "/email");
+    const state = z.record(z.string(), z.unknown()).parse(history.state);
+    const here = z.number().parse(state.coreShellIndex);
+    const back = { state: { ...state, coreShellIndex: here - 1 } };
+
+    const dropShield = shieldPageWhile(
+      view.container.querySelector("[data-concealed]"),
+      "data-concealed",
+    );
+
+    fireEvent.popState(window, back);
+    expect(go).not.toHaveBeenCalled();
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(location.pathname).toBe("/email");
+    expect(history.state).toEqual(state);
+
+    dropShield();
+    fireEvent.popState(window, back);
+    expect(go).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   it("does not overwrite a later framework history wrapper during cleanup", () => {
