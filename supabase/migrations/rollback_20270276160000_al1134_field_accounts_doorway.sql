@@ -1,118 +1,14 @@
--- EXPAND-EXCEPTION: The function REVOKEs clear default PUBLIC grants on new functions or restate existing exclusions on authz.assignment_capabilities(uuid), whose only caller, tenant_guard, is granted again in the same transaction. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-1134
--- AL-1134 (Phase 21, P21-02, staff half): staff can read whether Field
--- Accounts has started for their organization's Legal Entity.
---
--- 1. tenant_guard.read_field_accounts_doorway(tenant, entity), with its public
---    wrapper, behind field_accounts.view. It answers not_started, the entity
---    and the time. The status is written here as a constant and not derived:
---    only the Operational Cutover (D17) starts Field Accounts, and Core has no
---    cutover yet. The migration that brings it replaces this function. No
---    gift, fund, person, amount, currency or Accounting record is read.
---    The entity comes from authz.assignment_legal_entities (AL-3581), by the
---    rule private.accounting_legal_entity uses without its started roots:
---    - a named entity the assignment does not hold answers not_found, the same
---      for another organization's, an unknown and a withheld one;
---    - an organization without any entity answers legal_entity_missing;
---    - an assignment that holds none answers not_found;
---    - more than one entity in the organization answers
---      multi_entity_not_ready, named or not (ADR-0044).
--- 2. authz.assignment_capabilities(uuid), replaced whole from
---    20270271130000 with field_accounts.view added to staff_finance and
---    tenant_administration, as packages/auth/capabilities/bundles.ts reads.
---    The right opens the start status only. Every later command and every
---    view of an assignment or account brings its own right (D17, D19).
---
--- No table, no row and no switch is added.
---
--- Recovery. A second run stops at the first CREATE FUNCTION (42723) and
--- changes nothing. This file has committed when this read-only check is true:
---   SELECT to_regprocedure('tenant_guard.read_field_accounts_doorway(uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270271160000_al1134_field_accounts_doorway.sql.
-
+-- Rollback of 20270276160000_al1134_field_accounts_doorway.sql. Operator use
+-- only; the migration runner never applies it. Run it only while that
+-- migration is the newest applied and after the application that calls the
+-- function is rolled back. No row is lost: the migration stores none.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+DROP FUNCTION public.read_field_accounts_doorway(UUID, UUID);
 SET LOCAL ROLE tenant_guard;
-
-CREATE FUNCTION tenant_guard.read_field_accounts_doorway(
-  p_tenant_id UUID,
-  p_legal_entity_id UUID
-)
-RETURNS JSONB
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_entity_count BIGINT;
-  v_allowed UUID[];
-  v_answer JSONB;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'field_accounts.view');
-
-  SELECT pg_catalog.count(*)
-    INTO v_entity_count
-    FROM public.legal_entities AS le
-   WHERE le.tenant_id = v_ctx.tenant_id;
-
-  v_allowed := authz.assignment_legal_entities(v_ctx.assignment_id);
-
-  IF p_legal_entity_id IS NOT NULL
-     AND (p_legal_entity_id = ANY (v_allowed)) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  ELSIF v_entity_count = 0 THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'legal_entity_missing');
-  ELSIF COALESCE(pg_catalog.cardinality(v_allowed), 0) = 0 THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  ELSIF v_entity_count > 1 THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'multi_entity_not_ready');
-  END IF;
-
-  SELECT pg_catalog.jsonb_build_object(
-           'outcome', 'found',
-           'status', 'not_started',
-           'legal_entity_id', le.id,
-           'legal_entity_name', COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name),
-           'observed_at', pg_catalog.statement_timestamp()
-         )
-    INTO v_answer
-    FROM public.legal_entities AS le
-   WHERE le.tenant_id = v_ctx.tenant_id
-     AND le.id = v_allowed[1];
-
-  RETURN v_answer;
-END;
-$$;
-
-REVOKE ALL ON FUNCTION tenant_guard.read_field_accounts_doorway(UUID, UUID)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_field_accounts_doorway(UUID, UUID)
-  TO authenticated;
-
+DROP FUNCTION tenant_guard.read_field_accounts_doorway(UUID, UUID);
 RESET ROLE;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-CREATE FUNCTION public.read_field_accounts_doorway(
-  p_tenant_id UUID,
-  p_legal_entity_id UUID
-)
-RETURNS JSONB
-LANGUAGE sql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT tenant_guard.read_field_accounts_doorway(p_tenant_id, p_legal_entity_id);
-$$;
-
-ALTER FUNCTION public.read_field_accounts_doorway(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_field_accounts_doorway(UUID, UUID)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_field_accounts_doorway(UUID, UUID)
-  TO authenticated;
 
 CREATE OR REPLACE FUNCTION authz.assignment_capabilities(p_assignment_id uuid)
  RETURNS text[]
@@ -177,7 +73,6 @@ AS $function$
       ('staff_finance', 'accounting.view'),
       ('staff_finance', 'accounting.manage_setup'),
       ('staff_finance', 'accounting.confirm_policy'),
-      ('staff_finance', 'field_accounts.view'),
 
       ('staff_mobilizer', 'web_studio.edit'),
       ('staff_mobilizer', 'updates.review'),
@@ -230,7 +125,6 @@ AS $function$
       ('tenant_administration', 'accounting.manage_setup'),
       ('tenant_administration', 'accounting.confirm_policy'),
       ('tenant_administration', 'workspace_guide.manage'),
-      ('tenant_administration', 'field_accounts.view'),
 
       ('missionary_partners', 'partners.add')
   )
@@ -251,8 +145,7 @@ COMMENT ON FUNCTION authz.assignment_capabilities(uuid) IS
   'contributions.retry_crm_post; AL-1041 adds accounting.view and '
   'accounting.manage_setup to finance staff and tenant administrators, and '
   'AL-1052 adds accounting.confirm_policy to the same two; AL-2147 '
-  'adds workspace_guide.manage to tenant administrators, and AL-1134 adds '
-  'field_accounts.view to finance staff and tenant administrators).';
+  'adds workspace_guide.manage to tenant administrators).';
 
 ALTER FUNCTION authz.assignment_capabilities(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.assignment_capabilities(uuid)

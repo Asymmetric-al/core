@@ -11,7 +11,7 @@ const API = "packages/api/src/field-accounts";
 const PAGE = "apps/admin/app/(app)/field-accounts";
 
 const MIGRATION =
-  "supabase/migrations/20270271160000_al1134_field_accounts_doorway.sql";
+  "supabase/migrations/20270276160000_al1134_field_accounts_doorway.sql";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
