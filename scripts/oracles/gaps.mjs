@@ -354,7 +354,7 @@ export function parseGapArguments(argv) {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
     only:
       onlyIndex !== -1 && passed[onlyIndex + 1]
-        ? passed[onlyIndex + 1].split(",")
+        ? passed[onlyIndex + 1].split(",").filter(Boolean)
         : [],
   };
 }
@@ -521,6 +521,14 @@ export async function main(
 
   if (unknown.length > 0) {
     console.error(`oracle gaps: no oracle workspace at ${unknown.join(", ")}`);
+
+    return 1;
+  }
+
+  if (only.length > 0 && wanted.length !== 1) {
+    console.error(
+      "oracle gaps: --only reruns changes of one workspace; name it: bun run oracles:gaps <workspace> -- --only <id>",
+    );
 
     return 1;
   }
