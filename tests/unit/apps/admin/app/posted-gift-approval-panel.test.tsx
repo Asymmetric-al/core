@@ -1268,6 +1268,9 @@ test("says a fund name is not available when the answer holds none", async () =>
 test.each(["amount_correction", "refund"] as const)(
   "reads a %s amount in currency units: 12.00 is 1200 cents and 12.005 is refused",
   async (action) => {
+    const confirmLabel =
+      action === "refund" ? "Confirm this refund" : "Confirm this correction";
+
     const fetchMock = show(
       vi.fn(async () => Response.json({ id: requestId, status: "pending" })),
       {
@@ -1279,13 +1282,11 @@ test.each(["amount_correction", "refund"] as const)(
     );
 
     const amount = await screen.findByLabelText("Amount (USD)");
-    fireEvent.change(screen.getByLabelText("Request reason"), {
+    fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "Reviewed amount" },
     });
     fireEvent.change(amount, { target: { value: "12.005" } });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Confirm this request" }),
-    );
+    fireEvent.click(screen.getByRole("checkbox", { name: confirmLabel }));
 
     const submit = screen.getByRole("button", {
       name: action === "refund" ? "Queue refund" : "Apply correction",
@@ -1307,9 +1308,7 @@ test.each(["amount_correction", "refund"] as const)(
 
     fireEvent.change(amount, { target: { value: "12.00" } });
     expect(amount.getAttribute("aria-invalid")).toBe("false");
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Confirm this request" }),
-    );
+    fireEvent.click(screen.getByRole("checkbox", { name: confirmLabel }));
     fireEvent.click(submit);
     await screen.findByText("Request recorded.");
     expect(postedBodies(fetchMock)).toMatchObject([
