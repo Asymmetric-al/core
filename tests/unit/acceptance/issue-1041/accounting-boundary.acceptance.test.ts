@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
 const DATABASE_NAMES =
-  /accounting_roots|read_accounting_doorway|start_accounting_setup/u;
+  /accounting_roots|accounting_source_|read_accounting_doorway|start_accounting_setup/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
