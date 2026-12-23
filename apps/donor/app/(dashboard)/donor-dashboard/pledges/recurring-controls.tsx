@@ -364,7 +364,8 @@ function Controls({
                 <Button
                   key={line.line_id}
                   variant="outline"
-                  className="h-auto min-h-9 max-w-full whitespace-normal"
+                  size="multiline"
+                  className="max-w-full"
                   onClick={() =>
                     choose({ kind: "amount", lineId: line.line_id })
                   }
