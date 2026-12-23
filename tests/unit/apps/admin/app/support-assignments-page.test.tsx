@@ -179,7 +179,7 @@ async function openForm(view: View) {
 }
 
 async function problemSummary(view: View) {
-  const title = await view.findByText("The support assignment wasn’t created");
+  const title = await view.findByText("It wasn’t created");
 
   return z.instanceof(HTMLElement).parse(title.closest("[data-slot=alert]"));
 }
@@ -281,7 +281,7 @@ describe("AL-1136: the list of Support Assignments", () => {
     list = () => says({ error: "x" }, 503);
     const view = show();
     await expect(
-      view.findByText("Support Assignments couldn’t load"),
+      view.findByText("The list couldn’t load"),
     ).resolves.toBeTruthy();
     expect(view.queryByText("No support assignments yet")).toBeNull();
     expect(
@@ -299,7 +299,7 @@ describe("AL-1136: the list of Support Assignments", () => {
     list = () => says({ error: "x" }, 503);
     press(view, "Refresh");
     await expect(
-      view.findByText("Couldn’t refresh Support Assignments"),
+      view.findByText("Couldn’t refresh the list"),
     ).resolves.toBeTruthy();
     expect(view.getByText("East field")).toBeTruthy();
   });
@@ -329,9 +329,7 @@ describe("AL-1136: the list of Support Assignments", () => {
     const view = show();
     await view.findByText("East field");
     press(view, "Show more");
-    await expect(
-      view.findByText("More support assignments couldn’t load"),
-    ).resolves.toBeTruthy();
+    await expect(view.findByText("More couldn’t load")).resolves.toBeTruthy();
     expect(view.getByText("East field")).toBeTruthy();
     expect(view.getByRole("button", { name: "Show more" })).toBeTruthy();
   });
@@ -510,7 +508,7 @@ describe("AL-1136: creating a Support Assignment", () => {
       );
     press(view, "Create");
     await expect(
-      view.findByText("We don’t know if the support assignment was created"),
+      view.findByText("It may have been created"),
     ).resolves.toBeTruthy();
     await waitFor(() => expect(view.queryByRole("checkbox")).toBeNull());
     create = () => says({ ...created, outcome: "exact_replay" });

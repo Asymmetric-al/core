@@ -193,20 +193,28 @@ function NotStarted({ legalEntity, observedAt }: FieldAccountsDoorway) {
 }
 
 function NotStartedNote() {
+  const headingId = useId();
+
   return (
-    <Alert role="note">
-      <NotebookTabs aria-hidden="true" />
-      <AlertTitle>
-        <h2>{NOT_STARTED}</h2>
-      </AlertTitle>
-      <AlertDescription>
-        <p>No activity is recorded here yet.</p>
-        <p>
-          Gifts go on as before. See them in{" "}
-          <Link href="/contributions">Contributions</Link>.
-        </p>
-      </AlertDescription>
-    </Alert>
+    <section
+      aria-labelledby={headingId}
+      className="flex max-w-prose flex-col gap-1 text-sm text-muted-foreground"
+    >
+      <h2
+        id={headingId}
+        className="text-lg font-semibold tracking-tight text-foreground"
+      >
+        {NOT_STARTED}
+      </h2>
+      <p>No activity is recorded here yet.</p>
+      <p>
+        Gifts go on as before. See them in{" "}
+        <Link href="/contributions" className="underline underline-offset-4">
+          Contributions
+        </Link>
+        .
+      </p>
+    </section>
   );
 }
 

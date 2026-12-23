@@ -209,14 +209,14 @@ export function SupportAssignments({ canCreate }: { canCreate: boolean }) {
       ) : null}
       {query.isLoadingError ? (
         <ReadProblem
-          title="Support Assignments couldn’t load"
+          title="The list couldn’t load"
           description="Check your connection, then use Refresh to try again."
         />
       ) : null}
       {query.isRefetchError ? (
         <ReadProblem
           warning
-          title="Couldn’t refresh Support Assignments"
+          title="Couldn’t refresh the list"
           description="This is the last reading. It may be out of date."
         />
       ) : null}
@@ -237,7 +237,7 @@ export function SupportAssignments({ canCreate }: { canCreate: boolean }) {
       ) : null}
       {query.isFetchNextPageError ? (
         <ReadProblem
-          title="More support assignments couldn’t load"
+          title="More couldn’t load"
           description="Check your connection, then use Show more to try again."
         />
       ) : null}

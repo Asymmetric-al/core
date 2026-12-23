@@ -97,6 +97,16 @@ async function expectFitsAndAccessible(page: Page) {
     ),
   ).toBeLessThanOrEqual(0);
 
+  const cutOff = await page
+    .locator("main [data-slot=alert-title]")
+    .evaluateAll((titles) =>
+      titles
+        .filter((title) => title.scrollHeight > title.clientHeight)
+        .map((title) => title.textContent),
+    );
+
+  expect(cutOff).toEqual([]);
+
   const { violations } = await new AxeBuilder({ page })
     .include("main")
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

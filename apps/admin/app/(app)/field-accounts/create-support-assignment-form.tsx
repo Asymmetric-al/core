@@ -138,8 +138,8 @@ function ProblemSummary({
       <AlertCircle aria-hidden="true" />
       <AlertTitle>
         {!missing && isUnknownOutcome(failure)
-          ? "We don’t know if the support assignment was created"
-          : "The support assignment wasn’t created"}
+          ? "It may have been created"
+          : "It wasn’t created"}
       </AlertTitle>
       <AlertDescription>
         {missing ? (
