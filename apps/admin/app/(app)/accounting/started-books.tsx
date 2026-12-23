@@ -1,0 +1,58 @@
+"use client";
+
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import { Hourglass } from "lucide-react";
+
+import { Accounts } from "./accounts";
+import { BooksFunds } from "./books-funds";
+import { Designations } from "./designations";
+import { NATIVE_WORDS } from "./native-words";
+import { ChartStatus, useChart } from "./use-chart";
+
+import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
+
+function StillToDecide({ policy }: Pick<AccountingChart, "policy">) {
+  if (!policy || policy.notDecided.length === 0) {
+    return null;
+  }
+
+  return (
+    <Alert role="note">
+      <Hourglass aria-hidden="true" />
+      <AlertTitle className="line-clamp-none">
+        Some of your rules aren’t decided yet
+      </AlertTitle>
+      <AlertDescription>
+        <p>Anything that needs one of these waits until you decide it:</p>
+        <ul className="list-disc gap-x-8 pl-5 sm:columns-2">
+          {policy.notDecided.map((choice) => (
+            <li key={choice}>{NATIVE_WORDS[choice].title}</li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function StartedBooks({ canManage }: { canManage: boolean }) {
+  const reading = useChart();
+  const { chart } = reading;
+
+  return (
+    <>
+      <ChartStatus {...reading} />
+      {chart?.state === "native" ? (
+        <>
+          <StillToDecide policy={chart.policy} />
+          <Accounts chart={chart} canManage={canManage} />
+          <BooksFunds funds={chart.funds} />
+          <Designations chart={chart} canManage={canManage} />
+        </>
+      ) : null}
+    </>
+  );
+}

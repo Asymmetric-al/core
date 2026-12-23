@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { AlertCircle, BookOpen, CircleCheck } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import {
@@ -29,8 +29,9 @@ import {
   OpenPreparation,
   PastPreparations,
 } from "./books-preparation";
-import { stateWords } from "./books-words";
+import { NOT_ALLOWED, stateWords } from "./books-words";
 import { Day, Moment } from "./moment";
+import { ChartStatus, useChart } from "./use-chart";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -74,9 +75,6 @@ const TITLES: Record<
     saved: "The books started, and Asym keeps them now",
   },
 };
-
-const NOT_ALLOWED =
-  "Your active assignment can’t do this. Ask an administrator of this organization.";
 
 type Fate = "stored" | "overtaken" | "unknown";
 
@@ -279,6 +277,27 @@ function NothingChosen({
   );
 }
 
+function PrepareBooks(props: Omit<ComponentProps<typeof BooksForm>, "kinds">) {
+  const reading = useChart();
+
+  return (
+    <>
+      <ChartStatus {...reading} />
+      {reading.chart ? (
+        <BooksForm {...props} kinds={reading.chart.kinds} />
+      ) : (
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={props.onCancel}
+        >
+          Cancel
+        </Button>
+      )}
+    </>
+  );
+}
+
 function BooksContent({
   books,
   canManage,
@@ -384,14 +403,14 @@ function BooksContent({
       {preparing && canManage && !books.refusal ? (
         <>
           <Limits />
-          <BooksForm
+          <PrepareBooks
             books={books}
             pending={change.isPending}
             onPrepare={(next) => change.mutate(next)}
             onCancel={leave}
           >
             {problem}
-          </BooksForm>
+          </PrepareBooks>
         </>
       ) : (
         <>

@@ -28,13 +28,16 @@ import {
   optionOf,
   reasonProblem,
 } from "./books-words";
+import { ChartList } from "./chart-list";
 import { Day, Moment } from "./moment";
+import { ChartStatus, useChart } from "./use-chart";
 
 import type { BooksChange } from "./accounting-api";
 import type {
   AccountingBooks,
   BooksPreparation,
 } from "@asym/api/admin/accounting/answer";
+import type { ChartEntry } from "@asym/api/admin/accounting/native-choices";
 
 export function Limits() {
   const headingId = useId();
@@ -98,6 +101,36 @@ function Answered({ preparation }: { preparation: BooksPreparation }) {
             : null}
         </figcaption>
       </figure>
+    </section>
+  );
+}
+
+function PreparedChart({
+  entries,
+  reading,
+}: {
+  entries: readonly ChartEntry[];
+  reading: ReturnType<typeof useChart>;
+}) {
+  const headingId = useId();
+
+  if (entries.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h3 id={headingId} className="text-sm font-medium">
+        Accounts these books start with
+      </h3>
+      <ChartStatus {...reading} />
+      {reading.chart ? (
+        <ChartList
+          kinds={reading.chart.kinds}
+          entries={entries}
+          keyOf={({ number }) => number}
+        />
+      ) : null}
     </section>
   );
 }
@@ -326,6 +359,7 @@ export function OpenPreparation({
   children?: ReactNode;
 }) {
   const ready = preparation.waitingFor.length === 0;
+  const reading = useChart();
 
   const target = {
     legalEntityId: books.legalEntityId,
@@ -337,11 +371,12 @@ export function OpenPreparation({
       {deciding === null ? children : null}
       <WaitingFor preparation={preparation} />
       <Answered preparation={preparation} />
+      <PreparedChart entries={preparation.answers.chart} reading={reading} />
       <EarlierRecords found={books.earlierActivity} />
       <Limits />
       {canManage && deciding === null ? (
         <div className="flex flex-wrap gap-2">
-          {ready ? (
+          {ready && reading.chart ? (
             <Button onClick={() => onDeciding("approve")}>
               Approve and start
             </Button>

@@ -106,17 +106,31 @@ describe("AL-1041: one way in to Accounting", () => {
   it("gives the page the answer shapes only, never the service", () => {
     const page = [
       "accounting-api.ts",
+      "accounts.tsx",
+      "amounts.ts",
       "books-form.tsx",
+      "books-funds.tsx",
       "books-preparation.tsx",
       "books-words.ts",
       "books.tsx",
+      "change-form.tsx",
+      "chart-fields.tsx",
+      "chart-list.tsx",
+      "chart-words.ts",
+      "designations.tsx",
       "gift-rules-form.tsx",
       "gift-rules-words.ts",
       "gift-rules.tsx",
       "moment.tsx",
+      "native-fields.tsx",
+      "native-words.ts",
       "page-client.tsx",
       "page.tsx",
       "rule-list.tsx",
+      "started-books.tsx",
+      "text-field.tsx",
+      "use-chart-change.tsx",
+      "use-chart.tsx",
     ]
       .map((file) => read(`apps/admin/app/(app)/accounting/${file}`))
       .join("\n");

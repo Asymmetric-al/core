@@ -5,7 +5,7 @@ import type {
   PolicyRules,
 } from "@asym/api/admin/accounting/answer";
 
-export type Choice = keyof PolicyChoices;
+export type Choice = Exclude<keyof PolicyChoices, "nativeBooks">;
 
 export type Answer = (typeof POLICY_ANSWERS)[number];
 

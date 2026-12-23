@@ -1,0 +1,526 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import {
+  centsOf,
+  inDollars,
+  plainAmount,
+  rateOf,
+} from "../../../../../apps/admin/app/(app)/accounting/amounts";
+import { StartedBooks } from "../../../../../apps/admin/app/(app)/accounting/started-books";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  CHART_CHANGED,
+  CHART_REFUSED,
+} from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import type {
+  Account,
+  AccountingChart,
+  Designation,
+} from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
+
+const URL = "/api/admin/accounting/chart";
+
+const SECOND_BANK: Account = {
+  accountId: "cccccccc-0000-4000-8000-000000000000",
+  accountRole: "bank",
+  number: "1010",
+  name: "Field bank",
+  revision: 3,
+  retiredAt: null,
+  kindIsFixed: false,
+};
+
+const RESERVE: Designation = {
+  designationId: "dddddddd-0000-4000-8000-000000000000",
+  revision: 1,
+  name: "Building reserve",
+  amountCents: 500_000,
+  decidedBy: "The board",
+  decidedOn: "2026-03-01",
+  reason: "Minutes of March 1.",
+  recordedAt: "2026-03-02T10:00:00Z",
+  recordedByName: "Ada Finance",
+};
+
+const started: AccountingChart = {
+  ...NO_BOOKS,
+  state: "native",
+  accounts: [...ACCOUNTS, SECOND_BANK],
+  designations: [RESERVE],
+  designatedCents: "500000",
+  funds: [
+    {
+      fundId: "eeeeeeee-0000-4000-8000-000000000000",
+      name: "Clean water",
+      restrictionClass: "purpose_restricted",
+      isActive: true,
+    },
+    {
+      fundId: "eeeeeeee-0000-4000-8000-000000000001",
+      name: "Where most needed",
+      restrictionClass: "unrestricted",
+      isActive: false,
+    },
+  ],
+  policy: { confirmed: true, notDecided: [] },
+};
+
+type Answer = () => Promise<Response>;
+
+const json =
+  (...answer: Parameters<typeof Response.json>): Answer =>
+  () =>
+    Promise.resolve(Response.json(...answer));
+
+const found = (chart: Partial<AccountingChart> = {}) =>
+  json({ state: "found", chart: { ...started, ...chart } });
+
+const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+const applied: Answer = json({
+  outcome: "applied",
+  legalEntityId: ENTITY,
+  accountId: SECOND_BANK.accountId,
+  designationId: RESERVE.designationId,
+  revision: 2,
+});
+
+const answers = { chart: found(), write: applied };
+
+const sentSchema = z.looseObject({ commandId: z.uuid() });
+
+const sent = vi.fn<(route: string, body: z.infer<typeof sentSchema>) => void>();
+
+let client: QueryClient;
+
+beforeEach(() => {
+  answers.chart = found();
+  answers.write = applied;
+  sent.mockReset();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if (init?.method !== "POST") {
+      return answers.chart();
+    }
+
+    sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
+
+    return answers.write();
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+async function show(canManage = true) {
+  const view = render(
+    <QueryClientProvider client={client}>
+      <StartedBooks canManage={canManage} />
+    </QueryClientProvider>,
+  );
+
+  await view.findByRole("heading", { name: "Chart of accounts" });
+
+  return view;
+}
+
+type View = Awaited<ReturnType<typeof show>>;
+
+const click = (view: View, name: string) =>
+  fireEvent.click(view.getByRole("button", { name }));
+
+const type = (view: View, label: string, value: string) =>
+  fireEvent.change(view.getByLabelText(label), { target: { value } });
+
+const focused = (name: string) =>
+  waitFor(() => {
+    expect(document.activeElement?.textContent).toBe(name);
+  });
+
+const reread = () =>
+  act(() => client.invalidateQueries({ queryKey: ["admin", "accounting"] }));
+
+const commandIds = () => sent.mock.calls.map(([, body]) => body.commandId);
+
+const changing = async () => {
+  const view = await show();
+  click(view, "Change Field bank");
+  type(view, "Name", "Kenya bank");
+  type(view, "Why does it change?", "It was renamed.");
+
+  return view;
+};
+
+describe("AL-3702: the accounts of books kept in Asym", () => {
+  it("lists every account under its class, by number, name and use", async () => {
+    const view = await show();
+    const assets = within(view.getByRole("list", { name: "Assets" }));
+
+    expect(
+      assets.getAllByRole("listitem").map(({ textContent }) => textContent),
+    ).toEqual([
+      expect.stringContaining("1000Bank account"),
+      expect.stringContaining("1010Field bankFor: Bank account"),
+    ]);
+    expect(view.container.textContent).not.toMatch(
+      /account_role|contribution_income|quickbooks|xero|qbo/iu,
+    );
+  });
+
+  it("offers to retire an account only while another one has the same use", async () => {
+    const view = await show();
+    expect(
+      view.getByRole("button", { name: "Retire Field bank" }),
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Retire Bills to pay" }),
+    ).toBeNull();
+  });
+
+  it("sends a change with the revision that was shown, then moves focus to the heading", async () => {
+    const view = await changing();
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        { ...SECOND_BANK, name: "Kenya bank", revision: 4 },
+      ],
+    });
+    click(view, "Save account");
+    await view.findByText("Kenya bank");
+    expect(sent.mock.calls).toEqual([
+      [
+        `${URL}/accounts`,
+        {
+          action: "change",
+          legalEntityId: ENTITY,
+          accountId: SECOND_BANK.accountId,
+          expectedRevision: 3,
+          accountRole: "bank",
+          number: "1010",
+          name: "Kenya bank",
+          reason: "It was renamed.",
+          commandId: commandIds()[0],
+        },
+      ],
+    ]);
+    await focused("Chart of accounts");
+  });
+
+  it("sends nothing without a reason or with a number that is taken, and focuses the summary once", async () => {
+    const view = await show();
+    click(view, "Change Field bank");
+    type(view, "Number", "1000");
+    click(view, "Save account");
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("alert");
+    });
+    expect(
+      view.getAllByRole("link").map(({ textContent }) => textContent),
+    ).toEqual([
+      CHART_REFUSED.account_number_taken,
+      CHART_REFUSED.reason_missing,
+    ]);
+    const number = view.getByLabelText("Number");
+    number.focus();
+    type(view, "Number", "1020");
+    await act(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        }),
+    );
+    expect(document.activeElement).toBe(number);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("does not offer another use for an account whose use is fixed", async () => {
+    answers.chart = found({
+      accounts: [...ACCOUNTS, { ...SECOND_BANK, kindIsFixed: true }],
+    });
+    const view = await show();
+    click(view, "Change Field bank");
+    expect(view.queryByLabelText("What is it for?")).toBeNull();
+  });
+
+  it("retires with a reason, and lists the account apart", async () => {
+    const view = await show();
+    click(view, "Retire Field bank");
+    type(view, "Why are you retiring it?", "We closed it.");
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        {
+          ...SECOND_BANK,
+          revision: 4,
+          retiredAt: "2026-12-24T10:00:00Z",
+          kindIsFixed: true,
+        },
+      ],
+    });
+    click(view, "Retire account");
+    await view.findByText("Retired accounts");
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      action: "retire",
+      expectedRevision: 3,
+      reason: "We closed it.",
+    });
+    expect(
+      view.queryByRole("button", { name: "Retire Field bank" }),
+    ).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Change Field bank" }),
+    ).toBeTruthy();
+  });
+
+  it("repeats a lost request exactly, and uses a new one after a refusal", async () => {
+    const view = await changing();
+    answers.write = lost;
+    click(view, "Save account");
+    await view.findByText("We don’t know if the account was changed");
+    answers.write = json(
+      { code: "account_number_taken", error: "Taken." },
+      { status: 409 },
+    );
+    click(view, "Save account");
+    await view.findByText("Your change to the account wasn’t saved");
+    click(view, "Save account");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(3);
+    });
+    const [first, second, third] = commandIds();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it("says that somebody else changed the account first", async () => {
+    const view = await changing();
+    answers.write = lost;
+    answers.chart = found({
+      accounts: [...ACCOUNTS, { ...SECOND_BANK, name: "Theirs", revision: 4 }],
+    });
+    click(view, "Save account");
+    await view.findByText("Your change to the account wasn’t saved");
+    expect(view.getByText(CHART_CHANGED)).toBeTruthy();
+    expect(view.getByText("Theirs")).toBeTruthy();
+    await focused("Chart of accounts");
+  });
+
+  it("says the change was saved when the page can't load it, and repeats it exactly", async () => {
+    const view = await changing();
+    answers.chart = json({ error: "No" }, { status: 503 });
+    click(view, "Save account");
+    await view.findByText("The account was changed");
+    expect(view.queryByRole("form")).toBeNull();
+    click(view, "Change Field bank");
+    type(view, "Name", "Kenya bank");
+    type(view, "Why does it change?", "It was renamed.");
+    click(view, "Save account");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(2);
+    });
+    expect(new Set(commandIds()).size).toBe(1);
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        { ...SECOND_BANK, name: "Kenya bank", revision: 4 },
+      ],
+    });
+    await reread();
+    await waitFor(() => {
+      expect(view.queryByText("The account was changed")).toBeNull();
+    });
+  });
+
+  it("gives people who can only look the accounts and no control", async () => {
+    const view = await show(false);
+    expect(view.queryByRole("button")).toBeNull();
+    expect(
+      view.getByText(/administrators of this organization can change/u),
+    ).toBeTruthy();
+  });
+
+  it("says it could not load, and loads again on request", async () => {
+    answers.chart = json({ error: "No" }, { status: 503 });
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <StartedBooks canManage />
+      </QueryClientProvider>,
+    );
+
+    expect(view.getByRole("status")).toBeTruthy();
+    await view.findByText("Your chart of accounts couldn’t load");
+    expect(view.queryByText("Chart of accounts")).toBeNull();
+    answers.chart = found();
+    click(view, "Try again");
+    await view.findByRole("heading", { name: "Chart of accounts" });
+  });
+
+  it("names the rules that aren't decided yet", async () => {
+    answers.chart = found({
+      policy: { confirmed: true, notDecided: ["wire_fee"] },
+    });
+    const view = await show();
+    expect(view.getByText("Wire fees")).toBeTruthy();
+  });
+});
+
+describe("AL-3702: Giving's Funds beside the books", () => {
+  it("shows each fund as Giving has it, offers no change, and sends donor terms to the gift", async () => {
+    const view = await show();
+    const section = within(view.getByRole("region", { name: "Funds" }));
+    const [water, needed] = section.getAllByRole("listitem");
+    expect(water?.textContent).toBe("Clean waterFor a purpose");
+    expect(needed?.textContent).toBe("Where most neededFor general useClosed");
+    expect(section.queryByRole("button")).toBeNull();
+    expect(
+      section.getByText(
+        /What a donor accepted is kept with each gift, not here/u,
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("AL-3702: what the board set aside", () => {
+  it("says it stays without donor restrictions, with who decided and when", async () => {
+    const view = await show();
+    expect(
+      view.getByText(/stays in net assets without donor restrictions/u),
+    ).toBeTruthy();
+    expect(view.getAllByText("$5,000.00")).toHaveLength(2);
+    expect(view.getByText(/Decided on.*by The board/u)).toBeTruthy();
+  });
+
+  it("records a designation once, with its own words", async () => {
+    answers.chart = found({ designations: [], designatedCents: "0" });
+    const view = await show();
+    expect(view.getByText(/hasn’t set anything aside/u)).toBeTruthy();
+    click(view, "Record designation");
+    type(view, "What is it for?", "Building reserve");
+    type(view, "Amount in U.S. dollars", "0");
+    type(view, "Who decided?", "The board");
+    type(view, "When did they decide?", "2026-12-25");
+    type(
+      view,
+      "What did the board decide, and where is it written?",
+      "Minutes of March 1.",
+    );
+    click(view, "Record designation");
+    expect(
+      view.getAllByRole("link").map(({ textContent }) => textContent),
+    ).toEqual([
+      CHART_REFUSED.designation_amount_invalid,
+      CHART_REFUSED.decided_on_in_the_future,
+    ]);
+    type(view, "Amount in U.S. dollars", "$5,000");
+    type(view, "When did they decide?", "2026-03-01");
+    click(view, "Record designation");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]).toEqual([
+      `${URL}/designations`,
+      {
+        legalEntityId: ENTITY,
+        designationId: null,
+        expectedRevision: 0,
+        name: "Building reserve",
+        amountCents: 500_000,
+        decidedBy: "The board",
+        decidedOn: "2026-03-01",
+        reason: "Minutes of March 1.",
+        commandId: commandIds()[0],
+      },
+    ]);
+  });
+
+  it("ends a designation with zero and keeps the earlier decision", async () => {
+    const view = await show();
+    click(view, "Change Building reserve");
+    type(view, "Amount in U.S. dollars", "0");
+    type(view, "When did they decide?", "2026-02-28");
+    type(
+      view,
+      "What did the board decide, and where is it written?",
+      "It was spent.",
+    );
+    click(view, "Save decision");
+    expect(view.getAllByRole("link")[0]?.textContent).toBe(
+      CHART_REFUSED.decided_on_before_the_last,
+    );
+    type(view, "When did they decide?", "2026-06-01");
+    answers.chart = found({
+      designations: [
+        {
+          ...RESERVE,
+          revision: 2,
+          amountCents: 0,
+          decidedOn: "2026-06-01",
+          reason: "It was spent.",
+        },
+        RESERVE,
+      ],
+      designatedCents: "0",
+    });
+    click(view, "Save decision");
+    await view.findByText("Ended");
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      designationId: RESERVE.designationId,
+      expectedRevision: 1,
+      amountCents: 0,
+    });
+    expect(view.getByText("Building reserve: $5,000.00")).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Change Building reserve" }),
+    ).toBeNull();
+    await focused("What the board set aside");
+  });
+});
+
+describe("AL-3702: amounts as people write them", () => {
+  it.each([
+    ["250", 25_000],
+    ["$1,250.5", 125_050],
+    ["0.07", 7],
+    ["999,999,999,999.99", 99_999_999_999_999],
+  ])("reads %s as whole cents", (text, cents) => {
+    expect(centsOf(text)).toBe(cents);
+  });
+
+  it.each(["", "-1", "1,25", "1.234", "1e3", "ten", "1000000000000"])(
+    "refuses “%s”",
+    (text) => {
+      expect(centsOf(text)).toBeNull();
+    },
+  );
+
+  it("reads a yearly rate below 100 percent, and writes both back exactly", () => {
+    expect(rateOf("4.25%")).toBe(425);
+    expect(rateOf("100")).toBeNull();
+    expect(plainAmount(425)).toBe("4.25");
+    expect(inDollars("9007199254740993007")).toBe("$90,071,992,547,409,930.07");
+  });
+});
