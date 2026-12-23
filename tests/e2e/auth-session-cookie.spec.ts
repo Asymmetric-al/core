@@ -203,14 +203,26 @@ let readsUnderWay = new Set<Request>();
 test.beforeEach(({ page }) => {
   const underWay = new Set<Request>();
   readsUnderWay = underWay;
+  let openingDocument = false;
 
   page.on("request", (request) => {
+    openingDocument ||= request.isNavigationRequest();
+
     if (new URL(request.url()).pathname.startsWith("/api/")) {
       underWay.add(request);
     }
   });
   page.on("requestfinished", (request) => underWay.delete(request));
   page.on("requestfailed", (request) => underWay.delete(request));
+  page.on("framenavigated", (frame) => {
+    if (openingDocument && frame === page.mainFrame()) {
+      for (const request of underWay) {
+        underWay.delete(request);
+      }
+
+      openingDocument = false;
+    }
+  });
 });
 
 test("signed in, no page script can read the session: the cookie is HttpOnly, SameSite=Lax, Path=/ and host-only (on loopback HTTP, so without Secure or __Host-, which the unit suite proves over HTTPS), the page sees only the opaque tab signal, and the person and profile come from Core's route (AL-2671 N6 PR 1)", async ({
