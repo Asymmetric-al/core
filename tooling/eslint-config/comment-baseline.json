@@ -418,7 +418,7 @@
   "packages/api/src/admin/contribution-operations/crm-post-state.ts": 4,
   "packages/api/src/admin/contribution-operations/detail-read-model.ts": 26,
   "packages/api/src/admin/contribution-operations/inline-actions.ts": 4,
-  "packages/api/src/admin/contribution-operations/operations.ts": 8,
+  "packages/api/src/admin/contribution-operations/operations.ts": 6,
   "packages/api/src/admin/contribution-operations/permissions.ts": 3,
   "packages/api/src/admin/contribution-operations/receipt-delivery.ts": 7,
   "packages/api/src/admin/contribution-operations/store.ts": 4,
