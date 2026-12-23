@@ -31,11 +31,6 @@ import type { MissionControlNeedsAttentionGroup } from "@asym/database/hooks";
 
 const VISIBLE_GROUP_COUNT = 3;
 
-/**
- * The needs-attention read returns at most this many open issues, and at most
- * as many waiting receipts beside them (`listContributionNeedsAttention` in
- * packages/api), so a total at the limit may be short of the real queue.
- */
 const NEEDS_ATTENTION_READ_LIMIT = 100;
 
 /**

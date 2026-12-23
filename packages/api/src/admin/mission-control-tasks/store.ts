@@ -218,8 +218,7 @@ async function listGiftsUnderReview(input: {
   return [...gifts.values()];
 }
 
-const WAITING_RECEIPT_ISSUE_TYPE =
-  "receipt_answer_missing" satisfies MissionControlIssueType;
+const WAITING_RECEIPT_ISSUE_TYPE = "receipt_answer_missing";
 
 export async function listContributionNeedsAttention(input: {
   sessionClient: Pick<RequestSessionClient, "from">;
