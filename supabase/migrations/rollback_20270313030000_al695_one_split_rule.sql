@@ -1,4 +1,4 @@
--- Rollback of 20270312040000_al695_one_split_rule.sql (AL-695).
+-- Rollback of 20270313030000_al695_one_split_rule.sql (AL-695).
 -- Restores the three replaced functions with the exact text in force before
 -- (20270178010000, 20270120010000 and 20270268052000), with owners, marks and
 -- grants unchanged, and drops the five new functions. No row changes, posted
