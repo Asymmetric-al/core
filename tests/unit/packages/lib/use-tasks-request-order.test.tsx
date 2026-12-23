@@ -1,115 +1,57 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
-import { useTasks } from "../../../../packages/lib/hooks/use-tasks";
+import { QueryProvider } from "@asym/database/providers";
+import { useDonorTasks, useTaskCounts, useTasks } from "@asym/lib/hooks";
+import type { TaskQuery } from "@asym/lib/hooks/use-tasks";
 
-import type { Task } from "../../../../packages/lib/hooks/use-tasks";
+import { makeTask, serveTaskApi } from "./task-api-server";
 
-const created: Task = {
+const created = makeTask({
   id: "created-task",
   donor_id: "donor-fixture",
   title: "Call partner",
-  task_type: "call",
-  status: "not_started",
-  priority: "none",
-  sort_key: 1,
-  is_auto_generated: false,
-  created_at: "2026-10-05T00:00:00Z",
-  updated_at: "2026-10-05T00:00:00Z",
-};
+});
 
-function pendingResponse() {
-  return Promise.withResolvers<Response>();
-}
-
-function response(tasks: Task[]) {
-  return Response.json(
-    { tasks },
-    {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    },
-  );
-}
-
-const fetchMock = vi.fn<typeof fetch>();
-
-const failures: unknown[] = [];
-let session = Promise.withResolvers<Response>();
-
-async function signIn() {
-  await act(async () => {
-    session.resolve(
-      Response.json({
-        user: { id: "user-1", email: null },
-        profile: {
-          id: "missionary-fixture",
-          user_id: "user-1",
-          email: null,
-          first_name: null,
-          last_name: null,
-          display_name: null,
-          avatar_url: null,
-        },
-      }),
-    );
-    await session.promise;
-  });
-}
-
-async function transport(input: RequestInfo | URL, init?: RequestInit) {
-  try {
-    if (input === "/api/auth/session?profile=1" && init?.method === "GET") {
-      return await session.promise;
-    }
-
-    const method = init?.method;
-
-    const reading =
-      method === "GET" &&
-      (input === "/api/missionary/tasks?" ||
-        input === "/api/missionary/tasks?donorId=donor-fixture");
-
-    if (
-      !reading &&
-      !(
-        (method === "POST" && input === "/api/missionary/tasks") ||
-        (method === "DELETE" && input === "/api/missionary/tasks/next")
-      )
-    ) {
-      throw new Error("Unexpected task request");
-    }
-
-    const reply = await fetchMock(input, init);
-
-    if (!(reply instanceof Response)) {
-      throw new TypeError("Unexpected extra task request");
-    }
-
-    return reply;
-  } catch (error) {
-    failures.push(error);
-    throw error;
-  }
-}
+const OPEN: TaskQuery = { view: "open" };
 
 beforeEach(() => {
-  fetchMock.mockReset();
-  session = Promise.withResolvers<Response>();
-  vi.stubGlobal("fetch", transport);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(toast, "error");
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  assert.deepEqual(failures.splice(0), []);
 });
 
-test("keeps task fields on read and create, and still parses acknowledgements for deletes", async () => {
+function renderOpen() {
+  return renderHook(() => useTasks({ query: OPEN }), {
+    wrapper: QueryProvider,
+  });
+}
+
+function pause() {
+  return act(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      }),
+  );
+}
+
+function failure(error: string) {
+  return Response.json(
+    { error },
+    { status: 500, headers: { "content-type": "text/plain;charset=UTF-8" } },
+  );
+}
+
+test("keeps every field of a task on read, and an unreadable acknowledgement does not count as a delete", async () => {
   const task = {
     ...created,
     sort_key: 0,
@@ -125,266 +67,231 @@ test("keeps task fields on read and create, and still parses acknowledgements fo
     metadata: { attempts: 0 },
   };
 
-  const next = { ...task, id: "next", sort_key: -1, donor: null };
-  fetchMock
-    .mockResolvedValueOnce(Response.json({ tasks: [task] }))
-    .mockResolvedValueOnce(Response.json({ task: next }, { status: 201 }))
-    .mockResolvedValueOnce(new Response("unfinished", { status: 200 }))
-    .mockResolvedValueOnce(Response.json(false));
-  const { result } = renderHook(() => useTasks({ autoFetch: false }));
-  await signIn();
-  await act(() => result.current.refresh());
+  const server = serveTaskApi([task]);
+  const { result } = renderOpen();
+  await waitFor(() => expect(result.current.tasks).toStrictEqual([task]));
+  server.write = () => new Response("unfinished", { status: 200 });
+  await act(async () => {
+    await expect(result.current.deleteTask(task.id)).resolves.toBe(false);
+  });
+  await pause();
   expect(result.current.tasks).toStrictEqual([task]);
-  await act(async () => {
-    await expect(
-      result.current.createTask({
-        title: created.title,
-        task_type: created.task_type,
-        priority: created.priority,
-        status: created.status,
-      }),
-    ).resolves.toStrictEqual(next);
-  });
-  expect(result.current.tasks).toStrictEqual([next, task]);
-  await act(async () => {
-    await expect(result.current.deleteTask(next.id)).resolves.toBe(false);
-  });
-  expect(result.current.tasks).toStrictEqual([next, task]);
-  await act(async () => {
-    await expect(result.current.deleteTask(next.id)).resolves.toBe(true);
-  });
-  expect(result.current.tasks).toStrictEqual([task]);
-});
+  server.write = () => {
+    server.tasks = [];
 
-test("keeps a null donor email and extra fields on a created task", async () => {
-  const task = {
-    ...created,
-    donor: { id: "donor-fixture", name: "Anonymous", email: null, extra: 0 },
-    metadata: { attempts: 0 },
+    return Response.json(false);
   };
 
-  fetchMock.mockResolvedValueOnce(Response.json({ task }, { status: 201 }));
-  const { result } = renderHook(() => useTasks({ autoFetch: false }));
-  await signIn();
-
   await act(async () => {
-    await expect(
-      result.current.createTask({
-        title: created.title,
-        task_type: created.task_type,
-        priority: created.priority,
-        status: created.status,
-      }),
-    ).resolves.toStrictEqual(task);
+    await expect(result.current.deleteTask(task.id)).resolves.toBe(true);
   });
-  expect(result.current.tasks).toStrictEqual([task]);
+  await waitFor(() => expect(result.current.tasks).toStrictEqual([]));
 });
 
-test("does not insert or report success for a create response without a valid task", async () => {
-  fetchMock.mockResolvedValueOnce(
-    Response.json({ task: { ...created, sort_key: "0" } }),
-  );
-  const { result } = renderHook(() => useTasks({ autoFetch: false }));
-  await signIn();
-  await act(async () => {
-    await expect(
-      result.current.createTask({
-        title: created.title,
-        task_type: created.task_type,
-        priority: created.priority,
-        status: created.status,
-      }),
-    ).resolves.toBeNull();
-  });
-  expect(result.current.tasks).toStrictEqual([]);
-});
-
-test("keeps the post-save refresh after auth bootstrap starts the initial fetch", async () => {
-  const older = pendingResponse();
-  const newer = pendingResponse();
-  fetchMock
-    .mockReturnValueOnce(older.promise)
-    .mockReturnValueOnce(newer.promise);
-
-  const { result } = renderHook(() => useTasks({ donorId: "donor-fixture" }));
-
+test("a refresh after a save replaces the first read that is still running, whichever answers last", async () => {
+  const server = serveTaskApi();
+  server.holdReads = true;
+  const { result } = renderOpen();
   expect(result.current.loading).toBe(true);
-  expect(fetchMock).not.toHaveBeenCalled();
-
-  await signIn();
-  expect(fetchMock).toHaveBeenCalledOnce();
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
   let refresh = Promise.resolve();
   act(() => {
     refresh = result.current.refresh();
   });
+  await waitFor(() => expect(server.heldReads).toHaveLength(2));
+  const [older, newer] = server.heldReads;
+  assert.isDefined(older);
+  assert.isDefined(newer);
+  server.tasks = [created];
   await act(async () => {
-    newer.resolve(response([created]));
+    newer.answer();
     await refresh;
   });
-  await act(async () => {
-    older.resolve(response([]));
-  });
-  expect(result.current.filteredTasks.map((task) => task.id)).toEqual([
-    "created-task",
-  ]);
+  server.tasks = [];
+  older.answer();
+  await pause();
+  expect(result.current.tasks.map(({ id }) => id)).toEqual(["created-task"]);
   expect(result.current.loading).toBe(false);
   expect(result.current.error).toBeNull();
 });
 
-test("keeps the newest refresh result when an older empty response arrives last", async () => {
-  const older = pendingResponse();
-  const newer = pendingResponse();
-  fetchMock
-    .mockReturnValueOnce(older.promise)
-    .mockReturnValueOnce(newer.promise);
-
-  const { result } = renderHook(() =>
-    useTasks({ donorId: "donor-fixture", autoFetch: false }),
-  );
-
-  await signIn();
-
-  let first = Promise.resolve();
-  let second = Promise.resolve();
+test("an older failure does not show while the newest refresh is still running", async () => {
+  const server = serveTaskApi([created]);
+  server.holdReads = true;
+  const { result } = renderOpen();
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
+  let refresh = Promise.resolve();
   act(() => {
-    first = result.current.refresh();
-    second = result.current.refresh();
+    refresh = result.current.refresh();
   });
-  await act(async () => {
-    newer.resolve(response([created]));
-    await second;
-  });
-  expect(result.current.filteredTasks.map((task) => task.id)).toEqual([
-    "created-task",
-  ]);
-  await act(async () => {
-    older.resolve(response([]));
-    await first;
-  });
-  expect(result.current.filteredTasks.map((task) => task.id)).toEqual([
-    "created-task",
-  ]);
-  expect(result.current.error).toBeNull();
-  expect(result.current.loading).toBe(false);
-  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/api/missionary/tasks?donorId=donor-fixture",
-    "/api/missionary/tasks?donorId=donor-fixture",
-  ]);
-});
-
-test("ignores an older failure while the newest refresh is pending", async () => {
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  const older = pendingResponse();
-  const newer = pendingResponse();
-  fetchMock
-    .mockReturnValueOnce(older.promise)
-    .mockReturnValueOnce(newer.promise);
-  const { result } = renderHook(() => useTasks({ autoFetch: false }));
-  await signIn();
-  let first = Promise.resolve();
-  let second = Promise.resolve();
-  act(() => {
-    first = result.current.refresh();
-    second = result.current.refresh();
-  });
-  await act(async () => {
-    older.resolve(
-      Response.json(
-        { error: "Older failure" },
-        {
-          status: 500,
-          headers: { "content-type": "text/plain;charset=UTF-8" },
-        },
-      ),
-    );
-    await first;
-  });
+  await waitFor(() => expect(server.heldReads).toHaveLength(2));
+  const [older, newer] = server.heldReads;
+  assert.isDefined(older);
+  assert.isDefined(newer);
+  older.answer(failure("Older failure"));
+  await pause();
   expect(result.current.loading).toBe(true);
   expect(result.current.error).toBeNull();
   await act(async () => {
-    newer.resolve(response([created]));
-    await second;
+    newer.answer();
+    await refresh;
   });
-  expect(result.current.tasks.map((task) => task.id)).toEqual(["created-task"]);
+  await waitFor(() =>
+    expect(result.current.tasks.map(({ id }) => id)).toEqual(["created-task"]),
+  );
   expect(result.current.loading).toBe(false);
 });
 
-test("preserves the newest error when an older success arrives afterward", async () => {
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  const older = pendingResponse();
-  const newer = pendingResponse();
-  fetchMock
-    .mockReturnValueOnce(older.promise)
-    .mockReturnValueOnce(newer.promise);
-  const { result } = renderHook(() => useTasks({ autoFetch: false }));
-  await signIn();
-  let first = Promise.resolve();
-  let second = Promise.resolve();
+test("the newest error stays when an older read succeeds after it", async () => {
+  const server = serveTaskApi([created]);
+  server.holdReads = true;
+  const { result } = renderOpen();
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
+  let refresh = Promise.resolve();
   act(() => {
-    first = result.current.refresh();
-    second = result.current.refresh();
+    refresh = result.current.refresh();
   });
+  await waitFor(() => expect(server.heldReads).toHaveLength(2));
+  const [older, newer] = server.heldReads;
+  assert.isDefined(older);
+  assert.isDefined(newer);
   await act(async () => {
-    newer.resolve(
-      Response.json(
-        { error: "Current failure" },
-        {
-          status: 500,
-          headers: { "content-type": "text/plain;charset=UTF-8" },
-        },
-      ),
-    );
-    await second;
+    newer.answer(failure("Current failure"));
+    await refresh;
   });
-  await act(async () => {
-    older.resolve(response([created]));
-    await first;
-  });
+  older.answer();
+  await pause();
   expect(result.current.tasks).toEqual([]);
   expect(result.current.error).toBe("Current failure");
   expect(result.current.loading).toBe(false);
 });
 
-test("updates the local calendar when the tasks change, not on filter changes", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(2026, 10, 1, 12));
+test("a late answer for a view that was left never replaces the view on screen", async () => {
+  const server = serveTaskApi([
+    created,
+    makeTask({ id: "done", status: "completed" }),
+  ]);
 
-  const due = { ...created, due_date: new Date(2026, 10, 1, 13).toISOString() };
+  server.holdReads = true;
 
-  fetchMock
-    .mockResolvedValueOnce(response([due]))
-    .mockResolvedValueOnce(response([due]));
+  const { result, rerender } = renderHook(
+    ({ query }: { query: TaskQuery }) => useTasks({ query }),
+    { wrapper: QueryProvider, initialProps: { query: OPEN } },
+  );
 
-  const { result } = renderHook(() => useTasks({ autoFetch: false }));
-  await signIn();
-
-  await act(() => result.current.refresh());
-  expect(result.current.stats).toMatchObject({ dueToday: 1, overdue: 0 });
-
-  vi.setSystemTime(new Date(2026, 10, 2, 12));
-  act(() => result.current.setFilters({ search: "Call" }));
-  expect(result.current.stats).toMatchObject({ dueToday: 1, overdue: 0 });
-
-  await act(() => result.current.refresh());
-  expect(result.current.stats).toMatchObject({ dueToday: 0, overdue: 1 });
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
+  rerender({ query: { view: "completed" } });
+  await waitFor(() => expect(server.heldReads).toHaveLength(2));
+  const [open, completed] = server.heldReads;
+  assert.isDefined(open);
+  assert.isDefined(completed);
+  expect(open.signal?.aborted).toBe(true);
+  completed.answer();
+  await waitFor(() =>
+    expect(result.current.tasks.map(({ id }) => id)).toEqual(["done"]),
+  );
+  open.answer();
+  await pause();
+  expect(result.current.tasks.map(({ id }) => id)).toEqual(["done"]);
 });
 
-test("counts a refresh committed after local midnight against the new day", async () => {
+test("a late answer for earlier search words never replaces the rows for the newer words", async () => {
+  const server = serveTaskApi([
+    makeTask({ id: "anna", title: "Call Anna" }),
+    makeTask({ id: "ann-lee", title: "Call Ann Lee" }),
+  ]);
+
+  const { result, rerender } = renderHook(
+    ({ search }: Pick<TaskQuery, "search">) =>
+      useTasks({ query: { view: "open", search } }),
+    { wrapper: QueryProvider, initialProps: {} },
+  );
+
+  await waitFor(() => expect(result.current.tasks).toHaveLength(2));
+  server.holdReads = true;
+  rerender({ search: "ann" });
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
+  expect(result.current.changing).toBe(true);
+  expect(result.current.tasks).toHaveLength(2);
+  rerender({ search: "anna" });
+  await waitFor(() => expect(server.heldReads).toHaveLength(2));
+  server.heldReads[1]?.answer();
+  await waitFor(() =>
+    expect(result.current.tasks.map(({ id }) => id)).toEqual(["anna"]),
+  );
+  server.heldReads[0]?.answer();
+  await pause();
+  expect(result.current.tasks.map(({ id }) => id)).toEqual(["anna"]);
+  expect(result.current.changing).toBe(false);
+});
+
+test("a read that was running when a task was completed cannot bring the task back", async () => {
+  const server = serveTaskApi([created]);
+  const { result } = renderOpen();
+  await waitFor(() => expect(result.current.tasks).toHaveLength(1));
+  server.holdReads = true;
+  act(() => {
+    result.current.refresh().catch(() => undefined);
+  });
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
+  await act(async () => {
+    await expect(result.current.completeTask(created.id)).resolves.toBe(true);
+  });
+  await waitFor(() => expect(result.current.tasks).toEqual([]));
+  server.heldReads[0]?.answer();
+  await pause();
+  expect(result.current.tasks).toEqual([]);
+});
+
+test("a partner's tasks are asked for by partner: the open list, the last completed ones and the counts", async () => {
+  const server = serveTaskApi([
+    created,
+    makeTask({ id: "other", donor_id: "someone-else" }),
+  ]);
+
+  const { result } = renderHook(
+    () => useDonorTasks({ donorId: "donor-fixture" }),
+    { wrapper: QueryProvider },
+  );
+
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.open?.tasks.map(({ id }) => id)).toEqual([
+    "created-task",
+  ]);
+  expect(server.reads).toEqual([
+    "/api/missionary/tasks?view=open&limit=50&donorId=donor-fixture",
+    "/api/missionary/tasks?view=completed&limit=5&donorId=donor-fixture",
+  ]);
+  expect(server.counts[0]).toContain("donorId=donor-fixture");
+});
+
+test("counts a task against the person's own day, and against the new day after their midnight", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 1, 23, 59, 59));
 
-  const due = { ...created, due_date: new Date(2026, 10, 1, 13).toISOString() };
+  const server = serveTaskApi([
+    { ...created, due_date: new Date(2026, 10, 1, 13).toISOString() },
+  ]);
 
-  fetchMock.mockResolvedValueOnce(response([due]));
-
-  const { result } = renderHook(() => useTasks({ autoFetch: false }));
-  await signIn();
-
-  await act(async () => {
-    await result.current.refresh();
-    vi.setSystemTime(new Date(2026, 10, 2, 0, 0, 1));
+  const { result } = renderHook(() => useTaskCounts(), {
+    wrapper: QueryProvider,
   });
 
-  expect(result.current.tasks).toHaveLength(1);
-  expect(result.current.stats).toMatchObject({ dueToday: 0, overdue: 1 });
+  await waitFor(() =>
+    expect(result.current).toMatchObject({ due_today: 1, overdue: 0 }),
+  );
+  vi.setSystemTime(new Date(2026, 10, 2, 0, 0, 1));
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() =>
+    expect(result.current).toMatchObject({ due_today: 0, overdue: 1 }),
+  );
+  const asked = new URL(server.counts.at(-1) ?? "", "https://core.test");
+  expect(asked.searchParams.get("dayStart")).toBe(
+    new Date(2026, 10, 2).toISOString(),
+  );
+  expect(asked.searchParams.get("dayEnd")).toBe(
+    new Date(2026, 10, 3).toISOString(),
+  );
 });

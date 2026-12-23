@@ -35,6 +35,7 @@ import { ProfilePageClient } from "../../../../apps/missionary/app/profile/profi
 import TasksPage from "../../../../apps/missionary/app/tasks/page-client";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
+import { answerTaskRead } from "./task-server";
 
 vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED", "false");
@@ -260,8 +261,10 @@ describe.each(pages)("$name (UI-010)", (page) => {
         return Response.json({ currency: "USD", donations: [] });
       }
 
-      if (path.startsWith("/api/missionary/tasks")) {
-        return Response.json({ tasks: [] });
+      const read = answerTaskRead(path, "GET", []);
+
+      if (read) {
+        return read;
       }
 
       if (path.startsWith("/api/missionary/donors")) {
@@ -383,10 +386,12 @@ describe("useTasks while the session is still being read", () => {
 
       return withProfile();
     });
-    const tasks = Promise.withResolvers<Response>();
+    const tasks = Promise.withResolvers<null>();
     domainAnswer = (path) =>
       path.startsWith("/api/missionary/tasks")
-        ? tasks.promise
+        ? tasks.promise.then(
+            () => answerTaskRead(path, "GET", []) ?? Response.error(),
+          )
         : Response.json({ donors: [], hasMore: false });
     await settle(inWorkspace("/tasks", <TasksPage />));
     const add = screen.getByRole("button", { name: "Add task" });
@@ -402,14 +407,16 @@ describe("useTasks while the session is still being read", () => {
     expect(refresh).toHaveProperty("disabled", false);
     fireEvent.click(screen.getByRole("button", { name: "Add task" }));
     await screen.findByRole("dialog", { name: "Create Task" });
-    await act(async () => tasks.resolve(Response.json({ tasks: [] })));
+    await act(async () => tasks.resolve(null));
   });
 
   it("stays loading rather than settling an empty list (red: loading false with no tasks before the profile arrives)", async () => {
     const pending = Promise.withResolvers<Response>();
     serveSession(() => pending.promise);
 
-    const { result } = renderHook(() => useTasks());
+    const { result } = renderHook(() => useTasks(), {
+      wrapper: QueryProvider,
+    });
 
     await act(async () => {
       await new Promise((resolve) => {

@@ -71,6 +71,7 @@ type Caller = {
   tenant: string;
   assignment: string;
   membershipRole: MembershipRole;
+  isTenantAdmin?: boolean;
 };
 
 describe.skipIf(!ready)(
@@ -95,7 +96,11 @@ describe.skipIf(!ready)(
     };
 
     let heldStaged: string;
-    let callers: Record<"financeA" | "financeB" | "donorA" | "workerA", Caller>;
+
+    let callers: Record<
+      "financeA" | "financeB" | "adminA" | "donorA" | "workerA",
+      Caller
+    >;
 
     async function commit<T>(step: () => Promise<T>) {
       await db.query("BEGIN");
@@ -162,13 +167,20 @@ describe.skipIf(!ready)(
       user: string,
       tenant: string,
       roleName: MembershipRole,
+      isTenantAdmin = false,
     ) {
       return readRowId(
         (
           await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
-           VALUES ($1, $2, $3, $4, true) RETURNING id`,
-            [user, tenant, roleName, roleName === "staff" ? "finance" : null],
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+           VALUES ($1, $2, $3, $4, true, $5) RETURNING id`,
+            [
+              user,
+              tenant,
+              roleName,
+              roleName === "staff" ? "finance" : null,
+              isTenantAdmin,
+            ],
           )
         ).rows[0],
       );
@@ -245,6 +257,7 @@ describe.skipIf(!ready)(
 
       const financeA = await signedIn("finance-a");
       const financeB = await signedIn("finance-b");
+      const adminA = await signedIn("admin-a");
       const donorA = await signedIn("donor-a");
       const workerA = await signedIn("worker-a");
       const shown = await signedIn("shown");
@@ -265,6 +278,13 @@ describe.skipIf(!ready)(
             tenant: fx.B.tenant,
             assignment: await membership(financeB.id, fx.B.tenant, "staff"),
             membershipRole: "staff",
+          },
+          adminA: {
+            login: adminA,
+            tenant: fx.A.tenant,
+            assignment: await membership(adminA.id, fx.A.tenant, "staff", true),
+            membershipRole: "staff",
+            isTenantAdmin: true,
           },
           donorA: {
             login: donorA,
@@ -478,7 +498,7 @@ describe.skipIf(!ready)(
           role: caller.membershipRole,
           staffRole: caller.membershipRole === "staff" ? "finance" : null,
           isActive: true,
-          isTenantAdmin: false,
+          isTenantAdmin: caller.isTenantAdmin ?? false,
         },
       ],
       assignment: {
@@ -488,7 +508,7 @@ describe.skipIf(!ready)(
         revision: "1",
         membershipRole: caller.membershipRole,
         staffRole: caller.membershipRole === "staff" ? "finance" : null,
-        isTenantAdmin: false,
+        isTenantAdmin: caller.isTenantAdmin ?? false,
       },
     });
 
@@ -1069,15 +1089,16 @@ describe.skipIf(!ready)(
         ["_", "_lit", "Xlit"],
         ["%", "%pct", "Xpct"],
       ])(
-        "a search for a payment intent holding a literal %s returns exactly that gift, never the gift that matches only if it were a wildcard; B's list is unchanged",
+        "an administrator's search for a payment intent holding a literal %s returns exactly that gift, never the gift that matches only if it were a wildcard, and finance, without contributions.use_provider_actions, finds no gift by it; B's list is unchanged",
         async (_character, literal, wildcardOnlyIntent) => {
           const before = await listOfB();
 
-          const found = await listBody(
-            callers.financeA,
-            `limit=100&q=${encodeURIComponent(`pi_${intent}${literal}`)}`,
-          );
+          const query = `limit=100&q=${encodeURIComponent(`pi_${intent}${literal}`)}`;
+          const found = await listBody(callers.adminA, query);
+          const withoutTheCapability = await listBody(callers.financeA, query);
 
+          expect(withoutTheCapability.status).toBe(200);
+          expect(withoutTheCapability.body.rows).toEqual([]);
           expect(found.status).toBe(200);
           expect(found.body.rows.map((row) => readRowId(row))).toEqual([
             giftByIntent[literal],

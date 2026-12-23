@@ -1211,7 +1211,6 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           donors: donorIds,
           funds: fundIds,
           missionaries: workerIds,
-          "sync-failures": syncIds,
         }[slice];
 
         expect(body.rows.map((row) => row.id)).toContain(ids[0]);
@@ -1227,34 +1226,6 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           }[slice],
         });
         expect(readColumn(body, "completeness", "complete")).toBe(true);
-
-        expect(privilegedRead).not.toHaveBeenCalled();
-      },
-    );
-
-    it.each(["sync-failures"] as const)(
-      "scopes the %s report to the active staff assignment",
-      async (slice) => {
-        const path = `/api/admin/crm/reports?slice=${slice}&dateFrom=2038-01-10&dateTo=2038-01-10`;
-        const denied = await report(request(path, sole, tenantB));
-        expect(denied.status).toBe(401);
-        expect(denied.headers.has("x-asym-scope-refused")).toBe(true);
-        const res = await report(request(path));
-        expect(res.status).toBe(200);
-
-        const body = z
-          .looseObject({ rows: z.array(identified) })
-          .parse(await res.json());
-
-        const ids = {
-          donors: donorIds,
-          funds: fundIds,
-          missionaries: workerIds,
-          "sync-failures": syncIds,
-        }[slice];
-
-        expect(body.rows.map((row) => row.id)).toContain(ids[0]);
-        expect(JSON.stringify(body)).not.toContain(ids.at(-1));
 
         expect(privilegedRead).not.toHaveBeenCalled();
       },
@@ -1340,7 +1311,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(exportAudit).toMatchObject({
             tenant_id: tenantA,
             user_id: dualUser,
-            details: { anonymousGroups: 1, rowCount: 3 },
+            details: { rowCount: 3 },
           });
 
           const details = z
@@ -1348,7 +1319,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             .parse(readRequiredRow(exportAudit).details);
 
           expect(details.groupIds.sort()).toEqual(
-            [ids[0], ids[2]].map((id) => `donors:${id}`).sort(),
+            [ids[0], ids[2], ...(finance ? [] : ["unassigned"])]
+              .map((id) => `donors:${id}`)
+              .sort(),
           );
           const serializedDetails = JSON.stringify(details);
           expect(serializedDetails).not.toContain(ids[1]);
@@ -1356,7 +1329,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(details).toEqual({
             filters: ["dateFrom", "dateTo"],
             groupIds: details.groupIds,
-            anonymousGroups: 1,
+            anonymousGroups: finance ? 1 : undefined,
             rowCount: 3,
           });
 
@@ -1645,7 +1618,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           const body = reportRows.parse(await res.json());
           expect(body.completeness.complete).toBe(false);
           expect(body.rows.map((row) => row.label)).toEqual([
-            slice === "funds" ? "Unnamed fund" : "Unassigned",
+            slice === "funds" ? "Unnamed fund" : "Unnamed missionary",
           ]);
           const before = await exportAuditCount();
 

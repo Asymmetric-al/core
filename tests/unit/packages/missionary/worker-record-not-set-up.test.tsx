@@ -10,7 +10,9 @@ import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { useDonationMetrics } from "@asym/lib/hooks/use-donation-metrics";
+import { QueryProvider } from "@asym/database/providers";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
+import { isTaskCountsRead } from "../../apps/missionary/task-server";
 
 import { parseJsonResponse } from "../../../../packages/database/http/parse-json-response";
 import { jsonValueSchema } from "../../../../packages/database/types/json";
@@ -38,13 +40,13 @@ const answer = (status: number, body: unknown) =>
 
 const failures: unknown[] = [];
 
-function workspaceRequests(path: string) {
-  const sent = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+function workspaceRequests(path: string, alsoTasks = false) {
+  const sent = vi.fn(async (input: string, init?: RequestInit) => {
     try {
       if (
         input === "/api/auth/session?profile=1" &&
         init?.method === "GET" &&
-        path === "/api/missionary/tasks?"
+        alsoTasks
       ) {
         return Response.json({
           user: { id: "user-1", email: null },
@@ -60,7 +62,9 @@ function workspaceRequests(path: string) {
         });
       }
 
-      expect(input).toBe(path);
+      const isCounts = alsoTasks && isTaskCountsRead(input, init?.method);
+
+      expect(isCounts || input === path, `Asked for ${path}`).toBe(true);
       expect(init?.method ?? "GET").toBe("GET");
 
       return answer(409, NOT_SET_UP_BODY);
@@ -77,6 +81,7 @@ function workspaceRequests(path: string) {
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   assert.deepEqual(failures.splice(0), []);
@@ -101,9 +106,14 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
 
   it("the tasks hook says the workspace is not set up instead of offering no tasks (red: the hook has no such state)", async () => {
     vi.spyOn(console, "error").mockReturnValue(undefined);
-    const sent = workspaceRequests("/api/missionary/tasks?");
-    const { result } = renderHook(() => useTasks());
-    await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+
+    const sent = workspaceRequests(
+      "/api/missionary/tasks?view=board&limit=25",
+      true,
+    );
+
+    const { result } = renderHook(() => useTasks(), { wrapper: QueryProvider });
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.notSetUp).toBe(true);
     expect(result.current.tasks).toEqual([]);

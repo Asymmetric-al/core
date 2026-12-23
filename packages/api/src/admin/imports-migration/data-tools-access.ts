@@ -1,0 +1,221 @@
+import { keysOfLevel, SENSITIVE_KEYS } from "./data-tools-levels";
+import type {
+  DataToolsKey,
+  DataToolsLevel,
+  SensitiveKey,
+} from "./data-tools-levels";
+import { identifier } from "./telemetry";
+import type { Identifier } from "./telemetry";
+
+export interface AccessSubject {
+  readonly tenantId: Identifier;
+  readonly personId: Identifier;
+}
+
+export type OwnerPermission =
+  | "clearance"
+  | "record_contributions"
+  | "correct_giving_history"
+  | "create_fields";
+
+export type HeldPermission = DataToolsKey | OwnerPermission | "asym_legal_hold";
+
+export interface AccessGrant {
+  readonly tenantId: string;
+  readonly gives:
+    | { readonly level: DataToolsLevel }
+    | { readonly permission: HeldPermission };
+  readonly endsAt: Date | null;
+  readonly revoked: boolean;
+}
+
+export type ModuleAnswer =
+  | { readonly module: "absent" }
+  | {
+      readonly module: "present";
+      readonly identity: "member" | "asym";
+      readonly grants: readonly AccessGrant[];
+    };
+
+export interface SensitiveUse extends AccessSubject {
+  readonly key: SensitiveKey;
+  readonly usedAt: Date;
+}
+
+export interface AccessPorts {
+  readonly now: () => Date;
+  readonly readAccess: (subject: AccessSubject) => Promise<ModuleAnswer>;
+  readonly recordSensitiveUse: (use: SensitiveUse) => Promise<void>;
+}
+
+export interface AccessNeed {
+  readonly key: DataToolsKey;
+  readonly also?: readonly OwnerPermission[];
+}
+
+export type AccessRefusal =
+  | "module_absent"
+  | "service_unavailable"
+  | "not_held";
+
+export type AccessDecision =
+  | { readonly allowed: true; readonly endsAt: Date | null }
+  | { readonly allowed: false; readonly reason: AccessRefusal };
+
+export const SWITCH_DECISIONS = {
+  start_switch: [],
+  census_answer: [],
+  disposition: [],
+  attestation: [],
+  plan_decision: [],
+  match_decision: [],
+  reconciliation_control: [],
+  reconciliation_sign_off: [],
+  commit: [],
+  tail_closure: [],
+  decommission: [],
+  reassign_lead: [],
+  practice_copy: [],
+  legal_hold: [],
+  narrowing: ["clearance"],
+  money_commit: ["record_contributions"],
+  history_correction: ["correct_giving_history"],
+  field_creation: ["create_fields"],
+} as const satisfies Readonly<Record<string, readonly OwnerPermission[]>>;
+
+export type SwitchDecision = keyof typeof SWITCH_DECISIONS;
+
+export const switchDecision = (decision: SwitchDecision): AccessNeed => ({
+  key: "imports.switch",
+  also: SWITCH_DECISIONS[decision],
+});
+
+export const accessSubject = (auth: {
+  readonly tenantId: string;
+  readonly profileId: string;
+}): AccessSubject => ({
+  tenantId: identifier(auth.tenantId),
+  personId: identifier(auth.profileId),
+});
+
+const MODULE_NOT_DELIVERED: AccessPorts = {
+  now: () => new Date(),
+  readAccess: async () => await Promise.resolve({ module: "absent" }),
+  recordSensitiveUse: async () => {
+    await Promise.reject(new Error("Phase 12 has no Data Tools audit yet."));
+  },
+};
+
+const refuse = (reason: AccessRefusal): AccessDecision => ({
+  allowed: false,
+  reason,
+});
+
+const givesPermission = (
+  { gives }: AccessGrant,
+  permission: HeldPermission,
+): boolean =>
+  "level" in gives
+    ? keysOfLevel(gives.level).some((key) => key === permission)
+    : gives.permission === permission;
+
+const sensitiveKey = (key: DataToolsKey): SensitiveKey | undefined =>
+  SENSITIVE_KEYS.find((sensitive) => sensitive === key);
+
+function lastEnd(grants: readonly AccessGrant[]): Date | null {
+  const ends = grants.flatMap(({ endsAt }) => endsAt?.getTime() ?? []);
+
+  return ends.length < grants.length ? null : new Date(Math.max(...ends));
+}
+
+export function createDataToolsAccess(
+  ports: AccessPorts = MODULE_NOT_DELIVERED,
+) {
+  const answer = async (
+    subject: AccessSubject,
+    identity: "member" | "asym",
+    permissions: readonly HeldPermission[],
+  ): Promise<AccessDecision> => {
+    let found: ModuleAnswer;
+
+    try {
+      found = await ports.readAccess(subject);
+    } catch {
+      return refuse("service_unavailable");
+    }
+
+    if (found.module === "absent") {
+      return refuse("module_absent");
+    }
+
+    if (found.identity !== identity) {
+      return refuse("not_held");
+    }
+
+    const now = ports.now();
+
+    const live = found.grants.filter(
+      ({ tenantId, revoked, endsAt }) =>
+        tenantId === subject.tenantId &&
+        !revoked &&
+        (endsAt === null || endsAt > now),
+    );
+
+    let endsAt: Date | null = null;
+
+    for (const permission of permissions) {
+      const held = live.filter((grant) => givesPermission(grant, permission));
+
+      if (held.length === 0) {
+        return refuse("not_held");
+      }
+
+      const end = lastEnd(held);
+
+      if (end !== null && (endsAt === null || end < endsAt)) {
+        endsAt = end;
+      }
+    }
+
+    return { allowed: true, endsAt };
+  };
+
+  const decide = async (
+    subject: AccessSubject,
+    { key, also = [] }: AccessNeed,
+  ): Promise<AccessDecision> => await answer(subject, "member", [key, ...also]);
+
+  return {
+    decide,
+
+    async use(
+      subject: AccessSubject,
+      need: AccessNeed,
+    ): Promise<AccessDecision> {
+      const decision = await decide(subject, need);
+      const key = sensitiveKey(need.key);
+
+      if (!decision.allowed || key === undefined) {
+        return decision;
+      }
+
+      try {
+        await ports.recordSensitiveUse({
+          tenantId: subject.tenantId,
+          personId: subject.personId,
+          key,
+          usedAt: ports.now(),
+        });
+      } catch {
+        return refuse("service_unavailable");
+      }
+
+      return decision;
+    },
+
+    decideAsymLegalHold: async (
+      subject: AccessSubject,
+    ): Promise<AccessDecision> =>
+      await answer(subject, "asym", ["asym_legal_hold"]),
+  };
+}

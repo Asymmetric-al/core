@@ -6,8 +6,14 @@ import type {
 } from "@asym/database/types";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffReportAnswer } from "./staff-report-document";
+import {
+  staffGiftReaderResponse,
+  staffGiftReaderRows,
+} from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -381,6 +387,15 @@ function applyReadFilters(
   }
 }
 
+export function ownRows(tables: Record<string, Row[]>, tenant: string) {
+  return Object.fromEntries(
+    Object.entries(tables).map(([name, rows]) => [
+      name,
+      rows.filter((row) => (row.tenant_id ?? tenant) === tenant),
+    ]),
+  );
+}
+
 export function createCallerClient(
   tables: Record<string, Row[]>,
   callerTenant: string = TENANT,
@@ -391,24 +406,25 @@ export function createCallerClient(
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
 
-  const client = createFakeSupabaseClient(async (input) => {
+  const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = z.string().parse(pathname.split("/").at(-1));
-    let table = name;
 
     if (pathname.includes("/rpc/")) {
       rpcCalls.push(name);
 
-      if (name !== "posted_gift_effective_lines_for_staff") {
+      if (name !== "staff_giving_report_snapshot") {
         throw new Error(`Unexpected rpc ${name}`);
       }
 
-      table = "posted_gift_effective_lines";
-    } else {
-      fromCalls.push(name);
+      return staffReportAnswer(
+        ownRows(tables, callerTenant),
+        await parsePostgrestJsonBody(init, z.json()),
+      );
     }
 
-    const query = new QueryBuilder(ownTenant(tables[table] ?? []));
+    fromCalls.push(name);
+    const query = new QueryBuilder(ownTenant(tables[name] ?? []));
     applyReadFilters(query, searchParams);
 
     return Response.json((await query).data);
@@ -666,6 +682,9 @@ export function contributionListRows(
     intake_first_name: row.intake_first_name ?? null,
     intake_last_name: row.intake_last_name ?? null,
     intake_email: row.intake_email ?? null,
+    has_provider_charge:
+      (row.stripe_charge_id ?? "") !== "" ||
+      (row.stripe_payment_intent_id ?? "") !== "",
   }));
 }
 
@@ -673,6 +692,7 @@ export function strictReadFetch(
   tables: Record<string, Row[]>,
   onSelect?: (name: string, columns: string) => void,
   rpc?: (name: string, params: Row) => Promise<Response>,
+  tenantId: string | null = null,
 ): typeof fetch {
   return async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
@@ -702,13 +722,25 @@ export function strictReadFetch(
       return Response.json(error ?? data, { status: error ? 400 : 200 });
     }
 
-    if (pathname.includes("/rpc/") && rpc) {
-      return await rpc(
+    if (pathname.includes("/rpc/")) {
+      const params = z
+        .record(z.string(), z.json())
+        .parse(await new Request(input, init).json());
+
+      const gifts = staffGiftReaderRows(
         table,
-        z
-          .record(z.string(), z.json())
-          .parse(await new Request(input, init).json()),
+        params,
+        tables,
+        new Headers(init?.headers).get("x-asym-tenant") ?? tenantId,
       );
+
+      if (gifts) {
+        return staffGiftReaderResponse(gifts, init?.headers);
+      }
+
+      if (rpc) {
+        return await rpc(table, params);
+      }
     }
 
     if (init?.method !== "GET" || !tables[table]) {
@@ -912,6 +944,7 @@ export const POSTED_LINES: Row[] = [
   line({
     posted_gift_id: POSTED_ZEROED,
     fund_id: ORG_BUILDING,
+    currency: "eur",
     effective_amount_cents: 0,
   }),
   line({
@@ -933,44 +966,13 @@ export const POSTED_LINES: Row[] = [
   }),
 ];
 
-export const STAGED_GIFTS: Row[] = [
+export const FUNDS_AWAITING_REVIEW: Row[] = [
   {
-    id: "ffffffff-0000-4000-8000-000000000001",
     tenant_id: TENANT,
-    status: "needs_review",
-    intake_format: "line_based",
-    currency: "usd",
-  },
-  {
-    id: "ffffffff-0000-4000-8000-000000000002",
-    tenant_id: TENANT,
-    status: "posted",
-    intake_format: "line_based",
-    currency: "usd",
-  },
-];
-
-export const STAGED_ALLOCATIONS: Row[] = [
-  {
-    id: "alloc-1",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000001",
     fund_id: ORG_GENERAL,
-    amount: 700,
-  },
-  {
-    id: "alloc-2",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000001",
-    fund_id: FEE_COVER,
-    amount: 100,
-  },
-  {
-    id: "alloc-3",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000002",
-    fund_id: ORG_GENERAL,
-    amount: 900,
+    gift_count: 1,
+    amount_cents: 700,
+    currencies: ["usd"],
   },
 ];
 
@@ -996,6 +998,7 @@ export const POSTED_GIFTS: Row[] = [
 export function givingTables() {
   return {
     funds: FUNDS,
+    missionaries: [],
     donations: [
       LEGACY_SPLIT,
       LEGACY_MOVED,
@@ -1006,8 +1009,7 @@ export function givingTables() {
     contribution_adjustments: ADJUSTMENTS,
     posted_gift_effective_lines: POSTED_LINES,
     posted_gifts: POSTED_GIFTS,
-    staged_gifts: STAGED_GIFTS,
-    staged_gift_allocations: STAGED_ALLOCATIONS,
+    staff_organization_funds_awaiting_review: FUNDS_AWAITING_REVIEW,
     donors: [],
   };
 }

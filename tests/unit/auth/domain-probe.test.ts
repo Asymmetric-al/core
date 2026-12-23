@@ -61,12 +61,22 @@ beforeEach(() => {
           ((lookup && Object.keys(args).length === 1) ||
             (admission &&
               "p_path" in args &&
-              args.p_path === "/about-us" &&
+              (args.p_path === "/about-us" || args.p_path === null) &&
               Object.keys(args).length === 2))
         ) {
           state.resolveCalls += 1;
 
-          return Response.json(state.resolveRows);
+          const statusOnly = "p_path" in args && args.p_path === null;
+
+          return Response.json(
+            statusOnly
+              ? state.resolveRows.map((row) => ({
+                  ...row,
+                  release_id: null,
+                  listed: null,
+                }))
+              : state.resolveRows,
+          );
         }
       }
 
@@ -415,7 +425,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     [undefined, undefined],
     [undefined, "1"],
   ] as const)(
-    "with public releases %s and paths %s, the sign-in paths on an organization's name answer 404 no-store with no session cookie before any admission call or name lookup",
+    "with public releases %s and paths %s, the sign-in paths on an organization's name answer the empty 404 before any admission call or name lookup, but with releases on a page address goes to the Site's not-found page after one admission call; none reads a session or sets a cookie",
     async (releases, paths) => {
       vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
@@ -441,13 +451,17 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
             },
       ];
 
-      for (const [method, pathname] of [
-        ["GET", "/Login"],
-        ["GET", "/login"],
-        ["GET", "/auth/callback"],
-        ["POST", "/api/auth/sign-in"],
-        ["GET", "/donor-dashboard"],
+      for (const [method, pathname, isPage] of [
+        ["GET", "/Login", true],
+        ["GET", "/login", true],
+        ["GET", "/auth/callback", false],
+        ["POST", "/api/auth/sign-in", false],
+        ["POST", "/login", false],
+        ["GET", "/donor-dashboard", true],
       ] as const) {
+        const showsSitePage = releases === "true" && isPage;
+        state.resolveCalls = 0;
+
         const res = await donorProxy(
           new NextRequest(`https://${HOST}${pathname}`, {
             method,
@@ -455,13 +469,24 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
           }),
         );
 
-        expect(res.status, `${method} ${pathname}`).toBe(404);
+        expect(res.status, `${method} ${pathname}`).toBe(
+          showsSitePage ? 200 : 404,
+        );
         expect(res.headers.get("cache-control"), pathname).toBe("no-store");
         expect(res.headers.get("set-cookie"), pathname).toBeNull();
+        expect(state.resolveCalls, `${method} ${pathname}`).toBe(
+          showsSitePage ? 1 : 0,
+        );
+        expect(
+          res.headers
+            .get("x-middleware-rewrite")
+            ?.endsWith("/help/site-not-found") ?? false,
+          `${method} ${pathname}`,
+        ).toBe(showsSitePage);
       }
 
-      expect(state.resolveCalls).toBe(0);
       expect(state.sessionReads).toBe(0);
+      state.resolveCalls = 0;
       const lookedUp = releases === "true" ? "/about-us" : "/cookies";
 
       const page = await donorProxy(

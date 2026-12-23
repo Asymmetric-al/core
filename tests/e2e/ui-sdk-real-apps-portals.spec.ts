@@ -647,6 +647,7 @@ function portalSnapshot(profile: {
       preferredLanguage: "en",
       doNotContact: false,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {},
       address: null,
       stripeCustomerConfigured: false,
@@ -1670,8 +1671,28 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     expect(collected.hydration, "hydration errors").toEqual([]);
   });
 
+  async function stubTaskCounts(page: Page) {
+    await page.route(
+      (url) => url.pathname === "/api/missionary/tasks/counts",
+      (route) =>
+        json(route, {
+          by_status: {
+            not_started: 2,
+            in_progress: 1,
+            waiting: 0,
+            completed: 1,
+            deferred: 0,
+          },
+          overdue: 0,
+          due_today: 0,
+          oldest_overdue: null,
+        }),
+    );
+  }
+
   async function stubTasks(page: Page) {
     const patches: Captured[] = [];
+    let tasks = TASKS;
     await page.route(
       (url) => url.pathname === "/api/missionary/tasks",
       (route) => {
@@ -1685,8 +1706,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
         return json(route, {
           tasks: donorId
-            ? TASKS.filter((item) => item.donor_id === donorId)
-            : TASKS,
+            ? tasks.filter((item) => item.donor_id === donorId)
+            : tasks,
         });
       },
     );
@@ -1703,11 +1724,14 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         const body = requestBody(route);
         const parsedPatch = taskPatchSchema.parse(body);
         patches.push({ method: "PATCH", url: request.url(), body });
-        const current = TASKS.find((item) => item.id === id);
+        tasks = tasks.map((item) =>
+          item.id === id ? { ...item, ...parsedPatch } : item,
+        );
 
-        return json(route, { task: { ...current, ...parsedPatch } });
+        return json(route, { task: tasks.find((item) => item.id === id) });
       },
     );
+    await stubTaskCounts(page);
 
     return patches;
   }
@@ -1773,6 +1797,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await page.route("**/api/missionary/portal", (route) =>
         json(route, { portal: { tasks: [], support: null } }),
       );
+      await stubTaskCounts(page);
     });
 
     test("Giving page keeps one set of actions in reach and leaves the focused fields tappable", async ({

@@ -201,6 +201,50 @@ describe("AL-2681 WP8d PR 2: the Home organization-funds strip", () => {
       view.queryByRole("region", { name: "Organization funds" }),
     ).toBeNull();
     expect(view.getByRole("region", { name: "Quick actions" })).toBeTruthy();
+    expect(view.queryByText(/organization funds/i)).toBeNull();
+  });
+
+  it("shows the pinned cards, and no error, when the server couldn't read the gifts awaiting review", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary(FUNDS.map((entry) => ({ ...entry, awaitingReview: null }))),
+      ),
+    );
+    const view = showHome(["admin.reports.view"]);
+
+    const strip = await view.findByRole("region", {
+      name: "Organization funds",
+    });
+
+    expect(strip.querySelectorAll('[data-slot="metric-card"]')).toHaveLength(2);
+    expect(strip.textContent).toContain("$10,000.00");
+    expect(
+      view.queryByText("Couldn’t load the pinned organization funds."),
+    ).toBeNull();
+  });
+
+  it("shows no error line when a later read fails and the last one found nothing pinned", async () => {
+    client.setDefaultOptions({ queries: { retry: false } });
+    client.setQueryData(summaryKey, summary([fund("general", "General Fund")]));
+    summaryCalls.mockResolvedValue(new Response(null, { status: 503 }));
+    const view = showHome(["admin.reports.view"]);
+    await client.invalidateQueries({ queryKey: summaryKey });
+    await waitFor(() =>
+      expect(client.getQueryState(summaryKey)?.status).toBe("error"),
+    );
+
+    expect(view.getByRole("region", { name: "Quick actions" })).toBeTruthy();
+    expect(view.queryByText(/organization funds/i)).toBeNull();
+  });
+
+  it("still says so when the funds were never read, because a pin may be missing from the page", async () => {
+    client.setDefaultOptions({ queries: { retry: false } });
+    summaryCalls.mockResolvedValue(new Response(null, { status: 503 }));
+    const view = showHome(["admin.reports.view"]);
+
+    await expect(
+      view.findByText("Couldn’t load the pinned organization funds."),
+    ).resolves.toBeTruthy();
   });
 });
 
@@ -250,6 +294,26 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     assert.isDefined(option1);
     fireEvent.click(option1);
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
+  });
+
+  it("says a fund's giving covers only recent gifts when the summary is incomplete", async () => {
+    const whole = await openSearch(["admin.reports.view"]);
+    expect(
+      (await whole.view.findByRole("option", { name: /Building Fund/ }))
+        .textContent,
+    ).toContain("$10,000.00 all time");
+    cleanup();
+    client.clear();
+
+    const capped = summary(FUNDS);
+    capped.completeness.complete = false;
+    summaryCalls.mockResolvedValueOnce(Response.json(capped));
+
+    const { view } = await openSearch(["admin.reports.view"]);
+
+    expect(
+      (await view.findByRole("option", { name: /Building Fund/ })).textContent,
+    ).toContain("$10,000.00 in the most recent gifts");
   });
 
   it("ranks a matching page ahead of a pinned fund prefix and restores pins on clear", async () => {

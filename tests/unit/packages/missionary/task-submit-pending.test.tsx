@@ -133,9 +133,9 @@ test.each([
     // The route takes the missionary from the resolved assignment, so the
     // body names the task and never the missionary.
 
-    const expectedBody: unknown = expect.objectContaining({
-      title: task.title,
-    });
+    const expectedBody: unknown = expect.objectContaining(
+      editing ? { status: task.status } : { title: task.title },
+    );
 
     expect(mutation.write).toHaveBeenCalledExactlyOnceWith({
       method: editing ? "PATCH" : "POST",
