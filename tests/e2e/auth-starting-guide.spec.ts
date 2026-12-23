@@ -9,6 +9,7 @@ import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
   createPerson,
   deletePerson,
+  documentScopeHeaders,
   DEMO,
   signIn,
   withOwner,
@@ -394,8 +395,12 @@ test.describe("AL-2147: staff offer a starting guide and a missionary reads it",
       page.getByText("No access to the starting guide"),
     ).toBeVisible();
     await expect(page.getByLabel("Title", { exact: true })).toHaveCount(0);
-    await expect(
-      page.getByRole("link", { name: "Starting guide", exact: true }),
-    ).toHaveCount(0);
+    await expect(page.locator(`a[href$="${staffRoute}"]`)).toHaveCount(0);
+
+    const refused = await page.request.get("/api/admin/starting-guide", {
+      headers: await documentScopeHeaders(page),
+    });
+
+    expect(refused.status()).toBe(403);
   });
 });

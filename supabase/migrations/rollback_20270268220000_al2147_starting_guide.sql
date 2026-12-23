@@ -26,8 +26,8 @@ DROP FUNCTION tenant_guard.save_workspace_guide_draft(UUID, JSONB, BIGINT, UUID)
 DROP FUNCTION tenant_guard.publish_workspace_guide(UUID, BIGINT, UUID, UUID);
 DROP FUNCTION tenant_guard.disable_workspace_guide(UUID, BIGINT, UUID, UUID);
 DROP FUNCTION tenant_guard.read_offered_starting_guide(UUID);
-DROP FUNCTION tenant_guard.hold_workspace_guide(tenant_guard.command_context);
 RESET ROLE;
+DROP FUNCTION tenant_guard.hold_workspace_guide(tenant_guard.command_context);
 DROP FUNCTION private.workspace_guide_standing(UUID);
 DELETE FROM public.field_policies
  WHERE record_type IN ('workspace_guides', 'workspace_guide_releases', 'workspace_guide_disables');

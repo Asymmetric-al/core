@@ -4,7 +4,7 @@
 | -------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.workspace_guide_content_problem(jsonb, boolean)`            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.workspace_guide_standing(uuid)`                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `tenant_guard.hold_workspace_guide(tenant_guard.command_context)`    | INVOKER  | `tenant_guard` (owner)                  |
+| `tenant_guard.hold_workspace_guide(tenant_guard.command_context)`    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.read_workspace_guide(uuid)`                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.save_workspace_guide_draft(uuid, jsonb, bigint, uuid)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.publish_workspace_guide(uuid, bigint, uuid, uuid)`     | DEFINER  | `tenant_guard` (owner), `authenticated` |

@@ -243,9 +243,6 @@ REVOKE ALL ON FUNCTION private.workspace_guide_standing(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.workspace_guide_standing(UUID) TO tenant_guard;
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
 CREATE FUNCTION tenant_guard.hold_workspace_guide(p_ctx tenant_guard.command_context)
 RETURNS VOID
 LANGUAGE plpgsql
@@ -285,8 +282,13 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.hold_workspace_guide(tenant_guard.command_context) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.hold_workspace_guide(tenant_guard.command_context)
   FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.hold_workspace_guide(tenant_guard.command_context) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.read_workspace_guide(
   p_tenant_id UUID
