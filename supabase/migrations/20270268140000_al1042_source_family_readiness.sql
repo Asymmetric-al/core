@@ -7,7 +7,12 @@
 --    credit adjustments (Phase 14), frozen Deposit Groups (Phase 15) and the
 --    expense handoff (Phase 21, whose occurrence catalog D18 closes). Each
 --    names its owner, the one contract version Core supports and the
---    occurrence types it may offer. A new family is a new migration.
+--    occurrence types it may offer. A new family is a new migration, and a
+--    declaration may name only types in this list, so a new type ships with
+--    the migration that extends it. The four expense types without a prefix
+--    are D18's launch catalog. phase21_d16.cause_linked_correction@1 corrects
+--    only a phase21_d16 predecessor; every other expense correction is
+--    expense_accounting_correction.
 -- 2. private.accounting_source_readiness_changes: what a producer declared for
 --    one tenant, Legal Entity and family. A change is a new row, so the newest
 --    row is the current record and the rows before it are the evidence of
@@ -16,27 +21,32 @@
 --    row. There is no second copy in public.audit_logs, which every staff
 --    member of the organization can read.
 -- 3. private.accounting_source_readiness(tenant, entity): the one decision.
---    Every family with 'ready' or the reason it is dark. The Accounting
+--    Every family with 'ready', 'partly_ready' when its producer offers only
+--    some of its types, or the reason it is dark. The Accounting
 --    doorway shows it and private.accounting_source_admission asks it.
 -- 4. private.accounting_source_admission(...): what the command that admits
 --    source work (#1053) calls first. It answers 'ready' or one reason and
 --    writes nothing. It waits for a readiness change in progress and holds the
---    next one back until the caller's transaction ends.
+--    next one back until the caller's transaction ends. It refuses any
+--    isolation level but READ COMMITTED, where it could not see that change.
 -- 5. private.record_accounting_source_readiness(...): the writer. No role
---    holds EXECUTE but its owner. A producer's own migration grants it.
+--    holds EXECUTE but its owner. A producer's own migration grants it. A
+--    producer command owned by tenant_guard also needs INSERT on the table
+--    and an insert policy keyed on the guard's tenant, from that migration.
 -- 6. tenant_guard.read_accounting_doorway, replaced whole with
 --    'source_families' added to a found answer.
--- 7. A record counts only in the environment it was made in, so tenant_guard
---    may read the environment marker's kind: USAGE on platform, EXECUTE on
---    platform.environment_kind() and SELECT on that one column. It gets no
---    platform command.
+-- 7. A record counts only in the environment it was made in.
+--    private.accounting_environment() tells tenant_guard the marker's kind and
+--    leaves the guard without any privilege in platform. The catalog gate lets
+--    no definer outside the command schemas name one, so the marker is read by
+--    private.accounting_environment_marker(), an invoker only its owner may
+--    execute, as private.is_disposable_environment() is for the media purge.
 --
 -- No family is ready after this file: it writes no row. No reconciliation
 -- run, contribution batch, gift, posted entry or receipt is read.
 --
 -- Locks: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants and
--- public.legal_entities while the empty table is created, and the policy takes
--- ACCESS EXCLUSIVE on the one-row platform.environment. lock_timeout = '5s' stops rather than
+-- public.legal_entities while the empty table is created. lock_timeout = '5s' stops rather than
 -- queue behind traffic.
 --
 -- Recovery. A second run stops at the first CREATE FUNCTION (42723) and
@@ -70,9 +80,10 @@ AS $$
      ARRAY['frozen_deposit_group']),
     (4, 'expense_handoffs', 'field_accounts', 1,
      ARRAY[
-       'cleared_organization_paid_expense',
-       'approved_reimbursement_obligation',
-       'evidence_qualified_reimbursement_payment',
+       'organization_paid_expense_cleared',
+       'reimbursement_obligation_approved',
+       'reimbursement_payment_confirmed',
+       'expense_accounting_correction',
        'phase21_d16.expense_advance_issuance@1',
        'phase21_d16.expense_advance_application_effect@1',
        'phase21_d16.cash_claimant_return@1',
@@ -86,14 +97,7 @@ REVOKE ALL ON FUNCTION private.accounting_source_contracts()
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.accounting_source_contracts() TO tenant_guard;
 
-GRANT USAGE ON SCHEMA platform TO tenant_guard;
-GRANT EXECUTE ON FUNCTION platform.environment_kind() TO tenant_guard;
-GRANT SELECT (kind) ON TABLE platform.environment TO tenant_guard;
-CREATE POLICY environment_kind_guard_read ON platform.environment
-  FOR SELECT TO tenant_guard
-  USING (true);
-
-CREATE FUNCTION private.accounting_environment()
+CREATE FUNCTION private.accounting_environment_marker()
 RETURNS TEXT
 LANGUAGE sql
 STABLE
@@ -101,6 +105,20 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT platform.environment_kind();
+$$;
+
+ALTER FUNCTION private.accounting_environment_marker() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_environment_marker()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.accounting_environment()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.accounting_environment_marker();
 $$;
 
 ALTER FUNCTION private.accounting_environment() OWNER TO postgres;
@@ -187,7 +205,7 @@ RETURNS TABLE (
   occurrence_types TEXT[]
 )
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
@@ -202,9 +220,10 @@ AS $$
              OR r.owner_domain IS DISTINCT FROM c.owner_domain
              THEN 'contract_unsupported'
            WHEN r.attributes_legal_entity IS NOT TRUE THEN 'entity_not_attributed'
-           WHEN (r.proved_at <= pg_catalog.statement_timestamp()
-                 AND r.valid_until > pg_catalog.statement_timestamp()) IS NOT TRUE
+           WHEN (r.proved_at <= pg_catalog.clock_timestamp()
+                 AND r.valid_until > pg_catalog.clock_timestamp()) IS NOT TRUE
              THEN 'evidence_stale'
+           WHEN (r.occurrence_types @> c.occurrence_types) IS NOT TRUE THEN 'partly_ready'
            ELSE 'ready'
          END,
          r.occurrence_types
@@ -242,6 +261,11 @@ DECLARE
   v_contract RECORD;
   v_current RECORD;
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001';
+  END IF;
+
   SELECT c.contract_version, c.occurrence_types
     INTO v_contract
     FROM private.accounting_source_contracts() AS c
@@ -264,7 +288,7 @@ BEGIN
     FROM private.accounting_source_readiness(p_tenant_id, p_legal_entity_id) AS s
    WHERE s.source_family = p_source_family;
 
-  IF v_current.status IS DISTINCT FROM 'ready' THEN
+  IF (v_current.status IN ('ready', 'partly_ready')) IS NOT TRUE THEN
     RETURN COALESCE(v_current.status, 'not_recorded');
   ELSIF p_contract_version IS DISTINCT FROM v_contract.contract_version THEN
     RETURN 'contract_unsupported';

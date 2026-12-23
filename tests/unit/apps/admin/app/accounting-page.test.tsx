@@ -350,7 +350,7 @@ describe("AL-1042: what accounting can use", () => {
     const view = show();
     const items = within(await list(view)).getAllByRole("listitem");
     expect(items.map((item) => item.getAttribute("aria-label"))).toEqual([
-      "Gifts and refunds: Not ready",
+      "Gifts: Not ready",
       "Donor credit changes: Not ready",
       "Check and cash deposits: Not ready",
       "Expenses and reimbursements: Not ready",
@@ -398,8 +398,7 @@ describe("AL-1042: what accounting can use", () => {
       const view = show();
       const items = within(await list(view));
       expect(
-        items.getByRole("listitem", { name: "Gifts and refunds: Ready" })
-          .textContent,
+        items.getByRole("listitem", { name: "Gifts: Ready" }).textContent,
       ).toContain("Accounting can use these records.");
       expect(
         items.getByRole("listitem", {
@@ -408,6 +407,31 @@ describe("AL-1042: what accounting can use", () => {
       ).toContain(words);
     },
   );
+
+  it("does not call a family ready when accounting can use only some of its records", async () => {
+    answers.read = () =>
+      Promise.resolve(
+        Response.json(
+          found(true, {
+            posted_contributions: "ready",
+            credit_adjustments: "ready",
+            deposit_groups: "ready",
+            expense_handoffs: "partly_ready",
+          }),
+        ),
+      );
+    const view = show();
+
+    const item = within(await list(view)).getByRole("listitem", {
+      name: "Expenses and reimbursements: Partly connected",
+    });
+
+    expect(item.textContent).toContain(
+      "Accounting can use some of these records. Asym has to connect the rest first.",
+    );
+    expect(item.textContent).not.toMatch(/ready/iu);
+    expect(view.getByText(/nothing for your team to turn on/u)).toBeTruthy();
+  });
 
   it("has nothing left to explain when all four are ready", async () => {
     answers.read = () =>

@@ -191,7 +191,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     });
 
     for (const source of [
-      "Gifts and refunds",
+      "Gifts",
       "Donor credit changes",
       "Check and cash deposits",
       "Expenses and reimbursements",

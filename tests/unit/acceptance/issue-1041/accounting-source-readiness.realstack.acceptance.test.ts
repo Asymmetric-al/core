@@ -273,19 +273,32 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);
         await declare(db, org, "expense_handoffs", {
-          occurrences: ["approved_reimbursement_obligation"],
+          occurrences: ["reimbursement_obligation_approved"],
         });
+        await expect(shownTo(db, org.finance)).resolves.toEqual(
+          allDarkBut({ expense_handoffs: "partly_ready" }),
+        );
 
         for (const occurrence of FAMILIES.expense_handoffs.occurrences) {
           await expect(
             admissionOf(db, org, { family: "expense_handoffs", occurrence }),
             occurrence,
           ).resolves.toBe(
-            occurrence === "approved_reimbursement_obligation"
+            occurrence === "reimbursement_obligation_approved"
               ? "ready"
               : "occurrence_not_offered",
           );
         }
+
+        await declare(db, org, "expense_handoffs", {
+          expectedRevision: 1,
+          occurrences: FAMILIES.expense_handoffs.occurrences.map(
+            () => "reimbursement_obligation_approved",
+          ),
+        });
+        await expect(shownTo(db, org.finance)).resolves.toEqual(
+          allDarkBut({ expense_handoffs: "partly_ready" }),
+        );
       });
     });
 
@@ -354,29 +367,38 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("lets the guard read which environment this is, and nothing else of the platform's", async () => {
-      const { rows } = await db.query(
-        `SELECT has_column_privilege('tenant_guard', 'platform.environment', 'kind', 'SELECT') AS kind,
-                (SELECT count(*)::int
-                   FROM pg_attribute AS a
-                  WHERE a.attrelid = 'platform.environment'::regclass
-                    AND a.attnum > 0 AND NOT a.attisdropped AND a.attname <> 'kind'
-                    AND has_column_privilege('tenant_guard', a.attrelid, a.attnum, 'SELECT')) AS other_columns,
-                has_any_column_privilege('tenant_guard', 'platform.environment', 'INSERT, UPDATE') AS writes,
-                (SELECT array_agg(p.proname::text)
-                   FROM pg_proc AS p
-                  WHERE p.pronamespace = 'platform'::regnamespace
-                    AND has_function_privilege('tenant_guard', p.oid, 'EXECUTE')) AS functions`,
-      );
+    it("tells the guard which environment this is, without any reach into the platform's schema", async () => {
+      await inTx(db, async () => {
+        const { rows } = await db.query(
+          `SELECT has_schema_privilege('tenant_guard', 'platform', 'USAGE') AS schema,
+                  has_table_privilege('tenant_guard', 'platform.environment',
+                    'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                    OR has_any_column_privilege('tenant_guard', 'platform.environment',
+                         'SELECT, INSERT, UPDATE, REFERENCES') AS marker,
+                  (SELECT count(*)::int FROM pg_proc AS p
+                    WHERE p.pronamespace = 'platform'::regnamespace
+                      AND has_function_privilege('tenant_guard', p.oid, 'EXECUTE')) AS functions,
+                  (SELECT count(*)::int FROM pg_policy AS p
+                    WHERE p.polrelid = 'platform.environment'::regclass) AS policies`,
+        );
 
-      expect(rows).toEqual([
-        {
-          kind: true,
-          other_columns: 0,
-          writes: false,
-          functions: ["environment_kind"],
-        },
-      ]);
+        expect(rows).toEqual([
+          { schema: false, marker: false, functions: 0, policies: 0 },
+        ]);
+        await role(db, "tenant_guard");
+        await expect(
+          db.query("SELECT private.accounting_environment() AS kind"),
+        ).resolves.toMatchObject({ rows: [{ kind: "disposable" }] });
+      });
+
+      for (const name of ["anon", "authenticated", "service_role"]) {
+        const { rows } = await db.query(
+          "SELECT has_function_privilege($1, 'private.accounting_environment()', 'EXECUTE') AS may",
+          [name],
+        );
+
+        expect(rows, name).toEqual([{ may: false }]);
+      }
     });
 
     it("does not count a record made in another environment", async () => {
@@ -621,6 +643,71 @@ describe.skipIf(!ADMIN_URL)(
           await expect(waiting).resolves.toBe("disabled");
         },
       );
+    });
+
+    it("follows evidence that was renewed while it waited", async () => {
+      const family: Family = "deposit_groups";
+      await withCommittedReadyFamily(
+        db,
+        committed,
+        family,
+        async ({ org, s1, s2, pids }) => {
+          await declare(s1, org, family, {
+            expectedRevision: 1,
+            enabled: false,
+            reason: "fault_found",
+          });
+          const waiting = admissionOf(s2, org, { family });
+          await expect(blockedBy(db, pids.s2)).resolves.toBe(true);
+          await declare(s1, org, family, {
+            expectedRevision: 2,
+            provedAt: new Date().toISOString(),
+            reason: "evidence_renewed",
+          });
+          await launch(s1, "COMMIT");
+          await expect(waiting).resolves.toBe("ready");
+        },
+      );
+    });
+
+    it("refuses evidence that ran out while it waited", async () => {
+      const family: Family = "deposit_groups";
+      await withCommittedReadyFamily(
+        db,
+        committed,
+        family,
+        async ({ org, s1, s2, pids }) => {
+          await declare(s1, org, family, {
+            expectedRevision: 1,
+            validUntil: new Date(Date.now() + 3000).toISOString(),
+            reason: "evidence_renewed",
+          });
+          const waiting = admissionOf(s2, org, { family });
+          await expect(blockedBy(db, pids.s2)).resolves.toBe(true);
+          await db.query("SELECT pg_sleep(3.1)");
+          await launch(s1, "COMMIT");
+          await expect(waiting).resolves.toBe("evidence_stale");
+        },
+      );
+    });
+
+    it("refuses to answer an admission outside READ COMMITTED, where it could not follow a change it waited for", async () => {
+      await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+
+      try {
+        await expect(
+          admissionOf(
+            db,
+            { tenant: randomUUID(), entity: randomUUID() },
+            { family: "deposit_groups" },
+          ),
+        ).rejects.toMatchObject({
+          code: "25001",
+          message: "read_committed_required",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+      }
     });
 
     it("holds a change back until the work that was let through has ended", async () => {

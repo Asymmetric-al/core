@@ -30,6 +30,7 @@ export const accountingSourceSchema = z.object({
   ]),
   status: z.enum([
     "ready",
+    "partly_ready",
     "not_recorded",
     "disabled",
     "contract_unsupported",

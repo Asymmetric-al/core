@@ -1,14 +1,12 @@
 {
   "reasons": [
     "AL-1042: the Accounting doorway reads each source family's readiness, and the command that admits source work (#1053) will ask for one, through postgres-owned private functions. They answer for the entered organization and write nothing; the function that records readiness is not granted to the guard.",
-    "AL-1042: a readiness record counts only in the environment it was made in, so the guard reads the environment marker's kind through platform.environment_kind(), an invoker. USAGE on platform reaches nothing else: no platform command is granted to the guard, and of platform.environment it may read the one column kind."
+    "AL-1042: a readiness record counts only in the environment it was made in, so private.accounting_environment(), a postgres-owned definer without arguments, tells the guard the environment marker's kind. The guard holds nothing in platform."
   ],
   "entries": [
-    "platform.environment_kind() EXECUTE",
     "private.accounting_environment() EXECUTE",
     "private.accounting_source_admission(uuid,uuid,text,integer,text) EXECUTE",
     "private.accounting_source_contracts() EXECUTE",
-    "private.accounting_source_readiness(uuid,uuid) EXECUTE",
-    "schema platform USAGE"
+    "private.accounting_source_readiness(uuid,uuid) EXECUTE"
   ]
 }

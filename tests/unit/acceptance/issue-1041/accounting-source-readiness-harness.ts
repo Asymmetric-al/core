@@ -39,9 +39,10 @@ export const FAMILIES = {
   expense_handoffs: {
     owner: "field_accounts",
     occurrences: [
-      "cleared_organization_paid_expense",
-      "approved_reimbursement_obligation",
-      "evidence_qualified_reimbursement_payment",
+      "organization_paid_expense_cleared",
+      "reimbursement_obligation_approved",
+      "reimbursement_payment_confirmed",
+      "expense_accounting_correction",
       "phase21_d16.expense_advance_issuance@1",
       "phase21_d16.expense_advance_application_effect@1",
       "phase21_d16.cash_claimant_return@1",

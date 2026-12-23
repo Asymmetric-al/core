@@ -111,7 +111,7 @@ const RECORDS: Record<
 };
 
 const SOURCES: Record<AccountingSource["source"], string> = {
-  posted_contributions: "Gifts and refunds",
+  posted_contributions: "Gifts",
   credit_adjustments: "Donor credit changes",
   deposit_groups: "Check and cash deposits",
   expense_handoffs: "Expenses and reimbursements",
@@ -119,6 +119,8 @@ const SOURCES: Record<AccountingSource["source"], string> = {
 
 const SOURCE_STATUS: Record<AccountingSource["status"], string> = {
   ready: "Accounting can use these records.",
+  partly_ready:
+    "Accounting can use some of these records. Asym has to connect the rest first.",
   not_recorded: "Asym has to connect these to accounting first.",
   disabled: "Turned off for now. Asym has to turn it back on.",
   contract_unsupported:
@@ -126,6 +128,11 @@ const SOURCE_STATUS: Record<AccountingSource["status"], string> = {
   entity_not_attributed:
     "These records don’t name your legal entity yet. Asym has to add it.",
   evidence_stale: "The last check is out of date. Asym has to check again.",
+};
+
+const SOURCE_LABELS: Partial<Record<AccountingSource["status"], string>> = {
+  ready: "Ready",
+  partly_ready: "Partly connected",
 };
 
 const BLOCKS: Record<AccountingBlock, { title: string; description: string }> =
@@ -284,7 +291,7 @@ function SourceList({ sources }: { sources: readonly AccountingSource[] }) {
       <ItemGroup aria-labelledby={headingId} className="gap-3">
         {sources.map(({ source, status }) => {
           const ready = status === "ready";
-          const label = ready ? "Ready" : "Not ready";
+          const label = SOURCE_LABELS[status] ?? "Not ready";
           const Icon = ready ? CircleCheck : CircleDashed;
 
           return (
