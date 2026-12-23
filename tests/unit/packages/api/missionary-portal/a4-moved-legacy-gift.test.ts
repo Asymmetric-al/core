@@ -219,7 +219,11 @@ function fakeClient(
 
     if (
       rpc &&
-      !["crm_missionary_labels", "missionary_own_tasks"].includes(name)
+      ![
+        "crm_missionary_labels",
+        "missionary_own_tasks",
+        "missionary_own_pledge_rows",
+      ].includes(name)
     ) {
       throw new Error(`Unexpected RPC ${name}`);
     }

@@ -164,6 +164,7 @@ const COMMAND_SCHEMAS = Object.keys(COMMAND_PREAMBLES);
 export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.approved_profile_photo_uses(p_asset_id uuid)",
   "authz.assignment_holds(p_capability text)",
+  "authz.caller_donor_ids()",
   "authz.caller_is_verified_operator()",
   "authz.caller_member_care_tenant_ids()",
   "authz.caller_missionary_ids()",
@@ -201,6 +202,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.donor_own_receipt_file_download(p_posted_gift_id uuid)",
   "public.donor_own_receipt_file_projections(p_posted_gift_ids uuid[])",
   "public.donor_own_receipt_file_states(p_posted_gift_ids uuid[])",
+  "public.donor_own_record()",
   "public.donor_own_refund_entry_count(p_posted_gift_ids uuid[])",
   "public.feed_post_authors(p_post_ids uuid[])",
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
@@ -209,6 +211,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_legacy_adjustments(p_donation_ids uuid[])",
   "public.missionary_own_legacy_gifts()",
   "public.missionary_own_partners(p_donor_ids uuid[], p_limit integer, p_offset integer)",
+  "public.missionary_own_pledge_rows(p_donor_ids uuid[], p_active_only boolean, p_after_id uuid, p_limit integer)",
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
   "public.missionary_posted_effective_lines(p_date_from date)",

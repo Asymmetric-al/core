@@ -137,41 +137,36 @@ async function sessionRead(input: RequestInfo | URL, init?: RequestInit) {
     throw new Error("Expected scoped caller session");
   }
 
-  if (access === "billing" && verb === "GET") {
-    if (
-      resource === "account_links" &&
-      expected({
-        select: "party_id",
-        tenant_id: `eq.${TENANT}`,
-        user_id: `eq.${users.donor}`,
-      })
-    ) {
-      h.touched.push("session.from.account_links");
-      h.lookups.push(
-        [resource, "tenant_id", params.get("tenant_id")?.slice(3)],
-        [resource, "user_id", params.get("user_id")?.slice(3)],
-      );
+  if (
+    access === "billing" &&
+    verb === "GET" &&
+    resource === "account_links" &&
+    expected({
+      select: "party_id",
+      tenant_id: `eq.${TENANT}`,
+      user_id: `eq.${users.donor}`,
+    })
+  ) {
+    h.touched.push("session.from.account_links");
+    h.lookups.push(
+      [resource, "tenant_id", params.get("tenant_id")?.slice(3)],
+      [resource, "user_id", params.get("user_id")?.slice(3)],
+    );
 
-      return Response.json([{ party_id: "party-1" }]);
-    }
+    return Response.json([{ party_id: "party-1" }]);
+  }
 
-    if (
-      resource === "donors" &&
-      expected({
-        select: "id",
-        tenant_id: `eq.${TENANT}`,
-        party_id: "eq.party-1",
-        limit: "2",
-      })
-    ) {
-      h.touched.push("session.from.donors");
-      h.lookups.push(
-        [resource, "tenant_id", params.get("tenant_id")?.slice(3)],
-        [resource, "party_id", params.get("party_id")?.slice(3)],
-      );
+  if (
+    access === "billing" &&
+    resource === "rpc/donor_own_record" &&
+    verb === "POST" &&
+    params.size === 0 &&
+    (await request.text()) === "{}"
+  ) {
+    h.touched.push("session.rpc.donor_own_record");
+    h.lookups.push([resource, "", undefined]);
 
-      return Response.json([{ id: "donor-1" }]);
-    }
+    return Response.json([{ id: "donor-1" }]);
   }
 
   if (access === "gifts") {
@@ -348,8 +343,7 @@ describe.each([
     expect(h.lookups).toEqual([
       ["account_links", "tenant_id", TENANT],
       ["account_links", "user_id", users.donor],
-      ["donors", "tenant_id", TENANT],
-      ["donors", "party_id", "party-1"],
+      ["rpc/donor_own_record", "", undefined],
     ]);
   });
 });
