@@ -708,7 +708,7 @@ function CommitmentCard({
               ? `Next gift ${formatGiftDate(commitment.next_date)}`
               : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
           </p>
-          {commitment.skipped_dates?.length ? (
+          {commitment.skipped_dates && commitment.skipped_dates.length > 0 ? (
             <p className="text-sm text-muted-foreground">
               Skipped by the donor ·{" "}
               {commitment.skipped_dates.map(formatGiftDate).join(", ")}
