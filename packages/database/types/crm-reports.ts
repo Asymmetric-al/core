@@ -31,7 +31,6 @@ export interface AdminCrmReportCompleteness {
   complete: boolean;
   /** Gifts read before settlement, refund and correction rules applied. */
   includedGiftCount: number;
-  /** The read bound, or null when the report has none. */
   donationLimit: number | null;
 }
 

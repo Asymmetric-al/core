@@ -43,6 +43,7 @@ import {
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
+import type { inferParserType } from "nuqs";
 import { useId, useMemo } from "react";
 import type { ReactNode } from "react";
 
@@ -419,6 +420,11 @@ export default function MissionControlReports({
   const isRemovedReport = linkedGroup === REMOVED_REPORT;
   const group: CrmReportGroup = isRemovedReport ? "funds" : linkedGroup;
 
+  const choose = (
+    choice: Partial<inferParserType<typeof reportSearchParams>>,
+  ) =>
+    runDetached(setSelection(isRemovedReport ? { group, ...choice } : choice));
+
   const range = useMemo(() => crmReportPeriodRange(periodKey), [periodKey]);
 
   const selection = useMemo<CrmReportSelection>(
@@ -468,7 +474,7 @@ export default function MissionControlReports({
               const matched = GROUPS.find((candidate) => candidate === value);
 
               if (matched) {
-                runDetached(setSelection({ group: matched }));
+                choose({ group: matched });
               }
             }}
           >
@@ -490,7 +496,7 @@ export default function MissionControlReports({
                 );
 
                 if (matched) {
-                  runDetached(setSelection({ funds: matched }));
+                  choose({ funds: matched });
                 }
               }}
             >
@@ -506,7 +512,7 @@ export default function MissionControlReports({
             items={PERIOD_LABELS}
             onValueChange={(value) => {
               if (value) {
-                runDetached(setSelection({ period: value }));
+                choose({ period: value });
               }
             }}
           >

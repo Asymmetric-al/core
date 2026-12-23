@@ -436,6 +436,51 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
   });
 
+  it("stops saying the old report is gone once the reader sets up the funds report", async () => {
+    reportResponse = Response.json(createReport());
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures&period=30d",
+      onUrlUpdate,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Organization funds" }));
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+
+    const address = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    expect(address?.get("group")).toBeNull();
+    expect(address?.get("funds")).toBe("organization");
+    expect(address?.get("period")).toBe("30d");
+  });
+
+  it("stops saying the old report is gone once the reader picks a period", async () => {
+    reportResponse = Response.json(createReport());
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures",
+      onUrlUpdate,
+    );
+
+    fireEvent.click(view.getByRole("combobox", { name: "Period" }));
+    fireEvent.keyDown(
+      await view.findByRole("option", { name: "Last 90 days" }),
+      { key: "Enter" },
+    );
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+
+    const address = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    expect(address?.get("group")).toBeNull();
+    expect(address?.get("period")).toBe("90d");
+  });
+
   it.each(["", "?group=donors", "?group=regions"])(
     "says nothing about a removed report at %j",
     async (search) => {
