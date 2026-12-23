@@ -33,7 +33,9 @@ AS $$
       FROM public.recurring_provider_ops o
       WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='update_item_amount'
       ORDER BY o.cohort_seq DESC LIMIT 1),
-    'ctrl_state',CASE WHEN b.status NOT IN ('active','restricted') OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
+    'ctrl_state',CASE WHEN c.ctrl_state='quarantined' THEN 'quarantined'
+                      WHEN b.status NOT IN ('active','restricted') OR c.livemode THEN 'control_lost'
+                      ELSE c.ctrl_state END,
     'can_request_stop',NOT c.livemode AND g.commitment_status IN ('active','past_due')
       AND c.ctrl_state IN ('managed','control_lost') AND b.status IN ('active','restricted','disconnected')
       AND EXISTS (SELECT 1 FROM public.recurring_execution_legs leg
