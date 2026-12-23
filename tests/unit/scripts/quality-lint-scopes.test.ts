@@ -173,13 +173,6 @@ const cases: Case[] = [
     clean: "packages/api/tests/unit/helpers/publish.ts",
   },
   {
-    scope: "fulfilSitePublish (UI-layer unit test)",
-    rule: imports,
-    fail: "apps/admin/features/publish.test.tsx",
-    count: 4,
-    clean: "apps/admin/features/publish.test.tsx",
-  },
-  {
     scope: "provider mail sender (packages)",
     rule: imports,
     fail: "packages/api/src/giving/sender.ts",
@@ -192,6 +185,13 @@ const cases: Case[] = [
     fail: "apps/admin/app/api/sender/route.ts",
     count: 9,
     clean: "packages/email/resend/sdk.ts",
+  },
+  {
+    scope: "fulfilSitePublish (UI-layer unit test)",
+    rule: imports,
+    fail: "apps/admin/features/publish.test.tsx",
+    count: 4,
+    clean: "apps/admin/features/publish.test.tsx",
   },
   ...[
     "apps/admin/lib",
