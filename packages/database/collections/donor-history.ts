@@ -29,8 +29,8 @@ const donorHistoryTransactionSchema = z.object({
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
-  /** The fund the gift was designated to, when it supports a missionary. */
   fund: z.string().nullable(),
+  isAnonymous: z.literal(true).optional(),
   type: z.enum(["Recurring", "One-Time"]),
   /** How it was paid, in plain words ("Card", "Bank account (ACH)"). */
   method: z.string().min(1),
@@ -112,6 +112,7 @@ const historyGiftSchema = z.looseObject({
     reversedAmountCents: true,
     currency: true,
     statementYear: true,
+    isAnonymous: true,
     type: true,
     method: true,
     status: true,
@@ -143,10 +144,6 @@ export type DonorPortalHistoryGift = z.output<typeof historyGiftSchema>;
 
 type DonorPortalHistory = z.output<typeof historyResponseSchema>["portal"];
 
-/**
- * One history row: who the gift supports (the missionary, else the fund or
- * general fund) and, separately, the fund a missionary gift went to.
- */
 export function toDonorHistoryTransaction(
   donation: DonorPortalHistoryGift,
 ): DonorHistoryTransaction {
@@ -170,11 +167,15 @@ export function toDonorHistoryTransaction(
     recipientAvatar:
       (missionary ? missionary.avatarUrl : donation.designation.avatarUrl) ??
       undefined,
-    fund: missionary ? (donation.fund?.name ?? null) : null,
+    fund: donation.fund?.name ?? null,
     type: donation.type,
     method: donation.method,
     status: donation.status,
   };
+
+  if (donation.isAnonymous) {
+    transaction.isAnonymous = true;
+  }
 
   if (donation.receiptFile) {
     transaction.receiptFile = donation.receiptFile;
