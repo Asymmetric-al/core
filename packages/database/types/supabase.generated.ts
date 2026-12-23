@@ -12111,6 +12111,7 @@ export type Database = {
           posted_gift_line_id: string | null;
           previous_fund_id: string | null;
           previous_id: string | null;
+          purpose_snapshot: Json | null;
           reason: string;
           revision: number;
           tenant_id: string;
@@ -12131,6 +12132,7 @@ export type Database = {
           posted_gift_line_id?: string | null;
           previous_fund_id?: string | null;
           previous_id?: string | null;
+          purpose_snapshot?: Json | null;
           reason: string;
           revision: number;
           tenant_id: string;
@@ -12150,6 +12152,7 @@ export type Database = {
           posted_gift_line_id?: string | null;
           previous_fund_id?: string | null;
           previous_id?: string | null;
+          purpose_snapshot?: Json | null;
           reason?: string;
           revision?: number;
           tenant_id?: string;
@@ -13590,6 +13593,7 @@ export type Database = {
           is_fee_cover: boolean;
           line_id: string;
           missionary_id: string | null;
+          purpose_snapshot: Json | null;
           tenant_id: string;
           term_rev: number;
           version_num: number;
@@ -13607,6 +13611,7 @@ export type Database = {
           is_fee_cover: boolean;
           line_id: string;
           missionary_id?: string | null;
+          purpose_snapshot?: Json | null;
           tenant_id: string;
           term_rev: number;
           version_num: number;
@@ -13623,6 +13628,7 @@ export type Database = {
           is_fee_cover?: boolean;
           line_id?: string;
           missionary_id?: string | null;
+          purpose_snapshot?: Json | null;
           tenant_id?: string;
           term_rev?: number;
           version_num?: number;
@@ -22897,6 +22903,18 @@ export type Database = {
           total_received: number;
         }[];
       };
+      staff_donor_activities: {
+        Args: { p_donor_id: string | null; p_limit?: number | null };
+        Returns: {
+          amount: number;
+          created_at: string;
+          date: string;
+          description: string;
+          id: string;
+          title: string;
+          type: string;
+        }[];
+      };
       staff_donor_intake_gifts: {
         Args: {
           p_donation_ids?: string[] | null;
@@ -23081,6 +23099,15 @@ export type Database = {
       staff_organization_funds_awaiting_review: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
+      };
+      staff_pledge_givers: {
+        Args: { p_donor_id?: string | null };
+        Returns: {
+          donor_id: string;
+          giver_withheld: boolean;
+          pledge_id: string;
+          updated_at: string;
+        }[];
       };
       staff_post_authors: {
         Args: { p_post_ids: string[] | null };
