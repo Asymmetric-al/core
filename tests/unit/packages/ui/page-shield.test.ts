@@ -96,5 +96,6 @@ test.each(["admin", "donor", "missionary"])(
     );
 
     expect(source).toMatch(/^hearTraversalsFirst\(\);$/m);
+    expect(source).not.toMatch(/^listenForBack\(\);[^]*^hearTraversals/m);
   },
 );

@@ -135,7 +135,7 @@ function shieldPage(): () => void {
     event.stopImmediatePropagation();
 
     if (event.type === "popstate") {
-      window.history.pushState(state, "", address);
+      History.prototype.pushState.call(history, state, "", address);
     }
   });
 
