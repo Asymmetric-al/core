@@ -64,7 +64,7 @@ import {
   crmRefreshNotice,
   formatCrmDate,
   formatCrmMoneyCents,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
@@ -444,7 +444,7 @@ function CrmRecordMobileRow({
       ? record.primaryOrganization
       : record.title;
 
-  const recordType = record.recordType ? toCrmLabel(record.recordType) : null;
+  const recordType = crmRecordTypeLabel(record.recordType);
 
   return (
     // The primary control stretches over the card, so the whole card opens

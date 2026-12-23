@@ -545,6 +545,27 @@ describe("AL-2686 the import screen", () => {
     expect(screen.getByLabelText("Reason for stopping")).toBeTruthy();
   });
 
+  it("names the row and the field when a donor's type is refused (AL-3544)", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            rejected: 1,
+            errors: [{ row_no: 7, code: "invalid_donor_type" }],
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      within(screen.getByRole("table", { name: "Rejected rows" })).getByRole(
+        "row",
+        { name: /^7 invalid_donor_type.*invalid donor type$/ },
+      ),
+    ).toBeTruthy();
+  });
+
   it("shows all rejected rows in order as staff ask for later pages", async () => {
     const entries = Array.from({ length: 51 }, (_, i) => ({
       row_no: i + 1,
