@@ -70,8 +70,9 @@ stands for on the commit that lands, and a failure there SHALL stop the merge. T
 ### Requirement: Only same-repository pull requests outside production defer the long tests
 
 The deferral SHALL be a job condition, never a trigger filter, so every
-required check still reports. Pushes, manual runs, pull requests into
-`production` and fork pull requests SHALL NOT defer the long tests.
+required check still reports. Pushes to `production`, manual runs, pull
+requests into `production` and fork pull requests SHALL NOT defer the long
+tests.
 
 #### Scenario: A pull request into production
 
@@ -83,6 +84,104 @@ required check still reports. Pushes, manual runs, pull requests into
 - **WHEN** its base changes to `production` with no new commit
 - **THEN** `release-source-gate` does not report, so the pull request stays
   blocked until it is reopened or updated and its long tests run
+
+### Requirement: A push to develop does not repeat the merge queue
+
+A push to `develop` SHALL NOT start `ci.yml`, `local-supabase.yml` or
+`api-contract.yml`, which the merge queue ran on the same commit. They SHALL
+have no trigger for that push, never a job that skips on it, because GitHub
+counts a skipped check as a pass. The push SHALL still run CI Integration and
+the oracle gap check and update the Shadscan tracking issue. The owner
+approved this on 2026-12-22 (AL-3537).
+
+#### Scenario: A commit lands on develop
+
+- **WHEN** the merge queue pushes a commit to `develop`
+- **THEN** those three workflows report no new check on it, passing or skipped
+
+#### Scenario: Someone is about to turn the merge queue off
+
+- **WHEN** the runbook's steps to turn the queue off are followed
+- **THEN** the push triggers for `develop` are restored before the queue stops
+
+### Requirement: A landed commit without the merge queue's proof is tested
+
+A check on each push to `develop` SHALL pass only when every check `develop`
+requires succeeded in the merge queue on the pushed commit. Otherwise it SHALL
+fail and start the three workflows that the push leaves out on `develop`. The
+check SHALL NOT wait for, or be cancelled by, another push.
+
+#### Scenario: The merge queue lands a commit
+
+- **WHEN** the queue's commit is pushed to `develop` and every required check
+  succeeded on it in the queue
+- **THEN** the check passes and starts no other workflow
+
+#### Scenario: A commit reaches develop without the queue's proof
+
+- **WHEN** a required check is missing, failed, skipped or cancelled in the
+  queue's runs on the pushed commit, or there is no such run
+- **THEN** the check fails, names the checks that are not proved and starts
+  the three workflows on `develop`
+
+#### Scenario: Pushes follow each other closely
+
+- **WHEN** a commit lands while the Shadscan report of an earlier push is
+  still running
+- **THEN** the check runs on it at once, and neither push loses its result
+
+#### Scenario: GitHub does not answer
+
+- **WHEN** the queue's results cannot be read
+- **THEN** the check fails and starts the three workflows on `develop`
+
+### Requirement: A full browser failure on develop is not hidden
+
+The full browser suite runs on `develop` only on a push. Its failure there
+SHALL fail the CI Integration run.
+
+#### Scenario: The full browser suite fails after a merge
+
+- **WHEN** `test-e2e` fails on a push to `develop`
+- **THEN** the CI Integration run of that push fails, and no merge is blocked
+
+### Requirement: A failure on develop reaches a person
+
+On an hourly timer and at each push to `develop`, CI SHALL report, in one
+shared GitHub issue, each run that this repository started on `develop` by a
+push, a schedule or by hand, that failed or could not start, and that is not
+reported yet. It SHALL look back three days. The alert SHALL run no repository
+code, SHALL write nothing but issues, and SHALL say nothing about a cancelled
+run or a pull request.
+
+#### Scenario: The first failure
+
+- **WHEN** a run on `develop` failed and the issue does not exist
+- **THEN** the alert opens it and adds a comment that mentions the owner and
+  names the workflow, the commit and the run
+
+#### Scenario: A later failure
+
+- **WHEN** another run on `develop` failed and the issue exists, open or closed
+- **THEN** the alert leaves it open with one new comment that lists only the
+  failures it did not list before, and opens no second issue
+
+#### Scenario: GitHub does not start the timer
+
+- **WHEN** a run on `develop` failed, the timer has not started since, and
+  another commit lands
+- **THEN** that push starts the alert, which reports the failed run
+
+#### Scenario: Someone outside the repository interferes
+
+- **WHEN** a fork's pull request from a branch named `develop` fails, or a
+  stranger writes a failed run's address in the issue
+- **THEN** the alert does not report the pull request, and still reports the run
+
+#### Scenario: Nothing new failed
+
+- **WHEN** the issue already lists every failed run
+- **THEN** the alert writes nothing, and a closed issue stays closed
 
 ### Requirement: Every unit test runs before every merge, in shards
 
@@ -98,7 +197,7 @@ succeeded. No required status check SHALL be renamed.
 - **WHEN** the merge queue tests a pull request that changes only
   documentation
 - **THEN** the unit-test job runs every unit test file outside the acceptance
-  directory, as it does for a push to `develop`
+  directory, as it does for a push to `production`
 
 #### Scenario: The shards of one run
 

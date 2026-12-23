@@ -875,7 +875,7 @@ function SupportInboxSelection() {
   const currentAgentId = useCurrentSupportAgentId();
   const agents = useSupportAgents();
   const savedViews = useSupportSavedViews();
-  const conversations = useSupportConversations();
+  const conversations = useSupportConversations({ refresh: true });
 
   const [setupNoticePlacement, setSetupNoticePlacement] = React.useState<
     "before-stats" | "after-inbox" | null

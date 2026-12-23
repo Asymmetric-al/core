@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
 
+import { playwrightServerEnv } from "../../scripts/e2e/server-env.mjs";
+
 // The production build runs against TEST-ONLY loopback fixtures: a synthetic
 // Archon HTTP surface on 39994 and two fake executables standing in for the
 // Archon CLI and control.mjs. The Console spawns them through its normal
@@ -59,13 +61,14 @@ export default defineConfig({
     {
       command: "bun tests/native-fixture.ts",
       url: "http://127.0.0.1:39994/api/health",
+      env: playwrightServerEnv(),
       reuseExistingServer: false,
     },
     {
       command:
         "bun node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3093",
       url: environment.CONSOLE_ORIGIN,
-      env: environment,
+      env: playwrightServerEnv(environment),
       reuseExistingServer: false,
     },
   ],

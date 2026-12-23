@@ -87,7 +87,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts
       - name: Verify authz EXECUTE grants (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
@@ -290,7 +290,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts
 
   migrate-program-3:
     if: >-
@@ -523,9 +523,10 @@ jobs:
 
   # Starts when the browser smoke has passed, not after migrate and smoke: it
   # applies its own migrations and seed and starts its own servers, as
-  # test-e2e-smoke does. No gate on develop reads it; e2e-gate on production
-  # still needs it, and migrate and smoke stay required there in their own
-  # right.
+  # test-e2e-smoke does. The merge queue skips it, so on develop the push after
+  # the merge is its only run: a failure blocks nothing, but it fails this
+  # workflow and so reaches a person (AL-3537). e2e-gate on production still
+  # needs it, and migrate and smoke stay required there in their own right.
   test-e2e:
     needs: [test-e2e-smoke]
     if: >-
@@ -534,7 +535,6 @@ jobs:
         github.base_ref == 'production') &&
       (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository)
-    continue-on-error: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     runs-on: ubuntu-latest
     # Normal hosted runs take 24-29m; 45m leaves headroom for slower runners (#2874 item 36).
     timeout-minutes: 45

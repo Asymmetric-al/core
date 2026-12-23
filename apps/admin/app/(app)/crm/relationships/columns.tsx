@@ -130,7 +130,6 @@ const DOMAIN_ROW_LABELS = new Map<string, string>([
   ["churches", "Church"],
   ["households", "Household"],
   ["pledges", "Pledge"],
-  ["activity", "Activity"],
 ]);
 
 export function crmRelationshipDomainLabel(domain: string): string {
@@ -174,8 +173,6 @@ export function crmRelationshipMembersLabel(
 export function crmRelationshipRecordHref(
   row: CrmRelationshipRow,
 ): string | null {
-  // The server names the donor record a row opens (a pledge opens its
-  // donor's); missionaries and activity have none.
   return row.donorId ? `/crm?donor=${encodeURIComponent(row.donorId)}` : null;
 }
 
@@ -203,11 +200,6 @@ export function crmRelationshipAuthority(row: CrmRelationshipRow): string {
       return "Summary from Contributions";
     }
 
-    case "member_care":
-    case "care_excluded": {
-      return "Kept in Member Care";
-    }
-
     case "crm_relationship": {
       return "CRM";
     }
@@ -221,7 +213,6 @@ export function crmRelationshipAuthority(row: CrmRelationshipRow): string {
 const SOURCE_LABELS: Record<CrmRelationshipRow["sourceSystem"], string> = {
   "Asym CRM": "CRM",
   "Asym finance summary": "Asym finance summary",
-  "Asym member care": "Member Care",
 };
 
 /** The source system a row came from, in staff language. */
@@ -229,13 +220,6 @@ export function crmRelationshipSource(row: CrmRelationshipRow): string {
   return SOURCE_LABELS[row.sourceSystem] ?? row.sourceSystem;
 }
 
-/**
- * Relationship name, the row's one primary control: a link to the CRM record
- * when one exists, otherwise a button that opens the row's details
- * (missionaries, activity and pledges without a known donor have no CRM
- * record). `stretched` extends it over
- * its positioned card so the whole card opens it.
- */
 export function CrmRelationshipName({
   row,
   stretched = false,

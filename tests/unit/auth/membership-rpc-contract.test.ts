@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 /**
  * Source-text guards for the edge's membership read.
@@ -19,8 +19,12 @@ const read = (relativePath: string) =>
     "utf-8",
   );
 
-const MIGRATION =
-  "supabase/migrations/20260802041500_current_user_memberships_rpc.sql";
+const migrations = readdirSync(
+  fileURLToPath(new URL("../../../supabase/migrations", import.meta.url)),
+)
+  .filter((file) => /^\d{14}_.+\.sql$/.test(file))
+  .sort()
+  .map((file) => read(`supabase/migrations/${file}`));
 
 describe("edge membership read stays inside the Data API", () => {
   it("exposes only public and graphql_public", () => {
@@ -63,32 +67,37 @@ describe("edge membership read stays inside the Data API", () => {
   });
 
   it("ships the RPC the resolver calls, callable by signed-in users", () => {
-    const migration = read(MIGRATION);
+    const changesAccess =
+      /^(?:DROP FUNCTION|GRANT|REVOKE)\b[^;]*\bpublic\.current_user_assignments\(\)[^;]*;/gm;
 
-    expect(migration).toMatch(
-      /CREATE OR REPLACE FUNCTION public\.current_user_memberships\(target_tenant UUID\)/,
-    );
-    expect(migration).toMatch(
-      /GRANT EXECUTE ON FUNCTION[\s\S]*?TO authenticated/,
+    const migration = migrations.findLast((sql) => sql.match(changesAccess));
+
+    assert.isDefined(migration);
+    expect(migration.match(changesAccess)?.at(-1)).toBe(
+      "GRANT EXECUTE ON FUNCTION public.current_user_assignments() TO authenticated;",
     );
 
     // PostgREST will not route to a function it has not seen.
-    expect(migration).toMatch(/pg_notify\('pgrst', 'reload schema'\)/);
+    expect(migration).toMatch(/NOTIFY\(?\s*'?pgrst\b/i);
   });
 
   it("scopes the RPC to the caller rather than to an argument", () => {
-    const migration = read(MIGRATION);
+    const definition = migrations
+      .flatMap(
+        (sql) =>
+          sql.match(
+            /^CREATE (?:OR REPLACE )?FUNCTION public\.current_user_assignments\([\s\S]*?^\$\w*\$;/gm,
+          ) ?? [],
+      )
+      .at(-1);
 
-    // SECURITY DEFINER reads past RLS, so this predicate is the only thing
-    // stopping one user from resolving another's roles. A `user_id` argument
-    // would move that decision to the caller.
-    expect(migration).toMatch(/SECURITY DEFINER/);
-    expect(migration).toMatch(/m\.user_id = auth\.uid\(\)/);
-    expect(migration).not.toMatch(/user_id\s+UUID\s*[,)]/);
+    expect(definition).toMatch(/FUNCTION public\.current_user_assignments\(\)/);
+    expect(definition).toMatch(/SECURITY INVOKER/);
+    expect(definition).toMatch(/WHERE m\.user_id = auth\.uid\(\)\n\s+AND /);
 
     // An empty search_path forces every reference to be schema-qualified, so a
     // shadowed `memberships` table cannot be substituted for the real one.
-    expect(migration).toMatch(/SET search_path = ''/);
-    expect(migration).toMatch(/FROM authz\.memberships/);
+    expect(definition).toMatch(/SET search_path = ''/);
+    expect(definition).toMatch(/FROM authz\.memberships/);
   });
 });

@@ -158,7 +158,7 @@ describe("BoardCard a11y", () => {
     expect(button.getAttribute("aria-label")).toContain("past due");
   });
 
-  it("names what the card shows: unread, priority and every label, in reading order", () => {
+  it("names priority and every label without treating shared inbound counts as personal unread", () => {
     const conversation: SupportConversation = {
       ...BASE_CONVERSATION,
       unreadCount: 2,
@@ -203,7 +203,7 @@ describe("BoardCard a11y", () => {
     );
     const button = screen.getByRole("button", { name: /Receipt question/i });
     expect(button.getAttribute("aria-label")).toBe(
-      "Unread, Receipt question, from Anita Gonzalez, status open, urgent priority, labels Receipts, Gift aid and Employer match, unassigned",
+      "Receipt question, from Anita Gonzalez, status open, urgent priority, labels Receipts, Gift aid and Employer match, unassigned",
     );
   });
 

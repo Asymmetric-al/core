@@ -93,17 +93,10 @@ describe("github apt install scripts bound hung metadata fetches", () => {
     expect(prepare).toContain("APT_GET_TIMEOUT_SECONDS");
   });
 
-  it("wraps canvas and postgres client installs with a bounded GNU timeout and retries once after refreshing the index", () => {
-    const canvas = readScript("scripts/github/install-canvas-deps.sh");
+  it("wraps the postgres client install with a bounded GNU timeout and retries once after refreshing the index", () => {
     const postgres = readScript("scripts/github/install-postgresql-client.sh");
 
-    expectTimeoutWrappedInstall(canvas);
     expectTimeoutWrappedInstall(postgres);
-    expect(canvas).toContain("APT_GET_INSTALL_TIMEOUT_SECONDS");
-    expect(canvas).toContain(":-240");
-    expect(canvas).toContain("APT_STEP_TIMEOUT_SECONDS");
-    expect(canvas).toContain(":-480");
-    expect(canvas).toContain("retrying once");
     expect(postgres).toContain("APT_GET_INSTALL_TIMEOUT_SECONDS");
     expect(postgres).toContain(":-240");
     expect(postgres).toContain("APT_STEP_TIMEOUT_SECONDS");
@@ -119,12 +112,10 @@ describe("github apt install scripts bound hung metadata fetches", () => {
   });
 
   it("rejects non-positive install timeouts before retrying apt-get install", () => {
-    const canvas = readScript("scripts/github/install-canvas-deps.sh");
-    const postgres = readScript("scripts/github/install-postgresql-client.sh");
-
-    expect.assertions(8);
-    expectPositiveInstallTimeoutValidatedBeforeRetry(canvas);
-    expectPositiveInstallTimeoutValidatedBeforeRetry(postgres);
+    expect.assertions(4);
+    expectPositiveInstallTimeoutValidatedBeforeRetry(
+      readScript("scripts/github/install-postgresql-client.sh"),
+    );
   });
 
   it("caps lint, migrate and smoke jobs and keeps the apt step budget below the smallest pinned job cap", () => {
@@ -135,20 +126,13 @@ describe("github apt install scripts bound hung metadata fetches", () => {
     expectJobLevelTimeout(jobBlock(integration, "migrate"), "migrate", 50);
     expectJobLevelTimeout(jobBlock(integration, "smoke"), "smoke", 10);
 
-    for (const scriptName of [
-      "install-canvas-deps.sh",
-      "install-postgresql-client.sh",
-    ] as const) {
-      const text = readScript(`scripts/github/${scriptName}`);
+    const match =
+      /APT_STEP_TIMEOUT_SECONDS="\$\{APT_STEP_TIMEOUT_SECONDS:-(\d+)\}"/.exec(
+        readScript("scripts/github/install-postgresql-client.sh"),
+      );
 
-      const match =
-        /APT_STEP_TIMEOUT_SECONDS="\$\{APT_STEP_TIMEOUT_SECONDS:-(\d+)\}"/.exec(
-          text,
-        );
-
-      assert.isNotNull(match, scriptName);
-      expect(Number(match[1])).toBeLessThan(10 * 60);
-    }
+    assert.isNotNull(match, "install-postgresql-client.sh");
+    expect(Number(match[1])).toBeLessThan(10 * 60);
   });
 
   it("never weakens apt package signature or TLS verification in any path", () => {
@@ -251,7 +235,7 @@ describeLinux("github apt timeout variable validation", () => {
       });
 
       const stepRes = aptFixture().run({
-        script: "install-canvas-deps.sh",
+        script: "install-postgresql-client.sh",
         env: { APT_STEP_TIMEOUT_SECONDS: oversized },
       });
 

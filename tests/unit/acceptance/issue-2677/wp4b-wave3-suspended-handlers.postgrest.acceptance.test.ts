@@ -237,6 +237,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const author: unknown = expect.objectContaining({ id: o.staff.user });
 
+      expect(listed.total).toBe(1);
       expect(listed.comments).toEqual([
         expect.objectContaining({
           id: comment,
@@ -253,6 +254,46 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "listed comment",
       );
       await expect(tenantState(o.tenant)).resolves.toEqual(before);
+    });
+
+    it("pages through comments with the same timestamp once each, in descending id order", async () => {
+      const o = await org("comment pages");
+      const post = randomUUID();
+
+      const ids = [randomUUID(), randomUUID(), randomUUID()]
+        .toSorted()
+        .reverse();
+
+      await db.query(
+        `INSERT INTO public.posts (id, tenant_id, content, status, visibility)
+         VALUES ($1, $2, 'Comment pages', 'published', 'public')`,
+        [post, o.tenant],
+      );
+      await db.query(
+        `INSERT INTO public.post_comments (id, post_id, user_id, content, created_at)
+         SELECT id, $1, $2, 'Same timestamp', '2026-12-20T10:00:00.123456Z'
+           FROM unnest($3::uuid[]) AS c(id)`,
+        [post, o.staff.user, ids],
+      );
+
+      const path = "/api/admin/comments?limit=2";
+
+      const page = async (pagePath: string) =>
+        CommentsAnswer.parse(
+          await ok("GET", listComments(call(o.staff, "GET", pagePath))),
+        );
+
+      const first = await page(path);
+
+      expect(first.comments.map(({ id }) => id)).toEqual(ids.slice(0, 2));
+      expect(first.total).toBeNull();
+      expect(first.nextCursor).toEqual(expect.any(String));
+
+      const second = await page(`${path}&after=${first.nextCursor}`);
+
+      expect(second.comments.map(({ id }) => id)).toEqual(ids.slice(2));
+      expect(second.total).toBeNull();
+      expect(second.nextCursor).toBeNull();
     });
 
     it("admin/locations/index.ts: the list, upsert and delete answer active staff, and refuse the same staff once suspended, leaving the locations as they were", async () => {

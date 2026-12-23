@@ -430,6 +430,7 @@ function HeaderBreadcrumbs() {
 
 function AppHeader() {
   const { user, signOut, role, tenant, capabilities } = useMC();
+  const account = user && { ...user, email: user.signInEmail ?? "" };
   const router = useRouter();
   const roleLabel = ROLE_LABELS[role];
   const { requestAction } = useShellNavigation();
@@ -448,26 +449,23 @@ function AppHeader() {
           />
           <ProfileDropdown
             trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Open profile menu"
-              >
+              <Button variant="ghost" size="icon-sm">
                 <Avatar size="sm">
-                  {user?.avatarUrl ? (
-                    <AvatarImage src={user.avatarUrl} />
+                  {account?.avatarUrl ? (
+                    <AvatarImage src={account.avatarUrl} alt="" />
                   ) : null}
                   <AvatarFallback>
-                    {user?.name || user?.email ? (
-                      initialsOf(user.name || user.email)
+                    {account?.name || account?.email ? (
+                      initialsOf(account.name || account.email)
                     ) : (
                       <UserRound aria-hidden="true" />
                     )}
                   </AvatarFallback>
-                </Avatar>
+                </Avatar>{" "}
+                <span className="sr-only">Open profile menu</span>
               </Button>
             }
-            user={user}
+            user={account}
             detail={[roleLabel, tenant?.name].filter(Boolean).join(" · ")}
             menuItems={profileMenuItems(role, capabilities)}
             onSignOut={() => {

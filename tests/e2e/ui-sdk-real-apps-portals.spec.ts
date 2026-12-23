@@ -561,7 +561,6 @@ function apiPost(fixture: {
     },
     user_liked: false,
     user_prayed: false,
-    user_fired: false,
   };
 }
 
@@ -1303,6 +1302,9 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await hydrated(page, firstName);
       await expect(firstName).toHaveValue("Avery");
       await expect(lastName).toHaveValue("Brooks");
+      await expect(
+        form.getByRole("group", { name: "Sign-in email" }),
+      ).toContainText("hermetic-donor@example.test");
       await expect(firstName).not.toHaveAttribute("readonly", "");
 
       // Enter in a field submits the form once.
