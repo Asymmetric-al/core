@@ -36,6 +36,8 @@ import {
   StandardPageFromTemplateView,
 } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
 
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+
 const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
 const OTHER_SITE = "7b2e4d3f-1e5c-4d9b-8f80-2c3d4e5f6071";
 
@@ -88,7 +90,7 @@ function stubCreateFetch(
     if (
       (method === "GET" &&
         [
-          "/api/cms/site-presentations?limit=100&pagination=false&depth=0",
+          "/api/cms/web-studio/sites",
           "/api/admin/missionaries?limit=200&offset=0",
           "/api/admin/funds?limit=200",
         ].includes(url)) ||
@@ -135,8 +137,13 @@ afterEach(() => {
 });
 
 function directoryResponse(url: string, sites: string[]) {
-  if (url.includes("/site-presentations")) {
-    return Response.json({ docs: sites.map((id) => ({ id })) });
+  if (url.endsWith("/web-studio/sites")) {
+    return Response.json({
+      sites: sites.map((id, index) => ({
+        id,
+        label: index === 0 ? "give.example.org" : `Site ${index + 1}`,
+      })),
+    });
   }
 
   return Response.json({
@@ -381,6 +388,8 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     await act(async () => {
       fireEvent.submit(form());
     });
+    expect(document.body.textContent).not.toContain(SITE);
+    expect(document.body.textContent).not.toContain(OTHER_SITE);
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
     ).toBe(false);
@@ -388,7 +397,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     fireEvent.click(site);
     fireEvent.click(
       await screen.findByRole("option", {
-        name: `Site ${OTHER_SITE}`,
+        name: "Site 2",
       }),
     );
     fireEvent.submit(form());
@@ -406,6 +415,135 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     expect(JSON.parse(z.string().parse(body))).toMatchObject({
       site: OTHER_SITE,
     });
+    client.clear();
+  });
+
+  it("shows no Site field for the organization's only Site, and still sends it", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Response.json({ id: "page-3", collectionSlug: "pages" })
+        : directoryResponse(url, [SITE]),
+    );
+
+    stubCreateFetch(fetchMock);
+    const { client, form } = renderFlow();
+    expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "About us" },
+    });
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Create draft" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+    expect(document.body.textContent).not.toContain(SITE);
+    fireEvent.submit(form());
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+
+    const post = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    );
+
+    expect(JSON.parse(z.string().parse(post?.[1]?.body))).toMatchObject({
+      site: SITE,
+    });
+    client.clear();
+  });
+
+  it("says when the Sites did not load, and offers no create", async () => {
+    stubCreateFetch(
+      vi.fn(async (url: string) =>
+        url.includes("site")
+          ? Response.json({}, { status: 503 })
+          : directoryResponse(url, []),
+      ),
+    );
+    const { client } = renderFlow();
+    await expect(
+      screen.findByText("Sites didn't load. Try again."),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Site" }).hasAttribute("disabled"),
+    ).toBe(true);
+    client.clear();
+  });
+
+  const RESERVED = "This address is reserved. Choose another page slug.";
+
+  async function submitRefused(search: string, body: JsonBodyObject) {
+    fixture.search = search;
+    stubCreateFetch(
+      vi.fn(async (url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Response.json(body, { status: 400 })
+          : directoryResponse(url, [SITE]),
+      ),
+    );
+    const flow = renderFlow();
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Create draft" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+
+    if (search === "template=standard") {
+      fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+        target: { value: "Checkout" },
+      });
+    } else {
+      fireEvent.click(screen.getByRole("combobox", { name: "Fund" }));
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Relief fund" }),
+      );
+    }
+
+    await act(async () => {
+      fireEvent.submit(flow.form());
+    });
+
+    return flow;
+  }
+
+  it("shows a refused address once, on its field", async () => {
+    const { client } = await submitRefused("template=standard", {
+      error: RESERVED,
+      fieldErrors: { slug: [RESERVED] },
+    });
+
+    await expect(screen.findAllByText(RESERVED)).resolves.toHaveLength(1);
+    const slug = screen.getByRole("textbox", { name: "URL slug" });
+    expect(slug.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(slug);
+    expect(slug.getAttribute("aria-describedby")).toContain("slug-error");
+    client.clear();
+  });
+
+  it("keeps another problem of the same refusal beside the address problem", async () => {
+    const { client } = await submitRefused("template=standard", {
+      error: "Choose a Site of this organization.",
+      fieldErrors: { slug: [RESERVED] },
+    });
+
+    await expect(screen.findAllByText(RESERVED)).resolves.toHaveLength(1);
+    expect(
+      screen.getByText("Choose a Site of this organization."),
+    ).toBeTruthy();
+    client.clear();
+  });
+
+  it("shows a refused address as the form's problem when the form has no address field", async () => {
+    const { client } = await submitRefused("template=project", {
+      error: RESERVED,
+      fieldErrors: { slug: [RESERVED] },
+    });
+
+    expect((await screen.findByRole("alert")).textContent).toContain(RESERVED);
     client.clear();
   });
 

@@ -1,4 +1,3 @@
-import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 
 import { setLoginAddress } from "./auth-links";
@@ -10,12 +9,14 @@ import {
   doorwayUnavailable,
 } from "./doorway-page";
 import type {
+  DoorwayAdmission,
   DoorwayContext,
   DoorwayProducer,
   DoorwayView,
 } from "./doorway-page";
 import { defaultHome, landingKey, signInPath } from "./doorway-password";
-import { providerUnavailable } from "./sign-in-answers";
+import { signedInPerson } from "./signed-in-person";
+import type { SignedInPerson } from "./signed-in-person";
 import type { MailOutcome } from "../email/gateway";
 import { deliverAuthMail } from "../identity/auth-mail-store";
 import type { AuthMailRequest } from "../identity/auth-mail-store";
@@ -30,8 +31,6 @@ import type {
 } from "../identity/protected-links";
 
 const ATTEMPTS = 3;
-
-type Person = { id: string; email: string };
 
 type Ready = {
   status: "ready";
@@ -79,23 +78,6 @@ const changedView = (newEmail: string, surface: string): DoorwayView => ({
   link: { href: defaultHome(surface), label: "Continue" },
 });
 
-async function signedInPerson(): Promise<Person | null | "unavailable"> {
-  try {
-    const supabase = await createClient(null);
-    const { data, error } = await supabase.auth.getUser();
-
-    if (error && providerUnavailable(error)) {
-      return "unavailable";
-    }
-
-    const user = data.user;
-
-    return user?.id && user.email ? { id: user.id, email: user.email } : null;
-  } catch {
-    return "unavailable";
-  }
-}
-
 async function ensureEarlierLinksEnded(userId: string): Promise<boolean> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     try {
@@ -113,7 +95,7 @@ async function ensureEarlierLinksEnded(userId: string): Promise<boolean> {
 async function applyLoginAddressChange(
   key: LandingKey,
   kind: AddressChangeKind,
-  person: Person,
+  person: SignedInPerson,
   ready: Ready,
 ): Promise<"applied" | "declined" | "unavailable" | "unfinished"> {
   const set = await setLoginAddress(person.id, ready.newEmail);
@@ -205,7 +187,7 @@ export function addressChangeProducer(
   const done = (context: DoorwayContext, view: DoorwayView) =>
     doorwayResponse(view, { cookies: [clearLanding(context.path)] });
 
-  async function admit(recipientUserId: string | null, recoveryPath: string) {
+  async function admit({ recipientUserId, recoveryPath }: DoorwayAdmission) {
     const person = await signedInPerson();
 
     if (person === "unavailable") {
