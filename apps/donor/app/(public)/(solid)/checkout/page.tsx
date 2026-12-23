@@ -100,6 +100,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       siteId={entry?.siteId ?? siteId}
       accountOrigin={siteId ? coreDonorOrigin() : null}
       websiteHost={coreName ? null : host}
+      websiteHome={coreName ? null : publicReturnUrl(`https://${host}/`)}
       accountLinks={coreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}

@@ -103,8 +103,9 @@ fact, GL account, payroll/AP ledger, payment record, or final reconciliation.
 
 Phase 20 alone owns Accounting Posting Intents, Canonical Accounting Effects,
 Accounting Releases, QBO/Xero delivery, readback, drift, and final accounting
-handoff evidence. QBO/Xero owns books, periods, FX accounting, and final bank
-reconciliation.
+handoff evidence. The Legal Entity's books of record own books, periods, FX
+accounting, and final bank reconciliation: QBO/Xero for External books, and
+Core's ledger, which holds no foreign currency yet, for Native books (ADR-0246).
 
 External payroll/AP providers own classification, calculation, approval,
 submission, execution, completion, and payment. Phase 21 provider operations
@@ -303,7 +304,8 @@ An Approved Expense Snapshot freezes only the approved source fact. A
 Reimbursement Obligation, Field Account Funding Coverage, Expense Settlement
 Determination, Expense Field Account Effect Basis/Coverage/Effect,
 Reimbursement Handoff, External Payment Occurrence, Phase 20 source handoff,
-and QBO/Xero result are independent successor authorities.
+and the result in the Legal Entity's books of record are independent successor
+authorities.
 
 The claimant-reimbursement Expense Settlement Determination is a core command.
 Optional Advance and Claimant Repayment policy activation may add only its own
