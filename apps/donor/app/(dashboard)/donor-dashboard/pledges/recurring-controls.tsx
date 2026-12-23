@@ -335,7 +335,7 @@ function Controls({
                 <Button
                   key={line.line_id}
                   variant="outline"
-                  className="max-w-full"
+                  className="h-auto min-h-9 max-w-full whitespace-normal"
                   onClick={() =>
                     choose({ kind: "amount", lineId: line.line_id })
                   }
@@ -699,7 +699,7 @@ function MonthlyGift({
                 · {renewals(gift)}
               </p>
             ) : null}
-            {gift.skipped_dates?.length ? (
+            {gift.skipped_dates && gift.skipped_dates.length > 0 ? (
               <p className="wrap-anywhere">
                 Skipped gifts ·{" "}
                 {gift.skipped_dates

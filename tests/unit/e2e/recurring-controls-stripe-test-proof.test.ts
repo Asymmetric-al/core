@@ -197,10 +197,10 @@ describe("the proof leaves nothing behind and keeps the key out of its words", (
 
   it("passes only when every case has results and every result held", () => {
     const held = { fact: "a", held: true, seen: "x" };
-    const good = { name: "one", checks: [held], notes: [] };
+    const good = { name: "one", checks: [held] };
     expect(passed([good])).toBe(true);
     expect(passed([])).toBe(false);
-    expect(passed([good, { name: "two", checks: [], notes: [] }])).toBe(false);
+    expect(passed([good, { name: "two", checks: [] }])).toBe(false);
     expect(passed([good, { ...good, error: "stopped" }])).toBe(false);
     const wrong = { ...good, checks: [held, { ...held, held: false }] };
     expect(passed([wrong])).toBe(false);

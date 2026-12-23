@@ -37,7 +37,6 @@ export type Check = { fact: string; held: boolean; seen: string };
 export type CaseResult = {
   name: string;
   checks: Check[];
-  notes: string[];
   error?: string;
 };
 
@@ -254,7 +253,6 @@ const describePause = (subscription: Subscription) =>
 type CaseTools = {
   run: Run;
   stripe: StripeClient;
-  note: (text: string) => void;
   skip: (
     gift: { subscription: string },
     date: string,
@@ -377,30 +375,45 @@ const CASES = {
     run,
     stripe,
     skip,
-    note,
   }) {
     const gift = await run.begin();
 
-    const failing = await stripe.paymentMethods.attach(
-      "pm_card_chargeCustomerFail",
-      { customer: gift.customer },
-      run.options,
-    );
+    async function useCard(card: string) {
+      const method = await stripe.paymentMethods.attach(
+        card,
+        { customer: gift.customer },
+        run.options,
+      );
 
-    await stripe.subscriptions.update(
-      gift.subscription,
-      { default_payment_method: failing.id },
-      run.options,
-    );
+      await stripe.subscriptions.update(
+        gift.subscription,
+        { default_payment_method: method.id },
+        run.options,
+      );
+
+      return method.id;
+    }
+
+    await useCard("pm_card_chargeCustomerFail");
     await run.advance("2027-02-10T17:30:00Z");
     const failed = await run.read(gift);
     const answer = await skip(gift, "2027-03-10");
     const set = await run.read(gift);
+    const owed = invoiceOf(set, FIRST_RENEWAL);
+
+    if (!owed) {
+      throw new Error("the failed date has no invoice");
+    }
+
+    const working = await useCard("pm_card_visa");
+    await stripe.invoices.pay(
+      owed.id,
+      { payment_method: working },
+      run.options,
+    );
+    const recovered = await run.read(gift);
     await run.advance("2027-03-10T17:30:00Z");
     const after = await run.read(gift);
-    note(
-      `after the skipped date the gift is ${after.subscription.status} and the failed invoice is ${describeInvoice(invoiceOf(after, FIRST_RENEWAL))}`,
-    );
 
     return [
       fact(
@@ -411,13 +424,21 @@ const CASES = {
       fact("the skip is set", answer.result === "succeeded", answer.result),
       fact(
         "the failed gift is not forgiven by the skip",
-        invoiceOf(set, FIRST_RENEWAL)?.status === "open",
-        describeInvoice(invoiceOf(set, FIRST_RENEWAL)),
+        owed.status === "open",
+        describeInvoice(owed),
+      ),
+      fact(
+        "the failed gift can still be paid, and the skip stays set",
+        paidInvoice(invoiceOf(recovered, FIRST_RENEWAL)) &&
+          recovered.subscription.pause_collection?.behavior === "void",
+        `${describeInvoice(invoiceOf(recovered, FIRST_RENEWAL))}, ${describePause(recovered.subscription)}`,
       ),
       fact(
         "the skipped date's invoice is void with nothing paid",
-        voidInvoice(invoiceOf(after, SECOND_RENEWAL)) && after.paid === 1,
-        describeInvoice(invoiceOf(after, SECOND_RENEWAL)),
+        after.subscription.status === "active" &&
+          voidInvoice(invoiceOf(after, SECOND_RENEWAL)) &&
+          after.paid === 2,
+        `${after.subscription.status}, ${describeInvoice(invoiceOf(after, SECOND_RENEWAL))}`,
       ),
     ];
   },
@@ -434,7 +455,7 @@ export async function runCases(
 ): Promise<CaseResult[]> {
   return await Promise.all(
     Object.entries(CASES).map(async ([name, prove]) => {
-      const result: CaseResult = { name, checks: [], notes: [] };
+      const result: CaseResult = { name, checks: [] };
       const errors: string[] = [];
       let run: Run | undefined;
 
@@ -443,9 +464,6 @@ export async function runCases(
         result.checks = await prove({
           run,
           stripe: deps.stripe,
-          note: (text) => {
-            result.notes.push(text);
-          },
           skip: (gift, date) =>
             deps.adapter.skipOccurrence({
               account,
@@ -486,7 +504,6 @@ export function report(results: readonly CaseResult[]) {
         (check) =>
           `${check.held ? "ok" : "NOT OK"}: ${check.fact} (${check.seen})`,
       ),
-      ...entry.notes.map((text) => `note: ${text}`),
       ...(entry.error ? [`ERROR: ${entry.error}`] : []),
     ])
     .join("\n");
