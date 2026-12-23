@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import type { TaskQuery } from "@asym/lib/hooks/use-tasks";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 import { makeTask, serveTaskApi, WORKER_REFUSED } from "./task-api-server";
 
@@ -144,4 +145,42 @@ test("WP7 1e fix round F6: a tasks list told not to ask again does not ask while
     });
   });
   expect(server.reads).toHaveLength(asked);
+});
+
+async function repairedView() {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const server = serveTaskApi([TASK]);
+  server.read = WORKER_REFUSED;
+
+  const { result, rerender } = renderHook(
+    ({ query }: { query: TaskQuery }) => useTasks({ query }),
+    { initialProps: { query: { view: "all" } }, wrapper: QueryProvider },
+  );
+
+  await waitFor(() => expect(result.current.notSetUp).toBe(true));
+  server.read = undefined;
+  await act(() => result.current.refresh());
+  expect(result.current.notSetUp).toBe(false);
+
+  return {
+    server,
+    result,
+    openCompleted: () => rerender({ query: { view: "completed" } }),
+  };
+}
+
+test("once the record is repaired, a view opened for the first time does not bring the notice back while it is read", async () => {
+  const { server, result, openCompleted } = await repairedView();
+  server.holdReads = true;
+  openCompleted();
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
+  expect(result.current.notSetUp).toBe(false);
+});
+
+test("once the record is repaired, a view whose first read fails shows that error, not the notice", async () => {
+  const { server, result, openCompleted } = await repairedView();
+  server.read = () => Response.json({ error: "unavailable" }, { status: 500 });
+  openCompleted();
+  await waitFor(() => expect(result.current.error).toBe("unavailable"));
+  expect(result.current.notSetUp).toBe(false);
 });

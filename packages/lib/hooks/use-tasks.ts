@@ -186,6 +186,8 @@ function useTaskSource(
 
   if (!refusalStands && isWorkerRecordNotSetUpError(failure)) {
     setRefusedAt(answered);
+  } else if (!refusalStands && refusedAt !== null) {
+    setRefusedAt(null);
   }
 
   const refuse = useCallback(() => {
