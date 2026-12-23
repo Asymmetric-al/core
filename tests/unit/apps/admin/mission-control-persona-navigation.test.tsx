@@ -173,7 +173,12 @@ const ADMIN_SIDEBAR = [
 ];
 
 const withAccounting = (titles: string[]) =>
-  titles.toSpliced(titles.indexOf("Contributions") + 1, 0, "Accounting");
+  titles.toSpliced(
+    titles.indexOf("Contributions") + 1,
+    0,
+    "Accounting",
+    "Field Accounts",
+  );
 
 const withCare = (titles: string[]) =>
   titles.toSpliced(titles.indexOf("Ministry Updates") + 1, 0, "Member Care");
@@ -275,6 +280,7 @@ describe("Mission Control search for each staff session", () => {
       "Workers",
       "Contributions",
       "Accounting",
+      "Field Accounts",
       "Reports",
       "Ministry Updates",
       "Ministry Updates › Org updates",

@@ -27,6 +27,8 @@ import type { Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270268052000_al695_void_order_line_names.sql";
 
+const PURPOSE_MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
+
 const OLDER_LINE_COLUMNS =
   "id,tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,missionary_id,is_fee_cover,amount,created_at";
 
@@ -99,6 +101,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const backToOlderSchema = async () => {
+      await db.query(transactionBody(`rollback_${PURPOSE_MIGRATION}`));
       await db.query(transactionBody(`rollback_${MIGRATION}`));
       await db.query(`
         alter table public.posted_gift_lines drop column posted_name;
