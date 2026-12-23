@@ -30,7 +30,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: run rollback_20270268160000_al3627_monthly_gift_card.sql as the
+-- Down: run rollback_20270268162000_al3627_monthly_gift_card.sql as the
 -- migrating postgres role after the application that routes payment_method
 -- events is rolled back.
 
@@ -1089,7 +1089,7 @@ BEGIN
          AND y.livemode = (v_ev ->> 'livemode')::boolean
          AND y.default_pm_id = v_obj ->> 'id'
        ORDER BY y.id
-         FOR NO KEY UPDATE
+         FOR NO KEY UPDATE OF y
     LOOP
       IF private.record_recurring_card(p_tenant_id, v_cohort, p_event, (v_ev ->> 'created_at')::timestamptz, v_obj, false) THEN
         v_outcome := 'applied';

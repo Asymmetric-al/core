@@ -1,4 +1,4 @@
--- Down for 20270268160000_al3627_monthly_gift_card.sql. Roll back the
+-- Down for 20270268162000_al3627_monthly_gift_card.sql. Roll back the
 -- application that routes payment_method events first. Card details already
 -- stored stay on their rows; the restored list hides them after a card change.
 BEGIN;

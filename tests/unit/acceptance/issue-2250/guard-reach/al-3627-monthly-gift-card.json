@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-3627 (20270268162000): tenant_guard.apply_invoice, tenant_guard.record_recurring_op_result and tenant_guard.apply_subscription_state store the card that pays a monthly gift. They read the provider's card with private.recurring_card(jsonb), which touches no table, and write it with private.record_recurring_card, which decides whether the report is newer than what the gift holds. Both are postgres-owned SECURITY INVOKER functions with an empty search path, so the guard gains no table privilege."
+  ],
+  "entries": [
+    "private.record_recurring_card(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean) EXECUTE",
+    "private.recurring_card(jsonb) EXECUTE"
+  ]
+}
