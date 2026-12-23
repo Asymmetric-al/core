@@ -37,7 +37,7 @@ const FIXTURE_MODULES = new Map<string, string>([
   ],
   [
     "keys",
-    'export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY=["admin","crm","records","detail"], ADMIN_CRM_RECORDS_QUERY_KEY=["admin","crm","records"], MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY=["admin","mission-control","needs-attention"];',
+    'export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY=["admin","crm","records","detail"], ADMIN_CRM_RECORDS_QUERY_KEY=["admin","crm","records"], MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY=["admin","mission-control","needs-attention"];export function useOrganizationFundsSummary(){return{data:undefined}}',
   ],
   [
     "env",

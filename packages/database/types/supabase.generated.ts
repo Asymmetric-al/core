@@ -12692,6 +12692,7 @@ export type Database = {
           page_doc_id: string | null;
           page_path: string | null;
           page_version_id: string | null;
+          page_version_updated_at: string | null;
           referenced_fund_ids: string[];
           referenced_page_paths: string[];
           referenced_worker_ids: string[];
@@ -12724,6 +12725,7 @@ export type Database = {
           page_doc_id?: string | null;
           page_path?: string | null;
           page_version_id?: string | null;
+          page_version_updated_at?: string | null;
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
@@ -12755,6 +12757,7 @@ export type Database = {
           page_doc_id?: string | null;
           page_path?: string | null;
           page_version_id?: string | null;
+          page_version_updated_at?: string | null;
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
@@ -17841,6 +17844,15 @@ export type Database = {
         };
         Returns: boolean;
       };
+      auto_post_due_work: {
+        Args: { p_limit: number | null; p_tried: string[] | null };
+        Returns: {
+          due: number;
+          id: string;
+          oldest_due_seconds: number;
+          tenant_id: string;
+        }[];
+      };
       auto_post_staged_gift: {
         Args: { p_staged_gift_id: string | null };
         Returns: Json;
@@ -19463,6 +19475,7 @@ export type Database = {
           p_page_referenced_worker_ids: string[] | null;
           p_page_slug: string | null;
           p_page_version_id: string | null;
+          p_page_version_updated_at?: string | null;
         };
         Returns: Json;
       };
@@ -19483,6 +19496,14 @@ export type Database = {
         | { Args: { p_limit: number | null }; Returns: Json }
         | {
             Args: { p_limit: number | null; p_max_template: number | null };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_claimed: string[] | null;
+              p_limit: number | null;
+              p_max_template: number | null;
+            };
             Returns: Json;
           };
       gift_receipt_file_fail: {
@@ -21808,6 +21829,7 @@ export type Database = {
           p_page_referenced_page_paths?: string[] | null;
           p_page_slug: string | null;
           p_page_version_id: string | null;
+          p_page_version_updated_at?: string | null;
           p_reach: string | null;
           p_referenced_fund_ids: string[] | null;
           p_referenced_worker_ids: string[] | null;

@@ -24,7 +24,6 @@ const reads: [
   [detail, "donations", "amount", "number"],
   [detail, "staged_gifts", "receipt_status", "string"],
   [detail, "donor_pledges", "fund_id", "string | null"],
-  [detail, "donation_crm_links", "staged_gift_id", "string | null"],
   [detail, "donor_activities", "title", "string"],
   [reports, "donations", "amount", "number"],
   [reports, "funds", "id", "string"],
@@ -36,7 +35,6 @@ const reads: [
     "string",
     (keys) => !keys.has("giving_preferences"),
   ],
-  [reports, "donation_crm_links", "updated_at", "string"],
   ["funds/gifts", "posted_gifts", "donation_id", "string | null"],
   ["funds/summary", "staged_gifts", "currency", "string"],
   ["funds/summary", "staged_gift_allocations", "amount", "number"],
@@ -213,7 +211,6 @@ interface CompiledReads {
 const REFUSALS = [2322, 2339, 2345, 2769];
 
 const NATIVE_REFUSALS = new Map([
-  [`${detail} donation_crm_links.staged_gift_id`, [2322, 2339, 2741, 2769]],
   [`${reports} donations.amount`, [2322, 2339, 2741, 2769]],
 ]);
 
