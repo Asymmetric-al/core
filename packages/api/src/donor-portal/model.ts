@@ -198,6 +198,7 @@ export type DonorPostedGiftLine = PostedEffectiveLineForTenant & {
 export type DonorPortalDonation = {
   id: string;
   date: string;
+  dateKind?: "started";
   amountCents: number;
   amount: number;
   /** Refunded so far, in cents and dollars; 0 when nothing was returned. */
@@ -227,6 +228,7 @@ export type DonorPortalDonation = {
   missionary: DonorPortalGiftMissionary | null;
   /** The fund it was designated to, when it has one. */
   fund: DonorPortalGiftFund | null;
+  isAnonymous?: true;
   receiptFile?: DonorPortalReceiptFile;
 };
 
@@ -369,7 +371,7 @@ function designationFromDonation(
 
   return {
     id: null,
-    name: "General fund",
+    name: "No designation",
     type: "general",
     avatarUrl: null,
   };
@@ -461,7 +463,7 @@ function designationFromPledge(
 
   return {
     id: null,
-    name: "General fund",
+    name: "No designation",
     type: "general",
     avatarUrl: null,
   };
@@ -525,14 +527,21 @@ function donationType(
   return "One-Time";
 }
 
-function donationDate(donation: DonorPortalDonationRow): string {
-  return (
-    donation.gift_date ||
-    donation.completed_at ||
-    donation.processed_at ||
-    donation.created_at ||
-    new Date(0).toISOString()
-  );
+function donationDate(
+  donation: DonorPortalDonationRow,
+  status: DonorPortalDonation["status"],
+): Pick<DonorPortalDonation, "date" | "dateKind"> {
+  const neverPaid =
+    donation.intake_format === "line_based" &&
+    (status === "Processing" || status === "Failed");
+
+  if (donation.gift_date && !(neverPaid && donation.created_at)) {
+    return { date: donation.gift_date };
+  }
+
+  return donation.created_at
+    ? { date: donation.created_at, dateKind: "started" }
+    : { date: "" };
 }
 
 const PAYMENT_LABELS = new Map<string, string>([
@@ -694,6 +703,7 @@ export function buildDonorPortalSnapshot(input: {
   >();
 
   const postedGiftIdByDonationId = new Map<string, string>();
+  const anonymousDonationIds = new Set<string>();
   const importedPostedDonations: DonorPortalDonation[] = [];
   const importedPostedIds = new Set<string>();
   const refundedNonDonationYears = new Set<number>();
@@ -722,6 +732,7 @@ export function buildDonorPortalSnapshot(input: {
         : designatedCents + feeCoverCents;
 
     const reversedCents = Math.max(0, first.reversed_amount_cents ?? 0);
+    const isAnonymous = lines.every((line) => line.is_anonymous);
 
     if (first.donation_id && existingDonationIds.has(first.donation_id)) {
       postedByDonationId.set(first.donation_id, {
@@ -729,6 +740,11 @@ export function buildDonorPortalSnapshot(input: {
         reversed: reversedCents,
       });
       postedGiftIdByDonationId.set(first.donation_id, postedGiftId);
+
+      if (isAnonymous) {
+        anonymousDonationIds.add(first.donation_id);
+      }
+
       continue;
     }
 
@@ -789,7 +805,7 @@ export function buildDonorPortalSnapshot(input: {
     } else {
       designation = {
         id: null,
-        name: "General fund",
+        name: "No designation",
         type: "general",
         avatarUrl: null,
       };
@@ -834,13 +850,15 @@ export function buildDonorPortalSnapshot(input: {
       importedDonation.reversedAmountCents = reversedCents;
     }
 
+    if (isAnonymous) {
+      importedDonation.isAnonymous = true;
+    }
+
     importedPostedIds.add(postedGiftId);
     importedPostedDonations.push(importedDonation);
   }
 
   const baseDonationModels = input.donations.map((donation) => {
-    const date = donationDate(donation);
-
     const posted =
       donation.intake_format === "line_based"
         ? postedByDonationId.get(donation.id)
@@ -856,12 +874,13 @@ export function buildDonorPortalSnapshot(input: {
         : postedCents + refundCents + reversedCents;
 
     const status = baseDonationStatus(donation, postedCents, reversedCents);
+    const dated = donationDate(donation, status);
     const receipted = !lineBased.has(donation.id);
     const currency = normalizeCurrency(donation.currency);
 
     const model: DonorPortalDonation = {
       id: donation.id,
-      date,
+      ...dated,
       amountCents,
       amount: minorToMajor(amountCents, currency),
       refundedAmountCents: refundCents,
@@ -875,9 +894,10 @@ export function buildDonorPortalSnapshot(input: {
         postedGiftIdByDonationId.get(donation.id),
       ),
       statementYear:
-        postedGiftIdByDonationId.has(donation.id) ||
-        (receipted && (status === "Paid" || status === "Refunded"))
-          ? new Date(date).getUTCFullYear()
+        dated.date &&
+        (postedGiftIdByDonationId.has(donation.id) ||
+          (receipted && (status === "Paid" || status === "Refunded")))
+          ? new Date(dated.date).getUTCFullYear()
           : null,
       designation: designationFromDonation(donation),
       missionary: lineMissionary(donation) ?? giftMissionary(donation),
@@ -886,6 +906,10 @@ export function buildDonorPortalSnapshot(input: {
 
     if (reversedCents > 0) {
       model.reversedAmountCents = reversedCents;
+    }
+
+    if (anonymousDonationIds.has(donation.id)) {
+      model.isAnonymous = true;
     }
 
     return model;

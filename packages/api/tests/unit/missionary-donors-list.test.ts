@@ -411,7 +411,7 @@ describe("buildMissionaryDonorRows", () => {
     expect(a.status).toBe("Active");
     expect(a.has_active_pledge).toBe(true);
     expect(a.joined_date).toBe("2025-01-01");
-    expect(a.type).toBe("Individual");
+    expect(a.type).toBeNull();
     expect(a.recurring_donations).toEqual([]);
 
     const serialized = JSON.stringify(a);
@@ -563,11 +563,11 @@ describe("buildMissionaryDonorRows", () => {
       status: "At Risk",
     });
     expect(rowsById.get("donor-unknown")).toMatchObject({
-      type: "Individual",
+      type: null,
       status: "Active",
     });
     expect(rowsById.get("donor-missing")).toMatchObject({
-      type: "Individual",
+      type: null,
       status: "Active",
     });
   });

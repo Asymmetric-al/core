@@ -131,6 +131,15 @@ async function fill(page: Page, partner: typeof first) {
     await dialog.getByLabel("Phone").fill(partner.phone);
   }
 
+  const frequency = dialog.getByRole("combobox", {
+    name: "Expected giving frequency",
+  });
+
+  await expect(frequency).toContainText("Choose one");
+  await frequency.click();
+  await page
+    .getByRole("option", { name: "Irregular or not known", exact: true })
+    .click();
   await dialog.getByLabel("Location").fill(partner.location);
 
   return dialog;
@@ -301,6 +310,11 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
         timeout: 120_000,
       })
       .toBeGreaterThan(0);
+
+    expect(
+      reads.filter(({ status }) => status >= 400),
+      "no list the page asked for was refused or failed",
+    ).toEqual([]);
 
     const rows = listWithAddition();
 

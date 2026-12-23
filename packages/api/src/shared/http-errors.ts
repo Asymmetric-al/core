@@ -457,6 +457,7 @@ interface ErrorBody {
   error: string;
   requestId?: string;
   code?: string;
+  nextStep?: string;
 }
 
 export function toErrorResponse(
@@ -467,10 +468,12 @@ export function toErrorResponse(
 ) {
   const normalized = toApiHttpError(error, fallbackMessage);
   const sessionUnavailable = normalized.code === SESSION_UNAVAILABLE;
+  const { safeOutcome } = normalized;
 
   const message =
     normalized.status >= 500 &&
     !sessionUnavailable &&
+    !safeOutcome &&
     !(error instanceof ApiResponseContractError)
       ? "Internal error"
       : normalized.message;
@@ -485,6 +488,11 @@ export function toErrorResponse(
 
   if (normalized.code && (normalized.status < 500 || sessionUnavailable)) {
     body.code = normalized.code;
+  }
+
+  if (safeOutcome) {
+    body.code = safeOutcome.code;
+    body.nextStep = safeOutcome.nextStep;
   }
 
   return NextResponse.json(body, {

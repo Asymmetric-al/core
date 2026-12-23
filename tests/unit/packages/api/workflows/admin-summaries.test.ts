@@ -129,6 +129,99 @@ describe("workflow summary notification overrides", () => {
     ]);
   });
 
+  it("keeps the stored result of an email over an earlier routing failure of the same dispatch", async () => {
+    const delivered = "11111111-1111-4111-8111-111111111111";
+    const held = "22222222-2222-4222-8222-222222222222";
+    const released = "33333333-3333-4333-8333-333333333333";
+
+    const review = (
+      tenant_id: string,
+      inbound_email_id: string,
+      status: string,
+    ) => ({ tenant_id, inbound_email_id, status });
+
+    const client = createFakeSupabaseClient(
+      strictReadFetch(
+        {
+          workflow_notification_policies: [],
+          support_inbound_routing_reviews: [
+            review("tenant-1", delivered, "pending"),
+            review("tenant-1", held, "pending"),
+            review("tenant-1", released, "resolved"),
+            review("tenant-2", released, "pending"),
+          ],
+          email_inbound_messages: [delivered, held, released].map((id) => ({
+            tenant_id: "tenant-1",
+            id,
+            routing_failure_dispatch_id: `dispatch-${id}`,
+            support_message_id: id === delivered ? "message-1" : null,
+          })),
+        },
+        undefined,
+        async () =>
+          Response.json(
+            [delivered, held, released].map((id) => ({
+              ...rows[0],
+              dispatch_request_id: `dispatch-${id}`,
+              product_area: "email",
+              workflow_name: "email/inbound-email.process.requested",
+              subject_type: "email_inbound_message",
+              subject_id: id,
+              state: "processing",
+              last_error_code: null,
+            })),
+          ),
+      ),
+    );
+
+    const response = await summaries(client);
+    const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+    expect(body.summaries).toMatchObject([
+      { subjectId: delivered, state: "completed", lastErrorCode: null },
+      { subjectId: held, state: "action_required", lastErrorCode: null },
+      {
+        subjectId: released,
+        state: "failed",
+        lastErrorCode: "inbound_routing_failed",
+      },
+    ]);
+  });
+
+  it.each(["email_inbound_messages", "support_inbound_routing_reviews"])(
+    "rejects a failed %s read instead of showing the email as processing",
+    async (table) => {
+      const client = createFakeSupabaseClient(async (input) => {
+        const { pathname } = postgrestRequestUrl(input);
+
+        if (pathname === `/rest/v1/${table}`) {
+          return Response.json(
+            { message: "private database details" },
+            { status: 400 },
+          );
+        }
+
+        return Response.json(
+          pathname === "/rest/v1/rpc/admin_workflow_run_summaries"
+            ? [
+                {
+                  ...rows[0],
+                  workflow_name: "email/inbound-email.process.requested",
+                  subject_type: "email_inbound_message",
+                  subject_id: "11111111-1111-4111-8111-111111111111",
+                  state: "processing",
+                },
+              ]
+            : [],
+        );
+      });
+
+      await expect(summaries(client)).rejects.toThrow(
+        new Error(`workflow_summaries_failed: ${table}`),
+      );
+    },
+  );
+
   it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {
     const reads: URL[] = [];
 
@@ -183,7 +276,11 @@ describe("workflow summary notification overrides", () => {
 
 const policyRead = `GET /rest/v1/workflow_notification_policies?select=overrides&tenant_id=eq.${administrator.tenantId}`;
 
-async function mounted(policy: Response, caller: Caller = administrator) {
+async function mounted(
+  policy: Response,
+  caller: Caller = administrator,
+  summaryResponse = Response.json(rows),
+) {
   const reads: string[] = [];
 
   const transport = vi.fn(
@@ -195,7 +292,7 @@ async function mounted(policy: Response, caller: Caller = administrator) {
       }
 
       if (url.pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
-        return Response.json(rows);
+        return summaryResponse;
       }
 
       throw new Error("Unexpected workflow request");
@@ -221,6 +318,65 @@ async function mounted(policy: Response, caller: Caller = administrator) {
 describe("mounted workflow summaries", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("shows current attachment facts separately from the unconfirmed result of a historical retry", async () => {
+    const inbound = {
+      ...rows[0],
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      state: "processing",
+    };
+
+    const { response } = await mounted(
+      Response.json([]),
+      administrator,
+      Response.json([
+        {
+          ...inbound,
+          last_error_code: "attachment_retry_unconfirmed_available",
+        },
+        { ...inbound, last_error_code: "attachment_retry_unconfirmed_none" },
+        { ...inbound, last_error_code: "attachment_retry_unconfirmed" },
+        { ...inbound, last_error_code: "workflow_execution_failed" },
+        { ...inbound, last_error_code: null },
+        { ...rows[0], last_error_code: "attachment_retry_unconfirmed" },
+      ]),
+    );
+
+    expect(response.status).toBe(200);
+    const result = workflowSummariesAnswerSchema.parse(await response.json());
+
+    expect(result.summaries).toMatchObject([
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          level: "visible",
+          reason: "Retry outcome unknown. Attachments are available now.",
+        },
+      },
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          reason:
+            "Retry outcome unknown. The latest check found no attachments.",
+        },
+      },
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          reason: "No result was recorded for this attachment retry.",
+        },
+      },
+      { state: "processing", lastErrorCode: "workflow_execution_failed" },
+      { state: "processing", lastErrorCode: null },
+      { state: "failed", lastErrorCode: "attachment_retry_unconfirmed" },
+    ]);
+    expect(result.counts).toEqual({ urgent: 1, visible: 5 });
   });
 
   it("applies the caller's tenant policy before counting notifications", async () => {

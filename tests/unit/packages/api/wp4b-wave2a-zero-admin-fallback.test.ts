@@ -590,7 +590,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
             {
               method: "PATCH",
               headers: JSON_AUTH_HEADERS,
-              body: JSON.stringify({ tags: ["vip"] }),
+              body: JSON.stringify({ spouse: "Sam" }),
             },
           ),
           { params: Promise.resolve({ donorId: DONOR_ID }) },

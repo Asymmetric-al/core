@@ -36,6 +36,12 @@ const TAX_ID = "99-0011223";
 const FREE_TEXT = "Free text fund name";
 const ALIAS = "Field partner";
 
+const NOBODY_ANSWERED: unknown = expect.objectContaining({
+  source: "built_in",
+  answer: { deductibility_policy: "fully_deductible" },
+  is_confirmed: false,
+});
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 (b): a facts line for a worker's own fund is labelled by the worker's name projection and keeps its Fund ID, by approval and by the worker alike, from one helper (real stack, single session, rolled back)",
   () => {
@@ -206,6 +212,7 @@ describe.skipIf(!ADMIN_URL)(
           fund_id: own,
           missionary_id: w,
           label: ALIAS,
+          deductibility: NOBODY_ANSWERED,
         },
         {
           line_number: 2,
@@ -214,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
           fund_id: null,
           missionary_id: w,
           label: ALIAS,
+          deductibility: NOBODY_ANSWERED,
         },
         {
           line_number: 3,
@@ -223,6 +231,7 @@ describe.skipIf(!ADMIN_URL)(
           missionary_id: null,
           label: "General Fund",
           restriction_class: "unrestricted",
+          deductibility: NOBODY_ANSWERED,
         },
       ];
     }
@@ -283,6 +292,7 @@ describe.skipIf(!ADMIN_URL)(
             fund_id: fund,
             missionary_id: unnamed,
             label: null,
+            deductibility: NOBODY_ANSWERED,
           },
         ]);
         expect(JSON.stringify(facts)).not.toContain(FREE_TEXT);

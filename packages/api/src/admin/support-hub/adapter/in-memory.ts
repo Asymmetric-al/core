@@ -508,12 +508,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
 
       if (!isDraft) {
         conversation.lastMessageAt = stamp;
-        conversation.lastMessageDirection = "outbound";
-        conversation.firstRespondedAt ??= stamp;
         conversation.messageCount += 1;
+        conversation.updatedAt = stamp;
       }
-
-      conversation.updatedAt = stamp;
 
       return clone(message);
     },

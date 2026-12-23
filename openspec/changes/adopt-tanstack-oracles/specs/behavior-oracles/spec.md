@@ -73,13 +73,13 @@ that shows its check rejects a wrong answer.
 ### Requirement: Oracle Checks Run With The Repository's Own Commands
 
 The oracle checks SHALL run through scripts declared in the root
-`package.json` with the repository's installed tools. They MUST NOT require a
-software factory, an orchestrator, a named agent role, a dashboard or a
-particular AI vendor. A factory or orchestrator MAY call the same commands.
+`package.json` with the repository's installed tools. They MUST NOT require an
+orchestrator, a named agent role, a dashboard or a particular AI vendor. An
+orchestrator MAY call the same commands.
 
 #### Scenario: A single agent works in a fresh checkout
 
-- **GIVEN** a checkout with dependencies installed and no factory service
+- **GIVEN** a checkout with dependencies installed and no orchestration service
 - **WHEN** the agent runs the oracle commands
 - **THEN** the laws, the gap check and the structure check run and report with no other service
 
@@ -162,9 +162,9 @@ requirement changed through the decision process, when it is shown to
 contradict its requirement, or when an authorized change replaces what it
 pins. The change MUST state its reason and keep a check at least as strong. A
 contributor MUST NOT weaken, skip or quarantine one to make their own change
-pass. This rule SHALL hold for any contributor, with or without a factory.
+pass. This rule SHALL hold for any contributor.
 
-#### Scenario: An agent finds a wrong expectation outside any factory
+#### Scenario: An agent finds a wrong expectation
 
 - **GIVEN** an expectation that contradicts its governing requirement
 - **WHEN** an ordinary coding agent corrects it

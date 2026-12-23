@@ -607,7 +607,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(rows.rows).toEqual([
             {
               large_gift_threshold_cents: null,
-              ownership_mode: "separation_of_duties",
+              ownership_mode: "one_approver",
             },
           ]);
           expect(

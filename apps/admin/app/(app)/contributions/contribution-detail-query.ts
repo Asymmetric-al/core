@@ -29,6 +29,11 @@ export const ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY = [
   "contribution-detail",
 ] as const;
 
+export const ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY = [
+  "admin",
+  "gift-deductibility",
+] as const;
+
 export function canonicalGiftId(donationId: string) {
   return donationId.trim().toLowerCase();
 }
@@ -83,6 +88,10 @@ export async function invalidateContributionOperationQueries(
     ),
     queryClient.invalidateQueries(
       { queryKey: ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY },
+      refetchOptions,
+    ),
+    queryClient.invalidateQueries(
+      { queryKey: ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY },
       refetchOptions,
     ),
     queryClient.invalidateQueries(

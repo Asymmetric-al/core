@@ -35,10 +35,10 @@ describe("Needs you", () => {
       <NeedsYouCard
         items={[
           {
-            id: "behind-grace",
-            kind: "behind",
-            tone: "urgent",
-            title: "Grace Community Church’s recurring gift hasn’t arrived",
+            id: "thank-grace",
+            kind: "thank",
+            tone: "info",
+            title: "Thank Grace Community Church for $100.00",
             href: "/donors?partner=grace",
             action: "View partner",
             partnerName: "Grace Community Church",

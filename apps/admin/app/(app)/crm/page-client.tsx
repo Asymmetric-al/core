@@ -107,6 +107,10 @@ function useSupportHubEmailSearch(
   }, [emailParam, onFiltersChange]);
 }
 
+function readLiveSearchParams() {
+  return new URLSearchParams(window.location.search);
+}
+
 /**
  * Keeps the list's search, filters, sort and view in the address (so reload,
  * a shared link and Back restore them) without feedback loops: whichever side
@@ -129,7 +133,10 @@ function useCrmUrlStateSync({
   const syncedKeyRef = useRef(urlKey);
 
   const sync = useEffectEvent((addressKey: string, listKey: string) => {
-    if (addressKey === listKey) {
+    const liveParams = readLiveSearchParams();
+    const liveKey = crmUrlStateKey(readCrmUrlState(liveParams));
+
+    if (liveKey === listKey) {
       syncedKeyRef.current = listKey;
 
       return;
@@ -137,7 +144,7 @@ function useCrmUrlStateSync({
 
     if (listKey !== syncedKeyRef.current) {
       syncedKeyRef.current = listKey;
-      const query = writeCrmUrlState(searchParams, state).toString();
+      const query = writeCrmUrlState(liveParams, state).toString();
       // The live address, tenant prefix included: the route path has none,
       // and Next.js takes a history write as the new address, so writing it
       // would reload the document at an address without its tenant (council
@@ -673,7 +680,7 @@ export function CrmWorkspace({
             }
           : null,
       );
-      const params = new URLSearchParams(searchParams.toString());
+      const params = readLiveSearchParams();
       params.delete("gift");
 
       if (record) {
@@ -693,7 +700,6 @@ export function CrmWorkspace({
       pathname,
       queryClient,
       router,
-      searchParams,
       setDonorSelection,
       setGiftSelection,
     ],
@@ -725,7 +731,7 @@ export function CrmWorkspace({
           ? document.activeElement
           : null;
       setGiftSelection({ giftParam, donationId });
-      const params = new URLSearchParams(searchParams.toString());
+      const params = readLiveSearchParams();
 
       if (selectedDonorId) {
         params.set("donor", selectedDonorId);
@@ -736,19 +742,12 @@ export function CrmWorkspace({
       params.set("gift", donationId);
       router.push(`${pathname}?${params.toString()}`, { scroll: false });
     },
-    [
-      giftParam,
-      pathname,
-      router,
-      searchParams,
-      selectedDonorId,
-      setGiftSelection,
-    ],
+    [giftParam, pathname, router, selectedDonorId, setGiftSelection],
   );
 
   const closeGift = useCallback(() => {
     setGiftSelection({ giftParam, donationId: null });
-    const params = new URLSearchParams(searchParams.toString());
+    const params = readLiveSearchParams();
     params.delete("gift");
 
     if (selectedDonorId) {
@@ -761,14 +760,7 @@ export function CrmWorkspace({
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [
-    giftParam,
-    pathname,
-    router,
-    searchParams,
-    selectedDonorId,
-    setGiftSelection,
-  ]);
+  }, [giftParam, pathname, router, selectedDonorId, setGiftSelection]);
 
   const openRow = useCallback(
     (row: CrmGridRow) => selectRecord(toCrmRecord(row)),

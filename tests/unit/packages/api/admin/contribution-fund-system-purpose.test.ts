@@ -113,3 +113,42 @@ describe("AL-2681 WP8d PR 1, T2: the contribution detail's fund metadata carries
     expect(deriveFundType(campaignFund)).toBe("campaign");
   });
 });
+
+describe("the contribution detail's fund metadata carries funds.restriction_class (FR-69)", () => {
+  it("selects restriction_class and maps it, so a purpose-restricted fund is not typed as general", async () => {
+    const fundId = "2f7be0b9-64f3-4c0e-8d3a-0f1a5a6f9b21";
+
+    const admin = fakeAdmin({
+      funds: [
+        {
+          id: fundId,
+          name: "Building Fund",
+          missionary_id: null,
+          goal_amount: null,
+          start_date: null,
+          end_date: null,
+          system_purpose: null,
+          fund_kind: "organization",
+          restriction_class: "purpose_restricted",
+        },
+      ],
+    });
+
+    const data = await loadDesignationSetData({
+      supabaseAdmin: admin.client,
+      tenantId: "t1",
+      stagedGiftId: null,
+      donationFundId: fundId,
+      extraFundIds: [],
+      extraMissionaryIds: [],
+    });
+
+    expect(admin.selects.funds).toContain("restriction_class");
+    expect(data.funds).toEqual([
+      expect.objectContaining({
+        id: fundId,
+        restriction_class: "purpose_restricted",
+      }),
+    ]);
+  });
+});

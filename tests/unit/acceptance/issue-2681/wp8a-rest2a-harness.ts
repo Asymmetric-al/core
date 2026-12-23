@@ -29,6 +29,8 @@ import {
 
 export * from "./wp8a-rest1-harness";
 
+export { removeTwoTenants as removeRest2aTenants } from "./wp8a-rest1-harness";
+
 export type Hosts = { site: string; siteId: string; home: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -522,37 +524,6 @@ export async function committedWorld(db: Client) {
   }
 }
 
-export async function removeRest2aTenants(db: Client, fx: Fixture) {
-  const tenants = [fx.A.tenant, fx.B.tenant];
-  await db.query("BEGIN");
-
-  try {
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "private.donor_email_provenance",
-      "public.signed_in_repeat_checks",
-      "public.donation_intake_requests",
-      "public.site_domains",
-      "public.donor_portal_hosts",
-      "public.sites",
-      "public.giving_source_codes",
-      "private.intake_rate_attempts",
-    ]) {
-      await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
-        tenants,
-      ]);
-    }
-
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
-
-  await removeTwoTenants(db, fx);
-}
-
 export async function twoSessions<T>(
   db: Client,
   url: string,
@@ -579,7 +550,7 @@ export async function twoSessions<T>(
     await db.query("ROLLBACK").catch(() => undefined);
 
     if (fx) {
-      await removeRest2aTenants(db, fx);
+      await removeTwoTenants(db, fx);
     }
   }
 }

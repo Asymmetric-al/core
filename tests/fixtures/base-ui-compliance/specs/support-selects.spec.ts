@@ -154,13 +154,16 @@ test("support intake validation/reset and server GET FormData", async ({
   expect(errors).toEqual([]);
 });
 
+const NARROW_ONLY =
+  "These tests set their own narrow viewport, so one phone project covers them.";
+
 test.describe("Support controls at narrow widths", () => {
   test.use({ isMobile: true, viewport: { width: 320, height: 844 } });
 
   test("long assignee menu stays inside the viewport and still assigns", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=assignee");
     await page.getByRole("button", { name: "Unassigned" }).click();
     const menu = page.getByRole("menu");
@@ -180,7 +183,7 @@ test.describe("Support controls at narrow widths", () => {
     test(`report dates and scope each fit on one row at ${width}px`, async ({
       page,
     }, testInfo) => {
-      test.skip(testInfo.project.name !== "mobile-light");
+      test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/support.html?layout=report");
 
@@ -202,7 +205,7 @@ test.describe("Support controls at narrow widths", () => {
   test("report scope controls fit inside the card", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=report");
     const agent = page.getByRole("combobox", { name: "Agent", exact: true });
     await expect(agent).toBeVisible();
@@ -245,7 +248,7 @@ test.describe("Support controls at narrow widths", () => {
   test("saved view actions own the lower edge of a 44px touch target", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=saved");
 
     const trigger = page.getByRole("button", {
@@ -273,7 +276,7 @@ test.describe("Support controls at narrow widths", () => {
   test("long label names and selection boxes fit without horizontal scrolling", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=labels");
     await page.getByRole("combobox", { name: "Labels", exact: true }).click();
     const list = page.getByRole("listbox");
@@ -326,7 +329,7 @@ test.describe("Support controls at narrow widths", () => {
   test("macro names fit inside the popup and the intended macro runs", async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== "mobile-light");
+    test.skip(testInfo.project.name !== "mobile-light", NARROW_ONLY);
     await page.goto("/support.html?layout=macros");
     await page.getByRole("button", { name: "Open macros" }).click();
     const popup = page.locator('[data-slot="popover-content"]');

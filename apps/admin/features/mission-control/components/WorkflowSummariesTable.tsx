@@ -51,7 +51,8 @@ export type WorkflowRunState =
   | "action_required"
   | "completed"
   | "failed"
-  | "dead_letter";
+  | "dead_letter"
+  | "unconfirmed";
 
 export type WorkflowSummaryRow = WorkflowSummaryRowAnswer;
 
@@ -68,6 +69,7 @@ const STATE_TONES: Record<WorkflowRunState, StateTone> = {
   completed: { variant: "success", label: "Completed" },
   failed: { variant: "destructive", label: "Failed" },
   dead_letter: { variant: "destructive", label: "Stopped" },
+  unconfirmed: { variant: "secondary", label: "Unconfirmed" },
 };
 
 /** Every run falls in exactly one bucket, so the counts add up. */
@@ -255,6 +257,7 @@ const STATE_RANK: Record<WorkflowRunState, number> = {
   processing: 4,
   dispatching: 5,
   completed: 6,
+  unconfirmed: 7,
 };
 
 function isWorkflowRunState(state: string): state is WorkflowRunState {
@@ -525,6 +528,14 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
         );
       }
 
+      if (row.original.state === "unconfirmed") {
+        return (
+          <span className="text-xs text-muted-foreground">
+            {row.original.notification.reason}
+          </span>
+        );
+      }
+
       return <span className="text-sm text-muted-foreground">None</span>;
     },
     size: 220,
@@ -551,6 +562,11 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
           <RecordName run={run} /> <WorkflowRecordId id={run.subjectId} /> ·
           requested {requestedAgo(run.createdAt)}
         </p>
+        {run.state === "unconfirmed" ? (
+          <p className="text-xs text-muted-foreground">
+            {run.notification.reason}
+          </p>
+        ) : null}
         {urgent ? (
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="destructive">Urgent</Badge>

@@ -8,6 +8,8 @@ import {
 import { readableCreatedMembershipInvitationSchema } from "@asym/api/admin/members/invitation-answer";
 import type { InvitationAnswerReason } from "@asym/api/admin/members/invitation-answer";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
+import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
+import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
 import {
@@ -73,9 +75,27 @@ import {
   useState,
 } from "react";
 import type { ReactNode, SubmitEvent } from "react";
+import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
 
+import {
+  InviteMissionaryFields,
+  InviteMissionarySubmit,
+} from "./invite-missionary-fields";
+import {
+  MemberCareAccessDialog,
+  MemberCareAccessSection,
+  MemberCareRoleHint,
+  OWN_MEMBER_CARE,
+  canGiveUpMemberCare,
+  isStaffRow,
+  opensMemberCare,
+  ownRolePrefix,
+} from "./member-care-access";
+import type { MemberCareStep } from "./member-care-access";
+import { ReadAfterWriteFailed, writeFailure } from "./member-write";
+import type { AfterUnknownWrite } from "./member-write";
 import {
   STAFF_SUBROLE_OPTIONS,
   loadPendingInvitations,
@@ -101,47 +121,22 @@ import {
 import {
   isUnknownOutcome,
   RefusedWrite,
+  UnknownOutcomeError,
   writeRoute,
 } from "@/features/mission-control/route-answer";
 import {
   NOT_CONFIRMED,
-  READ_FAILED_TOO,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-after-unknown";
+import {
+  useInviteWorker,
+  WorkerRequestError,
+} from "@/features/mission-control/workers/workers-api";
 
 const MEMBERS_QUERY_KEY = ["admin", "members-directory"] as const;
 const INVITATIONS_QUERY_KEY = ["admin", "member-invitations"] as const;
-
-interface AfterUnknownWrite {
-  held: UnconfirmedWrite | undefined;
-  readFailed: boolean;
-  onReadAgain: () => void;
-  onUnknown: (error: Error, thing?: string) => void;
-}
-
-function ReadAfterWriteFailed({
-  readFailed,
-  onReadAgain,
-}: Pick<AfterUnknownWrite, "readFailed" | "onReadAgain">) {
-  if (!readFailed) {
-    return null;
-  }
-
-  return (
-    <>
-      <p>{READ_FAILED_TOO}</p>
-      <Button type="button" variant="outline" size="sm" onClick={onReadAgain}>
-        Read again
-      </Button>
-    </>
-  );
-}
-
-function writeFailure(cause: unknown, fallback: string): Error {
-  return cause instanceof Error ? cause : new Error(fallback);
-}
 
 function isStaffSubrole(
   value: string | null | undefined,
@@ -344,6 +339,7 @@ function memberColumns({
   membersHeld,
   onChangeRole,
   onRevoke,
+  onGiveUpCare,
 }: {
   canManage: boolean;
   isOwnRow: (account: StaffAccount) => boolean;
@@ -352,6 +348,7 @@ function memberColumns({
   membersHeld: boolean;
   onChangeRole: (key: string) => void;
   onRevoke: (key: string) => void;
+  onGiveUpCare: () => void;
 }): DataGridColumnDef<StaffAccount>[] {
   const base: DataGridColumnDef<StaffAccount>[] = [
     {
@@ -438,6 +435,7 @@ function memberColumns({
           Boolean(account.is_tenant_admin) || account.role === "admin";
 
         const canGiveUpAdmin = isStaff && isCurrentRow(account) && isAdmin;
+        const canGiveUpCare = canGiveUpMemberCare(account, self);
         const name = staffName(account);
 
         return (
@@ -465,7 +463,20 @@ function memberColumns({
                 Give up admin
               </Button>
             ) : null}
-            {self && !canGiveUpAdmin ? <OwnMembershipNotice /> : null}
+            {canGiveUpCare ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={membersHeld}
+                onClick={onGiveUpCare}
+              >
+                Give up Member Care
+              </Button>
+            ) : null}
+            {self && !canGiveUpAdmin && !canGiveUpCare ? (
+              <OwnMembershipNotice />
+            ) : null}
             {self ? null : (
               <Button
                 type="button"
@@ -502,11 +513,17 @@ function InviteMemberDialog({
   const emailId = useId();
   const roleId = useId();
   const subroleId = useId();
+  const subroleHintId = useId();
   const adminId = useId();
   const reasonId = useId();
 
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"staff" | "missionary">("staff");
+  const [assignmentId, setAssignmentId] = useState<string | null>(null);
+
+  const { mutateAsync: inviteWorker, reset: detachPendingInvite } =
+    useInviteWorker(assignmentId ?? "");
+
   const [staffRole, setStaffRole] = useState<StaffSubroleValue>("development");
   const [isTenantAdmin, setIsTenantAdmin] = useState(false);
   const [reason, setReason] = useState("");
@@ -520,19 +537,25 @@ function InviteMemberDialog({
   const handoffInput = useRef<HTMLInputElement>(null);
   const [copyStatus, setCopyStatus] = useState("");
 
+  const clearWorker = useCallback(() => {
+    detachPendingInvite();
+    setAssignmentId(null);
+  }, [detachPendingInvite]);
+
   const resetForm = useCallback(() => {
     requestIdRef.current += 1;
     issuance.current = null;
     setCopyStatus("");
     setEmail("");
     setRole("staff");
+    clearWorker();
     setStaffRole("development");
     setIsTenantAdmin(false);
     setReason("");
     setSubmitting(false);
     setError(null);
     setCreated(null);
-  }, []);
+  }, [clearWorker]);
 
   useEffect(() => {
     if (!open) {
@@ -564,6 +587,75 @@ function InviteMemberDialog({
     onOpenChange(next);
   };
 
+  const inviteStaff = async (): Promise<CreatedInviteBanner> => {
+    const proposal = {
+      email: email.trim(),
+      role: "staff",
+      staffRole,
+      isTenantAdmin,
+      reason: reason.trim(),
+    };
+
+    const draft = JSON.stringify(proposal);
+
+    if (issuance.current?.draft !== draft) {
+      issuance.current = { draft, key: crypto.randomUUID() };
+    }
+
+    const body = JSON.stringify({
+      ...proposal,
+      issuanceKey: issuance.current.key,
+    });
+
+    const answer = await writeRoute(
+      () =>
+        ownApiFetch("/api/admin/members/invitations", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body,
+        }),
+      readableCreatedMembershipInvitationSchema,
+      { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
+      routeErrorText,
+    );
+
+    return {
+      email: proposal.email,
+      role: answer.invitation.role,
+      staffRole: answer.invitation.staff_role,
+      isTenantAdmin: answer.invitation.is_tenant_admin,
+      delivery: answer.delivery,
+      reason: "reason" in answer ? answer.reason : undefined,
+      handoffUrl: answer.delivery === "handoff" ? answer.handoffUrl : undefined,
+      expiresAt: answer.invitation.expires_at,
+    };
+  };
+
+  const inviteMissionary = async (): Promise<CreatedInviteBanner> => {
+    if (assignmentId === null) {
+      throw new Error("Choose the worker this invitation is for.");
+    }
+
+    const answer = await inviteWorker({
+      email: email.trim(),
+      reason: reason.trim(),
+    });
+
+    return {
+      email: answer.invitation.email,
+      role: "missionary",
+      staffRole: null,
+      isTenantAdmin: false,
+      delivery: answer.delivery,
+      reason: answer.reason,
+      expiresAt: answer.invitation.expiresAt,
+    };
+  };
+
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const requestId = ++requestIdRef.current;
@@ -571,63 +663,29 @@ function InviteMemberDialog({
     setSubmitting(true);
 
     try {
-      const proposal = {
-        email: email.trim(),
-        role,
-        staffRole: role === "staff" ? staffRole : null,
-        isTenantAdmin: role === "staff" && isTenantAdmin,
-        reason: reason.trim(),
-      };
-
-      const draft = JSON.stringify(proposal);
-
-      if (issuance.current?.draft !== draft) {
-        issuance.current = { draft, key: crypto.randomUUID() };
-      }
-
-      const body = JSON.stringify({
-        ...proposal,
-        issuanceKey: issuance.current.key,
-      });
-
-      const answer = await writeRoute(
-        () =>
-          ownApiFetch("/api/admin/members/invitations", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-            body,
-          }),
-        readableCreatedMembershipInvitationSchema,
-        { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
-        routeErrorText,
-      );
+      const invited = await (role === "staff"
+        ? inviteStaff()
+        : inviteMissionary());
 
       if (requestIdRef.current !== requestId) {
         return;
       }
 
-      setCreated({
-        email: email.trim(),
-        role: answer.invitation.role,
-        staffRole: answer.invitation.staff_role,
-        isTenantAdmin: answer.invitation.is_tenant_admin,
-        delivery: answer.delivery,
-        reason: "reason" in answer ? answer.reason : undefined,
-        handoffUrl:
-          answer.delivery === "handoff" ? answer.handoffUrl : undefined,
-        expiresAt: answer.invitation.expires_at,
-      });
+      setCreated(invited);
       onInvited();
     } catch (error_) {
       const failure = writeFailure(error_, "Could not create invitation.");
 
       if (isUnknownOutcome(failure)) {
-        onUnknown(failure);
+        onUnknown(new UnknownOutcomeError(ANSWER_UNREAD, { cause: failure }));
       } else if (requestIdRef.current === requestId) {
+        if (
+          failure instanceof WorkerRequestError &&
+          failure.code === "HAS_LOGIN"
+        ) {
+          clearWorker();
+        }
+
         setError(
           failure instanceof RefusedWrite && failure.status === 409
             ? `${failure.message} ${INVITATION_CONFLICT_GUIDANCE}`
@@ -756,6 +814,7 @@ function InviteMemberDialog({
                 onValueChange={(value) => {
                   if (value === "staff" || value === "missionary") {
                     setRole(value);
+                    clearWorker();
 
                     if (value === "missionary") {
                       setIsTenantAdmin(false);
@@ -786,7 +845,13 @@ function InviteMemberDialog({
                       }
                     }}
                   >
-                    <SelectTrigger id={subroleId} className="w-full">
+                    <SelectTrigger
+                      id={subroleId}
+                      aria-describedby={
+                        staffRole === "member_care" ? subroleHintId : undefined
+                      }
+                      className="w-full"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -797,6 +862,10 @@ function InviteMemberDialog({
                       ))}
                     </SelectContent>
                   </Select>
+                  <MemberCareRoleHint
+                    id={subroleHintId}
+                    staffRole={staffRole}
+                  />
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -808,7 +877,13 @@ function InviteMemberDialog({
                   <Label htmlFor={adminId}>Organization administrator</Label>
                 </div>
               </>
-            ) : null}
+            ) : (
+              <InviteMissionaryFields
+                assignmentId={assignmentId}
+                onAssignmentIdChange={setAssignmentId}
+                disabled={submitting}
+              />
+            )}
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={reasonId}>Reason</Label>
@@ -829,9 +904,15 @@ function InviteMemberDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting || Boolean(held)}>
-                {submitting ? "Creating…" : "Create invitation"}
-              </Button>
+              {role === "staff" ? (
+                <Button type="submit" disabled={submitting || Boolean(held)}>
+                  {submitting ? "Creating…" : "Create invitation"}
+                </Button>
+              ) : (
+                <InviteMissionarySubmit disabled={submitting || Boolean(held)}>
+                  {submitting ? "Creating…" : "Create invitation"}
+                </InviteMissionarySubmit>
+              )}
             </DialogFooter>
           </form>
         )}
@@ -856,6 +937,7 @@ function ChangeRoleDialog({
   onChanged: () => void;
 } & AfterUnknownWrite) {
   const subroleId = useId();
+  const subroleHintId = useId();
   const adminId = useId();
   const reasonId = useId();
 
@@ -930,6 +1012,11 @@ function ChangeRoleDialog({
       );
       onChanged();
       onClose();
+      toast.success(
+        isSelf
+          ? "You gave up your administrator role."
+          : `${staffName(target)}’s role was saved.`,
+      );
     } catch (error_) {
       const failure = writeFailure(error_, "Could not update member role.");
 
@@ -973,8 +1060,8 @@ function ChangeRoleDialog({
           </div>
           <DialogDescription>
             {isSelf
-              ? "Clear the administrator flag on your own membership. Another administrator must remain active."
-              : "Update the staff sub-role or administrator flag for this membership."}
+              ? "You’ll lose administrator access for this membership and keep your staff sub-role. Another administrator must remain active. If you have no other administrator role here, pending member invitations you issued will be revoked."
+              : "Change the staff sub-role or administrator access for this membership."}
           </DialogDescription>
         </DialogHeader>
 
@@ -1022,7 +1109,13 @@ function ChangeRoleDialog({
                     }
                   }}
                 >
-                  <SelectTrigger id={subroleId} className="w-full">
+                  <SelectTrigger
+                    id={subroleId}
+                    aria-describedby={
+                      staffRole === "member_care" ? subroleHintId : undefined
+                    }
+                    className="w-full"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1033,6 +1126,7 @@ function ChangeRoleDialog({
                     ))}
                   </SelectContent>
                 </Select>
+                <MemberCareRoleHint id={subroleHintId} staffRole={staffRole} />
               </div>
 
               <div className="flex items-center gap-2">
@@ -1053,7 +1147,9 @@ function ChangeRoleDialog({
               required
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Why change this role?"
+              placeholder={
+                isSelf ? "Why give up this role?" : "Why change this role?"
+              }
             />
           </div>
 
@@ -1061,7 +1157,11 @@ function ChangeRoleDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting || Boolean(held)}>
+            <Button
+              type="submit"
+              variant={isSelf ? "destructive" : "default"}
+              disabled={submitting || Boolean(held)}
+            >
               {roleSubmitLabel(submitting, isSelf)}
             </Button>
           </DialogFooter>
@@ -1129,6 +1229,7 @@ function RevokeMembershipDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`${staffName(target)}’s membership was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke membership.");
 
@@ -1263,6 +1364,7 @@ function RevokeInvitationDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`The invitation for ${target.email} was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke invitation.");
 
@@ -1372,7 +1474,74 @@ function MembersDirectory({
     retry: false,
   });
 
-  const peopleReread = useRereadAfterUnknown(MEMBERS_QUERY_KEY, people);
+  const [careStep, setCareStep] = useState<MemberCareStep | null>(null);
+  const documentPrefix = useDocumentScope()?.addressPrefix;
+
+  const isOwnRow = useCallback(
+    (account: StaffAccount): boolean =>
+      Boolean(
+        (currentMembershipId &&
+          account.membership_id === currentMembershipId) ||
+        (currentUserId &&
+          (account.user_id === currentUserId || account.id === currentUserId)),
+      ),
+    [currentMembershipId, currentUserId],
+  );
+
+  const isCurrentRow = useCallback(
+    (account: StaffAccount): boolean =>
+      currentMembershipId
+        ? account.membership_id === currentMembershipId
+        : isOwnRow(account),
+    [currentMembershipId, isOwnRow],
+  );
+
+  const isOwnStaffRow = (account: StaffAccount) =>
+    isOwnRow(account) && isStaffRow(account);
+
+  const ownStaffRows = (people.data ?? []).filter(isOwnStaffRow);
+  const currentStaffRole = ownStaffRows.find(isCurrentRow)?.staff_role;
+
+  const administratorRole = isStaffSubrole(currentStaffRole)
+    ? currentStaffRole
+    : "development";
+
+  const openOwnAddress = (ownStaffRoles: number): boolean => {
+    if (documentPrefix === undefined) {
+      return false;
+    }
+
+    const prefix = ownRolePrefix(
+      documentPrefix,
+      administratorRole,
+      ownStaffRoles,
+    );
+
+    if (prefix === documentPrefix) {
+      return false;
+    }
+
+    loadDocument(withAppBasePath(`${prefix}/settings/teams`));
+
+    return true;
+  };
+
+  const peopleReread = useRereadAfterUnknown(
+    MEMBERS_QUERY_KEY,
+    people,
+    (things, accounts) => {
+      if (!things.includes(OWN_MEMBER_CARE) || !accounts) {
+        return;
+      }
+
+      const own = accounts.filter(isOwnStaffRow);
+      const done = own.some(opensMemberCare) === (careStep === "give");
+
+      if (openOwnAddress(own.length) || done) {
+        setCareStep(null);
+      }
+    },
+  );
 
   const invitationsReread = useRereadAfterUnknown(
     INVITATIONS_QUERY_KEY,
@@ -1438,37 +1607,28 @@ function MembersDirectory({
       (invitation) => invitation.id === revokeInviteTargetId,
     ) ?? null;
 
-  const memberDialogOpen = roleTarget !== null || revokeTarget !== null;
+  const memberDialogOpen =
+    roleTarget !== null || revokeTarget !== null || careStep !== null;
+
   const invitationDialogOpen = inviteOpen || revokeInviteTarget !== null;
 
   const headingId = useId();
   const invitationsHeadingId = useId();
   const revokedInvitationsHeadingId = useId();
 
-  const isOwnRow = useCallback(
-    (account: StaffAccount): boolean =>
-      Boolean(
-        (currentMembershipId &&
-          account.membership_id === currentMembershipId) ||
-        (currentUserId &&
-          (account.user_id === currentUserId || account.id === currentUserId)),
-      ),
-    [currentMembershipId, currentUserId],
-  );
-
-  const isCurrentRow = useCallback(
-    (account: StaffAccount): boolean =>
-      currentMembershipId
-        ? account.membership_id === currentMembershipId
-        : isOwnRow(account),
-    [currentMembershipId, isOwnRow],
-  );
-
   const refreshAll = async () => {
     await queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
 
     if (canManage) {
       await queryClient.invalidateQueries({ queryKey: INVITATIONS_QUERY_KEY });
+    }
+  };
+
+  const memberCareChanged = (enabled: boolean) => {
+    const others = ownStaffRows.filter((account) => !opensMemberCare(account));
+
+    if (!openOwnAddress(others.length + (enabled ? 1 : 0))) {
+      runDetached(refreshAll());
     }
   };
 
@@ -1482,6 +1642,7 @@ function MembersDirectory({
         membersHeld,
         onChangeRole: setRoleTargetKey,
         onRevoke: setRevokeTargetKey,
+        onGiveUpCare: () => setCareStep("give-up"),
       }),
     [canManage, isCurrentRow, isOwnRow, memberHolds, membersHeld],
   );
@@ -1502,6 +1663,12 @@ function MembersDirectory({
     onPaginationChange: setPagination,
   });
 
+  const noPendingInvitations =
+    invitations.isSuccess &&
+    !invitations.isFetching &&
+    !invitationsReread.unavailable &&
+    pendingInvitations.length === 0;
+
   let pendingInvitationsContent: ReactNode;
 
   if (invitations.isError) {
@@ -1521,7 +1688,11 @@ function MembersDirectory({
     );
   } else if (pendingInvitations.length === 0) {
     pendingInvitationsContent = (
-      <p className="text-sm text-muted-foreground">No pending invitations.</p>
+      <p role="status" className="text-sm text-muted-foreground">
+        {noPendingInvitations
+          ? "No pending invitations."
+          : "Checking invitations…"}
+      </p>
     );
   } else {
     pendingInvitationsContent = (
@@ -1583,7 +1754,7 @@ function MembersDirectory({
       <div className="flex flex-col gap-6">
         <section aria-labelledby={headingId} className="flex flex-col gap-3">
           <h2 id={headingId} className="text-lg font-semibold">
-            People
+            Active memberships
           </h2>
           <p className="text-sm text-muted-foreground">
             Each person appears once per active staff or missionary membership.
@@ -1620,7 +1791,7 @@ function MembersDirectory({
             <DataGridPanel
               table={table}
               view="auto"
-              label="People"
+              label="Active memberships"
               labelledBy={headingId}
               recordCount={rows.length}
               isLoading={people.isPending}
@@ -1628,8 +1799,8 @@ function MembersDirectory({
               toolbar={
                 <>
                   <DataGridSearch
-                    label="Search people"
-                    placeholder="Search people…"
+                    label="Search members"
+                    placeholder="Search members…"
                     value={search}
                     onValueChange={(value) => {
                       setSearch(value);
@@ -1641,7 +1812,7 @@ function MembersDirectory({
                   />
                   <DataGridSortSelect
                     whenCards
-                    label="Sort people"
+                    label="Sort members"
                     sorting={sorting}
                     onSortingChange={setSorting}
                     fallback="name:asc"
@@ -1666,6 +1837,8 @@ function MembersDirectory({
 
                 const canGiveUpAdmin =
                   isStaff && isCurrentRow(original) && isAdmin;
+
+                const canGiveUpCare = canGiveUpMemberCare(original, self);
 
                 return (
                   <Item variant="outline" render={<div />}>
@@ -1719,7 +1892,18 @@ function MembersDirectory({
                             Give up admin
                           </Button>
                         ) : null}
-                        {self && !canGiveUpAdmin ? (
+                        {canGiveUpCare ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={membersHeld}
+                            onClick={() => setCareStep("give-up")}
+                          >
+                            Give up Member Care
+                          </Button>
+                        ) : null}
+                        {self && !canGiveUpAdmin && !canGiveUpCare ? (
                           <OwnMembershipNotice />
                         ) : null}
                         {self ? null : (
@@ -1759,11 +1943,26 @@ function MembersDirectory({
         </section>
 
         {canManage ? (
+          <MemberCareAccessSection
+            accounts={people.data}
+            failed={people.isError}
+            held={membersHeld}
+            isOwnRow={isOwnRow}
+            onGive={() => setCareStep("give")}
+          />
+        ) : null}
+
+        {canManage ? (
           <section
             aria-labelledby={invitationsHeadingId}
             className="flex flex-col gap-3"
           >
-            <h2 id={invitationsHeadingId} className="text-lg font-semibold">
+            <h2
+              id={invitationsHeadingId}
+              className={
+                noPendingInvitations ? "sr-only" : "text-lg font-semibold"
+              }
+            >
               Pending invitations
             </h2>
             {invitationDialogOpen ? null : (
@@ -1859,6 +2058,18 @@ function MembersDirectory({
             onRevoked={() => runDetached(refreshAll())}
             {...afterMembersWrite}
           />
+          {careStep === null ? null : (
+            <MemberCareAccessDialog
+              step={careStep}
+              administratorRole={administratorRole}
+              onClose={() => setCareStep(null)}
+              onChanged={memberCareChanged}
+              {...afterMembersWrite}
+              onUnknown={(error) =>
+                peopleReread.afterWriteError(error, OWN_MEMBER_CARE)
+              }
+            />
+          )}
           <RevokeInvitationDialog
             target={revokeInviteTarget}
             onClose={() => setRevokeInviteTargetId(null)}

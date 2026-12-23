@@ -10,6 +10,7 @@ export type WebStudioReleaseHeadRead = {
   head: {
     id: string;
     status: "live" | "withdrawn";
+    hasUnavailableFund: boolean | null;
     path: string | null;
     releaseId: string | null;
     headRevision: number;
@@ -31,6 +32,8 @@ interface ReleaseHeadMetadata {
   publishedAt: string | null;
 }
 
+const fundAvailabilityAnswer = z.object({ data: z.boolean(), error: z.null() });
+
 const liveHostRpcAnswerSchema = z.object({
   data: z.array(z.object({ host: z.string().nullable().optional() })),
   error: z.null(),
@@ -46,14 +49,12 @@ function hasRpcMethod(client: PublishReadClient): client is PublishReadClient {
   return typeof client.rpc === "function";
 }
 
-async function readSiteLiveHost(
-  client: PublishReadClient,
-  input: { tenantId: string; siteId: string; docKind: "page" | "navigation" },
-): Promise<{ ok: true; host: string | null } | { ok: false }> {
-  if (input.docKind !== "page") {
-    return { ok: true, host: null };
-  }
+type SiteLiveHostRead = { ok: true; host: string | null } | { ok: false };
 
+export async function readSiteLiveHost(
+  client: PublishReadClient,
+  input: { tenantId: string; siteId: string },
+): Promise<SiteLiveHostRead> {
   if (!hasRpcMethod(client)) {
     return { ok: false };
   }
@@ -87,6 +88,8 @@ export async function readWebStudioReleaseHead(
     locale: string;
   },
 ): Promise<{ ok: true; value: WebStudioReleaseHeadRead } | { ok: false }> {
+  const noLiveHost: SiteLiveHostRead = { ok: true, host: null };
+
   const [headRes, defaultRes, siteHost] = await Promise.all([
     client
       .from("site_release_heads")
@@ -104,7 +107,7 @@ export async function readWebStudioReleaseHead(
       .select("default_reach")
       .eq("tenant_id", input.tenantId)
       .maybeSingle(),
-    readSiteLiveHost(client, input),
+    input.docKind === "page" ? readSiteLiveHost(client, input) : noLiveHost,
   ]);
 
   if (headRes.error || defaultRes.error || !siteHost.ok) {
@@ -112,6 +115,7 @@ export async function readWebStudioReleaseHead(
   }
 
   const rawHead = headRes.data;
+  let hasUnavailableFund: boolean | null = false;
 
   let releaseInfo: ReleaseHeadMetadata = {
     reach: null,
@@ -121,12 +125,25 @@ export async function readWebStudioReleaseHead(
   };
 
   if (rawHead?.release_id) {
-    const relRes = await client
-      .from("site_releases")
-      .select("id, reach, doc_version_id, doc_updated_at, published_at")
-      .eq("tenant_id", input.tenantId)
-      .eq("id", rawHead.release_id)
-      .maybeSingle();
+    const [relRes, fundCheck] = await Promise.all([
+      client
+        .from("site_releases")
+        .select("id, reach, doc_version_id, doc_updated_at, published_at")
+        .eq("tenant_id", input.tenantId)
+        .eq("id", rawHead.release_id)
+        .maybeSingle(),
+      rawHead.status === "live"
+        ? client.rpc("web_studio_release_fund_unavailable", {
+            p_tenant_id: input.tenantId,
+            p_release_id: rawHead.release_id,
+          })
+        : null,
+    ]);
+
+    if (fundCheck) {
+      const checked = fundAvailabilityAnswer.safeParse(fundCheck);
+      hasUnavailableFund = checked.success ? checked.data.data : null;
+    }
 
     if (relRes.error) {
       return { ok: false };
@@ -165,6 +182,7 @@ export async function readWebStudioReleaseHead(
         ? {
             id: rawHead.id.toLowerCase(),
             status: rawHead.status === "live" ? "live" : "withdrawn",
+            hasUnavailableFund,
             path: rawHead.path ?? null,
             releaseId:
               rawHead.release_id === null
