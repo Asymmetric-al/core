@@ -58,7 +58,9 @@ import {
   deriveDonorsByFund,
   deriveFundRows,
   describeChartCoverage,
+  describeIncompleteReport,
   describeReportPeriod,
+  describeRowsShown,
   reportGroupLabels,
 } from "./report-model";
 import { ReportsCharts } from "./reports-charts";
@@ -85,6 +87,9 @@ const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
   "90d": "Last 90 days",
   "30d": "Last 30 days",
 };
+
+const TOO_MUCH_GIVING =
+  "This period holds too much giving to add up at once. Choose a shorter period.";
 
 const GROUPS = ["funds", "missionaries", "donors"] as const;
 
@@ -249,13 +254,11 @@ export function ReportsPageView({
 
   let completenessAlert: ReactNode = null;
 
-  if (completeness === "capped" && !isError) {
+  if (report?.completeness && completeness === "capped" && !isError) {
     completenessAlert = (
       <Alert role="note">
         <AlertDescription>
-          These totals cover only the most recent{" "}
-          {report?.completeness?.donationLimit} gifts in this period, so they
-          are incomplete.
+          {describeIncompleteReport(report.completeness)}
         </AlertDescription>
       </Alert>
     );
@@ -320,7 +323,13 @@ export function ReportsPageView({
               variant="outline"
               size="sm"
               {...exportButtonProps}
-              onClick={() => runDetached(download(crmReportExportHref(report)))}
+              onClick={() =>
+                runDetached(
+                  download(crmReportExportHref(report), {
+                    failures: { 422: TOO_MUCH_GIVING },
+                  }),
+                )
+              }
             >
               Export CSV
             </Button>
@@ -387,7 +396,12 @@ export function ReportsPageView({
         {chartsContent}
 
         {showFunds ? (
-          <FundsGrid funds={funds} headingId={FUNDS_HEADING_ID} group={group} />
+          <FundsGrid
+            funds={funds}
+            headingId={FUNDS_HEADING_ID}
+            group={group}
+            rowsShown={describeRowsShown(report)}
+          />
         ) : null}
 
         {/* Its own fixed period and scope, so it follows the figures for the

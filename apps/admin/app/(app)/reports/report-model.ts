@@ -93,7 +93,10 @@ function resolveSingleCurrency(
 function inspectRowCurrency(row: CrmReportRow) {
   const metadata = row.metadata;
   const known = new Set<string>();
-  let hasUnknownCurrency = metadata?.hasUnknownCurrency === true;
+
+  let hasUnknownCurrency =
+    metadata?.hasUnknownCurrency === true ||
+    (row.amountCents === null && metadata?.hasMixedCurrencies !== true);
 
   const rawList = Array.isArray(metadata?.currencies)
     ? metadata.currencies
@@ -161,7 +164,11 @@ function inspectReportCurrency(
   }
 
   const known = new Set<string>();
-  let hasUnknownCurrency = report.totals.hasUnknownCurrency === true;
+
+  let hasUnknownCurrency =
+    report.totals.hasUnknownCurrency === true ||
+    (report.totals.amountCents === null &&
+      report.totals.hasMixedCurrencies !== true);
 
   if (Array.isArray(report.totals.currencies)) {
     for (const entry of report.totals.currencies) {
@@ -323,10 +330,14 @@ export function deriveGivingByFund(
 
   const currency = reportCurrency(report) ?? "USD";
 
-  return report.rows.slice(0, TOP_FUNDS).map((row) => ({
-    amount: toMajorUnits(row.amountCents, currency),
-    label: row.label,
-  }));
+  return report.rows.slice(0, TOP_FUNDS).flatMap((row) =>
+    row.amountCents === null
+      ? []
+      : {
+          amount: toMajorUnits(row.amountCents, currency),
+          label: row.label,
+        },
+  );
 }
 
 export function deriveDonorsByFund(
@@ -365,10 +376,14 @@ export function describeReportPeriod(report: LoadedReport | null): string {
 /** Says which funds the charts show, so a capped chart never hides that. */
 export function describeChartCoverage(report: LoadedReport | null): string {
   const { singular, plural } = reportGroupLabels(report);
-  const funds = report?.rows.length ?? 0;
+  const funds = report?.totals.rowCount ?? 0;
 
   if (funds > TOP_FUNDS) {
-    return `Top ${TOP_FUNDS} of ${funds} ${plural} by net giving; every ${singular} is listed below.`;
+    const top = `Top ${TOP_FUNDS} of ${funds.toLocaleString("en-US")} ${plural} by net giving`;
+
+    return report?.rowsTruncated
+      ? `${top}.`
+      : `${top}; every ${singular} is listed below.`;
   }
 
   return funds === 1
@@ -376,10 +391,38 @@ export function describeChartCoverage(report: LoadedReport | null): string {
     : `All ${funds} ${plural}.`;
 }
 
+export function describeRowsShown(report: LoadedReport | null): string | null {
+  if (!report?.rowsTruncated) {
+    return null;
+  }
+
+  const { plural } = reportGroupLabels(report);
+  const listed = report.rows.length.toLocaleString("en-US");
+  const all = report.totals.rowCount.toLocaleString("en-US");
+
+  return `The ${listed} largest of ${all} ${plural} are listed. Export the CSV for all of them.`;
+}
+
+export function describeIncompleteReport(
+  completeness: AdminCrmReportCompleteness,
+): string {
+  const { donationLimit, withinLimit } = completeness;
+
+  if (withinLimit === true) {
+    return "Incomplete report: a fund, missionary or donor in this period couldn’t be read.";
+  }
+
+  if (donationLimit === null) {
+    return "Incomplete report: these totals may omit gifts from this period.";
+  }
+
+  return `Incomplete report: totals cover only the most recent ${donationLimit.toLocaleString("en-US")} gifts in this period.`;
+}
+
 export interface FundRow {
   id: string;
   label: string;
-  amountCents: number;
+  amountCents: number | null;
   giftCount: number;
   donorCount: number;
   /** Share of all completed giving, 0–1; null when the report holds more than one currency. */
@@ -424,7 +467,7 @@ export function deriveFundRows(report: LoadedReport | null): FundRow[] {
       giftCount: row.giftCount,
       donorCount: row.donorCount,
       share:
-        unqualifiedReport || !currencyState.currency
+        unqualifiedReport || !currencyState.currency || row.amountCents === null
           ? null
           : shareOf(row.amountCents),
       lastGiftAt: row.lastGiftAt,
@@ -463,9 +506,8 @@ export function buildGivingSummaryText(
   const state = inspectReportCurrency(report);
   const notice = reportCurrencyNotice(report);
   const displayCurrency = state.currency ?? "USD";
-
-  const averageMinorUnits =
-    gifts > 0 ? Math.round(totals.amountCents / gifts) : 0;
+  const amountCents = totals.amountCents ?? 0;
+  const averageMinorUnits = gifts > 0 ? Math.round(amountCents / gifts) : 0;
 
   const lines = notice
     ? [
@@ -478,21 +520,14 @@ export function buildGivingSummaryText(
       ]
     : [
         `Giving summary, ${periodLead}`,
-        `Net giving (after refunds): ${formatMoney(totals.amountCents, displayCurrency, "en-US")} from ${counts}.`,
+        `Net giving (after refunds): ${formatMoney(amountCents, displayCurrency, "en-US")} from ${counts}.`,
         `Average gift: ${formatMoney(averageMinorUnits, displayCurrency, "en-US")}.`,
       ];
 
   const completeness = readReportCompleteness(report);
 
   if (completeness?.complete === false) {
-    const limit = completeness.donationLimit;
-    lines.splice(
-      1,
-      0,
-      limit === null
-        ? "Incomplete report: these totals may omit gifts from this period."
-        : `Incomplete report: totals cover only the most recent ${limit.toLocaleString("en-US")} gifts in this period.`,
-    );
+    lines.splice(1, 0, describeIncompleteReport(completeness));
   } else if (completeness?.complete !== true) {
     lines.splice(
       1,
@@ -501,16 +536,16 @@ export function buildGivingSummaryText(
     );
   }
 
-  let top: (typeof report.rows)[number] | null = null;
+  let top = { amountCents: 0, label: "" };
 
-  for (const row of report.rows) {
-    if (!top || row.amountCents > top.amountCents) {
-      top = row;
+  for (const { amountCents: cents, label } of report.rows) {
+    if (cents !== null && cents > top.amountCents) {
+      top = { amountCents: cents, label };
     }
   }
 
-  if (!notice && top && top.amountCents > 0) {
-    const share = (top.amountCents / totals.amountCents) * 100;
+  if (!notice && top.amountCents > 0) {
+    const share = (top.amountCents / amountCents) * 100;
     lines.push(
       `Top ${reportGroupLabels(report).singular}: ${top.label}, ${formatMoney(top.amountCents, displayCurrency, "en-US")} (${share.toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}% of giving).`,
     );

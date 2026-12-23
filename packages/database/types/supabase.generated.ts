@@ -22123,6 +22123,16 @@ export type Database = {
           source: string;
         }[];
       };
+      staff_giving_report_snapshot: {
+        Args: {
+          p_filters?: Json | null;
+          p_from?: string | null;
+          p_gift_limit?: number | null;
+          p_slice: string | null;
+          p_to_exclusive?: string | null;
+        };
+        Returns: Json;
+      };
       staff_home_counts: {
         Args: { p_tenant_id: string };
         Returns: {

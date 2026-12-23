@@ -14,6 +14,11 @@ import type {
   CrmReportSlice,
 } from "@asym/database/types";
 
+const reportAmountSchema = z.looseObject({
+  currency: z.string().nullable(),
+  amountCents: z.number(),
+});
+
 const reportSchema = z.looseObject({
   slice: z.enum(["funds", "missionaries", "donors", "sync-failures"]),
   filters: z.looseObject({
@@ -26,7 +31,16 @@ const reportSchema = z.looseObject({
     z.looseObject({
       id: z.string(),
       label: z.string(),
-      amountCents: z.number(),
+      amountCents: z.number().nullable(),
+      amounts: z
+        .array(
+          reportAmountSchema.extend({
+            giftCount: z.number(),
+            donorCount: z.number(),
+            lastGiftAt: z.string().nullable(),
+          }),
+        )
+        .optional(),
       giftCount: z.number(),
       donorCount: z.number(),
       lastGiftAt: z.string().nullable(),
@@ -34,13 +48,16 @@ const reportSchema = z.looseObject({
       metadata: jsonObjectSchema,
     }),
   ),
+  rowsTruncated: z.boolean().optional(),
   completeness: z.looseObject({
     complete: z.boolean(),
+    withinLimit: z.boolean().optional(),
     includedGiftCount: z.number(),
     donationLimit: z.number().nullable(),
   }),
   totals: z.looseObject({
-    amountCents: z.number(),
+    amountCents: z.number().nullable(),
+    amounts: z.array(reportAmountSchema).optional(),
     giftCount: z.number(),
     donorCount: z.number(),
     rowCount: z.number(),

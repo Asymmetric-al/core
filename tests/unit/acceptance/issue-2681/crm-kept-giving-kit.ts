@@ -668,6 +668,7 @@ export function crmKeptGivingKit(db: Client) {
     ...kit,
     figures,
     usd,
+    cad,
     donor,
     post,
     returned,

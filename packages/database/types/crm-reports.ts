@@ -15,10 +15,22 @@ export interface CrmReportFilters {
   fundKind?: CrmReportFundKind | null;
 }
 
+export interface CrmReportAmount {
+  currency: string | null;
+  amountCents: number;
+}
+
+export interface CrmReportRowAmount extends CrmReportAmount {
+  giftCount: number;
+  donorCount: number;
+  lastGiftAt: string | null;
+}
+
 export interface CrmReportRow {
   id: string;
   label: string;
-  amountCents: number;
+  amountCents: number | null;
+  amounts?: CrmReportRowAmount[];
   giftCount: number;
   donorCount: number;
   lastGiftAt: string | null;
@@ -33,6 +45,7 @@ export interface CrmReportRow {
  */
 export interface AdminCrmReportCompleteness {
   complete: boolean;
+  withinLimit?: boolean;
   /** Gifts read before settlement, refund and correction rules applied. */
   includedGiftCount: number;
   /** The read bound, or null when the slice is not a giving report. */
@@ -43,13 +56,15 @@ export interface AdminCrmReportResponse {
   slice: CrmReportSlice;
   filters: CrmReportFilters;
   rows: CrmReportRow[];
+  rowsTruncated?: boolean;
   completeness: AdminCrmReportCompleteness;
   totals: {
     /**
      * Settled giving net of refunds, after approved corrections to amount
      * and designation.
      */
-    amountCents: number;
+    amountCents: number | null;
+    amounts?: CrmReportAmount[];
     giftCount: number;
     donorCount: number;
     rowCount: number;

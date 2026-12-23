@@ -18,6 +18,7 @@ const GIFTS_QUERY_KEY = ["admin", "organization-funds", "gifts"] as const;
 
 const completenessSchema = z.looseObject({
   complete: z.boolean(),
+  withinLimit: z.boolean().optional(),
   includedGiftCount: z.number(),
   donationLimit: z.number().nullable(),
 });

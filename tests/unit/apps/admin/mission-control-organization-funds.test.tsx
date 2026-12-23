@@ -252,6 +252,26 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
   });
 
+  it("says a fund's giving covers only recent gifts when the summary is incomplete", async () => {
+    const whole = await openSearch(["admin.reports.view"]);
+    expect(
+      (await whole.view.findByRole("option", { name: /Building Fund/ }))
+        .textContent,
+    ).toContain("$10,000.00 all time");
+    cleanup();
+    client.clear();
+
+    const capped = summary(FUNDS);
+    capped.completeness.complete = false;
+    summaryCalls.mockResolvedValueOnce(Response.json(capped));
+
+    const { view } = await openSearch(["admin.reports.view"]);
+
+    expect(
+      (await view.findByRole("option", { name: /Building Fund/ })).textContent,
+    ).toContain("$10,000.00 in the most recent gifts");
+  });
+
   it("ranks a matching page ahead of a pinned fund prefix and restores pins on clear", async () => {
     summaryCalls.mockResolvedValueOnce(
       Response.json(

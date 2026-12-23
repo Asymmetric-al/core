@@ -75,7 +75,9 @@ export type {
   AdminCrmReportResponse,
   CrmReportFilters,
   CrmReportFundKind,
+  CrmReportAmount,
   CrmReportRow,
+  CrmReportRowAmount,
   CrmReportSlice,
 } from "./crm-reports";
 

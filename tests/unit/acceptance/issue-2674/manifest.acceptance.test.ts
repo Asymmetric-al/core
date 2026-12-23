@@ -184,6 +184,7 @@ test("classifies derived CRM report fields for bulk Mission Control export, not 
       .map((row) => row.field_key)
       .sort(),
   ).toEqual([
+    "currency",
     "donor_count",
     "gift_count",
     "label",
