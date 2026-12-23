@@ -421,7 +421,7 @@ test("a private invitation offers sign-in only while the full link is present", 
   const signIn = page.getByRole("link", { name: /sign in/i });
   const feedback = page.getByRole("main").getByRole("alert");
   await expect(accept).toBeEnabled();
-  expect(new URL(page.url()).hash === "").toBe(true);
+  expect(new URL(page.url()).hash).toBe("");
   await expect(page.getByText(/your signed-in account/i)).toHaveCount(0);
   await expect(signIn).toHaveAttribute(
     "href",
@@ -928,11 +928,18 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     const clientStorage = JSON.stringify(stores);
     const consoleBlob = adminConsoleLogs.join("\n");
 
-    for (const secret of issuedSecrets) {
-      expect(reloadedHtml.includes(secret)).toBe(false);
-      expect(clientStorage.includes(secret)).toBe(false);
-      expect(consoleBlob.includes(secret)).toBe(false);
-    }
+    const placesWithSecret = Object.entries({
+      page: reloadedHtml,
+      storage: clientStorage,
+      console: consoleBlob,
+    }).flatMap(([place, text]) =>
+      issuedSecrets.some((secret) => text.includes(secret)) ? [place] : [],
+    );
+
+    expect(
+      placesWithSecret,
+      "names each place that still shows an issued secret, never the secret",
+    ).toEqual([]);
 
     for (const sent of [staffLink, missionaryLink]) {
       const origin = new URL(sent.link).origin;
@@ -1857,10 +1864,13 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         .inputValue();
 
       expect(new URL(link).origin).toBe(ADMIN_ORIGIN);
-      expect(data.handoffUrl === link).toBe(true);
+      const isSameLink = data.handoffUrl === link;
+      expect(isSameLink, "the answer carries the link shown").toBe(true);
       await dialog.getByRole("button", { name: "Done" }).click();
       await page.reload();
-      expect((await page.content()).includes(new URL(link).hash)).toBe(false);
+      const html = await page.content();
+      const isLinkShown = html.includes(new URL(link).hash);
+      expect(isLinkShown, "the link survives a reload").toBe(false);
       await withOwner(stack, async (db) =>
         expect(
           (
@@ -2011,7 +2021,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       !env?.dbUrl,
       "requires local Supabase stack (bun run test:e2e:auth-mail)",
     );
-    test.slow();
+    test.setTimeout(270_000);
     const { stack } = requireState();
     const careTenant = randomUUID();
     const careOrganization = `Care Org ${careTenant.slice(0, 8)}`;

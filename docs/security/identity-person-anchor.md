@@ -375,9 +375,11 @@ function and trigger off `profiles.role`, `profiles.tenant_id`,
 is the Party its account link names, never a copy on the row, and a worker
 row answers for a login only while that login is its Party's sole account link
 (`account_links` allows several logins per Party). The assignment resolver, the
-own-ministry and Add Partner commands, the ministry-update commands, the worker
-names in CRM and contribution readers and `linkedLoginsByParty` in
-`packages/api` all apply that rule. `authenticated` gains a column grant on
+own-ministry and Add Partner commands, the ministry-update commands and
+`linkedLoginsByParty` in `packages/api` all apply that rule. The worker names
+staff see in CRM and contribution readers do not use a login: they come from the
+worker's Party through `staffWorkerName`, which shows only the alias of a
+restricted or high-risk worker. `authenticated` gains a column grant on
 `missionaries.party_id`, the key the invoker readers
 `crm_missionary_labels` and `crm_relationships_page` follow to the account
 link; row security still decides which rows a caller sees. No trigger column

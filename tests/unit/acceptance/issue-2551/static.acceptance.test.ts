@@ -164,7 +164,7 @@ describe("#2551 reader code", () => {
   const caller = (
     body: string,
   ) => `import * as text from "@asym/lib/import/text";
-import { readText, readText as read } from "@asym/lib/import/text";
+import { readText, readText as read, readTextInParts, readTextInParts as readParts } from "@asym/lib/import/text";
 import { checkImportFile, createImportProfiles, importProfiles } from "@asym/lib/import/profiles";
 import type { ImportFileAccepted } from "@asym/lib/import/profiles";
 ${body}`;
@@ -179,6 +179,7 @@ ${body}`;
   it.each([
     `${checked} if (check.ok) { readText(source, options, check.target); }`,
     `${checked} if (check.ok) { text.readText(source, options, check.target); }`,
+    `${checked} if (check.ok) { readTextInParts(source, options, check.target); }`,
     "const run = (accepted: ImportFileAccepted) => readText(source, options, accepted.target);",
     'const shown = { limit: importProfiles.current("staff-import").maxFileBytes.csv };',
     "const { bounds, maxFileBytes } = profile;",
@@ -197,6 +198,9 @@ ${body}`;
     ],
     ["read(source, options, profile);", READS],
     ["text.readText(source, options, profile);", READS],
+    ["readTextInParts(source, options, profile);", READS],
+    ["readParts(source, options, profile);", READS],
+    ["text.readTextInParts(source, options, profile);", READS],
     ["readText(source, options);", READS],
     ["readText(...args);", READS],
     ["readText(source, options, event.target);", READS],

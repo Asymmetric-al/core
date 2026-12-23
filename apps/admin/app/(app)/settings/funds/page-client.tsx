@@ -57,6 +57,11 @@ import { toast } from "sonner";
 import { runDetached } from "../../_lib/route-guards";
 
 import {
+  DeductibilityDefaultsSection,
+  FundDeductibilityDialog,
+  fundReceiveText,
+} from "./fund-deductibility";
+import {
   ORGANIZATION_FUNDS_LIST_QUERY_KEY,
   ORGANIZATION_FUNDS_QUERY_PREFIX,
   closeOrganizationFund,
@@ -799,7 +804,10 @@ function fundFacts(fund: OrganizationFund) {
 
 type FundDialog =
   | { kind: "create" }
-  | { kind: "edit" | "visibility" | "close"; fund: OrganizationFund }
+  | {
+      kind: "edit" | "visibility" | "close" | "deductibility";
+      fund: OrganizationFund;
+    }
   | null;
 
 function FundsSection({
@@ -847,6 +855,9 @@ function FundsSection({
                 <p className="text-sm break-words text-muted-foreground">
                   {fund.public_note ?? "No public note."}
                 </p>
+                <p className="text-sm break-words text-muted-foreground">
+                  {fundReceiveText(fund)}
+                </p>
               </ItemContent>
               <ItemActions className="max-w-full flex-wrap">
                 <Button
@@ -857,6 +868,15 @@ function FundsSection({
                   onClick={() => setDialog({ kind: "edit", fund })}
                 >
                   Edit
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`What donors receive: ${fund.name}`}
+                  onClick={() => setDialog({ kind: "deductibility", fund })}
+                >
+                  What donors receive
                 </Button>
                 {fund.is_active ? (
                   <>
@@ -924,6 +944,14 @@ function FundsSection({
           onSettled={onSettled}
         />
       ) : null}
+      {dialog?.kind === "deductibility" ? (
+        <FundDeductibilityDialog
+          key={dialog.fund.id}
+          fund={dialog.fund}
+          onClose={closeDialog}
+          onSettled={onSettled}
+        />
+      ) : null}
       {dialog?.kind === "close" ? (
         <CloseFundDialog
           key={dialog.fund.id}
@@ -963,6 +991,7 @@ function FundsLoaded({
     <div className="flex flex-col gap-8">
       <ShortcutsSection funds={funds} shortcuts={shortcuts} />
       <FundsSection funds={funds} shortcuts={shortcuts} onSettled={onSettled} />
+      <DeductibilityDefaultsSection onSettled={onSettled} />
     </div>
   );
 }

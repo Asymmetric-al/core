@@ -398,6 +398,27 @@ describe("AL-2147: the starting guide page", () => {
     expect(third).not.toBe(first);
   });
 
+  it.each(["Save draft", "Disable"])(
+    "still repeats an unconfirmed %s after a refusal of the session",
+    async (name) => {
+      const view = await showOffered();
+
+      if (name === "Save draft") {
+        type(view.getByLabelText("Title"), "Changed");
+      }
+
+      write.mockImplementationOnce(unconfirmed);
+      press(view, name);
+      await view.findByText("The change isn’t confirmed");
+      write.mockReturnValueOnce(refused(401, "forbidden", "Sign in again."));
+      press(view, name);
+      await view.findByText("Sign in again.");
+      press(view, name);
+      await waitFor(() => expect(sent).toHaveLength(3));
+      expect(new Set(sent.map(({ commandId }) => commandId)).size).toBe(1);
+    },
+  );
+
   it("says nothing false when a repeated Disable finds a newer release offered (AC28-R40-03)", async () => {
     const view = await showOffered();
     write.mockImplementationOnce(unconfirmed);

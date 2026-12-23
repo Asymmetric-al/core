@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
+import type {
+  DonorCommitmentRow,
+  UnverifiedDonorCommitmentRow,
+  VerifiedDonorCommitmentRow,
+} from "@asym/api/donate/recurring-contract";
 import type {
   DonorPortalRecurringGift,
   DonorPortalSnapshot,
@@ -45,8 +49,8 @@ const donor = {
 };
 
 function monthly(
-  overrides: Partial<DonorCommitmentRow> = {},
-): DonorCommitmentRow {
+  overrides: Partial<VerifiedDonorCommitmentRow> = {},
+): VerifiedDonorCommitmentRow {
   return {
     group_id: GROUP,
     status: "active",
@@ -372,7 +376,7 @@ test.each([
   },
 );
 
-test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
+test.each<{ reason: string; change: Partial<VerifiedDonorCommitmentRow> }>([
   { reason: "a later month", change: { pm_exp_month: 2, pm_exp_year: 2027 } },
   {
     reason: "a card change on its way",
@@ -442,7 +446,7 @@ test.each([
   },
 );
 
-test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
+test.each<{ reason: string; change: Partial<VerifiedDonorCommitmentRow> }>([
   {
     reason: "the monthly gift is moving to another card",
     change: { card_change: "pending" },
@@ -491,7 +495,7 @@ test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
 
 test.each<{
   state: string;
-  change: Partial<DonorCommitmentRow>;
+  change: Partial<VerifiedDonorCommitmentRow>;
   value: string;
   detail: string;
 }>([
@@ -815,3 +819,61 @@ test("a new day keeps a date that is still ahead, whether or not the new read wo
   comeBackOn(new Date(2026, 11, 25, 9));
   await waitFor(() => expect(reads).toHaveLength(3));
 });
+
+const unverified = (
+  overrides: Partial<UnverifiedDonorCommitmentRow> = {},
+): UnverifiedDonorCommitmentRow => ({
+  group_id: "7c2b9e14-5d3a-4f6b-8a1c-2e9d0f4b6a35",
+  status: "active",
+  revision: 1,
+  ctrl_state: "managed",
+  unverified: true,
+  can_request_stop: true,
+  stop_failed: false,
+  ...overrides,
+});
+
+test.each(["active", "past_due"] as const)(
+  "says a monthly gift awaiting proof is hidden, not absent, when it is %s",
+  async (status) => {
+    wallet = {
+      status: "linked",
+      methods: [],
+    };
+    recurring = () => page([unverified({ status })]);
+    home();
+
+    expect((await settledNextGift()).getByText("Date hidden")).toBeTruthy();
+    expect(
+      within(nextGift()).getByText(
+        "Your monthly gift’s details stay hidden until it is verified.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(INVITATION)).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Needs attention" }),
+    ).toBeNull();
+  },
+);
+
+test("still names the next date of a verified gift beside one awaiting proof", async () => {
+  recurring = () => page([unverified(), monthly()]);
+  home();
+
+  expect((await settledNextGift()).getByText("$26.00")).toBeTruthy();
+  expect(within(nextGift()).getByText("To Ana Diaz on January 5")).toBeTruthy();
+});
+
+test.each([
+  { stop_failed: false, value: "Stop pending" },
+  { stop_failed: true, value: "Stop failed" },
+])(
+  "reports $value for a gift awaiting proof",
+  async ({ stop_failed, value }) => {
+    recurring = () =>
+      page([unverified({ status: "stop_pending", stop_failed })]);
+    home();
+
+    expect((await settledNextGift()).getByText(value)).toBeTruthy();
+  },
+);

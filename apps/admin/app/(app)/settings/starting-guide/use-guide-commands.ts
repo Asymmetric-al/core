@@ -5,7 +5,10 @@ import { sendGuideCommand, staleStanding } from "./guide-api";
 import type { GuideCommand } from "./guide-api";
 import { EMPTY_GUIDE, sameContent } from "./guide-draft";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import {
+  RefusedWriteError,
+  isUnknownOutcome,
+} from "@/features/mission-control/route-answer";
 
 import type {
   GuideChanged,
@@ -36,6 +39,9 @@ const APPLIED: Record<OfferCommand["kind"], string> = {
   disable: "Disabled. Missionaries no longer see it.",
 };
 
+const refusedTheSession = ({ status }: RefusedWriteError) =>
+  status === 401 || status === 403;
+
 export function useGuideCommands(answer: StaffGuideAnswer) {
   const [standing, setStanding] = useState(answer.standing);
   const [saved, setSaved] = useState(answer.draft ?? EMPTY_GUIDE);
@@ -58,7 +64,14 @@ export function useGuideCommands(answer: StaffGuideAnswer) {
     try {
       changed = await sendGuideCommand(save.command, save.id);
     } catch (error) {
-      setUnconfirmedSave(isUnknownOutcome(error) ? save : null);
+      if (isUnknownOutcome(error)) {
+        setUnconfirmedSave(save);
+      } else if (!(
+        error instanceof RefusedWriteError && refusedTheSession(error)
+      )) {
+        setUnconfirmedSave(null);
+      }
+
       throw error;
     }
 
@@ -102,7 +115,10 @@ export function useGuideCommands(answer: StaffGuideAnswer) {
     try {
       changed = await sendGuideCommand(command, lastOffer.current.id);
     } catch (error) {
-      if (!isUnknownOutcome(error)) {
+      if (
+        !isUnknownOutcome(error) &&
+        !(error instanceof RefusedWriteError && refusedTheSession(error))
+      ) {
         lastOffer.current = null;
       }
 

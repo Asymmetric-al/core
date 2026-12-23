@@ -10,6 +10,8 @@
 --    one append-only row for each disable. A release can be disabled once;
 --    offering again makes a new release. Each row keeps its command id, actor
 --    and resulting revision, so a repeated command is told from a new one.
+--    Core's guard for posted facts refuses UPDATE, DELETE and TRUNCATE on
+--    both, for the owner too.
 -- 3. tenant_guard.read_workspace_guide, save_workspace_guide_draft,
 --    publish_workspace_guide and disable_workspace_guide need
 --    workspace_guide.manage. tenant_guard.read_offered_starting_guide needs a
@@ -37,7 +39,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.workspace_guides') IS NOT NULL;
--- Down: rollback_20270276130000_al2147_starting_guide.sql, which refuses
+-- Down: rollback_20270312005000_al2147_starting_guide.sql, which refuses
 -- while any guide exists.
 
 BEGIN;
@@ -191,6 +193,20 @@ CREATE POLICY tenant_guard_isolation ON public.workspace_guide_releases
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
+CREATE TRIGGER workspace_guide_releases_no_mutate
+  BEFORE UPDATE OR DELETE ON public.workspace_guide_releases
+  FOR EACH ROW
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.workspace_guide_releases
+  ENABLE ALWAYS TRIGGER workspace_guide_releases_no_mutate;
+
+CREATE TRIGGER workspace_guide_releases_no_truncate
+  BEFORE TRUNCATE ON public.workspace_guide_releases
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.workspace_guide_releases
+  ENABLE ALWAYS TRIGGER workspace_guide_releases_no_truncate;
+
 COMMENT ON TABLE public.workspace_guide_releases IS
   'Append-only: the whole text of each published starting guide, and who published it (AL-2147).';
 
@@ -205,6 +221,20 @@ CREATE POLICY tenant_guard_isolation ON public.workspace_guide_disables
   FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+
+CREATE TRIGGER workspace_guide_disables_no_mutate
+  BEFORE UPDATE OR DELETE ON public.workspace_guide_disables
+  FOR EACH ROW
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.workspace_guide_disables
+  ENABLE ALWAYS TRIGGER workspace_guide_disables_no_mutate;
+
+CREATE TRIGGER workspace_guide_disables_no_truncate
+  BEFORE TRUNCATE ON public.workspace_guide_disables
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.workspace_guide_disables
+  ENABLE ALWAYS TRIGGER workspace_guide_disables_no_truncate;
 
 COMMENT ON TABLE public.workspace_guide_disables IS
   'Append-only: which release was disabled, by whom and when (AL-2147).';
@@ -357,6 +387,14 @@ BEGIN
        AND v_guide.draft_revision = p_expected_revision + 1
        AND v_guide.draft = p_draft
       THEN 'exact_replay' ELSE 'semantic_conflict' END;
+  ELSIF EXISTS (
+    SELECT 1 FROM public.workspace_guide_releases AS r
+     WHERE r.tenant_id = v_ctx.tenant_id AND r.command_id = p_command_id
+  ) OR EXISTS (
+    SELECT 1 FROM public.workspace_guide_disables AS d
+     WHERE d.tenant_id = v_ctx.tenant_id AND d.command_id = p_command_id
+  ) THEN
+    v_outcome := 'semantic_conflict';
   ELSIF COALESCE(v_guide.revision, 0) <> p_expected_revision THEN
     v_outcome := 'stale';
   ELSE
@@ -436,7 +474,7 @@ BEGIN
       WHEN v_earlier.published_by = v_ctx.actor_id
        AND v_earlier.revision = p_expected_revision + 1
       THEN 'exact_replay' ELSE 'semantic_conflict' END;
-  ELSIF EXISTS (
+  ELSIF v_guide.draft_command_id = p_command_id OR EXISTS (
     SELECT 1 FROM public.workspace_guide_disables AS d
      WHERE d.tenant_id = v_ctx.tenant_id AND d.command_id = p_command_id
   ) THEN
@@ -541,7 +579,7 @@ BEGIN
       WHEN v_earlier.disabled_by = v_ctx.actor_id
        AND v_earlier.release_number = p_release_number
       THEN 'exact_replay' ELSE 'semantic_conflict' END;
-  ELSIF EXISTS (
+  ELSIF v_guide.draft_command_id = p_command_id OR EXISTS (
     SELECT 1 FROM public.workspace_guide_releases AS r
      WHERE r.tenant_id = v_ctx.tenant_id AND r.command_id = p_command_id
   ) THEN

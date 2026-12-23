@@ -3572,9 +3572,11 @@ starts no further call. Resume one organization with
 command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
-At the end the script calls `private.check_donor_giving_coverage` for each
-organization under `--check-timeout` milliseconds (300000). It prints counts
-and IDs only, never a name or an amount. A complete organization prints
+At the end the script calls `private.record_crm_donor_giving` for each
+organization under `--check-timeout` milliseconds (300000). That function runs
+`private.check_donor_giving_coverage` and then checks the CRM list's own rows
+(see below); a row of either table that differs counts as mismatched. The
+script prints counts and IDs only, never a name or an amount. A complete organization prints
 `complete=true` with `missing=0 extra=0 unready=0 mismatched=0`, the last line
 is `coverage: complete` and the script exits `0`. Anything else, including a
 check that runs past its timeout ("not verified"), exits non-zero. A stop
@@ -3602,6 +3604,26 @@ migration that fails with `40P01` or `55P03` has left nothing behind; it is run
 again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
+
+The CRM people list: `20270276230000_al2671_crm_kept_giving_list.sql` adds
+`private.crm_donor_giving`, one row a person with the lifetime given and last
+gift the list shows, kept by triggers on `private.donor_giving` and
+`public.donors`. The migration lists every organization that already has people
+in `private.crm_donor_giving_pending` and fills nothing. After the release that
+applies it, run the job once more for every organization **without**
+`--verify-only`, even when `private.donor_giving` is already complete: the full
+pass rebuilds in committed batches of 200 people so the trigger fills
+`private.crm_donor_giving` incrementally without blocking concurrent postings,
+and then its check compares every row and takes the organization off the
+pending list when both tables agree. Do not use `--verify-only` for the first
+fill on a large organization: its check creates and locks every missing row in
+one transaction, which can block concurrent gift postings and hit the check
+timeout. Until the full run completes, the list shows the same people and
+figures but keeps the slower path that reads every posted gift. A later
+`--verify-only` check that finds a difference puts the organization back on the
+pending list so the list returns to that path at once, but `--verify-only` does
+not repair mismatched rows; run a full pass without `--verify-only` to repair
+them or after a Down and a second apply of `20270276230000`.
 
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and

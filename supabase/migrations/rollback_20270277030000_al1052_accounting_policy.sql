@@ -1,41 +1,35 @@
--- Rollback of 20270276130000_al2147_starting_guide.sql. Operator use only;
+-- Rollback of 20270277030000_al1052_accounting_policy.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is
 -- the newest applied and after the application that calls these functions is
--- rolled back. It refuses while any starting guide exists.
+-- rolled back. It refuses while any policy version exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE public.workspace_guides IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE private.accounting_policy_versions IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.workspace_guides) THEN
-    RAISE EXCEPTION 'workspace_guides holds rows; repair forward instead'
+  IF EXISTS (SELECT 1 FROM private.accounting_policy_versions) THEN
+    RAISE EXCEPTION 'accounting_policy_versions holds rows; repair forward instead'
       USING ERRCODE = '23514';
   END IF;
 END;
 $$;
 
-DROP FUNCTION public.read_workspace_guide(UUID);
-DROP FUNCTION public.save_workspace_guide_draft(UUID, JSONB, BIGINT, UUID);
-DROP FUNCTION public.publish_workspace_guide(UUID, BIGINT, UUID, UUID);
-DROP FUNCTION public.disable_workspace_guide(UUID, BIGINT, UUID, UUID);
-DROP FUNCTION public.read_offered_starting_guide(UUID);
+DROP FUNCTION public.confirm_accounting_policy(
+  UUID, UUID, TEXT, INTEGER, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, UUID, UUID
+);
+DROP FUNCTION public.read_accounting_policy(UUID, UUID, TEXT, INTEGER, JSONB);
 SET LOCAL ROLE tenant_guard;
-DROP FUNCTION tenant_guard.read_workspace_guide(UUID);
-DROP FUNCTION tenant_guard.save_workspace_guide_draft(UUID, JSONB, BIGINT, UUID);
-DROP FUNCTION tenant_guard.publish_workspace_guide(UUID, BIGINT, UUID, UUID);
-DROP FUNCTION tenant_guard.disable_workspace_guide(UUID, BIGINT, UUID, UUID);
-DROP FUNCTION tenant_guard.read_offered_starting_guide(UUID);
+DROP FUNCTION tenant_guard.confirm_accounting_policy(
+  UUID, UUID, TEXT, INTEGER, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, UUID, UUID
+);
+DROP FUNCTION tenant_guard.read_accounting_policy(UUID, UUID, TEXT, INTEGER, JSONB);
 RESET ROLE;
-DROP FUNCTION tenant_guard.hold_workspace_guide(tenant_guard.command_context);
-DROP FUNCTION private.workspace_guide_standing(UUID);
-DELETE FROM public.field_policies
- WHERE record_type IN ('workspace_guides', 'workspace_guide_releases', 'workspace_guide_disables');
-ALTER TABLE public.workspace_guides DROP CONSTRAINT workspace_guides_offered_release_fk;
-DROP TABLE public.workspace_guide_disables;
-DROP TABLE public.workspace_guide_releases;
-DROP TABLE public.workspace_guides;
-DROP FUNCTION private.workspace_guide_content_problem(JSONB, BOOLEAN);
+DROP FUNCTION private.accounting_policy_admission(UUID, UUID, TEXT, INTEGER, TEXT);
+DROP FUNCTION private.accounting_policy_in_force(UUID, UUID, TEXT);
+DROP TABLE private.accounting_policy_versions;
+DROP FUNCTION private.accounting_policy_content(TEXT, INTEGER, JSONB);
+DROP FUNCTION private.accounting_policy_choices();
 
 CREATE OR REPLACE FUNCTION authz.assignment_capabilities(p_assignment_id uuid)
  RETURNS text[]
@@ -99,7 +93,6 @@ AS $function$
       ('staff_finance', 'contributions.manage_receipts'),
       ('staff_finance', 'accounting.view'),
       ('staff_finance', 'accounting.manage_setup'),
-      ('staff_finance', 'accounting.confirm_policy'),
 
       ('staff_mobilizer', 'web_studio.edit'),
       ('staff_mobilizer', 'updates.review'),
@@ -150,7 +143,6 @@ AS $function$
       ('tenant_administration', 'imports.commit'),
       ('tenant_administration', 'accounting.view'),
       ('tenant_administration', 'accounting.manage_setup'),
-      ('tenant_administration', 'accounting.confirm_policy'),
 
       ('missionary_partners', 'partners.add')
   )
@@ -169,8 +161,7 @@ COMMENT ON FUNCTION authz.assignment_capabilities(uuid) IS
   'packages/auth/capabilities/bundles.ts (AL-2675; AL-2678 adds the missionary''s '
   'partners.add; AL-2910 leaves eve.manage with no holder; AL-2681 retires '
   'contributions.retry_crm_post; AL-1041 adds accounting.view and '
-  'accounting.manage_setup to finance staff and tenant administrators, and '
-  'AL-1052 adds accounting.confirm_policy to the same two).';
+  'accounting.manage_setup to finance staff and tenant administrators).';
 
 ALTER FUNCTION authz.assignment_capabilities(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.assignment_capabilities(uuid)

@@ -13,6 +13,7 @@ import {
   receiptDeliveryCoarseStatus,
   receiptDeliveryLabel,
   receiptDeliveryMessage,
+  resolveSharedDesignationLabel,
   SHARED_CRM_POST_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
 import type { ReceiptDeliveryActionCopy } from "@asym/api/admin/contribution-shared";
@@ -76,9 +77,14 @@ import {
   ContributionStatusBadge,
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
+import { GiftDeductibilityPanel } from "./gift-deductibility-panel";
 import { GiftHoldsPanel } from "./gift-holds-panel";
 import type { GiftHoldView } from "./gift-holds-panel";
-import { effectiveContributionStatus } from "./hub-model";
+import {
+  ASKED_TO_BE_ANONYMOUS,
+  contributionAskedForAnonymity,
+  effectiveContributionStatus,
+} from "./hub-model";
 import { PostedGiftApprovalPanel } from "./posted-gift-approval-panel";
 import {
   ReceiptFileField,
@@ -95,11 +101,13 @@ import type {
 } from "@asym/api/admin/contribution-operations";
 import type {
   ContributionDesignationFundType,
+  ContributionDesignationLine,
   ContributionDesignationSet,
   SharedContributionCrmPostStatus,
 } from "@asym/database/types";
 import type { ReactNode } from "react";
 
+import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
 import {
   NOT_CONFIRMED,
   UnconfirmedWriteAlert,
@@ -376,6 +384,7 @@ interface ContributionDetailSheetProps {
     providerRecurrenceWithoutAgreement: boolean;
   };
   postedChangeIntakeId?: string | null;
+  deductibilityIntakeId?: string | null;
   detailRevision?: string | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
@@ -552,7 +561,7 @@ function resolveDonorDisplayName(contribution: Contribution | null): string {
     return "selected contribution";
   }
 
-  if (contribution.isAnonymous) {
+  if (contribution.giverWithheld) {
     return "Anonymous";
   }
 
@@ -638,24 +647,39 @@ function RetiredCrmPostingNote({
   );
 }
 
-function designationLineHasContext(line: {
-  memo: string | null;
-  restriction: string | null;
-  missionaryName: string | null;
-}) {
-  return Boolean(line.memo || line.restriction || line.missionaryName);
+function designationLineLabel(line: ContributionDesignationLine): string {
+  return resolveSharedDesignationLabel({ ...line, lineCount: 1 });
+}
+
+function designationLineType(line: ContributionDesignationLine): string | null {
+  if (line.fundId === null) {
+    return null;
+  }
+
+  return line.restrictionClass
+    ? `${RESTRICTION_CLASS_LABELS[line.restrictionClass]} fund`
+    : FUND_TYPE_LABELS[line.fundType];
+}
+
+function designationLineSupports(
+  line: ContributionDesignationLine,
+): string | null {
+  return line.fundId === null ? null : line.missionaryName;
+}
+
+function designationLineHasContext(line: ContributionDesignationLine) {
+  return Boolean(
+    line.memo || line.restriction || designationLineSupports(line),
+  );
 }
 
 /** Only some lines open, so an arrow on one row and not the next needs a word. */
-function hasMixedLineContext(
-  lines: Parameters<typeof designationLineHasContext>[0][],
-) {
+function hasMixedLineContext(lines: ContributionDesignationLine[]) {
   const withContext = lines.filter(designationLineHasContext).length;
 
   return withContext > 0 && withContext < lines.length;
 }
 
-/** A designation's fund name, else its allocation id, for posting history. */
 function crmDesignationRecordLabel(
   allocationId: string | null,
   designations: ContributionDetailSheetProps["designations"],
@@ -664,10 +688,11 @@ function crmDesignationRecordLabel(
     ? designations?.lines.find((candidate) => candidate.id === allocationId)
     : undefined;
 
-  return (
-    line?.fundName ??
-    (allocationId ? `Designation ${allocationId}` : "Designation line")
-  );
+  if (line) {
+    return designationLineLabel(line);
+  }
+
+  return allocationId ? `Designation ${allocationId}` : "Designation line";
 }
 
 /**
@@ -768,14 +793,14 @@ interface UnconfirmedFigures {
 function ContributionDonorSummary({
   donorAvatar,
   resolvedDonorDisplayName,
-  isAnonymous,
+  giverWithheld,
   donorEmail,
   contribution,
   unconfirmed,
 }: {
   donorAvatar: Contribution["donorAvatar"];
   resolvedDonorDisplayName: string;
-  isAnonymous: Contribution["isAnonymous"];
+  giverWithheld: Contribution["giverWithheld"];
   donorEmail: Contribution["donorEmail"];
   contribution: Contribution;
   unconfirmed: UnconfirmedFigures;
@@ -802,18 +827,21 @@ function ContributionDonorSummary({
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <Avatar aria-hidden="true" className="size-10">
-          {!isAnonymous && donorAvatar ? (
+          {!giverWithheld && donorAvatar ? (
             <AvatarImage src={donorAvatar} alt="" />
           ) : null}
           <AvatarFallback>
-            {isAnonymous ? "?" : getInitials(resolvedDonorDisplayName)}
+            {giverWithheld ? "?" : getInitials(resolvedDonorDisplayName)}
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-col">
           <h3 className="truncate text-base font-semibold text-foreground">
-            {isAnonymous ? "Anonymous donor" : resolvedDonorDisplayName}
+            {giverWithheld ? "Anonymous donor" : resolvedDonorDisplayName}
           </h3>
-          {!isAnonymous && donorEmail && (
+          {contributionAskedForAnonymity(contribution) ? (
+            <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+          ) : null}
+          {!giverWithheld && donorEmail && (
             <p className="truncate text-sm text-muted-foreground">
               {donorEmail}
             </p>
@@ -1029,16 +1057,20 @@ function ContributionDesignationsSection({
         <ul className="flex flex-col divide-y rounded-lg border">
           {designations.lines.map((line) => {
             const hasContext = designationLineHasContext(line);
+            const lineType = designationLineType(line);
+            const supports = designationLineSupports(line);
 
             const lineSummary = (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-medium text-foreground">
-                    {line.fundName}
+                    {designationLineLabel(line)}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {FUND_TYPE_LABELS[line.fundType]}
-                  </span>
+                  {lineType ? (
+                    <span className="text-xs text-muted-foreground">
+                      {lineType}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
                   {formatSharedContributionAmount(
@@ -1062,11 +1094,11 @@ function ContributionDesignationsSection({
                     trigger={lineSummary}
                   >
                     <div className="flex flex-col gap-1 border-t bg-muted/30 px-3 py-2.5">
-                      {line.missionaryName && (
+                      {supports && (
                         <p className="text-xs text-muted-foreground">
                           Supports{" "}
                           <span className="font-medium text-foreground">
-                            {line.missionaryName}
+                            {supports}
                           </span>
                         </p>
                       )}
@@ -1892,6 +1924,7 @@ export function ContributionDetailSheet({
   crmPostState,
   recurring,
   postedChangeIntakeId,
+  deductibilityIntakeId,
   detailRevision,
   receiptFileVisible = false,
   correctedReceiptPending = false,
@@ -1942,9 +1975,9 @@ export function ContributionDetailSheet({
     );
   }
 
-  const { donorName, donorEmail, donorAvatar, isAnonymous } = contribution;
+  const { donorName, donorEmail, donorAvatar, giverWithheld } = contribution;
 
-  const resolvedDonorDisplayName = isAnonymous
+  const resolvedDonorDisplayName = giverWithheld
     ? "Anonymous"
     : (donorName ?? "Unknown");
 
@@ -2014,7 +2047,7 @@ export function ContributionDetailSheet({
         <ContributionDonorSummary
           donorAvatar={donorAvatar}
           resolvedDonorDisplayName={resolvedDonorDisplayName}
-          isAnonymous={isAnonymous}
+          giverWithheld={giverWithheld}
           donorEmail={donorEmail}
           contribution={contribution}
           unconfirmed={unconfirmed}
@@ -2053,6 +2086,13 @@ export function ContributionDetailSheet({
             contribution.stagedGiftStatus ?? "",
           )}
         />
+
+        {deductibilityIntakeId && (
+          <GiftDeductibilityPanel
+            key={deductibilityIntakeId}
+            donationId={deductibilityIntakeId}
+          />
+        )}
 
         {postedChangeIntakeId && (
           <PostedGiftApprovalPanel

@@ -1,13 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { proposeSeparator, readText } from "@asym/lib/import/text";
 import type {
   ImportTargetProfile,
   ImportText,
   ImportTextOptions,
 } from "@asym/lib/import/text";
 
+import { recordedReader } from "../issue-3649/in-parts";
 import { comma, d17Profile, sourceOf, utf16, withBom } from "./fixtures";
+
+const { proposeSeparator, readText, expectSameInParts } = recordedReader();
+
+afterEach(expectSameInParts);
 
 function read(
   content: string | Uint8Array,

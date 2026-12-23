@@ -371,6 +371,59 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("refuses a command id that another kind of command already used", async () => {
+      await inTx(db, async () => {
+        const org = await guideOrg(db);
+
+        const [saving, publishing, disabling] = [
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+        ];
+
+        await save(db, org.curator, text("First"), 0, saving);
+
+        const conflicts = async (
+          answer: ReturnType<typeof save | typeof publish | typeof disable>,
+        ) => {
+          const before = await stored(db, org.tenant);
+          await expect(answer).resolves.toMatchObject({
+            data: { outcome: "semantic_conflict" },
+          });
+          await expect(stored(db, org.tenant)).resolves.toEqual(before);
+        };
+
+        await conflicts(publish(db, org.curator, 1, saving));
+        await publish(db, org.curator, 1, publishing);
+        await conflicts(disable(db, org.curator, 1, saving));
+        await conflicts(save(db, org.curator, text("Second"), 2, publishing));
+        await disable(db, org.curator, 1, disabling);
+        await conflicts(save(db, org.curator, text("Second"), 3, disabling));
+      });
+    });
+
+    it("keeps every release and disable even from the owner of the tables", async () => {
+      await inTx(db, async () => {
+        const org = await guideOrg(db);
+        await offered(db, org);
+        await disable(db, org.curator, 1);
+        await role(db, null);
+
+        for (const table of [
+          "workspace_guide_releases",
+          "workspace_guide_disables",
+        ]) {
+          for (const sql of [
+            `UPDATE public.${table} SET revision = 9`,
+            `DELETE FROM public.${table}`,
+            `TRUNCATE public.${table} CASCADE`,
+          ]) {
+            expect((await attempt(db, sql)).code, sql).toBe("23514");
+          }
+        }
+      });
+    });
+
     it("keeps a disabled guide disabled against an old save, an old publish and a retry, until somebody offers it again (AC28-C45-04, AC28-R40-03)", async () => {
       await inTx(db, async () => {
         const org = await guideOrg(db);

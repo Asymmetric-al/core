@@ -74,7 +74,7 @@ describe("Core shared theme discovery", () => {
       z
         .object({ version: z.string() })
         .parse(toolingRequire("@shadcn/lint/package.json")).version,
-    ).toBe("0.2.3");
+    ).toBe("0.2.5");
   });
 
   it.each(workspaces)("discovers shared semantic tokens in %s", (workspace) => {

@@ -296,7 +296,7 @@ function installSession(forList = false) {
   const session = callerFetch(
     staff,
     async (url, request) => {
-      if (url.pathname === "/rest/v1/donations" && forList) {
+      if (url.pathname === "/rest/v1/rpc/staff_contribution_list" && forList) {
         expect(url.searchParams.get("or")).toContain(
           "status.in.(processing,completed,failed,refunded)",
         );
