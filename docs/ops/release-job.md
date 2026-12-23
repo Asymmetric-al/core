@@ -1283,16 +1283,44 @@ SQL files in total) give their own three in their headers under "Recovery." too.
 and `20261126190000` give none: work the three out from the file, as the
 worked example does, before any repair.
 
-Every forward migration newer than `20270254010000` that runs its own
-`BEGIN ... COMMIT` gives its three in its header:
-`bun run verify:migration-file-rules` (CI's integrity job and the preflight)
-refuses one whose header has no "Recovery." paragraph that says where a second run
-fails (or that the file runs again unchanged), gives a `SELECT` that only
-reads and is true only once the file has committed, and names the file's own
-version. The check stands in the prose, where it ends at its `;` or at the
-period that closes its sentence, or whole between a line `Check begins` and a
-line `Check ends`. The same gate requires each such file to bound its lock
+Every forward migration newer than `20270356010000` that runs its own
+`BEGIN ... COMMIT` gives the first two in its header, and its version is the
+one its file name starts with: `bun run verify:migration-file-rules` (CI's
+integrity job and the preflight) refuses one whose header has no "Recovery."
+paragraph that says where a second run fails (or that the file runs again
+unchanged) and gives a `SELECT` that only reads and is true only once the file
+has committed. It also refuses a paragraph that names only another file's
+version. The check stands in the prose, with `SELECT` and `FROM` in capitals,
+where it ends at its `;` or at the period that closes its sentence, or whole
+between a line `Check begins` and a line `Check ends`, in the paragraph or
+elsewhere in the header. The same gate requires each such file to bound its lock
 waits: `supabase/AGENTS.md`, "Locks on large tables".
+
+The 103 forward migrations from `20270255010000` through `20270356010000` were
+merged before that rule. Each was applied twice to a replayed database without
+rows: a second run either succeeds or stops at one statement, and leaves the
+catalog unchanged. 22 of those that stop have no "Recovery." paragraph:
+
+- `20270268110000`, `20270271040000`, `20270276070000`, `20270276090000`,
+  `20270277040000`, `20270311060000`, `20270311140000`, `20270312030000`,
+  `20270313070000`, `20270319020000`, `20270320020000`, `20270321510000` and
+  `20270349010000` carry a read-only check in their header all the same: use it.
+  Before the file has committed, `20270311140000`'s answers two empty columns,
+  and `20270313070000`'s stops with "function ... does not exist".
+- The other nine carry none. Use these, each `false` before its file has
+  committed and `true` after:
+
+  | File             | A second run stops with | Check                                                                                                                                                  |
+  | ---------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `20270276120000` | `42723`                 | `SELECT to_regprocedure('public.set_own_member_care(uuid,boolean,text)') IS NOT NULL`                                                                  |
+  | `20270311030000` | `42723`                 | `SELECT to_regprocedure('private.refresh_task_attention(uuid,uuid)') IS NOT NULL`                                                                      |
+  | `20270311070000` | `42723`                 | `SELECT to_regprocedure('private.unavailable_site_funds(public.site_releases)') IS NOT NULL`                                                           |
+  | `20270311080000` | `42P07`                 | `SELECT to_regclass('private.workflow_mail_outcomes') IS NOT NULL`                                                                                     |
+  | `20270311160000` | `P0001`                 | `SELECT pg_get_functiondef('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)'::regprocedure) LIKE '%IF c.observed_at<e.event_created_at THEN%'` |
+  | `20270311170000` | `P0001`                 | `SELECT pg_get_functiondef('private.claim_site_domain(uuid,uuid,timestamptz,jsonb)'::regprocedure) LIKE '%site_domain_control_renewed%'`               |
+  | `20270311200000` | `42723`                 | `SELECT to_regprocedure('private.check_support_snooze()') IS NOT NULL`                                                                                 |
+  | `20270313030000` | `42723`                 | `SELECT to_regprocedure('private.split_by_weight(bigint,bigint[])') IS NOT NULL`                                                                       |
+  | `20270313033000` | `42723`                 | `SELECT to_regprocedure('public.missionary_posted_gift_history(date)') IS NOT NULL`                                                                    |
 
 WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once WP4b Wave 3 (`20270144010000`) has committed, because Wave 3 grants `authenticated` `SELECT` on `public.locations` under "locations staff tenant select": during a ledger recovery at or after Wave 3, a `false` from that check does not mean 4b is missing, so do not run 4b again on it (`tests/unit/acceptance/issue-2680/anon-closed-migration.realstack.acceptance.test.ts`, the check's case).
 

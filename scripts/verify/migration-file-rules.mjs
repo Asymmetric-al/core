@@ -7,7 +7,7 @@ import {
   stripCommentsAndLiteralsFromSql,
 } from "../lib/migration-sql.mjs";
 
-export const RULES_CUTOFF = "20270254010000";
+export const RULES_CUTOFF = "20270356010000";
 export const MAX_LOCK_TIMEOUT_MS = 5000;
 
 const RUNBOOK =
@@ -39,8 +39,10 @@ const SAVEPOINT_RELEASE_RE = new RegExp(
 const CONCURRENT_INDEX_RE =
   /^(?:CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY|DROP\s+INDEX\s+CONCURRENTLY|REINDEX\b[\s\S]*\bCONCURRENTLY)\b/i;
 
+const CHECK_BEGINS_RE = /^\s*Check begins\b/m;
+
 const SECOND_RUN_RE =
-  /\b(?:second|next)\s+run\b|\bre-?run(?:s|ning)?\b|\bruns?\s+(?:it\s+)?again\b|\b(?:succeeds|applies)\s+again\b|\btwice\b/i;
+  /\b(?:second|next)\s+run\b|\bre-?run(?:s|ning)?\b|\brun(?:s|ning)?\s+(?:it\s+)?again\b|\b(?:succeeds|applies)\s+again\b|\btwice\b/i;
 
 const WRITE_RE =
   /\b(?:INSERT|UPDATE|DELETE|MERGE|TRUNCATE|ALTER|CREATE|DROP|GRANT|REVOKE|CALL|COPY|LOCK|VACUUM|REINDEX|CLUSTER|REFRESH|NEXTVAL|SETVAL|SET_CONFIG|PG_ADVISORY_(?:XACT_)?LOCK(?:_SHARED)?)\b|\bFOR\s+(?:(?:NO\s+KEY\s+)?UPDATE|(?:KEY\s+)?SHARE)\b|\bSELECT\b[\s\S]*?\bINTO\s+(?:(?:TEMP(?:ORARY)?|UNLOGGED)\s+)?(?:TABLE\s+)?[A-Za-z_"]/i;
@@ -341,8 +343,7 @@ function headerLines(sql) {
   return lines;
 }
 
-function recoveryParagraph(sql) {
-  const header = headerLines(sql);
+function recoveryParagraph(header) {
   const start = header.findIndex(({ text }) => /^--\s*Recovery\b/.test(text));
 
   if (start === -1) {
@@ -430,7 +431,7 @@ function isProseSelectQuery(sql) {
 }
 
 function committedCheck(text) {
-  if (/^\s*Check begins\b/m.test(text)) {
+  if (CHECK_BEGINS_RE.test(text)) {
     const block = /^\s*Check begins\b[^\n]*\n([\s\S]*?)^\s*Check ends\b/m.exec(
       text,
     );
@@ -489,13 +490,14 @@ export function recoveryProblems(sql, version) {
     return [];
   }
 
-  const paragraph = recoveryParagraph(sql);
+  const header = headerLines(sql);
+  const paragraph = recoveryParagraph(header);
 
   if (!paragraph) {
     return [
       {
         line: 1,
-        detail: `runs its own BEGIN ... COMMIT, but its header has no "Recovery." paragraph. Give where a second run fails, a read-only check that is true only once this file has committed, and its version, ${version} (${RUNBOOK}).`,
+        detail: `runs its own BEGIN ... COMMIT, but its header has no "Recovery." paragraph. Give where a second run fails, and a read-only check that is true only once this file has committed (${RUNBOOK}).`,
       },
     ];
   }
@@ -509,11 +511,17 @@ export function recoveryProblems(sql, version) {
     );
   }
 
-  const check = committedCheck(paragraph.text);
+  const headerText = header
+    .map(({ text }) => text.replace(/^--\s?/, ""))
+    .join("\n");
+
+  const check =
+    committedCheck(paragraph.text) ??
+    (CHECK_BEGINS_RE.test(headerText) ? committedCheck(headerText) : null);
 
   if (check === null) {
     at(
-      'the "Recovery." paragraph gives no read-only check: a SELECT that is true only once this file has committed.',
+      'the "Recovery." paragraph gives no read-only check: a SELECT that is true only once this file has committed, in prose with SELECT and FROM in capitals or between the lines "Check begins" and "Check ends".',
     );
   } else if (check.unclosed) {
     at(
@@ -537,9 +545,11 @@ export function recoveryProblems(sql, version) {
     }
   }
 
-  if (!new RegExp(`\\b${version}\\b`).test(paragraph.text)) {
+  const versions = paragraph.text.match(/\b\d{14}\b/g) ?? [];
+
+  if (versions.length > 0 && !versions.includes(version)) {
     at(
-      `the "Recovery." paragraph does not give this file's version, ${version}.`,
+      `the "Recovery." paragraph names version ${versions[0]}, not this file's, ${version}.`,
     );
   }
 

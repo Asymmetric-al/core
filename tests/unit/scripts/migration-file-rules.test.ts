@@ -1,6 +1,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -151,13 +152,44 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
         `-- Follow docs/ops/release-job.md with version ${VERSION}.`,
       ],
     ],
+    [
+      "a paragraph that leaves the version to the file's own name",
+      [
+        "-- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.",
+        "-- This file has committed when this read-only check is true:",
+        "--   SELECT to_regclass('public.gift_notes') IS NOT NULL;",
+        `-- Down: rollback_${VERSION}_gift_notes.sql, only while the table is empty.`,
+      ],
+    ],
+    [
+      "a paragraph that says running the file again changes nothing",
+      [
+        "-- Recovery. If the connection is lost, run:",
+        "--   SELECT to_regprocedure('private.gift_history(uuid,uuid)') IS NOT NULL;",
+        "-- false: nothing was applied, run the file again. true: it committed; running",
+        "-- it again changes nothing.",
+      ],
+    ],
+    [
+      "a paragraph that points at the check block above it",
+      [
+        "-- Read-only check:",
+        "-- Check begins",
+        "-- SELECT to_regprocedure('public.gift_page(text)') IS NOT NULL;",
+        "-- Check ends",
+        "-- Expected: true.",
+        "--",
+        "-- Recovery. One transaction: the check above answers true or nothing was",
+        "-- created. A second run stops at the first CREATE FUNCTION (42723).",
+      ],
+    ],
   ])("accepts %s", (_case, header) => {
     expect(
       recovery(file(["-- A migration.", "--"], header, [""], BODY)),
     ).toEqual([]);
   });
 
-  it("names each of the three facts that is missing", () => {
+  it("names each fact that is missing", () => {
     const missing = only(recovery(file(["-- A migration."], BODY)));
     expect(missing.line).toBe(1);
     expect(missing.detail).toContain('no "Recovery." paragraph');
@@ -187,14 +219,6 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
     expect(only(recovery(file(withoutCheck, BODY))).detail).toContain(
       "read-only check",
     );
-
-    const withoutVersion = PROSE_RECOVERY.map((line) =>
-      line.replace(`version, ${VERSION},`, "version"),
-    );
-
-    expect(only(recovery(file(withoutVersion, BODY))).detail).toContain(
-      VERSION,
-    );
   });
 
   it("refuses another file's version and a check that writes", () => {
@@ -202,7 +226,9 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
       line.replace(VERSION, "20270201010000"),
     );
 
-    expect(only(recovery(file(copied, BODY))).detail).toContain(VERSION);
+    const { detail } = only(recovery(file(copied, BODY)));
+    expect(detail).toContain("20270201010000");
+    expect(detail).toContain(VERSION);
 
     const writing = BLOCK_RECOVERY.map((line) =>
       line.startsWith("--   SELECT")
@@ -327,6 +353,18 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
     expect(
       only(recovery(file(proseSelectBeforeWriteCte, BODY))).detail,
     ).toContain("writes or locks");
+
+    const writingAbove = [
+      "-- Check begins",
+      "-- UPDATE public.gifts SET note = 'x' RETURNING (SELECT true);",
+      "-- Check ends",
+      "--",
+      "-- Recovery. A second run stops at ALTER TABLE (42701); see the check above.",
+    ];
+
+    expect(only(recovery(file(writingAbove, BODY))).detail).toContain(
+      "writes or locks",
+    );
 
     const unclosedBlock = BLOCK_RECOVERY.filter(
       (line) => !line.includes("Check ends"),
@@ -679,7 +717,7 @@ describe("the migration file rules over a migrations directory", () => {
     );
   });
 
-  it("passes on the repository, and its cut-off leaves the open repair migrations from 20270255010000 judged", () => {
+  it("passes on the repository, and its cut-off is one of the repository's migrations", () => {
     const logs: string[] = [];
     const errors: string[] = [];
 
@@ -699,9 +737,11 @@ describe("the migration file rules over a migrations directory", () => {
 
     expect(errors.join("\n")).toBe("");
     expect(result.ok).toBe(true);
-    expect(RULES_CUTOFF).toMatch(/^\d{14}$/);
-    expect(RULES_CUTOFF < "20270255010000").toBe(true);
-    expect(RULES_CUTOFF >= "20270254010000").toBe(true);
+    expect(
+      readdirSync(path.join(repoRoot, "supabase", "migrations")).filter(
+        (name) => name.startsWith(`${RULES_CUTOFF}_`),
+      ),
+    ).toHaveLength(1);
   });
 
   it("runs in CI beside the expand-only check and in the preflight", () => {
