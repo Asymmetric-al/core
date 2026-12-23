@@ -1295,7 +1295,9 @@ where it ends at its `;` or at the period that closes its sentence, or whole
 between a line `Check begins` and a line `Check ends`, in the paragraph, or
 elsewhere in the header when the paragraph mentions the check. The same gate
 requires each such file to bound its lock waits: `supabase/AGENTS.md`, "Locks on
-large tables".
+large tables". It reads the form only, never whether the header is right:
+before you repair the ledger, compare the check, and where the second run
+stops, with what the file does.
 
 The 103 forward migrations from `20270255010000` through `20270356010000` were
 merged before that rule. Each was applied twice to a replayed database without

@@ -517,7 +517,7 @@ export function recoveryProblems(sql, version) {
 
   const check =
     committedCheck(paragraph.text) ??
-    (/\bcheck\b/i.test(paragraph.text) && CHECK_BEGINS_RE.test(headerText)
+    (/\bchecks?\b/i.test(paragraph.text) && CHECK_BEGINS_RE.test(headerText)
       ? committedCheck(headerText)
       : null);
 

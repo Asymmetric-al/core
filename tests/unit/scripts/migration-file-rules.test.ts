@@ -183,6 +183,17 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
         "-- created. A second run stops at the first CREATE FUNCTION (42723).",
       ],
     ],
+    [
+      "a paragraph that points at the checks above it",
+      [
+        "-- Check begins",
+        "-- SELECT to_regprocedure('public.gift_page(text)') IS NOT NULL;",
+        "-- Check ends",
+        "--",
+        "-- Recovery. One transaction: the checks above answer true or nothing was",
+        "-- created. A second run stops at the first CREATE FUNCTION (42723).",
+      ],
+    ],
   ])("accepts %s", (_case, header) => {
     expect(
       recovery(file(["-- A migration.", "--"], header, [""], BODY)),
