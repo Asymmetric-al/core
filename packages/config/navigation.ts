@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   Mail,
   Megaphone,
+  NotebookTabs,
   Rocket,
   Shield,
   ShieldCheck,
@@ -156,6 +157,15 @@ export const navigation: NavItem[] = [
     requiredCapability: "accounting.view",
     section: "modules",
     keywords: ["books", "ready for accounting", "quickbooks", "xero"],
+  },
+  {
+    id: "field-accounts",
+    title: "Field Accounts",
+    href: "/field-accounts",
+    icon: NotebookTabs,
+    requiredCapability: "field_accounts.view",
+    section: "modules",
+    keywords: ["ministry support", "missionary support", "support account"],
   },
   {
     id: "reports",
