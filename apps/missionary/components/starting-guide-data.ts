@@ -71,7 +71,11 @@ export function useStartingGuide() {
       );
 
       signal.throwIfAborted();
-      await client.cancelQueries({ queryKey: ENTRY_KEY });
+
+      if (answer.state === "not_offered") {
+        await client.cancelQueries({ queryKey: ENTRY_KEY });
+      }
+
       client.setQueryData<GuideEntryAnswer>(
         ENTRY_KEY,
         answer.state === "offered"
