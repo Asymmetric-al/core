@@ -69,7 +69,11 @@ const PROFILE = {
 
 const WITHDRAW = "/api/profile/withdraw";
 
-const written = z.looseObject({ content: z.string().optional() });
+const written = z.looseObject({
+  content: z.string().optional(),
+  status: z.string().optional(),
+  location: z.string().optional(),
+});
 
 let writes: z.output<typeof written>[] = [];
 let answerWrite: () => Response | Promise<Response>;
@@ -99,7 +103,7 @@ function setCookie(text: string) {
 }
 
 function endSession() {
-  setCookie("asym-session-end=expired.signal-a; path=/");
+  setCookie(`asym-session-end=expired.signal-a.${Date.now()}; path=/`);
   setCookie("asym-session=; max-age=0; path=/");
 }
 
@@ -190,7 +194,7 @@ async function openPage(children: ReactNode) {
   const { holdTypedPage } =
     await import("../../../../../packages/database/held-page");
 
-  const { isSessionHeld } =
+  const { hasUnconfirmedChange, isSessionHeld } =
     await import("../../../../../packages/database/session-hold");
 
   const { QueryProvider } =
@@ -219,6 +223,7 @@ async function openPage(children: ReactNode) {
   await elapse(0);
 
   return {
+    hasUnconfirmedChange,
     expire: async () => {
       endSession();
       await elapse(0);
@@ -352,7 +357,7 @@ describe("an update's autosave that met the end of the session", () => {
       page.type(TYPED);
       await elapse(AUTOSAVE);
       expect(sentWords()).toHaveLength(3);
-      setCookie("asym-session-end=expired.signal-b; path=/");
+      setCookie(`asym-session-end=expired.signal-b.${Date.now()}; path=/`);
       setCookie("asym-session=; max-age=0; path=/");
       await elapse(0);
       setCookie("asym-session=signal-c; path=/");
@@ -492,6 +497,69 @@ describe("a person's own save that met the end of the session", () => {
     },
   );
 
+  it.each(["before", "after"])(
+    "is not sent when the autosave it waited for is answered %s the return, until the person saves again",
+    async (answered) => {
+      const page = await openDraft();
+      const settle = answerLater();
+      await elapse(AUTOSAVE);
+      page.type(TYPED_LATER);
+      const saving: Promise<void>[] = [];
+      act(() => {
+        saving.push(page.current().handlePost("published"));
+      });
+      await elapse(0);
+      expect(sentWords()).toEqual([TYPED]);
+      await page.expire();
+
+      if (answered === "before") {
+        await settle(saved);
+        await page.comeBack();
+      } else {
+        await page.comeBack();
+        await settle(saved);
+      }
+
+      await act(async () => {
+        await Promise.all(saving);
+      });
+      await elapse(10 * MINUTE);
+      expect(sentWords()).toEqual([TYPED]);
+      expect(page.hasUnconfirmedChange()).toBe(true);
+      expect(page.current().postContent).toBe(TYPED_LATER);
+      expect(page.current().isSaving).toBe(false);
+
+      await act(async () => {
+        await page.current().handlePost("published");
+      });
+      expect(writes.at(-1)).toMatchObject({
+        content: TYPED_LATER,
+        status: "published",
+        expected_updated_at: "2026-12-20T12:00:01Z",
+      });
+      expect(writes).toHaveLength(2);
+    },
+  );
+
+  it("goes out after the return when the person asked for it then, although the save before it is from before the end", async () => {
+    const page = await openDraft();
+    const settle = answerLater();
+    await elapse(AUTOSAVE);
+    await page.expire();
+    await page.comeBack();
+    page.type(TYPED_LATER);
+    const saving: Promise<void>[] = [];
+    act(() => {
+      saving.push(page.current().handlePost("published"));
+    });
+    await settle(saved);
+    await act(async () => {
+      await Promise.all(saving);
+    });
+    expect(sentWords()).toEqual([TYPED, TYPED_LATER]);
+    expect(page.hasUnconfirmedChange()).toBe(false);
+  });
+
   async function openProfile() {
     let profile: ReturnType<typeof useProfilePageView> | null = null;
 
@@ -521,12 +589,14 @@ describe("a person's own save that met the end of the session", () => {
   }
 
   it.each([
-    ["a server error", failed],
-    ["no answer", noAnswer],
-    ["a refusal", refused],
+    ["a server error", failed, "Unavailable"],
+    ["no answer", noAnswer, "Failed to save profile"],
+    ["a refusal", refused, "Sign in again."],
   ])(
-    "sends no queued profile save when it ends in %s after the return",
-    async (_label, outcome) => {
+    "sends no queued profile save when it ends in %s after the return, and gives the reason",
+    async (_label, outcome, reason) => {
+      const { toast } = await import("sonner");
+      const told = vi.spyOn(toast, "error");
       const page = await openProfile();
       const settle = answerLater();
       const saves: Promise<void>[] = [];
@@ -547,6 +617,85 @@ describe("a person's own save that met the end of the session", () => {
       expect(page.current().profile.location).toBe("Paris");
       expect(page.current().hasChanges).toBe(true);
       expect(page.current().isSaving).toBe(false);
+      expect(told.mock.calls).toEqual([[reason]]);
+      told.mockRestore();
+    },
+  );
+
+  async function saveThenChange() {
+    const page = await openProfile();
+    const settle = answerLater();
+    const saves: Promise<void>[] = [];
+    act(() => {
+      saves.push(page.current().handleSave());
+    });
+    await elapse(0);
+    act(() => page.current().updateProfile("location", "Rome"));
+
+    return {
+      ...page,
+      saveNow: () =>
+        act(() => {
+          saves.push(page.current().handleSave());
+        }),
+      finish: async (respond: () => Response) => {
+        await settle(respond);
+        await act(async () => {
+          await Promise.all(saves);
+        });
+        await elapse(10 * MINUTE);
+      },
+    };
+  }
+
+  it("sends no queued profile save when the save before it is confirmed after the return, and says so", async () => {
+    const page = await saveThenChange();
+    page.saveNow();
+    await page.expire();
+    await page.comeBack();
+    await page.finish(saved);
+    expect(writes.map(({ location }) => location)).toEqual(["Paris"]);
+    expect(page.hasUnconfirmedChange()).toBe(true);
+    expect(page.current().profile.location).toBe("Rome");
+    expect(page.current().hasChanges).toBe(true);
+    expect(page.current().isSaving).toBe(false);
+
+    await act(async () => {
+      await page.current().handleSave();
+    });
+    expect(writes.map(({ location }) => location)).toEqual(["Paris", "Rome"]);
+    expect(page.current().hasChanges).toBe(false);
+  });
+
+  it("says nothing of a queued profile save that had nothing left to save", async () => {
+    const page = await openProfile();
+    const settle = answerLater();
+    const saves: Promise<void>[] = [];
+    act(() => {
+      saves.push(page.current().handleSave(), page.current().handleSave());
+    });
+    await page.expire();
+    await page.comeBack();
+    await settle(saved);
+    await act(async () => {
+      await Promise.all(saves);
+    });
+    expect(writes).toHaveLength(1);
+    expect(page.hasUnconfirmedChange()).toBe(false);
+  });
+
+  it.each([
+    ["is confirmed", saved],
+    ["fails", failed],
+  ])(
+    "sends a profile save the person asked for after the return, when the one before it %s",
+    async (_label, outcome) => {
+      const page = await saveThenChange();
+      await page.expire();
+      await page.comeBack();
+      page.saveNow();
+      await page.finish(outcome);
+      expect(writes.map(({ location }) => location)).toEqual(["Paris", "Rome"]);
     },
   );
 

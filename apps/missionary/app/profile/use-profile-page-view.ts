@@ -1,7 +1,10 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { watchSessionEnd } from "@asym/database/session-hold";
+import {
+  watchSessionEnd,
+  watchWaitingChange,
+} from "@asym/database/session-hold";
 import {
   answeredCode,
   isWorkerRecordNotSetUpError,
@@ -407,6 +410,7 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveAbortRef = useRef<AbortController | null>(null);
   const saveInFlightRef = useRef(false);
   const saveQueuedRef = useRef(false);
+  const queuedSaveLapsedRef = useRef<() => boolean>(() => false);
   const saveCancelledRef = useRef(false);
   const queuedSubmitPublicRef = useRef(false);
   const [notSetUpBySave, setNotSetUpBySave] = useState(false);
@@ -532,6 +536,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       // write the previous photo after the UI has already toasted success.
       if (saveInFlightRef.current) {
         saveQueuedRef.current = true;
+        queuedSaveLapsedRef.current = watchWaitingChange();
 
         if (submitPublic) {
           queuedSubmitPublicRef.current = true;
@@ -561,6 +566,8 @@ export function useProfilePageView(): ProfilePageViewModel {
       setPublicProfileNotice(null);
 
       while (true) {
+        const wasQueued = saveQueuedRef.current;
+
         const submitPublicProfile =
           pendingSubmitPublic || queuedSubmitPublicRef.current;
 
@@ -575,6 +582,14 @@ export function useProfilePageView(): ProfilePageViewModel {
         const save = beginSave();
 
         if (!save && !submitPublicProfile) {
+          break;
+        }
+
+        if (wasQueued && queuedSaveLapsedRef.current()) {
+          if (save) {
+            finishSave(save, false);
+          }
+
           break;
         }
 
@@ -743,7 +758,7 @@ export function useProfilePageView(): ProfilePageViewModel {
             break;
           }
 
-          if (saveQueuedRef.current && !metSessionEnd()) {
+          if (saveQueuedRef.current && !queuedSaveLapsedRef.current()) {
             continue;
           }
 

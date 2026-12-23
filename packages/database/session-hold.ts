@@ -108,6 +108,20 @@ export function noteUnconfirmedChange(): void {
   setChangeUnconfirmed(true);
 }
 
+export function watchWaitingChange(): () => boolean {
+  const metSessionEnd = watchSessionEnd();
+
+  return () => {
+    const lapsed = metSessionEnd();
+
+    if (lapsed) {
+      noteUnconfirmedChange();
+    }
+
+    return lapsed;
+  };
+}
+
 export function forgetUnconfirmedChange(): void {
   setChangeUnconfirmed(false);
 }

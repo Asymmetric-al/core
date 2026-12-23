@@ -13,6 +13,7 @@ import {
   custodyImageSource,
 } from "@asym/database/media-address";
 import { ownApiFetch } from "@asym/database/own-api";
+import { watchWaitingChange } from "@asym/database/session-hold";
 import { useAuth } from "@asym/lib/hooks/use-auth";
 import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
@@ -838,9 +839,20 @@ function EmailPrivacyTab() {
     latest.current[key] = turn;
 
     const previous = queue.current;
+    const hasLapsed = watchWaitingChange();
 
     const run = (async () => {
       await previous;
+
+      if (hasLapsed()) {
+        if (latest.current[key] === turn) {
+          setStatus("error");
+          setPending((current) => ({ ...current, [key]: undefined }));
+        }
+
+        return;
+      }
+
       beginSaveRefreshGuard();
 
       try {

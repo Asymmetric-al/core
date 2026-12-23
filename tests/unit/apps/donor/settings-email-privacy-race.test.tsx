@@ -27,6 +27,12 @@ import {
   renderWithDrafts as render,
 } from "../../fixtures/retained-drafts";
 
+import { sessionEndsAndThePersonReturns } from "../../helpers/session-return";
+import {
+  forgetUnconfirmedChange,
+  hasUnconfirmedChange,
+} from "@asym/database/session-hold";
+
 type DonorState = {
   doNotEmail: boolean;
   givingPreferences: {
@@ -265,4 +271,79 @@ test("saves different preferences one at a time, in click order", async () => {
     doNotEmail: true,
     givingPreferences: { defaultAnonymousToRecipient: true },
   });
+});
+
+test("does not send a waiting change when the session ended before its turn, and says it was not saved", async () => {
+  render(settings());
+  fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+  const news = await screen.findByRole("switch", {
+    name: "News and appeals",
+  });
+
+  const showName = screen.getByRole("switch", {
+    name: "Show my name to the missionaries I support",
+  });
+
+  const shown = showName.getAttribute("aria-checked");
+
+  fireEvent.click(news);
+  await act(async () => {
+    fireEvent.click(showName);
+  });
+  await waitFor(() => expect(store.state.calls).toHaveLength(1));
+  sessionEndsAndThePersonReturns();
+  await act(async () => {
+    const [first] = store.state.calls;
+    assert.isDefined(first);
+    first.resolve();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Couldn’t save that change. Try again.",
+    ),
+  );
+  expect(store.state.calls).toHaveLength(1);
+  expect(hasUnconfirmedChange()).toBe(true);
+  expect(showName.getAttribute("aria-checked")).toBe(shown);
+  forgetUnconfirmedChange();
+
+  await act(async () => {
+    fireEvent.click(showName);
+  });
+  await waitFor(() => expect(store.state.calls).toHaveLength(2));
+  await act(async () => {
+    store.state.calls[1]?.resolve();
+  });
+  expect(hasUnconfirmedChange()).toBe(false);
+});
+
+test("keeps the choice made after the return when an older one for the same switch is not sent", async () => {
+  render(settings());
+  fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+  const news = await screen.findByRole("switch", {
+    name: "News and appeals",
+  });
+
+  fireEvent.click(news);
+  fireEvent.click(news);
+  await waitFor(() => expect(store.state.calls).toHaveLength(1));
+  sessionEndsAndThePersonReturns();
+  fireEvent.click(news);
+  await act(async () => {
+    store.state.calls[0]?.resolve();
+  });
+  await waitFor(() => expect(store.state.calls).toHaveLength(2));
+
+  expect(store.state.calls[1]?.patch).toStrictEqual({ doNotEmail: true });
+  expect(news.getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await act(async () => {
+    store.state.calls[1]?.resolve();
+  });
+  expect(screen.getByRole("status").textContent).toBe("Saved.");
+  expect(store.state.calls).toHaveLength(2);
+  forgetUnconfirmedChange();
 });
