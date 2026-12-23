@@ -1052,7 +1052,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await expect(tab.getByText(SIGNED_OUT_HERE)).toBeVisible();
 
     await page.bringToFront();
-    await expect(page).toHaveURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/);
     await expect(page.getByText(SIGNED_OUT_HERE)).toBeVisible();
     await expect(page.locator("textarea")).toHaveCount(0);
     expect(await savedNotes()).toEqual([]);
