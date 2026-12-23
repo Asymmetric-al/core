@@ -1,4 +1,4 @@
--- Rollback of 20270268165000_al1042_source_family_readiness.sql. Operator use
+-- Rollback of 20270271010000_al1042_source_family_readiness.sql. Operator use
 -- only; the migration runner never applies it. Run it only while that
 -- migration is the newest applied and after the application that reads
 -- 'source_families' is rolled back. It refuses while any readiness row exists.
