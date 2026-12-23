@@ -169,7 +169,7 @@ below record the set as #2256 froze it, not current authorization:
     administrator flag, and no bundle holds `eve.manage`.
   - `assert_eve_admin_memory_owner`: a live row in the tenant since R1.
   - `validate_eve_notification_recipient`: since AL-2910
-    (`20270268186000`) it asks `eve_notification_recipient_eligible` below
+    (`20270271080000`) it asks `eve_notification_recipient_eligible` below
     and names no profile, so it leaves the set.
   - `eve_notification_recipient_eligible`: added by the Eve human
     commands, B (AL-2681, `20261224020000`): a live administrator of the

@@ -23,7 +23,7 @@ disabled and paused, and Eve's global release switch remains authoritative.
 
 ## Safety and operations
 
-- Only a platform operator can be a recipient, and only while they hold a live administrator row in the organization, have a nonblank profile email, and have notices enabled without opting out (`20270268186000`, an interim rule until task 2.1b moves recipients out of the organization's settings). The settings screen lists nobody else, and neither the command nor a direct write stores anyone else. The delivery worker asks again when it takes up a notice: one whose recipient no longer qualifies ends `cancelled` with the class `recipient_ineligible`, and the audit event `notification.delivery_suppressed` gives that reason.
+- Only a platform operator can be a recipient, and only while they hold a live administrator row in the organization, have a nonblank profile email, and have notices enabled without opting out (`20270271080000`, an interim rule until task 2.1b moves recipients out of the organization's settings). The settings screen lists nobody else, and neither the command nor a direct write stores anyone else. The delivery worker asks again when it takes up a notice: one whose recipient no longer qualifies ends `cancelled` with the class `recipient_ineligible`, and the audit event `notification.delivery_suppressed` gives that reason.
 - Discord receives high/critical events by default, with rich details off.
 - Pause or disable a channel before rotating provider credentials.
 - Inspect delivery state and #419 audit events in Mission Control. The delivery
