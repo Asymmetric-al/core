@@ -1,71 +1,8 @@
--- AL-3547, second point. Staff outside finance follow the donor export rule in
--- the monthly gift list.
--- EXPAND-EXCEPTION: revoke only the temporary CREATE privilege used to replace a tenant_guard function. issue=AL-3547
---
--- tenant_guard.staff_recurring_commitments hid the donor of a confirmed gift
--- from staff outside finance unless the donor had stated that missionaries may
--- see their name. It now names the donor unless that gift is anonymous or the
--- donor turned on defaultAnonymousToPublic or defaultAnonymousToRecipient. A
--- missing or malformed setting is not anonymity, as in the donor export
--- (owner, 21 November and 23 December 2026). Finance staff and holders of
--- contributions.manage_settings read what they read before. A restricted
--- donor, and one matched only by email (needs_proof), stay hidden from every
--- reader.
---
--- Reading the donor's settings here is a deliberate exception by the owner
--- (23 December 2026): checkout does not yet fill in the choice on each gift
--- from them. Keep this check at least until it does.
---
--- private.donor_chose_anonymity_by_id(uuid, uuid) is new, because tenant_guard
--- may not read the settings itself.
--- private.donor_is_anonymous_to_recipient_by_id, where no choice hides the
--- donor from missionaries, does not change.
---
--- The list keeps the rest of its body from 20270268160800, its signature,
--- answer, marks, owner and grants, so the running release reads it unchanged.
--- No row is rewritten and no table is locked.
---
--- Read-only check:
--- Check begins
--- SELECT pg_get_functiondef('tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)'::regprocedure) LIKE '%donor_chose_anonymity_by_id%'
---   AND has_function_privilege('tenant_guard', 'private.donor_chose_anonymity_by_id(uuid,uuid)', 'EXECUTE')
---   AND NOT has_function_privilege('authenticated', 'private.donor_chose_anonymity_by_id(uuid,uuid)', 'EXECUTE')
---   AND has_function_privilege('authenticated', 'tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)', 'EXECUTE')
---   AND NOT has_function_privilege('anon', 'tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)', 'EXECUTE');
--- Check ends
--- Expected: true.
---
--- Down: run rollback_20270271090000_al3547_other_staff_monthly_givers.sql as
--- the migrating postgres role. It restores the list of 20270268160800 and
--- drops the helper. The application reads both, so it can stay.
-
+-- Down for 20270276090000_al3547_other_staff_monthly_givers.sql. The
+-- application reads the list this restores, so it can stay.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
-
-CREATE FUNCTION private.donor_chose_anonymity_by_id(
-  p_tenant_id uuid,
-  p_donor_id uuid
-)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-  SELECT EXISTS (
-    SELECT FROM public.donors AS d
-     WHERE d.tenant_id = p_tenant_id
-       AND d.id = p_donor_id
-       AND (d.giving_preferences -> 'defaultAnonymousToPublic' = 'true'::jsonb
-         OR d.giving_preferences -> 'defaultAnonymousToRecipient' = 'true'::jsonb)
-  );
-$$;
-
-REVOKE ALL ON FUNCTION private.donor_chose_anonymity_by_id(uuid, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.donor_chose_anonymity_by_id(uuid, uuid)
-  TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -108,7 +45,7 @@ BEGIN
            CASE WHEN g.donor_id IS NOT NULL AND NOT g.needs_proof
                  AND private.donor_is_restricted_by_id(g.tenant_id, g.donor_id) IS FALSE
                  AND (v_finance OR (NOT g.is_anonymous
-                   AND private.donor_chose_anonymity_by_id(g.tenant_id, g.donor_id) IS FALSE))
+                   AND private.donor_is_anonymous_to_recipient_by_id(g.tenant_id, g.donor_id) IS FALSE))
                 THEN g.donor_id END AS donor_id
       FROM public.recurring_groups AS g
      WHERE g.tenant_id = v_ctx.tenant_id
@@ -244,6 +181,8 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+DROP FUNCTION private.donor_chose_anonymity_by_id(uuid, uuid);
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
