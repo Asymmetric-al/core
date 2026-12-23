@@ -158,7 +158,6 @@ function baseContributionTables() {
     contribution_operation_audit_events: emptyRows,
     contribution_corrections: emptyRows,
     contribution_correction_requests: emptyRows,
-    donation_crm_links: emptyRows,
   } satisfies Record<string, QueryResolver>;
 }
 
@@ -330,8 +329,6 @@ describe("contribution operations store", () => {
     const pledgeMissionaryId = "00000000-0000-4000-8000-000000000020";
 
     const historyReads: SupabaseQueryState[] = [];
-    const designationReads: SupabaseQueryState[] = [];
-    const parentReads: SupabaseQueryState[] = [];
 
     const supabaseAdmin = createSupabaseStub({
       donations: (query) => {
@@ -437,78 +434,6 @@ describe("contribution operations store", () => {
         ],
         error: null,
       },
-      donation_crm_links: (query) => {
-        expectTenantScoped(query, tenantId);
-        const allocationIds = query.inFilters.get("allocation_id");
-
-        if (allocationIds) {
-          designationReads.push(query);
-
-          return {
-            data: [
-              {
-                id: "crm_designation",
-                scope: "designation",
-                allocation_id: allocationId,
-                donation_id: null,
-                staged_gift_id: null,
-                link_status: "failed",
-                twenty_record_id: null,
-                last_error: "Twenty rejected the child record.",
-              },
-              {
-                id: "crm_designation_linked",
-                scope: "designation",
-                allocation_id: linkedAllocationId,
-                donation_id: donationId,
-                staged_gift_id: stagedGiftId,
-                link_status: "failed",
-                twenty_record_id: null,
-                last_error: "Twenty rejected the linked child record.",
-              },
-            ],
-            error: null,
-          };
-        }
-
-        if (query.eqFilters.get("staged_gift_id") === stagedGiftId) {
-          parentReads.push(query);
-
-          return {
-            data: [
-              {
-                id: "crm_parent",
-                scope: "parent",
-                allocation_id: null,
-                donation_id: null,
-                staged_gift_id: stagedGiftId,
-                link_status: "active",
-                twenty_record_id: "twenty_parent",
-                last_error: null,
-              },
-            ],
-            error: null,
-          };
-        }
-
-        expect(query.eqFilters.get("donation_id")).toBe(donationId);
-
-        return {
-          data: [
-            {
-              id: "crm_designation_linked",
-              scope: "designation",
-              allocation_id: linkedAllocationId,
-              donation_id: donationId,
-              staged_gift_id: stagedGiftId,
-              link_status: "failed",
-              twenty_record_id: null,
-              last_error: "Twenty rejected the linked child record.",
-            },
-          ],
-          error: null,
-        };
-      },
       donor_pledges: (query) => {
         expectTenantScoped(query, tenantId);
         expect(query.eqFilters.get("id")).toBe(pledgeId);
@@ -580,21 +505,6 @@ describe("contribution operations store", () => {
       expect(query.limitCount).toBe(1);
     }
 
-    expect(designationReads.length).toBeGreaterThan(0);
-
-    for (const query of designationReads) {
-      expect(new Set(query.inFilters.get("allocation_id"))).toEqual(
-        new Set([allocationId, linkedAllocationId]),
-      );
-      expect(query.eqFilters.get("scope")).toBe("designation");
-    }
-
-    expect(parentReads.length).toBeGreaterThan(0);
-
-    for (const query of parentReads) {
-      expect(query.eqFilters.get("scope")).toBe("parent");
-    }
-
     expect(detail.donor).toMatchObject({
       id: donorId,
       name: "Jordan Donor",
@@ -616,31 +526,7 @@ describe("contribution operations store", () => {
       chargeId: "ch_recurring",
       refundIds: ["re_recurring_1", "re_recurring_2"],
     });
-    expect(detail.crm.parent.twentyRecordId).toBe("twenty_parent");
-    expect(detail.crm.designationRecords).toHaveLength(2);
-    expect(detail.crm.designationRecords).toEqual(
-      expect.arrayContaining([
-        {
-          allocationId,
-          status: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the child record.",
-        },
-        {
-          allocationId: linkedAllocationId,
-          status: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the linked child record.",
-        },
-      ]),
-    );
-    expect(detail.crm.failedScopes).toHaveLength(2);
-    expect(detail.crm.failedScopes).toEqual(
-      expect.arrayContaining([
-        { scope: "designation", allocationId },
-        { scope: "designation", allocationId: linkedAllocationId },
-      ]),
-    );
+    expect(detail).not.toHaveProperty("crm");
     expect(detail.recurring).toMatchObject({
       isRecurring: true,
       interval: "month",

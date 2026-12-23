@@ -1211,7 +1211,6 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           donors: donorIds,
           funds: fundIds,
           missionaries: workerIds,
-          "sync-failures": syncIds,
         }[slice];
 
         expect(body.rows.map((row) => row.id)).toContain(ids[0]);
@@ -1227,34 +1226,6 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           }[slice],
         });
         expect(readColumn(body, "completeness", "complete")).toBe(true);
-
-        expect(privilegedRead).not.toHaveBeenCalled();
-      },
-    );
-
-    it.each(["sync-failures"] as const)(
-      "scopes the %s report to the active staff assignment",
-      async (slice) => {
-        const path = `/api/admin/crm/reports?slice=${slice}&dateFrom=2038-01-10&dateTo=2038-01-10`;
-        const denied = await report(request(path, sole, tenantB));
-        expect(denied.status).toBe(401);
-        expect(denied.headers.has("x-asym-scope-refused")).toBe(true);
-        const res = await report(request(path));
-        expect(res.status).toBe(200);
-
-        const body = z
-          .looseObject({ rows: z.array(identified) })
-          .parse(await res.json());
-
-        const ids = {
-          donors: donorIds,
-          funds: fundIds,
-          missionaries: workerIds,
-          "sync-failures": syncIds,
-        }[slice];
-
-        expect(body.rows.map((row) => row.id)).toContain(ids[0]);
-        expect(JSON.stringify(body)).not.toContain(ids.at(-1));
 
         expect(privilegedRead).not.toHaveBeenCalled();
       },

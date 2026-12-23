@@ -113,6 +113,7 @@ function renderWithUrl(
   ui: ReactElement,
   searchParams = "",
   onUrlUpdate?: OnUrlUpdateFunction,
+  funds = summary.funds,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -132,7 +133,7 @@ function renderWithUrl(
     expected.splice(index, 1);
 
     if (path === summaryPath) {
-      return Response.json(summary);
+      return Response.json({ ...summary, funds });
     }
 
     if (path === exportPath) {
@@ -333,6 +334,53 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
     });
 
     expect(within(strip).getByText("General Fund")).toBeTruthy();
+  });
+
+  it("shows the pinned cards, and no error, when the gifts awaiting review couldn't be read", async () => {
+    const view = renderWithUrl(
+      [reportPath],
+      <ReportsPage />,
+      "",
+      undefined,
+      summary.funds.map((entry) => ({ ...entry, awaitingReview: null })),
+    );
+
+    const strip = await view.findByRole("region", {
+      name: "Organization funds",
+    });
+
+    expect(within(strip).getByText("General Fund")).toBeTruthy();
+    expect(within(strip).getByText("$85.00")).toBeTruthy();
+    expect(
+      view.queryByText("Couldn’t load the pinned organization funds."),
+    ).toBeNull();
+  });
+
+  it("shows neither a strip nor an error line when nothing is pinned", async () => {
+    const view = renderWithUrl(
+      [reportPath],
+      <ReportsPage />,
+      "",
+      undefined,
+      summary.funds.map((entry) => ({ ...entry, shortcutRank: null })),
+    );
+
+    await waitFor(() =>
+      expect(
+        view.client.getQueryState([
+          "admin",
+          "organization-funds",
+          "summary",
+          { dateFrom: null, dateTo: null },
+        ])?.status,
+      ).toBe("success"),
+    );
+    expect(
+      view.queryByRole("region", { name: "Organization funds" }),
+    ).toBeNull();
+    expect(
+      view.queryByText("Couldn’t load the pinned organization funds."),
+    ).toBeNull();
   });
 
   it("names the restriction class of organization funds only", () => {

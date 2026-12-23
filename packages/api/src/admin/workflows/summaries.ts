@@ -39,6 +39,14 @@ const summaryRowSchema = z.object({
   dispatched_at: z.string().nullable(),
 });
 
+const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
+  "donation_saga_outbox",
+  "stripe_raw_event",
+  "email_inbound_message",
+  "membership_invitation",
+  "staged_gift",
+]);
+
 const unconfirmedAttachmentReasons = new Map([
   [
     "attachment_retry_unconfirmed_available",
@@ -101,7 +109,12 @@ async function loadSummaries(
       workflowName: row.workflow_name,
       subjectType: row.subject_type,
       subjectId: row.subject_id,
-      state: row.state,
+      state:
+        row.state === "processing" &&
+        row.dispatched_at !== null &&
+        !SUBJECTS_WITH_A_RECORDED_OUTCOME.has(row.subject_type)
+          ? ("handed_off" as const)
+          : row.state,
       attempts: row.attempts,
       lastErrorCode: row.last_error_code,
       createdAt: row.created_at,
