@@ -1611,7 +1611,7 @@ describe.skipIf(!ADMIN_URL)(
         "api/x",
         "login",
         "workers",
-        "missionaries",
+        "missionaries/x",
         "give/monthly",
         "lang/en",
         " admin",
@@ -1620,7 +1620,7 @@ describe.skipIf(!ADMIN_URL)(
         "give /x",
         "%61dmin",
       ])(
-        "refuses %s on create, update and historical version restore at the slug field (D-18, AL-2680 4e part 2: donate became a Page name, so missionaries, reserved for good, takes its place)",
+        "refuses %s on create, update and historical version restore at the slug field (D-18; donate, give and missionaries are Page names, and only their reserved deeper addresses stay in this list)",
         async (slug) => {
           const page = await s.page(A, siteA.id);
 
@@ -1661,7 +1661,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it.each(["about-us", "administration", "admins"])(
+      it.each(["about-us", "administration", "admins", "missionaries"])(
         "accepts the ordinary slug %s",
         async (slug) => {
           expect((await s.page(A, siteA.id, { slug })).slug).toBe(slug);

@@ -8,8 +8,11 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  attempt,
   endClean,
+  enterAs,
   existingDonor,
+  giftIntake,
   inTx,
   person,
   role,
@@ -18,6 +21,7 @@ import {
   storeEvent,
   worker,
 } from "../issue-2681/wp8a-rest1-harness";
+import { commitment, linkInvoice } from "./monthly-commitment-fixture";
 import {
   staffCancelArgs,
   staffCommitmentsArgs,
@@ -26,117 +30,7 @@ import { supportArgs } from "../../../../packages/api/src/missionary-portal/recu
 
 import type { Tables } from "@asym/database/types";
 import type { Attempt, Side, Staff } from "../issue-2681/wp8a-rest1-harness";
-
-type Commitment = {
-  donor?: string | null;
-  worker?: string;
-  needsProof?: boolean;
-  status?: string;
-  anonymous?: boolean;
-  ctrl?: string;
-  invoice?: string | null;
-  amount?: number;
-};
-
-async function commitment(db: pg.Client, side: Side, c: Commitment = {}) {
-  await role(db, null);
-  const group = randomUUID();
-  const line = randomUUID();
-  const cohort = randomUUID();
-  const leg = randomUUID();
-  const sub = `sub_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
-  await db.query(
-    `INSERT INTO public.recurring_groups
-      (tenant_id,id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
-     VALUES ($1,$2,$3,$4,$5,$6,false,'usd','monthly',false,'card',$7,'website',md5($2::uuid::text)||md5($1::uuid::text),repeat('b',64),$8,$9,3)`,
-    [
-      side.tenant,
-      group,
-      c.donor ?? null,
-      side.entity,
-      side.binding,
-      side.account,
-      c.anonymous ?? false,
-      c.needsProof ?? false,
-      c.status ?? "active",
-    ],
-  );
-  await db.query(
-    `INSERT INTO public.recurring_lines (tenant_id,id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
-     VALUES ($1,$2,$3,$4,1,$5,$6,false,'active')`,
-    [
-      side.tenant,
-      line,
-      group,
-      side.entity,
-      c.worker ? null : side.fund,
-      c.worker ?? null,
-    ],
-  );
-
-  for (const [rev, cents] of [
-    [1, 1000],
-    [2, c.amount ?? 2500],
-  ]) {
-    await db.query(
-      `INSERT INTO public.recurring_line_terms (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind)
-       VALUES ($1,$2,$3,$4,$4,$5,$6,false,$7,'2027-01-31','intake')`,
-      [
-        side.tenant,
-        group,
-        line,
-        rev,
-        c.worker ? null : side.fund,
-        c.worker ?? null,
-        cents,
-      ],
-    );
-  }
-
-  await db.query(
-    `INSERT INTO public.recurring_cohorts (tenant_id,id,group_id,binding_id,provider_account_id,livemode,ctrl_state,cohort_rev)
-     VALUES ($1,$2,$3,$4,$5,false,$6,1)`,
-    [
-      side.tenant,
-      cohort,
-      group,
-      side.binding,
-      side.account,
-      c.ctrl ?? "managed",
-    ],
-  );
-  await db.query(
-    `INSERT INTO public.recurring_schedule_epochs (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
-     VALUES ($1,$2,1,'monthly','America/Chicago','2027-01-31',31,'2027-01-31')`,
-    [side.tenant, cohort],
-  );
-  await db.query(
-    `INSERT INTO public.recurring_execution_legs (tenant_id,id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,sub_id,is_current)
-     VALUES ($1,$2,$3,1,1,$4,false,$5,true)`,
-    [side.tenant, leg, cohort, side.account, sub],
-  );
-
-  let invoiceRow: string | null = null;
-
-  if (c.invoice !== null) {
-    invoiceRow = randomUUID();
-    await db.query(
-      `INSERT INTO public.recurring_invoices (tenant_id,id,group_id,leg_id,provider_account_id,livemode,invoice_id,due_cents,paid_cents,currency,invoice_status)
-       VALUES ($1,$2,$3,$4,$5,false,$6,2500,0,'usd',$7)`,
-      [
-        side.tenant,
-        invoiceRow,
-        group,
-        leg,
-        side.account,
-        `in_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
-        c.invoice ?? "paid",
-      ],
-    );
-  }
-
-  return { group, line, cohort, leg, sub, invoiceRow };
-}
+import type { Monthly } from "./monthly-commitment-fixture";
 
 async function visibleDonor(db: pg.Client, side: Side, name: string) {
   const donor = await existingDonor(db, side, { name });
@@ -1395,4 +1289,852 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
       }),
     60_000,
   );
+});
+
+async function monthlyGift(
+  db: pg.Client,
+  side: Side,
+  c: Monthly,
+  g: { donor?: string | null; paidAt?: string } = {},
+) {
+  const pi = `pi_${randomUUID().replaceAll("-", "")}`;
+  await enterAs(db, "tenant_guard", side.tenant);
+
+  const written = z
+    .object({ donation_id: z.uuid(), staged_gift_id: z.uuid() })
+    .parse(
+      (
+        await db.query<{ r: unknown }>(
+          "SELECT private.recurring_gift($1,$2,$3::jsonb,2500,'usd',$4,$5,$6,'[]'::jsonb) AS r",
+          [
+            side.tenant,
+            c.group,
+            JSON.stringify([{ fund_id: side.fund, amount: 2500 }]),
+            pi,
+            g.donor ?? null,
+            `evt_${randomUUID().replaceAll("-", "")}`,
+          ],
+        )
+      ).rows[0]?.r,
+    );
+
+  await role(db, null);
+  await db.query("UPDATE public.staged_gifts SET paid_at=$2 WHERE id=$1", [
+    written.staged_gift_id,
+    g.paidAt ?? "2026-12-05T17:00:00Z",
+  ]);
+
+  return {
+    donation: written.donation_id,
+    staged: written.staged_gift_id,
+    pi,
+  };
+}
+
+type MonthlyGift = Awaited<ReturnType<typeof monthlyGift>>;
+
+async function collect(
+  db: pg.Client,
+  side: Side,
+  c: Monthly,
+  g: Parameters<typeof monthlyGift>[3] = {},
+) {
+  const gift = await monthlyGift(db, side, c, g);
+  await linkInvoice(db, side, c, gift);
+
+  return gift;
+}
+
+async function addLine(
+  db: pg.Client,
+  side: Side,
+  c: Monthly,
+  l: {
+    num: number;
+    cents: number;
+    worker?: string;
+    fee?: boolean;
+    ended?: boolean;
+  },
+) {
+  await role(db, null);
+  const line = randomUUID();
+  const target = [l.worker ? null : side.fund, l.worker ?? null];
+  await db.query(
+    `INSERT INTO public.recurring_lines (tenant_id,id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [
+      side.tenant,
+      line,
+      c.group,
+      side.entity,
+      l.num,
+      ...target,
+      l.fee ?? false,
+      l.ended ? "ended" : "active",
+    ],
+  );
+  await db.query(
+    `INSERT INTO public.recurring_line_terms (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,by_kind)
+     VALUES ($1,$2,$3,2,2,$4,$5,$6,$7,'2027-01-31','intake')`,
+    [side.tenant, c.group, line, ...target, l.fee ?? false, l.cents],
+  );
+}
+
+async function approveAndPost(
+  db: pg.Client,
+  finance: Staff,
+  gift: { staged: string },
+) {
+  const stage = await db.query<{ at: string }>(
+    "SELECT updated_at::text AS at FROM public.staged_gifts WHERE id=$1",
+    [gift.staged],
+  );
+
+  const posted = z
+    .looseObject({ posted_gift_id: z.uuid() })
+    .parse(
+      answerOf(
+        await asCaller(
+          db,
+          finance,
+          "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS r",
+          [
+            finance.tenant,
+            gift.staged,
+            stage.rows[0]?.at,
+            randomUUID(),
+            "Monthly gift checked",
+          ],
+        ),
+      ),
+    );
+
+  return posted.posted_gift_id;
+}
+
+async function correctAnonymity(
+  db: pg.Client,
+  finance: Staff,
+  gift: MonthlyGift,
+  anonymous: boolean,
+) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.contribution_approval_policies (tenant_id, ownership_mode)
+     VALUES ($1, 'no_approval_required') ON CONFLICT (tenant_id) DO NOTHING`,
+    [finance.tenant],
+  );
+
+  const postedId = await approveAndPost(db, finance, gift);
+
+  const state = await db.query<{ revision: number }>(
+    "SELECT revision FROM private.posted_gift_revision_state WHERE posted_gift_id=$1",
+    [postedId],
+  );
+
+  expect(
+    answerOf(
+      await asCaller(
+        db,
+        finance,
+        `SELECT public.correct_posted_gift(p_gift_id => $1, p_revision => $2, p_command => $3,
+           p_action => 'anonymity_correction', p_proposal => $4::jsonb, p_reason => $5, p_confirmed => true) AS r`,
+        [
+          postedId,
+          state.rows[0]?.revision,
+          randomUUID(),
+          JSON.stringify({ anonymous }),
+          "The giver changed their choice",
+        ],
+      ),
+    ),
+  ).toMatchObject({ status: "applied" });
+}
+
+const askCommitment = (db: pg.Client, who: Staff, donation: string | null) =>
+  asCaller(db, who, "SELECT public.staff_gift_commitment($1) AS r", [donation]);
+
+const commitmentOf = async (db: pg.Client, who: Staff, donation: string) =>
+  answerOf(await askCommitment(db, who, donation));
+
+const CALENDAR_DATE: unknown = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
+
+const WITHHELD = { linked: true, commitment: null };
+
+const NOT_LINKED = { linked: false, commitment: null };
+
+const FULL_READERS = [
+  ["finance", false],
+  ["development", true],
+] as const;
+
+const OTHER_STAFF = ["development", "mobilizer", "hr", "member_care"] as const;
+
+describe.skipIf(!ADMIN_URL)("the monthly commitment behind a gift", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  afterAll(() => endClean(db));
+
+  it.each([
+    ...FULL_READERS,
+    ...OTHER_STAFF.map((staffRole) => [staffRole, false] as const),
+  ])(
+    "answers %s staff, administrator %s, with the figures the monthly gift list shows",
+    (staffRole, administrator) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const reader = await staffIn(db, A, staffRole, administrator);
+        const donor = await existingDonor(db, A, { name: "Named giver" });
+        const c = await commitment(db, A, { donor, invoice: null });
+        const field = await worker(db, A, "standard");
+        await addLine(db, A, c, { num: 2, cents: 1500, worker: field });
+        await addLine(db, A, c, { num: 3, cents: 120, fee: true });
+        await addLine(db, A, c, { num: 4, cents: 900, ended: true });
+        const gift = await collect(db, A, c, { donor });
+
+        const older = await collect(db, A, c, {
+          donor,
+          paidAt: "2026-11-05T17:00:00Z",
+        });
+
+        const listed = rowsOf(await readStaff(db, reader))[0];
+
+        const answer = {
+          linked: true,
+          commitment: {
+            group_id: c.group,
+            status: "active",
+            cadence: "monthly",
+            amount_cents: 4120,
+            currency: "usd",
+            labels: ["R1a fund", "Rest1 worker"],
+            next_date: CALENDAR_DATE,
+            gift_count: 2,
+            last_gift_date: "2026-12-05",
+          },
+        };
+
+        const read = await commitmentOf(db, reader, gift.donation);
+        expect(read).toEqual(answer);
+        await expect(commitmentOf(db, reader, older.donation)).resolves.toEqual(
+          read,
+        );
+        expect(read).toMatchObject({
+          commitment: {
+            group_id: listed?.group_id,
+            status: listed?.status,
+            amount_cents: listed?.amount_cents,
+            currency: listed?.currency,
+            next_date: listed?.next_date,
+            labels: z
+              .array(z.object({ label: z.string(), is_fee_cover: z.boolean() }))
+              .parse(listed?.lines)
+              .filter((line) => !line.is_fee_cover)
+              .map((line) => line.label),
+          },
+        });
+      }),
+    60_000,
+  );
+
+  it("gives no latest gift date from a gift whose date is not set yet, and still counts that gift", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Waiting giver" });
+
+      const setZone = (zone: string | null) =>
+        db.query(
+          "UPDATE public.legal_entities SET tax_time_zone = $3 WHERE tenant_id = $1 AND id = $2",
+          [A.tenant, A.entity, zone],
+        );
+
+      await setZone(null);
+      const waiting = await commitment(db, A, { donor, invoice: null });
+
+      const undated = await collect(db, A, waiting, {
+        donor,
+        paidAt: "2026-10-05T17:00:00Z",
+      });
+
+      await expect(
+        commitmentOf(db, finance, undated.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 1, last_gift_date: null },
+      });
+
+      await role(db, null);
+      await setZone("America/Chicago");
+      await expect(
+        commitmentOf(db, finance, undated.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 1, last_gift_date: "2026-10-05" },
+      });
+
+      await role(db, null);
+      await setZone(null);
+      await collect(db, A, waiting, { donor, paidAt: "2026-11-05T17:00:00Z" });
+
+      await expect(
+        commitmentOf(db, finance, undated.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 2, last_gift_date: "2026-10-05" },
+      });
+    }));
+
+  it("keeps the date of a gift posted before staged gifts had one", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Early giver" });
+      const c = await commitment(db, A, { donor, invoice: null });
+      const early = await collect(db, A, c, { donor });
+      await approveAndPost(db, finance, early);
+
+      await role(db, null);
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        "UPDATE public.staged_gifts SET gift_date = NULL, gift_date_time_zone = NULL, paid_at = NULL WHERE id = $1",
+        [early.staged],
+      );
+      await db.query("SET LOCAL session_replication_role = origin");
+
+      await expect(
+        commitmentOf(db, finance, early.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 1, last_gift_date: "2026-12-05" },
+      });
+    }));
+
+  it("withholds an anonymous monthly gift's commitment from staff outside finance and not from finance or the administrator", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const donor = await existingDonor(db, A, { name: "Quiet giver" });
+
+      const c = await commitment(db, A, {
+        donor,
+        anonymous: true,
+        invoice: null,
+      });
+
+      const gift = await collect(db, A, c, { donor });
+
+      for (const staffRole of OTHER_STAFF) {
+        await expect(
+          commitmentOf(db, await staffIn(db, A, staffRole), gift.donation),
+          staffRole,
+        ).resolves.toEqual(WITHHELD);
+      }
+
+      for (const [staffRole, administrator] of FULL_READERS) {
+        await expect(
+          commitmentOf(
+            db,
+            await staffIn(db, A, staffRole, administrator),
+            gift.donation,
+          ),
+          staffRole,
+        ).resolves.toMatchObject({
+          linked: true,
+          commitment: { group_id: c.group, gift_count: 1 },
+        });
+      }
+    }));
+
+  it("withholds the commitment when either the gift or the commitment is anonymous", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const mobilizer = await staffIn(db, A, "mobilizer");
+      const donor = await existingDonor(db, A, { name: "Changing giver" });
+
+      for (const anonymous of [true, false]) {
+        const c = await commitment(db, A, { donor, anonymous, invoice: null });
+        const corrected = await collect(db, A, c, { donor });
+        const untouched = await collect(db, A, c, { donor });
+        await correctAnonymity(db, finance, corrected, !anonymous);
+
+        await expect(
+          commitmentOf(db, mobilizer, corrected.donation),
+          `a gift corrected to anonymous ${!anonymous}`,
+        ).resolves.toEqual(WITHHELD);
+        await expect(
+          commitmentOf(db, finance, corrected.donation),
+        ).resolves.toMatchObject({
+          commitment: { group_id: c.group, gift_count: 2 },
+        });
+
+        const named: unknown = expect.objectContaining({
+          group_id: c.group,
+          gift_count: 1,
+        });
+
+        await expect(
+          commitmentOf(db, mobilizer, untouched.donation),
+          "the other gift of the same commitment",
+        ).resolves.toEqual({
+          linked: true,
+          commitment: anonymous ? null : named,
+        });
+      }
+    }));
+
+  it.each([
+    ["the public", { defaultAnonymousToPublic: true }, true],
+    ["missionaries", { defaultAnonymousToRecipient: true }, true],
+    ["nobody", { defaultAnonymousToPublic: false }, false],
+    [
+      "nobody, by a malformed setting",
+      { defaultAnonymousToPublic: "true" },
+      false,
+    ],
+  ] as const)(
+    "follows the monthly gift list for a donor hidden from %s",
+    (_label, preferences, hidden) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const donor = await donorWith(db, A, "Settled giver", preferences);
+        const c = await commitment(db, A, { donor, invoice: null });
+        const gift = await collect(db, A, c, { donor });
+
+        const shown: unknown = expect.objectContaining({ group_id: c.group });
+
+        for (const staffRole of OTHER_STAFF) {
+          const reader = await staffIn(db, A, staffRole);
+          const [listed] = rowsOf(await readStaff(db, reader));
+          const read = await commitmentOf(db, reader, gift.donation);
+
+          expect(listed?.donor_id, staffRole).toBe(hidden ? null : donor);
+          expect(read, staffRole).toEqual({
+            linked: true,
+            commitment: hidden ? null : shown,
+          });
+        }
+
+        await expect(
+          commitmentOf(db, finance, gift.donation),
+        ).resolves.toMatchObject({ commitment: { group_id: c.group } });
+      }),
+  );
+
+  it("shows the commitment of a donor matched only by email, unless that donor chose anonymity", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const mobilizer = await staffIn(db, A, "mobilizer");
+      const matched = await existingDonor(db, A, { name: "Matched giver" });
+
+      const quiet = await donorWith(db, A, "Matched and quiet", {
+        defaultAnonymousToRecipient: true,
+      });
+
+      const open = await commitment(db, A, {
+        donor: matched,
+        needsProof: true,
+        invoice: null,
+      });
+
+      const closed = await commitment(db, A, {
+        donor: quiet,
+        needsProof: true,
+        invoice: null,
+      });
+
+      const guest = await commitment(db, A, { donor: null, invoice: null });
+      const openGift = await collect(db, A, open, { donor: matched });
+      const closedGift = await collect(db, A, closed, { donor: quiet });
+      const guestGift = await collect(db, A, guest);
+      const guestNamedLater = await collect(db, A, guest, { donor: quiet });
+
+      for (const reader of [finance, mobilizer]) {
+        await expect(
+          commitmentOf(db, reader, openGift.donation),
+        ).resolves.toMatchObject({ commitment: { group_id: open.group } });
+        await expect(
+          commitmentOf(db, reader, guestGift.donation),
+        ).resolves.toMatchObject({ commitment: { group_id: guest.group } });
+      }
+
+      for (const [gift, c] of [
+        [closedGift, closed],
+        [guestNamedLater, guest],
+      ] as const) {
+        await expect(
+          commitmentOf(db, mobilizer, gift.donation),
+        ).resolves.toEqual(WITHHELD);
+        await expect(
+          commitmentOf(db, finance, gift.donation),
+        ).resolves.toMatchObject({
+          commitment: { group_id: c.group },
+        });
+      }
+    }));
+
+  it("withholds a restricted donor's commitment from every reader, whichever record names the donor", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const donor = await existingDonor(db, A, { name: "Restricted giver" });
+      await restrict(db, A, donor);
+      const named = await commitment(db, A, { donor, invoice: null });
+      const guest = await commitment(db, A, { donor: null, invoice: null });
+      const byBoth = await collect(db, A, named, { donor });
+      const byCommitment = await collect(db, A, named);
+      const byGift = await collect(db, A, guest, { donor });
+
+      const readers = [
+        ...FULL_READERS,
+        ...OTHER_STAFF.map((staffRole) => [staffRole, false] as const),
+      ];
+
+      for (const [staffRole, administrator] of readers) {
+        const reader = await staffIn(db, A, staffRole, administrator);
+
+        for (const gift of [byBoth, byCommitment, byGift]) {
+          await expect(
+            commitmentOf(db, reader, gift.donation),
+            staffRole,
+          ).resolves.toEqual(WITHHELD);
+        }
+      }
+    }));
+
+  it.each(["restricted", "high_risk"] as const)(
+    "names a %s worker by the public alias to every reader",
+    (level) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const donor = await existingDonor(db, A, { name: "Named giver" });
+        const field = await worker(db, A, level);
+
+        const c = await commitment(db, A, {
+          donor,
+          worker: field,
+          invoice: null,
+        });
+
+        const gift = await collect(db, A, c, { donor });
+
+        for (const [staffRole, administrator] of [
+          ...FULL_READERS,
+          ["member_care", false] as const,
+        ]) {
+          await expect(
+            commitmentOf(
+              db,
+              await staffIn(db, A, staffRole, administrator),
+              gift.donation,
+            ),
+            staffRole,
+          ).resolves.toMatchObject({
+            commitment: { labels: ["Field partner"] },
+          });
+        }
+      }),
+  );
+
+  it("reports no commitment for a gift without one, and says the same for another organization's gift", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Named giver" });
+      const theirs = await existingDonor(db, B, { name: "Other giver" });
+      const c = await commitment(db, A, { donor, invoice: null });
+      const other = await commitment(db, B, { donor: theirs, invoice: null });
+      const unlinked = await monthlyGift(db, A, c, { donor });
+      const elsewhere = await collect(db, B, other, { donor: theirs });
+      const once = await giftIntake(db, A);
+      await role(db, null);
+
+      const pledge = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donor_pledges (tenant_id, donor_id, amount, frequency, start_date) VALUES ($1,$2,2500,'monthly',current_date) RETURNING id",
+            [A.tenant, donor],
+          )
+        ).rows[0],
+      );
+
+      const legacy = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status, donation_type, is_recurring, recurring_interval, pledge_id, intake_format)
+             VALUES ($1,$2,2500,'usd','completed','recurring',true,'monthly',$3,'legacy_header') RETURNING id`,
+            [A.tenant, donor, pledge],
+          )
+        ).rows[0],
+      );
+
+      for (const donation of [
+        unlinked.donation,
+        elsewhere.donation,
+        once.donationId,
+        legacy,
+        randomUUID(),
+      ]) {
+        await expect(commitmentOf(db, finance, donation)).resolves.toEqual(
+          NOT_LINKED,
+        );
+      }
+
+      expect(answerOf(await askCommitment(db, finance, null))).toEqual(
+        NOT_LINKED,
+      );
+      await expect(
+        commitmentOf(db, await staff(db, B, "finance"), elsewhere.donation),
+      ).resolves.toMatchObject({ commitment: { group_id: other.group } });
+    }));
+
+  it("refuses everyone who is not active staff of the organization", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db);
+      const donor = await existingDonor(db, A, { name: "Named giver" });
+      const c = await commitment(db, A, { donor, invoice: null });
+      const gift = await collect(db, A, c, { donor });
+      const finance = await staff(db, A, "finance");
+      const outsider = await staff(db, B, "finance");
+      const former = await staff(db, A, "finance");
+      const giver = await person(db, A, { link: true, donor: true });
+      await role(db, null);
+      await db.query(
+        "UPDATE authz.memberships SET is_active=false WHERE id=$1",
+        [former.assignment],
+      );
+
+      const giverAssignment = readRowId(
+        (
+          await db.query(
+            "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1,$2,'donor',true) RETURNING id",
+            [giver.user, A.tenant],
+          )
+        ).rows[0],
+      );
+
+      const refused = {
+        donor: {
+          user: giver.user,
+          tenant: A.tenant,
+          assignment: giverAssignment,
+        },
+        missionary: await missionaryCaller(db, A),
+        "former staff": former,
+        "another organization's assignment": {
+          ...outsider,
+          tenant: A.tenant,
+        },
+        "someone else's assignment": {
+          ...outsider,
+          tenant: A.tenant,
+          assignment: finance.assignment,
+        },
+      };
+
+      for (const [name, who] of Object.entries(refused)) {
+        await expect(
+          askCommitment(db, who, gift.donation),
+          name,
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
+      }
+
+      for (const name of ["anon", "service_role", "tenant_guard"]) {
+        await role(db, name);
+
+        const asked = await attempt(
+          db,
+          "SELECT public.staff_gift_commitment($1)",
+          [gift.donation],
+        );
+
+        await role(db, null);
+        expect(asked, name).toMatchObject({
+          ok: false,
+          code: "42501",
+          message: "permission denied for function staff_gift_commitment",
+        });
+      }
+
+      await expect(
+        commitmentOf(db, finance, gift.donation),
+      ).resolves.toMatchObject({ commitment: { group_id: c.group } });
+    }));
+
+  it.each(["eur", "jpy"])(
+    "keeps a commitment's own currency (%s) and shows its amount after a confirmed change",
+    (currency) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const donor = await existingDonor(db, A, { name: "Named giver" });
+        const c = await commitment(db, A, { donor, currency, invoice: null });
+        const gift = await collect(db, A, c, { donor });
+
+        await expect(
+          commitmentOf(db, finance, gift.donation),
+        ).resolves.toMatchObject({
+          commitment: { amount_cents: 2500, currency },
+        });
+        await db.query(
+          `INSERT INTO public.recurring_item_bindings (tenant_id,leg_id,line_id,item_id,active_cents,is_current)
+           VALUES ($1,$2,$3,'si_previous',2500,false),($1,$2,$3,'si_current',4000,true)`,
+          [A.tenant, c.leg, c.line],
+        );
+
+        const [listed] = rowsOf(await readStaff(db, finance));
+        expect(listed).toMatchObject({ amount_cents: 4000, currency });
+        await expect(
+          commitmentOf(db, finance, gift.donation),
+        ).resolves.toMatchObject({
+          commitment: { amount_cents: 4000, currency },
+        });
+      }),
+  );
+
+  it("gives a next date only while the commitment collects", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Named giver" });
+      const dated: Record<string, boolean> = {};
+
+      for (const status of [
+        "pending",
+        "active",
+        "past_due",
+        "stop_pending",
+        "cancelled",
+        "not_started",
+      ]) {
+        const c = await commitment(db, A, { donor, status, invoice: null });
+        const gift = await collect(db, A, c, { donor });
+
+        const read = z
+          .object({
+            commitment: z.looseObject({
+              status: z.literal(status),
+              next_date: z.string().nullable(),
+            }),
+          })
+          .parse(await commitmentOf(db, finance, gift.donation));
+
+        dated[status] = read.commitment.next_date !== null;
+      }
+
+      expect(dated).toEqual({
+        pending: false,
+        active: true,
+        past_due: true,
+        stop_pending: false,
+        cancelled: false,
+        not_started: false,
+      });
+    }));
+
+  it("moves the next date past a skipped gift, as the monthly gift list does", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Named giver" });
+      const c = await commitment(db, A, { donor, invoice: null });
+      const gift = await collect(db, A, c, { donor });
+
+      const nextDate = async () =>
+        z
+          .object({ commitment: z.looseObject({ next_date: z.string() }) })
+          .parse(await commitmentOf(db, finance, gift.donation)).commitment
+          .next_date;
+
+      const before = await nextDate();
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.recurring_provider_ops
+          (tenant_id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,idem_key,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)
+         VALUES ($1,$2,$3,1,$4,$5,false,'skip_occurrence',$2::uuid::text,jsonb_build_object('change',jsonb_build_object('date',$6::text)),repeat('c',64),'linked',1,5,now(),false)`,
+        [A.tenant, c.group, c.cohort, A.binding, A.account, before],
+      );
+
+      const listed = rowsOf(await readStaff(db, finance))[0];
+      const after = await nextDate();
+      expect(Date.parse(after)).toBeGreaterThan(Date.parse(before));
+      expect(listed).toMatchObject({
+        next_date: after,
+        skip: { date: before, state: "confirmed" },
+      });
+    }));
+
+  it("marks an anonymous commitment in the list for finance and the administrator, and never says why a donor is withheld", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const named = await existingDonor(db, A, { name: "Named giver" });
+      const matched = await existingDonor(db, A, { name: "Matched giver" });
+      const restricted = await existingDonor(db, A, { name: "Hidden giver" });
+
+      const quiet = await donorWith(db, A, "Settled giver", {
+        defaultAnonymousToPublic: true,
+      });
+
+      await restrict(db, A, restricted);
+
+      const groups = {
+        open: await commitment(db, A, { donor: named }),
+        anonymous: await commitment(db, A, { donor: named, anonymous: true }),
+        settled: await commitment(db, A, { donor: quiet }),
+        restricted: await commitment(db, A, {
+          donor: restricted,
+          anonymous: true,
+        }),
+        matched: await commitment(db, A, {
+          donor: matched,
+          needsProof: true,
+          anonymous: true,
+        }),
+        guest: await commitment(db, A, { anonymous: true }),
+      };
+
+      const marks = async (who: Staff) => {
+        const rows = rowsOf(await readStaff(db, who));
+
+        return Object.fromEntries(
+          Object.entries(groups).map(([name, c]) => {
+            const row = rows.find(
+              (candidate) => candidate.group_id === c.group,
+            );
+
+            return [name, [row?.donor_id, row?.is_anonymous]];
+          }),
+        );
+      };
+
+      for (const [staffRole, administrator] of FULL_READERS) {
+        await expect(
+          marks(await staffIn(db, A, staffRole, administrator)),
+          staffRole,
+        ).resolves.toEqual({
+          open: [named, false],
+          anonymous: [named, true],
+          settled: [quiet, false],
+          restricted: [null, null],
+          matched: [null, null],
+          guest: [null, null],
+        });
+      }
+
+      for (const staffRole of OTHER_STAFF) {
+        await expect(
+          marks(await staffIn(db, A, staffRole)),
+          staffRole,
+        ).resolves.toEqual({
+          open: [named, false],
+          anonymous: [null, null],
+          settled: [null, null],
+          restricted: [null, null],
+          matched: [null, null],
+          guest: [null, null],
+        });
+      }
+    }));
 });

@@ -1,12 +1,22 @@
 import { sweepAgedPendingContributionRefunds } from "../../admin/contribution-operations/pending-refund-sweep";
 import { trimSignInWindows } from "../../identity/sign-in-limits";
 import { requireWorkflowAdminClient } from "../admin-client";
+import { runChunkEvent } from "../chunk-job";
+import { CHUNK_JOBS } from "../chunk-jobs";
+import { recoverStaleChunks } from "../chunk-recovery";
+import { WORKFLOW_CHUNK_EVENT } from "../events";
 import { inngest } from "../inngest/client";
 import { runDispatchRecoveryScan } from "../recovery";
 
-async function settleDispatchRecovery(
-  client: ReturnType<typeof requireWorkflowAdminClient>,
-  scan: typeof runDispatchRecoveryScan,
+function workflowClient(errorPrefix: string) {
+  return requireWorkflowAdminClient(errorPrefix);
+}
+
+type WorkflowClient = ReturnType<typeof workflowClient>;
+
+async function settleRecovery<Summary>(
+  client: WorkflowClient,
+  scan: (deps: { client: WorkflowClient }) => Promise<Summary>,
 ) {
   try {
     return {
@@ -33,9 +43,10 @@ async function trimEndedSignInWindows(): Promise<void> {
  * with product records, work claims, and provider webhooks.
  */
 export function createDispatchRecoveryScan({
-  requireClient = requireWorkflowAdminClient,
+  requireClient = workflowClient,
   scan = runDispatchRecoveryScan,
   sweep = sweepAgedPendingContributionRefunds,
+  recoverChunks = recoverStaleChunks,
 } = {}) {
   return inngest.createFunction(
     {
@@ -51,8 +62,9 @@ export function createDispatchRecoveryScan({
         try {
           const client = requireClient("workflow_recovery");
 
-          const [dispatch, refunds] = await Promise.all([
-            settleDispatchRecovery(client, scan),
+          const [dispatch, chunks, refunds] = await Promise.all([
+            settleRecovery(client, scan),
+            settleRecovery(client, recoverChunks),
             sweep({ supabaseAdmin: client }),
           ]);
 
@@ -60,7 +72,11 @@ export function createDispatchRecoveryScan({
             throw dispatch.error;
           }
 
-          return { ...dispatch.value, refunds };
+          if (!chunks.ok) {
+            throw chunks.error;
+          }
+
+          return { ...dispatch.value, chunks: chunks.value, refunds };
         } finally {
           await trimEndedSignInWindows();
         }
@@ -69,3 +85,25 @@ export function createDispatchRecoveryScan({
 }
 
 export const dispatchRecoveryScan = createDispatchRecoveryScan();
+
+export function createChunkContinuation({
+  requireClient = workflowClient,
+  jobs = CHUNK_JOBS,
+  run = runChunkEvent<string>,
+} = {}) {
+  return inngest.createFunction(
+    {
+      id: "workflow-chunk-continuation",
+      triggers: [{ event: WORKFLOW_CHUNK_EVENT }],
+      retries: 4,
+    },
+    async ({ event, attempt }) =>
+      await run(
+        { client: requireClient("workflow_chunk"), jobs },
+        event.data,
+        attempt,
+      ),
+  );
+}
+
+export const chunkContinuation = createChunkContinuation();

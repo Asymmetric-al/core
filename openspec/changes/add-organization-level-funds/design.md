@@ -24,7 +24,9 @@ This design specifies **WP8d: Organization-level funds** across two implementati
 
 ### Not in this change
 
-Reopening a closed fund and deleting a fund that has never received a gift are outside this change.
+Creating, renaming, coding, pinning or changing the visibility of a missionary, project, campaign or other fund is outside this change. Staff see and close them (#696).
+
+Merging two funds is replaced by the Closed Fund Rule: staff close one fund and correct its gifts to another. Reopening a closed fund and deleting a fund that has never received a gift are outside this change.
 
 - No parallel `organization_funds` table; no fund accounting or "available balance" (Phase 20 / Phase 21).
 - No new role, sub-role, or capability bundle change (Phase 12 owns configurable grants).

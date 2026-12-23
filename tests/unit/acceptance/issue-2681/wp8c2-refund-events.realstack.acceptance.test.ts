@@ -911,7 +911,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
         const finance = await staff(db, f.A, "finance");
         await db.query(`create function pg_temp.correct_current_amount(uuid) returns uuid language sql security definer set search_path='' as $$
-      select private.append_posted_gift_successor($1,0,gen_random_uuid(),'amount_correction','{"amountCents":4000}','Reviewed correction',true) $$`);
+      select private.append_posted_gift_successor($1,0,gen_random_uuid(),'amount_correction','{"amountCents":4000}','Reviewed correction',true) $$;
+      grant execute on function pg_temp.correct_current_amount(uuid) to authenticated`);
         expect(
           (
             await asCaller(

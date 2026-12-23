@@ -207,7 +207,10 @@ async function resolveTarget(
   if (!fund) {
     return {
       ok: false,
-      response: jsonResponse({ error: "Fund not found for tenant" }, 404),
+      response: jsonResponse(
+        { error: "This fund is closed or not available." },
+        404,
+      ),
     };
   }
 

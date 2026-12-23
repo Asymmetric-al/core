@@ -32,6 +32,9 @@ const DONOR_PORTAL_REFRESH_ERROR =
 
 const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
 
+const NO_EMAIL_ADDRESS_ERROR =
+  "We can’t find one email address for your giving record, so this choice can’t be saved.";
+
 const PROFILE_NOT_FOUND_ERROR =
   "Your account profile was not found. Nothing was saved.";
 
@@ -68,6 +71,7 @@ const getDonorPortal = withOperation(
         sessionClient,
         profileId: ctx.profileId,
         tenantId: ctx.tenantId,
+        loginEmail: ctx.email,
         assignment: ctx.assignment,
       }),
       readOrganizationGivingHost(request, ctx),
@@ -251,8 +255,8 @@ export function donorPortalProfileWriter({
       donorUpdate.do_not_contact = patch.doNotContact;
     }
 
-    if (patch.doNotEmail !== undefined) {
-      donorUpdate.do_not_email = patch.doNotEmail;
+    if (patch.newsOptOut !== undefined) {
+      donorUpdate.news_opt_out = patch.newsOptOut;
     }
 
     if (patch.givingPreferences !== undefined) {
@@ -276,6 +280,15 @@ export function donorPortalProfileWriter({
       if (error) {
         if (error.code === "42501") {
           throw new ApiHttpError(403, "Forbidden");
+        }
+
+        if (error.code === "22023" && error.hint === "no_email_address") {
+          throw new ApiHttpError(
+            400,
+            NO_EMAIL_ADDRESS_ERROR,
+            undefined,
+            "no_email_address",
+          );
         }
 
         if (error.code === "22023") {
@@ -322,6 +335,7 @@ export function donorPortalProfileWriter({
           sessionClient,
           profileId: ctx.profileId,
           tenantId: ctx.tenantId,
+          loginEmail: ctx.email,
           assignment: ctx.assignment,
         }),
         readHost(request, ctx),

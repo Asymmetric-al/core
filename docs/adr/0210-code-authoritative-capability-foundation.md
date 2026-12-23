@@ -86,6 +86,14 @@ evidence. Publication of this record does not complete those qualification tasks
   D-16 ruling `reviews\decision-wp5-add-partner-entry.md`; withdrawable per
   tenant only once Phase 12's configurable grants exist.
 
+### 2026-12-23: The seven Data Tools keys (AL-2548)
+
+- `imports.view`, `imports.prepare`, `imports.run`, `imports.replace_values`,
+  `imports.clear_values`, `imports.reverse` and `imports.switch` enter the
+  registry with no holder: no bundle and no default subject has them. Phase 12's
+  Data Tools module will grant them (Phase 30 decision 24). `imports.commit`
+  keeps its holder and is not one of them.
+
 ## Related contracts
 
 - [Amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permission-role-scoped-projection-foundation.md)

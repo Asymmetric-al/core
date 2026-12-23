@@ -72,6 +72,7 @@ export function reportGroupRevision({
     row.id,
     row.label,
     row.amountCents,
+    JSON.stringify(canonical(toJson(row.amounts ?? null))),
     row.giftCount,
     row.donorCount,
     row.lastGiftAt,

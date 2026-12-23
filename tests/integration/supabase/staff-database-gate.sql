@@ -58,6 +58,8 @@ BEGIN
     PERFORM pg_temp.assert_true(answer=expected_hint AND reported='Staff verification required.', 'uniform command refusal');
   END;
 END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.identify(uuid,uuid,uuid,uuid), pg_temp.assert_true(boolean,text),
+  pg_temp.visible(uuid), pg_temp.expect_denied(uuid,text) TO authenticated;
 
 SELECT pg_temp.identify(:'actor',:'s1',:'ta',:'member_a');
 SET LOCAL ROLE authenticated;
@@ -92,6 +94,7 @@ BEGIN
   PERFORM pg_temp.expect_denied(tenant,'SESSION_EXPIRED');
   PERFORM pg_temp.assert_true(pg_temp.visible(tenant)=0,'expired staff reads');
 END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.check_expired(uuid) TO authenticated;
 UPDATE auth.sessions SET created_at=now()-interval '12 hours 1 minute' WHERE id=:'s1';
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.check_expired(:'ta');

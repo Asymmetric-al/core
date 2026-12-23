@@ -127,6 +127,7 @@ const WHOLE_DONOR = {
   preferredLanguage: "en",
   doNotContact: false,
   doNotEmail: false,
+  newsOptOut: false,
   givingPreferences: { causes: ["water"] },
   address: null,
   stripeCustomerConfigured: false,

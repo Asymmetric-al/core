@@ -5,6 +5,12 @@ import {
   isNumber,
   isString,
 } from "../../../../../../lib/value-guards";
+import { LOST_ANSWER_MESSAGE } from "../../../../../cms/stale-document";
+
+import type {
+  SaveOutcome,
+  SaveStopReason,
+} from "../../../shell/web-studio-save-status";
 
 export type UploadStatus = "failed" | "idle" | "uploading";
 
@@ -34,6 +40,8 @@ export type NativeDocumentPrimaryStateInput = {
   modified: boolean;
   mostRecentVersionIsAutosaved: boolean;
   processing: boolean;
+  saveOutcome?: SaveOutcome;
+  saveOutcomeUnknown?: boolean;
   saveRefused?: boolean;
   status: unknown;
   submitted: boolean;
@@ -293,6 +301,74 @@ function resolvePublicationState(
   return resolvePublicationDecision(input).state;
 }
 
+const KEEP_THEN_RELOAD = "Copy anything you want to keep, then reload.";
+
+const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
+  access: "You don't have access to save this.",
+  locked: "Someone else is editing this.",
+  missing: "This is no longer here.",
+  organization: "This page belongs to another organization.",
+  refused: "The server refused this save.",
+  stale: "Autosave stopped because a newer version was saved somewhere else.",
+  too_large: "This is too large to save.",
+};
+
+type SaveStateInput = Pick<
+  NativeDocumentPrimaryStateInput,
+  | "hasDrafts"
+  | "isValid"
+  | "saveOutcome"
+  | "saveOutcomeUnknown"
+  | "saveRefused"
+  | "submitted"
+>;
+
+export function describeStoppedSave({
+  saveOutcome,
+  saveOutcomeUnknown,
+  saveRefused,
+}: Pick<SaveStateInput, "saveOutcome" | "saveOutcomeUnknown" | "saveRefused">):
+  | string
+  | null {
+  if (saveOutcome?.kind === "ended") {
+    return `Your session has ended. ${KEEP_THEN_RELOAD}`;
+  }
+
+  if (saveOutcome?.kind !== "stopped" && !saveRefused) {
+    return null;
+  }
+
+  const reason = saveOutcome?.kind === "stopped" ? saveOutcome.reason : "stale";
+
+  return reason === "stale" && saveOutcomeUnknown
+    ? LOST_ANSWER_MESSAGE
+    : `${STOP_REASON_TEXT[reason]} ${KEEP_THEN_RELOAD}`;
+}
+
+export function needsFixes({
+  isValid,
+  saveOutcome,
+  submitted,
+}: Pick<SaveStateInput, "isValid" | "saveOutcome" | "submitted">): boolean {
+  return (submitted && !isValid) || saveOutcome?.kind === "invalid";
+}
+
+function describeFailingSave(input: SaveStateInput): string | null {
+  if (input.saveOutcome?.kind !== "retrying" || needsFixes(input)) {
+    return null;
+  }
+
+  if (input.saveOutcome.cause === "connection") {
+    return input.hasDrafts
+      ? "No connection. We'll keep trying. Keep this page open."
+      : "Your changes are not saved. Check your connection, then save again.";
+  }
+
+  return input.hasDrafts
+    ? "The server didn't respond. We'll keep trying. Keep this page open."
+    : "Your changes are not saved. The server didn't respond. Save again in a moment.";
+}
+
 function resolveAutosaveState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
@@ -304,12 +380,31 @@ function resolveAutosaveState(
     };
   }
 
-  if (input.saveRefused) {
+  const stopped = describeStoppedSave(input);
+
+  if (stopped) {
+    return { description: stopped, label: "Stopped", tone: "danger" };
+  }
+
+  const failing = describeFailingSave(input);
+
+  if (failing) {
+    return { description: failing, label: "Not saved", tone: "danger" };
+  }
+
+  if (needsFixes(input)) {
     return {
-      description:
-        "Autosave stopped because a newer version was saved somewhere else.",
-      label: "Stopped",
-      tone: "danger",
+      description: "Fix the marked fields and autosave will continue.",
+      label: "Paused",
+      tone: "warning",
+    };
+  }
+
+  if (!input.documentId) {
+    return {
+      description: "Save a draft once to turn on autosave.",
+      label: "Not started",
+      tone: "muted",
     };
   }
 
@@ -317,6 +412,14 @@ function resolveAutosaveState(
     return {
       description: "Saving a draft while you keep editing.",
       label: "Saving",
+      tone: "info",
+    };
+  }
+
+  if (input.modified) {
+    return {
+      description: "Your latest changes will save in a moment.",
+      label: "Waiting",
       tone: "info",
     };
   }
@@ -366,10 +469,14 @@ function resolvePreviewState(
 export function resolveNativeDocumentPrimaryState(
   input: NativeDocumentPrimaryStateInput,
 ): NativeDocumentPrimaryState {
-  if (input.saveRefused) {
+  const stopped = describeStoppedSave(input);
+
+  if (stopped) {
     return {
       description:
-        "A newer version was saved somewhere else after you opened this. Copy anything you want to keep, then reload.",
+        input.saveRefused && !input.saveOutcomeUnknown
+          ? `A newer version was saved somewhere else after you opened this. ${KEEP_THEN_RELOAD}`
+          : stopped,
       label: "Not saved",
       tone: "danger",
     };
@@ -415,6 +522,12 @@ export function resolveNativeDocumentPrimaryState(
     };
   }
 
+  const failing = describeFailingSave(input);
+
+  if (failing) {
+    return { description: failing, label: "Not saved", tone: "danger" };
+  }
+
   if (input.backgroundProcessing) {
     return {
       description: "Saving a draft in the background.",
@@ -423,7 +536,7 @@ export function resolveNativeDocumentPrimaryState(
     };
   }
 
-  if (input.submitted && !input.isValid) {
+  if (needsFixes(input)) {
     return {
       description: "Some fields need fixing before this can save.",
       label: "Needs fixes",

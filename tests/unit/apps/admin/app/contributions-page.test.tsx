@@ -408,7 +408,10 @@ function mockQuery<T extends object>(partial: T) {
 }
 
 function renderContributionsPage(
-  props: { canChooseOrganizationFunds?: boolean } = {},
+  props: {
+    canChooseOrganizationFunds?: boolean;
+    canUseProviderActions?: boolean;
+  } = {},
 ) {
   return render(
     <ContributionsRoute>
@@ -558,6 +561,34 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
   });
 
+  it("opens the requested stops a follow-up links to, and clears the link when the list closes", async () => {
+    mockSearch = "monthlyGifts=stopping&status=completed";
+
+    const requests = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () =>
+        Response.json({ commitments: [], canCancel: true, canAdopt: true }),
+      );
+
+    vi.stubGlobal("fetch", requests);
+
+    const view = renderContributionsPage();
+
+    await expect(
+      view.findByText("No monthly gifts are waiting to be stopped."),
+    ).resolves.toBeTruthy();
+    expect(requests.mock.calls.map(([path]) => path)).toEqual([
+      "/api/admin/recurring?status=stop_pending",
+    ]);
+
+    fireEvent.click(view.getByRole("button", { name: "Monthly gifts" }));
+    expect(routerReplaceMock).toHaveBeenLastCalledWith(
+      "/contributions?status=completed",
+      { scroll: false },
+    );
+    expect(view.queryByText("Showing only requested stops.")).toBeNull();
+  });
+
   it("omits offline gift entry and the inactive Export action (AL-2681)", async () => {
     const view = renderContributionsPage({ canChooseOrganizationFunds: true });
 
@@ -567,6 +598,27 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ).toBeNull();
     expect(view.queryByRole("button", { name: "Export" })).toBeNull();
   });
+
+  it.each([
+    { canUseProviderActions: true, offered: ["Transaction ID"] },
+    { canUseProviderActions: false, offered: [] },
+  ])(
+    "offers the Transaction ID column on the page when provider actions are $canUseProviderActions: $offered",
+    async ({ canUseProviderActions, offered }) => {
+      contributions.mockReturnValue(
+        mockQuery({ data: boneyardContributionsFixture }),
+      );
+
+      const view = renderContributionsPage({ canUseProviderActions });
+      fireEvent.click(await view.findByRole("button", { name: "View" }));
+      await view.findByRole("menuitemcheckbox", { name: "Entry method" });
+      expect(
+        view
+          .queryAllByRole("menuitemcheckbox", { name: "Transaction ID" })
+          .map((item) => item.textContent),
+      ).toEqual(offered);
+    },
+  );
 
   it("says Needs attention could not load instead of hiding the panel", async () => {
     const refetch = vi.fn().mockResolvedValue({});
