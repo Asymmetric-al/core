@@ -921,6 +921,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
               currency: "usd",
               status: "past_due",
               next_date: nextDate,
+              skipped_next: null,
+              skipped_dates: [],
               invoice_status: "payment_failed",
             },
             expect.objectContaining({ donor_id: null, status: "active" }),

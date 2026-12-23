@@ -259,6 +259,7 @@ describe.skipIf(!ADMIN_URL)(
           setPaymentMethod: denied,
           cancelSubscription: denied,
           disableInvoiceAutoAdvance: denied,
+          skipOccurrence: denied,
           retrieveInvoiceWithPayments: denied,
           retrieveInvoiceClientSecret: denied,
         }),
