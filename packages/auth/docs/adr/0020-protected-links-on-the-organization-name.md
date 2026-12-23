@@ -137,8 +137,10 @@ person meets changes: the provider's mail, the browser's sign-up,
    only module that reads `SUPABASE_SECRET_KEY` (ruling D-266-Q2). It builds no
    client and exports only its calls: generate a token of a kind (recovery, or
    sign-up with a random password no one keeps), redeem a token, a fetch that
-   forwards the visitor's address on the provider's Auth calls, and set a
-   login's address (`setLoginAddress`, the one address update of ruling D3).
+   forwards the visitor's address on the provider's Auth calls, set a
+   login's address (`setLoginAddress`, the one address update of ruling D3),
+   and read whether one login still awaits its confirmation
+   (`loginAwaitsConfirmation`, decision 9).
    Sign-in, the current-password check, recovery, registration, invitations
    and the change of e-mail use them; no other module names the key.
 
@@ -192,10 +194,33 @@ person meets changes: the provider's mail, the browser's sign-up,
    invitation accepted as that login with the organization named
    (`accept_membership_invitation`, the accept route's own call) and the landing
    confirmed and used. A refused password or invitation grants nothing and
-   leaves no session in the browser. An existing login is asked to sign in in
-   that browser and open the link again, then only to accept; its password is
-   never touched. A membership the login already holds is refused, not taken
-   as an acceptance.
+   leaves no session in the browser. For an existing login, Continue binds the
+   link only when that login is signed in, and the landing step then only asks
+   it to accept; its password is never touched. A membership the login already
+   holds is refused, not taken as an acceptance.
+
+   The producer decides this in `admit`, between the press that reads the link
+   and the press that binds it. A signed-out browser is answered `401` and
+   asked to sign in, and a browser signed in to another account is answered
+   `401` with "Sign out and continue"; both leave the link as it was issued,
+   for the invited account to open later in any browser, and neither page names
+   an account. When the session or the login's confirmation cannot be read, the
+   answer is `503` and the link stays unbound. A login still awaiting
+   confirmation has nothing to sign in with, so its Continue binds whoever is
+   signed in. A browser that already holds the link's landing goes on with it
+   and is not asked again: a new person's login is confirmed by its own landing
+   step, and reading its confirmation a second time would refuse it.
+
+   "Sign out and continue" is the doorway's own `POST` (`step=switch`), under
+   the same origin and CSRF checks as every other step and never a `GET`. It
+   ends this browser's session through the function behind
+   `/api/auth/signout`, keeps a landing the browser holds, and answers `303` to
+   the surface's sign-in page. When the sign-out fails it answers `503` with
+   the button again and does not redirect. The link's secret is only in the
+   mailed address, so the person opens the email again after signing in; it is
+   put in no address, cookie or log. The donor app's account-claim link
+   (`doorway-account-claim.ts`) follows the same rules, except that it is only
+   ever sent to a confirmed login and so reads no confirmation.
 
 10. **Change of e-mail (ruling D3).** With the switch on, each surface's
     settings offer it, and `POST <surface base>/api/auth/email-change` takes the
@@ -344,6 +369,38 @@ link of the same kind for the address replaced it as any other.
    or the staff member is told does not change; an ending that fails, or finds
    nothing live, is logged as `<kind>_link_not_ended`, and the record then
    ends at its expiry as before.
+
+## Amendment of 2026-12-22: the screens say the route's words, and a registration keeps the gift it interrupted
+
+1. **Words.** The registration and recovery screens show the message the route
+   answers, which directs the person to their organization's website, and add
+   only the address that was typed. Before this they showed words of their own,
+   and they looked for error codes no route sends. Nothing on either screen
+   depends on whether the address is registered. A donor registration page
+   opened without an entry Site shows no form: it says that registration starts
+   from the organization's website.
+
+2. **The kept gift.** When registration is asked for from a sign-in that would
+   have returned to Core's checkout, the "sent" answer also sets
+   `asym-entry-gift`, an `HttpOnly` cookie on Core's donor name that lasts one
+   hour. It holds only a checkout path that `safeNextParam` accepts and that
+   names a fund or a missionary, rebuilt from the terms Core knows, and it is
+   read back through the same check. The claim page then offers that gift as a
+   guest gift on the entry Site's website, and a claim that links the account
+   returns to it and ends the cookie. A new website hand-off ends it too.
+
+3. **Not in the link.** Anyone may ask for a registration link for any address,
+   so a gift carried in the mailed link would let a stranger choose what the
+   recipient is asked to give. The cookie stays in the browser that asked; a
+   link opened in another browser has no kept gift.
+
+4. **The way back to the website.** The entry Site's return URL can be written
+   by anyone who writes a hand-off link, so the claim page shows it only when
+   `check_website_hand_off` answers that its host is an active website name of
+   the same organization. Every website hand-off carries it, the claim link
+   after a gift included: the plan (5.2) has the claim page offer the claim and
+   a link to giving, with no exception for how the person arrived. A website
+   whose name has a port, as local stacks have, has no address to carry.
 
 ## Consequences
 

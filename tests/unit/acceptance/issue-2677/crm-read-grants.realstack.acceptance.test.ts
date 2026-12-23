@@ -38,7 +38,7 @@ const readColumns = {
   donor_pledges:
     "amount billing_day_of_month billing_timezone created_at currency donor_id end_date failed_charge_count frequency fund_id id last_charge_at last_charge_attempt missionary_id next_charge_at next_payment_date pause_reason paused_at payment_method payments_completed payments_remaining retry_count start_date status stripe_subscription_id tenant_id total_expected total_paid updated_at",
   gift_receipt_facts:
-    "created_at currency fact_reason facts_version gift_date gift_date_time_zone id issued_at issuer_country_code issuer_legal_name legal_entity_id lines_snapshot posted_gift_id receipt_number tax_deductible_amount_cents tenant_id total_amount_cents",
+    "created_at currency fact_reason facts_version gift_date gift_date_time_zone id issued_at issuer_country_code issuer_legal_name legal_entity_id posted_gift_id receipt_number tax_deductible_amount_cents tenant_id total_amount_cents",
 };
 
 test.skipIf(!ADMIN_URL)(

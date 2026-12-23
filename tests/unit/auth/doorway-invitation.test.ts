@@ -1,5 +1,8 @@
 import type { Database } from "@asym/database/types";
-import { stubIdentityRequests } from "./identity-transport";
+import {
+  ExpectedOutageError,
+  stubIdentityRequests,
+} from "./identity-transport";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
@@ -21,10 +24,14 @@ import {
 } from "vitest";
 
 import type * as Accept from "../../../packages/api/src/invitations/accept";
+import type * as Links from "../../../packages/api/src/identity/protected-links";
+import { POST } from "../../../packages/api/src/auth/doorway";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import {
   newLandingId,
+  newLinkSecrets,
   sealWithLanding,
+  sealWithVerifier,
 } from "../../../packages/api/src/auth/link-seal";
 
 vi.hoisted(() => {
@@ -35,6 +42,9 @@ vi.hoisted(() => {
 let sessionUser: { id: string; email: string } | null = null;
 
 const h = vi.hoisted(() => ({
+  press: vi.fn<typeof Links.pressProtectedLink>(),
+  origin: vi.fn<typeof Links.readProtectedLinkOrigin>(),
+  login: vi.fn<() => Response>(),
   open: vi.fn(),
   confirm: vi.fn(),
   consume: vi.fn(),
@@ -182,9 +192,25 @@ const USER = {
   email: "invitee@example.test",
 };
 
+const SOMEONE = {
+  id: "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
+  email: "else@example.test",
+};
+
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const SELECTOR = "s".repeat(43);
+const CSRF = "c".repeat(43);
 const LANDING = newLandingId();
+
+const OTHER_ACCOUNT_TITLE = "You’re signed in with a different account";
+
+const OTHER_ACCOUNT_MESSAGE =
+  "This invitation is for another account. Sign out, sign in with the invited account, then open the link in your email again.";
+
+const SESSION_DOWN = {
+  data: { user: null },
+  error: { name: "AuthRetryableFetchError", status: 503 },
+};
 
 const INVITATION = {
   selector: "i".repeat(43),
@@ -208,7 +234,7 @@ function context(base = "/admin") {
     nameGeneration: 7,
     surface: base === "/admin" ? ("staff" as const) : ("missionary" as const),
     landingId: LANDING,
-    csrf: "c".repeat(43),
+    csrf: CSRF,
   };
 }
 
@@ -287,6 +313,8 @@ beforeEach(() => {
   vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
   stubIdentityRequests(
     {
+      pressProtectedLink: h.press,
+      readProtectedLinkOrigin: h.origin,
       openProtectedLanding: h.open,
       confirmProtectedLanding: h.confirm,
       consumeProtectedLanding: h.consume,
@@ -310,6 +338,15 @@ beforeEach(() => {
         await h.clear(args.p_account);
 
         return new Response(null, { status: 204 });
+      }
+
+      if (
+        request.method === "GET" &&
+        request.url ===
+          `https://invitation.example.test/auth/v1/admin/users/${USER.id}` &&
+        request.headers.get("authorization") === "Bearer fixture-provider-key"
+      ) {
+        return h.login().clone();
       }
 
       if (
@@ -356,6 +393,9 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
   for (const fn of [
+    h.press,
+    h.origin,
+    h.login,
     h.open,
     h.confirm,
     h.consume,
@@ -446,7 +486,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     });
   });
 
-  it("asks an existing login signed in in this browser only to accept, and anyone else to sign in with it first, never for a password", async () => {
+  it("asks an existing login signed in in this browser only to accept, a signed-out browser to sign in with it first, and anyone else to sign out and continue, never for a password", async () => {
     h.open.mockResolvedValue(opening(false));
     sessionUser = USER;
     const accepting = await producer().landing(context());
@@ -456,19 +496,33 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     });
     expect(accepting.form?.password).toBeUndefined();
 
-    for (const someone of [
-      null,
-      {
-        id: "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
-        email: "else@example.test",
+    sessionUser = null;
+    const signIn = await producer().landing(context());
+    expect(signIn.title).toBe("Sign in to accept your invitation");
+    expect(signIn.form).toBeUndefined();
+    expect(signIn.link).toEqual({ href: "/admin/login", label: "Sign in" });
+
+    sessionUser = SOMEONE;
+    const other = await producer().landing(context());
+    expect(other).toEqual({
+      title: OTHER_ACCOUNT_TITLE,
+      message: OTHER_ACCOUNT_MESSAGE,
+      form: {
+        action: `/admin/auth/link/${SELECTOR}`,
+        csrf: CSRF,
+        step: "switch",
+        button: "Sign out and continue",
       },
-    ]) {
-      sessionUser = someone;
-      const signIn = await producer().landing(context());
-      expect(signIn.title).toBe("Sign in to accept your invitation");
-      expect(signIn.form).toBeUndefined();
-      expect(signIn.link).toEqual({ href: "/admin/login", label: "Sign in" });
-    }
+    });
+  });
+
+  it("says a kept landing cannot be opened right now while the session cannot be read, rather than that nobody is signed in", async () => {
+    h.open.mockResolvedValue(opening(false));
+    sessionUser = USER;
+    h.auth.getUser.mockResolvedValue(SESSION_DOWN);
+    const view = await producer().landing(context());
+    expect(view.title).toBe("We can’t open this link right now");
+    expect(view.form).toBeUndefined();
   });
 
   it("for a new person, mints the provider token only at the landing step and keeps the verified session out of the browser; the unkept password and then the typed one are saved before the invitation is accepted, and only then is the landing confirmed and used and the person signed in (fix round F1)", async () => {
@@ -693,13 +747,10 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
   it("for an existing login, accepts nothing for a browser signed in as anyone else or not at all, and keeps the landing for after sign-in", async () => {
     h.open.mockResolvedValue(opening(false));
 
-    for (const someone of [
-      null,
-      {
-        id: "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
-        email: "else@example.test",
-      },
-    ]) {
+    for (const [someone, control] of [
+      [null, 'href="/admin/login">Sign in</a>'],
+      [SOMEONE, 'name="step" value="switch"'],
+    ] as const) {
       sessionUser = someone;
 
       const response = await producer().act(
@@ -708,11 +759,19 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       );
 
       expect(response.status).toBe(401);
+      await expect(response.text()).resolves.toContain(control);
       expect(response.headers.getSetCookie().join("\n")).not.toContain(
         "asym_landing=;",
       );
     }
 
+    sessionUser = USER;
+    h.auth.getUser.mockResolvedValue(SESSION_DOWN);
+
+    const down = await producer().act(context(), form({ step: "accept" }));
+
+    expect(down.status).toBe(503);
+    expect(down.headers.getSetCookie()).toEqual([]);
     expect(h.accept).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
   });
@@ -725,6 +784,269 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect((await producer().landing(context())).title).toBe(
       "This link can’t be used",
     );
+  });
+});
+
+describe("AL-2671 R49b (FR-110): a press binds an existing login's invitation only when that login is signed in", () => {
+  const HOST = "app.asymmetric.al";
+  const CONFIRMED = { email_confirmed_at: "2026-11-01T00:00:00Z" };
+
+  const landingCookies = (response: Response) =>
+    response.headers
+      .getSetCookie()
+      .filter((cookie) => cookie.startsWith("asym_landing="));
+
+  function mailed() {
+    const { selector, verifier } = newLinkSecrets();
+
+    const sealedCredential = sealWithVerifier(
+      JSON.stringify(INVITATION),
+      verifier,
+      {
+        tenantId: TENANT,
+        nameGeneration: 0,
+        surface: "staff",
+        kind: "invitation",
+        selector,
+      },
+    );
+
+    let bound = false;
+    h.press.mockImplementation(async ({ landingSealed }) => {
+      if (bound) {
+        return { status: "replayed" };
+      }
+
+      if (landingSealed === null) {
+        return {
+          status: "sealable",
+          kind: "invitation",
+          surface: "staff",
+          sealed: sealedCredential,
+          recipientUserId: USER.id,
+        };
+      }
+
+      bound = true;
+
+      return {
+        status: "redeemed",
+        kind: "invitation",
+        surface: "staff",
+        landingSeconds: 900,
+      };
+    });
+
+    const press = (landing?: string) =>
+      POST(
+        new Request(`https://${HOST}/admin/auth/link/${selector}`, {
+          method: "POST",
+          headers: {
+            host: HOST,
+            origin: `https://${HOST}`,
+            "x-asym-role-class": "staff",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/x-www-form-urlencoded",
+            cookie: [
+              `asym_doorway_csrf=${CSRF}`,
+              ...(landing === undefined ? [] : [`asym_landing=${landing}`]),
+            ].join("; "),
+          },
+          body: new URLSearchParams({
+            csrf: CSRF,
+            step: "redeem",
+            verifier,
+          }).toString(),
+        }),
+        { params: Promise.resolve({ selector }) },
+      );
+
+    return { selector, verifier, press, isBound: () => bound };
+  }
+
+  function expectUnbound(response: Response, isBound: () => boolean) {
+    expect(h.press).toHaveBeenCalledOnce();
+    expect(h.press.mock.calls[0]?.[0].landingSealed).toBeNull();
+    expect(isBound()).toBe(false);
+    expect(landingCookies(response)).toEqual([]);
+    expect(h.open).not.toHaveBeenCalled();
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+    h.origin.mockResolvedValue({
+      tenantId: TENANT,
+      host: HOST,
+      surface: "staff",
+    });
+    h.login.mockReturnValue(Response.json({ id: USER.id, ...CONFIRMED }));
+    h.open.mockResolvedValue(opening(false));
+  });
+
+  afterEach(() => {
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("leaves the link unbound for someone else's session and offers to sign out and continue, naming neither account", async () => {
+    sessionUser = SOMEONE;
+    const { selector, verifier, press, isBound } = mailed();
+    const response = await press();
+    expect(response.status).toBe(401);
+    expectUnbound(response, isBound);
+    const html = await response.text();
+    expect(html).toContain(`<h1>${OTHER_ACCOUNT_TITLE}</h1>`);
+    expect(html).toContain(`<p>${OTHER_ACCOUNT_MESSAGE}</p>`);
+    expect(html).toContain(
+      `<form method="post" action="/admin/auth/link/${selector}">`,
+    );
+    expect(html).toContain('name="step" value="switch"');
+    expect(html).toContain(">Sign out and continue</button>");
+    expect(html).not.toContain("/login");
+    expect(html).not.toContain(verifier);
+
+    for (const { id, email } of [USER, SOMEONE]) {
+      expect(html).not.toContain(id);
+      expect(html).not.toContain(email);
+    }
+  });
+
+  it("leaves the link unbound for a signed-out browser and asks it to sign in (ruling D2)", async () => {
+    const { press, isBound } = mailed();
+    const response = await press();
+    expect(response.status).toBe(401);
+    expectUnbound(response, isBound);
+    const html = await response.text();
+    expect(html).toContain("<h1>Sign in to accept your invitation</h1>");
+    expect(html).toContain('<a href="/admin/login">Sign in</a>');
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain(USER.email);
+  });
+
+  it("still binds for the invitee after a wrong account and a signed-out browser pressed first", async () => {
+    const { press, isBound } = mailed();
+
+    for (const someone of [SOMEONE, null]) {
+      sessionUser = someone;
+      expect((await press()).status).toBe(401);
+    }
+
+    expect(isBound()).toBe(false);
+    sessionUser = USER;
+    h.login.mockClear();
+    const response = await press();
+    expect(response.status).toBe(200);
+    expect(isBound()).toBe(true);
+    expect(landingCookies(response)).toHaveLength(1);
+    expect(h.login).not.toHaveBeenCalled();
+    const html = await response.text();
+    expect(html).toContain("<h1>Accept your invitation</h1>");
+    expect(html).toContain('name="step" value="accept"');
+  });
+
+  it.each([
+    ["nobody", null],
+    ["someone else", SOMEONE],
+  ] as const)(
+    "binds a new person's link while %s is signed in, and asks for the password",
+    async (_who, someone) => {
+      sessionUser = someone;
+      h.login.mockReturnValue(Response.json({ id: USER.id }));
+      h.open.mockResolvedValue(opening(true));
+      const { press, isBound } = mailed();
+      const response = await press();
+      expect(response.status).toBe(200);
+      expect(isBound()).toBe(true);
+      expect(landingCookies(response)).toHaveLength(1);
+      await expect(response.text()).resolves.toContain('name="password"');
+    },
+  );
+
+  it.each([
+    ["nobody", null],
+    ["someone else", SOMEONE],
+  ] as const)(
+    "resumes a link this browser already holds while %s is signed in, although the saved password has since confirmed the login",
+    async (_who, someone) => {
+      sessionUser = someone;
+      h.open.mockResolvedValue({
+        status: "session",
+        recipientUserId: USER.id,
+        sealed: sealed(),
+      });
+      const { press } = mailed();
+      h.press.mockResolvedValue({
+        status: "resumed",
+        kind: "invitation",
+        surface: "staff",
+        landingSeconds: 600,
+        recipientUserId: USER.id,
+      });
+      const response = await press(LANDING);
+      expect(response.status).toBe(200);
+      expect(landingCookies(response)).toEqual([
+        expect.stringMatching(new RegExp(`^asym_landing=${LANDING};`)),
+      ]);
+      await expect(response.text()).resolves.toContain('name="password"');
+      expect(h.login).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      "the session cannot be read",
+      () => h.auth.getUser.mockResolvedValue(SESSION_DOWN),
+    ],
+    [
+      "the session read throws",
+      () => h.auth.getUser.mockRejectedValue(new Error("network")),
+    ],
+    [
+      "the login cannot be read",
+      () => h.login.mockReturnValue(new Response("", { status: 500 })),
+    ],
+    [
+      "the login read cannot be reached",
+      () =>
+        h.login.mockImplementation(() => {
+          throw new ExpectedOutageError("provider down");
+        }),
+    ],
+    [
+      "the login read names another login",
+      () => h.login.mockReturnValue(Response.json({ id: SOMEONE.id })),
+    ],
+  ] as const)(
+    "answers 503 and binds nothing while %s",
+    async (_what, outage) => {
+      sessionUser = SOMEONE;
+      outage();
+      const { press, isBound } = mailed();
+      const response = await press();
+      expect(response.status).toBe(503);
+      expectUnbound(response, isBound);
+      await expect(response.text()).resolves.toContain(
+        "Your link may still work.",
+      );
+    },
+  );
+
+  it("refuses a link that names no recipient, and binds nothing", async () => {
+    sessionUser = USER;
+    const { press, isBound } = mailed();
+    const sealable = h.press.getMockImplementation();
+    assert.isDefined(sealable);
+    h.press.mockImplementation(async (link) => {
+      const answer = await sealable(link);
+
+      return answer.status === "sealable"
+        ? { ...answer, recipientUserId: null }
+        : answer;
+    });
+    const response = await press();
+    expect(response.status).toBe(410);
+    expect(h.press).toHaveBeenCalledOnce();
+    expect(isBound()).toBe(false);
+    expect(h.open).not.toHaveBeenCalled();
   });
 });
 

@@ -23,10 +23,12 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useLoadRetry } from "@asym/ui/hooks";
 import { useRef } from "react";
+import type { ReactNode } from "react";
 
 import { todayDateInputValue } from "@/lib/dates";
 
 import { MonthlyGifts } from "./recurring-controls";
+import { NoFund } from "../no-fund";
 
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
@@ -193,9 +195,13 @@ function GiftRow({
 
   const nameId = `recurring-gift-${gift.id}`;
 
-  // An unnamed missionary is shown by its fund; don't repeat it below.
-  const fundLine =
-    gift.fund?.name === name ? null : (gift.fund?.name ?? "General support");
+  let fundLine: ReactNode = null;
+
+  if (!gift.fund && gift.missionary) {
+    fundLine = <NoFund />;
+  } else if (gift.fund && gift.fund.name !== name) {
+    fundLine = gift.fund.name;
+  }
 
   let when: string;
 
@@ -225,9 +231,9 @@ function GiftRow({
           <p id={nameId} className="truncate font-medium text-foreground">
             {name}
           </p>
-          {fundLine ? (
+          {fundLine === null ? null : (
             <p className="truncate text-sm text-muted-foreground">{fundLine}</p>
-          ) : null}
+          )}
         </div>
       </div>
       <div className="flex flex-col gap-1 sm:w-48">

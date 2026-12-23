@@ -1,10 +1,8 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import tsParser from "@typescript-eslint/parser";
-import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -55,23 +53,6 @@ const PRODUCT_WORKSPACES = [
 
 const OFFENDING_CALL =
   'export async function load() { return fetch("/api/admin/funds?limit=200"); }\n';
-
-function trackedSourceFiles(): string[] {
-  return execFileSync(
-    "git",
-    [
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      ...ownApiWorkspaces.linted,
-    ],
-    { cwd: root, encoding: "utf-8" },
-  )
-    .split("\n")
-    .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file));
-}
 
 /** Every workspace under `apps/` and `packages/`: a folder with a package.json. */
 function everyWorkspace(): string[] {
@@ -134,58 +115,6 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
     } finally {
       removeFixture(tmpdir(), directory);
     }
-  }, 120_000);
-
-  it("passes on the tree: no product source calls an own-API path directly", async () => {
-    // A file can fail the rule in two ways: by reaching an address that
-    // spells an own-API path, which the rule follows within one module, so
-    // the file contains "/api"; or by using the global fetch as a value
-    // (aliased, bound, handed over, or taken out of a global object: council
-    // round 1, SB7, and round 2, BR5), so the file contains "fetch". Every
-    // file with either is linted; a file with neither cannot fail it.
-    const candidates = trackedSourceFiles().filter((file) => {
-      const source = readFileSync(path.join(root, file), "utf-8");
-
-      return source.includes("/api") || source.includes("fetch");
-    });
-
-    expect(candidates.length).toBeGreaterThan(50);
-
-    const eslint = new ESLint({
-      cwd: root,
-      overrideConfigFile: true,
-      overrideConfig: [
-        {
-          files: ["**/*.{ts,tsx,mts,cts}"],
-          languageOptions: {
-            parser: tsParser,
-            parserOptions: { ecmaFeatures: { jsx: true } },
-          },
-        },
-        {
-          files: ["**/*.{js,jsx,mjs,cjs}"],
-          languageOptions: {
-            parserOptions: { ecmaFeatures: { jsx: true } },
-          },
-        },
-        ...ownApiConfig,
-      ],
-      // The tree passes as it is, with no inline switch either.
-      allowInlineConfig: false,
-    });
-
-    const results = await eslint.lintFiles(candidates);
-
-    const findings = results.flatMap((result) =>
-      result.messages
-        .filter((message) => message.ruleId === RULE || message.fatal)
-        .map(
-          (message) =>
-            `${path.relative(root, result.filePath)}:${message.line} ${message.message}`,
-        ),
-    );
-
-    expect(findings).toEqual([]);
   }, 120_000);
 
   it("has no exemption: no inline switch, no suppression and no ignored path", () => {

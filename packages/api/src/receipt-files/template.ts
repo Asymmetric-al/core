@@ -37,10 +37,6 @@ export const receiptFileInputSchema = z.object({
 
 export type ReceiptFileLine = z.infer<typeof receiptFileLineSchema>;
 
-export type ReceiptFileLineKind = ReceiptFileLine["kind"];
-
-export type ReceiptFileFacts = z.infer<typeof receiptFileFactsSchema>;
-
 export type ReceiptFileInput = z.infer<typeof receiptFileInputSchema>;
 
 export interface ReceiptFileHtml {

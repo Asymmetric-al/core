@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 
@@ -116,20 +116,28 @@ for (const [width, height] of [
   });
 }
 
-for (const [route, action] of [
-  ["/register", "Sign in"],
-  ["/forgot-password", "Back to sign in"],
+for (const [route, action, content] of [
+  [
+    "/register",
+    "Sign in",
+    (page: Page) => page.getByText(/start from your organization’s website/),
+  ],
+  [
+    "/forgot-password",
+    "Back to sign in",
+    (page: Page) => page.getByLabel("Email", { exact: true }),
+  ],
 ] as const) {
-  test(`${route} keeps the return link and input easy to tap`, async ({
+  test(`${route} keeps the return link and content easy to reach`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(route);
     const back = page.getByRole("link", { name: action, exact: true });
     await expect(back).toBeVisible();
-    const field = page.getByLabel("Email", { exact: true });
-    await expect(field).toBeVisible();
-    expect.soft((await field.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    const shown = content(page);
+    await expect(shown).toBeVisible();
+    expect.soft((await shown.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     expect.soft((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await back.tap();
     await expect(

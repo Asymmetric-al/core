@@ -1,3 +1,5 @@
+import { sharedGiftMoneyBucket } from "@asym/api/admin/contribution-shared";
+
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 
 /** Years shown at most, so each bar stays wide enough to read in the drawer. */
@@ -40,7 +42,7 @@ export function crmGivingByYear(
   let currencyCode: string | null = null;
 
   for (const { shared } of detail.giftHistory) {
-    if (shared.paymentStatus !== "completed") {
+    if (sharedGiftMoneyBucket(shared) !== "received" || !shared.giftDate) {
       continue;
     }
 

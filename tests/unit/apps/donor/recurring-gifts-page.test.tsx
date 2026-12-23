@@ -163,7 +163,11 @@ describe("Recurring gifts", () => {
     expect(within(jordan).getByText("Next gift Dec 5, 2026")).toBeTruthy();
     expect(within(jordan).getByText("Visa ending in 4242")).toBeTruthy();
     expect(within(jordan).getByText("Active")).toBeTruthy();
-    expect(within(jordan).getByText("General support")).toBeTruthy();
+    expect(within(jordan).queryByText("General support")).toBeNull();
+    expect(within(jordan).getByText("—").getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(within(jordan).getByText("No fund").className).toBe("sr-only");
 
     const team = screen.getByRole("listitem", { name: "Field Team 1" });
     expect(within(team).getByText("$150.00 every 3 months")).toBeTruthy();
@@ -315,6 +319,16 @@ describe("Recurring gifts", () => {
 
     expect(screen.getByText("$0.13 a month")).toBeTruthy();
     expect(screen.getAllByText("$0.03 every 2 weeks")).toHaveLength(2);
+  });
+
+  it("rounds a monthly total up from two thirds of a cent", () => {
+    state.gifts = [
+      gift({ frequency: "biweekly", amountCents: 1000, amount: 10 }),
+    ];
+    renderGifts();
+
+    expect(screen.getByText("$10.00 every 2 weeks")).toBeTruthy();
+    expect(screen.getByText("$21.67 a month")).toBeTruthy();
   });
 
   it("explains spreading only for quarterly and annual gifts", () => {

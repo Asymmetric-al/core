@@ -42,6 +42,7 @@ import {
   invalidateContributionOperationQueries,
 } from "./contribution-detail-query";
 import { RECEIPT_QUEUED_MESSAGE, receiptReplayMessage } from "./queued-receipt";
+import { useSingleFlight } from "./single-flight";
 
 import type { ContributionSourceSurface } from "@asym/api/admin/contribution-operations";
 
@@ -259,8 +260,11 @@ export function LinkedReceiptResendForm({
     confirmationSummary = `The provider accepted an earlier email for receipt version ${expectedFactsVersion}. Only the latest copy is in question.`;
   }
 
+  const flight = useSingleFlight();
+
   const mutation = useMutation({
     retry: false,
+    onSettled: flight.settle,
     mutationFn: () =>
       writeRouteWithRefusal(
         () =>
@@ -368,7 +372,7 @@ export function LinkedReceiptResendForm({
               event.preventDefault();
 
               if (canSubmit) {
-                mutation.mutate();
+                flight.start(() => mutation.mutate());
               }
             }}
           >

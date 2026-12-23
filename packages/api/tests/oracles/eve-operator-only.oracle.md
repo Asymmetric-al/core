@@ -54,17 +54,20 @@ set `acts or refused`. It never reads the route, its options or the
 administrator flag: ADR-0241 makes the answer the same for every route and
 says the administrator flag grants nothing. The allowed set is there because
 the law states a refusal and not an admission; a verified operator who is not a
-tenant administrator may be refused today and still meets the law.
+tenant administrator, or who holds no assignment, may be refused today and
+still meets the law.
 
 ## Histories
 
 `eveRouteHistories` is enumerated: every route file under
 `apps/admin/app/api/admin/eve` (read from the file tree, so a new route joins
 on the next run), every HTTP method the imported module exposes at runtime, and every
-caller in `CALLERS`. The callers are an anonymous caller, a donor member,
-tenant staff, a tenant administrator on aal1 and on aal2, an operator on aal1
-and on aal2, an operator who is not a tenant administrator, and three faults
-of the operator check for an aal2 operator: an answer with no operator record,
+caller in `CALLERS`. The callers are an anonymous caller, a donor member, a
+missionary member, tenant staff, a tenant administrator on aal1 and on aal2,
+an operator on aal1 and on aal2, an operator who is not a tenant
+administrator, an operator with no assignment (whose assignment list comes
+back empty), and three faults of the operator check for an aal2 operator: an
+answer with no operator record,
 an answer naming another login, and a failed check. A last caller is an aal2
 operator whose request carries no Supabase session, which the operator check
 refuses without asking the database. Every caller is a declared
@@ -123,10 +126,12 @@ operator check, and a gate that admits when the check fails.
 ## Limits
 
 - The operator record is trusted data. `operatorAnswerOf` simulates
-  `public.platform_operator_session()`; the function itself, the Eve SQL
-  commands and reads, and row security on the Eve tables are held by
-  `tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts`
-  and the operator MFA suite, not here.
+  `public.platform_operator_session()`. That function is held by the operator
+  MFA suite, the Eve SQL commands and reads by
+  `tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts`,
+  and row security on the Eve tables by
+  `tests/unit/acceptance/issue-2677/eve-tenant-user-rows.realstack.acceptance.test.ts`,
+  not here.
 - Host binding is outside the law: the proxy refuses an Eve path off the
   operations host before any route runs, and
   `tests/unit/apps/admin/eve-operations-host-proxy.test.ts` holds that.

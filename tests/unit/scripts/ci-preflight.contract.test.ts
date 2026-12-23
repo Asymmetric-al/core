@@ -257,9 +257,7 @@ const SHARED_INPUT_SAMPLES = [
   "scripts/verify/ci-preflight.mjs",
 ];
 
-// Full compilation of the product apps for a documentation change, so the
-// operator Console (compiled only for its own inputs) adds no stage.
-const FULL_DOCS_CHANGE = { full: true, changedFiles: ["docs/ci.md"] };
+const FULL_RUN = { full: true };
 
 const AFFECTED_FILTERS = [
   "--affected",
@@ -339,20 +337,25 @@ describe("ci-preflight contract", () => {
     }
   });
 
-  it("compiles only the operator Console for its own change", () => {
+  it("compiles every app whose build configuration changed, and no other", () => {
     const scripts = getPreflightStages({
       branch: "feature/example",
-      changedFiles: ["apps/factory-console/src/app/page.tsx"],
-    }).map((entry: Stage) => entry.script);
+      changedFiles: ["apps/admin/next.config.ts", "apps/donor/next.config.ts"],
+    }).map((entry) => entry.script);
 
-    expect(scripts).toContain("build:factory-console");
-    expect(scripts).not.toContain("build");
-    expect(scripts.indexOf("build:factory-console")).toBe(
-      scripts.indexOf("typecheck") + 1,
-    );
+    const afterTypecheck = scripts.indexOf("typecheck") + 1;
+
+    expect(scripts.filter((script) => script.startsWith("build"))).toEqual([
+      "build:admin",
+      "build:donor",
+    ]);
+    expect(scripts.slice(afterTypecheck, afterTypecheck + 2)).toEqual([
+      "build:admin",
+      "build:donor",
+    ]);
   });
 
-  it("keeps the product build whole and adds the Console for shared inputs", () => {
+  it("compiles the whole product in one build for shared inputs", () => {
     const builds = getPreflightStages({
       branch: "feature/example",
       changedFiles: ["bun.lock"],
@@ -360,12 +363,12 @@ describe("ci-preflight contract", () => {
       .map((entry) => entry.script)
       .filter((script) => script.startsWith("build"));
 
-    expect(builds).toEqual(["build", "build:factory-console"]);
+    expect(builds).toEqual(["build"]);
   });
 
   it("mirrors blocking ci.yml stage order documented in docs/ci.md (D-18: WP6 part 2b adds the CMS override inventory after the sole-entry check)", () => {
     expect(
-      getPreflightStages(FULL_DOCS_CHANGE).map(({ id, script }: Stage) => ({
+      getPreflightStages(FULL_RUN).map(({ id, script }: Stage) => ({
         id,
         script,
       })),
@@ -373,9 +376,7 @@ describe("ci-preflight contract", () => {
   });
 
   it("runs the acceptance suite as its own full-profile stage after the unit suite, and the oracle laws last", () => {
-    const ids = getPreflightStages(FULL_DOCS_CHANGE).map(
-      (entry: Stage) => entry.id,
-    );
+    const ids = getPreflightStages(FULL_RUN).map((entry: Stage) => entry.id);
 
     expect(ids.at(-3)).toBe("test-unit");
     expect(ids.at(-2)).toBe("acceptance");
@@ -552,7 +553,7 @@ describe("ci-preflight contract", () => {
     expect(source).not.toContain("verify:deployment-discipline");
 
     for (const stages of [
-      getPreflightStages(FULL_DOCS_CHANGE),
+      getPreflightStages(FULL_RUN),
       fastStages(null),
       fastStages(["apps/donor/app/page.tsx"]),
     ]) {
@@ -569,14 +570,14 @@ describe("ci-preflight contract", () => {
     );
 
     expect(preflightSource).not.toContain("verify:shadcn-diff");
-    const stages = getPreflightStages(FULL_DOCS_CHANGE);
+    const stages = getPreflightStages(FULL_RUN);
     expect(stages.map((entry: Stage) => entry.script)).not.toContain(
       "verify:shadcn-diff",
     );
   });
 
   it("applies CI Supabase placeholders to build, unit and acceptance tests", () => {
-    const stages = getPreflightStages(FULL_DOCS_CHANGE);
+    const stages = getPreflightStages(FULL_RUN);
     const build = stage(stages, "build");
     expect(Object.keys(build.env ?? {})).toEqual(
       expect.arrayContaining([
@@ -637,10 +638,7 @@ describe("fast pre-push profile", () => {
     const list = lines.slice(first, lines.indexOf("", first)).join(" ");
 
     const scriptOf = new Map(
-      getPreflightStages(FULL_DOCS_CHANGE).map(({ id, script }: Stage) => [
-        id,
-        script,
-      ]),
+      getPreflightStages(FULL_RUN).map(({ id, script }: Stage) => [id, script]),
     );
 
     const scripts = new Set(scriptOf.values());
@@ -1036,7 +1034,6 @@ describe("fast profile lint scoped to the change", () => {
       const configs = [
         "./apps/admin/next.config.ts",
         "./apps/donor/next.config.ts",
-        "./apps/factory-console/next.config.ts",
         "./apps/missionary/next.config.ts",
       ];
 
@@ -1104,7 +1101,6 @@ describe("fast profile lint scoped to the change", () => {
           "apps/admin",
           "apps/donor",
           "apps/missionary",
-          "apps/factory-console",
           "packages/ui",
           "packages/missionary",
         ],
@@ -1171,7 +1167,6 @@ describe("fast profile lint scoped to the change", () => {
           "apps/admin",
           "apps/donor",
           "apps/missionary",
-          "apps/factory-console",
           "packages/ui",
           "packages/missionary",
         ],
@@ -1199,7 +1194,7 @@ describe("fast profile lint scoped to the change", () => {
     expect(fastStages(["apps/admin/a.ts"]).map((s) => s.id)).not.toContain(
       "verify-comments",
     );
-    expect(getPreflightStages(FULL_DOCS_CHANGE).map((s) => s.id)).toContain(
+    expect(getPreflightStages(FULL_RUN).map((s) => s.id)).toContain(
       "verify-comments",
     );
     expect(
@@ -1313,7 +1308,7 @@ describe("fast profile stages scoped to their inputs", () => {
     );
 
     expect(scoped.map((candidate) => candidate.id)).toEqual(SCOPED_STAGE_IDS);
-    const full = getPreflightStages(FULL_DOCS_CHANGE);
+    const full = getPreflightStages(FULL_RUN);
 
     for (const { id } of scoped) {
       const { script } = stage(full, id);
@@ -1372,7 +1367,7 @@ describe("preflight arguments and output", () => {
   });
 
   it("gives every failed stage a command that re-runs it alone", () => {
-    const full = getPreflightStages(FULL_DOCS_CHANGE);
+    const full = getPreflightStages(FULL_RUN);
     expect(rerunCommand(stage(full, "verify-eslint"), "full")).toBe(
       "bun run verify:eslint",
     );
@@ -1419,7 +1414,7 @@ describe("preflight arguments and output", () => {
     expect(stagePassLine("runtime", 40)).toBe("==> PASS runtime (0.0s)");
   });
 
-  it("prints the factory's full-preflight line only for a complete full profile", () => {
+  it("prints the full-preflight pass line only for a complete full profile", () => {
     expect(FULL_PASS_LINE).toBe("==> PASS ci:preflight");
     const full = completionLines({ profile: "full", ran: 20, seconds: 9 });
     expect(full.at(-1)).toBe(FULL_PASS_LINE);
@@ -1463,7 +1458,7 @@ describe("preflight arguments and output", () => {
     expect(text).not.toMatch(/run the full preflight/);
     expect(text).not.toMatch(/build stages on every pull request/);
     expect(text).toMatch(
-      /the whole unit and acceptance suites, the oracle laws, the whole-repository lint, skills:verify, verify:eslint, verify:comments and verify:supabase-client-inventory on every pull request/,
+      /the whole-repository lint, skills:verify, verify:eslint, verify:comments and verify:supabase-client-inventory on every pull request, .*, and the whole unit and acceptance suites and the oracle laws in the merge queue;/,
     );
     expect(text).toMatch(/the build when the change calls for one/);
     expect(text).toContain("docs/ai/rules/general.md");

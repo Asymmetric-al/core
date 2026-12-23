@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import {
+  StudioExportedHtmlPreview,
   StudioPreviewDeviceToggle,
   StudioSaveButton,
   StudioTemplateBreadcrumb,
@@ -96,3 +97,25 @@ test("advertises the Save shortcut it is given", () => {
       .getAttribute("aria-keyshortcuts"),
   ).toBe("Control+S");
 });
+
+test.each([
+  ["a".repeat(3000), "a".repeat(3000)],
+  [
+    `${"a".repeat(3000)}${"b".repeat(734)}`,
+    `${"a".repeat(3000)}\n\n… truncated (734 more characters)`,
+  ],
+])(
+  "previews the first 3,000 characters of an export and says how many are left out (case %#)",
+  (html, shown) => {
+    const { container } = render(
+      <StudioExportedHtmlPreview
+        html={html}
+        copied={false}
+        onCopy={vi.fn<() => void>()}
+        readyLabel="Ready"
+      />,
+    );
+
+    expect(container.querySelector("pre")?.textContent).toBe(shown);
+  },
+);

@@ -162,41 +162,41 @@ test("a person in both organizations chooses one, works there, and is refused a 
     const peer = await page.context().newPage();
     const tabTimeout = { timeout: 10_000 };
 
-    try {
-      await peer.goto("/choose-organization");
+    await peer.goto("/choose-organization");
 
-      const signedOut = await peer.evaluate(
-        async () =>
-          (
-            await fetch("/api/auth/signout", {
-              method: "POST",
-              credentials: "same-origin",
-            })
-          ).status,
-      );
+    const [signedOut] = await Promise.all([
+      peer.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/auth/signout" &&
+          response.request().method() === "POST",
+      ),
+      peer.evaluate(() => {
+        fetch("/api/auth/signout", {
+          method: "POST",
+          credentials: "same-origin",
+        }).catch(() => undefined);
+      }),
+    ]);
 
-      expect(signedOut).toBe(200);
-      await page.bringToFront();
-      await expect(page).toHaveURL(/\/login(?:\?|$)/);
-      await expect(second).toHaveCount(0);
-      await expect(peer, "The peer tab reaches sign-in").toHaveURL(
-        /\/login(?:\?|$)/,
-        { timeout: 20_000 },
-      );
+    expect(signedOut.status()).toBe(200);
+    await page.bringToFront();
+    await expect(page).toHaveURL(/\/login(?:\?|$)/);
+    await expect(second).toHaveCount(0);
+    await expect(peer, "The peer tab reaches sign-in").toHaveURL(
+      /\/login(?:\?|$)/,
+      { timeout: 20_000 },
+    );
 
-      await test.step(
-        "The peer sign-in page finishes loading and answers",
-        async () => {
-          await peer.waitForLoadState("load");
-          expect(await peer.evaluate(() => document.readyState)).toBe(
-            "complete",
-          );
-        },
-        tabTimeout,
-      );
-    } finally {
-      await test.step("Close the peer tab", () => peer.close(), tabTimeout);
-    }
+    await test.step(
+      "The peer sign-in page finishes loading and answers",
+      async () => {
+        await peer.waitForLoadState("load");
+        expect(await peer.evaluate(() => document.readyState)).toBe("complete");
+      },
+      tabTimeout,
+    );
+
+    await test.step("Close the peer tab", () => peer.close(), tabTimeout);
   } finally {
     await deleteUser(activeEnv, userId);
   }

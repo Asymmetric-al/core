@@ -22,6 +22,7 @@ import {
   read,
 } from "../issue-2675/harness";
 import type { Outcome } from "../issue-2675/harness";
+import { jsonInstant } from "../shared/json-instant";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   claim,
@@ -504,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
           previousStatus: "suspended",
           status: "suspended",
           changed: false,
-          updatedAt: "2001-02-03T04:05:06+00:00",
+          updatedAt: await jsonInstant(db, "2001-02-03T04:05:06Z"),
         });
         expect((await tenantState(id.TA)).updated_at.toISOString()).toBe(
           "2001-02-03T04:05:06.000Z",

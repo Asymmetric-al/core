@@ -124,18 +124,17 @@ literal line `==> PASS ci:preflight` SHALL be printed only when every
 full-profile stage passed. No fast-profile output MAY contain that line, and an
 unknown profile selection MUST block the push.
 
-#### Scenario: The factory publishes a candidate
+#### Scenario: The pushing environment selects the full profile
 
-- **WHEN** the factory's publish step pushes with the full profile selected
-- **THEN** the hook runs the full profile and the factory accepts the push
-  only when its output contains `==> PASS ci:preflight`
+- **WHEN** a push runs with the full profile selected
+- **THEN** the hook runs the full profile and prints
+  `==> PASS ci:preflight` only when every stage passed
 
 #### Scenario: A fast-profile pass reaches a full-profile reader
 
 - **WHEN** the fast profile passes
 - **THEN** its output names the fast profile and does not contain
   `==> PASS ci:preflight`
-- **AND** the factory's publication check does not accept it
 
 #### Scenario: The selector holds an unknown value
 
@@ -285,9 +284,9 @@ instructions SHALL carry the managed Next.js block as generated.
 - **THEN** the workflow names `next-dev-loop`, the existing dev server's lock
   file, and the MCP compile and error tools
 
-#### Scenario: `next dev` starts in the operator Console
+#### Scenario: `next dev` starts in a Next.js app
 
-- **WHEN** `next dev` checks the Console's instructions for the managed block
+- **WHEN** `next dev` checks that app's instructions for the managed block
 - **THEN** the block is already present and current, so nothing is appended
 
 ## MODIFIED Requirements

@@ -1,11 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  coreReplayLine,
   emptyWorkspaceProblem,
   main,
   oracleEnvironment,
@@ -114,75 +120,6 @@ describe("arguments", () => {
   });
 });
 
-describe("a failure prints a replay line that works from the repository root", () => {
-  const pattern = String.raw`'^money\.parse\.exact-units(?: | > )random seed: no units$'`;
-
-  it("rewrites the framework's replay line for the workspace", () => {
-    expect(
-      coreReplayLine(
-        `Replay: ORACLE_SEED=20261204 ORACLE_PATH=0:0:1 ORACLE_PROPERTY='money.parse.exact-units' ORACLE_UNIT='random seed: no units' vitest run -t ${pattern}\u001B[39m`,
-        "packages/api",
-      ),
-    ).toBe(
-      `Core replay: ORACLE_SEED=20261204 ORACLE_PATH=0:0:1 ORACLE_PROPERTY='money.parse.exact-units' ORACLE_UNIT='random seed: no units' bun run test:oracles packages/api -- -t ${pattern}`,
-    );
-  });
-
-  it("rewrites the framework's rerun line for the workspace", () => {
-    expect(coreReplayLine(`Rerun: -t ${pattern}`, "packages/auth")).toBe(
-      `Core rerun: bun run test:oracles packages/auth -- -t ${pattern}`,
-    );
-  });
-
-  it("rewrites the PowerShell replay line Windows prints, keeping its environment assignments", () => {
-    expect(
-      coreReplayLine(
-        "Replay (PowerShell): $env:ORACLE_SEED='20261204'; $env:ORACLE_PATH='0:0:1'; vitest run -t 'money.parse.exact-units random seed'",
-        "packages/api",
-      ),
-    ).toBe(
-      "Core replay (PowerShell): $env:ORACLE_SEED='20261204'; $env:ORACLE_PATH='0:0:1'; bun run test:oracles packages/api -- -t 'money.parse.exact-units random seed'",
-    );
-  });
-
-  it("rewrites the cmd replay line Windows prints, keeping its set commands", () => {
-    expect(
-      coreReplayLine(
-        'Replay (cmd): set "ORACLE_SEED=20261204" && set "ORACLE_PATH=0:0:1" && vitest run -t "money.parse.exact-units random seed"',
-        "packages/api",
-      ),
-    ).toBe(
-      'Core replay (cmd): set "ORACLE_SEED=20261204" && set "ORACLE_PATH=0:0:1" && bun run test:oracles packages/api -- -t "money.parse.exact-units random seed"',
-    );
-  });
-
-  it("rewrites the rerun line Windows prints for each shell", () => {
-    expect(
-      coreReplayLine("Rerun (PowerShell): -t 'fixed seed'", "packages/auth"),
-    ).toBe(
-      "Core rerun (PowerShell): bun run test:oracles packages/auth -- -t 'fixed seed'",
-    );
-    expect(
-      coreReplayLine('Rerun (cmd): -t "fixed seed"', "packages/auth"),
-    ).toBe(
-      'Core rerun (cmd): bun run test:oracles packages/auth -- -t "fixed seed"',
-    );
-  });
-
-  it("adds nothing to a cmd line that only points at the PowerShell line", () => {
-    expect(
-      coreReplayLine(
-        "Replay (cmd): use the PowerShell line for this name",
-        "packages/api",
-      ),
-    ).toBeNull();
-  });
-
-  it("leaves every other line alone", () => {
-    expect(coreReplayLine("Law: For every amount", "packages/api")).toBeNull();
-  });
-});
-
 describe("a workspace with an oracle configuration and no oracle file", () => {
   it("fails with its own message instead of a Vitest run that finds nothing", () => {
     expect(
@@ -259,6 +196,44 @@ describe("the run's exit status", () => {
     ).resolves.toBe(1);
     expect(runs.map((one) => one.dir)).toEqual(["packages/a", "packages/b"]);
   });
+
+  it.each([
+    ["process.exit(3)", 1],
+    ['process.kill(process.pid, "SIGKILL")', 1],
+    ["process.exit(0)", 0],
+  ])(
+    "starts Vitest in the workspace with the seed and the arguments, and reads its end (%s) as %i",
+    async (ending, status) => {
+      quietConsole();
+      const root = repository({ "packages/a": ["a.oracle.ts"] });
+      const vitest = path.join(root, "node_modules/vitest/vitest.mjs");
+      const seen = path.join(root, "seen.json");
+      mkdirSync(path.dirname(vitest), { recursive: true });
+      writeFileSync(
+        vitest,
+        `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(seen)}, JSON.stringify([process.cwd(), process.env.ORACLE_SEED, ...process.argv.slice(2)]));
+${ending};
+`,
+      );
+
+      await expect(
+        main(["--", "-t", "money"], {
+          root,
+          env: { ...process.env, ORACLE_SEED: "7" },
+        }),
+      ).resolves.toBe(status);
+      expect(JSON.parse(readFileSync(seen, "utf-8"))).toEqual([
+        realpathSync(path.join(root, "packages/a")),
+        "7",
+        "run",
+        "--config",
+        "vitest.oracle.config.mjs",
+        "-t",
+        "money",
+      ]);
+    },
+  );
 
   it("runs only the workspace that was named and hands Vitest what follows --", async () => {
     quietConsole();

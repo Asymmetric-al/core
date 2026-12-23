@@ -23,6 +23,7 @@ import { z } from "zod";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { newAllocation, ParkedAllocations } from "./parked-allocations";
 import type { AllocationDraft } from "./parked-allocations";
+import { useSingleFlight } from "./single-flight";
 import { runDetached } from "../_lib/route-guards";
 
 import type {
@@ -34,11 +35,15 @@ const endpoint = "/api/admin/contribution-operations/parked";
 
 type Action = "adopt" | "retry" | "abandon";
 
-const actionLabel: Record<Action, string> = {
-  adopt: "Adopt collection",
-  retry: "Retry operation",
-  abandon: "Abandon operation",
-};
+function actionLabel(action: Action, kind: ParkedProviderWorkItem["kind"]) {
+  if (action === "retry") {
+    return kind === "event" ? "Retry event" : "Retry operation";
+  }
+
+  return action === "adopt"
+    ? "Record verified payment as a gift"
+    : "Abandon operation";
+}
 
 function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
   if (action === "abandon" && item.kind === "event_case") {
@@ -47,7 +52,7 @@ function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
 
   return action === "adopt" && item.requestKind === "cancel_payment"
     ? "Confirm cancellation"
-    : actionLabel[action];
+    : actionLabel(action, item.kind);
 }
 
 const adoptableCaseKinds = new Set([
@@ -94,6 +99,7 @@ const parkedProviderWorkItemSchema = z.looseObject({
   generation: z.number(),
   attempt: z.number().optional(),
   createdAt: z.string(),
+  eventType: z.string().optional(),
   requestKind: z
     .enum(["create_payment", "cancel_payment", "refund"])
     .optional(),
@@ -142,6 +148,21 @@ const parkedErrorResponseSchema = z.object({
   code: z.string().optional(),
   error: z.string().optional(),
 });
+
+const eventLabel = new Map<string, string>([
+  ["v2.core.account.closed", "Account closed"],
+  ["account", "Account update"],
+  ["invoice.created", "Invoice created"],
+  ["invoice.finalized", "Invoice finalized"],
+  ["invoice.paid", "Invoice paid"],
+  ["invoice.payment_failed", "Invoice payment failed"],
+  ["invoice.voided", "Invoice voided"],
+  ["customer.subscription.updated", "Subscription updated"],
+  ["customer.subscription.deleted", "Subscription ended"],
+  ["dispute", "Dispute event"],
+  ["refund", "Refund event"],
+  ["payment", "Payment event"],
+]);
 
 function requestKindLabel(
   requestKind: NonNullable<ParkedProviderWorkItem["requestKind"]>,
@@ -269,6 +290,8 @@ function DecisionForm({
   const held = action === "adopt" && item.requiresLines;
   const lines = held ? allocations(rows, item) : undefined;
 
+  const flight = useSingleFlight();
+
   const send = useMutation({
     mutationFn: async () => {
       const eventId =
@@ -311,6 +334,7 @@ function DecisionForm({
       }
     },
     onSuccess: () => saved(action),
+    onSettled: flight.settle,
   });
 
   return (
@@ -325,7 +349,7 @@ function DecisionForm({
           reason.trim().length >= 3 &&
           lines !== null
         ) {
-          send.mutate();
+          flight.start(() => send.mutate());
         }
       }}
     >
@@ -454,7 +478,13 @@ function ParkedItem({
         {new Date(item.createdAt).toLocaleString()}
       </p>
       {item.kind === "event" && (
-        <p>Inbound payment event · Attempt {item.generation}</p>
+        <p className="break-all">
+          {eventLabel.get(item.eventType ?? "") ?? "Provider event"} · Attempt{" "}
+          {item.generation}
+          <span className="block text-muted-foreground">
+            Event ID {item.id}
+          </span>
+        </p>
       )}
       {item.requestKind && (
         <p>

@@ -26,10 +26,6 @@ export const FUND_RESTRICTION_CLASSES = [
   "purpose_restricted",
 ] as const;
 
-export type FundVisibility = (typeof FUND_VISIBILITIES)[number];
-
-export type FundRestrictionClass = (typeof FUND_RESTRICTION_CLASSES)[number];
-
 export interface OrganizationFundRpcError {
   code?: string;
   message: string;

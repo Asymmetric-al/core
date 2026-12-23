@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,
@@ -101,6 +102,10 @@ export const importRowErrorSchema: z.ZodType<ImportRowError> = z.object({
   code: z.string().regex(IMPORT_SAFE_CODE_PATTERN),
 });
 
+export const activeImportSchema: z.ZodType<ActiveImport> = z.object({
+  batch_id: z.uuid().nullable(),
+});
+
 export const importStatusSchema: z.ZodType<Status> = z.object({
   batch_id: z.uuid(),
   state: importBatchStateSchema,
@@ -153,6 +158,7 @@ export const importPurgeReportSchema: z.ZodType<PurgeReport> = z.object({
 });
 
 export interface HumanImports {
+  read_active_import: () => Promise<ActiveImport>;
   issue_import_upload: (args: IssueImportUploadArgs) => Promise<Upload>;
   start_import_dry_run: (args: StartImportDryRunArgs) => Promise<Status>;
   read_import_batch: (args: ReadImportBatchArgs) => Promise<Status>;
@@ -186,6 +192,7 @@ export interface ImportStore {
 }
 
 export type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,
