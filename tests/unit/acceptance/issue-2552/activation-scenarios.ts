@@ -32,12 +32,16 @@ import {
   switchOn,
 } from "./harness";
 import type { World } from "./harness";
+import type { SwitchReader } from "../../../../packages/api/src/admin/imports-migration/switch-state";
 
 const KINDS = ["people_import", "gift_file", "switch"];
 const TARGETS = [...REGISTRY.targets.keys()];
 const OFF = { on: false, code: "not_switched_on" };
 const REVERSAL_OFF = { on: false, code: "import_reversal_off" };
 const UNREADABLE = { on: false, code: "switch_unreadable" };
+
+const unreadable: SwitchReader = async () =>
+  await Promise.reject(new Error("no answer"));
 
 const missing = (...ids: string[]) => ({
   outcome: "refused",
@@ -111,9 +115,7 @@ export function describeActivation(name: string, setup: () => Promise<World>) {
       for (const read of [
         staff(world, world.A),
         job(world, world.A),
-        async () => {
-          await Promise.reject(new Error("no answer"));
-        },
+        unreadable,
       ]) {
         await expect(
           checkTarget(read, world.B, "people_import"),

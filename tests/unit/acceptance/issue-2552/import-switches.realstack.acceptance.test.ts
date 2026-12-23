@@ -142,8 +142,16 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
     const B = randomUUID();
     const operatorId = randomUUID();
     const nobody = randomUUID();
-    const staffIds = new Map([A, B].map((tenant) => [tenant, randomUUID()]));
-    const requests = new Map([A, B].map((tenant) => [tenant, randomUUID()]));
+
+    const staffIds = new Map<string, string>([
+      [A, randomUUID()],
+      [B, randomUUID()],
+    ]);
+
+    const requests = new Map<string, string>([
+      [A, randomUUID()],
+      [B, randomUUID()],
+    ]);
 
     await db.query(
       "insert into public.tenants (id, name, slug) values ($1, 'acc2552 A', $3), ($2, 'acc2552 B', $4)",
@@ -189,7 +197,8 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
         sessions.get(user) ??
         (tenant === ""
           ? await createProviderSession(db, user)
-          : await fixtureSessionId(db, "authenticated", user, tenant));
+          : ((await fixtureSessionId(db, "authenticated", user, tenant)) ??
+            ""));
 
       sessions.set(user, session);
 
