@@ -328,6 +328,18 @@ suppression, then do-not-email. The gateway tells the gate that a mail is a
 receipt from its purpose: `receipt` (the first receipt, a resend and a reissue)
 and `updated_receipt` (the retired corrected receipt).
 
+The donor's own "News and appeals" switch in the donor portal records an opt-out
+with no list, not `do_not_email`: turning it off writes one `unsubscribe` row
+(`source = 'user'`) for the address on the donor's own record, and receipts keep
+arriving. Turning it on removes that row and also sets `do_not_email` to false;
+it leaves every other suppression and `do_not_contact`. The switch shows off
+while either fact holds, and the page says that receipts are not emailed only
+while `do_not_email` is set. `public.update_donor_portal_profile` writes the
+choice and `public.donor_own_news_opt_out` answers the donor with yes or no. The
+opt-out belongs to the address, so donor records that share one address share
+it. Nothing changes the address of an existing donor record today, a change of
+sign-in e-mail included; code that comes to do so must carry the opt-out over.
+
 A list is an `email_suppression_groups` row, named by `email_suppressions.group_id`.
 A marketing message says which list it is sent to in `suppressionGroupId`. An
 opt-out from another list lets it through only when both lists exist in the
