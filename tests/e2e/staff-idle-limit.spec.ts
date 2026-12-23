@@ -639,7 +639,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
   let untilSignIn: Record<string, number> = {};
   await expect(async () => {
     untilSignIn = await recorded();
-  }).toPass();
+  }).toPass({ timeout: 30_000 });
   console.log("frames recorded until sign-in", JSON.stringify(untilSignIn));
   expect(
     untilSignIn["staff-frames-after-end"],

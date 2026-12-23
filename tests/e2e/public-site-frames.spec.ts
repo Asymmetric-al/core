@@ -3,22 +3,26 @@ import type { Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 
 import {
+  claimSql,
+  setProofsSql,
+} from "../unit/acceptance/issue-2676/site-fixture";
+
+import {
   createGivingWorld,
   journeyAccounts,
   removeGivingWorld,
   stubStripeAtTheNetwork,
 } from "./helpers/guest-giving";
 import type { GivingWorld } from "./helpers/guest-giving";
+import { releaseOrigin, WORDS } from "./helpers/public-release";
 import {
   checkoutTakes,
   closeFund,
   FRAME_WORDS,
-  releaseOrigin,
   restrictFrameWorker,
   seedFrameWorld,
-  WORDS,
-} from "./helpers/public-release";
-import type { FrameWorld } from "./helpers/public-release";
+} from "./helpers/public-site-frames";
+import type { FrameWorld } from "./helpers/public-site-frames";
 
 declare global {
   interface Window {
@@ -379,4 +383,103 @@ test("every call to give the frames and the home page's list draw addresses chec
     expect(address).toMatch(GIVE_ADDRESS);
     expect(address).not.toMatch(/[?&]fund=/);
   }
+});
+
+test("hiding the project starter fund keeps the page, removes every Give link without a fallback and recovers on relisting", async ({
+  page,
+}) => {
+  const activeDb = requireDb();
+  const { tenant, host, funds, paths } = requireWorld();
+  const url = at(paths.organization);
+  const article = page.getByRole("article");
+  const target = `/checkout?fund_id=${funds.org}`;
+
+  const showFund = async () => {
+    expect((await page.goto(url))?.status()).toBe(200);
+    const placements = article.getByRole("link", { name: "Give", exact: true });
+    await expect(placements).toHaveCount(2);
+    await expect(placements.first()).toHaveAttribute("href", target);
+    await expect(placements.last()).toHaveAttribute("href", target);
+    await expect(
+      article.getByRole("link", { name: `Give to ${FRAME_WORDS.orgFund}` }),
+    ).toHaveAttribute("href", target);
+  };
+
+  const setVisibility = async (visibility: "hidden" | "listed") => {
+    await activeDb.query(
+      "UPDATE public.funds SET public_visibility = $3 WHERE tenant_id = $1 AND id = $2",
+      [tenant, funds.org, visibility],
+    );
+  };
+
+  await showFund();
+  await setVisibility("hidden");
+
+  try {
+    expect(await checkoutTakes(activeDb, host, [{ fund_id: funds.org }])).toBe(
+      false,
+    );
+    expect((await page.goto(url))?.status()).toBe(200);
+    await expect(
+      article.getByRole("heading", { name: "Building a school" }),
+    ).toBeVisible();
+    await expect(article.getByText(FRAME_WORDS.orgNote)).toHaveCount(0);
+    await expect(article.getByRole("link")).toHaveCount(0);
+    expect(await giveAddresses(article)).toEqual([]);
+  } finally {
+    await setVisibility("listed");
+  }
+
+  await showFund();
+});
+
+test("a warm page and menu recheck a newly ready tenant domain and leave external links alone", async ({
+  page,
+}) => {
+  const activeDb = requireDb();
+  const { tenant, site, futureHost, paths, funds } = requireWorld();
+  const url = at(paths.futureDomain);
+  const article = page.getByRole("article");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+
+  const check = async (visible: boolean) => {
+    expect((await page.goto(url))?.status()).toBe(200);
+    await expect(
+      article.getByRole("heading", { name: "School campaign" }),
+    ).toBeVisible();
+    await expect(
+      article.getByRole("link", { name: "School gifts" }),
+    ).toHaveCount(visible ? 1 : 0);
+    await expect(nav.getByRole("link", { name: "School menu" })).toHaveCount(
+      visible ? 1 : 0,
+    );
+    const partner = `https://partner.example.org/checkout?fund_id=${funds.org}`;
+    await expect(
+      article.getByRole("link", { name: "Partner gifts" }),
+    ).toHaveAttribute("href", partner);
+    await expect(
+      nav.getByRole("link", { name: "Partner menu" }),
+    ).toHaveAttribute("href", partner);
+    await expect(article.getByRole("link")).toHaveCount(visible ? 2 : 1);
+  };
+
+  await check(true);
+  await closeFund(activeDb, requireWorld(), funds.org);
+
+  try {
+    await check(true);
+    await activeDb.query(
+      claimSql({ host: futureHost, tenant, site, proofs: 5 }),
+    );
+    await check(false);
+    await activeDb.query(setProofsSql(futureHost, 6));
+    await check(false);
+  } finally {
+    await activeDb.query(
+      "update public.funds set is_active = true where tenant_id = $1 and id = $2",
+      [tenant, funds.org],
+    );
+  }
+
+  await check(true);
 });

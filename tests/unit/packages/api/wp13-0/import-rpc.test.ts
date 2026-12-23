@@ -238,7 +238,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     });
   });
 
-  it("forwards all six HumanImports methods and parses returned wire payloads", async () => {
+  it("forwards the HumanImports methods and parses returned wire payloads", async () => {
     const fake = fakeRpcClient(async (fn) => {
       if (fn === "issue_import_upload") {
         return { data: SAMPLE_UPLOAD, error: null };
@@ -249,6 +249,10 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
 
     const session: RequestSessionClient = fake.client;
     const api: HumanImports = humanImports(session);
+
+    await expect(api.read_active_import()).resolves.toEqual({
+      batch_id: BATCH_ID,
+    });
 
     await expect(
       api.issue_import_upload({
@@ -290,7 +294,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       }),
     ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(fake.rpc).toHaveBeenCalledTimes(6);
+    expect(fake.rpc).toHaveBeenCalledTimes(7);
   });
 
   it("forwards all four WorkerImports methods, handles null claims, and wraps RPC errors", async () => {
@@ -423,6 +427,9 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     };
 
     const browserApi: ImportApi = {
+      async read_active_import() {
+        return { batch_id: BATCH_ID };
+      },
       async issue_import_upload() {
         return signed;
       },

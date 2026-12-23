@@ -15,7 +15,11 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-import { ACCOUNTING_AUTHORITIES } from "../../../../../packages/api/src/admin/accounting/answer";
+import {
+  ACCOUNTING_AUTHORITIES,
+  accountingSourceSchema,
+} from "../../../../../packages/api/src/admin/accounting/answer";
+import type { AccountingSource } from "../../../../../packages/api/src/admin/accounting/answer";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
@@ -23,7 +27,15 @@ import { MCProvider } from "@asym/lib/mission-control/context";
 const ENTITY = "aaaaaaaa-0000-4000-8000-00000000000a";
 const URL = "/api/admin/accounting";
 
-function found(started = false) {
+type Statuses = Partial<Record<AccountingSource["source"], string>>;
+
+const sourcesWith = (given: Statuses = {}) =>
+  accountingSourceSchema.shape.source.options.map((source) => ({
+    source,
+    status: given[source] ?? "not_recorded",
+  }));
+
+function found(started = false, statuses: Statuses = {}) {
   return {
     state: "found",
     doorway: {
@@ -34,6 +46,7 @@ function found(started = false) {
         : { status: "not_started", revision: 0, startedAt: null },
       freshness: { observedAt: "2026-12-22T10:05:00Z", basis: "projection" },
       authorities: ACCOUNTING_AUTHORITIES,
+      sources: sourcesWith(statuses),
     },
   };
 }
@@ -41,6 +54,10 @@ function found(started = false) {
 const answers = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
   read: () => Promise.resolve(Response.json(found())),
+  policy: () =>
+    Promise.resolve(
+      Response.json({ state: "blocked", reason: "setup_not_started" }),
+    ),
   write: () =>
     Promise.resolve(
       Response.json({
@@ -83,6 +100,10 @@ function show() {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/auth/session") {
       return Response.json({ user });
+    }
+
+    if (url === `${URL}/policy`) {
+      return await answers.policy();
     }
 
     requests(url, init);
@@ -170,6 +191,50 @@ describe("AL-1041: the Accounting page", () => {
     },
   );
 
+  it.each([
+    ["with the right", ["accounting.view", "accounting.confirm_policy"], 1],
+    ["without it", ["accounting.view"], 0],
+  ])(
+    "asks for the rules for gifts once setup started, and lets people %s confirm them",
+    async (_who, capabilities, buttons) => {
+      const policy = vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            state: "found",
+            setup: {
+              legalEntityId: ENTITY,
+              version: 0,
+              proposed: {
+                choices: {
+                  refunds: "within_contribution_income",
+                  lostDisputes: "within_contribution_income",
+                },
+                events: [],
+                notCovered: [],
+                acceptance: "We confirm.",
+                contentSha256: "a".repeat(64),
+              },
+              versions: [],
+            },
+          }),
+        ),
+      );
+
+      Object.assign(answers, { capabilities, policy });
+      const before = show();
+      await before.findByText("Nothing is ready for accounting yet");
+      expect(policy).not.toHaveBeenCalled();
+      before.unmount();
+      client.clear();
+      answers.read = () => Promise.resolve(Response.json(found(true)));
+      const view = show();
+      await view.findByText("Not confirmed yet");
+      expect(
+        view.queryAllByRole("button", { name: "Confirm rules" }),
+      ).toHaveLength(buttons);
+    },
+  );
+
   it("says when it was checked and that it is a summary", async () => {
     const view = show();
     const checked = await view.findByText(/^Checked/);
@@ -186,7 +251,7 @@ describe("AL-1041: the Accounting page", () => {
     const button = await view.findByRole("button", { name: "Start setup" });
     answers.read = () => Promise.resolve(Response.json(found(true)));
     fireEvent.click(button);
-    await view.findByText(/The next step is setting up your books/);
+    await view.findByText(/The rules for your gifts are below/);
     expect(sent()).toMatchObject([
       { expectedRevision: 0, legalEntityId: ENTITY },
     ]);
@@ -196,6 +261,16 @@ describe("AL-1041: the Accounting page", () => {
         view.getByRole("heading", { level: 2, name: "Ready for Accounting" }),
       ),
     );
+  });
+
+  it("shows a confirmed start even when the page cannot be read again", async () => {
+    const view = show();
+    const button = await view.findByRole("button", { name: "Start setup" });
+    answers.read = refused(503, "x");
+    fireEvent.click(button);
+    await expect(view.findByText("Couldn’t refresh")).resolves.toBeTruthy();
+    expect(view.getByText(/The rules for your gifts are below/)).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
   });
 
   it("repeats the same command after an answer it could not read", async () => {
@@ -326,5 +401,143 @@ describe("AL-1041: the Accounting page", () => {
     fireEvent.click(view.getByRole("button", { name: "Refresh" }));
     await expect(view.findByText("Couldn’t refresh")).resolves.toBeTruthy();
     expect(view.getByText(/^Checked/)).toBeTruthy();
+  });
+});
+
+describe("AL-1042: what accounting can use", () => {
+  const list = async (view: ReturnType<typeof show>) =>
+    await view.findByRole("list", { name: "What accounting can use" });
+
+  it("lists four plain names, none ready, and says that Asym acts next and what to do until then", async () => {
+    const view = show();
+    const items = within(await list(view)).getAllByRole("listitem");
+    expect(items.map((item) => item.getAttribute("aria-label"))).toEqual([
+      "Gifts: Not ready",
+      "Donor credit changes: Not ready",
+      "Check and cash deposits: Not ready",
+      "Expenses and reimbursements: Not ready",
+    ]);
+
+    for (const item of items) {
+      expect(item.textContent).toContain(
+        "Asym has to connect these to accounting first.",
+      );
+    }
+
+    expect(
+      view.getByText(
+        "There’s nothing for your team to turn on. Until these are ready, keep your books the way you do today.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["disabled", "Turned off for now. Asym has to turn it back on."],
+    [
+      "contract_unsupported",
+      "Accounting can’t read these records yet. Asym has to update them.",
+    ],
+    [
+      "entity_not_attributed",
+      "These records don’t name your legal entity yet. Asym has to add it.",
+    ],
+    [
+      "evidence_stale",
+      "The last check is out of date. Asym has to check again.",
+    ],
+  ])(
+    "explains %s in ordinary words and keeps the ready ones in view",
+    async (status, words) => {
+      answers.read = () =>
+        Promise.resolve(
+          Response.json(
+            found(true, {
+              posted_contributions: "ready",
+              expense_handoffs: status,
+            }),
+          ),
+        );
+      const view = show();
+      const items = within(await list(view));
+      expect(
+        items.getByRole("listitem", { name: "Gifts: Ready" }).textContent,
+      ).toContain("Accounting can use these records.");
+      expect(
+        items.getByRole("listitem", {
+          name: "Expenses and reimbursements: Not ready",
+        }).textContent,
+      ).toContain(words);
+    },
+  );
+
+  it("does not call a family ready when accounting can use only some of its records", async () => {
+    answers.read = () =>
+      Promise.resolve(
+        Response.json(
+          found(true, {
+            posted_contributions: "ready",
+            credit_adjustments: "ready",
+            deposit_groups: "ready",
+            expense_handoffs: "partly_ready",
+          }),
+        ),
+      );
+    const view = show();
+
+    const item = within(await list(view)).getByRole("listitem", {
+      name: "Expenses and reimbursements: Partly connected",
+    });
+
+    expect(item.textContent).toContain(
+      "Accounting can use some of these records. Asym has to connect the rest first.",
+    );
+    expect(item.textContent).not.toMatch(/ready/iu);
+    expect(view.getByText(/nothing for your team to turn on/u)).toBeTruthy();
+  });
+
+  it.each(["ready", "partly_ready"])(
+    "does not say that nothing is ready when gifts are %s",
+    async (status) => {
+      answers.read = () =>
+        Promise.resolve(
+          Response.json(found(true, { posted_contributions: status })),
+        );
+      const view = show();
+      await expect(
+        view.findByText("Your books aren’t set up yet"),
+      ).resolves.toBeTruthy();
+      expect(
+        view.queryByText("Nothing is ready for accounting yet"),
+      ).toBeNull();
+    },
+  );
+
+  it("has nothing left to explain when all four are ready", async () => {
+    answers.read = () =>
+      Promise.resolve(
+        Response.json(
+          found(true, {
+            posted_contributions: "ready",
+            credit_adjustments: "ready",
+            deposit_groups: "ready",
+            expense_handoffs: "ready",
+          }),
+        ),
+      );
+    const view = show();
+    expect(
+      within(await list(view)).getAllByRole("listitem", { name: /: Ready$/u }),
+    ).toHaveLength(4);
+    expect(view.queryByText(/nothing for your team to turn on/u)).toBeNull();
+  });
+
+  it("shows no internal name, version or phase, and no control", async () => {
+    const view = show();
+    const items = await list(view);
+    expect(view.container.textContent).not.toMatch(
+      /phase|contract|version|not_recorded|deposit_groups|handoff|family|QuickBooks|Xero/iu,
+    );
+    expect(within(items).queryByRole("button")).toBeNull();
+    expect(within(items).queryByRole("switch")).toBeNull();
   });
 });

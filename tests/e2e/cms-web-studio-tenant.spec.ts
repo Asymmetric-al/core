@@ -17,7 +17,7 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
-import { bodyFromPageCopy } from "./helpers/received-bodies";
+import { bodyFromPageCopy, trackOpenDocument } from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
 import {
   addExpiredStubSession,
@@ -747,8 +747,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     ["fetch", "xhr"].includes(request.resourceType());
 
   const inFlight = new Set<Request>();
-  const documentOf = new Map<Request, number>();
-  let openDocument = 0;
+  const documents = trackOpenDocument<Request>();
   const reads: Promise<ReceivedBody>[] = [];
   const fetched: { key: string; url: string; status: number }[] = [];
   const bodies: ReceivedBody[] = [];
@@ -760,7 +759,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     }
 
     lastStart = Date.now();
-    documentOf.set(request, openDocument);
+    documents.called(request);
 
     if (!isFetch(request)) {
       inFlight.add(request);
@@ -777,7 +776,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     }
 
     clearRequestSet(inFlight);
-    openDocument += 1;
+    documents.opened();
   };
 
   const onResponse = (response: PlaywrightResponse) => {
@@ -795,7 +794,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     const url = new URL(response.url());
     const label = `${request.method()} ${url.pathname}${url.search}`;
 
-    if (isFetch(request) && documentOf.get(request) !== openDocument) {
+    if (isFetch(request) && !documents.isFromOpenDocument(request)) {
       reads.push(
         readBody(response).then((body) =>
           "text" in body
@@ -885,7 +884,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   return {
     goto: async (url: string) => {
       await settle();
-      openDocument += 1;
+      documents.leaving();
       await page.goto(url);
     },
     stop: async () => {
@@ -3026,7 +3025,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
 
     await page.getByRole("button", { name: /account menu/ }).click();
     await page.getByRole("menuitem", { name: "Log out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
 
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
@@ -3039,7 +3040,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
     await page.getByRole("button", { name: "Open profile menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
   } finally {
     await signIn(page);

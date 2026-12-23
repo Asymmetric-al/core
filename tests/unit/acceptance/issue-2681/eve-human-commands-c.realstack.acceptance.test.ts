@@ -76,6 +76,23 @@ const CANARY = {
   non_destructive_canary: true,
 };
 
+const LAUNCH_STOPS = [
+  "emergency_off = true",
+  "policy_status = 'not_configured'",
+  ...[
+    "all_automation",
+    "active_runs",
+    "github_actions",
+    "production_writes",
+    "sandbox_networking",
+    "dynamic_workflows",
+    "model_policy_changes",
+  ].map(
+    (key) =>
+      `kill_switch_state = jsonb_set(kill_switch_state, '{${key}}', 'true')`,
+  ),
+];
+
 const expectedLaunchId: unknown = expect.any(String);
 const platformMessage: unknown = expect.stringMatching(/^platform: /);
 const expectedVersion: unknown = expect.any(Number);
@@ -345,16 +362,17 @@ describe.skipIf(!ADMIN_URL)(
       who: Caller,
       manifest: string,
       role: "release" | "security",
-      options: Options = {},
+      options: Options & { decision?: "rejected" } = {},
     ) =>
       asOperator(
         who,
-        "SELECT public.review_eve_launch_manifest($1::uuid, $2, 'approved', 'Evidence verified.') AS r",
-        [manifest, role],
+        "SELECT public.review_eve_launch_manifest($1::uuid, $2, $3, 'Evidence verified.') AS r",
+        [manifest, role, options.decision ?? "approved"],
         options,
       );
 
     type ActivateOptions = Options & {
+      stateVersion?: number;
       runtime?: ReturnType<typeof launchTarget>;
       attestation?: string;
     };
@@ -400,7 +418,7 @@ describe.skipIf(!ADMIN_URL)(
           manifest.id,
           manifest.content_hash,
           attestation,
-          (await governance()).version,
+          options.stateVersion ?? (await governance()).version,
         ],
         options,
       );
@@ -410,12 +428,12 @@ describe.skipIf(!ADMIN_URL)(
       who: Caller,
       launch: string,
       status: "completed" | "failed",
-      options: Options = {},
+      options: Options & { results?: Partial<typeof CANARY> } = {},
     ) =>
       asOperator(
         who,
         "SELECT public.close_eve_launch_canary($1::uuid, $2, $3::jsonb, 'Canary observed for the full window.') AS r",
-        [launch, status, JSON.stringify(CANARY)],
+        [launch, status, JSON.stringify({ ...CANARY, ...options.results })],
         options,
       );
 
@@ -1241,6 +1259,158 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           expect((await launchState(A)).reviews).toEqual([]);
+        }));
+
+      it("the author of a manifest may not review it, and it is ready only with an approval in each of the two roles and no rejection", () =>
+        inTx(db, async () => {
+          const { A, adminA, outsiderA, opA, opA2 } = await world();
+          await onOperatorList(db, outsiderA);
+          const target = await readyGovernance();
+          const id = readText(answer(await createManifest(adminA, target)).id);
+
+          for (const who of [adminA, outsiderA, opA, opA2]) {
+            await grantRow(A, who.user, "release.review");
+          }
+
+          const status = async () =>
+            readRow((await launchState(A)).manifests[0]).status;
+
+          await expect(review(adminA, id, "release")).resolves.toMatchObject({
+            ok: false,
+            code: "55000",
+            message: "eve_launch_reviewer_not_independent",
+          });
+          expect((await launchState(A)).reviews).toEqual([]);
+
+          answer(await review(opA, id, "release"));
+          await expect(status()).resolves.toBe("evidence_passed");
+          answer(await review(opA2, id, "release"));
+          await expect(status()).resolves.toBe("evidence_passed");
+          answer(await review(opA2, id, "security"));
+          await expect(status()).resolves.toBe("ready");
+          answer(
+            await review(outsiderA, id, "release", { decision: "rejected" }),
+          );
+          await expect(status()).resolves.toBe("not_ready");
+        }));
+
+      it("activation counts the reviews again, and refuses a state version or a model policy that moved after the manifest", () =>
+        inTx(db, async () => {
+          const w = await world();
+          const { target, manifest } = await readyManifest(w);
+          const governed = await governance();
+
+          const refusedAfter = async (
+            change: string,
+            code: string,
+            message: string,
+            options: ActivateOptions = {},
+          ) => {
+            await db.query("SAVEPOINT moved");
+            await db.query(change);
+            await expect(
+              activate(w.opA, manifest, target, options),
+              change,
+            ).resolves.toMatchObject({ ok: false, code, message });
+            await db.query("ROLLBACK TO SAVEPOINT moved");
+          };
+
+          await onOperatorList(db, w.outsiderA);
+          await grantRow(w.A, w.outsiderA.user, "release.review");
+          await db.query("SAVEPOINT rejected");
+          answer(
+            await review(w.outsiderA, readText(manifest.id), "release", {
+              decision: "rejected",
+            }),
+          );
+          await refusedAfter(
+            `UPDATE public.eve_launch_manifests SET status = 'ready' WHERE tenant_id = '${w.A}'`,
+            "55000",
+            "eve_launch_reviews_incomplete",
+          );
+          await db.query("ROLLBACK TO SAVEPOINT rejected");
+          await refusedAfter(
+            `UPDATE public.eve_launch_reviews SET reviewer_role = 'release' WHERE tenant_id = '${w.A}'`,
+            "55000",
+            "eve_launch_reviews_incomplete",
+          );
+
+          await refusedAfter(
+            "UPDATE public.eve_governance_state SET state_version = state_version + 1 WHERE id = 'global'",
+            "40001",
+            "stale_eve_governance_state",
+          );
+          await refusedAfter(
+            "SELECT 1",
+            "40001",
+            "stale_eve_governance_state",
+            { stateVersion: governed.version - 1 },
+          );
+
+          for (const moved of [
+            `policy_hash = '${"f".repeat(64)}'`,
+            "status = 'retired'",
+            "eval_status = 'failed'",
+            "version = version + 1",
+          ]) {
+            await refusedAfter(
+              `UPDATE public.eve_model_policies SET ${moved} WHERE scope_type = 'platform' AND status = 'active'`,
+              "55000",
+              "eve_launch_target_mismatch",
+            );
+          }
+
+          expect((await launchState(w.A)).records).toEqual([]);
+          answer(await activate(w.opA, manifest, target));
+        }));
+
+      it("a stopped Eve can neither be activated nor have its canary completed, and one failed canary check stops completion", () =>
+        inTx(db, async () => {
+          const w = await world();
+          const { target, manifest } = await readyManifest(w);
+
+          const blockedWhile = async (
+            stop: string,
+            command: () => Promise<Answer>,
+          ) => {
+            await db.query("SAVEPOINT stopped");
+            await db.query(
+              `UPDATE public.eve_governance_state SET ${stop} WHERE id = 'global'`,
+            );
+            await expect(command(), stop).resolves.toMatchObject({
+              ok: false,
+              code: "55000",
+              message: "eve_launch_blocked",
+            });
+            await db.query("ROLLBACK TO SAVEPOINT stopped");
+          };
+
+          for (const stop of [...LAUNCH_STOPS, "release_enabled = true"]) {
+            await blockedWhile(stop, () => activate(w.opA, manifest, target));
+          }
+
+          const launch = readText(
+            answer(await activate(w.opA, manifest, target)).launchId,
+          );
+
+          for (const stop of [...LAUNCH_STOPS, "release_enabled = false"]) {
+            await blockedWhile(stop, () =>
+              closeCanary(w.opA, launch, "completed"),
+            );
+          }
+
+          await expect(
+            closeCanary(w.opA, launch, "completed", {
+              results: { budget_enforced: false },
+            }),
+          ).resolves.toMatchObject({
+            ok: false,
+            code: "55000",
+            message: "eve_launch_not_ready",
+          });
+          expect(
+            answer(await closeCanary(w.opA, launch, "completed")).status,
+          ).toBe("completed");
         }));
 
       it("activation spends one fresh attestation of this deployment by this operator: another deployment, a stale, unknown or other operator's attestation is refused (55000) and release stays off", () =>

@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-22
 
+## Ultracite 8.4.1 and shadcn lint 0.2.5 — 2026-12-22
+
+Verified the seven [Ultracite skill files](skills/ultracite/references/upstream.md)
+against the 8.4.1 release tag (AL-3582). Only `SKILL.md` changed. It now
+lists the `playwright/js-plugins` preset, which Core uses. The rest of the
+change covers setup commands that Core does not run.
+
+A Core-local edit to `moai-library-shadcn`'s
+[design-system lint reference](skills/moai-library-shadcn/references/design-system-lint.md)
+records that upstream fixed the five defects Core had patched, and that Core
+now runs the official release without a patch.
+
 ## Ultracite 8.4.0 — 2026-12-22
 
 Verified all seven [skill files](skills/ultracite/references/upstream.md)
@@ -38,6 +50,14 @@ blank lines only to the matching templates under
 runtime mirrors via `bun run skills:sync`, and updated the skill's
 `treeHash` and `adaptedFileHashes` in `docs/ai/skill-source-audit.json`.
 Skill counts and runtime behavior are unchanged.
+
+## Behavior oracles router for 0.0.9 — 2026-12-23
+
+Re-read the skills and documents that ship inside `@tanstack/oracles@0.0.9`
+and pointed the `oracles` router at the one new skill, `oracles-explain`. The
+provenance names the new release and two upgrade steps: compare the gap
+check's results before and after by each change's key, and run the replay line
+of a law made to fail on purpose. Skill counts are unchanged.
 
 ## Behavior oracles router — 2026-12-05
 

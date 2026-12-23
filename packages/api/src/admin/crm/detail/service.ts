@@ -11,7 +11,11 @@ import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { isText } from "../../../shared/json-coerce";
 import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/operations";
-import { resolveSharedDesignationLabel } from "../../contribution-shared/fund-display";
+import {
+  resolveSharedDesignationLabel,
+  SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_FUND_NAME,
+} from "../../contribution-shared/fund-display";
 import { loadStaffReceiptDeliveryStates } from "../../contribution-shared/receipt-delivery-state";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
@@ -195,6 +199,15 @@ function getLabel(
   return id ? (map.get(id) ?? fallback) : fallback;
 }
 
+function getFundLabel(
+  fundsById: Map<string, string | null>,
+  fundId: string | null,
+) {
+  return fundId
+    ? (fundsById.get(fundId) ?? SHARED_UNNAMED_FUND_NAME)
+    : SHARED_NO_FUND_LABEL;
+}
+
 function mergeUniqueIds(ids: (string | null | undefined)[]): string[] {
   return [...new Set(ids.filter((id): id is string => Boolean(id)))];
 }
@@ -286,7 +299,7 @@ function buildSupportSummary(input: {
 
       const fund = byFund.get(fundKey) ?? {
         amountCents: 0,
-        label: getLabel(input.fundsById, line.fundId, "Unassigned fund"),
+        label: getFundLabel(input.fundsById, line.fundId),
       };
 
       fund.amountCents += line.amountCents;
@@ -341,7 +354,7 @@ function buildSupportSummary(input: {
 
       const fund = byFund.get(fundKey) ?? {
         amountCents: 0,
-        label: getLabel(input.fundsById, line.fund_id, "Unassigned fund"),
+        label: getFundLabel(input.fundsById, line.fund_id),
       };
 
       fund.amountCents += amountCents;
@@ -742,6 +755,7 @@ export async function getAdminCrmDonorDetail(input: {
         is_recurring: donation.is_recurring,
         recurring_interval: donation.recurring_interval,
         pledge_id: donation.pledge_id,
+        intake_format: donation.intake_format,
       },
       donor: giftDonor,
       fund: effective.fundId

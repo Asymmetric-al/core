@@ -882,6 +882,41 @@ describe("Contributions hub grid column fit", () => {
     expect(grid().querySelector("th[data-pinned]")).toBeNull();
   });
 
+  it("says on a phone's card, as the grid does, that a named giver asked for anonymity, and says it of no other gift", () => {
+    vi.stubGlobal("innerWidth", 390);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: query.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    renderHub([
+      makeMobileContribution({
+        id: "00000000-0000-4000-8000-000000000004",
+        donorName: "Shown Giver",
+        isAnonymous: true,
+        giverWithheld: false,
+      }),
+      makeMobileContribution({
+        id: "00000000-0000-4000-8000-000000000005",
+        donorName: "",
+        donorEmail: "",
+        isAnonymous: true,
+        giverWithheld: true,
+      }),
+      makeMobileContribution({
+        id: "00000000-0000-4000-8000-000000000006",
+        donorName: "Kenji Nakamura",
+      }),
+    ]);
+    resizePanels(390);
+
+    expect(document.querySelector("table")).toBeNull();
+    const card = screen.getByRole("button", { name: /^Shown Giver/ });
+    expect(within(card).getByText("Asked to be anonymous")).toBeTruthy();
+    expect(screen.getAllByText("Asked to be anonymous")).toHaveLength(1);
+  });
+
   it("spends the decorative avatar's width on the donor name when columns are tight", () => {
     renderHub();
     resizePanels(760);

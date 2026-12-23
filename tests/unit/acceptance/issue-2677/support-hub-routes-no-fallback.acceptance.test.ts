@@ -802,12 +802,18 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
               (pathname === "/rest/v1/rpc/inbound_email_record_body" ||
                 pathname === "/rest/v1/rpc/inbound_email_record_attachments")
             ) {
-              workerRpc(
-                pathname.slice("/rest/v1/rpc/".length),
-                await request.json(),
-              );
+              const args = z
+                .record(z.string(), z.json())
+                .parse(await request.json());
 
-              return Response.json({ ok: true });
+              workerRpc(pathname.slice("/rest/v1/rpc/".length), args);
+
+              const status = z
+                .string()
+                .parse(args.p_status)
+                .replace(/^unless_retrying:/, "");
+
+              return Response.json({ status, updated: true });
             }
 
             refused.push(`${request.method} ${request.url}`);
@@ -919,7 +925,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         expect.objectContaining({
           p_expected_tenant_id: TENANT_A,
           p_inbound_email_id: ROW_ID,
-          p_status: "failed",
+          p_status: "unless_retrying:failed",
           p_error: "inbound_attachments_provider_error",
         }),
       );

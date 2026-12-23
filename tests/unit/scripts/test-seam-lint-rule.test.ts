@@ -150,7 +150,7 @@ const testScopes = [
   "packages/api/tests/unit/probe.test",
   "packages/auth/tests/probe",
   "packages/api/tests/oracles/probe.oracle",
-  "apps/factory-console/tests/e2e/probe.spec",
+  "tests/e2e/probe.spec",
   "apps/admin/__tests__/probe",
   "packages/auth/probe.test",
   "scripts/probe.spec",

@@ -37,10 +37,8 @@ nine-minute limit, or its output is not JSON in the installed report schema.
 
 ## Reading the report
 
-The summary lists every expected application: `apps/admin`, `apps/donor`,
-`apps/missionary` and the private operator Console `apps/factory-console`.
-The scanner discovers every Next.js workspace as an application, so the
-Console appears beside the three product apps. For each one it shows:
+The summary lists every expected application: `apps/admin`, `apps/donor`
+and `apps/missionary`. For each one it shows:
 
 - the raw overall score,
 - the percentage for each of the six categories (foundation, interaction,
@@ -145,12 +143,6 @@ These choices outrank a finding that asks for something else:
   signed-in workspace, compose the shared Base UI/base-maia command widget
   and use the existing permitted destinations. Public giving, checkout and
   login flows keep their existing navigation.
-- The Factory Console (`apps/factory-console`) is one owner's private control
-  surface on the factory VM, reached only through that owner's SSH tunnel; it
-  is not a product application. It has a visible light and dark switch and no
-  toast channel, command menu, theme shortcut or social preview. The reasons
-  are recorded under "Deliberate omissions" in `apps/factory-console/README.md`.
-  They were proposed on 2026-11-12 and await the owner's ratification.
 - Authenticated CMS preview keeps its blocking dynamic boundary.
 
 ## Updating the scanner

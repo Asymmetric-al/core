@@ -661,6 +661,42 @@ Receipts and updated receipts go through the mail gateway
 to the record only when the call returns. Each send carries one constant tag,
 `asym_record` with the value `1`, and no organization tag.
 
+The transaction that opens a delivery record also writes one row to
+`communication_events`, and to `communication_event_relations` the gift, when
+the delivery record names one. The receipt version is reachable through the
+delivery record until #558 adds the relation. The row names the donor's Party.
+For password recovery and address-change mail it names the login's Party, or the
+login when no Party is linked. For staff alerts it always names the login. It
+holds no address. These mails leave no row:
+
+- test sends;
+- registration, invitation and account-claim mail;
+- password recovery and address-change mail to a login with neither a Party nor
+  a live membership in the organization;
+- staff alerts to a login without a live membership in the organization, whatever
+  its Party.
+
+The row's `consent_snapshot` says why the mail was allowed or stopped. It is the
+delivery record's `consent`, the consent gate's own answer, with
+`snapshot_version` and the donor's `preferred_language`, which is `null` unless
+it reads as a language tag such as `es` or `es-MX`. The gate reads
+hard suppressions only for account mail and staff alerts, so there
+`donor_found: false` and the two false flags mean "not read". Text that is not
+code-like becomes `null`, or `other` for a suppression type, so that a snapshot
+never stops a mail. When a later attempt gets another answer while the record is
+still `pending`, the delivery record and the snapshot both take it and keep the
+first one under `at_open`; a refusal also turns the history row `suppressed`.
+When a record already claimed is taken up again, only the delivery record takes
+the new answer, because the first call may have reached Resend. When the claim
+ends a mail for another reason first (withheld, or a changed request), the later
+answer is not stored. Every other status change waits for #556. A later change
+to a donor or a suppression changes no snapshot.
+
+A new mail purpose must be added to `private.record_mail_communication`; until
+then, opening its record fails. Business code cannot import the provider's send
+functions: the lint configuration (`oxlint.config.mts`) allows only the gateway
+and the two modules that hand it a send.
+
 - An outbound event whose message has a delivery record is governed by that
   record, marked or not: `mail_delivery_apply_event` writes the event and moves
   the record and its gift in one transaction, in the record's organization,
