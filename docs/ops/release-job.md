@@ -3483,9 +3483,9 @@ Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
 
-### How each gift's date was decided (AL-573: `20270268170000`)
+### How each gift's date was decided (AL-573: `20270271020000`)
 
-`20270268170000_al573_gift_dating_facts.sql` adds
+`20270271020000_al573_gift_dating_facts.sql` adds
 `public.contribution_dating_facts` and an insert trigger on
 `public.posted_gifts`. From then on a gift that Asym took in itself gets one
 row, in its own transaction, with the basis of its date, the evidence, the rule
@@ -3522,7 +3522,7 @@ SELECT p.tenant_id, p.id
    AND f.id IS NULL;
 ```
 
-Rollback: `rollback_20270268170000_al573_gift_dating_facts.sql` stops the
+Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
 recording. Posting goes on as before, the table and its rows stay, and gifts
 posted meanwhile read as not recorded.
 
