@@ -12692,6 +12692,7 @@ export type Database = {
           page_doc_id: string | null;
           page_path: string | null;
           page_version_id: string | null;
+          page_version_updated_at: string | null;
           referenced_fund_ids: string[];
           referenced_page_paths: string[];
           referenced_worker_ids: string[];
@@ -12724,6 +12725,7 @@ export type Database = {
           page_doc_id?: string | null;
           page_path?: string | null;
           page_version_id?: string | null;
+          page_version_updated_at?: string | null;
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
@@ -12755,6 +12757,7 @@ export type Database = {
           page_doc_id?: string | null;
           page_path?: string | null;
           page_version_id?: string | null;
+          page_version_updated_at?: string | null;
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
@@ -16776,9 +16779,6 @@ export type Database = {
           org_settings: Json | null;
           slug: string;
           status: string;
-          stripe_publishable_key: string | null;
-          stripe_secret_key: string | null;
-          stripe_webhook_secret: string | null;
           updated_at: string | null;
         };
         ComputedFields: never;
@@ -16793,9 +16793,6 @@ export type Database = {
           org_settings?: Json | null;
           slug: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Update: {
@@ -16809,9 +16806,6 @@ export type Database = {
           org_settings?: Json | null;
           slug?: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Relationships: [];
@@ -17840,6 +17834,15 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      auto_post_due_work: {
+        Args: { p_limit: number | null; p_tried: string[] | null };
+        Returns: {
+          due: number;
+          id: string;
+          oldest_due_seconds: number;
+          tenant_id: string;
+        }[];
       };
       auto_post_staged_gift: {
         Args: { p_staged_gift_id: string | null };
@@ -19121,6 +19124,10 @@ export type Database = {
           given_cents: number;
         }[];
       };
+      donor_own_news_opt_out: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
       donor_own_pledges: { Args: { p_limit?: number | null }; Returns: Json };
       donor_own_receipt_file_download: {
         Args: { p_posted_gift_id: string | null };
@@ -19463,6 +19470,7 @@ export type Database = {
           p_page_referenced_worker_ids: string[] | null;
           p_page_slug: string | null;
           p_page_version_id: string | null;
+          p_page_version_updated_at?: string | null;
         };
         Returns: Json;
       };
@@ -19483,6 +19491,14 @@ export type Database = {
         | { Args: { p_limit: number | null }; Returns: Json }
         | {
             Args: { p_limit: number | null; p_max_template: number | null };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_claimed: string[] | null;
+              p_limit: number | null;
+              p_max_template: number | null;
+            };
             Returns: Json;
           };
       gift_receipt_file_fail: {
@@ -21808,6 +21824,7 @@ export type Database = {
           p_page_referenced_page_paths?: string[] | null;
           p_page_slug: string | null;
           p_page_version_id: string | null;
+          p_page_version_updated_at?: string | null;
           p_reach: string | null;
           p_referenced_fund_ids: string[] | null;
           p_referenced_worker_ids: string[] | null;
@@ -22683,6 +22700,10 @@ export type Database = {
           missionary_count: number;
         }[];
       };
+      staff_organization_funds_awaiting_review: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       staff_post_authors: {
         Args: { p_post_ids: string[] | null };
         Returns: {
@@ -23094,6 +23115,13 @@ export type Database = {
       take_sign_in_attempt: {
         Args: { p_account: string | null; p_address: string | null };
         Returns: string;
+      };
+      tenant_login_emails: {
+        Args: { p_tenant_id: string; p_user_ids: string[] | null };
+        Returns: {
+          email: string;
+          user_id: string;
+        }[];
       };
       tenant_member_directory:
         | {

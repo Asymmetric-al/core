@@ -384,6 +384,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           sessionClient: userSession,
           profileId: userId,
           tenantId: tenant,
+          loginEmail: null,
         });
 
         out.snapshot = {

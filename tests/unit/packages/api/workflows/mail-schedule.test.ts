@@ -218,7 +218,7 @@ function receiptQueries(targetKey?: string) {
     ),
     wireRead(
       "profiles",
-      `select=email,display_name,first_name,last_name&id=eq.${PROFILE}`,
+      `select=display_name,first_name,last_name&id=eq.${PROFILE}`,
     ),
     wireRead(
       "donors",
@@ -310,7 +310,7 @@ function recordingClient(
       do_not_contact: false,
     },
     account_links: [{ party_id: DONOR_PARTY, user_id: PROFILE }],
-    profiles: { email: "giver@example.test", display_name: "Giver" },
+    profiles: { email: "giver.before@example.test", display_name: "Giver" },
     email_suppressions: [],
     contribution_adjustments: [],
     email_send_logs:

@@ -147,6 +147,16 @@ describe.skipIf(!ADMIN_URL)(
       return readRows((await db.query(sql, params)).rows);
     }
 
+    async function closeFundBeforeGuard(fund: string) {
+      await role(db, null);
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        "UPDATE public.funds SET is_active = false WHERE id = $1",
+        [fund],
+      );
+      await db.query("SET LOCAL session_replication_role = origin");
+    }
+
     async function secondFund(side: Side) {
       const [fund] = await rows(
         `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
@@ -1637,10 +1647,7 @@ describe.skipIf(!ADMIN_URL)(
           const alternate = lineAt(c, 1);
 
           if (problem === "closed") {
-            await rows(
-              "UPDATE public.funds SET is_active = false WHERE id = $1",
-              [target.fund],
-            );
+            await closeFundBeforeGuard(target.fund);
           } else if (problem === "hidden") {
             await rows(
               "UPDATE public.funds SET public_visibility = 'hidden' WHERE id = $1",
@@ -1706,9 +1713,7 @@ describe.skipIf(!ADMIN_URL)(
         const c = await commitment(A, { status: "active" });
         const renewal = invoiceObject(c, { cycle: 1 });
         await invoiceEvent(A, "invoice.finalized", renewal);
-        await rows("UPDATE public.funds SET is_active = false WHERE id = $1", [
-          A.fund,
-        ]);
+        await closeFundBeforeGuard(A.fund);
         const result = await paid(c, { cycle: 1, id: renewal.id });
         expect(result.outcome).toBe("applied");
         const recordedGifts = await giftsOf(A);
@@ -1982,7 +1987,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(renewal.outcome).toBe("applied");
 
         const due = await asService(
-          "SELECT d.id FROM public.money_due_work(500) AS d WHERE d.kind = 'auto_post'",
+          "SELECT d.id FROM public.money_due_work(NULL) AS d WHERE d.kind = 'auto_post'",
         );
 
         expect(due.rows.map((r) => r.id)).toContain(renewal.staged_gift_id);

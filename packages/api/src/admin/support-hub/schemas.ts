@@ -131,6 +131,12 @@ export const macroActionSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+function isUntimedSnooze(action: { kind: string; status?: string }) {
+  return action.kind === "set_status" && action.status === "snoozed";
+}
+
+const UNTIMED_SNOOZE_ISSUE = "Choose Snooze and enter the number of hours.";
+
 export const saveMacroSchema = z.object({
   id: idSchema.optional(),
   name: z.string().min(1),
@@ -139,8 +145,8 @@ export const saveMacroSchema = z.object({
   actions: z
     .array(
       macroActionSchema.refine(
-        (action) => action.kind !== "set_status" || action.status !== "snoozed",
-        "Choose Snooze and enter the number of hours.",
+        (action) => !isUntimedSnooze(action),
+        UNTIMED_SNOOZE_ISSUE,
       ),
     )
     .min(1),
@@ -269,7 +275,14 @@ export const saveAutomationRuleSchema = z.object({
   enabled: z.boolean().default(true),
   trigger: z.enum(SUPPORT_AUTOMATION_TRIGGERS),
   conditions: z.array(automationConditionSchema),
-  actions: z.array(automationActionSchema).min(1),
+  actions: z
+    .array(
+      automationActionSchema.refine(
+        (action) => !isUntimedSnooze(action),
+        UNTIMED_SNOOZE_ISSUE,
+      ),
+    )
+    .min(1),
 });
 
 export const toggleAutomationRuleSchema = z.object({
