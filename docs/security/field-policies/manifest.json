@@ -8353,6 +8353,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "purpose_snapshot": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "gift_disputes": {

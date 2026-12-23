@@ -1,4 +1,7 @@
 -- Rollback of 20270268052000_al695_void_order_line_names.sql (AL-695).
+-- Run rollback_20270312070000_al695_gift_line_purpose.sql first when that
+-- migration is applied: its triggers call private.posted_line_name, which this
+-- file drops, and no gift could be saved.
 -- Offline recovery only. Stop posting, corrections, refunds and disputes
 -- before this transaction, and keep them stopped until a forward repair is in
 -- place: a line posted meanwhile keeps no name and an entry gets no number.

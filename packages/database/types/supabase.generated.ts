@@ -2694,6 +2694,7 @@ export type Database = {
           legal_entity_id: string;
           line_number: number;
           missionary_id: string | null;
+          purpose_snapshot: Json | null;
           quid_pro_quo: string | null;
           tenant_id: string;
         };
@@ -2711,6 +2712,7 @@ export type Database = {
           legal_entity_id: string;
           line_number: number;
           missionary_id?: string | null;
+          purpose_snapshot?: Json | null;
           quid_pro_quo?: string | null;
           tenant_id: string;
         };
@@ -2727,6 +2729,7 @@ export type Database = {
           legal_entity_id?: string;
           line_number?: number;
           missionary_id?: string | null;
+          purpose_snapshot?: Json | null;
           quid_pro_quo?: string | null;
           tenant_id?: string;
         };
@@ -11798,6 +11801,7 @@ export type Database = {
           missionary_id: string | null;
           posted_gift_id: string;
           posted_name: string | null;
+          purpose_snapshot: Json | null;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -11813,6 +11817,7 @@ export type Database = {
           missionary_id?: string | null;
           posted_gift_id: string;
           posted_name?: string | null;
+          purpose_snapshot?: Json | null;
           tenant_id: string;
         };
         Update: {
@@ -11827,6 +11832,7 @@ export type Database = {
           missionary_id?: string | null;
           posted_gift_id?: string;
           posted_name?: string | null;
+          purpose_snapshot?: Json | null;
           tenant_id?: string;
         };
         Relationships: [

@@ -363,6 +363,33 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           ]),
         ).resolves.toMatchObject({ outcome: "applied" });
         const gift = readText(readCommand(posted.rows[0]).posted_gift_id);
+
+        const line = {
+          version: 1,
+          identity: { fund_id: A.fund },
+          identity_as_of: "giving",
+          coverage: { amount: 7800, currency: "usd" },
+          donor_terms: {
+            state: "not_captured",
+            evidence: { reference: { donation_id: target, line_number: 1 } },
+          },
+        };
+
+        expect(
+          (
+            await db.query(
+              `select i.purpose_snapshot as given, p.purpose_snapshot as posted
+                 from public.donation_intake_lines i, public.posted_gift_lines p
+                where i.donation_id=$1 and p.posted_gift_id=$2`,
+              [target, gift],
+            )
+          ).rows,
+        ).toMatchObject([
+          {
+            given: line,
+            posted: { ...line, allocation: { state: "as_intake" } },
+          },
+        ]);
         expect(
           readRow(
             (
