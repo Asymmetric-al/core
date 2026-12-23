@@ -3402,8 +3402,14 @@ hour the run completes and its output carries the same reason in `failed`,
 with the counts of each part in `parts`. So during an outage about half the
 runs show as failed. Every bad tick also logs `[money-schedule] run_failed`.
 
-No payment is lost while the runs fail. Requests, events and accounts stay due
-and are taken up once the cause is gone.
+Accounts stay due and are compared once the cause is gone. Payment requests and
+events are tried again too, but not without end. A request that Stripe refuses
+for our key is closed as `dead_letter` after its fifth attempt, about two hours
+into the outage, and an event after its eighth. Those are not taken up again.
+Each opens a high-urgency task in Mission Control
+(`provider_request_dead_letter` or `provider_event_dead_letter`). Once the cause
+is gone, look for those tasks before you close the incident. A missing key does
+not use up a request's attempts.
 
 | The reason starts with                                             | What it means                                                                            | What to do                                                                                                                                                                                                 |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
