@@ -1,4 +1,4 @@
--- Rollback of 20270271170000_al3648_receipt_do_not_email.sql.
+-- Rollback of 20270276170000_al3648_receipt_do_not_email.sql.
 --
 -- Restores the earlier body of the staff receipt reader, with its owner, marks
 -- and grants unchanged. No row is written. Roll back the application first: while

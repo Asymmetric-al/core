@@ -22,7 +22,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270271170000_al3648_receipt_do_not_email.sql
+-- Down: rollback_20270276170000_al3648_receipt_do_not_email.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
