@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-578 (20270350090000): tenant_guard.set_gift_line_deductibility, a human command under contributions.apply_corrections, saves what the donor received for one gift line. A receipt that waited for that answer is then released in the same transaction. private.release_receipt_of_answer does it: a postgres-owned SECURITY DEFINER function with an empty search path that refuses any tenant but the one of the request, and that can only add the next receipt version of that donation's posted gift with the answers already saved."
+  ],
+  "entries": ["private.release_receipt_of_answer(uuid,uuid) EXECUTE"]
+}

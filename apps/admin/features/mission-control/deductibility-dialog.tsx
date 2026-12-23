@@ -42,7 +42,7 @@ import { toast } from "sonner";
 type Policy = DeductibilityAnswer["deductibility_policy"];
 
 export const ON_NEW_RECEIPTS =
-  "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.";
+  "New receipts use these answers for the tax-deductible amount and say what the donor received. A receipt already issued doesn’t change.";
 
 type Choice = Policy | "none" | "";
 

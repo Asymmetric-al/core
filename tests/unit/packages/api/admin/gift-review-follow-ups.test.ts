@@ -314,6 +314,25 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     ).toHaveLength(98);
   });
 
+  it("names a receipt that waits for an answer in words, and opens its gift", async () => {
+    const { items } = await followUps(
+      [],
+      [
+        {
+          id: "waiting",
+          issue_type: "receipt_answer_missing",
+          summary: "A receipt waits until you say what the donor received.",
+          last_seen_at: hour(1),
+          contributionId: "gift-waiting",
+        },
+      ],
+    ).read();
+
+    expect(items).toMatchObject([
+      { issueLabel: "Receipt waiting", contributionId: "gift-waiting" },
+    ]);
+  });
+
   it("a hundred open tasks all stay when gifts also wait", async () => {
     const { items } = await followUps(
       [staged("waiting", { updated_at: hour(9) })],

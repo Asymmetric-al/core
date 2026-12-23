@@ -31,6 +31,7 @@ const UUID_PATTERN =
 const NOT_FOUND = "Receipt file not found.";
 
 const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
+  awaiting_answer: "The receipt waits until staff say what the donor received.",
   awaiting_safe_reissue: "The receipt is waiting for a safe replacement PDF.",
   awaiting_render:
     "The receipt file is in the queue: files are made every 30 minutes, ten at a time.",
@@ -42,6 +43,7 @@ const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
 };
 
 const pendingReasonSchema = z.enum([
+  "awaiting_answer",
   "awaiting_safe_reissue",
   "awaiting_render",
   "renderer_not_configured",

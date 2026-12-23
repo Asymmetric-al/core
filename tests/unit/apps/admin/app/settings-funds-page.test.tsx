@@ -50,7 +50,7 @@ const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";
 const OLD = "aaaaaaaa-0000-4000-8000-00000000000d";
 
 const ON_NEW_RECEIPTS =
-  "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.";
+  "New receipts use these answers for the tax-deductible amount and say what the donor received. A receipt already issued doesn’t change.";
 
 function fund(
   id: string,
