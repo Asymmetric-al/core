@@ -83,6 +83,11 @@ export const CHECKOUT_WORDS = {
     "The start date has changed. Review the new monthly gift dates, then choose Give to continue.",
   earlierSchedule:
     "Your earlier checkout used different dates. Review the original dates, then choose Give to continue.",
+  purposeLabel: "What your gift is for",
+  termsChanged:
+    "The description of what this gift is for has changed, so this attempt took no payment. Read the new description, then choose Give to continue.",
+  termsGone:
+    "The description of what this gift is for has changed, so this attempt took no payment. This page can't show the new description. Choose Give to continue.",
   monthlyUnavailable:
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
@@ -281,6 +286,12 @@ export function isCheckoutRecordValue(
   value: CheckoutJsonValue,
 ): value is CheckoutJsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isCheckoutJsonList(
+  value: CheckoutJsonValue,
+): value is readonly CheckoutJsonValue[] {
+  return Array.isArray(value);
 }
 
 export function isCheckoutString(value: CheckoutJsonValue): value is string {

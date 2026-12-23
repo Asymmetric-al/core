@@ -1023,6 +1023,185 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     ).toHaveLength(0);
   });
 
+  describe("the words for what the gift is for (AL-695)", () => {
+    const terms = (name: string, text: string, digest: string) => ({
+      fundId: FUND,
+      name,
+      text,
+      digest: digest.repeat(64),
+    });
+
+    const WATER = terms(
+      "Clean water",
+      "Clean water\nWells in the north\nRestricted to this purpose",
+      "a",
+    );
+
+    const SCHOOLS = terms(
+      "Clean water and schools",
+      "Clean water and schools\nSchools in the south\nRestricted to this purpose",
+      "b",
+    );
+
+    const withTerms = (fundTerms: unknown) => {
+      configAnswer = {
+        status: 200,
+        body: {
+          publishableKey: "pk_test_1",
+          connectedAccountId: "acct_1",
+          wayBackHost: null,
+          recipientName: "Clean water",
+          fundTerms,
+        },
+        headers: { "X-Asym-Monthly-Start": "2027-04-30" },
+      };
+    };
+
+    const purpose = () =>
+      screen.getByRole("group", { name: "What your gift is for" });
+
+    const sent = () =>
+      calls
+        .filter(({ url }) => url.startsWith("/api/donate"))
+        .map(({ body }) =>
+          z
+            .looseObject({ key: z.string(), fundTerms: z.unknown().optional() })
+            .parse(body.monthlyGift ?? body),
+        );
+
+    const giveNow = async (monthly = false) => {
+      const button = await screen.findByRole("button", {
+        name: monthly ? "Give $25.00 monthly" : "Give $25.00",
+      });
+
+      await waitFor(() => expect(button).toHaveProperty("disabled", false));
+      fireEvent.click(button);
+    };
+
+    it("shows each fund's words as information and sends back only their digests", async () => {
+      withTerms([WATER, { ...SCHOOLS, fundId: OTHER_FUND }]);
+      donateAnswers = [created()];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      expect(
+        within(purpose())
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual([WATER.text, SCHOOLS.text]);
+      expect(within(purpose()).queryByRole("checkbox")).toBeNull();
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()).toMatchObject([
+        {
+          fundTerms: [
+            { fundId: FUND, digest: WATER.digest },
+            { fundId: OTHER_FUND, digest: SCHOOLS.digest },
+          ],
+        },
+      ]);
+      expect(JSON.stringify(sent())).not.toContain("Wells");
+    });
+
+    it.each([
+      ["an older server", undefined],
+      ["none", []],
+      ["another shape", [{ fundId: FUND, text: "Clean water" }]],
+    ])("takes the gift without words when it gets %s", async (_what, given) => {
+      withTerms(given);
+      donateAnswers = [created()];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      expect(screen.getByText("Your gift goes to Clean water.")).toBeTruthy();
+      expect(screen.queryByRole("group", { name: /gift is for/ })).toBeNull();
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()[0]).not.toHaveProperty("fundTerms");
+    });
+
+    it.each([false, true])(
+      "shows the new words, keeps what the donor entered and waits for a second Give (monthly %s)",
+      async (monthly) => {
+        withTerms([WATER]);
+        donateAnswers = [
+          {
+            status: 409,
+            body: { error: "terms_changed", fundTerms: [SCHOOLS] },
+          },
+          created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
+        ];
+        const client = props();
+        render(
+          <CheckoutPageClient {...client} link={{ ...client.link, monthly }} />,
+        );
+        fireEvent.change(await screen.findByLabelText("Email"), {
+          target: { value: "gail@example.test" },
+        });
+        fireEvent.change(screen.getByLabelText("Last name"), {
+          target: { value: "Guest" },
+        });
+        const card = screen.getByTestId("payment-element");
+        const loads = stripe.loads.length;
+        await giveNow(monthly);
+        const notice = await alerted();
+        expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
+        expect(notice.textContent).toContain(SCHOOLS.text);
+        expect(purpose().textContent).toContain(SCHOOLS.text);
+        expect(purpose().textContent).not.toContain("Wells");
+        expect(
+          screen.getByText("Your gift goes to Clean water and schools."),
+        ).toBeTruthy();
+        expect(stripe.confirms).toHaveLength(0);
+        expect(screen.getByLabelText("Email")).toHaveProperty(
+          "value",
+          "gail@example.test",
+        );
+        expect(screen.getByLabelText("Last name")).toHaveProperty(
+          "value",
+          "Guest",
+        );
+        expect(screen.getByLabelText("Amount (USD)")).toHaveProperty(
+          "value",
+          "25.00",
+        );
+        expect(screen.getByTestId("payment-element")).toBe(card);
+        expect(stripe.loads).toHaveLength(loads);
+        await giveNow(monthly);
+        await screen.findByText("Your gift was received.");
+        const [first, second] = sent();
+        assert.isDefined(first);
+        expect(second).toMatchObject({
+          key: first.key,
+          fundTerms: [{ fundId: FUND, digest: SCHOOLS.digest }],
+        });
+        expect(stripe.confirms).toHaveLength(1);
+      },
+    );
+
+    it("stops showing words that are gone and still takes the gift", async () => {
+      withTerms([WATER]);
+      donateAnswers = [
+        { status: 409, body: { error: "terms_changed", fundTerms: [] } },
+        created(),
+      ];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      const notice = await alerted();
+      expect(notice.textContent).toContain(CHECKOUT_WORDS.termsGone);
+      expect(screen.queryByRole("group", { name: /gift is for/ })).toBeNull();
+      expect(screen.getByText(CHECKOUT_WORDS.toFund)).toBeTruthy();
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()[1]).not.toHaveProperty("fundTerms");
+    });
+  });
+
   it("discloses refreshed dates after midnight and waits for a second Give before confirming", async () => {
     const refresh = Promise.withResolvers<() => void>();
     turnstile.onRefresh = refresh.resolve;

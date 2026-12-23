@@ -51,6 +51,12 @@ import {
   takeSecretFromAddress,
 } from "./checkout-gift-key";
 import type { GiftKeyInputs, StoredPayment } from "./checkout-gift-key";
+import {
+  FundTermsList,
+  fundTermsFrom,
+  shownDigests,
+} from "./checkout-fund-terms";
+import type { FundTerms } from "./checkout-fund-terms";
 import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
 import {
   checkoutPath,
@@ -117,6 +123,7 @@ type Config =
       wayBackHost: string | null;
       recipientName: string | null;
       needsLegalName: boolean;
+      fundTerms: FundTerms[];
     };
 
 type ReadyConfig = Extract<Config, { state: "ready" }>;
@@ -145,6 +152,7 @@ type Outcome = {
   wayBack?: boolean;
   guestHost?: string;
   refusal?: GivingRefusal;
+  terms?: FundTerms[];
 };
 
 type WayBack = { host: string; href: string } | null;
@@ -467,6 +475,7 @@ type DonateRequestPayload = {
   challengeToken: string;
   sourceSiteId?: string;
   repeatDecision?: RepeatDecision;
+  fundTerms?: ReturnType<typeof shownDigests>;
 };
 
 function askGiving(
@@ -536,6 +545,7 @@ function readyConfigOf(
     wayBackHost: isCheckoutString(body.wayBackHost) ? body.wayBackHost : null,
     recipientName: recipientName || null,
     needsLegalName: surface === "donor_account" && body.needsLegalName === true,
+    fundTerms: fundTermsFrom(body.fundTerms),
   };
 }
 
@@ -799,6 +809,9 @@ function GiveForm(props: {
   donorDetails: ReturnType<typeof useDonorDetails>;
   monthlyStart: string | null;
   onScheduleChanged: (date: string) => void;
+  recipientName: string | null;
+  fundTerms: FundTerms[];
+  onTermsChanged: (terms: FundTerms[]) => void;
   client: CheckoutPageClientProps;
   config: Extract<Config, { state: "ready" }>;
   amountCents: number;
@@ -1093,7 +1106,7 @@ function GiveForm(props: {
           props.client.link.target?.kind === "missionary"
             ? "missionary"
             : "fund",
-          props.config.recipientName,
+          props.recipientName,
         ),
         (cents) => formatCurrency(cents / 100),
       )
@@ -1516,6 +1529,10 @@ function GiveForm(props: {
         donatePayload.sourceSiteId = props.sourceSiteId;
       }
 
+      if (props.fundTerms.length > 0) {
+        donatePayload.fundTerms = shownDigests(props.fundTerms);
+      }
+
       if (decision && signedIn) {
         donatePayload.repeatDecision = decision;
       }
@@ -1588,6 +1605,38 @@ function GiveForm(props: {
         }
 
         if (gone()) {
+          return;
+        }
+
+        if (response.status === 409 && answer.error === "terms_changed") {
+          const terms = fundTermsFrom(answer.fundTerms);
+
+          const earlierUnknown =
+            pageGifts.mayHavePayment(shared, key) ||
+            pageGifts.unknownPaymentFor(
+              shared,
+              [props.scope, props.oldScope],
+              key,
+            );
+
+          const changed =
+            terms.length > 0
+              ? CHECKOUT_WORDS.termsChanged
+              : CHECKOUT_WORDS.termsGone;
+
+          pageGifts.release(key);
+          props.onTermsChanged(terms);
+          setOutcome({
+            notice: {
+              tone: "info",
+              text: earlierUnknown
+                ? `${changed} ${CHECKOUT_WORDS.earlierUnconfirmed}`
+                : changed,
+            },
+            final: false,
+            terms,
+          });
+
           return;
         }
 
@@ -2040,7 +2089,10 @@ function GiveForm(props: {
             variant={shown.notice.tone === "error" ? "destructive" : "default"}
             role="none"
           >
-            <AlertDescription>{noticeText}</AlertDescription>
+            <AlertDescription>
+              <p>{noticeText}</p>
+              {shown.terms ? <FundTermsList terms={shown.terms} /> : null}
+            </AlertDescription>
             {shown.wayBack &&
             props.wayBack &&
             !props.paymentUnknown &&
@@ -2105,6 +2157,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const [monthly, setMonthly] = useState(link.monthly);
   const donorDetails = useDonorDetails();
   const [updatedStart, setUpdatedStart] = useState<string | null>(null);
+  const [updatedTerms, setUpdatedTerms] = useState<FundTerms[] | null>(null);
 
   const [amountText, setAmountText] = useState(
     amountTextOf(link.amountCents ?? DEFAULT_CENTS),
@@ -2681,6 +2734,14 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       </Alert>
     ) : null;
 
+  const givenTerms = config.state === "ready" ? config.fundTerms : [];
+  const fundTerms = updatedTerms ?? givenTerms;
+  const givenName = config.state === "ready" ? config.recipientName : null;
+
+  const recipientName = updatedTerms
+    ? (updatedTerms.at(0)?.name ?? null)
+    : givenName;
+
   let detailsSection: React.ReactNode = null;
 
   if (showDetails && link.target) {
@@ -2689,9 +2750,26 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     ) : (
       <>
         {config.state === "ready" ? (
-          <p className="text-base font-medium">
-            {recipientLine(link.target.kind, config.recipientName)}
-          </p>
+          <div className="flex flex-col gap-3">
+            <p className="text-base font-medium">
+              {recipientLine(link.target.kind, recipientName)}
+            </p>
+            {fundTerms.length > 0 ? (
+              <div
+                role="group"
+                aria-labelledby="checkout-purpose-label"
+                className="flex flex-col gap-1"
+              >
+                <p
+                  id="checkout-purpose-label"
+                  className="text-sm text-muted-foreground"
+                >
+                  {CHECKOUT_WORDS.purposeLabel}
+                </p>
+                <FundTermsList terms={fundTerms} />
+              </div>
+            ) : null}
+          </div>
         ) : null}
         <Field>
           <FieldLabel htmlFor="checkout-amount">Amount (USD)</FieldLabel>
@@ -2840,6 +2918,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               donorDetails={donorDetails}
               monthlyStart={updatedStart ?? readyConfig.monthlyStart}
               onScheduleChanged={setUpdatedStart}
+              recipientName={recipientName}
+              fundTerms={fundTerms}
+              onTermsChanged={setUpdatedTerms}
               client={{ ...props, signedInEmail: email }}
               config={readyConfig}
               amountCents={cents}
