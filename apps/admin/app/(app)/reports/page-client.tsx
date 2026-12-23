@@ -152,7 +152,7 @@ function ReportsErrorAlert({
 
 function KpiSkeletonRow() {
   return (
-    <MetricGrid label="Loading giving summary" busy>
+    <MetricGrid label="Loading giving summary" layout="auto-fit" busy>
       {[0, 1, 2, 3].map((index) => (
         <Skeleton key={index} className="h-24 rounded-xl" />
       ))}
@@ -168,7 +168,7 @@ function KpiRow({
   unavailable: boolean;
 }) {
   return (
-    <MetricGrid label="Giving summary">
+    <MetricGrid label="Giving summary" layout="auto-fit">
       {kpis.map((kpi) => (
         <MetricCard
           key={kpi.label}

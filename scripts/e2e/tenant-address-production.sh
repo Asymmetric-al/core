@@ -64,10 +64,18 @@ wait_for "http://127.0.0.1:${stub_port}/" || exit 1
 export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:${stub_port}"
 export NEXT_PUBLIC_SUPABASE_ANON_KEY=stub-anon-key
 export E2E_SUPABASE_STUB_URL="http://127.0.0.1:${stub_port}"
-export VERCEL_ENV=preview EXPOSE_TESTING_API=1 INSTANT_NAV_RIG=1
+# The stub's own service key, over any the shell holds: Core's sign-in limits
+# run as the service role.
+export SUPABASE_SERVICE_ROLE_KEY=stub-service-role-key
+export EXPOSE_TESTING_API=1 INSTANT_NAV_RIG=1
 export EVE_BASE_URL=http://127.0.0.1:9 PLAYWRIGHT_REUSE_EXISTING_SERVER=1
 export PAYLOAD_SECRET="${PAYLOAD_SECRET:-tenant-address-e2e-payload-secret}"
-app_server=--app-server=VERCEL_ENV,EXPOSE_TESTING_API
+# The testing API is compiled in for a preview deployment only, so the build is
+# one. What is served is not: on Vercel the session cookie is the __Host- one
+# (packages/database/session-cookie.ts), which http://localhost never sets.
+unset VERCEL_ENV
+app_build=--app-server=VERCEL_ENV,EXPOSE_TESTING_API
+app_server=--app-server=EXPOSE_TESTING_API,SUPABASE_SERVICE_ROLE_KEY
 
 status=0
 for app in "${apps[@]}"; do
@@ -83,7 +91,7 @@ for app in "${apps[@]}"; do
   esac
   echo "==> ${app}: production build against the Supabase stub"
   rm -rf "apps/${app}/.next" packages/eve-runtime/.eve
-  node scripts/run-with-ci-env.mjs "$app_server" -- bun run --cwd "apps/${app}" build || {
+  VERCEL_ENV=preview node scripts/run-with-ci-env.mjs "$app_build" -- bun run --cwd "apps/${app}" build || {
     status=1
     continue
   }

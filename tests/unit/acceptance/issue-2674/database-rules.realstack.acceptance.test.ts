@@ -312,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
               "contribution_receipt_snapshots",
               "contribution_refund_attempts",
               "email_template_system_bindings",
+              "eve_run_summaries",
               "gift_receipt_records",
               "mission_control_attention_items",
               "mission_control_queues",
@@ -322,6 +323,15 @@ describe.skipIf(!ADMIN_URL)(
               "mission_control_tasks",
             ],
           ],
+        ),
+      ).resolves.toHaveProperty("rows", []);
+    });
+
+    it("no API role may enter the private schema, where migrations keep their saved copies", async () => {
+      await expect(
+        db.query(
+          `SELECT name FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS name
+            WHERE has_schema_privilege(name, 'private', 'USAGE')`,
         ),
       ).resolves.toHaveProperty("rows", []);
     });

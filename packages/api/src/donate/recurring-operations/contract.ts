@@ -10,6 +10,26 @@ export const paymentMethodId = z.string().regex(/^pm_[A-Za-z0-9]+$/);
 export const itemId = z.string().regex(/^si_[A-Za-z0-9]+$/);
 export const setupId = z.string().regex(/^seti_[A-Za-z0-9]+$/);
 export const accountId = z.string().regex(/^acct_[A-Za-z0-9]+$/);
+
+export const cardDetails = z.object({
+  brand: z.string().min(1).max(40),
+  last4: z.string().regex(/^\d{4}$/),
+  exp_month: z.int().min(1).max(12),
+  exp_year: z.int().min(1000).max(9999),
+});
+
+export const paymentMethod = z.object({
+  id: paymentMethodId,
+  type: z.string().regex(/^[a-z0-9_]{1,64}$/),
+  card: cardDetails.optional().catch(undefined),
+});
+
+export const invalidRequest = z.object({
+  type: z.literal("StripeInvalidRequestError"),
+  statusCode: z.int(),
+  code: z.string().optional(),
+});
+
 const currency = z.string().regex(/^[a-z]{3}$/);
 const item = z.object({ line_id: z.guid(), amount_cents: z.int().positive() });
 
@@ -89,6 +109,7 @@ export const answer = z.union([
       .string()
       .regex(/^[a-z_]+$/)
       .optional(),
+    paymentMethod: paymentMethod.optional().catch(undefined),
   }),
   z.object({
     result: z.enum(["refused", "not_performed", "unknown"]),

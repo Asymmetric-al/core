@@ -4,7 +4,13 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { jsonInstant } from "../shared/json-instant";
-import { ADMIN_URL, IN_MIGRATE_JOB, asRole, compareText } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asRole,
+  compareText,
+  keepAs,
+} from "./harness";
 import {
   readRequiredRow,
   readRow,
@@ -143,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const as = asRole(db, id);
+    const keep = keepAs(db, id);
 
     async function call(who: (typeof PEOPLE)[number], sql: string) {
       const out = await as(
@@ -197,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
     const donor = (
       name: string | null,
       fields: {
-        type?: string;
+        type?: string | null;
         organization?: string;
         spouse?: string | null;
         status?: string | null;
@@ -216,7 +223,7 @@ describe.skipIf(!ADMIN_URL)(
             row,
             tenant,
             name,
-            fields.type ?? "individual",
+            fields.type === undefined ? "individual" : fields.type,
             fields.organization ?? null,
             fields.spouse ?? null,
             fields.status ?? null,
@@ -257,7 +264,7 @@ describe.skipIf(!ADMIN_URL)(
         [party, id.T],
       );
       await db.query(
-        "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
+        "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id, created_at, updated_at) values ($1, $2, $3, $2, '2026-07-01T00:00:00Z', '2026-07-01T00:00:00Z')",
         [key("careWorker"), id.T, party],
       );
     };
@@ -378,6 +385,7 @@ describe.skipIf(!ADMIN_URL)(
           sourceSystem: "Asym CRM",
           status: null,
           tenantId: id.T,
+          typeKnown: true,
           updatedAt: seededAt,
         });
         expect(byId[`household:${pat}`]).toMatchObject({
@@ -438,6 +446,76 @@ describe.skipIf(!ADMIN_URL)(
             activity: 0,
           },
         });
+      }));
+
+    it("counts and lists a donor whose type is not known apart from people and a foundation as an organization, whatever the name says, and keeps the words the running release reads (AL-3544; red: both are people, or churches by name)", () =>
+      tx(async () => {
+        const person = await donor("Jordan Lee");
+        const missing = await donor("Jordan Lee", { type: null });
+        const blank = await donor("Casey Park", { type: " " });
+        const named = await donor("Grace Church", { type: null });
+        const churchill = await donor("Anna Churchill", { type: null });
+        const trust = await donor("Hope Trust", { type: "foundation" });
+
+        const mercy = await donor("Mercy Ministry Foundation", {
+          type: "foundation",
+        });
+
+        const church = await donor("Hillside", { type: "church" });
+        const individual = await donor("Harvest Ministry");
+
+        const organization = await donor("Church Supplies", {
+          type: "organization",
+        });
+
+        const page = await relationships("staff");
+
+        const seen = Object.fromEntries(
+          page.rows.map((row) => [
+            String(row.recordId),
+            [row.domain, row.recordKind, row.typeKnown],
+          ]),
+        );
+
+        expect(seen).toEqual({
+          [person]: ["people", "person", true],
+          [missing]: ["people", "person", false],
+          [blank]: ["people", "person", false],
+          [named]: ["people", "person", false],
+          [churchill]: ["people", "person", false],
+          [trust]: ["organizations", "organization", true],
+          [mercy]: ["organizations", "organization", true],
+          [church]: ["churches", "church", true],
+          [individual]: ["churches", "church", true],
+          [organization]: ["churches", "church", true],
+        });
+        expect(page.report).toMatchObject({
+          totalRows: 10,
+          domainCounts: {
+            people: 1,
+            unknown: 4,
+            churches: 3,
+            organizations: 2,
+          },
+          duplicatePersonCandidates: 0,
+        });
+
+        const ids = async (options: Parameters<typeof relationships>[1]) =>
+          (await relationships("staff", options)).rows
+            .map((row) => String(row.recordId))
+            .sort();
+
+        await expect(ids({ domains: ["people"] })).resolves.toEqual([person]);
+        await expect(ids({ domains: ["unknown"] })).resolves.toEqual(
+          [missing, blank, named, churchill].sort(),
+        );
+        await expect(ids({ domains: ["organizations"] })).resolves.toEqual(
+          [trust, mercy].sort(),
+        );
+        await expect(ids({ domains: ["churches"] })).resolves.toEqual(
+          [church, individual, organization].sort(),
+        );
+        await expect(ids({ search: "person" })).resolves.toEqual([person]);
       }));
 
     it("names a worker with no profile 'Missionary' and one whose profile is no member 'Former member'; links a pledge only to a donor of this tenant; leaks no finance identifier (D-18, AL-2678 WP5-Expand: a worker's profile is its Party's account-linked login)", () =>
@@ -503,61 +581,86 @@ describe.skipIf(!ADMIN_URL)(
         expect(pledges.report).toEqual(page.report);
       }));
 
-    it("care: a non-care caller's whole response is the same before and after care activity is added, every care number 0; a care reader sees non-sensitive activity and the sensitive counted, whatever the letter case of the care words (fix round F6; red: a capitalised or mixed-case title is listed)", () =>
+    it("care: nobody sees Member Care here, the care reader included: adding care activity of every kind and marking the worker for attention changes no row, date, count, total, filter answer or page length (AL-2899 criterion 3; red: the care reader gets a row)", () =>
       tx(async () => {
-        await donor("Jordan Lee");
+        await donor("Jordan Lee", { spouse: "Alex Lee" });
+        await donor("Check Point Church", { type: "church" });
+        await pledge({ frequency: "monthly" });
         await careWorker();
 
+        const capture = async (who: (typeof PEOPLE)[number]) => ({
+          all: await relationships(who),
+          activity: await relationships(who, { domains: ["activity"] }),
+          people: await relationships(who, { domains: ["people"] }),
+          search: await relationships(who, { search: "check" }),
+          careSearch: await relationships(who, { search: "member care" }),
+          byDomain: await relationships(who, { sort: "domain" }),
+          firstPage: await relationships(who, { limit: 2 }),
+          lastPage: await relationships(who, { limit: 2, offset: 4 }),
+        });
+
         const before = {
-          all: await relationships("staff"),
-          activity: await relationships("staff", { domains: ["activity"] }),
-          search: await relationships("staff", { search: "check" }),
-          admin: await relationships("admin"),
+          care: await capture("care"),
+          admin: await capture("admin"),
+          staff: await capture("staff"),
         };
 
         await care("check_in", "Weekly check-in", "Follow-up call");
-        await care("pastoral_note", "Pastoral note", "Confidential");
-        await care(
-          "crisis_intervention",
-          "Crisis intervention",
-          "Confidential crisis details",
-        );
-        await care("in_person_visit", "A private conversation");
         await care("video_call", "Scared of flying");
-        await care("check_in", "Private Visit", "Capitalised");
-        await care("check_in", "A PasToral call", "Mixed case");
-        expect({
-          all: await relationships("staff"),
-          activity: await relationships("staff", { domains: ["activity"] }),
-          search: await relationships("staff", { search: "check" }),
-          admin: await relationships("admin"),
-        }).toEqual(before);
-        expect(before.all.report).toMatchObject({
-          excludedCareActivityCount: 0,
-          recentActivityCount: 0,
-          domainCounts: { activity: 0 },
-        });
+        await care("in_person_visit", "A private conversation");
+        await care("pastoral_note", "Pastoral note", "Confidential");
+        await care("crisis_intervention", "Crisis intervention");
+        await care("care_plan_update", "Care plan");
 
-        const reader = await relationships("care", { domains: ["activity"] });
-        expect(reader.rows.map((r) => r.displayName)).toEqual([
-          "Weekly check-in",
-        ]);
-        expect(reader.rows[0]).toMatchObject({
-          authorityLabel: "Asym member care",
-          authorityScope: "member_care",
-          sourceSystem: "Asym member care",
-          secondaryLabel: "Follow-up call",
-          relationshipKind: "check_in",
-          updatedAt: await jsonInstant(db, "2026-08-02T00:00:00Z"),
-        });
-        expect(JSON.stringify(reader)).not.toMatch(
-          /Confidential|private conversation|Scared|Capitalised|Mixed case/i,
+        const careReader = {
+          sub: "care",
+          headers: {
+            "x-asym-tenant": readText(id.T),
+            "x-asym-assignment": readText(id["m:care"]),
+          },
+        };
+
+        const marked = await keep(
+          "authenticated",
+          careReader,
+          `select id from public.set_manual_attention_flag('${id.careWorker}', true)`,
         );
-        expect(reader.report).toMatchObject({
-          excludedCareActivityCount: 6,
-          recentActivityCount: 1,
-        });
+
+        expect(marked.code, marked.message).toBeNull();
+        expect(marked.rows).toEqual([{ id: id.careWorker }]);
+
+        const held = await as(
+          "authenticated",
+          careReader,
+          `select id from public.member_care_activities where tenant_id = '${id.T}'`,
+        );
+
+        expect(held.code, held.message).toBeNull();
+        expect(held.rows).toHaveLength(6);
+
+        expect({
+          care: await capture("care"),
+          admin: await capture("admin"),
+          staff: await capture("staff"),
+        }).toEqual(before);
+
+        for (const answers of Object.values(before)) {
+          expect(answers.all.totalCount).toBe(5);
+          expect(answers.firstPage.rows).toHaveLength(2);
+          expect(answers.lastPage.rows).toHaveLength(1);
+          expect(answers.activity).toMatchObject({ rows: [], totalCount: 0 });
+          expect(answers.careSearch).toMatchObject({ rows: [], totalCount: 0 });
+        }
       }));
+
+    it("care: the CRM functions do not name a member care table (AL-2899 criterion 3; red: crm_relationships_page reads member_care_activities)", async () => {
+      const r = await db.query(
+        `select p.oid::regprocedure::text fn from pg_proc p
+          where p.pronamespace = 'public'::regnamespace and p.proname like 'crm\\_%' and p.prosrc ~* 'member_care'`,
+      );
+
+      expect(r.rows).toEqual([]);
+    });
 
     it("counts only active pledges toward commitments whatever the status spelling, states each as a monthly equivalent, counts unknown frequencies and keeps currencies apart, ordered by currency", () =>
       tx(async () => {

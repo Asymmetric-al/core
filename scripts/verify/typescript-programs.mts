@@ -14,6 +14,7 @@ import ts from "typescript";
 import { z } from "zod";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { manualTestsFile, testRunnerProblems } from "./test-runners.mts";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -50,7 +51,6 @@ type NoProgramRule = {
   prefix: string;
   kind: string;
   reason: string;
-  outranksLintContext?: true;
 };
 
 // Programs that are neither a workspace `typecheck` nor part of `typecheck:programs`.
@@ -93,13 +93,6 @@ export const nonPrograms: readonly { pattern: RegExp; reason: string }[] = [
 
 // Why a tracked TypeScript file belongs to no program. First matching prefix wins.
 export const noProgramRules: readonly NoProgramRule[] = [
-  {
-    prefix: "scripts/archon-factory/pack/",
-    kind: "factory-release",
-    reason:
-      "The factory's Archon pack: a changed pack is a new release under its own review (scripts/AGENTS.md, L2), so scripts/tsconfig.json excludes it, Oxlint ignores it and this change does not edit it. Central tests import some of its scripts, which puts those in lint-context programs, but typed lint does not read them, so they are classed here.",
-    outranksLintContext: true,
-  },
   {
     prefix: ".agents/",
     kind: "managed-copy",
@@ -572,10 +565,6 @@ export function classifyFile(file: string, roles: readonly Role[]): FileClass {
 
   const rule = noProgramRules.find(({ prefix }) => file.startsWith(prefix));
 
-  if (rule?.outranksLintContext && membership === "lint-context") {
-    return { class: "none", kind: rule.kind };
-  }
-
   return { class: membership, kind: rule?.kind ?? "" };
 }
 
@@ -874,8 +863,8 @@ export async function buildInventory() {
       "negative-fixture": "In a program that is meant to fail.",
       evidence: "In a documentation evidence program no gate compiles.",
       "lint-context":
-        "Retired factory tests remain in the central typed lint context.",
-      none: "In no program, or only in lint-context programs when lint ignores it (the factory pack); `kind` names why.",
+        "In the central typed lint context only: the native Codex setup tests.",
+      none: "In no program; `kind` names why.",
     },
     kinds: Object.fromEntries(
       noProgramRules.map(({ kind, reason }) => [kind, reason]),
@@ -1052,6 +1041,17 @@ async function checkPolicy() {
 
   const problems = programPolicyProblems(scopes, entries);
 
+  const unrun = testRunnerProblems(
+    listProgramInputs().filter(
+      (file) => !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
+    ),
+    (file) => readFileSync(path.join(root, file), "utf-8"),
+  );
+
+  if (unrun.length) {
+    console.error(unrun.join("\n"));
+  }
+
   if (problems.length) {
     console.error(
       [
@@ -1063,9 +1063,14 @@ async function checkPolicy() {
     return 1;
   }
 
+  if (unrun.length) {
+    return 1;
+  }
+
   console.log(
     `${inventoryFile}: each of ${entries.length} tracked TypeScript files has the class and kind its scope names, and each outside tests/ is compiled or named`,
   );
+  console.log(`Each test file runs in CI or is in ${manualTestsFile}`);
 
   return 0;
 }

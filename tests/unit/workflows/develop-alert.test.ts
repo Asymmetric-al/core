@@ -185,11 +185,12 @@ function runAlert(state: {
 }
 
 describe("a failed run on develop reaches a person (AL-3537)", () => {
-  it("runs every hour and one at a time, may read runs and write issues and nothing else, and runs no action or repository code", () => {
+  it("runs every hour, after every landing and one at a time, may read runs and write issues and nothing else, and runs no action or repository code", () => {
     const { job, step } = alertJob();
     const document = loadWorkflowDocument(WORKFLOW);
     expect(workflowTriggers(WORKFLOW)).toEqual({
       schedule: [{ cron: "41 * * * *" }],
+      push: { branches: ["develop"] },
       workflow_dispatch: null,
     });
     expect(document.concurrency).toEqual({
@@ -301,6 +302,10 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     ["ran out of time", { conclusion: "timed_out" }],
     ["was scheduled", { event: "schedule" }],
     ["was started by hand", { event: "workflow_dispatch" }],
+    [
+      "failed three days ago, before a quiet weekend",
+      { created_at: new Date(Date.now() - 3 * 86_400_000).toISOString() },
+    ],
   ])("reports a run that %s", (_, change) => {
     expect(
       runAlert({ runs: [failedRun(1, change)], issues: [alertIssue()] }),

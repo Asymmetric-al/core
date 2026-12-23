@@ -424,20 +424,25 @@ about 88 runner-minutes for each push that finished.
   2026-12-22 were green with a failed `test-e2e` (16, 17 and 19 December).
   It stays out of the queue: a failure rate of about 3 in 100 there would
   throw out healthy entries and restart those behind them.
-- **One issue tells a person, within about an hour.** GitHub emails whoever
-  started a run, and the queue's bot starts these, seven failed `develop` runs
-  on 21 and 22 December 2026 among them. `develop-alert.yml` asks GitHub every
-  hour which runs failed in the last day and reports those its own comments do
-  not list, so a late or missed hour loses nothing. GitHub lists a pull request
-  under its head branch, a fork's too, so the alert names the events it reports
-  instead of those it leaves out. A run whose job reached its time limit stays
-  unreported: the run and its jobs both read `cancelled`, as a replaced run's
-  do, and telling them apart takes a call for each cancelled job. It finds the issue by a marker
-  in the body, as the Shadscan report does, and needs no checkout. Two faster
-  forms were rejected. The runner guard (rule R3) lets no `workflow_run`
-  workflow write. A last job in each workflow that a push starts would give
-  `ci-integration.yml` and `oracles.yml` a write permission that their tests
-  forbid, and a mistake in it could stop every merge.
+- **One issue tells a person, at the first landing or timer after the run
+  ends.** GitHub emails whoever started a run, and the queue's bot starts
+  these, seven failed `develop` runs on 21 and 22 December 2026 among them.
+  `develop-alert.yml` asks GitHub which runs failed in the last three days and
+  reports those its own comments do not list, so a late start or a quiet
+  weekend loses nothing. It has an hourly timer and also starts at each push to
+  `develop`: in its first four hours on `develop` GitHub did not start the
+  timer once while five CI Integration runs failed, and the daily timer of
+  `mirror-ci-images.yml` started 5 to 8 hours late on each of six days. GitHub
+  lists a pull request under its head branch, a fork's too, so the alert names
+  the events it reports instead of those it leaves out. A run whose job reached
+  its time limit stays unreported: the run and its jobs both read `cancelled`,
+  as a replaced run's do, and telling them apart takes a call for each
+  cancelled job. It finds the issue by a marker in the body, as the Shadscan
+  report does, and needs no checkout. Two faster forms were rejected. The
+  runner guard (rule R3) lets no `workflow_run` workflow write. A last job in
+  each workflow that a push starts would give `ci-integration.yml` and
+  `oracles.yml` a write permission that their tests forbid, and a mistake in it
+  could stop every merge.
 - **The conditions for a `develop` push inside `ci.yml` stay.** They are inert
   now, and restoring the trigger then restores the whole behaviour.
 - **Limit: a commit that bypassed the queue.** The manual run of `ci.yml` has
@@ -446,6 +451,34 @@ about 88 runner-minutes for each push that finished.
   with itself. `docs/ci.md` ("After a commit lands") says how to run them by
   hand. The queue's ruleset has no bypass actor, so this needs an
   administrator to change the settings first.
+
+### 10. Broken changes stopped earlier (AL-3450)
+
+From 22 December 07:38 UTC to 23 December 2026 the queue tested 213 groups. 128
+landed and 61 failed. Reading the logs, about 13 failed only on a test that
+passes when run again, about 14 on a genuinely broken change, and about 34 were
+good changes queued behind a broken one.
+
+- **Pull requests run the tests that name their changes.** Of the broken
+  changes, three failed a root unit test that names a file they changed and two
+  failed a test that scans all source. The search authors already run finds the
+  first kind; `SOURCE_GUARDS` adds the second. The median landed change selects
+  about five files.
+- **Rejected: Vitest's own `--changed`.** It follows every import, so one change
+  in ten selects about 300 of 2,250 files, and listing them did not finish in
+  110 seconds on a loaded workstation. It would have caught one more broken
+  change of the 14.
+- **Rejected: retries and repeat runs.** The failures that pass when run again
+  came from the order of animation frames or page loads. Forty repeats on a
+  loaded machine did not show them. A retry would have hidden one real defect.
+- **Compile errors report early.** Seven groups knew of a type or lint error
+  after 1 to 5 minutes and reported it after 12 to 25, because `ci-gate` waits
+  for the shards. The shards now wait for `typecheck` (median 1.6 minutes). They
+  still end before the slowest database job (median 19 minutes), so a passing
+  group takes no longer.
+- **The first red shard ends the others in the queue.** This reported unit
+  failures 0.5 to 6 minutes sooner. No group had failures in two shards, so
+  nothing was hidden in that period; a later group could hide one.
 
 ## Risks and trade-offs
 
@@ -458,7 +491,7 @@ about 88 runner-minutes for each push that finished.
 - The runner imports `parseCLI` from `vitest/node`. A Vitest upgrade that
   drops or changes it breaks `test:unit` loudly, never silently, and the
   runner tests check the selection through Vitest itself.
-- The matrix semantics (`needs.test-unit.result`, `fail-fast: false`) and
+- The matrix semantics (`needs.test-unit.result`, `fail-fast`) and
   the shard timings are GitHub behaviour this branch cannot run locally; the
   first pull-request run confirms them.
 - `test-e2e-smoke` runs even when `migrate` fails, spending free runner time

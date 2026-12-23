@@ -19,8 +19,11 @@ import {
   expect,
   it,
   test,
+  vi,
 } from "vitest";
 
+import { landingDigest } from "../../../../packages/api/src/auth/link-seal";
+import { doorwayOnPostgres } from "./doorway-on-postgres";
 import {
   CORE,
   digest,
@@ -1756,6 +1759,74 @@ describe.skipIf(!ADMIN_URL)(
             "update public.tenants set status = 'active' where id = $1",
             [tenantB],
           );
+        }
+      });
+    });
+
+    describe("R49b (FR-110): a press binds a link sent to an existing login only when that login is signed in", () => {
+      const unbound = ["protected_link_origin", "press_protected_link"];
+      let doorway: Awaited<ReturnType<typeof doorwayOnPostgres>>;
+
+      beforeAll(async () => {
+        doorway = await doorwayOnPostgres(f);
+      });
+
+      afterAll(() => {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+      });
+
+      it.each(["mailInvitation", "mailClaim"] as const)(
+        "%s: another account's press and a signed-out press leave the stored link as it was issued, and the recipient's press then binds it",
+        async (mail) => {
+          const recipient = await login();
+          const link = await doorway[mail](recipient);
+          const issued = await doorway.row(link);
+          expect(issued).toMatchObject({
+            status: "issued",
+            seal_version: 1,
+            landing_digest: null,
+            landing_expires_at: null,
+            redeemed_at: null,
+          });
+
+          for (const visitor of [await login(), null]) {
+            const refusal = await doorway.press(link, visitor);
+            expect(refusal.status).toBe(401);
+            expect(refusal.called).toEqual(unbound);
+            expect(refusal.landing).toEqual([]);
+            expect(refusal.page).toContain(
+              visitor ? 'name="step" value="switch"' : '<a href="/login">',
+            );
+            await expect(doorway.row(link)).resolves.toEqual(issued);
+          }
+
+          const bound = await doorway.press(link, recipient);
+          expect(bound.status).toBe(200);
+          expect(bound.landing).toHaveLength(1);
+          expect(bound.called).toEqual([
+            ...unbound,
+            "press_protected_link",
+            "open_protected_landing",
+          ]);
+          await expect(doorway.row(link)).resolves.toMatchObject({
+            status: "redeemed",
+            seal_version: 2,
+            landing_digest: `\\x${landingDigest(bound.landing[0] ?? "").toString("hex")}`,
+          });
+        },
+      );
+
+      it("binds a new person's invitation, whose login still awaits its confirmation, whoever is signed in in that browser", async () => {
+        for (const visitor of [await login(), null]) {
+          const link = await doorway.mailInvitation(
+            await login({ confirmed: false }),
+          );
+
+          const bound = await doorway.press(link, visitor);
+          expect(bound.status).toBe(200);
+          expect(bound.page).toContain('name="password"');
+          await expect(doorway.status(link)).resolves.toBe("redeemed");
         }
       });
     });

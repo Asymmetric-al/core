@@ -2333,6 +2333,70 @@ describe("NativeCollectionGrid", () => {
     });
   });
 
+  describe("the Site column", () => {
+    const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
+
+    const siteField = {
+      name: "site",
+      type: "relationship",
+      relationTo: "site-presentations",
+      label: "Site",
+    } satisfies NativeCollectionGridProps["fields"][number];
+
+    const fields: NativeCollectionGridProps["fields"] = [
+      { name: "title", type: "text", label: "Title" },
+      siteField,
+    ];
+
+    async function renderSites(list: { id: string; label: string }[]) {
+      const fetchMock = vi.fn(async () => Response.json({ sites: list }));
+      vi.stubGlobal("fetch", fetchMock);
+      const view = setup({ fields });
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        { ...column("site", "Site", "relationship", true), field: siteField },
+      ];
+      view.rerender(
+        <NativeCollectionGrid
+          title="Pages"
+          useAsTitle="title"
+          hasDrafts
+          listPath="/web-studio/collections/pages"
+          fields={fields}
+          bulk={pagesBulk}
+        />,
+      );
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/api/web-studio/sites",
+          expect.objectContaining({ credentials: "include" }),
+        ),
+      );
+      await act(async () => {});
+
+      return within(screen.getByRole("region", { name: "Pages" }))
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent?.trim());
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("is left out when the organization has one Site", async () => {
+      await expect(
+        renderSites([{ id: SITE, label: "give.example.org" }]),
+      ).resolves.not.toContain("Site");
+    });
+
+    it("is offered when the organization has several", async () => {
+      await expect(
+        renderSites([
+          { id: SITE, label: "give.example.org" },
+          { id: "7b2e4d3f-1e5c-4d9b-8f80-2c3d4e5f6071", label: "Site 2" },
+        ]),
+      ).resolves.toContain("Site");
+    });
+  });
+
   it("keeps the table at 1024 when the visible columns fit the panel", () => {
     // The 1024 capture: the list panel is about 743px wide beside the rail.
     const rect = vi

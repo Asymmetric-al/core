@@ -129,7 +129,7 @@ test("shows the signed-in missionary instead of a placeholder identity", async (
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
   await expect(
     within(sidebar).findByRole("button", {
-      name: "Account menu for Jordan Hale",
+      name: "Account menu for JH Jordan Hale jordan@example.org",
     }),
   ).resolves.toBeTruthy();
   expect(within(sidebar).queryByText("User Name")).toBeNull();

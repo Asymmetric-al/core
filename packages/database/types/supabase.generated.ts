@@ -1121,6 +1121,121 @@ export type Database = {
           },
         ];
       };
+      contribution_dating_facts: {
+        Row: {
+          corrected_by_assignment_id: string | null;
+          corrected_by_user_id: string | null;
+          correction_reason: string | null;
+          currency: string;
+          delivery_basis: string;
+          evidence_ref: string | null;
+          gift_date: string;
+          gift_method: string | null;
+          id: string;
+          idempotency_key: string;
+          legal_entity_id: string;
+          policy_digest: string | null;
+          policy_identity: string | null;
+          policy_version: number | null;
+          posted_gift_id: string;
+          resolved_at: string;
+          revision: number;
+          settlement_at: string | null;
+          source_digest: string;
+          supersedes_dating_fact_id: string | null;
+          tax_year: number;
+          tenant_id: string;
+          time_zone: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          corrected_by_assignment_id?: string | null;
+          corrected_by_user_id?: string | null;
+          correction_reason?: string | null;
+          currency: string;
+          delivery_basis: string;
+          evidence_ref?: string | null;
+          gift_date: string;
+          gift_method?: string | null;
+          id?: string;
+          idempotency_key: string;
+          legal_entity_id: string;
+          policy_digest?: string | null;
+          policy_identity?: string | null;
+          policy_version?: number | null;
+          posted_gift_id: string;
+          resolved_at?: string;
+          revision?: number;
+          settlement_at?: string | null;
+          source_digest: string;
+          supersedes_dating_fact_id?: string | null;
+          tax_year: number;
+          tenant_id: string;
+          time_zone?: string | null;
+        };
+        Update: {
+          corrected_by_assignment_id?: string | null;
+          corrected_by_user_id?: string | null;
+          correction_reason?: string | null;
+          currency?: string;
+          delivery_basis?: string;
+          evidence_ref?: string | null;
+          gift_date?: string;
+          gift_method?: string | null;
+          id?: string;
+          idempotency_key?: string;
+          legal_entity_id?: string;
+          policy_digest?: string | null;
+          policy_identity?: string | null;
+          policy_version?: number | null;
+          posted_gift_id?: string;
+          resolved_at?: string;
+          revision?: number;
+          settlement_at?: string | null;
+          source_digest?: string;
+          supersedes_dating_fact_id?: string | null;
+          tax_year?: number;
+          tenant_id?: string;
+          time_zone?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "contribution_dating_facts_gift_fk";
+            columns: [
+              "tenant_id",
+              "posted_gift_id",
+              "legal_entity_id",
+              "currency",
+            ];
+            isOneToOne: false;
+            referencedRelation: "posted_gifts";
+            referencedColumns: [
+              "tenant_id",
+              "id",
+              "legal_entity_id",
+              "currency",
+            ];
+          },
+          {
+            foreignKeyName: "contribution_dating_facts_supersedes_fk";
+            columns: [
+              "tenant_id",
+              "posted_gift_id",
+              "supersedes_dating_fact_id",
+            ];
+            isOneToOne: false;
+            referencedRelation: "contribution_dating_facts";
+            referencedColumns: ["tenant_id", "posted_gift_id", "id"];
+          },
+          {
+            foreignKeyName: "contribution_dating_facts_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       contribution_notification_events: {
         Row: {
           action_type: string;
@@ -4342,10 +4457,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "email_suppressions_group_id_fkey";
-            columns: ["group_id"];
+            columns: ["tenant_id", "group_id"];
             isOneToOne: false;
             referencedRelation: "email_suppression_groups";
-            referencedColumns: ["id"];
+            referencedColumns: ["tenant_id", "id"];
           },
           {
             foreignKeyName: "email_suppressions_tenant_id_fkey";
@@ -7873,6 +7988,60 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "missionaries";
             referencedColumns: ["tenant_id", "id", "legal_entity_id"];
+          },
+        ];
+      };
+      imports_migration_deletion_log: {
+        Row: {
+          artifact_id: string;
+          artifact_retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          deleted_at: string;
+          environment: string;
+          id: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          rule_version: number;
+          size_bytes: number;
+          tenant_id: string;
+          verification_result: string;
+          verified_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          artifact_id: string;
+          artifact_retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          deleted_at: string;
+          environment: string;
+          id?: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          rule_version: number;
+          size_bytes: number;
+          tenant_id: string;
+          verification_result: string;
+          verified_at: string;
+        };
+        Update: {
+          artifact_id?: string;
+          artifact_retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          deleted_at?: string;
+          environment?: string;
+          id?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          rule_version?: number;
+          size_bytes?: number;
+          tenant_id?: string;
+          verification_result?: string;
+          verified_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_deletion_log_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
           },
         ];
       };
@@ -21770,6 +21939,17 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      staff_giving_months: {
+        Args: { p_from_month?: string | null; p_to_month?: string | null };
+        Returns: {
+          currency: string;
+          designated_cents: number;
+          designated_gift_count: number;
+          fee_cover_cents: number;
+          month_start: string;
+          ready: boolean;
+        }[];
+      };
       staff_giving_report: {
         Args: {
           p_after_key?: string | null;
@@ -21800,6 +21980,14 @@ export type Database = {
           donation_id: string;
           gift_id: string;
           source: string;
+        }[];
+      };
+      staff_home_counts: {
+        Args: { p_tenant_id: string };
+        Returns: {
+          active_fund_count: number;
+          crm_record_count: number;
+          missionary_count: number;
         }[];
       };
       staff_post_authors: {
@@ -22754,6 +22942,16 @@ export type Database = {
         | "financial"
         | "care"
         | "security";
+      imports_migration_retention_class:
+        | "final_export"
+        | "superseded_export"
+        | "run_staging"
+        | "unfinished_upload"
+        | "import_draft"
+        | "import_file"
+        | "reversal_prior_values"
+        | "plan_edit_cell_values"
+        | "run_evidence";
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -22917,6 +23115,17 @@ export const Constants = {
         "financial",
         "care",
         "security",
+      ],
+      imports_migration_retention_class: [
+        "final_export",
+        "superseded_export",
+        "run_staging",
+        "unfinished_upload",
+        "import_draft",
+        "import_file",
+        "reversal_prior_values",
+        "plan_edit_cell_values",
+        "run_evidence",
       ],
     },
   },
