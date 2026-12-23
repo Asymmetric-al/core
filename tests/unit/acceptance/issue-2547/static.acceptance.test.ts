@@ -65,6 +65,15 @@ describe("#2547 the browser cannot continue a chunk", () => {
     expect(importersOf(sources, [SERVE])).toEqual([ROUTE]);
   });
 
+  it("serves the chunk continuation from the workflow endpoint", () => {
+    const [, served = ""] =
+      /const functions = \[([^\]]*)\]/.exec(read(SERVE)) ?? [];
+
+    expect(served.split(",").map((name) => name.trim())).toContain(
+      "chunkContinuation",
+    );
+  });
+
   it("would find a route that imports the driver", () => {
     const route = "apps/admin/app/api/continue/route.ts";
 
