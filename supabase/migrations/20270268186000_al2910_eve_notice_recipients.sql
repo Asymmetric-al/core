@@ -31,7 +31,7 @@
 --
 -- Recovery. The file runs again unchanged: every statement is CREATE OR
 -- REPLACE, COMMENT, or a GRANT, REVOKE or role change of its own, and none
--- changes a row. If it committed and only the ledger row 20270268162000 is
+-- changes a row. If it committed and only the ledger row 20270268186000 is
 -- missing, this read-only check answers true:
 -- Check begins
 -- SELECT bool_and(strpos(p.prosrc, w.word) > 0)
