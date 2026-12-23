@@ -166,6 +166,20 @@ const cases: Case[] = [
     clean: "packages/api/tests/unit/helpers/publish.ts",
   },
   {
+    scope: "provider mail sender (packages)",
+    rule: imports,
+    fail: "packages/api/src/giving/sender.ts",
+    count: 9,
+    clean: "packages/api/src/email/gateway-core.ts",
+  },
+  {
+    scope: "provider mail sender (route handlers)",
+    rule: imports,
+    fail: "apps/admin/app/api/sender/route.ts",
+    count: 9,
+    clean: "packages/email/resend/sdk.ts",
+  },
+  {
     scope: "fulfilSitePublish (UI-layer unit test)",
     rule: imports,
     fail: "apps/admin/features/publish.test.tsx",
