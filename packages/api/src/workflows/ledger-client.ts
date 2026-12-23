@@ -28,6 +28,16 @@ export interface WorkflowClaimsClient {
     Command<"release_workflow_work_claim">;
 }
 
+export interface ChunkClaimClient {
+  rpc: Command<"claim_workflow_chunk">;
+}
+
+export interface ChunkLeaseClient {
+  rpc: Command<"claim_workflow_chunk"> &
+    Command<"renew_workflow_chunk"> &
+    Command<"complete_workflow_chunk">;
+}
+
 type Ledger = "workflow_dispatch_requests";
 
 type Messages = "email_inbound_messages";
@@ -56,14 +66,18 @@ interface LedgerRead<Row> {
       | "workflow_name"
       | "subject_id"
       | "subject_type"
+      | "status"
       | "tenants.status",
     value: string,
   ) => LedgerRead<Row>;
   in: (column: "status", values: string[]) => LedgerRead<Row>;
-  lte: (column: "next_attempt_at", value: string) => LedgerRead<Row>;
+  lte: (
+    column: "next_attempt_at" | "lease_expires_at",
+    value: string,
+  ) => LedgerRead<Row>;
   neq: (column: "workflow_name", value: string) => LedgerRead<Row>;
   order: (
-    column: "next_attempt_at" | "created_at",
+    column: "next_attempt_at" | "created_at" | "lease_expires_at",
     options: { ascending: boolean },
   ) => Ordered<Row, "id">;
   single: () => Query<Row>;
@@ -206,6 +220,9 @@ export interface InboundStoreClient {
 export interface WorkflowReader<Table extends keyof RecoveryTables> {
   from: <Name extends Table>(table: Name) => RecoveryTables[Name];
 }
+
+export interface ChunkRecoveryClient
+  extends ChunkClaimClient, WorkflowReader<Ledger> {}
 
 export interface WorkflowLedgerClient extends WorkflowReader<
   keyof LedgerTables
