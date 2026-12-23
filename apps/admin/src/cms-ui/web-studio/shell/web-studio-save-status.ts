@@ -119,6 +119,14 @@ export const STALE_SAVE = decided({
 
 export const ENDED_SCOPE = decided({ kind: "ended", noticed: true });
 
+export function readFinalRefusal(key: string): SaveResult | null {
+  const outcome = statuses.get(key)?.outcome;
+
+  return outcome?.kind === "ended" || outcome?.kind === "stopped"
+    ? decided(outcome)
+    : null;
+}
+
 const RETRIED_CLIENT_STATUSES = new Set([408, 425, 429]);
 
 const STOP_REASONS = new Map<number, SaveStopReason>([

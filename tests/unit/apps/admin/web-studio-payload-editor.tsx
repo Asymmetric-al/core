@@ -43,6 +43,13 @@ export const TENANT = "44444444-4444-4444-8444-444444444444";
 export const OPENED = "2026-12-01T08:00:00.000Z";
 export const PERSON = "00000000-0000-4000-8000-0000000000c1";
 
+const ALL_ALLOWED = {
+  create: true,
+  fields: true,
+  read: true,
+  update: true,
+} as const;
+
 const SITE = "33333333-3333-4333-8333-333333333333";
 
 type StudioUser = NonNullable<
@@ -235,6 +242,10 @@ function studioNetwork() {
 
         if (method === "GET") {
           return Response.json({ docs: [] });
+        }
+
+        if (pathname.includes("/access/")) {
+          return Response.json(ALL_ALLOWED);
         }
 
         saves.push(save);
@@ -434,12 +445,7 @@ function Editor({
           id={isNew ? undefined : DOC}
           collectionSlug={collection}
           currentEditor={studioUser()}
-          docPermissions={{
-            create: true,
-            fields: true,
-            read: true,
-            update: true,
-          }}
+          docPermissions={ALL_ALLOWED}
           hasPublishedDoc={false}
           hasPublishPermission
           hasSavePermission

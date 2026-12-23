@@ -18,6 +18,7 @@ import {
   ENDED_SCOPE,
   fieldRefusalSchema,
   LOST_ANSWER,
+  readFinalRefusal,
   readSaveResult,
   refuseSave,
   settleSave,
@@ -158,8 +159,10 @@ export function sendDocumentSave(
   return afterPendingSave(key, async () => {
     const loaded = readLoadedSave(key);
 
-    if (autosave && loaded?.conflict) {
-      settleSave(key, attempt, STALE_SAVE);
+    const refusal = loaded?.conflict ? STALE_SAVE : readFinalRefusal(key);
+
+    if (autosave && refusal) {
+      settleSave(key, attempt, refusal);
 
       return Response.json({ errors: [] }, { status: 409 });
     }

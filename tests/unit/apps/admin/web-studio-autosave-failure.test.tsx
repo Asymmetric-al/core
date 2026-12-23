@@ -4,6 +4,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import {
+  asksBeforeUnload,
   closeStudio,
   connectStudio,
   disconnected,
@@ -183,16 +184,18 @@ describe("FR-88: an autosave that fails is shown", () => {
   });
 });
 
+const refusals = [
+  ["401", failed(401), "Your session has ended."],
+  ["403", failed(403), "You don't have access to save this."],
+  ["404", failed(404), "This is no longer here."],
+  ["409 for a newer save", stale, "a newer version was saved"],
+  ["413", failed(413), "This is too large to save."],
+  ["423", failed(423), "Someone else is editing this."],
+  ["418", failed(418), "The server refused this save."],
+] as const;
+
 describe("FR-88: a refused save is never repeated", () => {
-  it.each([
-    ["401", failed(401), "Your session has ended."],
-    ["403", failed(403), "You don't have access to save this."],
-    ["404", failed(404), "This is no longer here."],
-    ["409 for a newer save", stale, "a newer version was saved"],
-    ["413", failed(413), "This is too large to save."],
-    ["423", failed(423), "Someone else is editing this."],
-    ["418", failed(418), "The server refused this save."],
-  ])(
+  it.each(refusals)(
     "sends nothing more after a %s, past a minute and back online, and says why",
     async (_name, answer, reason) => {
       await openStudioEditor();
@@ -214,6 +217,41 @@ describe("FR-88: a refused save is never repeated", () => {
       ).toBeNull();
     },
   );
+
+  it.each(refusals)(
+    "stays stopped when the person types again after a %s",
+    async (_name, answer, reason) => {
+      await openStudioEditor();
+      network.answers.push(answer);
+      await typeAndWait("One");
+      const shown = toasts();
+      type("title", "Two");
+      await pass(5000);
+
+      expect(titles()).toEqual(["One"]);
+      expect(state().autosave[0]).toBe("Stopped");
+      expect(state().autosave[1]).toContain(reason);
+      expect(state().badge).toBe("Not saved");
+      expect(asksBeforeUnload()).toBe(true);
+      expect(toasts()).toEqual(shown);
+    },
+  );
+
+  it("sends a Save Draft the person asks for, and autosaves again once it is accepted", async () => {
+    await openStudioEditor();
+    network.answers.push(failed(413));
+    await typeAndWait("One");
+    type("title", "Two");
+    await pass(5000);
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+    await pass(1000);
+
+    expect(titles()).toEqual(["One", "Two"]);
+    expect(state().autosave[0]).not.toBe("Stopped");
+
+    await typeAndWait("Three");
+    expect(titles()).toEqual(["One", "Two", "Three"]);
+  });
 });
 
 describe("FR-88: a save whose answer was lost", () => {
