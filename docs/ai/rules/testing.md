@@ -513,6 +513,13 @@ npx playwright show-report
   `page.waitForTimeout` fixed sleeps. Fixed sleeps hide race conditions and
   slow CI without improving signal.
 - After an assertion already polls for readiness, do not add a redundant sleep.
+- A sign-out can start two page loads: its own, and the session guard's reload.
+  The later one cancels the earlier. `page.waitForURL`, and `toHaveURL` given a
+  function or a `URLPattern`, fail at the first cancelled load, and the
+  `toHaveURL` message then quotes the full timeout as if it had waited. Give
+  `expect(page).toHaveURL` text or a regular expression there, which keeps
+  checking until the timeout. `tests/unit/e2e/e2e-flake-guards.test.ts` fails if
+  the check right after a click on Sign out or Log out can stop early.
 - CI enables Playwright retries (`retries: 2` when `CI=1`); keep specs
   idempotent so retries remain meaningful. A Playwright run whose config
   attaches the shared summary reporter
