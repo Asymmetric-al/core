@@ -802,7 +802,7 @@ export function DonorHistoryView({
   const filteredTransactions = useMemo(() => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
 
-    return yearTransactions
+    return [...yearTransactions, ...transactions.filter((t) => !t.date)]
       .filter((t) => {
         const matchesSearch =
           normalizedSearch.length === 0 ||
@@ -819,9 +819,10 @@ export function DonorHistoryView({
       })
       .sort(
         (a, b) =>
+          Number(!a.date) - Number(!b.date) ||
           makeDisplayDate(b.date).getTime() - makeDisplayDate(a.date).getTime(),
       );
-  }, [searchTerm, yearTransactions, typeFilter, statusFilter]);
+  }, [searchTerm, transactions, yearTransactions, typeFilter, statusFilter]);
 
   return (
     <div

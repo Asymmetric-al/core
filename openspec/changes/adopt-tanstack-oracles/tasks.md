@@ -72,6 +72,11 @@ section 6 the second, section 7 the third.
 - [ ] 8.1 Required checks green on the exact head of each pull request, read from GitHub.
 - [ ] 8.2 Report what was implemented, what each oracle establishes and does not, how each check was shown to reject a wrong answer, what passed, and what stays open.
 
+## 9. Upgrade to 0.0.9 (#3587)
+
+- [x] 9.1 Move both pins and the lockfile, the router skill and its provenance, the lint preset, the replay line and the gap gate (design D17); verify with the three oracle commands, `bunx vitest run tests/unit/docs` and `bun run lint:residual`.
+- [x] 9.2 Compare every judged change of the gap check before and after by its key; verify that each change the gate judged is still judged, with its outcome. Measured on GitHub at `a1254a2a21`: the same 1,168 changes in `packages/api` and 137 in `packages/auth`, with 552 and 131 noticed by a law before and after. The 24 that D17 names have a new outcome and stay open.
+
 ## Follow-up (not in this change)
 
 - Promote the gap workflow to a required check when the owner rules (design Q3).

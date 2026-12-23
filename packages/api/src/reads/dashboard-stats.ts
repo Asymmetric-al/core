@@ -5,10 +5,7 @@ import {
   mapContributionAdjustmentRow,
 } from "../admin/contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
-import {
-  deriveSharedGiftDate,
-  normalizeSharedPaymentStatus,
-} from "../admin/contribution-shared/row-contract";
+import { normalizeSharedPaymentStatus } from "../admin/contribution-shared/row-contract";
 import { loadPostedEffectiveLinesForStaff } from "../shared/line-based-gifts";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -445,7 +442,7 @@ function buildGivingTrend(
       continue;
     }
 
-    const giftDate = new Date(deriveSharedGiftDate(row));
+    const giftDate = new Date(row.gift_date || row.created_at || "");
 
     if (Number.isNaN(giftDate.getTime())) {
       throw new TypeError("A settled gift has an unreadable gift date.");

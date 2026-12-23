@@ -276,7 +276,11 @@ describe("workflow summary notification overrides", () => {
 
 const policyRead = `GET /rest/v1/workflow_notification_policies?select=overrides&tenant_id=eq.${administrator.tenantId}`;
 
-async function mounted(policy: Response, caller: Caller = administrator) {
+async function mounted(
+  policy: Response,
+  caller: Caller = administrator,
+  summaryResponse = Response.json(rows),
+) {
   const reads: string[] = [];
 
   const transport = vi.fn(
@@ -288,7 +292,7 @@ async function mounted(policy: Response, caller: Caller = administrator) {
       }
 
       if (url.pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
-        return Response.json(rows);
+        return summaryResponse;
       }
 
       throw new Error("Unexpected workflow request");
@@ -314,6 +318,65 @@ async function mounted(policy: Response, caller: Caller = administrator) {
 describe("mounted workflow summaries", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("shows current attachment facts separately from the unconfirmed result of a historical retry", async () => {
+    const inbound = {
+      ...rows[0],
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      state: "processing",
+    };
+
+    const { response } = await mounted(
+      Response.json([]),
+      administrator,
+      Response.json([
+        {
+          ...inbound,
+          last_error_code: "attachment_retry_unconfirmed_available",
+        },
+        { ...inbound, last_error_code: "attachment_retry_unconfirmed_none" },
+        { ...inbound, last_error_code: "attachment_retry_unconfirmed" },
+        { ...inbound, last_error_code: "workflow_execution_failed" },
+        { ...inbound, last_error_code: null },
+        { ...rows[0], last_error_code: "attachment_retry_unconfirmed" },
+      ]),
+    );
+
+    expect(response.status).toBe(200);
+    const result = workflowSummariesAnswerSchema.parse(await response.json());
+
+    expect(result.summaries).toMatchObject([
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          level: "visible",
+          reason: "Retry outcome unknown. Attachments are available now.",
+        },
+      },
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          reason:
+            "Retry outcome unknown. The latest check found no attachments.",
+        },
+      },
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          reason: "No result was recorded for this attachment retry.",
+        },
+      },
+      { state: "processing", lastErrorCode: "workflow_execution_failed" },
+      { state: "processing", lastErrorCode: null },
+      { state: "failed", lastErrorCode: "attachment_retry_unconfirmed" },
+    ]);
+    expect(result.counts).toEqual({ urgent: 1, visible: 5 });
   });
 
   it("applies the caller's tenant policy before counting notifications", async () => {

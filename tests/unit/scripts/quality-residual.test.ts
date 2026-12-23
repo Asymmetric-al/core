@@ -235,7 +235,7 @@ test.each(["admin", "donor", "missionary"])(
 const unit = 'import {test} from "vitest"; test("example",()=>true);';
 
 const property =
-  'import {oracleProperty} from "@tanstack/oracles"; oracleProperty({model: ({now})=>now, check: (expected, actual) => expected === actual});';
+  'import {oracleProperty} from "@tanstack/oracles"; oracleProperty({owns: ["src/law.ts#law"], model: ({now})=>now, check: (expected, actual) => expected === actual});';
 
 const oracles = [
   [
@@ -254,6 +254,7 @@ const oracles = [
     'import fc from "fast-check"; fc.assert(fc.property(fc.integer(), Number.isInteger));',
     property,
   ],
+  ["owns", property.replace('owns: ["src/law.ts#law"], ', ""), property],
   ["pure-model", property.replace("=>now", "=>Date.now()"), property],
   [
     "replayable-seed",

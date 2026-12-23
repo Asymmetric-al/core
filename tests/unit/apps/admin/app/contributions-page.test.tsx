@@ -1761,6 +1761,10 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       { queryKey: ADMIN_CRM_RECORDS_QUERY_KEY_VALUE },
       { throwOnError: false },
     );
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: ["admin", "gift-deductibility"] },
+      { throwOnError: false },
+    );
   });
 
   it("propagates throwOnError so refresh failures can surface to callers", async () => {
@@ -1771,7 +1775,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       throwOnError: true,
     });
 
-    expect(invalidate).toHaveBeenCalledTimes(5);
+    expect(invalidate).toHaveBeenCalledTimes(6);
 
     for (const call of invalidate.mock.calls) {
       expect(call[1]).toEqual({ throwOnError: true });
