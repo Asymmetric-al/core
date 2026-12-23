@@ -72,6 +72,7 @@ import {
   closeOrganizationFund,
   createOrganizationFund,
   errorText,
+  fundLabel,
   isNoAccessError,
   loadOrganizationFunds,
   setOrganizationFundCode,
@@ -80,6 +81,7 @@ import {
   updateOrganizationFund,
 } from "./funds-api";
 import type {
+  FundKind,
   FundRestrictionClass,
   FundVisibility,
   OrganizationFund,
@@ -90,7 +92,15 @@ import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/
 const TITLE = "Funds";
 
 const DESCRIPTION =
-  "Your organization’s own funds: what donors see about each, and the shortcuts staff use.";
+  "Every fund a gift can name, what donors see about your organization’s own funds, and the shortcuts staff use.";
+
+const KIND_LABELS: Record<FundKind, string> = {
+  organization: "Organization fund",
+  missionary: "Missionary fund",
+  project: "Project fund",
+  campaign: "Campaign",
+  other: "Other fund",
+};
 
 const VISIBILITY_LABELS: Record<FundVisibility, string> = {
   listed: "Listed publicly",
@@ -706,7 +716,7 @@ function CloseFundDialog({
     runDetached(
       submission.run(
         () => closeOrganizationFund(fund.id, reason.trim()),
-        `${fund.name} is closed.`,
+        `${fundLabel(fund)} is closed.`,
       ),
     );
   };
@@ -723,22 +733,38 @@ function CloseFundDialog({
       <AlertDialogContent scrollable initialFocus={titleRef}>
         <AlertDialogHeader>
           <AlertDialogTitle ref={titleRef} tabIndex={-1}>
-            Close <span className="wrap-anywhere">{fund.name}</span>?
+            Close <span className="wrap-anywhere">{fundLabel(fund)}</span>?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            <strong>You can’t reopen this fund here.</strong> Closing hides it
-            from donors and stops new gifts.
+            <strong>Closing can’t be undone.</strong> You can’t reopen this
+            fund, and no new gift can name it.
+            {fund.fund_kind === "missionary" ? null : (
+              <>
+                {" "}
+                Its code is{" "}
+                <span className="wrap-anywhere">{fund.fund_code}</span>.
+              </>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
           <li>
             Gifts already in progress can still go through. Past gifts stay in
-            Reports.
+            Reports, and their receipts and corrections keep working.
           </li>
-          <li>Closing removes any shortcut from Home, Reports and search.</li>
+          {fund.fund_kind === "missionary" ? (
+            <li>
+              Gifts made on the page of {fund.name} name the worker and not this
+              fund, so they go on.
+            </li>
+          ) : null}
+          {fund.fund_kind === "organization" ? (
+            <li>Closing removes any shortcut from Home, Reports and search.</li>
+          ) : null}
           <li>
-            Active monthly gifts or unallocated monthly payments can block
-            closure.
+            You can’t close a fund yet while it has an active monthly gift,
+            money still to collect, or monthly money that nobody has allocated
+            yet.
           </li>
           <li>{WEB_STUDIO_WARNING}</li>
         </ul>
@@ -919,9 +945,17 @@ function ShortcutsSection({
 }
 
 function fundFacts(fund: OrganizationFund) {
+  const openLabel =
+    fund.fund_kind === "organization" || fund.public_visibility === "hidden"
+      ? VISIBILITY_LABELS[fund.public_visibility]
+      : "Open";
+
   return [
-    RESTRICTION_CLASS_LABELS[fund.restriction_class],
-    fund.is_active ? VISIBILITY_LABELS[fund.public_visibility] : "Closed",
+    KIND_LABELS[fund.fund_kind],
+    fund.restriction_class
+      ? RESTRICTION_CLASS_LABELS[fund.restriction_class]
+      : "Restriction: Not recorded",
+    fund.is_active ? openLabel : "Closed",
     fund.is_active && fund.shortcut_rank !== null
       ? `Pinned ${fund.shortcut_rank}`
       : null,
@@ -971,12 +1005,11 @@ function FundsSection({
           Six funds are pinned. Unpin one to pin another.
         </p>
       ) : null}
-      <ul
-        aria-label="Organization funds"
-        className="flex flex-col gap-3 wrap-anywhere"
-      >
+      <ul aria-label="All funds" className="flex flex-col gap-3 wrap-anywhere">
         {funds.map((fund) => {
           const pinned = shortcuts.pinnedIds.includes(fund.id);
+          const ownFund = fund.fund_kind === "organization";
+          const label = fundLabel(fund);
 
           return (
             <Item key={fund.id} variant="outline" render={<li />}>
@@ -989,35 +1022,39 @@ function FundsSection({
                   Code: {fund.fund_code}
                   {fund.fund_code_fixed ? " (can no longer change)" : null}
                 </p>
-                <p className="text-sm break-words text-muted-foreground">
-                  {fund.public_note ?? "No public note."}
-                </p>
+                {ownFund || fund.public_note ? (
+                  <p className="text-sm break-words text-muted-foreground">
+                    {fund.public_note ?? "No public note."}
+                  </p>
+                ) : null}
                 <p className="text-sm break-words text-muted-foreground">
                   {fundReceiveText(fund)}
                 </p>
               </ItemContent>
               <ItemActions className="max-w-full flex-wrap">
+                {ownFund ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Edit ${label}`}
+                    onClick={() => setDialog({ kind: "edit", fundId: fund.id })}
+                  >
+                    Edit
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  aria-label={`Edit ${fund.name}`}
-                  onClick={() => setDialog({ kind: "edit", fundId: fund.id })}
-                >
-                  Edit
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`What donors receive: ${fund.name}`}
+                  aria-label={`What donors receive: ${label}`}
                   onClick={() =>
                     setDialog({ kind: "deductibility", fundId: fund.id })
                   }
                 >
                   What donors receive
                 </Button>
-                {fund.is_active ? (
+                {fund.is_active && ownFund ? (
                   <>
                     <Button
                       type="button"
@@ -1042,22 +1079,24 @@ function FundsSection({
                         Pin
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Close ${fund.name}`}
-                      onClick={() =>
-                        setDialog({ kind: "close", fundId: fund.id })
-                      }
-                    >
-                      <TriangleAlert
-                        aria-hidden="true"
-                        className="text-destructive"
-                      />
-                      Close
-                    </Button>
                   </>
+                ) : null}
+                {fund.is_active ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Close ${label}`}
+                    onClick={() =>
+                      setDialog({ kind: "close", fundId: fund.id })
+                    }
+                  >
+                    <TriangleAlert
+                      aria-hidden="true"
+                      className="text-destructive"
+                    />
+                    Close
+                  </Button>
                 ) : null}
               </ItemActions>
             </Item>

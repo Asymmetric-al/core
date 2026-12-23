@@ -44,6 +44,18 @@ Every create, edit, visibility change, shortcut-pin change, and close of an orga
 - WHEN a signed-in user attempts a direct table write to `public.funds` or an administrator attempts to delete a fund with gift history
 - THEN the database rejects the direct write and the governed command refuses deletion of any fund with history
 
+### Requirement: Staff See And Close Every Kind Of Fund
+
+Mission Control MUST list every fund but the ones Core uses itself. The governed close command MUST close missionary, project, campaign and other funds too, and MUST refuse a fund Core uses itself. Creating, editing, visibility, codes and shortcuts stay with organization-level funds.
+
+#### Scenario: Staff see and close every kind of fund
+
+- GIVEN an organization with organization-level, missionary, project, campaign and other funds
+- WHEN an administrator opens Funds
+- THEN every fund but the ones Core uses itself is listed with its kind, and a fund of another kind shows its restriction as not recorded
+- AND a missionary fund carries the worker's staff name and its fund code, never the stored fund name
+- AND every open fund can be closed with a reason
+
 ### Requirement: Every Fund Has A Stable Code
 
 The fund ID or the ministry assignment ID is what Phase 13 calls the Designation, and the fund's code is its readable, stable name. Every row of `public.funds` MUST have a `fund_code` that is unique in its organization. The code is 1 to 64 characters of `a-z`, `0-9`, `.`, `_`, `:` and `-`, and starts with a letter or a number. A new fund MUST get a code made only from its own ID, whoever inserts it.

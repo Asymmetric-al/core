@@ -275,6 +275,10 @@ function profileRpc(
     return { data: [], error: null };
   }
 
+  if (name === "donor_own_news_opt_out") {
+    return { data: false, error: null };
+  }
+
   throw new Error(`Unexpected profile RPC: ${name}`);
 }
 

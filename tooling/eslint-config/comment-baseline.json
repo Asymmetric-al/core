@@ -495,7 +495,7 @@
   "packages/api/src/donor-portal/settings-patch.ts": 1,
   "packages/api/src/editor-images/key.ts": 1,
   "packages/api/src/email/address.ts": 1,
-  "packages/api/src/email/consent.ts": 12,
+  "packages/api/src/email/consent.ts": 11,
   "packages/api/src/email/settings-store.ts": 1,
   "packages/api/src/email/webhooks/resend.ts": 7,
   "packages/api/src/eve/admin-memory/route.ts": 2,

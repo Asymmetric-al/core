@@ -55,6 +55,7 @@ export type DonorPortalDonorRow = {
   preferred_language: string | null;
   do_not_contact: boolean | null;
   do_not_email: boolean | null;
+  news_opt_out?: boolean;
   has_active_pledge: boolean | null;
   stripe_customer_id?: string | null;
   stripe_customer_configured?: boolean;
@@ -145,6 +146,7 @@ export type DonorPortalSnapshot = {
     preferredLanguage: string;
     doNotContact: boolean;
     doNotEmail: boolean;
+    newsOptOut: boolean;
     givingPreferences: JsonRecord;
     stripeCustomerConfigured: boolean;
     address: DonorPortalAddress | null;
@@ -1143,6 +1145,7 @@ export function buildDonorPortalSnapshot(input: {
       preferredLanguage: input.donor.preferred_language || "en",
       doNotContact: Boolean(input.donor.do_not_contact),
       doNotEmail: Boolean(input.donor.do_not_email),
+      newsOptOut: input.donor.news_opt_out === true,
       givingPreferences: input.donor.giving_preferences ?? {},
       stripeCustomerConfigured: Boolean(
         input.donor.stripe_customer_configured ??
