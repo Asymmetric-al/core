@@ -6,6 +6,7 @@ import {
   useDonorPortalSnapshot,
 } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -955,10 +956,7 @@ export function DonorHistoryView({
           {!transactionsQuery.isLoading && (
             <div className="text-sm text-muted-foreground">
               {donorName && <p>Giving activity for {donorName}.</p>}
-              <p>
-                Checks and bank transfers received after the latest import
-                appear here once your organization records or imports them.
-              </p>
+              <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
             </div>
           )}
           <HistoryTransactionsCard

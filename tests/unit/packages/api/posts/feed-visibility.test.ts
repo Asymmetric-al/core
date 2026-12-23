@@ -281,6 +281,69 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
   });
 });
 
+describe("AL-3338 UI-002: a missionary's own published updates are their worker's and their own, as their drafts are", () => {
+  it("scopes scope=own published reads to the caller's worker and login, like drafts", async () => {
+    caller.role = "missionary";
+    const response = await GET(request("?status=published&scope=own"));
+
+    expect(response.status).toBe(200);
+    expect(s.sessionCalls).toContainEqual([
+      "rpc",
+      "missionary_own_workspace_record",
+      expect.anything(),
+    ]);
+    expect(s.sessionCalls).toContainEqual(["eq", "tenant_id", tenant]);
+    expect(s.sessionCalls).toContainEqual(["eq", "status", "published"]);
+    expect(s.sessionCalls).toContainEqual([
+      "eq",
+      "ministry_assignment_id",
+      "worker-1",
+    ]);
+    expect(s.sessionCalls).toContainEqual(["eq", "author_user_id", userId]);
+  });
+
+  it("keeps the one update read by id under the same own scope", async () => {
+    const id = "0b9c2d3e-4f50-4a61-8b72-93a4b5c6d7e8";
+    caller.role = "missionary";
+
+    const response = await GET(
+      request(`?status=published&scope=own&id=${id}&limit=1`),
+    );
+
+    expect(response.status).toBe(200);
+    expect(s.sessionCalls).toContainEqual(["eq", "id", id]);
+    expect(s.sessionCalls).toContainEqual([
+      "eq",
+      "ministry_assignment_id",
+      "worker-1",
+    ]);
+    expect(s.sessionCalls).toContainEqual(["eq", "author_user_id", userId]);
+  });
+
+  it("refuses the own scope to anyone who is not a missionary, and an unknown scope to everyone", async () => {
+    const donor = await GET(request("?status=published&scope=own"));
+    expect(donor.status).toBe(403);
+    expect(s.sessionCalls).toEqual([]);
+
+    caller.role = "missionary";
+    const unknown = await GET(request("?status=published&scope=everyone"));
+    expect(unknown.status).toBe(400);
+    expect(s.sessionCalls).toEqual([]);
+  });
+
+  it("leaves the shared published feed unscoped, so partners and donors still read every update row security lets them see", async () => {
+    caller.role = "missionary";
+    await GET(request("?status=published"));
+
+    expect(s.sessionCalls).not.toContainEqual(["eq", "author_user_id", userId]);
+    expect(s.sessionCalls).not.toContainEqual([
+      "eq",
+      "ministry_assignment_id",
+      "worker-1",
+    ]);
+  });
+});
+
 describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's reason and the author's login reach only the author here (a reviewer reads them in Mission Control)", () => {
   it("selects named columns only, none of them the reviewer's identity", () => {
     const columns = FEED_POST_SELECT.split(",").map((c) => c.trim());

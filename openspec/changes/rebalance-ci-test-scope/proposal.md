@@ -32,6 +32,9 @@ integrator decided under the same step-3 instruction that the selection goes
 and that the unit-test job is sharded instead, which skips nothing (see
 `design.md` §2).
 
+On 2026-12-22 the owner approved removing the second full test of each landed
+commit (AL-3537), after the long tests had moved to the merge queue (AL-3450).
+
 The owner also said: "work carefully to not break anything or cause any
 regression in quality", and "Keep in mind there is currently active
 constriction of the supabase database/rls/auth at the moment." This change
@@ -50,7 +53,7 @@ assigned by the program's gap check (issue #2711).
   directory with its "no tests executed" guard. Real-database acceptance files
   keep running in `migrate`.
 - **Unit tests run in three shards.** `test-unit` becomes a matrix of three
-  shards (`bun run test:unit --shard=<i>/3`, `fail-fast: false`). Every unit
+  shards (`bun run test:unit --no-coverage --shard=<i>/3`, `fail-fast: false`). Every unit
   test still runs on every event; Vitest assigns each file to exactly one
   shard. `ci-gate` reads the matrix result, which is `success` only when every
   shard succeeded. The slowest shard job is predicted at about 7 minutes,
@@ -87,6 +90,14 @@ assigned by the program's gap check (issue #2711).
   Next.js version the lock is released by the operating system when its
   process dies; a native Windows experiment confirmed that a killed `next dev`
   does not block the next start (see `design.md`).
+- **One full test per landed commit (AL-3537).** A push to `develop` no longer
+  starts `ci.yml`, `local-supabase.yml` or `api-contract.yml`: the merge queue
+  ran them on the same commit. A new workflow, `develop-landed.yml`, checks
+  that all eight required checks succeeded there, and starts the three
+  workflows and fails when they did not. It also updates the Shadscan tracking
+  issue, which only a `develop` push does (`design.md` §9). A failed `test-e2e`
+  now fails that push's CI Integration run, and `develop-alert.yml` reports
+  failed runs on `develop` in one GitHub issue.
 - **Accuracy fixes.** A misleading comment about where instant-navigation
   compliance is enforced is corrected; `docs/ci.md` and the contributor
   documents describe the new placement.

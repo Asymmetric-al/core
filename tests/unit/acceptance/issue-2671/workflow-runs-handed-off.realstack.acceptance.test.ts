@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import { Client } from "pg";
@@ -92,28 +92,6 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function acceptedInvitation(side: Side) {
-      await role(db, null);
-
-      return readRowId(
-        (
-          await db.query(
-            `INSERT INTO public.membership_invitations
-               (tenant_id, email, role, staff_role, purpose, delivery_mode, selector,
-                verifier_digest, reason, expires_at, status, accepted_at)
-             VALUES ($1, 'invited@example.test', 'staff', 'finance', 'member_invite', 'email', $2,
-                     $3, 'Joins the finance team', now() + interval '1 day', 'accepted', now())
-             RETURNING id`,
-            [
-              side.tenant,
-              randomBytes(24).toString("base64url"),
-              randomBytes(32),
-            ],
-          )
-        ).rows[0],
-      );
-    }
-
     async function gift(side: Side, status: string) {
       const { outbox_id: id } = await legacySagaGift(db, side.tenant);
       await db.query("SET LOCAL session_replication_role = replica");
@@ -162,27 +140,20 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("says an invitation, a receipt resend and a connection check were handed off once dispatched, even when the invitation was accepted: never that they are running", () =>
+    it("says a run whose outcome no record keeps was handed off once dispatched, not before, and leaves a run that waits for its own mail in progress", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
-
-        const accepted = await run(
-          A,
-          INVITATION,
-          "dispatched",
-          await acceptedInvitation(A),
-        );
-
-        const sent = await run(A, INVITATION, "dispatched");
-        const resend = await run(A, RECEIPT_RESEND, "dispatched");
         const check = await run(A, CONNECTION_CHECK, "dispatched");
+        const starting = await run(A, CONNECTION_CHECK, "processing");
+        const invitation = await run(A, INVITATION, "dispatched");
+        const resend = await run(A, RECEIPT_RESEND, "dispatched");
 
         for (const kind of ["finance", "member_care", "admin"] as const) {
           await expect(runsAs(A, kind)).resolves.toEqual({
-            [accepted]: "handed_off",
-            [sent]: "handed_off",
-            [resend]: "handed_off",
             [check]: "handed_off",
+            [starting]: "processing",
+            [invitation]: "processing",
+            [resend]: "processing",
           });
         }
       }));
@@ -230,14 +201,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const theirGift = await gift(B, "completed");
-        const mine = await run(A, INVITATION, "dispatched");
+        const mine = await run(A, CONNECTION_CHECK, "dispatched");
         const crossed = await run(A, GIFT_RECOVERY, "dispatched", theirGift);
         const theirs = await run(B, GIFT_RECOVERY, "dispatched", theirGift);
         const theirInvitation = await run(B, INVITATION, "dead_letter");
 
         await expect(runsAs(A, "finance")).resolves.toEqual({
           [mine]: "handed_off",
-          [crossed]: "handed_off",
+          [crossed]: "processing",
         });
         await expect(runsAs(B, "finance")).resolves.toEqual({
           [theirs]: "completed",

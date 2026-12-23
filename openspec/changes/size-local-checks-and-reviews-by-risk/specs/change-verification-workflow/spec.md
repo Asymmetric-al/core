@@ -58,7 +58,7 @@ touched test, or to bypass a hook.
 ### Requirement: Required CI Is The Whole-Suite Gate And Reports Every Failure
 
 Required CI SHALL run the whole unit and acceptance suites, the migration job
-and the browser smoke on every push to a same-repository pull request, and the
+and the browser smoke in the merge queue, before the change lands, and the
 build of the apps the change calls for, and a pull request SHALL be ready only
 when the required checks are green on its exact head. A step that runs after an
 earlier failure MUST NOT turn its job green and MUST NOT run after the setup

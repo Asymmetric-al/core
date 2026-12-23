@@ -35,10 +35,13 @@ test("gift totals, long updates and the chosen missionary fit on phones and tabl
               amount: 123_456.78,
               status: "Paid",
               type: "One-Time",
+              method: "Card",
+              statementYear: new Date(now).getUTCFullYear(),
               date: now,
               currency: "USD",
               designation: { ...missionary, type: "missionary" },
               missionary,
+              fund: null,
             },
           ],
           donationsComplete: true,
@@ -278,7 +281,7 @@ for (const width of [320, 768, 1024, 1280]) {
     const nav = page.getByRole("navigation", { name: "Donor workspace" });
 
     const account = page.getByRole("button", {
-      name: "Account menu for Avery Brooks",
+      name: "Account menu for AB Avery Brooks",
     });
 
     await expect(account).toBeVisible();

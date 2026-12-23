@@ -200,8 +200,8 @@ questions**. Benchmark source root: `https://sitestacker.training`.
 - **Depends on:** #5.
 - **Acceptance test:** staff batch-enter a stack of offline checks through one
   reviewed Phase 15 commit, preserve source-labelled deposit evidence, and hand
-  the resulting Expected Bank Arrival to Phase 20 Bank Match; QBO/Xero remains
-  authoritative for final bank reconciliation.
+  the resulting Expected Bank Arrival to Phase 20 Bank Match; the Legal Entity's
+  books of record remain authoritative for final bank reconciliation.
 - **Evidence:** add-guest-giving change (PR #462).
 - **Open questions:** batch UI + reconciliation depth. **Resolved by the Phase 15 PRD.**
 
@@ -322,8 +322,8 @@ questions**. Benchmark source root: `https://sitestacker.training`.
   bounded source-labelled Bank Match, immutable balanced Accounting Releases,
   mutually exclusive direct-QBO/direct-Xero or artifact delivery lanes, exact
   provider readback, drift detection, append-only compensation, and an
-  accounting-ready Phase 21 expense seam. Asym assists finance but does not
-  become the GL or own final bank reconciliation. (v)
+  accounting-ready Phase 21 expense seam. Unless the books are Native, Asym
+  assists finance but does not become the GL or own final bank reconciliation. (v)
 - **Depends on:** Phases 2, 3, 4, 7, 12, 13, 14, and 15; Phase 21 supplies
   approved expense facts later without blocking the contribution/payout
   accounting spine.
@@ -332,8 +332,8 @@ questions**. Benchmark source root: `https://sitestacker.training`.
   QBO/Xero or artifact lane, inspect exact operation/readback evidence, tie
   gross gifts, fees, refunds/returns, payout transfer, and expected bank
   arrival without fuzzy inference, and resolve any later difference by a
-  cause-linked compensating release. QBO/Xero remains authoritative for final
-  books and final bank reconciliation.
+  cause-linked compensating release. The Legal Entity's books of record remain
+  authoritative for final books and final bank reconciliation.
 - **Evidence:**
   [`phase-20-accounting-exports-reconciliation-decision-log.md`](./phase-20-accounting-exports-reconciliation-decision-log.md),
   [ADRs 0043–0061](../../adr/0043-immutable-accounting-releases-and-exclusive-delivery-lanes.md),

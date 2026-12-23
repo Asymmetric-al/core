@@ -566,7 +566,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     ).rejects.toThrow("another organization");
   });
 
-  it("AL-2681 late findings 3 and 20: on a controlled monotonic clock, a claim keeps the seconds the database answered as left, the time its ask was sent (the countdown's start) and the time its answer came (when the deadline has surely passed), for one claim and for the claims of a run", async () => {
+  it("AL-2681 late findings 3 and 20: on a controlled monotonic clock, a claim keeps the seconds the database answered as left, the time its ask was sent (the countdown's start) and the time its answer came (when the deadline has surely passed), and, for ISM-10, the lease seconds it asked for, for one claim and for the claims of a run", async () => {
     let clock = 1000;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
 
@@ -578,7 +578,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       record: row(R1, T1),
     };
 
-    const rpc = vi.fn(async (name: string) => {
+    const rpc = vi.fn(async (name: string, _args: NotificationArgs) => {
       if (name === "due_eve_notification_records") {
         return { data: [{ id: R1, tenant_id: T1 }], error: null };
       }
@@ -605,12 +605,18 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         secondsLeft: 2,
         measuredFromMs: 1000,
         answeredAtMs: 4000,
+        leaseSeconds: 120,
       });
       expect(run.records[0]?.deliveryWindow).toEqual({
         secondsLeft: 2,
         measuredFromMs: 4000,
         answeredAtMs: 7000,
+        leaseSeconds: 120,
       });
+      expect(rpc).toHaveBeenCalledWith(
+        "claim_eve_notification_record",
+        expect.objectContaining({ p_lease_seconds: 120 }),
+      );
     } finally {
       now.mockRestore();
     }

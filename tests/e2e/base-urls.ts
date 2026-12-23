@@ -7,7 +7,6 @@ export const donorBaseURL =
   process.env.PLAYWRIGHT_BASE_URL ??
   `http://localhost:${donorPort}`;
 
-/** Admin app (Mission Control); used by chromium-admin project only. */
 export const adminBaseURL =
   process.env.PLAYWRIGHT_ADMIN_URL ??
   process.env.PLAYWRIGHT_ADMIN_BASE_URL ??

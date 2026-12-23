@@ -528,7 +528,7 @@ describe("contribution operations detail read model", () => {
 
     expect(detail.stagedGift).toBeNull();
     expect(detail.shared.amountCents).toBe(7500);
-    expect(detail.shared.designationSummary.fundName).toBe("General Fund");
+    expect(detail.shared.designationSummary.fundName).toBe("No fund");
     // Receipt state stays a normal workflow state, not an error: without a
     // staged gift the receipt has simply not been produced yet (#258).
     expect(detail.receipt.status).toBe("pending");
@@ -799,7 +799,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.shared.designationSummary.fundName).toBe("2 designations");
   });
 
-  it("defaults fundless designation lines to General Fund and surfaces the issue in detail (#259)", () => {
+  it("says a line with neither fund nor worker has no fund and surfaces the issue in detail (#259)", () => {
     const detail = buildContributionDetail({
       donation: {
         id: "donation_6",
@@ -851,12 +851,10 @@ describe("contribution operations detail read model", () => {
       ],
     });
 
-    // Invalid fundless designation states stay visible financial truth: the
-    // line defaults to General Fund and the issue is carried in the payload.
     expect(detail.designations.lines).toHaveLength(1);
     expect(detail.designations.lines[0]).toMatchObject({
       fundId: null,
-      fundName: "General Fund",
+      fundName: "No fund",
       fundType: "general",
     });
     expect(detail.designations.reconcilesToGiftAmount).toBe(true);
@@ -992,6 +990,62 @@ describe("contribution operations detail read model", () => {
     expect(oneTimeWithAgreementLink.shared.recurringLinkState).toBe(
       "agreement_linked",
     );
+  });
+
+  it("reads a line-based monthly gift as linked to its commitment when the pledge column is empty", () => {
+    const detail = buildContributionDetail({
+      donation: donationInput({
+        intakeFormat: "line_based",
+        isRecurring: true,
+        recurringInterval: null,
+        pledgeId: null,
+      }),
+    });
+
+    expect(detail.shared.recurringLinkState).toBe("agreement_linked");
+    expect(detail.recurring).toEqual({
+      isRecurring: true,
+      interval: null,
+      pledgeId: null,
+      agreement: null,
+      providerRecurrenceWithoutAgreement: false,
+    });
+  });
+
+  it.each([
+    ["a legacy header gift", { intakeFormat: "legacy_header" }],
+    ["a gift with a null intake format", { intakeFormat: null }],
+    ["a gift with no intake format", {}],
+  ])(
+    "keeps the reconciliation gap on %s that recurs without a pledge",
+    (_label, intake) => {
+      const detail = buildContributionDetail({
+        donation: donationInput({
+          ...intake,
+          isRecurring: true,
+          recurringInterval: null,
+          pledgeId: null,
+        }),
+      });
+
+      expect(detail.shared.recurringLinkState).toBe("provider_only");
+      expect(detail.recurring.providerRecurrenceWithoutAgreement).toBe(true);
+    },
+  );
+
+  it("reads a line-based one-time gift as not recurring", () => {
+    const detail = buildContributionDetail({
+      donation: donationInput({
+        intakeFormat: "line_based",
+        isRecurring: false,
+        recurringInterval: null,
+        pledgeId: null,
+      }),
+    });
+
+    expect(detail.shared.recurringLinkState).toBe("none");
+    expect(detail.recurring.isRecurring).toBe(false);
+    expect(detail.recurring.providerRecurrenceWithoutAgreement).toBe(false);
   });
 
   it("keeps the revision stable when agreement gift-history context changes", () => {
@@ -1169,14 +1223,14 @@ describe("contribution operations detail read model", () => {
     expect(detail.effective.fundId).toBe("fund_2");
     expect(detail.designations.lines[0]).toMatchObject({
       fundId: "fund_2",
-      fundName: "General Fund",
+      fundName: "Unnamed fund",
     });
     expect(detail.shared.designationSummary).toMatchObject({
       fundId: "fund_2",
-      fundName: "General Fund",
+      fundName: "Unnamed fund",
     });
     expect(detail.designations.issues).toEqual([
-      expect.stringMatching(/unknown fund/i),
+      expect.stringMatching(/references a fund that could not be found/),
     ]);
   });
 

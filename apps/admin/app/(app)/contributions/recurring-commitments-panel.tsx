@@ -61,8 +61,15 @@ const listAnswer = z.object({
   canAdopt: z.boolean(),
 });
 
+const STOP_OUTCOMES = [
+  "stop_requested",
+  "already_stopping",
+  "already_ended",
+  "stop_recorded",
+] as const;
+
 const cancelAnswer = z.object({
-  result: z.object({ outcome: z.string(), group_id: z.uuid() }),
+  result: z.object({ outcome: z.enum(STOP_OUTCOMES), group_id: z.uuid() }),
 });
 
 const adoptAnswer = z.object({
@@ -98,6 +105,25 @@ const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
   };
 
 const CANCELLABLE = new Set(["pending", "active", "past_due"]);
+
+const STOP_REQUESTED =
+  "Stop requested. Payments may continue until the provider confirms.";
+
+const STOP_TOASTS = {
+  already_ended: "This monthly gift has already ended.",
+  already_stopping: STOP_REQUESTED,
+  stop_recorded:
+    "Stop recorded. Core cannot send it while the account is outside its control. Payments may continue. Confirm the stop with the payment provider.",
+  stop_requested: STOP_REQUESTED,
+} satisfies Record<(typeof STOP_OUTCOMES)[number], string>;
+
+function stopLabel(recordOnly: boolean, status: string) {
+  if (recordOnly) {
+    return "Record stop";
+  }
+
+  return status === "stop_pending" ? "Retry stop" : "Cancel monthly gift";
+}
 
 function shouldRefresh(error: Error) {
   return (
@@ -273,6 +299,8 @@ function CancelCommitmentForm({
   const queryClient = useQueryClient();
   const field = useReasonField();
   const [requestKey] = useState(() => crypto.randomUUID());
+  const recordOnly = commitment.ctrl_state !== "managed";
+  const noticeId = useId();
 
   const cancel = useMutation({
     mutationFn: (reason: string) =>
@@ -299,11 +327,7 @@ function CancelCommitmentForm({
     },
     async onSuccess({ result }) {
       field.setReason("");
-      toast.success(
-        result.outcome === "already_ended"
-          ? "This monthly gift has already ended."
-          : "Stop requested. Payments may continue until the provider confirms.",
-      );
+      toast.success(STOP_TOASTS[result.outcome]);
       await queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
     },
   });
@@ -322,7 +346,17 @@ function CancelCommitmentForm({
         }
       }}
     >
-      <ReasonField label="Reason to cancel" field={field} />
+      {recordOnly ? (
+        <p id={noticeId} className="text-sm text-muted-foreground">
+          Core cannot reach this payment account. Recording the stop sends
+          nothing to the payment provider. Payments may continue, so confirm the
+          stop with the payment provider.
+        </p>
+      ) : null}
+      <ReasonField
+        label={recordOnly ? "Reason to stop" : "Reason to cancel"}
+        field={field}
+      />
       {cancel.isError ? (
         <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
@@ -330,14 +364,10 @@ function CancelCommitmentForm({
         </Alert>
       ) : null}
       <SubmitButton
-        describedBy={titleId}
+        describedBy={recordOnly ? `${titleId} ${noticeId}` : titleId}
         pending={cancel.isPending}
-        idle={
-          commitment.status === "stop_pending"
-            ? "Retry stop"
-            : "Cancel monthly gift"
-        }
-        busy="Requesting stop…"
+        idle={stopLabel(recordOnly, commitment.status)}
+        busy={recordOnly ? "Recording stop…" : "Requesting stop…"}
       />
     </form>
   );
@@ -741,13 +771,28 @@ function CommitmentCard({
         })}
         {canCancel &&
         !awaitingSubscription &&
-        (CANCELLABLE.has(commitment.status) || stopFailed) &&
-        commitment.ctrl_state === "managed" ? (
+        ((commitment.ctrl_state === "managed" &&
+          (CANCELLABLE.has(commitment.status) || stopFailed)) ||
+          (commitment.ctrl_state === "control_lost" &&
+            CANCELLABLE.has(commitment.status))) ? (
           <CancelCommitmentForm commitment={commitment} titleId={titleId} />
         ) : null}
       </CardContent>
     </Card>
   );
+}
+
+const DONOR_RECORD_HINT =
+  "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
+
+function emptyMessage(donorId: string | undefined, after: string | undefined) {
+  if (after) {
+    return "No older monthly gifts.";
+  }
+
+  return donorId
+    ? "No monthly gifts to show for this donor."
+    : "No monthly gifts.";
 }
 
 function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
@@ -812,13 +857,15 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
 
   const { commitments, canCancel, canAdopt, nextCursor } = list.data;
 
+  const note = [
+    commitments.length === 0 ? emptyMessage(donorId, after) : null,
+    donorId ? DONOR_RECORD_HINT : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div className="flex flex-col gap-3">
-      {commitments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {after ? "No older monthly gifts." : "No monthly gifts."}
-        </p>
-      ) : null}
       {commitments.map((commitment) => (
         <CommitmentCard
           key={commitment.group_id}
@@ -827,6 +874,7 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
           canAdopt={canAdopt}
         />
       ))}
+      {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
       {newer || nextCursor ? (
         <div className="flex flex-wrap justify-end gap-2">
           {newer}

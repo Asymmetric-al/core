@@ -105,6 +105,7 @@ const result = (
     key?: string;
     source?: string;
     outcome?: string;
+    detectedOutcome?: string;
     class?: string;
     replacement?: string;
     probeGuard?: boolean;
@@ -311,11 +312,77 @@ describe("the gap gate decides from the recorded results, never from the exit st
     );
   });
 
-  it("fails when every change in an owned source is unowned", () => {
-    const unowned = report({ results: [result({ outcome: "unowned" })] });
-    expect(judge({ report: unowned }).problems).toContain(
+  it("fails when no oracle reaches any change in an owned source", () => {
+    const unreached = report({ results: [result({ outcome: "uncovered" })] });
+    expect(judge({ report: unreached }).problems).toEqual([
       "src/money/index.ts: no owned change was judged",
-    );
+    ]);
+  });
+
+  it("keeps a missed change in a helper that owned code calls as an open gap, although the tool only warns about it", () => {
+    const helper = report({
+      results: [
+        result(),
+        result({
+          id: "money/index.ts:M2",
+          key: "src/money/index.ts#helper:binary-swap:if ( a < b )",
+          outcome: "uncovered",
+          class: "not-judged",
+          detectedOutcome: "not-judged",
+        }),
+        result({
+          id: "money/index.ts:M3",
+          key: "src/money/index.ts#helper:drop-not:if ( ! c )",
+          outcome: "uncovered",
+          detectedOutcome: "unreached",
+        }),
+      ],
+    });
+
+    const verdict = judge({ report: helper });
+    expect(verdict.problems).toEqual([
+      "unlisted gap not-judged at src/money/index.ts:10 (money/index.ts:M2): < -> <=",
+      "unlisted gap unreached at src/money/index.ts:10 (money/index.ts:M3): < -> <=",
+    ]);
+    expect(verdict.judged).toBe(3);
+    expect(verdict.unlisted.map(ledgerSkeleton)).toEqual([
+      expect.objectContaining({ outcome: "not-judged" }),
+      expect.objectContaining({ outcome: "unreached" }),
+    ]);
+  });
+
+  it("accepts a helper's missed change that the ledger lists with the outcome detected", () => {
+    const helper = report({
+      results: [result({ outcome: "uncovered", detectedOutcome: "unreached" })],
+    });
+
+    const verdict = judge({
+      report: helper,
+      ledger: [entry({ outcome: "unreached" })],
+    });
+
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.listed).toBe(1);
+  });
+
+  it("counts the changes that ran out of time, which are gaps and never kills", () => {
+    const late = report({
+      results: [
+        result(),
+        result({
+          id: "money/index.ts:M2",
+          key: "src/money/index.ts#parse:drop-not:if ( ! c )",
+          outcome: "timeout",
+        }),
+      ],
+    });
+
+    const verdict = judge({ report: late });
+    expect(verdict.problems).toEqual([
+      "unlisted gap timeout at src/money/index.ts:10 (money/index.ts:M2): < -> <=",
+    ]);
+    expect(verdict.timeouts).toBe(1);
+    expect(verdict.noticed).toBe(1);
   });
 
   it("fails on a change no law notices that the ledger does not list", () => {
@@ -330,11 +397,23 @@ describe("the gap gate decides from the recorded results, never from the exit st
     expect(verdict.unlisted).toHaveLength(1);
   });
 
-  it("counts a crash as a gap, never as a kill", () => {
-    const crashed = report({ results: [result({ outcome: "crashed" })] });
-    expect(judge({ report: crashed }).problems).toEqual([
-      "unlisted gap crashed at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+  it.each([
+    "crashed",
+    "framework-error",
+    "setup-error",
+    "unreached",
+    "agreement-only-kill",
+    "random-only-kill",
+    "unregistered-kill",
+  ])("counts %s as a gap, never as a kill", (outcome) => {
+    const verdict = judge({
+      report: report({ results: [result({ outcome })] }),
+    });
+
+    expect(verdict.problems).toEqual([
+      `unlisted gap ${outcome} at src/money/index.ts:10 (money/index.ts:M1): < -> <=`,
     ]);
+    expect(verdict.noticed).toBe(0);
   });
 
   it("passes when every open gap is listed with the outcome observed", () => {
@@ -390,6 +469,19 @@ describe("the gap gate decides from the recorded results, never from the exit st
       judge({ report: partial, ledger: [entry(), other], exploratory: true })
         .problems,
     ).toEqual([]);
+  });
+
+  it("fails an exploratory run that names a change the run does not have, by its id or its key", () => {
+    const { id, key } = result();
+
+    const verdict = judge({
+      report: report({ options: { only: [id, key, "money/index.ts:M9"] } }),
+      exploratory: true,
+    });
+
+    expect(verdict.problems).toEqual([
+      "money/index.ts:M9 names no change of this run, so nothing judged it",
+    ]);
   });
 
   it("does not count probe-only code as a gap", () => {
@@ -647,7 +739,7 @@ describe("the entry the gate drafts for an unlisted gap", () => {
 });
 
 describe("the gap check invocation", () => {
-  it("names every owned source, the oracle config, a seed, forks and its own output directory", () => {
+  it("names every owned source, the oracle config, a seed, forks and its own output directory, and reuses no earlier run", () => {
     expect(
       gapRunArguments({
         workspace: "packages/api",
@@ -670,6 +762,7 @@ describe("the gap check invocation", () => {
       "forks",
       "--contexts",
       "2",
+      "--no-store",
       "--out",
       "/tmp/run-1",
     ]);
@@ -698,6 +791,12 @@ describe("the gate's own arguments", () => {
 
   it("gates every workspace in full when nothing is named", () => {
     expect(parseGapArguments([])).toEqual({ workspaces: [], only: [] });
+  });
+
+  it("drops an empty name that a trailing comma leaves", () => {
+    expect(
+      parseGapArguments(["packages/api", "--", "--only", "a.ts:M3,"]).only,
+    ).toEqual(["a.ts:M3"]);
   });
 
   it("reads --only with no id as a full run", () => {
@@ -911,6 +1010,34 @@ describe("the gate's exit status", () => {
       ["oracle gaps: no oracle workspace at packages/none"],
     ]);
   });
+
+  it.each([
+    { named: "no workspace", workspaces: [] },
+    { named: "two workspaces", workspaces: ["packages/a", "packages/b"] },
+  ])(
+    "is 1 for --only with $named, and gates nothing",
+    async ({ workspaces }) => {
+      const errors = quietConsole();
+      const gated: string[] = [];
+
+      const status = await main([...workspaces, "--", "--only", "a.ts:M3"], {
+        root: twoWorkspaces(),
+        gate: async (_root, workspace: { dir: string }) => {
+          gated.push(workspace.dir);
+
+          return { problems: [] };
+        },
+      });
+
+      expect(status).toBe(1);
+      expect(gated).toEqual([]);
+      expect(errors.mock.calls).toEqual([
+        [
+          "oracle gaps: --only reruns changes of one workspace; name it: bun run oracles:gaps <workspace> -- --only <id>",
+        ],
+      ]);
+    },
+  );
 
   it("is 1 when the repository holds no oracle workspace", async () => {
     const errors = quietConsole();

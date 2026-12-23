@@ -17,6 +17,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   existingDonor,
   feeFund,
   giftIntake,
@@ -131,7 +132,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function machine(sql: string, args: unknown[]) {
     await role(db, null);

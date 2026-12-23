@@ -147,7 +147,7 @@ describe("Mission Control navigation actions", () => {
     expect(screen.getByText(/Email delivery\s·\sEve/)).toBeTruthy();
     cleanup();
 
-    renderCard(<TileCard tile={admin} />, "finance");
+    renderCard(<TileCard tile={admin} />, "staff");
     expect(screen.getByText(/Email delivery/)).toBeTruthy();
     expect(screen.queryByText(/Eve/)).toBeNull();
   });

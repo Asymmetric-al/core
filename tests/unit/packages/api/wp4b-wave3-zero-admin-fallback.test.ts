@@ -168,7 +168,7 @@ function rpcAnswer(fn: string) {
       return { data: { deleted: true }, error: null };
     }
 
-    case "staff_workflow_run_summaries": {
+    case "admin_workflow_run_summaries": {
       return { data: [], error: null };
     }
 
@@ -408,7 +408,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     expect((await summaries.GET(request("/api/admin/workflows"))).status).toBe(
       200,
     );
-    expect(rpcCalls("staff_workflow_run_summaries")).toHaveLength(1);
+    expect(rpcCalls("admin_workflow_run_summaries")).toHaveLength(1);
 
     const policy =
       await import("../../../../packages/api/src/admin/workflows/notification-policy");

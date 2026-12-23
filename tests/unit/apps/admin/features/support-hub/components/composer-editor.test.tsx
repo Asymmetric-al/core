@@ -204,7 +204,7 @@ async function focusedEditorWith(name: string, html: string) {
     editor.commands.focus("end");
   });
   expect(editor.isEditable).toBe(true);
-  expect(document.activeElement).toBe(textbox);
+  await waitFor(() => expect(document.activeElement).toBe(textbox));
 
   return editor;
 }

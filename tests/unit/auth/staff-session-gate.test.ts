@@ -93,6 +93,7 @@ describe.each([false, true])(
     it.each([
       ["/account", 307],
       ["/api/admin/domains", 401],
+      ["/api/assignment", 401],
       ["/web-studio/api/pages", 401],
       ["/web-studio", 401],
       ["/eve/v1/session", 401],
@@ -237,6 +238,35 @@ test.each([
   expect(response.status).toBe(401);
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
+
+test.each(["GET", "POST"])(
+  "a %s that asks whether the assignment is live never renews the idle session, even with the activity header (AL-2671, FR-108)",
+  async (method) => {
+    session.rpc.mockResolvedValue({
+      data: { state: "active", user_id: "user", session_id: "session" },
+      error: null,
+    });
+
+    const response = await gate(
+      new NextRequest("http://localhost/api/assignment", {
+        method,
+        headers: {
+          host: "localhost",
+          origin: "http://localhost",
+          "sec-fetch-site": "same-origin",
+          "x-asym-activity": "1",
+          cookie: "sb-local-db-auth-token=fixture",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(session.rpc).toHaveBeenCalledExactlyOnceWith("check_staff_session", {
+      p_tenant_id: null,
+      p_touch: false,
+    });
+  },
+);
 
 describe.each([
   [

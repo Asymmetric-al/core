@@ -80,6 +80,17 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     expect(screen.getByLabelText("Folder")).toBeTruthy();
   });
 
+  it("says when visitors can see the image", async () => {
+    openUpload();
+
+    const dialog = await screen.findByRole("dialog", { name: "Upload image" });
+
+    expect(dialog.textContent).toContain(
+      "A JPEG, PNG or WebP image up to 15 MB and 25 megapixels. Visitors can see it once a page that uses it is published.",
+    );
+    expect(dialog.textContent).not.toContain("until publishing arrives");
+  });
+
   it("asks for a file and alt text before it sends anything", async () => {
     openUpload();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
