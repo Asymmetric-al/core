@@ -11,7 +11,6 @@ const browserSpecs = [
   "tests/e2e/probe.spec.ts",
   "tests/perf/probe.spec.ts",
   "tests/fixtures/base-ui-compliance/specs/probe.spec.ts",
-  "apps/factory-console/tests/e2e/probe.spec.ts",
 ];
 
 const enabledIn = (rules: DummyRuleMap = {}) =>

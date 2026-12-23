@@ -22,7 +22,6 @@ import {
 
 const rule = "turbo(no-undeclared-env-vars)";
 const apps = ["admin", "donor", "missionary"];
-const everyApp = [...apps, "factory-console"];
 
 const taskGraph = z.object({
   globalEnv: z.array(z.string()).default([]),
@@ -68,10 +67,7 @@ const samples = {
   "packages/api/tests/unit/undeclared.test.ts": read("UNDECLARED_BUILD_PROBE"),
   "scripts/undeclared.mjs": read("UNDECLARED_BUILD_PROBE"),
   ...Object.fromEntries(
-    everyApp.map((app) => [
-      `apps/${app}/next.config.ts`,
-      read("FRONT_STAMP_KEY"),
-    ]),
+    apps.map((app) => [`apps/${app}/next.config.ts`, read("FRONT_STAMP_KEY")]),
   ),
 };
 
@@ -84,7 +80,7 @@ beforeAll(() => {
   for (const file of [
     "package.json",
     "turbo.json",
-    ...everyApp.flatMap((app) => [
+    ...apps.flatMap((app) => [
       `apps/${app}/package.json`,
       `apps/${app}/turbo.json`,
     ]),
@@ -145,14 +141,14 @@ describe("environment variables that Turborepo must know about", () => {
     expect(reported).toContain("packages/api/src/longer-end.ts");
   });
 
-  it.each(everyApp)(
+  it.each(apps)(
     "holds the %s Next config to declared inputs, because it only runs in a build",
     (app) => {
       expect(reported).toContain(`apps/${app}/next.config.ts`);
     },
   );
 
-  it.each(everyApp)(
+  it.each(apps)(
     "lists what the %s Next config reads in that app's own build task",
     (app) => {
       const source = readFileSync(

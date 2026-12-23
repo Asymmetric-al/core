@@ -1,5 +1,5 @@
 {
-  "$schema": "../../node_modules/turbo/schema.json",
+  "$schema": "https://v2-10-0.turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
     "build": {
