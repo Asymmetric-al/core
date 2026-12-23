@@ -532,6 +532,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               return { data: 0, error: null };
             }
 
+            if (fn === "donor_own_news_opt_out") {
+              return { data: false, error: null };
+            }
+
             if (fn === "donor_own_avatar_state") {
               return { data: [{ state: "none", asset_id: null }], error: null };
             }

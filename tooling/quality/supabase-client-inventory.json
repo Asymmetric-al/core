@@ -20402,7 +20402,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 564,
+    "line": 568,
     "column": 28,
     "kind": "wrapper",
     "name": "rpcErrorClient",
@@ -20411,7 +20411,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 569,
+    "line": 573,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -20421,7 +20421,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 576,
+    "line": 580,
     "column": 34,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -20430,7 +20430,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 591,
+    "line": 595,
     "column": 29,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -20439,7 +20439,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 721,
+    "line": 725,
     "column": 26,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -20448,7 +20448,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 768,
+    "line": 772,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
