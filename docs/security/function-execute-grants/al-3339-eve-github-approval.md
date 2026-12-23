@@ -1,4 +1,4 @@
-## AL-3339, ISM-22 – GitHub operator approval consumption
+## AL-3339 ISM-22 Eve GitHub operator approval consumption
 
 | Function                                                                                            | Security | EXECUTE grantees (exact)           |
 | --------------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
