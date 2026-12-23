@@ -55,6 +55,8 @@ export type FrameWorld = {
     futureDomain: string;
     restricted: string;
     restrict: string;
+    untouchedStandard: string;
+    untouchedMissionary: string;
   };
 };
 
@@ -250,6 +252,8 @@ export async function seedFrameWorld(
     futureDomain: "/frames-domain",
     restricted: "/frames-restricted-link",
     restrict: "/frames-to-restrict",
+    untouchedStandard: "/frames-untouched-standard",
+    untouchedMissionary: "/frames-untouched-missionary",
   };
 
   const page = (path: string, body: unknown, extra: ReleaseExtra = {}) =>
@@ -285,11 +289,6 @@ export async function seedFrameWorld(
     }),
     { subject: { kind: "project", fund: funds.project } },
   );
-  const starter = findPageStarter("project");
-
-  if (!starter) {
-    throw new Error("Missing project starter");
-  }
 
   const options = {
     ownHosts: new Set([host]),
@@ -297,21 +296,49 @@ export async function seedFrameWorld(
     mediaAltById: new Map<string, string>(),
   };
 
-  const school = serializePageForPublish(
-    {
-      title: "Building a school",
-      slug: paths.organization.slice(1),
-      family: starter.family,
-      fundId: funds.org,
-      layout: starter.layout(),
-    },
-    options,
-  );
+  const publishUntouched = async (
+    key: string,
+    path: string,
+    input: { title: string; missionaryId?: string; fundId?: string },
+    subject?: ReleaseExtra["subject"],
+  ) => {
+    const starter = findPageStarter(key);
 
-  await page(paths.organization, school.body, {
-    subject: { kind: "project", fund: funds.org },
-    funds: school.referencedFundIds,
+    if (!starter) {
+      throw new Error(`Missing ${key} starter`);
+    }
+
+    const untouched = serializePageForPublish(
+      {
+        ...input,
+        slug: path.slice(1),
+        family: starter.family,
+        layout: starter.layout(),
+      },
+      options,
+    );
+
+    await page(path, untouched.body, {
+      subject,
+      funds: untouched.referencedFundIds,
+    });
+  };
+
+  await publishUntouched(
+    "project",
+    paths.organization,
+    { title: "Building a school", fundId: funds.org },
+    { kind: "project", fund: funds.org },
+  );
+  await publishUntouched("standard", paths.untouchedStandard, {
+    title: "Ways to help",
   });
+  await publishUntouched(
+    "missionary-giving",
+    paths.untouchedMissionary,
+    { title: "Serving in the hills", missionaryId: shown.worker },
+    { kind: "missionary", worker: shown.worker },
+  );
 
   const futureHost = `future-${user.slice(0, 8)}.localhost`;
   const href = `https://${futureHost}/checkout?fund_id=${funds.org}`;
