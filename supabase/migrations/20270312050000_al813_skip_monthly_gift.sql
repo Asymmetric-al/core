@@ -8,12 +8,16 @@
 --    The request is a skip_occurrence operation that names its occurrence,
 --    the person and the date.
 -- 2. claim_recurring_op refuses a skip whose date has come. One that may have
---    been sent is claimed only to be read back.
+--    been sent is claimed only to be read back. A pause at the provider voids
+--    every invoice not yet finalized, so a skip waits while the invoice of the
+--    gift date just passed is a draft or not known here. The wait ends four
+--    days after that date (SKIP_HOLD_DAYS in skip-window.ts).
 -- 3. record_recurring_op_result marks the named occurrence skipped when the
 --    provider confirms the skip.
 -- 4. apply_invoice attaches the invoice of that date to the occurrence. Voided
 --    leaves it skipped. A payment is recorded as a gift, as always, and opens
---    a skipped_date_paid case with a task for staff.
+--    a skipped_date_paid case with a task for staff. A failed payment settles
+--    a skip whose answer never came, so later changes are not kept waiting.
 -- 5. The donor, staff and missionary lists read the skip through one helper,
 --    private.recurring_skip_facts. A date is in skipped_dates only after its
 --    invoice was voided.
@@ -39,6 +43,9 @@
 -- rollback_20270312050000_al813_skip_monthly_gift.sql as the migrating postgres
 -- role while no skip was requested. Once one exists the rollback stops at the
 -- narrower checks: keep this migration and repair forward.
+-- Directly after rolling back the application, set
+-- every skip_occurrence operation that was never sent (sent_at is null) to
+-- refused. Let one that is being sent or retried finish before the rollback.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -413,7 +420,13 @@ BEGIN
     RETURN v_case;
   END IF;
 
-  SELECT x.invoice_id, x.provider_account_id, x.livemode, o.scheduled_date
+  SELECT x.invoice_id, x.provider_account_id, x.livemode, o.scheduled_date,
+         CASE WHEN EXISTS (
+           SELECT FROM public.recurring_provider_ops AS s
+            WHERE s.tenant_id = p_tenant AND s.group_id = x.group_id AND s.request_kind = 'skip_occurrence'
+              AND s.req_params ->> 'occurrence_id' = x.occurrence_id::text
+              AND (s.status IN ('linked', 'sending') OR s.unknown_out))
+         THEN ' The donor had asked to skip this date.' ELSE '' END AS skip_note
     INTO STRICT i
     FROM public.recurring_invoices AS x
     LEFT JOIN public.recurring_occurrences AS o ON o.tenant_id = x.tenant_id AND o.id = x.occurrence_id
@@ -438,10 +451,10 @@ BEGIN
         i.scheduled_date, i.invoice_id, i.provider_account_id, i.livemode, p_paid, p_currency, v_case)
       WHEN 'unexpected_period' THEN pg_catalog.format(
         'Invoice %s on account %s (livemode %s) collected %s %s and is not a monthly renewal of its gift. No gift was recorded. Case %s holds it for adoption.',
-        i.invoice_id, i.provider_account_id, i.livemode, p_paid, p_currency, v_case)
+        i.invoice_id, i.provider_account_id, i.livemode, p_paid, p_currency, v_case) || i.skip_note
       ELSE pg_catalog.format(
         'Invoice %s on account %s (livemode %s) collected %s %s where its terms expect %s. No gift was recorded. Case %s holds it for adoption.',
-        i.invoice_id, i.provider_account_id, i.livemode, p_paid, p_currency, p_expected, v_case)
+        i.invoice_id, i.provider_account_id, i.livemode, p_paid, p_currency, p_expected, v_case) || i.skip_note
     END,
     'open',
     'high',
@@ -468,9 +481,16 @@ AS $$
   WITH visible AS NOT MATERIALIZED (
     SELECT r.*,r.commitment_status IN ('active','past_due','stop_pending') AS current_gift
       FROM public.recurring_groups r
-     WHERE r.tenant_id=p_tenant AND r.donor_id=p_donor AND NOT r.needs_proof
+     WHERE r.tenant_id=p_tenant AND r.donor_id=p_donor
   )
-  SELECT coalesce(jsonb_agg(jsonb_build_object(
+  -- A gift awaiting proof answers only these keys: no amount, line, date,
+  -- invoice or card, until a mailbox code proves the donor gave it.
+  SELECT coalesce(jsonb_agg(CASE WHEN r.needs_proof THEN jsonb_build_object(
+      'group_id',r.o->'group_id','status',r.o->'status','revision',r.o->'revision',
+      'ctrl_state',r.o->'ctrl_state','unverified',true,
+      'can_request_stop',r.o->'can_request_stop','stop_failed',r.o->'stop_failed')
+    ELSE r.o END ORDER BY r.current_gift DESC,r.created_at DESC,r.id DESC),'[]'::jsonb)
+  FROM (SELECT g.needs_proof,g.current_gift,g.created_at,g.id,jsonb_build_object(
     'group_id',g.id,'status',g.commitment_status,'revision',g.commitment_revision,
     'stop_failed',g.commitment_status='stop_pending' AND EXISTS (
       SELECT FROM public.recurring_provider_ops o
@@ -504,7 +524,7 @@ AS $$
         ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
     'card_change',card.outcome,
     'pm_brand',c.pm_brand,'pm_last4',c.pm_last4,'pm_exp_month',c.pm_exp_month,'pm_exp_year',c.pm_exp_year
-  ) ORDER BY g.current_gift DESC,g.created_at DESC,g.id DESC),'[]'::jsonb)
+  ) AS o
   FROM (
     SELECT v.* FROM visible v
      WHERE p_after IS NULL OR (v.current_gift,v.created_at,v.id) < (
@@ -553,7 +573,7 @@ AS $$
       ORDER BY v.version_num DESC LIMIT 1
     ) t ON true
     WHERE l.tenant_id=p_tenant AND l.group_id=g.id
-  ) lines ON lines.total IS NOT NULL;
+  ) lines ON lines.total IS NOT NULL) r;
 $$;
 
 REVOKE ALL ON FUNCTION private.recurring_terms_on(uuid, uuid, uuid, date, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
@@ -766,6 +786,31 @@ BEGIN
     ELSIF op.request_kind='set_payment_method' THEN
       request := request || jsonb_build_object('customer_id',ctx.customer_id);
     ELSIF op.request_kind='skip_occurrence' THEN
+      -- A pause voids every invoice not yet finalized. Within four days of a
+      -- gift date, wait until that date's invoice is known and no draft.
+      IF NOT unknown_result AND EXISTS (
+        SELECT FROM (
+          SELECT e.anchor_date,e.anchor_day,e.giving_tz,(ts AT TIME ZONE e.giving_tz)::date-n.days AS gift
+            FROM public.recurring_schedule_epochs e
+           CROSS JOIN pg_catalog.generate_series(0,3) AS n(days)
+           WHERE e.tenant_id=p_tenant_id AND e.cohort_id=op.cohort_id
+             AND e.epoch_num=(SELECT max(x.epoch_num) FROM public.recurring_schedule_epochs x
+                               WHERE x.tenant_id=p_tenant_id AND x.cohort_id=op.cohort_id)
+        ) s
+         WHERE s.gift>s.anchor_date
+           AND s.gift=least(date_trunc('month',s.gift::timestamp)::date+(s.anchor_day-1),
+                            (date_trunc('month',s.gift::timestamp)+interval '1 month')::date-1)
+           AND NOT EXISTS (
+             SELECT FROM public.recurring_invoices i
+              WHERE i.tenant_id=p_tenant_id AND i.group_id=op.group_id AND i.leg_id=leg.id
+                AND i.provider_account_id=op.provider_account_id AND i.livemode=op.livemode
+                AND i.reason='subscription_cycle' AND i.invoice_status<>'draft'
+                AND (i.period_start AT TIME ZONE s.giving_tz)::date=s.gift)
+      ) THEN
+        UPDATE public.recurring_provider_ops SET next_at=ts+interval '5 minutes',updated_at=ts
+         WHERE tenant_id=p_tenant_id AND id=p_op;
+        RETURN jsonb_build_object('outcome','blocked','op_id',p_op);
+      END IF;
       request := request || (
         SELECT jsonb_build_object('gift_date',op.req_params#>'{change,date}','giving_tz',e.giving_tz,'confirm_only',skip_passed)
           FROM public.recurring_schedule_epochs e
@@ -1017,6 +1062,8 @@ DECLARE
   v_lines_total bigint;
   v_terms_map jsonb;
   v_item_map jsonb;
+  v_items jsonb;
+  v_line_source text;
   v_item_total numeric;
   v_fee_cover jsonb;
   v_raised timestamptz;
@@ -1322,6 +1369,14 @@ BEGIN
        AND o.id = inv.occurrence_id
        AND o.status IN ('scheduled', 'invoiced');
 
+    -- A payment tried for the date shows that an unanswered skip did not hold.
+    UPDATE public.recurring_provider_ops AS s
+       SET status = 'refused', unknown_out = false, lease_at = NULL, park_reason = NULL, parked_at = NULL,
+           last_error = 'skip_date_failed', updated_at = pg_catalog.clock_timestamp()
+     WHERE s.tenant_id = p_tenant_id
+       AND s.id = v_skip
+       AND s.unknown_out AND s.status <> 'sending';
+
     IF v_due > 0
        AND v_reason IS DISTINCT FROM 'subscription_create'
        AND inv.invoice_status NOT IN ('paid', 'void', 'zero_due', 'reconciliation_needed') THEN
@@ -1477,12 +1532,25 @@ BEGIN
         ) AS x;
     END IF;
 
-    IF pg_catalog.jsonb_typeof(v_obj #> '{lines,data}') = 'array'
-       AND (v_obj #> '{lines,has_more}') = 'false'::jsonb THEN
+    -- The event lists only the provider's first few lines. When it says more
+    -- exist, the complete list read with the payments stands in for it and
+    -- must pass every check below. Anything less stays incomplete.
+    v_items := v_obj -> 'lines';
+    v_line_source := 'event';
+    IF (v_items -> 'has_more') = 'true'::jsonb
+       AND (p_payments ->> 'id') = v_invoice
+       AND pg_catalog.jsonb_typeof(p_payments #> '{lines,data}') = 'array'
+       AND (p_payments #> '{lines,has_more}') = 'false'::jsonb THEN
+      v_items := p_payments -> 'lines';
+      v_line_source := 'provider_read';
+    END IF;
+
+    IF pg_catalog.jsonb_typeof(v_items -> 'data') = 'array'
+       AND (v_items -> 'has_more') = 'false'::jsonb THEN
       SELECT pg_catalog.jsonb_object_agg(b.line_id::text, x.value -> 'amount'),
              pg_catalog.sum((x.value ->> 'amount')::numeric)
         INTO v_item_map, v_item_total
-        FROM pg_catalog.jsonb_array_elements(v_obj #> '{lines,data}') AS x
+        FROM pg_catalog.jsonb_array_elements(v_items -> 'data') AS x
         JOIN public.recurring_item_bindings AS b
           ON b.tenant_id = p_tenant_id
          AND b.leg_id = v_leg
@@ -1492,7 +1560,7 @@ BEGIN
          AND x.value ->> 'amount' ~ '^(0|[1-9][0-9]{0,17})$'
          AND (NOT g.cover_fees OR
               COALESCE(x.value #> '{parent,subscription_item_details,proration}', 'false'::jsonb) = 'false'::jsonb)
-      HAVING pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(v_obj #> '{lines,data}');
+      HAVING pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(v_items -> 'data');
     END IF;
 
     -- Bind the fee to this paid event and its frozen revision. Current item
@@ -1633,7 +1701,8 @@ BEGIN
     'case_id', v_case,
     'disable_op_id', v_op,
     'fee_cover', v_fee_cover,
-    'giver_holds', v_giver_holds
+    'giver_holds', v_giver_holds,
+    'line_source', v_line_source
   ));
 END;
 $$;

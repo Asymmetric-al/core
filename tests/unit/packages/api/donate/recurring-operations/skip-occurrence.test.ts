@@ -2,6 +2,7 @@ import { Stripe } from "../../../../../../packages/api/node_modules/stripe/esm/s
 import { beforeEach, expect, test, vi } from "vitest";
 
 import {
+  SKIP_HOLD_DAYS,
   SKIP_RESUME_DAYS,
   skipResumesAt,
 } from "../../../../../../packages/api/src/donate/recurring-operations/skip-window";
@@ -29,6 +30,7 @@ const subscription = {
   status: "active",
   billing_cycle_anchor: seconds("2027-01-10T15:00:00Z"),
   pause_collection: null,
+  latest_invoice: { id: "in_Current", status: "paid" },
   items: { has_more: false, data: [item("si_1"), item("si_2")] },
 };
 
@@ -86,13 +88,24 @@ test("resumes far enough after the skipped gift for Stripe to finalize its invoi
   expect(skipResumesAt(renewal)).toBe(resumesAt);
 });
 
+test("waits for this month's invoice longer than Stripe keeps it a draft, and no longer than one time zone's day", () => {
+  const draftFinalizedWithinDays = 3;
+  const dateLineDays = 1;
+
+  expect(SKIP_HOLD_DAYS).toBe(draftFinalizedWithinDays + dateLineDays);
+});
+
 test("reads the subscription first, then pauses collection for the named renewal only", async () => {
   await expect(adapter.skipOccurrence(request)).resolves.toEqual({
     result: "succeeded",
     providerObjectId: "sub_1",
     status: "active",
   });
-  expect(retrieve).toHaveBeenCalledExactlyOnceWith("sub_1", {}, connected);
+  expect(retrieve).toHaveBeenCalledExactlyOnceWith(
+    "sub_1",
+    { expand: ["latest_invoice"] },
+    connected,
+  );
   expect(update).toHaveBeenCalledExactlyOnceWith(
     "sub_1",
     {
@@ -215,6 +228,53 @@ test("lets a past-due subscription skip its next renewal", async () => {
     status: "past_due",
   });
 });
+
+test("changes nothing while the latest invoice is a draft that the pause would void", async () => {
+  retrieve.mockResolvedValue({
+    ...subscription,
+    latest_invoice: { id: "in_Current", status: "draft" },
+  });
+
+  await expect(adapter.skipOccurrence(request)).resolves.toEqual({
+    result: "not_performed",
+    errorCode: "invoice_draft",
+  });
+  expect(update).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["was not read in full", "in_Current"],
+  ["is missing", null],
+])(
+  "changes nothing when the latest invoice %s",
+  async (_name, latest_invoice) => {
+    retrieve.mockResolvedValue({ ...subscription, latest_invoice });
+
+    await expect(adapter.skipOccurrence(request)).resolves.toEqual({
+      result: "not_performed",
+      errorCode: "subscription_unread",
+    });
+    expect(update).not.toHaveBeenCalled();
+  },
+);
+
+test.each([true, false])(
+  "still reads back a set skip while its own invoice is a draft (date come: %s)",
+  async (confirm_only) => {
+    retrieve.mockResolvedValue({
+      ...paused,
+      latest_invoice: { id: "in_Skipped", status: "draft" },
+    });
+
+    await expect(
+      adapter.skipOccurrence({
+        ...request,
+        params: { ...request.params, confirm_only },
+      }),
+    ).resolves.toMatchObject({ result: "succeeded" });
+    expect(update).not.toHaveBeenCalled();
+  },
+);
 
 test("answers a repeat of the same skip from the pause already set", async () => {
   retrieve.mockResolvedValue(paused);

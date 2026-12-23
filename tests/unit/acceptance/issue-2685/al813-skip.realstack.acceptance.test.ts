@@ -13,7 +13,10 @@ import {
   staffCancelArgs,
   staffCommitmentsArgs,
 } from "../../../../packages/api/src/admin/recurring/service";
-import { SKIP_RESUME_DAYS } from "../../../../packages/api/src/donate/recurring-operations/skip-window";
+import {
+  SKIP_HOLD_DAYS,
+  SKIP_RESUME_DAYS,
+} from "../../../../packages/api/src/donate/recurring-operations/skip-window";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 import { readInteger, readText } from "../issue-2681/postgres-result";
 import {
@@ -35,15 +38,19 @@ import {
   dates,
   dayFrom,
   donorPage,
+  giftBilledDaysAgo,
   giftCount,
   giftDay,
   invoiceEvent,
   invoiceFor,
+  makeDue,
   member,
   movePast,
   operation,
+  parkUnknown,
   prepareInvoiceEvent,
   report,
+  reviewTasks,
   rowsOf,
   skip,
   skipOp,
@@ -58,7 +65,11 @@ const OPEN = { code: "55000", message: "recurring_skip_open" };
 async function donorGift(db: Client, gift: Gift) {
   const [first] = DonorCommitment.array().parse(await donorPage(db, gift));
 
-  return requiredFixture(first);
+  if (!first || first.unverified) {
+    throw new Error("The donor has no verified monthly gift.");
+  }
+
+  return first;
 }
 
 function expectOrdinaryGift(answer: Awaited<ReturnType<typeof invoiceEvent>>) {
@@ -129,27 +140,46 @@ const prepareCard = (gift: Gift, revision: number) => (client: Client) =>
     [gift.side.tenant, gift.group, revision],
   );
 
-const setCard = (gift: Gift, setup: string) => (client: Client) =>
-  asCaller(
-    client,
-    gift.donor,
-    "SELECT public.set_recurring_pm($1,$2,$3,$4,$5,$6,$7) AS r",
-    [
-      gift.side.tenant,
-      gift.group,
-      setup,
-      "pm_Replacement",
-      JSON.stringify({
-        brand: "visa",
-        last4: "4242",
-        exp_month: 5,
-        exp_year: 2031,
-        setup_intent_id: "seti_Skip",
-      }),
-      1,
-      randomUUID(),
-    ],
+const setCard =
+  (gift: Gift, setup: string, revision = 1) =>
+  (client: Client) =>
+    asCaller(
+      client,
+      gift.donor,
+      "SELECT public.set_recurring_pm($1,$2,$3,$4,$5,$6,$7) AS r",
+      [
+        gift.side.tenant,
+        gift.group,
+        setup,
+        "pm_Replacement",
+        JSON.stringify({
+          brand: "visa",
+          last4: "4242",
+          exp_month: 5,
+          exp_year: 2031,
+          setup_intent_id: "seti_Skip",
+        }),
+        revision,
+        randomUUID(),
+      ],
+    );
+
+async function attachCard(db: Client, gift: Gift, revision: number) {
+  const setup = readText(
+    outcomeOf(await prepareCard(gift, revision)(db)).setup_id,
   );
+
+  outcomeOf(
+    await asCaller(
+      db,
+      gift.donor,
+      "SELECT public.attach_recurring_setup($1,$2,$3) AS r",
+      [gift.side.tenant, setup, "seti_Skip"],
+    ),
+  );
+
+  return setup;
+}
 
 const succeeded = (gift: Gift) =>
   ({
@@ -619,6 +649,99 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it("settles an unknown answer as not skipped when the date's payment fails, and accepts a card change again", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const op = await skipOp(db, gift);
+        await answerSkip(db, gift, op, {
+          result: "unknown",
+          errorCode: "stripe_timeout",
+        });
+        await parkUnknown(db, op);
+
+        await invoiceEvent(
+          db,
+          gift,
+          "payment_failed",
+          invoiceFor(gift, gift.next),
+        );
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "refused",
+          unknown_out: false,
+          last_error: "skip_date_failed",
+        });
+        await expect(dates(db, gift)).resolves.toMatchObject([
+          { status: "failed" },
+        ]);
+
+        const { revision } = await donorGift(db, gift);
+        const setup = await attachCard(db, gift, revision);
+        const card = outcomeOf(await setCard(gift, setup, revision)(db));
+
+        await expect(claim(db, readText(card.op_id))).resolves.toMatchObject({
+          outcome: "claimed",
+          request_kind: "set_payment_method",
+        });
+      }));
+
+    it.each([
+      ["set", undefined],
+      ["unknown", { result: "unknown", errorCode: "stripe_timeout" }],
+    ] as const)(
+      "names a skip that is %s in the reconciliation case of its date, without a second case",
+      (_name, answer) =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          await answerSkip(db, gift, await skipOp(db, gift), answer);
+
+          const more = gift.lines.map((line) => ({
+            ...line,
+            cents: line.cents + 500,
+          }));
+
+          await expect(
+            invoiceEvent(
+              db,
+              gift,
+              "paid",
+              invoiceFor(gift, gift.next, undefined, more),
+            ),
+          ).resolves.toMatchObject({ outcome: "reconciliation" });
+
+          const tasks = await reviewTasks(db, gift);
+          expect(tasks).toHaveLength(1);
+          expect(tasks).toMatchObject([
+            { issue_type: "recurring_reconciliation" },
+          ]);
+          expect(readText(tasks[0]?.description)).toContain(
+            "The donor had asked to skip this date.",
+          );
+          await expect(giftCount(db, gift)).resolves.toBe(0);
+        }),
+    );
+
+    it("does not name a skip in the reconciliation case of another date", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        await answerSkip(db, gift, await skipOp(db, gift));
+
+        const more = gift.lines.map((line) => ({
+          ...line,
+          cents: line.cents + 500,
+        }));
+
+        await invoiceEvent(
+          db,
+          gift,
+          "paid",
+          invoiceFor(gift, gift.following, undefined, more),
+        );
+
+        const tasks = await reviewTasks(db, gift);
+        expect(tasks).toHaveLength(1);
+        expect(readText(tasks[0]?.description)).not.toContain("skip");
+      }));
+
     it("keeps the gift planned after a refusal, and lets the donor ask again", () =>
       inTx(db, async () => {
         const gift = await skippableGift(db);
@@ -658,6 +781,119 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it.each([
+      ["on the gift date before the renewal", 0, false],
+      ["while this month's invoice is a draft", 0, true],
+      ["a day later while Core has no invoice", 1, false],
+    ])(
+      "holds a skip asked %s, then sends it and takes this month's gift",
+      (_name, days, drafted) =>
+        inTx(db, async () => {
+          const { gift, current } = await giftBilledDaysAgo(db, days);
+          const invoice = invoiceFor(gift, current);
+
+          if (drafted) {
+            await invoiceEvent(db, gift, "created", invoice);
+          }
+
+          const op = await skipOp(db, gift);
+          await expect(claim(db, op)).resolves.toMatchObject({
+            outcome: "blocked",
+          });
+          await expect(claim(db, op)).resolves.toMatchObject({
+            outcome: "not_due",
+          });
+          await expect(operation(db, op)).resolves.toMatchObject({
+            status: "queued",
+            attempts: 0,
+          });
+          await expect(donorGift(db, gift)).resolves.toMatchObject({
+            skip: { date: gift.next, state: "requested" },
+          });
+
+          await invoiceEvent(db, gift, "created", invoice);
+          await makeDue(db, op);
+          await expect(claim(db, op)).resolves.toMatchObject({
+            outcome: "blocked",
+          });
+
+          await invoiceEvent(db, gift, "finalized", invoice);
+          await makeDue(db, op);
+          await expect(answerSkip(db, gift, op)).resolves.toMatchObject({
+            status: "linked",
+          });
+          expectOrdinaryGift(await invoiceEvent(db, gift, "paid", invoice));
+          await expect(dates(db, gift)).resolves.toMatchObject([
+            { date: current, status: "paid" },
+            { date: gift.next, status: "skipped" },
+          ]);
+          await expect(giftCount(db, gift)).resolves.toBe(1);
+        }),
+    );
+
+    it("ends the hold four days after the gift date, so a lost webhook cannot keep the skip", () =>
+      inTx(db, async () => {
+        const last = await giftBilledDaysAgo(db, SKIP_HOLD_DAYS - 1);
+        await expect(
+          claim(db, await skipOp(db, last.gift)),
+        ).resolves.toMatchObject({ outcome: "blocked" });
+
+        const over = await giftBilledDaysAgo(db, SKIP_HOLD_DAYS);
+        await expect(
+          claim(db, await skipOp(db, over.gift)),
+        ).resolves.toMatchObject({ outcome: "claimed" });
+      }));
+
+    it("holds a skip whose earlier attempt changed nothing, and reads back one that may be set", () =>
+      inTx(db, async () => {
+        const { gift } = await giftBilledDaysAgo(db, 0);
+        const op = await skipOp(db, gift);
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_provider_ops SET status='retry_wait',attempts=1,sent_at=now(),send_deadline=now()+interval '23 hours' WHERE id=$1",
+          [op],
+        );
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "blocked",
+        });
+
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_provider_ops SET unknown_out=true WHERE id=$1",
+          [op],
+        );
+        await makeDue(db, op);
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "claimed",
+        });
+      }));
+
+    it("tells a donor nothing about skipping for a gift that awaits proof", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        await answerSkip(db, gift, await skipOp(db, gift));
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_groups SET needs_proof=true WHERE id=$1",
+          [gift.group],
+        );
+
+        const [row] = z
+          .array(z.record(z.string(), z.unknown()))
+          .parse(await donorPage(db, gift));
+
+        expect(Object.keys(requiredFixture(row)).toSorted()).toEqual([
+          "can_request_stop",
+          "ctrl_state",
+          "group_id",
+          "revision",
+          "status",
+          "stop_failed",
+          "unverified",
+        ]);
+        expect(DonorCommitment.parse(row)).toMatchObject({ unverified: true });
+      }));
+
     it("never sends a waiting skip once its date has come", () =>
       inTx(db, async () => {
         const gift = await skippableGift(db);
@@ -688,11 +924,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).resolves.toMatchObject({ status: "retry_wait" });
         await movePast(db, gift, op);
-        await rowsOf(
-          db,
-          "UPDATE public.recurring_provider_ops SET next_at=now()-interval '1 second' WHERE id=$1",
-          [op],
-        );
+        await makeDue(db, op);
 
         const claimed = await claim(db, op);
         expect(claimed).toMatchObject({
@@ -983,24 +1215,7 @@ describe.skipIf(!ADMIN_URL)(
           await skippableGift(db),
         ]);
 
-        const prepare = async (gift: Gift) => {
-          const setup = readText(
-            outcomeOf(await prepareCard(gift, 1)(db)).setup_id,
-          );
-
-          outcomeOf(
-            await asCaller(
-              db,
-              gift.donor,
-              "SELECT public.attach_recurring_setup($1,$2,$3) AS r",
-              [gift.side.tenant, setup, "seti_Skip"],
-            ),
-          );
-
-          return setup;
-        };
-
-        const cardBefore = await committed(() => prepare(before));
+        const cardBefore = await committed(() => attachCard(db, before, 1));
 
         const changedFirst = await race(setCard(before, cardBefore), (client) =>
           skip(client, before),
@@ -1010,7 +1225,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(changedFirst.won).toMatchObject({ ok: true });
         expect(changedFirst.followed).toMatchObject(CHANGED);
 
-        const cardAfter = await committed(() => prepare(after));
+        const cardAfter = await committed(() => attachCard(db, after, 1));
 
         const skippedFirst = await race(
           (client) => skip(client, after),

@@ -1,6 +1,9 @@
 -- Down for 20270312050000_al813_skip_monthly_gift.sql. Roll back the application
 -- that calls skip_recurring_gift first. A requested skip or a skipped_date_paid
 -- case makes the narrower checks fail: keep the migration and repair forward.
+-- Directly after rolling back the application, set
+-- every skip_occurrence operation that was never sent (sent_at is null) to
+-- refused. Let one that is being sent or retried finish before the rollback.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -274,9 +277,16 @@ AS $$
   WITH visible AS NOT MATERIALIZED (
     SELECT r.*,r.commitment_status IN ('active','past_due','stop_pending') AS current_gift
       FROM public.recurring_groups r
-     WHERE r.tenant_id=p_tenant AND r.donor_id=p_donor AND NOT r.needs_proof
+     WHERE r.tenant_id=p_tenant AND r.donor_id=p_donor
   )
-  SELECT coalesce(jsonb_agg(jsonb_build_object(
+  -- A gift awaiting proof answers only these keys: no amount, line, date,
+  -- invoice or card, until a mailbox code proves the donor gave it.
+  SELECT coalesce(jsonb_agg(CASE WHEN r.needs_proof THEN jsonb_build_object(
+      'group_id',r.o->'group_id','status',r.o->'status','revision',r.o->'revision',
+      'ctrl_state',r.o->'ctrl_state','unverified',true,
+      'can_request_stop',r.o->'can_request_stop','stop_failed',r.o->'stop_failed')
+    ELSE r.o END ORDER BY r.current_gift DESC,r.created_at DESC,r.id DESC),'[]'::jsonb)
+  FROM (SELECT g.needs_proof,g.current_gift,g.created_at,g.id,jsonb_build_object(
     'group_id',g.id,'status',g.commitment_status,'revision',g.commitment_revision,
     'stop_failed',g.commitment_status='stop_pending' AND EXISTS (
       SELECT FROM public.recurring_provider_ops o
@@ -306,7 +316,7 @@ AS $$
         ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
     'card_change',card.outcome,
     'pm_brand',c.pm_brand,'pm_last4',c.pm_last4,'pm_exp_month',c.pm_exp_month,'pm_exp_year',c.pm_exp_year
-  ) ORDER BY g.current_gift DESC,g.created_at DESC,g.id DESC),'[]'::jsonb)
+  ) AS o
   FROM (
     SELECT v.* FROM visible v
      WHERE p_after IS NULL OR (v.current_gift,v.created_at,v.id) < (
@@ -351,7 +361,7 @@ AS $$
       ORDER BY v.version_num DESC LIMIT 1
     ) t ON true
     WHERE l.tenant_id=p_tenant AND l.group_id=g.id
-  ) lines ON lines.total IS NOT NULL;
+  ) lines ON lines.total IS NOT NULL) r;
 $$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -765,6 +775,8 @@ DECLARE
   v_lines_total bigint;
   v_terms_map jsonb;
   v_item_map jsonb;
+  v_items jsonb;
+  v_line_source text;
   v_item_total numeric;
   v_fee_cover jsonb;
   v_raised timestamptz;
@@ -1201,12 +1213,25 @@ BEGIN
         ) AS x;
     END IF;
 
-    IF pg_catalog.jsonb_typeof(v_obj #> '{lines,data}') = 'array'
-       AND (v_obj #> '{lines,has_more}') = 'false'::jsonb THEN
+    -- The event lists only the provider's first few lines. When it says more
+    -- exist, the complete list read with the payments stands in for it and
+    -- must pass every check below. Anything less stays incomplete.
+    v_items := v_obj -> 'lines';
+    v_line_source := 'event';
+    IF (v_items -> 'has_more') = 'true'::jsonb
+       AND (p_payments ->> 'id') = v_invoice
+       AND pg_catalog.jsonb_typeof(p_payments #> '{lines,data}') = 'array'
+       AND (p_payments #> '{lines,has_more}') = 'false'::jsonb THEN
+      v_items := p_payments -> 'lines';
+      v_line_source := 'provider_read';
+    END IF;
+
+    IF pg_catalog.jsonb_typeof(v_items -> 'data') = 'array'
+       AND (v_items -> 'has_more') = 'false'::jsonb THEN
       SELECT pg_catalog.jsonb_object_agg(b.line_id::text, x.value -> 'amount'),
              pg_catalog.sum((x.value ->> 'amount')::numeric)
         INTO v_item_map, v_item_total
-        FROM pg_catalog.jsonb_array_elements(v_obj #> '{lines,data}') AS x
+        FROM pg_catalog.jsonb_array_elements(v_items -> 'data') AS x
         JOIN public.recurring_item_bindings AS b
           ON b.tenant_id = p_tenant_id
          AND b.leg_id = v_leg
@@ -1216,7 +1241,7 @@ BEGIN
          AND x.value ->> 'amount' ~ '^(0|[1-9][0-9]{0,17})$'
          AND (NOT g.cover_fees OR
               COALESCE(x.value #> '{parent,subscription_item_details,proration}', 'false'::jsonb) = 'false'::jsonb)
-      HAVING pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(v_obj #> '{lines,data}');
+      HAVING pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(v_items -> 'data');
     END IF;
 
     -- Bind the fee to this paid event and its frozen revision. Current item
@@ -1345,7 +1370,8 @@ BEGIN
     'case_id', v_case,
     'disable_op_id', v_op,
     'fee_cover', v_fee_cover,
-    'giver_holds', v_giver_holds
+    'giver_holds', v_giver_holds,
+    'line_source', v_line_source
   ));
 END;
 $$;

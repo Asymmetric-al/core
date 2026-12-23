@@ -717,7 +717,12 @@ export function createStripeRecurringAdapter({
 
       const before = await call(
         input,
-        (s, o) => s.subscriptions.retrieve(req.sub_id, {}, o),
+        (s, o) =>
+          s.subscriptions.retrieve(
+            req.sub_id,
+            { expand: ["latest_invoice"] },
+            o,
+          ),
         "",
       ).catch(() => null);
 
@@ -767,6 +772,16 @@ export function createStripeRecurringAdapter({
 
       if (requestTimeout(input) < 1) {
         return { result: "not_performed", errorCode: "lease_budget_spent" };
+      }
+
+      const latest = before.latest_invoice;
+
+      if (latest === null || isReferenceId(latest)) {
+        return { result: "not_performed", errorCode: "subscription_unread" };
+      }
+
+      if (latest.status === "draft") {
+        return { result: "not_performed", errorCode: "invoice_draft" };
       }
 
       const after = await call(input, (s, o) =>

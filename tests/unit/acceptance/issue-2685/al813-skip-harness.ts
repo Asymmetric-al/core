@@ -226,6 +226,16 @@ export async function skippableGift(
   };
 }
 
+export async function giftBilledDaysAgo(db: Client, days: number) {
+  const current = dayFrom(-days);
+
+  const gift = await skippableGift(db, {
+    anchorDay: Number(current.slice(8)),
+  });
+
+  return { gift, current };
+}
+
 export const SKIP_SQL =
   "SELECT public.skip_recurring_gift($1,$2,$3,$4,$5) AS r";
 
@@ -424,7 +434,7 @@ export async function dates(db: Client, gift: Gift) {
     db,
     `SELECT scheduled_date::text AS date, status, expected_cents::integer AS cents
        FROM public.recurring_occurrences
-      WHERE tenant_id=$1 AND cohort_id=$2 ORDER BY occ_num`,
+      WHERE tenant_id=$1 AND cohort_id=$2 ORDER BY scheduled_date`,
     [gift.side.tenant, gift.cohort],
   );
 }
@@ -437,6 +447,33 @@ export async function operation(db: Client, op: string) {
   );
 
   return row;
+}
+
+export async function makeDue(db: Client, op: string) {
+  await rowsOf(
+    db,
+    "UPDATE public.recurring_provider_ops SET next_at=now()-interval '1 second' WHERE id=$1",
+    [op],
+  );
+}
+
+export async function parkUnknown(db: Client, op: string) {
+  await rowsOf(
+    db,
+    `UPDATE public.recurring_provider_ops
+        SET status='parked', park_reason='outcome_unknown', parked_at=now(), unknown_out=true
+      WHERE id=$1`,
+    [op],
+  );
+}
+
+export async function reviewTasks(db: Client, gift: Gift) {
+  return await rowsOf(
+    db,
+    `SELECT issue_type, description FROM public.mission_control_tasks
+      WHERE tenant_id=$1 AND issue_type LIKE 'recurring%' ORDER BY created_at, id`,
+    [gift.side.tenant],
+  );
 }
 
 export async function giftCount(db: Client, gift: Gift) {
