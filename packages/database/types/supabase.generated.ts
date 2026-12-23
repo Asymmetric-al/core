@@ -400,6 +400,180 @@ export type Database = {
           },
         ];
       };
+      communication_event_relations: {
+        Row: {
+          created_at: string;
+          event_id: string;
+          related_id: string;
+          related_type: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          event_id: string;
+          related_id: string;
+          related_type: string;
+          tenant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          event_id?: string;
+          related_id?: string;
+          related_type?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "communication_event_relations_tenant_id_event_id_fkey";
+            columns: ["tenant_id", "event_id"];
+            isOneToOne: false;
+            referencedRelation: "communication_events";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_event_relations_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      communication_events: {
+        Row: {
+          actor_kind: string;
+          actor_user_id: string | null;
+          channel: string;
+          consent_snapshot: Json | null;
+          correlation_id: string;
+          created_at: string;
+          direction: string;
+          email_send_log_id: string | null;
+          id: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at: string;
+          reason: string | null;
+          recipient_conversation_id: string | null;
+          recipient_kind: string;
+          recipient_party_id: string | null;
+          recipient_user_id: string | null;
+          rendered_locale: string | null;
+          retention_class: string;
+          scope_kind: string;
+          scope_owner_id: string;
+          site_id: string | null;
+          status: string;
+          support_message_id: string | null;
+          tenant_id: string;
+          updated_at: string;
+          visibility: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_kind: string;
+          actor_user_id?: string | null;
+          channel: string;
+          consent_snapshot?: Json | null;
+          correlation_id?: string;
+          created_at?: string;
+          direction: string;
+          email_send_log_id?: string | null;
+          id?: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at: string;
+          reason?: string | null;
+          recipient_conversation_id?: string | null;
+          recipient_kind: string;
+          recipient_party_id?: string | null;
+          recipient_user_id?: string | null;
+          rendered_locale?: string | null;
+          retention_class: string;
+          scope_kind?: string;
+          scope_owner_id?: never;
+          site_id?: string | null;
+          status: string;
+          support_message_id?: string | null;
+          tenant_id: string;
+          updated_at?: string;
+          visibility?: string;
+        };
+        Update: {
+          actor_kind?: string;
+          actor_user_id?: string | null;
+          channel?: string;
+          consent_snapshot?: Json | null;
+          correlation_id?: string;
+          created_at?: string;
+          direction?: string;
+          email_send_log_id?: string | null;
+          id?: string;
+          idempotency_key?: string;
+          kind?: string;
+          occurred_at?: string;
+          reason?: string | null;
+          recipient_conversation_id?: string | null;
+          recipient_kind?: string;
+          recipient_party_id?: string | null;
+          recipient_user_id?: string | null;
+          rendered_locale?: string | null;
+          retention_class?: string;
+          scope_kind?: string;
+          scope_owner_id?: never;
+          site_id?: string | null;
+          status?: string;
+          support_message_id?: string | null;
+          tenant_id?: string;
+          updated_at?: string;
+          visibility?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "communication_events_tenant_id_email_send_log_id_fkey";
+            columns: ["tenant_id", "email_send_log_id"];
+            isOneToOne: false;
+            referencedRelation: "email_send_logs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_recipient_conversation_id_fkey";
+            columns: ["tenant_id", "recipient_conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "support_conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_recipient_party_id_fkey";
+            columns: ["tenant_id", "recipient_party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_site_id_fkey";
+            columns: ["tenant_id", "site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_support_message_id_fkey";
+            columns: ["tenant_id", "support_message_id"];
+            isOneToOne: false;
+            referencedRelation: "support_messages";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
       contribution_adjustments: {
         Row: {
           actor_profile_id: string | null;

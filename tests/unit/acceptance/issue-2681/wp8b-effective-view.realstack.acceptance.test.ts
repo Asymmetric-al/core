@@ -2025,7 +2025,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(postedCount).toBe(0);
         }));
 
-      it(`approve vs approve (${order}): one posts, second refuses 409 in plain words`, () =>
+      it(`approve vs approve (${order}): one posts, second refuses 409 in plain words (FR-103, AL-2671: one finance person sends both, so the refusal says the gift is already posted, not that another person posted it)`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
           const email1 = uniqueEmail("p1");
@@ -2071,7 +2071,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(waited).toBe(true);
 
           const stalePosting: unknown = expect.stringMatching(
-            /another person (already posted|changed) this gift/i,
+            /this gift is already posted/i,
           );
 
           expect(followOutcome).toMatchObject({
