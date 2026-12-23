@@ -105,6 +105,7 @@ BEGIN
        OR EXISTS (
          SELECT FROM public.recurring_invoice_effects AS fx
            JOIN public.recurring_invoices AS i ON i.tenant_id = fx.tenant_id AND i.id = fx.inv_row_id
+            AND (fx.provider_account_id, fx.livemode, fx.invoice_id) = (i.provider_account_id, i.livemode, i.invoice_id)
           WHERE fx.tenant_id = p_tenant
             AND i.group_id = c.group_id
             AND fx.effect_kind = 'paid'

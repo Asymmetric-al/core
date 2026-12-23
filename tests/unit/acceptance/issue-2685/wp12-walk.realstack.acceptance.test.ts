@@ -568,6 +568,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           const card = cardMethod("visa", "4242", 1, 2027);
           const at = now();
           await pays(0, card, at);
+
+          const beforePayment = await cardReport(
+            cardMethod("visa", "4242", 1, 2030, card.id),
+            at - 10,
+            type,
+          );
+
+          expect(beforePayment.result).toMatchObject({ outcome: "unchanged" });
+          await expect(portal.list()).resolves.toMatchObject([
+            shownCard("visa", "4242", 1, 2027),
+          ]);
+
           const elsewhere = await donorGift();
           await elsewhere.pays(0, card, at);
 
@@ -581,8 +593,6 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
           const older = await cardReport(card, at + 10, type);
           expect(older.result).toMatchObject({ outcome: "unchanged" });
-          const beforePayment = await cardReport(card, at - 10, type);
-          expect(beforePayment.result).toMatchObject({ outcome: "unchanged" });
           const repeated = await cardReport(renewed, at + 20, type);
           expect(repeated.result).toMatchObject({ outcome: "unchanged" });
           await expect(portal.list()).resolves.toMatchObject([
@@ -594,6 +604,30 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           ]);
         }),
     );
+
+    it("a month paid with another card shows it once it is the saved one", () =>
+      inTx(db, async () => {
+        const { portal, pays } = await donorGift();
+        const at = now();
+        await pays(0, cardMethod("visa", "4242", 1, 2027), at);
+        await pays(1, cardMethod("mastercard", "4444", 11, 2030), at + 10);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("mastercard", "4444", 11, 2030),
+        ]);
+      }));
+
+    it("a month paid with another card keeps the saved one while that stays saved", () =>
+      inTx(db, async () => {
+        const { portal, pays } = await donorGift();
+        const saved = cardMethod("visa", "4242", 1, 2027);
+        const other = cardMethod("mastercard", "4444", 11, 2030);
+        const at = now();
+        await pays(0, saved, at);
+        await pays(1, other, at + 10, saved);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("visa", "4242", 1, 2027),
+        ]);
+      }));
 
     it("a payment read before a renewal does not put the earlier expiry back", () =>
       inTx(db, async () => {

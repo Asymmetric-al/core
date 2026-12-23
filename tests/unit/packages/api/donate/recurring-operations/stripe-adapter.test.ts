@@ -1268,10 +1268,11 @@ test.each([
     "another method than the saved one",
     "pm_2",
     savedCard,
-    { payment_method: { id: "pm_2" } },
+    { payment_method: cardOnly },
   ],
   ["no saved method", "pm_1", null, { payment_method: { id: "pm_1" } }],
-  ["no payment method", null, savedCard, {}],
+  ["no payment method", null, savedCard, { payment_method: cardOnly }],
+  ["no payment method and none saved", null, null, {}],
 ])(
   "an invoice paid with %s names only what a gift keeps",
   async (_, paidWith, saved, expected) => {
@@ -1291,29 +1292,64 @@ test.each([
   },
 );
 
-test("reads the payments alone when the provider refuses the card expansion", async () => {
-  stripe.invoices.retrieve
-    .mockRejectedValueOnce(
-      new Stripe.errors.StripeInvalidRequestError({
-        type: "invalid_request_error",
-        message: "This property cannot be expanded.",
-        statusCode: 400,
+test.each([
+  [
+    400,
+    new Stripe.errors.StripeInvalidRequestError({
+      type: "invalid_request_error",
+      message: "This property of in_1 cannot be expanded.",
+      statusCode: 400,
+    }),
+  ],
+  [
+    403,
+    new Stripe.errors.StripePermissionError({
+      type: "invalid_request_error",
+      message: "This key cannot read payment methods of acct_A.",
+      statusCode: 403,
+    }),
+  ],
+])(
+  "reads the payments alone when the provider refuses the card with %i",
+  async (status, refusal) => {
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stripe.invoices.retrieve
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValueOnce({
+        id: "in_1",
+        livemode: false,
+        payments: readPayments,
+      });
+    await expect(
+      adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+    ).resolves.toEqual({ id: "in_1", livemode: false, payments: readPayments });
+    expect(stripe.invoices.retrieve).toHaveBeenLastCalledWith(
+      "in_1",
+      { expand: ["payments"] },
+      options,
+    );
+    expect(warnings.mock.calls).toEqual([
+      ["[recurring] invoice_card_read_refused", { status }],
+    ]);
+  },
+);
+
+test.each([401, 429, 500])(
+  "a provider answer of %i is left to the retry",
+  async (statusCode) => {
+    stripe.invoices.retrieve.mockRejectedValue(
+      Stripe.errors.StripeError.generate({
+        type: "api_error",
+        message: "refused",
+        statusCode,
       }),
-    )
-    .mockResolvedValueOnce({
-      id: "in_1",
-      livemode: false,
-      payments: readPayments,
-    });
-  await expect(
-    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
-  ).resolves.toEqual({ id: "in_1", livemode: false, payments: readPayments });
-  expect(stripe.invoices.retrieve).toHaveBeenLastCalledWith(
-    "in_1",
-    { expand: ["payments"] },
-    options,
-  );
-});
+    );
+    await expect(
+      adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+    ).rejects.toThrow("refused");
+    expect(stripe.invoices.retrieve).toHaveBeenCalledOnce();
+  },
+);
 
 test("an unavailable provider is not asked a second time", async () => {
   stripe.invoices.retrieve.mockRejectedValue(new Error("offline"));
