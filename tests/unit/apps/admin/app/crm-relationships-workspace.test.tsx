@@ -301,6 +301,32 @@ describe("CRM relationships workspace", () => {
     }
   });
 
+  it("says in plain words that a relationship's type is not known, and counts it apart from people (AL-3544)", () => {
+    seed(
+      relationshipsState({
+        relationships: [
+          makeRow(0, {
+            displayName: "Imported Giver",
+            domain: "unknown",
+            recordKind: "unknown",
+          }),
+        ],
+        report: {
+          ...report,
+          domainCounts: { ...emptyDomainCounts, people: 46, unknown: 2 },
+        },
+      }),
+    );
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    expect(screen.getByText("Imported Giver")).toBeTruthy();
+    expect(screen.getByText("Type not known")).toBeTruthy();
+    expect(screen.queryByText("Person")).toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Relationship summary" }).textContent,
+    ).toContain("46\u00A0people, 2\u00A0not\u00A0known");
+  });
+
   it("reports an incomplete CRM relationship and shows only the supplied summary figure", () => {
     seed({
       ...relationshipsState(),
@@ -647,6 +673,20 @@ describe("CRM relationships workspace", () => {
       vi.restoreAllMocks();
     });
 
+    it("keeps the actions beside the search when the type filters need their own row (AL-3544)", () => {
+      seed(relationshipsState({ relationships: [makeRow(0)] }));
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+      const searchRow = screen
+        .getByRole("searchbox", { name: "Search CRM relationships" })
+        .closest<HTMLElement>('[data-slot="crm-search-row"]');
+
+      assert.isNotNull(searchRow);
+      expect(
+        within(searchRow).getByRole("button", { name: /refresh/i }),
+      ).toBeTruthy();
+    });
+
     it("shows contact and commitment as columns when the panel has room", () => {
       seed(
         relationshipsState({
@@ -988,6 +1028,7 @@ describe("CRM relationships workspace", () => {
         "People",
         "Organizations",
         "Churches",
+        "Not known",
         "Households",
         "Pledges",
       ]);

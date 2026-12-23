@@ -1915,6 +1915,28 @@ describe.skipIf(!ADMIN_URL)(
             [renewal.staged_gift_id],
           ),
         ).resolves.toEqual([{ donor_id: giver.donor, receipted: true }]);
+
+        await expect(
+          rows(
+            `SELECT f.revision, f.delivery_basis, f.settlement_at = s.paid_at AS paid_then,
+                    f.evidence_ref = s.stripe_event_id AS from_event,
+                    f.gift_date = p.gift_date AS as_posted, f.time_zone = p.gift_date_time_zone AS same_zone
+               FROM public.contribution_dating_facts AS f
+               JOIN public.posted_gifts AS p ON p.id = f.posted_gift_id
+               JOIN public.staged_gifts AS s ON s.id = p.staged_gift_id
+              WHERE p.staged_gift_id = $1`,
+            [renewal.staged_gift_id],
+          ),
+        ).resolves.toEqual([
+          {
+            revision: 1,
+            delivery_basis: "settlement",
+            paid_then: true,
+            from_event: true,
+            as_posted: true,
+            same_zone: true,
+          },
+        ]);
       }));
 
     it("a monthly renewal is dated by its paid invoice's payment time in the issuer's tax time zone, however late its event is applied (AL-2671 FR-01)", () =>
