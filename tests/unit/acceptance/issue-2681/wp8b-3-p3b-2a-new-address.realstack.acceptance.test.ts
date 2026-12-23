@@ -179,6 +179,10 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await f.admin.query(
+          "DELETE FROM public.communication_events WHERE tenant_id = $1",
+          [f.tenantA],
+        );
+        await f.admin.query(
           "DELETE FROM public.email_send_logs WHERE tenant_id = $1",
           [f.tenantA],
         );

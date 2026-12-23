@@ -134,6 +134,7 @@ describe("ContributionDetailSheet gift calendar date", () => {
 
       const contribution = {
         ...firstContribution,
+        shared: { ...firstContribution.shared, giftDate: "2026-07-01" },
         date: "2026-07-01",
       };
 
@@ -400,7 +401,7 @@ describe("ContributionDetailSheet honest presentation", () => {
 
     it.each([
       ["resend_receipt", "Receipt"],
-      ["approve_staged_gift", "Import review"],
+      ["approve_staged_gift", "Posting"],
     ])("after an unconfirmed %s, %s", (thing, label) => {
       const contribution = {
         ...firstContribution,
@@ -690,7 +691,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
 
   function workflowDot(view: ReturnType<typeof render>) {
     const term = view
-      .getAllByText("Import review")
+      .getAllByText("Posting")
       .find((node) => node.tagName === "DT");
 
     return term?.nextElementSibling?.querySelector('[aria-hidden="true"]');
@@ -748,7 +749,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
     const view = renderClosed();
 
     expect(view.getAllByText("Reversed")).toHaveLength(2);
-    expect(detailFieldValue(view, "Import review")).toBe("Reversed");
+    expect(detailFieldValue(view, "Posting")).toBe("Reversed");
 
     const dot = workflowDot(view);
 
@@ -1485,6 +1486,9 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     expect(
       view.queryByText(/no internal recurring agreement is linked/i),
     ).toBeNull();
+    expect(
+      view.queryByText("This gift is linked to a recurring agreement."),
+    ).toBeNull();
   });
 
   function renderAgreement(overrides: {
@@ -1568,6 +1572,34 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     expect(
       view.getByText(/no internal recurring agreement is linked/i),
     ).toBeTruthy();
+    expect(
+      view.queryByText("This gift is linked to a recurring agreement."),
+    ).toBeNull();
+    expect(view.queryByText(/Gifts under this agreement/)).toBeNull();
+  });
+
+  it("says a monthly gift is linked when its commitment details are not loaded", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={firstContribution}
+        onClose={vi.fn<() => void>()}
+        recurring={{
+          isRecurring: true,
+          interval: null,
+          pledgeId: null,
+          agreement: null,
+          providerRecurrenceWithoutAgreement: false,
+        }}
+      />,
+    );
+
+    expect(view.getByText("Recurring giving")).toBeTruthy();
+    expect(
+      view.getByText("This gift is linked to a recurring agreement."),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/no internal recurring agreement is linked/i),
+    ).toBeNull();
     expect(view.queryByText(/Gifts under this agreement/)).toBeNull();
   });
 

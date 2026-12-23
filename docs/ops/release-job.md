@@ -747,9 +747,9 @@ When a CI or CI Integration job on the release source pull request (`migrate`, `
 
 **Stage verified canvas prebuild** downloads the pinned Linux archive with two bounded retries for transient errors. **Verify installed canvas prebuild** checks its checksum, compares the complete staged build tree with the installed files and renders a PNG. Investigate the reported fetch, checksum or file difference. Dispatch Release anew after correcting the cause.
 
-### If "Install system dependencies" fails
+### If "Install PostgreSQL client" fails
 
-`scripts/github/prepare-apt.sh` (called by `install-canvas-deps.sh` and `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script first ends, by process id, any package process that install started and left running (`scripts/github/apt-own-processes.sh` records each process below a command while it runs; a process the script did not start is never touched), and stops with the first install's status if one survives TERM and then KILL. Then, if more than 15 seconds remain in the step budget and the attempt hit its time bound, exited from a signal (`>= 128`), logged interrupted or unpacked dpkg state, or left a process that had to be ended, the script runs `dpkg --configure -a`; even if that fails (provided more than 15 seconds remain), it refreshes the index on the runner image mirror when the official archive was in use and a qualified mirror exists (otherwise on the source that last answered) and runs `apt-get install -f -y`. A failed refresh or a failed repair is reported and does not stop the second install, as in `install-chromium.sh`; only the step budget, or a process of its own that cannot be ended, does (when no interrupted dpkg state is detected, it skips the repair and runs only that refresh before retrying the install once). Each install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install system dependencies** (or **Install PostgreSQL client**) step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
+`scripts/github/prepare-apt.sh` (called by `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script first ends, by process id, any package process that install started and left running (`scripts/github/apt-own-processes.sh` records each process below a command while it runs; a process the script did not start is never touched), and stops with the first install's status if one survives TERM and then KILL. Then, if more than 15 seconds remain in the step budget and the attempt hit its time bound, exited from a signal (`>= 128`), logged interrupted or unpacked dpkg state, or left a process that had to be ended, the script runs `dpkg --configure -a`; even if that fails (provided more than 15 seconds remain), it refreshes the index on the runner image mirror when the official archive was in use and a qualified mirror exists (otherwise on the source that last answered) and runs `apt-get install -f -y`. A failed refresh or a failed repair is reported and does not stop the second install, as in `install-chromium.sh`; only the step budget, or a process of its own that cannot be ended, does (when no interrupted dpkg state is detected, it skips the repair and runs only that refresh before retrying the install once). The install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install PostgreSQL client** step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
 
 ### If a required check fails on a real defect
 
@@ -3410,7 +3410,8 @@ its intake together. Otherwise they wait for staff to set the zone.
 
 A tenant provisioned with the 7-argument `public.provision_tenant` gets its
 first legal entity's zone from the last argument. The 6-argument form leaves it
-unset, so set it in Payments.
+unset, so set it in Payments. [Platform operators](platform-operators.md#provision-an-organization)
+says how an operator runs the command.
 
 Read-only checks after the release, both expected to answer no rows once every
 zone is set:
@@ -3481,6 +3482,49 @@ wrote, so the forward files cannot be applied again as they stand.
 Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
+
+### How each gift's date was decided (AL-573: `20270271020000`)
+
+`20270271020000_al573_gift_dating_facts.sql` adds
+`public.contribution_dating_facts` and an insert trigger on
+`public.posted_gifts`. From then on a gift that Asym took in itself gets one
+row, in its own transaction, with the basis of its date, the evidence, the rule
+set, the time zone and the tax year.
+
+Two things that look like a fault are not:
+
+- **An imported gift** (`posted_gifts.recorded_outside_asym`) gets a row with
+  the basis `source_recorded`, whatever its issuer's country. Its rule set, time
+  zone, settlement time and method are empty on purpose: the date is the old
+  system's own.
+- **No row at all.** Gifts posted before this file have none. Neither has a gift
+  without a recorded payment time, a gift posted while its time zone was not
+  resolved, or a gift for an issuer outside the U.S., which has no dating rules
+  yet. No such issuer can be created today, and the posting guard above refuses
+  the other two while it is in place.
+
+Read a gift without a row as follows:
+
+- posted, no row: the basis was **not recorded**. The gift's date stands.
+- not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
+  reasons in the section above.
+
+This read-only check after the release answers no rows. Set `release_time` to
+the time this migration was applied:
+
+```sql
+SELECT p.tenant_id, p.id
+  FROM public.posted_gifts AS p
+  LEFT JOIN public.contribution_dating_facts AS f
+    ON f.tenant_id = p.tenant_id AND f.posted_gift_id = p.id
+ WHERE p.created_at > :'release_time'::timestamptz
+   AND (p.gift_date_time_zone IS NOT NULL OR p.recorded_outside_asym)
+   AND f.id IS NULL;
+```
+
+Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
+recording. Posting goes on as before, the table and its rows stay, and gifts
+posted meanwhile read as not recorded.
 
 ### Posted gift change history (AL-2671 R30c: `20270329010000`)
 
@@ -3553,9 +3597,11 @@ starts no further call. Resume one organization with
 command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
-At the end the script calls `private.check_donor_giving_coverage` for each
-organization under `--check-timeout` milliseconds (300000). It prints counts
-and IDs only, never a name or an amount. A complete organization prints
+At the end the script calls `private.record_crm_donor_giving` for each
+organization under `--check-timeout` milliseconds (300000). That function runs
+`private.check_donor_giving_coverage` and then checks the CRM list's own rows
+(see below); a row of either table that differs counts as mismatched. The
+script prints counts and IDs only, never a name or an amount. A complete organization prints
 `complete=true` with `missing=0 extra=0 unready=0 mismatched=0`, the last line
 is `coverage: complete` and the script exits `0`. Anything else, including a
 check that runs past its timeout ("not verified"), exits non-zero. A stop
@@ -3584,15 +3630,60 @@ again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
 
+The CRM people list: `20270276230000_al2671_crm_kept_giving_list.sql` adds
+`private.crm_donor_giving`, one row a person with the lifetime given and last
+gift the list shows, kept by triggers on `private.donor_giving` and
+`public.donors`. The migration lists every organization that already has people
+in `private.crm_donor_giving_pending` and fills nothing. After the release that
+applies it, run the job once more for every organization **without**
+`--verify-only`, even when `private.donor_giving` is already complete: the full
+pass rebuilds in committed batches of 200 people so the trigger fills
+`private.crm_donor_giving` incrementally without blocking concurrent postings,
+and then its check compares every row and takes the organization off the
+pending list when both tables agree. Do not use `--verify-only` for the first
+fill on a large organization: its check creates and locks every missing row in
+one transaction, which can block concurrent gift postings and hit the check
+timeout. Until the full run completes, the list shows the same people and
+figures but keeps the slower path that reads every posted gift. A later
+`--verify-only` check that finds a difference puts the organization back on the
+pending list so the list returns to that path at once, but `--verify-only` does
+not repair mismatched rows; run a full pass without `--verify-only` to repair
+them or after a Down and a second apply of `20270276230000`.
+
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and
 shard, kept from the release on by the same ledger triggers, with the
 owner-only rebuild `private.rebuild_giving_month` and the bucket law
 `private.check_giving_month_coverage`. The migration creates the table empty.
-No reader may use `private.giving_month` until the months backfill has
-printed `coverage: complete` for every organization after the release. A
-ledger write after the release touches only its own bucket (one currency, one
-month, one of the 16 shards). A bucket that is missing or not ready is filled
+No reader uses an organization's months in `private.giving_month` until the
+months backfill has printed its counts line with `complete=true` after the
+release: that check runs through `private.record_giving_month_coverage`
+(`20270270010000`), which writes the organization's row in
+`private.giving_month_coverage` when the bucket law answers complete and
+removes it when it does not. Until an organization has that row, the Mission
+Control home trend and the Contributions summary read its posted lines as
+before (`public.staff_giving_months` answers `ready = false`), so a partial
+total is never shown as the total; from then on they read its kept months.
+Both screens count the gifts whose designated part is above zero, which
+`20270270008000` keeps in each bucket as `designated_gift_count` beside the
+gross `gift_count`. It adds that count as null in every bucket it finds, a
+null count is filled only by a rebuild of its bucket from the ledger, and the
+bucket law counts a bucket whose count is null as not ready. After the release
+that applies `20270270008000` and `20270270010000`, run
+`node scripts/db/backfill-donor-giving.mjs --months --all-tenants` once, even
+where an earlier run printed `coverage: complete`: that earlier run neither
+filled the count nor recorded anything, and `--verify-only` alone answers
+`complete=false` until every bucket of the organization was rebuilt. Until
+this run every existing organization keeps the posted-line reads; organizations
+created after `20270270010000` receive their coverage row automatically via the
+`tenants_giving_month_coverage` trigger on `public.tenants` and start on the
+kept-months path immediately. Run the same full
+command again after a Down and second apply of `20270270008000`, which adds
+the count as null again; after a Down and second apply of `20270270010000`
+alone, which drops only the recorded rows, `--verify-only` is enough. While `private.giving_month`
+is missing, after a Down of `20270211010000`, no row counts and both screens
+read the posted lines. A ledger write after the release touches only its own
+bucket (one currency, one month, one of the 16 shards). A bucket that is missing or not ready is filled
 from the whole ledger at that write. A bucket that is ready moves by the
 amounts of the write from then on; the upkeep computes it again from the
 ledger only for a change it marks inexact. A write therefore does not repair a
@@ -3630,7 +3721,11 @@ no-password rules as the donor run. On a database that keeps meeting
 - `organization <uuid>: rebuilt in 12 batches.`: no bucket of that
   organization is left to rebuild.
 - `organization <uuid>: complete=true expected=12 stored=12 missing=0 extra=0 unready=0 mismatched=0`:
-  the counts of `private.check_giving_month_coverage`, in buckets.
+  the counts of `private.check_giving_month_coverage`, in buckets, as
+  `private.record_giving_month_coverage` returns them after recording the
+  answer: with `complete=true` the screens read that organization's kept
+  months from then on; with `complete=false` they keep reading its posted
+  lines.
 - `coverage: complete` and exit `0`: every organization of the run is
   complete. `coverage: NOT complete` and exit `1`: at least one is not, and
   its counts line names it.
@@ -4097,7 +4192,7 @@ the order check, preflight refusals, heads, marker, SCRAM passwords, the
 fingerprint and gates, the health route's answers, the all-or-nothing deploy
 against a fake Vercel API, the first rebuild's direct reset path and the
 marker check after it, and the workflows' structure. CI's `migrate` job runs,
-on every pull request, the real-stack suites of every package of the AL-2671
+in the merge queue, the real-stack suites of every package of the AL-2671
 program (`tests/unit/acceptance/issue-2670` to `issue-2689`), the release
 job's, Payload's database-role suite and the Payload qualification
 (`bun run cms:qualify`).

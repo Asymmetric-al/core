@@ -9,10 +9,6 @@ type StripeClientConfig = NonNullable<ConstructorParameters<typeof Stripe>[1]>;
 
 export type OneSendTransport = NonNullable<StripeClientConfig["httpClient"]>;
 
-export type OneSendResponse = Awaited<
-  ReturnType<OneSendTransport["makeRequest"]>
->;
-
 export type OneSend = {
   client: OneSendTransport;
   status: () => number | undefined;

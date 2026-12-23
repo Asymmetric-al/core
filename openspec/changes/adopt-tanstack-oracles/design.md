@@ -611,6 +611,48 @@ General text says "behavior oracle" or "oracle file" and "the factory's
 native Windows `test:oracles` runs; the gap wrapper warns that upstream does
 not supervise child processes there.
 
+### D17. Upgrade to 0.0.9 (2026-12-23, #3587)
+
+`@tanstack/oracles` moves from 0.0.1 to 0.0.9 and
+`@tanstack/eslint-plugin-oracles` to 0.0.2, which needs 0.0.7 or later. This
+replaces what D1, D5, D7 and D16 say about the following.
+
+- **Replay (D5).** Upstream now prints a command that finds the workspace's
+  oracle configuration from the repository root and exits 0 only when the
+  named law ran and passed. The runner's own replay line is removed.
+- **Outcome names (D7).** `unowned` is now `uncovered`. Upstream also uses it
+  for a missed change in a function that owned code calls and `owns` does not
+  list, and reports that as a warning. The gate keeps such a change as an open
+  gap with the outcome the tool detected. As before, only files that an `owns`
+  entry names are changed. Alternative rejected: list every
+  helper in `owns`. It gives the same result today, and a helper added later
+  would drop out of the gate without a failure.
+- **Stored results (D7).** The tool now reuses results between runs. The gate
+  passes `--no-store`: the counts it reads to tell a loop from a budget cut
+  cover only what the run itself computed.
+- **Fewer tests per change (D7).** The tool now runs only the tests that
+  reach a change, in small groups. Its own reach check is not among them, so
+  24 listed gaps of the operator oracle move from `framework-error` to
+  `not-judged`. They stay open, and `test:oracles` still runs the reach check.
+- **A patched record (D7).** When a group leaves out a file's first test, the
+  release writes a blank record for it over the real one and then reports a
+  value that did not change. 44 listed gaps got a false `not-judged` this way,
+  and the grouping follows how fast the tests ran.
+  `tooling/quality/patches/@tanstack%2Foracles@0.0.9.patch` keeps a test that
+  never began from being recorded. Alternative rejected: write the false
+  outcomes into the ledgers.
+  `tests/unit/scripts/oracles-capture-patch.test.ts` fails when the pin moves
+  or the release no longer needs the patch.
+- **Time limit (D7).** Each change has ten seconds of run time. One that uses
+  them without a kill is a `timeout`, which the gate already reads as an open
+  gap.
+- **Lint (D3).** The plugin's new `oracle/owns` rule is on. Its new
+  `oracle/law-block` rule requires an opening comment in each oracle file, so
+  it is off while the comment ban stands there (#2995, question 1).
+- **Windows (D16).** The tool now ends its child processes on native Windows
+  itself. Core has not run the gap check there, so the gate still asks for
+  Linux.
+
 ## Risks / Trade-offs
 
 - **A preview tool.** The gap check reads Vitest and Vite internals and can

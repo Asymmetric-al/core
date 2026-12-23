@@ -70,9 +70,7 @@ describe("Base UI pilot scope", () => {
       selectFixtures([
         "docs/ci.md",
         "supabase/migrations/one.sql",
-        "apps/factory-console/app/page.tsx",
         "tests/e2e/fixtures/supabase-stub.mjs",
-        "scripts/archon-factory/pack/README.md",
         ".agents/skills/council/SKILL.md",
         "apps/admin/app/api/admin/support/counts/route.ts",
         ".github/workflows/local-supabase.yml",

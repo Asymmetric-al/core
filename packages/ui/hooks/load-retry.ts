@@ -27,7 +27,7 @@ export function focusIsLost(): boolean {
 
 // Focuses `target`, made focusable from script if it is not already. True
 // once something holds focus.
-function focusOn(target: HTMLElement | null | undefined): boolean {
+export function focusOn(target: HTMLElement | null | undefined): boolean {
   if (!target?.isConnected) {
     return false;
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   evaluateEveGovernance,
@@ -172,7 +172,7 @@ describe("Eve governance kernel", () => {
     expect(effect).not.toHaveBeenCalled();
   });
 
-  it("does not misreport an executed effect when only its completion update fails", async () => {
+  it("retries the same completion record without replaying the executed effect", async () => {
     const store = createStore(enabledSnapshot);
     store.recordDecision
       .mockResolvedValueOnce(undefined)
@@ -188,6 +188,74 @@ describe("Eve governance kernel", () => {
 
     expect(effect).toHaveBeenCalledOnce();
     expect(result).toEqual({ executed: true, value: "done" });
+
+    const [start, completion, retry] = store.recordDecision.mock.calls;
+
+    assert.isDefined(start);
+    expect(start[0]).toMatchObject({ status: "started" });
+    expect(completion).toEqual([{ ...start[0], status: "completed" }]);
+    expect(retry).toEqual(completion);
+    expect(store.recordDecision).toHaveBeenCalledTimes(3);
+  });
+
+  function terminalWriteOutage() {
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    const store = createStore(enabledSnapshot);
+
+    onTestFinished(() => warn.mockRestore());
+    store.recordDecision
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error("private database details"));
+
+    return {
+      input: {
+        action: "eval.run",
+        domain: "active_runs",
+        runId: crypto.randomUUID(),
+        target: "private target",
+        store,
+      } as const,
+      warn,
+    };
+  }
+
+  it("preserves the confirmed result and reports only safe metadata after both writes fail", async () => {
+    const { input, warn } = terminalWriteOutage();
+    const effect = vi.fn().mockResolvedValue("done");
+
+    await expect(runGovernedEveAction({ ...input, effect })).resolves.toEqual({
+      executed: true,
+      value: "done",
+    });
+    expect(effect).toHaveBeenCalledOnce();
+    expect(input.store.recordDecision).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls).toEqual([
+      [
+        "Eve run summary update unconfirmed",
+        { runId: input.runId, status: "completed" },
+      ],
+    ]);
+  });
+
+  it("rethrows the original error even when neither failure update is confirmed", async () => {
+    const { input, warn } = terminalWriteOutage();
+    const failure = new Error("original error");
+    const effect = vi.fn().mockRejectedValue(failure);
+
+    await expect(runGovernedEveAction({ ...input, effect })).rejects.toBe(
+      failure,
+    );
+    expect(effect).toHaveBeenCalledOnce();
+    expect(input.store.recordDecision).toHaveBeenCalledTimes(3);
+    expect(input.store.recordDecision).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: input.runId, status: "failed" }),
+    );
+    expect(warn.mock.calls).toEqual([
+      [
+        "Eve run summary update unconfirmed",
+        { runId: input.runId, status: "failed" },
+      ],
+    ]);
   });
 
   it.each(EVE_AUTONOMOUS_DOMAINS)(

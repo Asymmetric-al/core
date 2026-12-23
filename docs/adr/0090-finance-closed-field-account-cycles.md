@@ -1,6 +1,7 @@
 # ADR-0090: Live Field Account balances, transparent reversals, and independent payment truth
 
-**Status:** Accepted (founder ruling, Phase 21 grill session — D1; amended 2026-11-30 by founder ruling)
+**Status:** Accepted (founder ruling, Phase 21 grill session — D1; amended 2026-11-30 by founder ruling;
+amended 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 Phase 21 maintains **one live organization-controlled Field Account balance** per
 Support Assignment and ISO currency rather than holding approved gifts in a
@@ -25,7 +26,8 @@ ruling held open-cycle gifts as provisional activity outside a separate
 
 The organization-owned Field Account remains an append-only operational
 allocation subledger; it is not a worker-owned wallet or withdrawable balance.
-QBO or Xero remains authoritative for the books; and the tenant's external
+The Legal Entity's books of record remain authoritative for the books
+_(amended 2026-12-22 by ADR-0246; before, "QBO or Xero")_; and the tenant's external
 payroll or accounts-payable process remains authoritative for payment execution.
 Asym may record exact plans, handoffs, evidence, and derived progress, but it
 does not move money, run payroll, or let accounting-provider balances overwrite

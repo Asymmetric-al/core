@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { assert, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
@@ -231,6 +233,40 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     expect(run.result).toBe("cancelled");
     expect(skippedIn(run, [browser, ...tests])).toEqual([]);
   });
+});
+
+test("reserves every high port of the stack before any other step downloads (AL-3537)", () => {
+  const firstPortLinuxHandsOut = 32_768;
+
+  const configuredPorts = Array.from(
+    readFileSync("supabase/config.toml", "utf-8").matchAll(
+      /^\s*(?:[a-z]+_)?port\s*=\s*(\d+)/gm,
+    ),
+    ([, port]) => Number(port),
+  );
+
+  const stackPorts = configuredPorts.filter(
+    (port) => port >= firstPortLinuxHandsOut,
+  );
+
+  expect(stackPorts).toContain(54_322);
+
+  const reservation = named("Reserve the stack's ports");
+
+  const range =
+    /^sudo sysctl -w net\.ipv4\.ip_local_reserved_ports=(\d+)-(\d+)$/.exec(
+      String(reservation.run).trim(),
+    );
+
+  const [first, last] = [Number(range?.[1]), Number(range?.[2])];
+
+  expect(stackPorts.filter((port) => !(port >= first && port <= last))).toEqual(
+    [],
+  );
+  expect(reservation.if).toBeUndefined();
+  expect(steps.indexOf(reservation)).toBeLessThan(
+    steps.findIndex((step) => step.uses !== undefined),
+  );
 });
 
 const mailJobs = ["local-supabase-auth-mail-a", "local-supabase-auth-mail-b"];

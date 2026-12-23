@@ -1,19 +1,5 @@
 "use client";
 
-/**
- * Ministry Update engagement — module-owned comments dialog.
- *
- * Lazily fetches the comment thread through the shared
- * {@link EngagementTransport} the first time it opens (react-query,
- * `staleTime` 30s) and adds comments optimistically. When the server accepts
- * without persisting (`persisted: false`, the read-only demo no-op) the
- * optimistic comment is kept client-side; when it persists, the thread is
- * refetched.
- *
- * Requires a `QueryClientProvider` above it — the interactive `ReactionBar`
- * only mounts this dialog once the viewer opens comments.
- */
-
 import { custodyImageSource } from "@asym/database/media-address";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
@@ -54,10 +40,6 @@ export interface CommentsDialogProps {
    * read-only, with no composer that could look like it posted.
    */
   canComment?: boolean;
-  /**
-   * Called after a comment is accepted (persisted or demo no-op) so the
-   * owning bar can bump its shared comment count.
-   */
   onCommentAdded?: () => void;
 }
 
@@ -189,7 +171,6 @@ export function CommentsDialog({
         // Replace the optimistic row with the server's copy.
         runDetached(queryClient.invalidateQueries({ queryKey }));
       }
-      // persisted:false (read-only demo): keep the optimistic comment.
     },
   });
 

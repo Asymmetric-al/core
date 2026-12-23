@@ -46,6 +46,9 @@ test.afterAll(() => {
       continue;
     }
 
+    sql(
+      `DELETE FROM public.communication_events WHERE recipient_user_id = '${id}'`,
+    );
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${id}'`);
     sql(`DELETE FROM authz.memberships WHERE user_id = '${id}'`);
     sql(`DELETE FROM public.profiles WHERE id = '${id}'`);
@@ -148,7 +151,7 @@ async function register(
   await expect(asking.locator('input[type="password"]')).toHaveCount(0);
   await asking.getByRole("button", { name: "Create account" }).click();
   await expect(
-    asking.getByText(`If ${email} can register here, we’ve sent it a link`),
+    asking.getByText("If that address can register, we’ve sent it a link"),
   ).toBeVisible();
 
   const sent = await mailed(email);
@@ -282,7 +285,7 @@ test("an existing login's invitation asks that login to sign in first in the sam
 
     const joining = await fresh();
     const join = await joining.newPage();
-    expect(await press(join, link, path)).toBe(200);
+    expect(await press(join, link, path)).toBe(401);
     await expect(
       join.getByRole("heading", { name: "Sign in to accept your invitation" }),
     ).toBeVisible();

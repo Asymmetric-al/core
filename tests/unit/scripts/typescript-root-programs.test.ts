@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,9 +17,7 @@ const configs = programsScriptConfigs(
   manifest.scripts["typecheck:programs"] ?? "",
 );
 
-const launcher = path.join(root, "tooling/quality/typecheck.mts");
-
-describe("programs outside the workspaces compile", () => {
+describe("the programs outside the workspaces that the required typecheck compiles", () => {
   it("reads the checked configs of the typecheck:programs script", () => {
     expect(configs).toEqual([
       "tsconfig.root.json",
@@ -40,20 +37,4 @@ describe("programs outside the workspaces compile", () => {
       "tests/tsconfig.application.json",
     ]);
   });
-
-  it.each(configs)(
-    "%s compiles without errors",
-    { timeout: 180_000 },
-    (config) => {
-      const result = spawnSync(process.execPath, [launcher, "-p", config], {
-        cwd: root,
-        encoding: "utf-8",
-        shell: false,
-        maxBuffer: 64 * 1024 * 1024,
-      });
-
-      expect(result.error).toBeUndefined();
-      expect(result.status, result.stdout + result.stderr).toBe(0);
-    },
-  );
 });

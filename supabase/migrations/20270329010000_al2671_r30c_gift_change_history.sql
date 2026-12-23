@@ -199,7 +199,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 REVOKE SELECT ON TABLE public.posted_gift_entries FROM authenticated;
 GRANT SELECT (
   id, tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind,
-  amount_delta_cents, source_key, effective_at, created_at
+  amount_delta_cents, source_key, effective_at, created_at, entry_number
 ) ON TABLE public.posted_gift_entries TO authenticated;
 
 SELECT pg_catalog.pg_notify('pgrst', 'reload schema');

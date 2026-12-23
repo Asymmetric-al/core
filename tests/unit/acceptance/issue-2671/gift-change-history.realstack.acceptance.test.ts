@@ -263,7 +263,7 @@ describe.skipIf(!ADMIN_URL)(
       const policy = await asCaller(
         db,
         admin,
-        "select public.set_contribution_approval_policy('one_approver','{}','{}','Finance policy',true) r",
+        "select public.set_contribution_approval_policy('no_approval_required','{}','{}','Finance policy',true) r",
       );
 
       expect(policy.ok, policy.message).toBe(true);
@@ -846,11 +846,11 @@ describe.skipIf(!ADMIN_URL)(
         const amounts = await asCaller(
           db,
           w.mobilizer,
-          "select sum(amount_delta_cents)::int cents, count(created_at)::int n from public.posted_gift_entries where posted_gift_id=$1",
+          "select sum(amount_delta_cents)::int cents, count(created_at)::int n, array_agg(entry_number order by entry_number) numbers from public.posted_gift_entries where posted_gift_id=$1",
           [w.gift.id],
         );
 
-        expect(amounts.rows).toEqual([{ cents: -563, n: 2 }]);
+        expect(amounts.rows).toEqual([{ cents: -563, n: 2, numbers: [1, 2] }]);
 
         const answers = async (sql: string, args: unknown[] = []) => {
           const result = await asCaller(db, w.mobilizer, sql, args);

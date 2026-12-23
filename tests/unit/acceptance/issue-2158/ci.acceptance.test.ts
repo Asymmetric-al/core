@@ -47,6 +47,7 @@ const EXPECTED_RUNS_ON = {
   lint: "ubuntu-latest",
   typecheck: "ubuntu-latest",
   build: "ubuntu-latest",
+  "affected-tests": "ubuntu-latest",
   "test-unit": "ubuntu-latest",
   "acceptance-tests": "ubuntu-latest",
   "ci-gate": "ubuntu-latest",
@@ -188,6 +189,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
       "lint",
       "typecheck",
       "build",
+      "affected-tests",
       "test-unit",
       "acceptance-tests",
     ] as const;
