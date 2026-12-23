@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import oraclesPlugin from "@tanstack/eslint-plugin-oracles";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -29,6 +30,21 @@ const SILENCED_CAMPAIGN = [
   "/* eslint-disable oracle/oracle-property-only, oracle/no-unit-test */",
   RAW_CAMPAIGN,
 ].join("\n");
+
+const ORACLE_WITHOUT_OWNS = [
+  'import { oracleProperty } from "@tanstack/oracles";',
+  "",
+  "oracleProperty({",
+  '  id: "money.parse",',
+  "  histories: { enumerated: [] },",
+  "  model: () => 1,",
+  "  driver: () => 1,",
+  '  check: () => ({ kind: "pass" }),',
+  "});",
+  "",
+].join("\n");
+
+const RULE_THAT_DEMANDS_A_COMMENT = "oracle/law-block";
 
 const NAMED_ORACLE_ELSEWHERE = [
   "tests/unit/acceptance/issue-2206/oracle.ts",
@@ -75,6 +91,50 @@ describe("the oracle lint preset", () => {
         path.join(root, "packages/auth"),
       ),
     ).resolves.toEqual(["oracle/no-unit-test", "oracle/oracle-property-only"]);
+  });
+
+  it("rejects a law that names no code it owns, and asks for no comment above it", async () => {
+    await expect(
+      oracleRules(
+        "packages/api/tests/oracles/planted.oracle.ts",
+        ORACLE_WITHOUT_OWNS,
+      ),
+    ).resolves.toEqual(["oracle/owns"]);
+  });
+
+  it("enforces every rule the plugin recommends but the one that demands a comment", async () => {
+    const { rules } = z
+      .object({ rules: z.record(z.string(), z.unknown()) })
+      .parse(
+        await linter(root).calculateConfigForFile(
+          path.join(root, "packages/api/tests/oracles/planted.oracle.ts"),
+        ),
+      );
+
+    const enforced = Object.entries(rules)
+      .filter(([rule, setting]) => {
+        const [severity] = z
+          .tuple([z.number()])
+          .rest(z.unknown())
+          .parse(setting);
+
+        return rule.startsWith("oracle/") && severity === 2;
+      })
+      .map(([rule]) => rule);
+
+    const plugin = z
+      .object({
+        configs: z.object({
+          recommended: z.object({ rules: z.record(z.string(), z.unknown()) }),
+        }),
+      })
+      .parse(oraclesPlugin);
+
+    const recommended = Object.keys(plugin.configs.recommended.rules);
+    expect(recommended).toContain(RULE_THAT_DEMANDS_A_COMMENT);
+    expect(enforced.sort()).toEqual(
+      recommended.filter((rule) => rule !== RULE_THAT_DEMANDS_A_COMMENT).sort(),
+    );
   });
 
   it("gives an inline directive no effect in an oracle file", async () => {

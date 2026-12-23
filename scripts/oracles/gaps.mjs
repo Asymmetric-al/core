@@ -27,7 +27,7 @@ const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 const GAP_CLI = "node_modules/@tanstack/oracles/oracle-gaps/index.mjs";
 const DONE_COMPLETED = /^oracle-gaps: done completed, \d+ gaps?/;
-const CLOSING_OUTCOMES = new Set(["killed", "unowned"]);
+const CLOSING_OUTCOMES = new Set(["killed", "uncovered"]);
 const COMPARED_FIELDS = ["operator", "original", "replacement"];
 const WORK_LIMIT_LAW = "bounded work";
 const WORK_BUDGET_OUTCOME = "work-budget";
@@ -47,6 +47,11 @@ export const ledgerSkeleton = (result) => ({
   reason: "",
   reference: "",
 });
+
+const asDetected = (result) =>
+  result.outcome === "uncovered" && result.detectedOutcome !== undefined
+    ? { ...result, outcome: result.detectedOutcome }
+    : result;
 
 const isOpenGap = (result) =>
   !CLOSING_OUTCOMES.has(result.outcome) && result.probeGuard !== true;
@@ -247,10 +252,10 @@ export function judgeGapRun({
   problems.push(
     ...baselineProblems(report, exploratory ? { oracleFiles: [] } : expected),
   );
-  const results = resultsWithBudgetCuts(report, spun);
+  const results = resultsWithBudgetCuts(report, spun).map(asDetected);
 
   const owned = results.filter(
-    (result) => result.outcome !== "unowned" && result.probeGuard !== true,
+    (result) => result.outcome !== "uncovered" && result.probeGuard !== true,
   );
 
   if (!exploratory) {
@@ -295,6 +300,7 @@ export function gapRunArguments({
     "forks",
     "--contexts",
     String(contexts),
+    "--no-store",
     "--out",
     out,
     ...(only.length > 0 ? ["--only", only.join(",")] : []),
@@ -486,7 +492,7 @@ export async function main(
 
   if (process.platform === "win32") {
     console.warn(
-      "oracle gaps: upstream does not supervise child processes on native Windows; run the gap check on Linux (CI or WSL)",
+      "oracle gaps: Core runs the gap check on Linux only (CI or WSL); a result from native Windows is not a gate result",
     );
   }
 

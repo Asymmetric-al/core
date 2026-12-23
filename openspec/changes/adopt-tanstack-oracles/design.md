@@ -611,6 +611,31 @@ General text says "behavior oracle" or "oracle file" and "the factory's
 native Windows `test:oracles` runs; the gap wrapper warns that upstream does
 not supervise child processes there.
 
+### D17. Upgrade to 0.0.9 (2026-12-23, #3587)
+
+`@tanstack/oracles` moves from 0.0.1 to 0.0.9 and
+`@tanstack/eslint-plugin-oracles` to 0.0.2, which needs 0.0.7 or later. This
+replaces what D1, D5, D7 and D16 say about the following.
+
+- **Replay (D5).** Upstream now prints a command that finds the workspace's
+  oracle configuration from the repository root and exits 0 only when the
+  named law ran and passed. The runner's own replay line is removed.
+- **Outcome names (D7).** `unowned` is now `uncovered`. Upstream also uses it
+  for a missed change in a function that owned code calls and `owns` does not
+  list, and reports that as a warning. The gate keeps such a change as an open
+  gap with the outcome the tool detected. Alternative rejected: list every
+  helper in `owns`. It gives the same result today, and a helper added later
+  would drop out of the gate without a failure.
+- **Stored results (D7).** The tool now reuses results between runs. The gate
+  passes `--no-store`: the counts it reads to tell a loop from a budget cut
+  cover only what the run itself computed.
+- **Time limit (D7).** Each change has ten seconds of run time. One that uses
+  them without a kill is a `timeout`, which the gate already reads as an open
+  gap.
+- **Lint (D3).** The plugin's new `oracle/owns` rule is on. Its new
+  `oracle/law-block` rule requires a comment above each law, so it is off
+  while the comment ban stands in oracle files (#2995, question 1).
+
 ## Risks / Trade-offs
 
 - **A preview tool.** The gap check reads Vitest and Vite internals and can

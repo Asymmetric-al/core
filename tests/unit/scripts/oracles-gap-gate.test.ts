@@ -105,6 +105,7 @@ const result = (
     key?: string;
     source?: string;
     outcome?: string;
+    detectedOutcome?: string;
     class?: string;
     replacement?: string;
     probeGuard?: boolean;
@@ -311,11 +312,64 @@ describe("the gap gate decides from the recorded results, never from the exit st
     );
   });
 
-  it("fails when every change in an owned source is unowned", () => {
-    const unowned = report({ results: [result({ outcome: "unowned" })] });
-    expect(judge({ report: unowned }).problems).toContain(
+  it("fails when no oracle reaches any change in an owned source", () => {
+    const unreached = report({ results: [result({ outcome: "uncovered" })] });
+    expect(judge({ report: unreached }).problems).toEqual([
       "src/money/index.ts: no owned change was judged",
-    );
+    ]);
+  });
+
+  it("keeps a missed change in a helper that owned code calls as an open gap, although the tool only warns about it", () => {
+    const helper = report({
+      results: [
+        result(),
+        result({
+          id: "money/index.ts:M2",
+          key: "src/money/index.ts#helper:binary-swap:if ( a < b )",
+          outcome: "uncovered",
+          class: "not-judged",
+          detectedOutcome: "not-judged",
+        }),
+        result({
+          id: "money/index.ts:M3",
+          key: "src/money/index.ts#helper:drop-not:if ( ! c )",
+          outcome: "uncovered",
+          detectedOutcome: "unreached",
+        }),
+      ],
+    });
+
+    const verdict = judge({ report: helper });
+    expect(verdict.problems).toEqual([
+      "unlisted gap not-judged at src/money/index.ts:10 (money/index.ts:M2): < -> <=",
+      "unlisted gap unreached at src/money/index.ts:10 (money/index.ts:M3): < -> <=",
+    ]);
+    expect(verdict.judged).toBe(3);
+    expect(verdict.unlisted.map(ledgerSkeleton)).toEqual([
+      expect.objectContaining({ outcome: "not-judged" }),
+      expect.objectContaining({ outcome: "unreached" }),
+    ]);
+  });
+
+  it("accepts a helper's missed change that the ledger lists with the outcome detected", () => {
+    const helper = report({
+      results: [result({ outcome: "uncovered", detectedOutcome: "unreached" })],
+    });
+
+    const verdict = judge({
+      report: helper,
+      ledger: [entry({ outcome: "unreached" })],
+    });
+
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.listed).toBe(1);
+  });
+
+  it("counts a change that ran out of time as a gap, never as a kill", () => {
+    const late = report({ results: [result({ outcome: "timeout" })] });
+    expect(judge({ report: late }).problems).toEqual([
+      "unlisted gap timeout at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+    ]);
   });
 
   it("fails on a change no law notices that the ledger does not list", () => {
@@ -647,7 +701,7 @@ describe("the entry the gate drafts for an unlisted gap", () => {
 });
 
 describe("the gap check invocation", () => {
-  it("names every owned source, the oracle config, a seed, forks and its own output directory", () => {
+  it("names every owned source, the oracle config, a seed, forks and its own output directory, and reuses no earlier run", () => {
     expect(
       gapRunArguments({
         workspace: "packages/api",
@@ -670,6 +724,7 @@ describe("the gap check invocation", () => {
       "forks",
       "--contexts",
       "2",
+      "--no-store",
       "--out",
       "/tmp/run-1",
     ]);
