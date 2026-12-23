@@ -1,4 +1,4 @@
--- Rolls back 20270312020000_al3648_receipt_do_not_email.sql.
+-- Rolls back 20270313020000_al3648_receipt_do_not_email.sql.
 --
 -- Roll the application back first: its settings page reads
 -- public.donor_own_news_opt_out(). This restores the earlier bodies of
