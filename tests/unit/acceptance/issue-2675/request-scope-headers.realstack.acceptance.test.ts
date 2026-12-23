@@ -175,6 +175,12 @@ const ownRows = (
   tenant: true,
 });
 
+const noRows = (records: string): Read => ({
+  sql: `select id from public.${records} order by id`,
+  rule: `select id from public.${records} where false`,
+  tenant: true,
+});
+
 /** What each surface reads on the caller's own token, by membership class. */
 const READS: Record<Role, Read[]> = {
   staff: [
@@ -194,7 +200,7 @@ const READS: Record<Role, Read[]> = {
   ],
   missionary: [
     read.profiles,
-    ownRows("donations", "missionary_id", "missionaries"),
+    noRows("donations"),
     ownRows("donor_pledges", "missionary_id", "missionaries"),
     posts("missionary"),
     {
@@ -213,7 +219,7 @@ const READS: Record<Role, Read[]> = {
       rule: `select id from public.donors where tenant_id = $1 and profile_id in (${OWN_PROFILES})`,
       tenant: true,
     },
-    ownRows("donations", "donor_id", "donors"),
+    noRows("donations"),
     ownRows("donor_feed_preferences", "donor_id", "donors"),
     posts("donor"),
     read.fieldPolicies,
@@ -231,14 +237,14 @@ const SURFACES = [
     "staff",
   ],
   [
-    "the workspace, the demo owner's missionary row",
+    "the workspace, the demo owner's missionary row (AL-2671: donations answers a missionary no row; missionary_own_legacy_gifts serves them)",
     "OWNER",
     OWNER,
     DEMO,
     "missionary",
   ],
   [
-    "the donor portal, the demo owner's donor row",
+    "the donor portal, the demo owner's donor row (AL-2671: donations answers a donor no row; donor_own_donations serves them)",
     "OWNER",
     OWNER,
     DEMO,

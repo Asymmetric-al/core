@@ -456,6 +456,80 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
   });
 
+  it("AL-3648: skips a do_not_email donor, says why on the gift, and sends once the flag is off", async () => {
+    stagedRead.mockResolvedValue(gift);
+    senderRead.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "msg-1",
+      correlationId: "corr-1",
+      recipientCount: 1,
+    });
+    const donor = { ...cleanDonor, do_not_email: true };
+    const admin = buildAdmin({ donor });
+
+    const input = {
+      mail: admin.mail,
+      supabaseAdmin: admin.client,
+      tenantId: "tenant-1",
+      stagedGiftId: "staged-gift-1",
+    };
+
+    await expect(sendStagedGiftReceipt(input)).resolves.toEqual({
+      sendLogId: "mail-1",
+      status: "suppressed",
+    });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(admin.gift).toMatchObject({
+      receipt_status: "suppressed",
+      last_error_code: "do_not_email",
+      last_error_message: "Recipient has opted out of email (do_not_email).",
+    });
+
+    const details: unknown = expect.objectContaining({
+      reason: "do_not_email",
+      recipientId: "donor-1",
+    });
+
+    expect(suppressionAuditMock).toHaveBeenCalledWith(
+      expect.objectContaining({ p_details: details }),
+    );
+    expect(JSON.stringify(suppressionAuditMock.mock.calls)).not.toContain(
+      "ada@example.com",
+    );
+
+    donor.do_not_email = false;
+    await expect(
+      sendStagedGiftReceipt({ ...input, resendOf: "mail-1" }),
+    ).resolves.toMatchObject({ status: "sent" });
+    expect(sendEmailMock).toHaveBeenCalledOnce();
+  });
+
+  it("AL-3648: a newsletter opt-out does not stop a receipt", async () => {
+    stagedRead.mockResolvedValue(gift);
+    senderRead.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "msg-1",
+      correlationId: "corr-1",
+      recipientCount: 1,
+    });
+
+    const admin = buildAdmin({
+      suppressions: [{ suppression_type: "unsubscribe" }],
+    });
+
+    await expect(
+      sendStagedGiftReceipt({
+        mail: admin.mail,
+        supabaseAdmin: admin.client,
+        tenantId: "tenant-1",
+        stagedGiftId: "staged-gift-1",
+      }),
+    ).resolves.toMatchObject({ status: "sent" });
+    expect(sendEmailMock).toHaveBeenCalledOnce();
+  });
+
   it("skips the send for a suppressed address and records the suppression type", async () => {
     stagedRead.mockResolvedValue(gift);
     senderRead.mockResolvedValue(connectedSettings);

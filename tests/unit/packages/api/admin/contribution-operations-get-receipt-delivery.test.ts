@@ -185,6 +185,7 @@ function detail(input: {
   stagedStatus?: string;
   correctionRequests?: CorrectionRequests;
   adjustments?: ContributionDetailInput["adjustments"];
+  giverWithheld?: boolean;
 }) {
   const source: ContributionDetailInput = {
     isLineBasedGift: input.posted ?? false,
@@ -298,6 +299,8 @@ async function readDetail(
           is_recurring: false,
           refund_amount: 0,
           source: "online",
+          is_anonymous: input.giverWithheld !== undefined,
+          giver_withheld: input.giverWithheld ?? false,
         },
       ],
       donors: [
@@ -452,7 +455,12 @@ async function readDetail(
     ],
   ]);
 
-  return { response, reads };
+  const attempts = observed.rpc.mock.calls
+    .slice(rpcStart)
+    .filter(([name]) => name === "staff_gift_receipt_attempt")
+    .map(([, args]) => args);
+
+  return { response, reads, attempts };
 }
 
 async function contributionOf(input: Parameters<typeof detail>[0]) {
@@ -1095,6 +1103,21 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     ).toBe(false);
   });
 
+  it.each([
+    { giverWithheld: true, receiptFileVisible: false },
+    { giverWithheld: false, receiptFileVisible: true },
+  ])(
+    "(AL-2671) GET of an anonymous gift answers receiptFileVisible $receiptFileVisible to staff who hold the organization's PDF capability when its giver is withheld: $giverWithheld",
+    async ({ giverWithheld, receiptFileVisible }) => {
+      const contribution = await contributionOf({
+        receiptStatus: "sent",
+        giverWithheld,
+      });
+
+      expect(contribution.receiptFileVisible).toBe(receiptFileVisible);
+    },
+  );
+
   it("(AL-2681) GET answers canResolveHolds true for finance staff who hold contributions.apply_corrections, and the answer schema keeps it", async () => {
     const contribution = await contributionOf({
       receiptStatus: "pending",
@@ -1162,7 +1185,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       resolutionReason: null,
     };
 
-    const { response, reads } = await readDetail(
+    const { response, reads, attempts } = await readDetail(
       { receiptStatus: "pending", stagedStatus: "needs_review" },
       [{ id: hold.id, reason: hold.reason, created_at: hold.createdAt }],
     );
@@ -1189,9 +1212,14 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         "ownership_mode,suppressed_gates,stronger_approval_categories",
       ],
     ]);
-    expect(
-      params("email_send_logs").map((query) => query.get("staged_gift_id")),
-    ).toEqual(["eq.staged-1", "eq.staged-1"]);
+    expect(params("email_send_logs")).toEqual([]);
+
+    const anyId: unknown = expect.any(String);
+
+    expect(attempts).toEqual([
+      { p_staged_gift_id: "staged-1" },
+      { p_staged_gift_id: "staged-1", p_parent_id: anyId },
+    ]);
 
     const body = heldDetailAnswer.parse(await response.json());
 

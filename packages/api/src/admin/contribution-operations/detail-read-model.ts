@@ -45,6 +45,7 @@ export type ContributionDetailDonationInput = {
   notes: string | null;
   stripePaymentIntentId: string | null;
   stripeChargeId: string | null;
+  hasProviderCharge?: boolean | null;
   /**
    * Convergent set of Stripe refund ids persisted on the donation
    * (`donations.stripe_refund_ids`). Optional so callers that predate the
@@ -161,6 +162,7 @@ export interface ContributionDetailInput {
     /** Most recent gift date among the donations linked to this agreement. */
     lastLinkedGiftAt: string | null;
   } | null;
+  commitmentLinked?: boolean;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
   lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
@@ -624,6 +626,7 @@ export function buildContributionDetail(
       created_at: donation.createdAt,
       updated_at: donation.updatedAt,
       is_recurring: donation.isRecurring,
+      commitment_linked: input.commitmentLinked,
       recurring_interval: donation.recurringInterval,
       pledge_id: donation.pledgeId,
       intake_format: isLineBasedGift ? "line_based" : donation.intakeFormat,
@@ -782,9 +785,9 @@ export function buildContributionDetail(
         // availability payload agrees with the refund adapter (issue #265).
         amountCents: donation.amount,
         refundedAmountCents: donation.refundAmount,
-        hasProviderCharge: Boolean(
-          donation.stripeChargeId || donation.stripePaymentIntentId,
-        ),
+        hasProviderCharge:
+          donation.hasProviderCharge ??
+          Boolean(donation.stripeChargeId || donation.stripePaymentIntentId),
       },
     }),
     isLineBasedGift,

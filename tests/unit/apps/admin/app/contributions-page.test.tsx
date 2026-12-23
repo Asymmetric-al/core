@@ -408,7 +408,10 @@ function mockQuery<T extends object>(partial: T) {
 }
 
 function renderContributionsPage(
-  props: { canChooseOrganizationFunds?: boolean } = {},
+  props: {
+    canChooseOrganizationFunds?: boolean;
+    canUseProviderActions?: boolean;
+  } = {},
 ) {
   return render(
     <ContributionsRoute>
@@ -595,6 +598,27 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ).toBeNull();
     expect(view.queryByRole("button", { name: "Export" })).toBeNull();
   });
+
+  it.each([
+    { canUseProviderActions: true, offered: ["Transaction ID"] },
+    { canUseProviderActions: false, offered: [] },
+  ])(
+    "offers the Transaction ID column on the page when provider actions are $canUseProviderActions: $offered",
+    async ({ canUseProviderActions, offered }) => {
+      contributions.mockReturnValue(
+        mockQuery({ data: boneyardContributionsFixture }),
+      );
+
+      const view = renderContributionsPage({ canUseProviderActions });
+      fireEvent.click(await view.findByRole("button", { name: "View" }));
+      await view.findByRole("menuitemcheckbox", { name: "Entry method" });
+      expect(
+        view
+          .queryAllByRole("menuitemcheckbox", { name: "Transaction ID" })
+          .map((item) => item.textContent),
+      ).toEqual(offered);
+    },
+  );
 
   it("says Needs attention could not load instead of hiding the panel", async () => {
     const refetch = vi.fn().mockResolvedValue({});

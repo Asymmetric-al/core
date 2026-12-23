@@ -51,19 +51,24 @@ export type WorkerNames = {
 export function workerNames(org: Org, level: Level): WorkerNames {
   const w = `${LEVEL_WORD[level]}${org}`;
   const alias = level === "standard" ? null : `Alias${w}`;
+  const staff = `Staffname${w}`;
 
   return {
     legal: `Legalgiven${w} Legalfamily${w}`,
-    staff: `Staffname${w}`,
+    staff,
     alias,
     loginFirst: `Loginfirst${w}`,
     loginLast: `Loginlast${w}`,
     loginDisplay: `Logindisplay${w}`,
     designation: `Designation${w}`,
-    fund: `Fundproject${w}`,
-    publicName: alias ?? `Staffname${w}`,
+    fund: `Fundproject${w} ${staff}`,
+    publicName: alias ?? staff,
     masked: MASKED.includes(level),
   };
+}
+
+export function organizationFundName(org: Org) {
+  return `Fundgeneral${org}`;
 }
 
 export function words(...names: (string | null)[]) {
@@ -78,6 +83,7 @@ export function maskedWords(n: WorkerNames) {
     n.loginLast,
     n.loginDisplay,
     n.designation,
+    n.fund,
   );
 }
 
@@ -111,7 +117,10 @@ export type WorkerIds = {
   fundPledge: string;
   postedGift: string;
   postedLine: string;
+  postedFundGift: string;
+  postedFundLine: string;
   recurringLine: string;
+  recurringFundLine: string;
 };
 
 export type OrgIds = {
@@ -129,6 +138,8 @@ export type OrgIds = {
   group: string;
   cohort: string;
   leg: string;
+  organizationFund: string;
+  recurringOrganizationLine: string;
   workers: Record<Level, WorkerIds>;
 };
 
@@ -148,7 +159,10 @@ function workerIds(): WorkerIds {
     fundPledge: randomUUID(),
     postedGift: randomUUID(),
     postedLine: randomUUID(),
+    postedFundGift: randomUUID(),
+    postedFundLine: randomUUID(),
     recurringLine: randomUUID(),
+    recurringFundLine: randomUUID(),
   };
 }
 
@@ -179,6 +193,8 @@ function orgIds(): OrgIds {
     group: randomUUID(),
     cohort: randomUUID(),
     leg: randomUUID(),
+    organizationFund: randomUUID(),
+    recurringOrganizationLine: randomUUID(),
     workers: {
       standard: workerIds(),
       sensitive: workerIds(),
@@ -227,6 +243,7 @@ function orgSql(org: Org, o: OrgIds) {
     `insert into public.parties (id, tenant_id, display_name) values (${q(o.donorParty)}, ${q(o.tenant)}, 'Giver Sweep${org}')`,
     `insert into public.donors (id, tenant_id, party_id, name, email) values (${q(o.donor)}, ${q(o.tenant)}, ${q(o.donorParty)}, 'Giver Sweep${org}', 'sweep-donor-' || ${q(o.donor)} || '@example.test')`,
     `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values (${q(o.tenant)}, ${q(o.donorUser)}, ${q(o.donorParty)}, 'profile_backfill')`,
+    `insert into public.funds (id, tenant_id, legal_entity_id, name, fund_kind, public_visibility, is_active) values (${q(o.organizationFund)}, ${q(o.tenant)}, ${q(o.entity)}, ${q(organizationFundName(org))}, 'organization', 'listed', true)`,
   ];
 
   LEVELS.forEach((level, i) => {
@@ -253,6 +270,10 @@ function orgSql(org: Org, o: OrgIds) {
          values (${q(w.postedLine)}, ${q(o.tenant)}, ${q(w.postedGift)}, ${q(o.entity)}, 'usd', 1, ${q(w.worker)}, ${301 + i}, false)`,
       `insert into public.posted_gift_successors (tenant_id, posted_gift_id, revision, command_id, command_digest, action, posted_gift_line_id, designation, reason, actor_user_id, actor_assignment_id)
          values (${q(o.tenant)}, ${q(w.postedGift)}, 1, gen_random_uuid(), sha256(${q(w.postedGift)}::bytea), 'designation_correction', ${q(w.postedLine)}, ${q(n.designation)}, 'sweep fixture', ${q(o.staff.finance.user)}, ${q(o.staff.finance.membership)})`,
+      `insert into public.posted_gifts (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id, amount, currency, gift_date, receipt_eligibility, receipt_ineligibility_reason, posted_by_mode)
+         values (${q(w.postedFundGift)}, ${q(o.tenant)}, ${q(w.postedFundGift)}, 'manual', ${q(o.donor)}, ${q(o.entity)}, ${401 + i}, 'usd', ${day(24 + i)}, 'issuer_tax_id_missing', 'issuer_tax_id_missing', 'human')`,
+      `insert into public.posted_gift_lines (id, tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount, is_fee_cover)
+         values (${q(w.postedFundLine)}, ${q(o.tenant)}, ${q(w.postedFundGift)}, ${q(o.entity)}, 'usd', 1, ${q(w.fund)}, ${401 + i}, false)`,
     );
   });
 
@@ -263,29 +284,50 @@ export function sweepFixtureSql(ids: SweepIds) {
   return ORGS.flatMap((org) => orgSql(org, ids[org])).join(";\n");
 }
 
-export function intakeSql(o: OrgIds) {
+function workerAndFundTargets(o: OrgIds) {
   const workers = LEVELS.map((l) => o.workers[l]);
 
   return [
+    ...workers.map((w) => ({ worker: q(w.worker), fund: "null" })),
+    ...workers.map((w) => ({ worker: "null", fund: q(w.fund) })),
+  ];
+}
+
+export function intakeSql(o: OrgIds) {
+  const targets = workerAndFundTargets(o);
+
+  return [
     `insert into public.donations (id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref, livemode, amount, currency, is_anonymous)
-       values (${q(o.stagedDonation)}, ${q(o.tenant)}, ${q(o.entity)}, ${q(o.binding)}, ${q(o.account)}, false, ${workers.length * 100}, 'usd', false)`,
-    ...workers.map(
-      (w, i) =>
-        `insert into public.donation_intake_lines (tenant_id, donation_id, legal_entity_id, line_number, missionary_id, is_fee_cover, amount)
-           values (${q(o.tenant)}, ${q(o.stagedDonation)}, ${q(o.entity)}, ${i + 1}, ${q(w.worker)}, false, 100)`,
+       values (${q(o.stagedDonation)}, ${q(o.tenant)}, ${q(o.entity)}, ${q(o.binding)}, ${q(o.account)}, false, ${targets.length * 100}, 'usd', false)`,
+    ...targets.map(
+      ({ worker, fund }, i) =>
+        `insert into public.donation_intake_lines (tenant_id, donation_id, legal_entity_id, line_number, missionary_id, fund_id, is_fee_cover, amount)
+           values (${q(o.tenant)}, ${q(o.stagedDonation)}, ${q(o.entity)}, ${i + 1}, ${worker}, ${fund}, false, 100)`,
     ),
     `insert into public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency, legal_entity_id, status)
-       values (${q(o.tenant)}, ${q(o.stagedDonation)}, ${q(o.donor)}, ${workers.length * 100}, 'usd', ${q(o.entity)}, 'received')`,
-    ...workers.map(
-      (w, i) =>
-        `insert into public.staged_gift_allocations (tenant_id, staged_gift_id, missionary_id, amount, legal_entity_id, line_number, is_fee_cover)
-           select ${q(o.tenant)}, g.id, ${q(w.worker)}, 100, ${q(o.entity)}, ${i + 1}, false from public.staged_gifts g where g.donation_id = ${q(o.stagedDonation)}`,
+       values (${q(o.tenant)}, ${q(o.stagedDonation)}, ${q(o.donor)}, ${targets.length * 100}, 'usd', ${q(o.entity)}, 'received')`,
+    ...targets.map(
+      ({ worker, fund }, i) =>
+        `insert into public.staged_gift_allocations (tenant_id, staged_gift_id, missionary_id, fund_id, amount, legal_entity_id, line_number, is_fee_cover)
+           select ${q(o.tenant)}, g.id, ${worker}, ${fund}, 100, ${q(o.entity)}, ${i + 1}, false from public.staged_gifts g where g.donation_id = ${q(o.stagedDonation)}`,
     ),
+    `update public.donations set status = 'processing' where id = ${q(o.stagedDonation)}`,
   ];
 }
 
 export function recurringSql(o: OrgIds) {
   const workers = LEVELS.map((l) => o.workers[l]);
+
+  const lines = [
+    ...workerAndFundTargets(o),
+    { worker: "null", fund: q(o.organizationFund) },
+  ];
+
+  const lineIds = [
+    ...workers.map((w) => w.recurringLine),
+    ...workers.map((w) => w.recurringFundLine),
+    o.recurringOrganizationLine,
+  ].map(q);
 
   return [
     `insert into public.recurring_groups (tenant_id, id, party_id, donor_id, legal_entity_id, binding_id, provider_account_id, livemode, currency, cadence, cover_fees, pm_class, is_anonymous, surface, key_digest, req_digest, needs_proof, commitment_status, commitment_revision)
@@ -296,11 +338,13 @@ export function recurringSql(o: OrgIds) {
        values (${q(o.tenant)}, ${q(o.cohort)}, 1, 'monthly', 'UTC', date '${SWEEP_YEAR}-03-05', 5, date '${SWEEP_YEAR}-03-05')`,
     `insert into public.recurring_execution_legs (tenant_id, id, cohort_id, leg_index, binding_epoch, provider_account_id, livemode, sub_id, is_current)
        values (${q(o.tenant)}, ${q(o.leg)}, ${q(o.cohort)}, 1, 1, ${q(o.account)}, false, 'sub_Sweep', true)`,
-    ...workers.flatMap((w, i) => [
-      `insert into public.recurring_lines (tenant_id, id, group_id, legal_entity_id, line_num, missionary_id, is_fee_cover, status)
-         values (${q(o.tenant)}, ${q(w.recurringLine)}, ${q(o.group)}, ${q(o.entity)}, ${i + 1}, ${q(w.worker)}, false, 'active')`,
-      `insert into public.recurring_line_terms (tenant_id, group_id, line_id, term_rev, version_num, missionary_id, is_fee_cover, amount_cents, effective_date, by_kind)
-         values (${q(o.tenant)}, ${q(o.group)}, ${q(w.recurringLine)}, 1, 1, ${q(w.worker)}, false, ${500 + i}, date '${SWEEP_YEAR}-03-05', 'intake')`,
+    `insert into public.recurring_invoices (tenant_id, group_id, leg_id, provider_account_id, livemode, invoice_id, due_cents, paid_cents, currency, invoice_status, donation_id)
+       values (${q(o.tenant)}, ${q(o.group)}, ${q(o.leg)}, ${q(o.account)}, false, ${q(`in_${o.group.replaceAll("-", "")}`)}, 500, 500, 'usd', 'paid', ${q(o.stagedDonation)})`,
+    ...lines.flatMap(({ worker, fund }, i) => [
+      `insert into public.recurring_lines (tenant_id, id, group_id, legal_entity_id, line_num, missionary_id, fund_id, is_fee_cover, status)
+         values (${q(o.tenant)}, ${lineIds[i]}, ${q(o.group)}, ${q(o.entity)}, ${i + 1}, ${worker}, ${fund}, false, 'active')`,
+      `insert into public.recurring_line_terms (tenant_id, group_id, line_id, term_rev, version_num, missionary_id, fund_id, is_fee_cover, amount_cents, effective_date, by_kind)
+         values (${q(o.tenant)}, ${q(o.group)}, ${lineIds[i]}, 1, 1, ${worker}, ${fund}, false, ${500 + i}, date '${SWEEP_YEAR}-03-05', 'intake')`,
     ]),
   ];
 }

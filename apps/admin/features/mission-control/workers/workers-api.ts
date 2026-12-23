@@ -6,6 +6,7 @@ import {
   FAILURE_TEXT,
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
+  aliasWarningsEnvelopeSchema,
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
   revealEnvelopeSchema,
@@ -35,6 +36,8 @@ export {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  type AliasSource,
+  type AliasWarning,
   type RevealedIdentity,
   type SecurityLevel,
   type Worker,
@@ -170,12 +173,28 @@ export function useWorker(assignmentId: string) {
   });
 }
 
+export function useAliasWarnings(enabled: boolean) {
+  return useQuery({
+    ...FRESH,
+    queryKey: [...WORKERS_QUERY_KEY, "alias-warnings"] as const,
+    enabled,
+    queryFn: async () =>
+      (
+        await getJson(
+          "/api/admin/workers/alias-warnings",
+          aliasWarningsEnvelopeSchema,
+        )
+      ).warnings,
+  });
+}
+
 export type WorkerCommand =
   | {
       kind: "restrict";
       body: {
         level?: SecurityLevel;
         alias?: string;
+        aliasIsPseudonym?: true;
         doNotPublish?: true;
         reason: string;
       };
@@ -218,6 +237,7 @@ export type CreateWorkerBody = {
   preciseLocation?: string;
   level?: SecurityLevel;
   alias?: string;
+  aliasIsPseudonym?: true;
   legalEntityId?: string;
   reason: string;
 };

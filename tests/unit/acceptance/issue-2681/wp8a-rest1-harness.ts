@@ -410,13 +410,14 @@ export async function worker(
   db: pg.Client,
   side: Side,
   level: "standard" | "sensitive" | "restricted" | "high_risk",
+  alias = "Field partner",
 ) {
   await role(db, null);
   const party = randomUUID();
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
-       VALUES ($1, $2, 'Rest1 worker', 'Field partner', $3, 'manual')`,
-    [party, side.tenant, level],
+       VALUES ($1, $2, 'Rest1 worker', $4, $3, 'manual')`,
+    [party, side.tenant, level, alias],
   );
 
   return readRowId(
@@ -433,7 +434,7 @@ export async function worker(
 export async function staff(
   db: pg.Client,
   side: Pick<Side, "tenant">,
-  kind: "finance" | "development" | "member_care" | "admin",
+  kind: "finance" | "development" | "member_care" | "mobilizer" | "admin",
 ) {
   await role(db, null);
   const user = randomUUID();

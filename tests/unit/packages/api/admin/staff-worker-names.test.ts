@@ -17,6 +17,10 @@ import {
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
+  staffGiftReaderResponse,
+  staffGiftReaderRows,
+} from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
+import {
   standardWorker,
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
@@ -28,6 +32,7 @@ import {
   callerFetch,
   callerHeaders,
 } from "./organization-funds-fixture";
+import { staffReportAnswer } from "./staff-report-document";
 
 import { loadDesignationSetData } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET as contributionSheet } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -289,6 +294,31 @@ async function answer(url: URL, request: Request): Promise<Response> {
       return Response.json(loginLabels(await request.json()));
     }
 
+    const args = await request.json();
+
+    if (name === "staff_giving_report_snapshot") {
+      return staffReportAnswer(
+        {
+          donations: tables.get("donations"),
+          missionaries: PEOPLE.flatMap(({ worker }) =>
+            worker.tenant_id === TENANT ? [worker] : [],
+          ),
+        },
+        args,
+      );
+    }
+
+    const gifts = staffGiftReaderRows(
+      name,
+      args,
+      Object.fromEntries(tables),
+      TENANT,
+    );
+
+    if (gifts) {
+      return staffGiftReaderResponse(gifts, request.headers);
+    }
+
     if (!NO_ANSWER.has(name)) {
       throw new Error(`Unexpected function ${name}`);
     }
@@ -533,7 +563,10 @@ const SURFACES: [string, () => Promise<Shown>][] = [
           PEOPLE.map((at) => {
             const label = rows.find((row) => row.id === at.worker.id)?.label;
 
-            return [at.key, label === "Unassigned" ? null : (label ?? null)];
+            return [
+              at.key,
+              label === "Unnamed missionary" ? null : (label ?? null),
+            ];
           }),
         ),
       };

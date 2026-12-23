@@ -41,6 +41,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { ASKED_TO_BE_ANONYMOUS } from "./hub-model";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { useSingleFlight } from "./single-flight";
 
@@ -723,6 +724,9 @@ function CommitmentCard({
               ) : null}
               {commitment.needs_proof ? (
                 <Badge variant="warning">Needs proof</Badge>
+              ) : null}
+              {commitment.is_anonymous ? (
+                <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
               ) : null}
               {commitment.ctrl_state === "managed" ? null : (
                 <Badge variant="warning">

@@ -531,6 +531,41 @@ describe("staff monthly gifts", () => {
     expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
   });
 
+  it("says on the card that a named giver asked to be anonymous, and only then", async () => {
+    const ids = [1, 2, 3, 4].map(
+      (n) => `10000000-0000-4000-8000-00000000000${n}`,
+    );
+
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        page([
+          { ...gift, group_id: ids[0], is_anonymous: true },
+          { ...gift, group_id: ids[1], is_anonymous: false },
+          {
+            ...gift,
+            group_id: ids[2],
+            donor_id: null,
+            donor_label: null,
+            is_anonymous: null,
+          },
+          { ...gift, group_id: ids[3] },
+        ]),
+      ),
+    );
+
+    const marked = await screen.findByRole("group", {
+      name: new RegExp(`Maria Chen.*${ids[0]}`),
+    });
+
+    expect(within(marked).getByText("Asked to be anonymous")).toBeTruthy();
+    expect(screen.getAllByText("Asked to be anonymous")).toHaveLength(1);
+    expect(
+      screen.getByRole("group", {
+        name: new RegExp(`Donor not shown.*${ids[2]}`),
+      }),
+    ).toBeTruthy();
+  });
+
   it("marks a quarantined gift as view only even when a payment needs review", async () => {
     const quarantined = { ...held, ctrl_state: "quarantined" };
 

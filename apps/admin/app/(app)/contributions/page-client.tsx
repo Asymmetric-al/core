@@ -394,6 +394,7 @@ export function ContributionsWorkspace({
           >
             <MainBody
               data={contributionRows}
+              canUseProviderActions={canUseProviderActions}
               hasFundGifts={(fundScope.gifts?.giftCount ?? 0) > 0}
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}

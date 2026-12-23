@@ -127,9 +127,9 @@ const DYNAMIC_SQL_ROUTINES = new Map<
   [
     "public.crm_donor_text_page(uuid, text, boolean, integer)",
     {
-      digest: "b956c3b6b7cad1747bd50713d982f8f9",
+      digest: "aedcbe75f0f3094122056e92dbcc8d1d",
       reason:
-        "Its constant $page$ template, which the scan reads as part of the body, orders the donor page by %1$I and %2$s; it refuses a column outside name, type and status and builds the direction as ASC or DESC, so no value it runs names a dropped column.",
+        "Its constant $page$ template, which the scan reads as part of the body, orders the donor page by %1$I and %2$s and gives the Stripe customer id as null; it refuses a column outside name, type and status and builds the direction as ASC or DESC, so no value it runs names a dropped column.",
     },
   ],
 ]);

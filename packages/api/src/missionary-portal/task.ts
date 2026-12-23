@@ -5,29 +5,17 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { writeMissionaryTask } from "./service";
+import {
+  taskPlaceSchema,
+  taskPrioritySchema,
+  taskStatusSchema,
+  taskTypeSchema,
+} from "./task-fields";
+import { readTaskSortKey } from "./task-pages";
 import { ensureJsonBody } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
 import { withOperation } from "../shared/with-operation";
-
-const taskStatusSchema = z.enum([
-  "not_started",
-  "in_progress",
-  "waiting",
-  "completed",
-  "deferred",
-]);
-
-const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
-
-const taskTypeSchema = z.enum([
-  "call",
-  "email",
-  "to_do",
-  "follow_up",
-  "thank_you",
-  "meeting",
-]);
 
 const updateTaskSchema = z
   .object({
@@ -39,8 +27,17 @@ const updateTaskSchema = z
     due_date: z.iso.datetime().nullable().optional(),
     donor_id: z.uuid().nullable().optional(),
     sort_key: z.number().optional(),
+    place: taskPlaceSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ place, sort_key }) => place === undefined || sort_key === undefined,
+    "Give a place or a sort key, not both",
+  )
+  .refine(
+    ({ place, status }) => place === undefined || status !== undefined,
+    "A place needs the status of its column",
+  );
 
 type TaskParams = { params: Promise<{ taskId: string }> };
 
@@ -94,12 +91,23 @@ export function createTaskPatch(readAuth = getAuthContext) {
       const taskId = params?.taskId ?? "";
       const scope = missionaryScope(auth);
       const input = updateTaskSchema.parse(await ensureJsonBody(request));
+      const id = requireRouteUuid(taskId);
+      const update = taskUpdateFromInput(input);
+
+      if (input.place && input.status) {
+        update.sort_key = await readTaskSortKey(
+          sessionClient,
+          input.status,
+          id,
+          input.place,
+        );
+      }
 
       const task = await writeMissionaryTask(
         { sessionClient, ...scope },
         "update",
-        requireRouteUuid(taskId),
-        taskUpdateFromInput(input),
+        id,
+        update,
       );
 
       return NextResponse.json({ task });
