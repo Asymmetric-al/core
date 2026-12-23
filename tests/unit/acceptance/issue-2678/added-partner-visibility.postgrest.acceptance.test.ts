@@ -134,22 +134,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       mobile: "",
       work_phone: "",
       preferred_contact: "phone",
-      type: "Individual",
-      status: "Active",
-      frequency: "Monthly",
       location: partner.location,
       website: "",
       organization: "",
-      title: "",
       spouse: "",
       birthday: "",
       anniversary: "",
-      notes: "",
-      street: "",
-      street2: "",
-      city: "",
-      state: "",
-      zip: "",
     });
 
     const rowOf = async (donorId: string) =>
@@ -182,6 +172,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             email: row.email,
             phone: row.phone,
             is_anonymous: row.is_anonymous,
+            has_gift_history: row.has_gift_history,
           }
         : "absent";
     }
@@ -189,8 +180,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     async function writes(who: Person) {
       const path = `/api/missionary/donors/${added.donorId}`;
 
-      const tags = await PATCH(
-        request(who, "PATCH", path, { tags: ["wp5-rest"] }),
+      const website = await PATCH(
+        request(who, "PATCH", path, {
+          website: "https://wp5-rest.example.test",
+        }),
         withDonor(),
       );
 
@@ -208,7 +201,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       return {
-        tags: tags.status,
+        website: website.status,
         activity: activity.status,
         edit: edited.status,
       };
@@ -350,7 +343,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     afterAll(cleanUpPartnerFixture);
 
-    it("the adding missionary adds a partner with a name and a phone and no e-mail and sees it named: its name and phone, no e-mail, not anonymous; tags, a logged activity and an edit without an e-mail succeed, and the e-mail stays empty (F7 item 1, F1 rule 7, F17 case 2; red: the route requires an e-mail, the row reads Anonymous partner with 404 on every write, and the edit requires an e-mail)", async () => {
+    it("the adding missionary adds a partner with a name and a phone and no e-mail and sees it named: its name and phone, no e-mail, not anonymous; a website, a logged activity and an edit without an e-mail succeed, and the e-mail stays empty (F7 item 1, F1 rule 7, F17 case 2; red: the route requires an e-mail, the row reads Anonymous partner with 404 on every write, and the edit requires an e-mail)", async () => {
       const response = await addPartner(
         request("adder", "POST", "/api/missionary/donors", partner, {
           "idempotency-key": randomUUID(),
@@ -379,9 +372,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         email: "",
         phone: partner.phone,
         is_anonymous: false,
+        has_gift_history: false,
       });
       await expect(writes("adder")).resolves.toEqual({
-        tags: 200,
+        website: 200,
         activity: 201,
         edit: 200,
       });
@@ -390,7 +384,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("a partner added with no phone has no preferred channel wherever the missionary reads it, the list and the snapshot, and an edit that sends back the preference it read, as the edit form does, writes none (fix round F2 of 2859; red: both read email, and the edit stores email)", async () => {
+    it("a partner added with no phone has no preferred channel wherever the missionary reads it, the list and the snapshot, an empty preference sent back is refused 400, and an edit that leaves it out stores none (fix round F2 of 2859, AL-3535; red: both read email, and the edit stores email)", async () => {
       const name = `No Phone ${TA.slice(0, 6)}`;
 
       const response = await addPartner(
@@ -441,12 +435,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: relationship?.preferredContact,
       }).toEqual({ list: null, snapshot: null });
 
+      const cleared = await PATCH(
+        request("adder", "PATCH", `/api/missionary/donors/${donorId}`, {
+          ...edit(name),
+          preferred_contact: null,
+        }),
+        withDonor(donorId),
+      );
+
+      expect(cleared.status).toBe(400);
+
       const edited = await PATCH(
         request("adder", "PATCH", `/api/missionary/donors/${donorId}`, {
           ...edit(name),
           phone: "",
-          preferred_contact: row?.preferred_contact,
-          notes: "Met at the market",
+          preferred_contact: undefined,
         }),
         withDonor(donorId),
       );
@@ -479,6 +482,37 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       await expect(rowOf(added.donorId)).resolves.toEqual(before);
     });
+
+    it.each([
+      ["type", "Church"],
+      ["status", "At Risk"],
+      ["frequency", "Quarterly"],
+      ["title", "Pastor"],
+      ["notes", "Met at the market"],
+      ["street", "1 Main"],
+      ["street2", "Unit 2"],
+      ["city", "Gulu"],
+      ["state", "Northern"],
+      ["zip", "256"],
+      ["tags", ["market"]],
+    ])(
+      "an edit that carries %s, which a missionary's save cannot store, is refused 400 by name and writes none of the request (AL-3535; red: 200, the other fields saved)",
+      async (field, value) => {
+        const before = await rowOf(added.donorId);
+
+        const response = await PATCH(
+          request("adder", "PATCH", `/api/missionary/donors/${added.donorId}`, {
+            ...edit("Renamed"),
+            [field]: value,
+          }),
+          withDonor(),
+        );
+
+        expect(response.status).toBe(400);
+        expect(readResponse(await response.json()).error).toContain(field);
+        await expect(rowOf(added.donorId)).resolves.toEqual(before);
+      },
+    );
 
     it("a named partner who is a real donor, with an address on file, is edited without an e-mail: 200, the name changes and the stored address does not (F17 case 3; red: the edit requires an e-mail, 400)", async () => {
       const realParty = randomUUID();
@@ -532,7 +566,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
 
       await expect(writes("other")).resolves.toEqual({
-        tags: 404,
+        website: 404,
         activity: 404,
         edit: 404,
       });
@@ -551,9 +585,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           email: "",
           phone: "",
           is_anonymous: true,
+          has_gift_history: null,
         });
         await expect(writes("adder")).resolves.toEqual({
-          tags: 404,
+          website: 404,
           activity: 404,
           edit: 404,
         });
@@ -583,7 +618,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             is_anonymous: true,
           });
           await expect(writes("adder")).resolves.toEqual({
-            tags: 404,
+            website: 404,
             activity: 404,
             edit: 404,
           });

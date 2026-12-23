@@ -343,7 +343,7 @@ export function CarePersonnelGrid({
       view="auto"
       table={table}
       recordCount={rows.length}
-      label="Member Care personnel"
+      label="Care directory"
       isLoading={isLoading}
       error={error ?? undefined}
       pagination={personnel.length > pageSize}
@@ -358,12 +358,12 @@ export function CarePersonnelGrid({
               {filtering ? <SearchX /> : <Users />}
             </EmptyMedia>
             <EmptyTitle>
-              {filtering ? "No one matches" : "No personnel yet"}
+              {filtering ? "No one matches" : "No workers yet"}
             </EmptyTitle>
             <EmptyDescription>
               {filtering
                 ? "Try another name, status or region."
-                : "Field staff in member care appear here."}
+                : "Workers appear here when your organization adds them."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -371,7 +371,7 @@ export function CarePersonnelGrid({
       toolbar={
         <>
           <DataGridSearch
-            label="Search personnel"
+            label="Search workers"
             placeholder="Search by name, role or place…"
             value={search}
             onValueChange={(value) => {
@@ -381,7 +381,7 @@ export function CarePersonnelGrid({
           />
           <DataGridSortSelect
             whenCards
-            label="Sort personnel"
+            label="Sort workers"
             options={{
               "status:asc": "Status: most urgent first",
               "status:desc": "Status: healthy first",

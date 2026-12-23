@@ -1933,7 +1933,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         ]);
         expect(gotMis.social_links).not.toHaveProperty("secret_key");
 
-        const updatedField = `Updated Field ${runTag}`;
+        const updatedLocation = `Updated Location ${runTag}`;
 
         const patchRes = await patchProfile(
           scopedRequest("/api/profile", missionaryActor, {
@@ -1942,7 +1942,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             method: "PATCH",
             body: JSON.stringify({
               bio: `Updated Bio ${runTag}`,
-              missionField: updatedField,
+              location: updatedLocation,
             }),
           }),
         );
@@ -1981,16 +1981,16 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(patchedMis).not.toHaveProperty("manual_attention");
         expect(patchedMis).not.toHaveProperty("health_signals");
 
-        const storedField = readRequiredRow(
+        const storedLocation = readRequiredRow(
           (
-            await db.query<{ mission_field: string }>(
-              "select mission_field from public.missionaries where id = $1",
+            await db.query<{ location: string }>(
+              "select location from public.missionaries where id = $1",
               [mA1],
             )
           ).rows[0],
-        ).mission_field;
+        ).location;
 
-        expect(storedField).toBe(updatedField);
+        expect(storedLocation).toBe(updatedLocation);
 
         const peerGetRes = await getProfile(
           scopedRequest("/api/profile", peerMissionaryActor, {

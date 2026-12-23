@@ -243,3 +243,102 @@ describe("Reports chart keyboard stops", () => {
     ).resolves.toBeTruthy();
   });
 });
+
+describe("FR-75 (c): a long fund name stays inside its own band of the chart", () => {
+  const LONG_NAME =
+    "The Very Long Named Fund for Rural Community Health, Clean Water, Schooling and Emergency Relief in the Northern Highlands (2026 appeal)";
+
+  const LINE_HEIGHT = 12;
+  const CHART_HEIGHT = 288;
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function measure(this: HTMLElement) {
+        if (this.classList.contains("recharts-responsive-container")) {
+          return new DOMRect(0, 0, 320, CHART_HEIGHT);
+        }
+
+        return this.id === "recharts_measurement_span"
+          ? new DOMRect(0, 0, (this.textContent ?? "").length * 6, LINE_HEIGHT)
+          : new DOMRect();
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.querySelector("#recharts_measurement_span")?.remove();
+  });
+
+  async function axisLabels(count: number) {
+    window.innerWidth = 390;
+    render(
+      <ReportsCharts
+        giving={Array.from({ length: count }, (_, index) => ({
+          label: `${index + 1}. ${LONG_NAME}`,
+          amount: 1000 - index,
+        }))}
+        donors={Array.from({ length: count }, (_, index) => ({
+          label: `${index + 1}. ${LONG_NAME}`,
+          donors: 100 - index,
+        }))}
+        coverage={`All ${count} funds.`}
+        isEmpty={false}
+        period="All time"
+      />,
+    );
+
+    const labels = async (title: string) => {
+      const chart = await screen.findByRole(
+        "application",
+        { name: title },
+        { timeout: 10_000 },
+      );
+
+      return [
+        ...chart.querySelectorAll(
+          ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+        ),
+      ].map((label) =>
+        [...label.querySelectorAll("tspan")].map((line) => line.textContent),
+      );
+    };
+
+    const giving = await labels("Giving by fund");
+
+    fireEvent.click(screen.getByRole("button", { name: "Donors" }));
+
+    return [giving, await labels("Donors by fund")];
+  }
+
+  it.each([1, 3, 8])(
+    "shortens each of %i long names to fit its bar, with an ellipsis, so none is cut off at the top or runs into the next",
+    async (count) => {
+      for (const labels of await axisLabels(count)) {
+        expect(labels.length).toBeGreaterThan(0);
+
+        for (const [index, lines] of labels.entries()) {
+          expect(lines.length * LINE_HEIGHT).toBeLessThanOrEqual(
+            (CHART_HEIGHT - 40) / count,
+          );
+          expect(lines.join(" ")).toMatch(
+            new RegExp(`^${index + 1}\\. The Very Long.*…$`),
+          );
+        }
+      }
+    },
+  );
+
+  it("keeps a name that fits whole", async () => {
+    await renderAt(390);
+
+    const chart = await screen.findByRole(
+      "application",
+      { name: "Giving by fund" },
+      { timeout: 10_000 },
+    );
+
+    expect(chart.textContent).toContain("General Fund");
+    expect(chart.textContent).not.toContain("…");
+  });
+});

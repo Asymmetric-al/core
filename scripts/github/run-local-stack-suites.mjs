@@ -17,7 +17,6 @@ const fixtureConfig = z.strictObject({
 });
 
 const separatelyVerified = new Set([
-  "issue-2269/donations-embed.postgrest.acceptance.test.ts",
   "issue-2675/operator-mfa.localstack.test.ts",
 ]);
 
