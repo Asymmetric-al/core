@@ -20,8 +20,9 @@
 --    Without one, the answer the receipt froze and the answer in force now
 --    (fund, legal entity, organization) are read together: either one names an
 --    exchange or a gift in kind, and two confirmed answers that differ wait. An
---    unconfirmed answer is no answer. An answer for a line the gift lost makes
---    the gift wait. Only the closed word is read, never the text beside it.
+--    unconfirmed answer is no answer, and only an answer in force now lets a line
+--    go on, so one that was taken back does not. An answer for a line the gift
+--    lost makes the gift wait. Only the closed word is read, never the text beside it.
 --    A non_deductible gift waits too, and no command ends that wait today.
 --    A test payment (livemode false) waits in production, and where the
 --    environment is not known. Elsewhere it may pass, so the path can be tried.
@@ -239,7 +240,6 @@ BEGIN
            CASE WHEN s.is_confirmed THEN s.policy END AS staff_policy,
            CASE WHEN f.answer -> 'is_confirmed' = 'true'::JSONB
                 THEN f.answer #>> '{answer,deductibility_policy}' END AS frozen_policy,
-           f.answer ->> 'source' AS frozen_source,
            CASE WHEN n.answer -> 'is_confirmed' = 'true'::JSONB
                 THEN n.answer #>> '{answer,deductibility_policy}' END AS current_policy,
            n.answer ->> 'source' AS current_source
@@ -264,13 +264,12 @@ BEGIN
              WHEN 'in_kind' IN (d.frozen_policy, d.current_policy) THEN 'in_kind'
              WHEN 'has_goods_services' IN (d.frozen_policy, d.current_policy) THEN 'has_goods_services'
              WHEN d.frozen_policy <> d.current_policy THEN NULL
-             ELSE COALESCE(d.current_policy, d.frozen_policy)
+             ELSE d.current_policy
            END AS policy,
            CASE
              WHEN d.is_fee_cover THEN 'fee_cover'
              WHEN d.by_staff THEN 'line'
              WHEN d.current_policy IS NOT NULL THEN d.current_source
-             WHEN d.frozen_policy IS NOT NULL THEN d.frozen_source
            END AS source
       FROM found AS d
   )
@@ -901,7 +900,6 @@ BEGIN
       ON u.tenant_id = g.tenant_id
      AND u.posting_intent_id = NEW.id
      AND u.posted_gift_line_id = g.id
-     AND u.amount = g.amount
    WHERE g.tenant_id = NEW.tenant_id
      AND g.posted_gift_id = NEW.posted_gift_id;
 
@@ -917,6 +915,8 @@ BEGIN
       AND v_effect ->> 'currency' = NEW.currency
       AND v_coverage ->> 'intent_sha256' = NEW.intent_sha256
       AND v_coverage ->> 'effect_sha256' = NEW.effect_sha256
+      AND v_coverage ->> 'currency' = NEW.currency
+      AND v_coverage -> 'amount' = pg_catalog.to_jsonb(NEW.amount)
       AND v_intent @> pg_catalog.jsonb_build_object(
         'tenant_id', NEW.tenant_id,
         'legal_entity_id', NEW.legal_entity_id,
@@ -962,6 +962,7 @@ BEGIN
          WHERE g.tenant_id = NEW.tenant_id
            AND g.posted_gift_id = NEW.posted_gift_id
            AND (u.disposition = 'included'
+                AND u.amount = g.amount
                 AND l.credit_amount = g.amount
                 AND l.fund_id = g.fund_id
                 AND (l.purpose = 'fee_cover') = g.is_fee_cover) IS NOT TRUE

@@ -511,6 +511,19 @@ describe.skipIf(!ADMIN_URL)(
 
     const nothingBack = { deductibility_policy: "fully_deductible" };
 
+    const admissionKind = async (org: Books, gift: string) => {
+      await enter(db, org.tenant);
+
+      const { rows } = await db.query(
+        "SELECT k.kind FROM private.accounting_gift_kind($1,$2) AS k",
+        [org.tenant, gift],
+      );
+
+      await role(db, null);
+
+      return readRow(rows.at(0)).kind;
+    };
+
     const evidenceOf = async (gift: string) => {
       const row = await kit.intentOf(gift);
 
@@ -581,6 +594,43 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         });
+      }));
+
+    it("lets a gift wait again when the fund's answer, given before posting, is taken back", () =>
+      inTx(db, async () => {
+        const org = await kit.books({ answered: false });
+        await kit.answerFund(org, nothingBack);
+        const gift = await kit.gift(org);
+        await expect(admissionKind(org, gift)).resolves.toBe("gift_posted");
+        await kit.answerFund(org, null);
+        await expect(seen(org, gift)).resolves.toStrictEqual(
+          waits("contribution_not_confirmed", "event_unknown"),
+        );
+      }));
+
+    it("lets a gift wait again when the answer for its line is taken back and the fund has none left", () =>
+      inTx(db, async () => {
+        const org = await kit.books({ answered: false });
+        await kit.answerFund(org, nothingBack);
+        const gift = await kit.gift(org);
+        await kit.answerLine(org, gift, 1, nothingBack);
+        await kit.answerFund(org, null);
+        await expect(admissionKind(org, gift)).resolves.toBe("gift_posted");
+        await kit.answerLine(org, gift, 1, null);
+        await expect(seen(org, gift)).resolves.toStrictEqual(
+          waits("contribution_not_confirmed", "event_unknown"),
+        );
+      }));
+
+    it("lets a gift wait when the receipt froze another confirmed answer than the one in force now", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        await kit.answerFund(org, { deductibility_policy: "non_deductible" });
+        const gift = await kit.gift(org);
+        await kit.answerFund(org, nothingBack);
+        await expect(seen(org, gift)).resolves.toStrictEqual(
+          waits("contribution_not_confirmed", "event_unknown"),
+        );
       }));
 
     it.each([
@@ -1372,6 +1422,69 @@ describe.skipIf(!ADMIN_URL)(
                 message: "accounting_effect_incomplete",
               },
         );
+      }),
+    );
+
+    it("refuses a coverage row whose amount differs from its gift line, although the manifest is silent about it", () =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const gift = await kit.gift(org, await split(org));
+        await role(db, null);
+        await db.query(
+          FAULTY.replace(
+            "/*fault*/",
+            `v_units := pg_catalog.jsonb_set(v_units, '{2}', (v_units -> 2) ||
+               '{"amount": null, "disposition": null, "covered_by_ordinal": null}');`,
+          ),
+        );
+        await db.query(`
+          CREATE FUNCTION private.planted_unit() RETURNS TRIGGER LANGUAGE plpgsql SET search_path = '' AS $$
+          BEGIN
+            IF NEW.amount IS NULL THEN
+              NEW.amount := 1; NEW.disposition := 'included'; NEW.covered_by_ordinal := 4;
+            END IF;
+            RETURN NEW;
+          END;
+          $$;
+          GRANT EXECUTE ON FUNCTION private.planted_unit() TO tenant_guard;
+          CREATE TRIGGER planted_unit BEFORE INSERT ON ${UNITS}
+            FOR EACH ROW EXECUTE FUNCTION private.planted_unit();`);
+        await enter(db, org.tenant);
+        await db.query(ADMIT, admitArguments({ ...org, gift }));
+        await role(db, null);
+        await expect(
+          attempt(db, "SET CONSTRAINTS ALL IMMEDIATE", []),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "23514",
+          message: "accounting_effect_incomplete",
+        });
+      }));
+
+    it.each([
+      ["another total", "'{amount}', '9999'"],
+      ["another currency", "'{currency}', '\"eur\"'"],
+    ])("refuses a manifest that states %s than the gift", (_, stated) =>
+      inTx(db, async () => {
+        const org = await kit.books();
+        const gift = await kit.gift(org, await split(org));
+        await role(db, null);
+        await db.query(
+          FAULTY.replace(
+            "/*fault*/",
+            `coverage := pg_catalog.jsonb_set(coverage::JSONB, ${stated})::TEXT;`,
+          ),
+        );
+        await enter(db, org.tenant);
+        await db.query(ADMIT, admitArguments({ ...org, gift }));
+        await role(db, null);
+        await expect(
+          attempt(db, "SET CONSTRAINTS ALL IMMEDIATE", []),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "23514",
+          message: "accounting_effect_incomplete",
+        });
       }),
     );
 
