@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { readInstant } from "../../../cms/stale-document";
+import { resetSaveStatus } from "./web-studio-save-status";
 
 import type {
   SaveCheckedCollection,
@@ -74,6 +75,7 @@ function openLoadedSave(key: string, owner: symbol, savedAt: string) {
     owner,
     seen: new Set([...(isSameForm ? current.seen : []), instant]),
   });
+  resetSaveStatus(key);
 }
 
 function closeLoadedSave(key: string, owner: symbol) {

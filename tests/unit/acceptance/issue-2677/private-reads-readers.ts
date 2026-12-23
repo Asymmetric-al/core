@@ -18,8 +18,6 @@ const MONEY_STAFF = [
 
 const DONOR_AND_STAFF = [...STAFF, "donor"] as const;
 
-const DONOR_WORKER_AND_STAFF = [...STAFF, "donor", "worker"] as const;
-
 type Readers = readonly CallerName[];
 
 const id = (key: FixtureId) => `'${fixtureIds[key]}'`;
@@ -40,10 +38,10 @@ export const TABLE_READERS = {
   contribution_corrections: STAFF,
   contribution_operation_audit_events: STAFF,
   donation_crm_links: STAFF,
-  donations: DONOR_WORKER_AND_STAFF,
-  donor_activities: DONOR_AND_STAFF,
+  donations: STAFF,
+  donor_activities: STAFF,
   donor_avatar_uploads: STAFF,
-  donor_pledges: DONOR_WORKER_AND_STAFF,
+  donor_pledges: [...STAFF, "worker"],
   donors: DONOR_AND_STAFF,
   email_send_logs: STAFF,
   eve_replay_artifacts: ["operatorWithSecondFactor"],
@@ -374,6 +372,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the legal entities the caller's own assignment may act in",
   current_user_suspended_donor_assignments: "the caller's own memberships",
   donor_own_feed_context: "the caller's own donor record id",
+  donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
   missionary_own_tasks: "a worker's own to-do list",
   organization_fund_fixed_codes:

@@ -125,6 +125,27 @@ test.each([
   expect(directInstallerJobs(directory)).toEqual([`${file}: seventh`]);
 });
 
+test.each([0, 7])(
+  "a recorded install step that ended with %i is not waited for while its process entry still answers signals",
+  (status) => {
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source scripts/github/apt-own-processes.sh
+kill() { return 0; }
+apt_run_recorded bash -c 'exit ${status}'`,
+      ],
+      { encoding: "utf-8", timeout: 8000 },
+    );
+
+    expect({ signal: result.signal, status: result.status }).toEqual({
+      signal: null,
+      status,
+    });
+  },
+);
+
 const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
 
 function expectInstallCommands(installSteps: WorkflowStep[], job: string) {

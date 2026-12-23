@@ -205,6 +205,12 @@ beforeEach(() => {
         return Response.json([]);
       }
 
+      if (url.pathname === "/rest/v1/payment_provider_accounts") {
+        z.literal("GET").parse(request.method);
+
+        return Response.json([]);
+      }
+
       const answer = await defined(sessionClient).rpc(
         url.pathname.replace("/rest/v1/rpc/", ""),
         rpcArgsSchema.parse(await request.json()),

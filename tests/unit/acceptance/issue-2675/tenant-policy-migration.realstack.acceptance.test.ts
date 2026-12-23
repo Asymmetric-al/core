@@ -1160,7 +1160,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(readCount(none)).toBe(0);
         }));
 
-      it("a staff member who also gives receives under the donor assignment their own gifts and no others, and nothing with no assignment header", () =>
+      const ownGifts =
+        "select gift ->> 'id' as id from jsonb_array_elements(public.donor_own_donations()) as gift";
+
+      it("a staff member who also gives receives under the donor assignment their own gifts and no others, and nothing with no assignment header (AL-2671: through donor_own_donations; donations itself answers a donor no row)", () =>
         tx(async () => {
           const gifts = (m: string | null) =>
             as(
@@ -1172,7 +1175,16 @@ describe.skipIf(!ADMIN_URL)(
               "select id from public.donations",
             );
 
-          expect(ids(await gifts("mSGd"))).toEqual(["g1"]);
+          const own = await as(
+            "authenticated",
+            { sub: "USG", headers: under("mSGd") },
+            ownGifts,
+          );
+
+          expect(ids(own)).toEqual(["g1"]);
+          const direct = await gifts("mSGd");
+          expect(direct.code, direct.message).toBeNull();
+          expect(direct.rows).toEqual([]);
           // A successful empty answer, not a failed read (thread 4641188149).
           const unnamed = await gifts(null);
           expect(unnamed.code, unnamed.message).toBeNull();
@@ -1182,17 +1194,26 @@ describe.skipIf(!ADMIN_URL)(
           );
         }));
 
-      it("a missionary who also gives receives under the donor assignment the gifts they gave and none given to them, and the reverse under the missionary assignment", () =>
+      it("a missionary who also gives receives under the donor assignment the gifts they gave and none given to them, and the reverse under the missionary assignment (AL-2671: through donor_own_donations and missionary_own_legacy_gifts; donations itself answers either no row)", () =>
         tx(async () => {
-          const gifts = (m: string) =>
-            as(
-              "authenticated",
-              { sub: "UMG", headers: under(m) },
-              "select id from public.donations",
-            );
+          const gifts = (m: string, sql: string) =>
+            as("authenticated", { sub: "UMG", headers: under(m) }, sql);
 
-          expect(ids(await gifts("mMGd"))).toEqual(["g2"]);
-          expect(ids(await gifts("mMGm"))).toEqual(["g3"]);
+          expect(ids(await gifts("mMGd", ownGifts))).toEqual(["g2"]);
+          expect(
+            ids(
+              await gifts(
+                "mMGm",
+                "select id from public.missionary_own_legacy_gifts()",
+              ),
+            ),
+          ).toEqual(["g3"]);
+
+          for (const m of ["mMGd", "mMGm"]) {
+            const direct = await gifts(m, "select id from public.donations");
+            expect(direct.code, direct.message).toBeNull();
+            expect(direct.rows).toEqual([]);
+          }
 
           const donors = await as(
             "authenticated",
@@ -2049,7 +2070,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(oneNoHeader.rows).toEqual([]);
         }));
 
-      it("defect 10: both own-row branches of donor_pledges read on a signed-in token: given under the donor assignment, received under the missionary one", () =>
+      it("defect 10: both own-row reads of donor_pledges answer on a signed-in token: given under the donor assignment, received under the missionary one (AL-2671: given through donor_own_pledges; donor_pledges itself answers a donor no row)", () =>
         tx(async () => {
           await replica(true);
           await insertRow("donor_pledges", {
@@ -2066,14 +2087,20 @@ describe.skipIf(!ADMIN_URL)(
           });
           await replica(false);
 
-          const pledges = (m: string) =>
-            as(
-              "authenticated",
-              { sub: "UMG", headers: under(m) },
-              "select id::text from public.donor_pledges order by id",
-            );
+          const pledges = (
+            m: string,
+            sql = "select id::text from public.donor_pledges order by id",
+          ) => as("authenticated", { sub: "UMG", headers: under(m) }, sql);
 
-          const gave = await pledges("mMGd");
+          const direct = await pledges("mMGd");
+          expect(direct.code, direct.message).toBeNull();
+          expect(direct.rows).toEqual([]);
+
+          const gave = await pledges(
+            "mMGd",
+            "select pledge ->> 'id' as id from jsonb_array_elements(public.donor_own_pledges()) as pledge",
+          );
+
           expect(gave.code, gave.message).toBeNull();
           expect(gave.rows).toEqual([
             { id: "7e000000-0000-4000-8000-000000000001" },
@@ -2451,7 +2478,7 @@ describe.skipIf(!ADMIN_URL)(
       // R11: an own-row sub-select carries the request's tenant itself, so a
       // super administrator who is a donor in two organizations cannot link a
       // row of one to their donor record in the other.
-      it("R11: a super administrator who is a donor in both tenants cannot set feed preferences in one tenant for their donor record in the other (D-18, AL-2678: each donor record is linked to its Party, as the migration backfills)", () =>
+      it("R11: a super administrator who is a donor in both tenants cannot set feed preferences in one tenant for their donor record in the other (D-18, AL-2678: each donor record is linked to its Party, as the migration backfills; AL-2671: donations and donor_activities have no own-row sub-select left to bound)", () =>
         tx(async () => {
           const user = randomUUID();
           const row = randomUUID();
@@ -2556,9 +2583,8 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           for (const table of [
-            "donor_activities",
             "donor_feed_preferences",
-            "donations",
+            "follows",
             "support_notification_preferences",
           ]) {
             expect(

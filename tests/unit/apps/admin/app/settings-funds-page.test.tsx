@@ -59,8 +59,10 @@ function fund(
     public_visibility?: "listed" | "direct_link_only";
     public_note?: string;
     shortcut_rank?: number;
-    restriction_class?: "purpose_restricted";
+    restriction_class?: "purpose_restricted" | null;
     is_active?: boolean;
+    fund_kind?: "missionary" | "project" | "campaign" | "other";
+    fund_code?: string;
     deductibility_policy?: string;
     goods_services_fmv?: number;
     quid_pro_quo?: string;
@@ -208,17 +210,21 @@ function show() {
 
 async function loaded() {
   const view = show();
-  await view.findByRole("list", { name: "Organization funds" });
+  await view.findByRole("list", { name: "All funds" });
 
   return view;
 }
 
 function itemOf(view: ReturnType<typeof show>, name: string) {
-  const list = view.getByRole("list", { name: "Organization funds" });
+  const list = view.getByRole("list", { name: "All funds" });
 
   const match = within(list)
     .getAllByRole("listitem")
-    .find((item) => item.textContent?.includes(name));
+    .find(
+      (item) =>
+        item.textContent?.startsWith(name) ||
+        item.textContent?.includes(`Code: ${name}`),
+    );
 
   assert.isDefined(match);
 
@@ -290,7 +296,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
 
   it("FR-75 (e): makes each fund one item of the list, with no list item outside a list", async () => {
     const view = await loaded();
-    const list = view.getByRole("list", { name: "Organization funds" });
+    const list = view.getByRole("list", { name: "All funds" });
     const items = within(list).getAllByRole("listitem");
 
     expect(items).toHaveLength(funds.length);
@@ -393,15 +399,19 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     const dialog = await view.findByRole("alertdialog", {
       name: "Close Building Fund?",
       description:
-        /^You can’t reopen this fund here.*hides it from donors and stops new gifts/i,
+        /^Closing can’t be undone\. You can’t reopen this fund, and no new gift can name it\. Its code is fund-[0-9a-f]{32}\.$/,
     });
 
     const effects = within(dialog).getAllByRole("listitem");
     expect(effects.map((item) => item.textContent)).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/in progress.*Past gifts stay in Reports/),
+        expect.stringMatching(
+          /in progress.*Past gifts stay in Reports.*receipts and corrections keep working/,
+        ),
         expect.stringMatching(/shortcut.*Home, Reports and search/),
-        expect.stringMatching(/monthly gifts.*payments.*block closure/),
+        expect.stringMatching(
+          /can’t close a fund yet.*active monthly gift.*money still to collect.*nobody has allocated yet/,
+        ),
         expect.stringMatching(/Web Studio/),
       ]),
     );
@@ -413,6 +423,129 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
     expect(writes("POST")).toHaveLength(0);
+  });
+
+  it.each([
+    ["project", "Project fund"],
+    ["campaign", "Campaign"],
+    ["other", "Other fund"],
+  ] as const)(
+    "AL-696: lists a %s fund with its kind, and offers only what donors receive and closing",
+    async (kind, label) => {
+      funds = [
+        fund(STARTER, "Clean Water", {
+          fund_kind: kind,
+          public_visibility: "direct_link_only",
+          restriction_class: null,
+          fund_code: "clean-water",
+        }),
+        fund(OLD, "Dry Wells", { fund_kind: kind, restriction_class: null }),
+      ];
+      const view = await loaded();
+      const item = itemOf(view, "Clean Water");
+
+      expect(item.textContent).toContain(
+        `${label} · Restriction: Not recorded · Open`,
+      );
+      expect(itemOf(view, "Dry Wells").textContent).toContain(
+        `${label} · Restriction: Not recorded · Hidden`,
+      );
+      expect(item.textContent).toContain(
+        "Nobody has said what donors receive.",
+      );
+      expect(
+        within(item)
+          .getAllByRole("button")
+          .map((button) => button.textContent),
+      ).toEqual(["What donors receive", "Close"]);
+
+      fireEvent.click(
+        within(item).getByRole("button", { name: "Close Clean Water" }),
+      );
+
+      const dialog = await view.findByRole("alertdialog", {
+        name: "Close Clean Water?",
+      });
+
+      expect(dialog.textContent).toContain("Its code is clean-water.");
+      expect(dialog.textContent).not.toMatch(/shortcut|worker/i);
+      expectWebStudioWarning(dialog);
+    },
+  );
+
+  it("AL-696: shows a closed fund of another kind as closed, with no way to close it again", async () => {
+    funds = [
+      fund(OLD, "Old Wells", {
+        fund_kind: "project",
+        restriction_class: null,
+        is_active: false,
+      }),
+    ];
+    const view = await loaded();
+    const item = itemOf(view, "Old Wells");
+
+    expect(item.textContent).toContain(
+      "Project fund · Restriction: Not recorded · Closed",
+    );
+    expect(
+      within(item)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["What donors receive"]);
+  });
+
+  it("AL-696: tells one worker's two funds apart by code, says the worker's own page goes on, and shows why closing was refused", async () => {
+    const REFUSAL =
+      "This fund still has an active monthly gift, so it cannot be closed yet.";
+
+    funds = [
+      fund(STARTER, "Worker 12", {
+        fund_kind: "missionary",
+        public_visibility: "direct_link_only",
+        restriction_class: null,
+        fund_code: "field-one",
+      }),
+      fund(OLD, "Worker 12", {
+        fund_kind: "missionary",
+        public_visibility: "direct_link_only",
+        restriction_class: null,
+        fund_code: "field-two",
+      }),
+    ];
+    const view = await loaded();
+
+    expect(itemOf(view, "field-one").textContent).toContain(
+      "Missionary fund · Restriction: Not recorded · Open",
+    );
+    expect(
+      view.getByRole("button", {
+        name: "What donors receive: Worker 12 (field-one)",
+      }),
+    ).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("button", { name: "Close Worker 12 (field-two)" }),
+    );
+
+    const dialog = await view.findByRole("alertdialog", {
+      name: "Close Worker 12 (field-two)?",
+    });
+
+    expect(dialog.textContent).not.toContain("Its code is");
+    expect(dialog.textContent).toContain(
+      "Gifts made on the page of Worker 12 name the worker and not this fund, so they go on.",
+    );
+
+    h.fetch.mockResolvedValueOnce(
+      Response.json({ error: REFUSAL }, { status: 409 }),
+    );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Moved home" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close fund" }));
+    await expect(within(dialog).findByText(REFUSAL)).resolves.toBeTruthy();
+    expect(
+      writes("POST", `/api/admin/organization-funds/${OLD}/close`),
+    ).toHaveLength(1);
   });
 
   it("needs a reason of at least three characters to close a fund", async () => {
