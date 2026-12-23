@@ -6,9 +6,10 @@
 --    for each line. Core stores no accepted terms today, so an ordinary line
 --    answers NULL and its gift waits. #695 replaces this body when checkout
 --    keeps the terms. It never reads the fund's own class.
--- 2. private.accounting_books_position(entity, family, date): the start of the
---    books, the period and who posts. Core stores none of them, so it answers
---    no row and the gift waits. #1047 and #1094 replace this body.
+-- 2. private.accounting_books_position(tenant, entity, family, date): the start
+--    of the books, the period and who posts. Core stores none of them, so it
+--    answers no row and the gift waits. Periods (add-native-fund-accounting-ledger,
+--    group 3) and the cutover (#1094) replace this body.
 -- 3. private.accounting_gift_kind(tenant, gift): sorts one gift from Giving's
 --    own facts, in one snapshot, into one closed word. Only gift_posted goes
 --    on. What cannot be recognized waits; it is never an ordinary gift. A gift
@@ -128,7 +129,7 @@ DECLARE
   v_agent BOOLEAN;
   v_scale INTEGER;
 BEGIN
-  IF (p_tenant_id = tenant_guard.current_tenant_id()) IS NOT TRUE THEN
+  IF (p_tenant_id = NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID) IS NOT TRUE THEN
     RAISE EXCEPTION 'accounting_tenant_not_entered'
       USING ERRCODE = '42501';
   END IF;
@@ -528,7 +529,8 @@ CREATE TABLE private.accounting_posting_intents (
 );
 
 CREATE TABLE private.accounting_effect_lines (
-  tenant_id UUID NOT NULL,
+  tenant_id UUID NOT NULL
+    REFERENCES public.tenants (id) ON DELETE RESTRICT,
   posting_intent_id UUID NOT NULL,
   ordinal INTEGER NOT NULL
     CONSTRAINT accounting_effect_lines_ordinal_check CHECK (ordinal >= 1),
@@ -570,7 +572,8 @@ CREATE TABLE private.accounting_effect_lines (
 );
 
 CREATE TABLE private.accounting_coverage_units (
-  tenant_id UUID NOT NULL,
+  tenant_id UUID NOT NULL
+    REFERENCES public.tenants (id) ON DELETE RESTRICT,
   posting_intent_id UUID NOT NULL,
   posted_gift_id UUID NOT NULL,
   legal_entity_id UUID NOT NULL,
