@@ -412,8 +412,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   await writeLog(world, row, {
     status: "submitting",
     claimed_at: new Date(now).toISOString(),
-    ...(!repeat &&
-      isRecord(consent) && { consent: claimedConsent(row, consent) }),
+    ...(isRecord(consent) && { consent: claimedConsent(row, consent) }),
     retry_count: Number(row.retry_count ?? 0) + (repeat ? 1 : 0),
   });
 

@@ -16,7 +16,7 @@ import type { Person } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
-const screenshots = process.env.ACCOUNTING_SCREENSHOT_DIR;
+const screenshots = process.env.E2E_ACCOUNTING_SCREENSHOT_DIR;
 let finance: Person | null = null;
 let development: Person | null = null;
 
@@ -185,6 +185,24 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(
       main.getByRole("listitem", { name: "Books: Not set up yet" }),
     ).toBeVisible();
+
+    const sources = main.getByRole("list", {
+      name: "What accounting can use",
+    });
+
+    for (const source of [
+      "Gifts",
+      "Donor credit changes",
+      "Check and cash deposits",
+      "Expenses and reimbursements",
+    ]) {
+      await expect(
+        sources.getByRole("listitem", { name: `${source}: Not ready` }),
+      ).toBeVisible();
+    }
+
+    await expect(sources.getByRole("listitem")).toHaveCount(4);
+    await expect(sources.getByRole("button")).toHaveCount(0);
     await expect(
       main.getByRole("link", { name: "Contributions" }),
     ).toHaveAttribute("href", new RegExp(`${DEMO}/contributions$`));

@@ -140,12 +140,7 @@ const CRM_RELATIONSHIP_EXTRA_SORT_LABELS = {
 const CRM_RELATIONSHIPS_LIST_ID = "crm-relationships-list";
 const CRM_RELATIONSHIPS_SUMMARY_ID = "crm-relationships-summary";
 
-/**
- * Below this panel width the toolbar cannot hold the search, every type
- * filter and the actions on one row, so Refresh and View join the search's
- * row and the types take the second (two rows, not three, at 1024).
- */
-const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1120;
+const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1250;
 
 /**
  * Detail for the commitments figure: how many active pledges it covers, and
@@ -166,11 +161,11 @@ function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
   const parts: string[] = [];
 
   for (const { value, label } of CRM_RELATIONSHIP_DOMAIN_OPTIONS) {
-    const count = counts[value];
+    const count = counts[value] ?? 0;
 
     if (count > 0) {
       const noun = count === 1 ? crmRelationshipDomainLabel(value) : label;
-      parts.push(`${count}\u00A0${noun.toLowerCase()}`);
+      parts.push(`${count} ${noun.toLowerCase()}`.replaceAll(" ", "\u00A0"));
     }
   }
 

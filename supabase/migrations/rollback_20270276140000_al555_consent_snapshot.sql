@@ -1,4 +1,4 @@
--- Down for 20270271140000_al555_consent_snapshot.sql. New mail stops writing
+-- Down for 20270276140000_al555_consent_snapshot.sql. New mail stops writing
 -- snapshots. The snapshots already written stay.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -29,7 +29,7 @@ BEGIN
         (4, 'public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)',
          '         claimed_at = v_now,
          consent = CASE
-           WHEN NOT v_repeat AND p_consent <> l.consent - ''at_open''
+           WHEN p_consent <> l.consent - ''at_open'' AND pg_catalog.strpos(p_consent::text, ''@'') = 0
              THEN p_consent || pg_catalog.jsonb_build_object(''at_open'', COALESCE(l.consent->''at_open'', l.consent))
            ELSE l.consent
          END,',
