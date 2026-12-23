@@ -186,7 +186,9 @@ test("keeps the account menu in the header, with sign-out inside the menu and no
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 
   fireEvent.click(
-    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", {
+      name: "Account menu for AL Avery Lopez",
+    }),
   );
   const menu = await screen.findByRole("menu");
   expect(within(menu).getByText("avery@example.test")).toBeTruthy();
@@ -285,7 +287,9 @@ test("leaves draft-editing and account-menu shortcuts with their current owner",
   expect(screen.queryByRole("dialog", { name: "Donor navigation" })).toBeNull();
 
   fireEvent.click(
-    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", {
+      name: "Account menu for AL Avery Lopez",
+    }),
   );
   const menu = await screen.findByRole("menu");
   expect(fireEvent.keyDown(menu, { key: "k", ctrlKey: true })).toBe(true);

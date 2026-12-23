@@ -5078,6 +5078,25 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     expect(screen.queryByText(UNAVAILABLE)).toBeNull();
     expect(screen.queryByTestId("payment-element")).toBeNull();
   });
+
+  it("signed in on Core with giving off, says giving is unavailable and never offers to sign in", async () => {
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
+      />,
+    );
+    await expect(screen.findByText(UNAVAILABLE)).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Sign in to give from your account" }),
+    ).toBeNull();
+    expect(screen.queryByTestId("payment-element")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(donates()).toEqual([]);
+  });
 });
 
 async function setupCheckoutSessionSignal() {
