@@ -775,6 +775,21 @@ describe("input while a page is covered", () => {
     expect(fireEvent.keyDown(edge, { key: "Tab" })).toBe(false);
   });
 
+  it("leaves the first focus to the cover, also when the pointer moves while it opens", async () => {
+    const page = await openPage();
+    typeNote();
+    answers.set(RECORD, sessionExpired());
+    await act(async () => {
+      await page.ownApiFetch(RECORD, { method: "POST" });
+    });
+    expect(covered()).toBe(true);
+    send(document.body, "mousemove");
+    await elapse(0);
+    await elapse(MINUTE);
+
+    expect(document.activeElement).toBe(signInLink());
+  });
+
   it("brings the focus back to the cover when it has drifted to the page", async () => {
     await holdNote();
     const discard = screen.getByRole("button", { name: "Discard this page" });
@@ -803,19 +818,26 @@ describe("input while a page is covered", () => {
     expect(heard).toEqual(["keyup", "mouseup"]);
   });
 
-  it("puts the page's address back after Back, and the page's router does not hear of it", async () => {
-    const { href } = window.location;
-    window.history.pushState({ page: "earlier" }, "", "?tab=people");
-    window.history.pushState({ page: "notes" }, "", href);
-    await holdNote();
+  it("puts the page's address back after Back, and a router that listens from the start does not hear of it", async () => {
+    const { hearTraversalsFirst } =
+      await import("../../../../packages/ui/lib/traversals");
+
+    hearTraversalsFirst();
     const heard: Event[] = [];
 
     const router = (event: Event) => {
       heard.push(event);
     };
 
-    window.addEventListener("popstate", router);
-    window.addEventListener("hashchange", router);
+    for (const type of ["popstate", "hashchange"]) {
+      window.addEventListener(type, router, true);
+      undo.push(() => window.removeEventListener(type, router, true));
+    }
+
+    const { href } = window.location;
+    window.history.pushState({ page: "earlier" }, "", "?tab=people");
+    window.history.pushState({ page: "notes" }, "", href);
+    await holdNote();
     window.dispatchEvent(new Event("hashchange"));
     vi.useRealTimers();
     window.history.replaceState({ page: "notes, scrolled" }, "", href);

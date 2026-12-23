@@ -1,4 +1,5 @@
 import { holdTabOnPendingFocusGuard } from "./base-ui";
+import { guardTraversals } from "./traversals";
 
 const COVER = ".staff-session-status-portal";
 
@@ -68,17 +69,13 @@ function shieldPage(): () => void {
   let lastFocus: HTMLElement | null = null;
 
   function returnFocusToCover() {
-    const cover = document.querySelector(COVER);
-
-    if (signal.aborted || !cover || cover.contains(document.activeElement)) {
-      return;
+    if (
+      !signal.aborted &&
+      lastFocus?.isConnected &&
+      !document.activeElement?.closest(COVER)
+    ) {
+      lastFocus.focus({ preventScroll: true });
     }
-
-    const target = lastFocus?.isConnected
-      ? lastFocus
-      : cover.querySelector<HTMLElement>('[role="alertdialog"]');
-
-    target?.focus({ preventScroll: true });
   }
 
   function endsPressThePageSaw(event: Event): boolean {
@@ -138,21 +135,18 @@ function shieldPage(): () => void {
     window.addEventListener(type, shield, { capture: true, signal });
   }
 
-  window.addEventListener(
-    "popstate",
-    (event) => {
-      event.stopImmediatePropagation();
-      window.history.pushState(state, "", address);
-    },
-    { capture: true, signal },
-  );
-  window.addEventListener(
-    "hashchange",
-    (event) => event.stopImmediatePropagation(),
-    { capture: true, signal },
-  );
+  const letTraversalsPass = guardTraversals((event) => {
+    event.stopImmediatePropagation();
 
-  return () => watch.abort();
+    if (event.type === "popstate") {
+      window.history.pushState(state, "", address);
+    }
+  });
+
+  return () => {
+    watch.abort();
+    letTraversalsPass();
+  };
 }
 
 export function shieldPageWhile(

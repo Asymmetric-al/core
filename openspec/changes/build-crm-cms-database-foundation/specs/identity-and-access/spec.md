@@ -114,6 +114,12 @@ While a page is covered, no key, press, focus change, paste or drop MUST reach a
 - **THEN** the cover and the dialog under it both stay open
 - **AND** the typing is there when the same person signs in again
 
+#### Scenario: Back while a page is covered
+
+- **GIVEN** a page is covered and the person reached it from another page of the same app
+- **WHEN** the person presses the browser's Back button
+- **THEN** the covered page keeps its address and its typing, and the earlier page is not shown under the cover
+
 ### Requirement: A Save That Met The Expiry Is Told
 
 When a change was refused or left unconfirmed because the session ended, the cover MUST say that it may not have been saved, and the page MUST say so again after the same person returns. Both MUST be announced to screen readers. The page MUST NOT say it when no change was refused or left unconfirmed.
