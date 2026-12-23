@@ -13,6 +13,7 @@ import {
   test,
 } from "vitest";
 
+import type { EmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, mailSide } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
@@ -65,6 +66,33 @@ const RECIPIENT_KINDS = new Map([
   ["auth_invitation", "typed"],
   ["auth_address_change_new", "typed"],
 ]);
+
+const DIGEST = "a".repeat(64);
+
+const ALLOWED = {
+  allowed: true,
+  reason: null,
+  suppression_type: null,
+  flags: { donor_found: true, do_not_contact: false, do_not_email: false },
+  suppressions: [],
+  message_type: "transactional",
+  rule_version: "2026-12-23",
+} satisfies EmailConsentRecord;
+
+const OPTED_OUT = {
+  ...ALLOWED,
+  flags: { ...ALLOWED.flags, do_not_email: true },
+} satisfies EmailConsentRecord;
+
+const REFUSED = {
+  ...ALLOWED,
+  allowed: false,
+  reason: "do_not_contact",
+  flags: { ...ALLOWED.flags, do_not_contact: true },
+} satisfies EmailConsentRecord;
+
+const TO_DONOR = { snapshot_version: 1, preferred_language: "en" };
+const TO_LOGIN = { snapshot_version: 1, preferred_language: null };
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -164,10 +192,10 @@ describe.skipIf(!ADMIN_URL)(
         recipient_kind: RECIPIENT_KINDS.get(purpose) ?? "login",
         recipient_id: side.donor,
         submission_key: `${purpose}/${source}`,
-        consent: { allowed: true },
+        consent: ALLOWED,
         sender_ready: true,
         requested_at: "2026-12-23T10:00:00.123Z",
-        request_digest: "a".repeat(64),
+        request_digest: DIGEST,
         ...change,
       };
     }
@@ -185,6 +213,31 @@ describe.skipIf(!ADMIN_URL)(
         side.tenant,
         JSON.stringify(body),
       ]);
+
+    const openNow = (side: MailSide, purpose: string, change: Request = {}) =>
+      request(side, purpose, {
+        requested_at: new Date().toISOString(),
+        ...change,
+      }).then((body) => open(side, body));
+
+    const claim = (side: MailSide, id: unknown, consent: Json) =>
+      call("public.mail_delivery_claim($1, $2, $3, $4)", [
+        side.tenant,
+        id,
+        DIGEST,
+        JSON.stringify(consent),
+      ]);
+
+    async function mailRecord(id: unknown) {
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, consent FROM public.email_send_logs WHERE id = $1",
+            [id],
+          )
+        ).rows[0],
+      );
+    }
 
     async function history(side: MailSide) {
       return readRows(
@@ -253,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
             status: "queued",
             occurred_at: new Date("2026-12-23T10:00:00.123Z"),
             email_send_log_id: opened.id,
-            consent_snapshot: null,
+            consent_snapshot: { ...TO_DONOR, ...ALLOWED },
             visibility: "staff_only",
             retention_class: "official",
             actor_kind: "system",
@@ -291,6 +344,7 @@ describe.skipIf(!ADMIN_URL)(
             reason: purpose,
             retention_class: "operational",
             actor_kind: "system",
+            consent_snapshot: { ...TO_LOGIN, ...ALLOWED },
           }),
         ]);
         await expect(relations(a)).resolves.toEqual([]);
@@ -315,6 +369,7 @@ describe.skipIf(!ADMIN_URL)(
             reason: purpose,
             retention_class: "operational",
             actor_kind: "system",
+            consent_snapshot: { ...TO_LOGIN, ...ALLOWED },
           }),
         ]);
         await expect(relations(a)).resolves.toEqual([]);
@@ -388,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
       await open(
         a,
         await request(a, "correction_notice", {
-          consent: { allowed: false, reason: "do_not_email" },
+          consent: REFUSED,
         }),
       );
       await open(
@@ -397,12 +452,335 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await expect(history(a)).resolves.toEqual([
-        expect.objectContaining({ status: "suppressed" }),
+        expect.objectContaining({
+          status: "suppressed",
+          consent_snapshot: { ...TO_DONOR, ...REFUSED },
+        }),
       ]);
       await expect(history(b)).resolves.toEqual([
-        expect.objectContaining({ status: "not_sent" }),
+        expect.objectContaining({
+          status: "not_sent",
+          consent_snapshot: { ...TO_DONOR, ...ALLOWED },
+        }),
       ]);
     });
+
+    it("turns a mail refused at a later attempt into suppressed with both answers", async () => {
+      const opened = await openNow(a, "correction_notice");
+      await openNow(b, "correction_notice");
+      const others = await history(b);
+
+      await expect(claim(a, opened.id, REFUSED)).resolves.toMatchObject({
+        refused: true,
+        status: "suppressed",
+      });
+
+      const consent = { ...REFUSED, at_open: ALLOWED };
+      await expect(mailRecord(opened.id)).resolves.toEqual({
+        status: "suppressed",
+        consent,
+      });
+      await expect(history(a)).resolves.toEqual([
+        expect.objectContaining({
+          status: "suppressed",
+          consent_snapshot: { ...TO_DONOR, ...consent },
+        }),
+      ]);
+      await expect(history(b)).resolves.toEqual(others);
+    });
+
+    it("keeps the evaluation that allowed a later attempt", async () => {
+      const opened = await openNow(a, "correction_notice");
+
+      await expect(claim(a, opened.id, OPTED_OUT)).resolves.toMatchObject({
+        claimed: true,
+        status: "submitting",
+      });
+
+      const consent = { ...OPTED_OUT, at_open: ALLOWED };
+      await expect(mailRecord(opened.id)).resolves.toEqual({
+        status: "submitting",
+        consent,
+      });
+      await expect(history(a)).resolves.toEqual([
+        expect.objectContaining({
+          status: "queued",
+          consent_snapshot: { ...TO_DONOR, ...consent },
+        }),
+      ]);
+    });
+
+    it("changes nothing when the later attempt gets the same answer", async () => {
+      const opened = await openNow(a, "correction_notice");
+      const before = await history(a);
+
+      await expect(claim(a, opened.id, ALLOWED)).resolves.toMatchObject({
+        claimed: true,
+      });
+      await expect(mailRecord(opened.id)).resolves.toMatchObject({
+        consent: ALLOWED,
+      });
+      await expect(history(a)).resolves.toEqual(before);
+    });
+
+    it.each([
+      ["refused", REFUSED, "suppressed"],
+      ["allowed", ALLOWED, "submitting"],
+    ])(
+      "keeps the first answer unnested when the third attempt is %s",
+      async (_case, third, status) => {
+        const opened = await openNow(a, "receipt");
+        const claimed = await claim(a, opened.id, OPTED_OUT);
+        expect(claimed).toMatchObject({ claimed: true });
+        await expect(
+          call(
+            "public.mail_delivery_settle($1, $2, 'preflight_failed', NULL, NULL, NULL, $3)",
+            [a.tenant, opened.id, claimed.claimed_at],
+          ),
+        ).resolves.toMatchObject({ status: "pending" });
+        await claim(a, opened.id, third);
+
+        const consent = { ...third, at_open: ALLOWED };
+        await expect(mailRecord(opened.id)).resolves.toEqual({
+          status,
+          consent,
+        });
+        await expect(history(a)).resolves.toEqual([
+          expect.objectContaining({
+            consent_snapshot: { ...TO_DONOR, ...consent },
+          }),
+        ]);
+      },
+    );
+
+    it.each([
+      ["refused", REFUSED, "unknown"],
+      ["allowed", OPTED_OUT, "submitting"],
+    ])(
+      "keeps the first snapshot when a mail that may have gone out is then %s",
+      async (_case, later, status) => {
+        const opened = await openNow(a, "correction_notice");
+        await claim(a, opened.id, ALLOWED);
+        await db.query(
+          "UPDATE public.email_send_logs SET claimed_at = now() - interval '11 minutes' WHERE id = $1",
+          [opened.id],
+        );
+        const before = await history(a);
+        await claim(a, opened.id, later);
+
+        await expect(mailRecord(opened.id)).resolves.toEqual({
+          status,
+          consent: { ...later, at_open: ALLOWED },
+        });
+        await expect(history(a)).resolves.toEqual(before);
+      },
+    );
+
+    it.each(UNRECORDED)(
+      "still leaves no history when %s is refused later",
+      async (purpose) => {
+        const user = await login();
+        await join(user, a);
+        await link(user, a);
+        const opened = await openNow(a, purpose, { recipient_id: user });
+
+        await expect(claim(a, opened.id, REFUSED)).resolves.toMatchObject({
+          status: "suppressed",
+        });
+        await expect(history(a)).resolves.toEqual([]);
+      },
+    );
+
+    it.each([
+      ["refused", REFUSED, "suppressed"],
+      ["allowed", OPTED_OUT, "submitting"],
+    ])(
+      "claims a mail record that has no history row when it is %s",
+      async (_case, consent, status) => {
+        const opened = await openNow(a, "correction_notice");
+        await db.query(
+          "DELETE FROM public.communication_events WHERE tenant_id = $1",
+          [a.tenant],
+        );
+
+        await expect(claim(a, opened.id, consent)).resolves.toMatchObject({
+          status,
+        });
+        await expect(history(a)).resolves.toEqual([]);
+      },
+    );
+
+    it.each([
+      ["Español (MX)", null],
+      ["", null],
+      ["en\n", null],
+      ["Spanish", null],
+      ["555-123-4567", null],
+      ["es-MX", "es-MX"],
+      ["en_US", "en_US"],
+    ])(
+      "opens and claims a mail to a donor whose language is %j",
+      async (typed, kept) => {
+        await db.query(
+          "UPDATE public.donors SET preferred_language = $2 WHERE id = $1",
+          [a.donor, typed],
+        );
+        const opened = await openNow(a, "correction_notice");
+        await expect(history(a)).resolves.toEqual([
+          expect.objectContaining({
+            consent_snapshot: {
+              ...ALLOWED,
+              snapshot_version: 1,
+              preferred_language: kept,
+            },
+          }),
+        ]);
+        await expect(claim(a, opened.id, OPTED_OUT)).resolves.toMatchObject({
+          claimed: true,
+        });
+      },
+    );
+
+    it("names an unreadable suppression type other, in both answers", async () => {
+      const id = randomUUID();
+
+      const odd = (type: string) => ({
+        suppression_type: type,
+        suppressions: [
+          { id, type },
+          { id: null, type: "bounce", group_id: id },
+        ],
+      });
+
+      const opened = await openNow(a, "correction_notice", {
+        consent: { ...ALLOWED, ...odd("left by hand") },
+      });
+
+      await claim(a, opened.id, { ...OPTED_OUT, ...odd("très spam") });
+
+      await expect(history(a)).resolves.toEqual([
+        expect.objectContaining({
+          consent_snapshot: {
+            ...TO_DONOR,
+            ...OPTED_OUT,
+            ...odd("other"),
+            at_open: { ...ALLOWED, ...odd("other") },
+          },
+        }),
+      ]);
+    });
+
+    it("claims a mail whose later answer names a suppression with an address", async () => {
+      const opened = await openNow(a, "correction_notice");
+      const before = await history(a);
+
+      const later = {
+        ...OPTED_OUT,
+        suppressions: [{ id: null, type: "asked by jo@parish" }],
+      };
+
+      await expect(claim(a, opened.id, later)).resolves.toMatchObject({
+        claimed: true,
+      });
+      await expect(mailRecord(opened.id)).resolves.toEqual({
+        status: "submitting",
+        consent: ALLOWED,
+      });
+      await expect(history(a)).resolves.toEqual(before);
+    });
+
+    it.each<[string, Json, Json]>([
+      ["only its verdict", { allowed: true }, { allowed: true }],
+      [
+        "150 suppressions",
+        {
+          ...ALLOWED,
+          suppressions: Array.from({ length: 150 }, () => ({
+            id: null,
+            type: "unsubscribe",
+          })),
+        },
+        {
+          ...ALLOWED,
+          suppressions: Array.from({ length: 150 }, () => ({
+            id: null,
+            type: "unsubscribe",
+          })),
+        },
+      ],
+      [
+        "fields that version 1 does not name",
+        {
+          ...ALLOWED,
+          note: "free text",
+          flags: { ...ALLOWED.flags, "Free Key": "free text" },
+          suppressions: [{ id: null, type: "bounce", note: "free text" }],
+        },
+        { ...ALLOWED, suppressions: [{ id: null, type: "bounce" }] },
+      ],
+      [
+        "values of another shape",
+        {
+          allowed: true,
+          reason: "free text",
+          suppression_type: ["free text"],
+          flags: "free text",
+          suppressions: ["free text", { type: null }],
+          suppression_group_id: { id: "free text" },
+          rule_version: 7,
+          at_open: "free text",
+        },
+        {
+          allowed: true,
+          reason: null,
+          suppression_type: null,
+          flags: null,
+          suppressions: [null, { type: null }],
+          suppression_group_id: null,
+          rule_version: 7,
+          at_open: null,
+        },
+      ],
+    ])(
+      "opens and claims a mail whose answer has %s",
+      async (_case, consent, kept) => {
+        const opened = await openNow(a, "correction_notice", { consent });
+        const rows = await history(a);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.consent_snapshot).toEqual({
+          ...TO_DONOR,
+          ...readRow(kept),
+        });
+        await expect(claim(a, opened.id, consent)).resolves.toMatchObject({
+          claimed: true,
+        });
+      },
+    );
+
+    it.each([
+      ["refused", REFUSED],
+      ["allowed", OPTED_OUT],
+    ])(
+      "leaves the claim undone when the history refuses the %s answer",
+      async (_case, consent) => {
+        const opened = await openNow(a, "correction_notice");
+        const before = await history(a);
+        await db.query(
+          "ALTER TABLE public.communication_events ADD CONSTRAINT forced_failure CHECK (false) NOT VALID",
+        );
+        await db.query("SAVEPOINT refused");
+        await expect(claim(a, opened.id, consent)).rejects.toMatchObject({
+          constraint: "forced_failure",
+        });
+        await db.query("ROLLBACK TO SAVEPOINT refused");
+
+        await expect(mailRecord(opened.id)).resolves.toEqual({
+          status: "pending",
+          consent: ALLOWED,
+        });
+        await expect(history(a)).resolves.toEqual(before);
+      },
+    );
 
     it("answers a repeat from the first record and writes nothing", async () => {
       const body = await request(a, "receipt");
@@ -626,7 +1004,11 @@ describe.skipIf(!ADMIN_URL)(
         `SELECT r.rolname
            FROM pg_roles r
           WHERE r.rolname IN ('anon', 'authenticated', 'service_role', 'tenant_guard')
-            AND (has_function_privilege(r.oid, 'private.record_mail_communication()', 'EXECUTE')
+            AND (EXISTS (SELECT FROM pg_proc p
+                          WHERE p.pronamespace = 'private'::regnamespace
+                            AND p.proname IN ('record_mail_communication', 'refresh_mail_communication',
+                              'mail_consent_fields', 'mail_consent_snapshot')
+                            AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))
               OR has_table_privilege(r.oid, 'public.communication_events', 'SELECT, INSERT, UPDATE, DELETE')
               OR has_table_privilege(r.oid, 'public.communication_event_relations', 'SELECT, INSERT, UPDATE, DELETE'))`,
       );

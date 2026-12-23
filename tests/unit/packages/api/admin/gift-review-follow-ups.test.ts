@@ -44,6 +44,7 @@ interface StagedRow {
 interface AttentionRow {
   id: string;
   issue_type: string;
+  urgency?: string;
   summary: string;
   last_seen_at: string;
   contributionId?: string;
@@ -158,6 +159,8 @@ function followUps(
       ? -1
       : 1;
 
+    const idDirection = searchParams.get("order")?.includes("id.desc") ? -1 : 1;
+
     const answer = Response.json(
       stagedRows
         .filter(
@@ -173,7 +176,8 @@ function followUps(
         .toSorted(
           (left, right) =>
             direction * left.updated_at.localeCompare(right.updated_at) ||
-            Number(left.id > right.id) - Number(left.id < right.id),
+            idDirection *
+              (Number(left.id > right.id) - Number(left.id < right.id)),
         )
         .slice(offset, offset + Number(searchParams.get("limit") ?? "1000"))
         .map((row) => ({
@@ -217,6 +221,7 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
         summary: "Waiting for a finance review",
         contributionId: "gift-a",
         donorId: null,
+        destination: null,
         firstSeenAt: hour(1),
         lastSeenAt: hour(2),
       },
@@ -279,7 +284,7 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     expect(items).toEqual([]);
   });
 
-  it("the merged list is newest first and stops at 100", async () => {
+  it("newer gifts fill only the places that open tasks leave, newest first", async () => {
     const { items } = await followUps(
       Array.from({ length: 100 }, (_, index) =>
         staged(`s${index}`, { updated_at: hour(3) }),
@@ -292,9 +297,10 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
           last_seen_at: hour(9),
         },
         {
-          id: "oldest",
-          issue_type: "receipt_failed",
-          summary: "Receipt bounced",
+          id: "old-and-critical",
+          issue_type: "payment_account_disconnected",
+          urgency: "critical",
+          summary: "Payment account disconnected",
           last_seen_at: hour(1),
         },
       ],
@@ -302,7 +308,40 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
 
     expect(items).toHaveLength(100);
     expect(items[0]?.id).toBe("newest");
-    expect(items.map((item) => item.id)).not.toContain("oldest");
+    expect(items.at(-1)?.id).toBe("old-and-critical");
+    expect(
+      items.filter((item) => item.issueType === "staged_gift_review"),
+    ).toHaveLength(98);
+  });
+
+  it("a hundred open tasks all stay when gifts also wait", async () => {
+    const { items } = await followUps(
+      [staged("waiting", { updated_at: hour(9) })],
+      Array.from({ length: 100 }, (_, index) => ({
+        id: `task${index}`,
+        issue_type: "payment_dispute",
+        summary: "Payment dispute",
+        last_seen_at: hour(1),
+      })),
+    ).read();
+
+    expect(items).toHaveLength(100);
+    expect(items.every((item) => item.issueType === "payment_dispute")).toBe(
+      true,
+    );
+  });
+
+  it("a gift changed in the same moment as the last row of a page is on the next page", async () => {
+    const { items } = await followUps([
+      ...Array.from({ length: 100 }, (_, index) =>
+        staged(`a${String(index).padStart(3, "0")}`, {
+          intake_format: "legacy_header",
+        }),
+      ),
+      staged("b-waiting"),
+    ]).read();
+
+    expect(items.map((item) => item.id)).toEqual(["staged:b-waiting"]);
   });
 
   it("a hundred newer gifts in the older format do not hide one that waits", async () => {

@@ -1,4 +1,7 @@
-import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
+import type {
+  DonorCommitmentRow,
+  VerifiedDonorCommitmentRow,
+} from "@asym/api/donate/recurring-contract";
 import type {
   DonorPortalGiftMissionary,
   DonorPortalSnapshot,
@@ -59,7 +62,13 @@ function recipientName(gift: {
   return gift.missionary?.name ?? gift.designation.name;
 }
 
-function monthlyRecipients(gift: DonorCommitmentRow) {
+function verifiedGifts(gifts: DonorCommitmentRow[]) {
+  return gifts.filter(
+    (gift): gift is VerifiedDonorCommitmentRow => gift.unverified !== true,
+  );
+}
+
+function monthlyRecipients(gift: VerifiedDonorCommitmentRow) {
   const labels = gift.lines
     .filter((line) => !line.is_fee_cover)
     .map((line) => line.label);
@@ -105,7 +114,7 @@ function cardExpiry({ brand, last4, expMonth, expYear }: CardFace, now: Date) {
   };
 }
 
-function monthlyCard(gift: DonorCommitmentRow): CardFace | null {
+function monthlyCard(gift: VerifiedDonorCommitmentRow): CardFace | null {
   if (gift.card_change === "pending" || gift.card_change === "uncertain") {
     return null;
   }
@@ -118,7 +127,7 @@ function monthlyCard(gift: DonorCommitmentRow): CardFace | null {
   };
 }
 
-function monthlyAlerts(gifts: DonorCommitmentRow[], now: Date) {
+function monthlyAlerts(gifts: VerifiedDonorCommitmentRow[], now: Date) {
   const alerts: OverviewAlert[] = [];
 
   for (const gift of gifts) {
@@ -237,10 +246,11 @@ export function overviewAlerts({
     break;
   }
 
-  alerts.push(...monthlyAlerts(monthlyGifts, now));
+  const verified = verifiedGifts(monthlyGifts);
+  alerts.push(...monthlyAlerts(verified, now));
 
   if (wallet?.status === "linked") {
-    const monthlyCards = monthlyGifts.filter(continues).map(monthlyCard);
+    const monthlyCards = verified.filter(continues).map(monthlyCard);
 
     for (const method of wallet.methods) {
       const gifts = method.recurringGiftIds.length;
@@ -283,7 +293,7 @@ function calendarDay(now: Date) {
 export function hasPassedGiftDate(gifts: DonorCommitmentRow[], now: Date) {
   const today = calendarDay(now);
 
-  return gifts.some(
+  return verifiedGifts(gifts).some(
     (gift) =>
       continues(gift) && gift.next_date !== null && gift.next_date < today,
   );
@@ -313,7 +323,7 @@ export function nextScheduledGift(
     }
   }
 
-  for (const gift of monthlyGifts) {
+  for (const gift of verifiedGifts(monthlyGifts)) {
     if (continues(gift) && gift.next_date && gift.next_date >= today) {
       upcoming.push({
         amount: formatGiftMoney(gift.amount_cents, gift.currency),
@@ -347,7 +357,11 @@ export function noNextGiftNote(
 
   const starting = monthlyGifts.filter((gift) => gift.status === "pending");
 
-  if (starting.some((gift) => gift.invoice_status === "payment_failed")) {
+  if (
+    verifiedGifts(starting).some(
+      (gift) => gift.invoice_status === "payment_failed",
+    )
+  ) {
     return "The first payment of your monthly gift failed.";
   }
 
@@ -379,6 +393,15 @@ export function noNextGift(
 
   if (stopping.length > 0) {
     return { value: "Stop pending", note: "Payments may continue." };
+  }
+
+  const continuing = monthlyGifts.filter(continues);
+
+  if (continuing.length > 0 && verifiedGifts(continuing).length === 0) {
+    return {
+      value: "Date hidden",
+      note: "Your monthly gift’s details stay hidden until it is verified.",
+    };
   }
 
   return {

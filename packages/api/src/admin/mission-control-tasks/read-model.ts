@@ -5,9 +5,14 @@ import { sharedReviewReasonSummary } from "../contribution-shared/gift-state-lab
 
 import type { MissionControlIssueType, MissionControlUrgency } from "./types";
 
+export const ATTENTION_DESTINATIONS = ["payment_settings"] as const;
+
+export type AttentionDestination = (typeof ATTENTION_DESTINATIONS)[number];
+
 const attentionDetailsSchema = z.object({
   contributionId: z.string().optional(),
   donorId: z.string().optional(),
+  destination: z.enum(ATTENTION_DESTINATIONS).optional().catch(undefined),
 });
 
 export interface NeedsAttentionRow {
@@ -33,6 +38,7 @@ export interface NeedsAttentionItem {
   summary: string;
   contributionId: string | null;
   donorId: string | null;
+  destination: AttentionDestination | null;
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -56,7 +62,9 @@ type AttentionIssueType =
   | "payment_event_deferred"
   | "payment_unmatched"
   | "payment_refund_review"
-  | "payment_dispute";
+  | "payment_dispute"
+  | "payment_account_disconnected"
+  | "payment_account_restricted";
 
 const ISSUE_LABELS = new Map<string, string>(
   Object.entries({
@@ -64,6 +72,8 @@ const ISSUE_LABELS = new Map<string, string>(
     payment_unmatched: "Unmatched payment",
     payment_refund_review: "Refund review",
     payment_dispute: "Payment dispute",
+    payment_account_disconnected: "Payment account disconnected",
+    payment_account_restricted: "Payment account restricted",
     receipt_failed: "Receipt",
     statement_failed: "Statement",
     donor_notification_failed: "Donor notification",
@@ -130,6 +140,7 @@ export function mapNeedsAttentionRow(
     summary: row.summary,
     contributionId: nonEmptyString(details.contributionId),
     donorId: nonEmptyString(details.donorId),
+    destination: details.destination ?? null,
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
   };
@@ -160,6 +171,7 @@ export function mapGiftUnderReview(
     summary: sharedReviewReasonSummary(row.review_reason),
     contributionId: row.donation_id,
     donorId: null,
+    destination: null,
     firstSeenAt: row.created_at,
     lastSeenAt: row.updated_at,
   };
@@ -171,12 +183,12 @@ export function mergeGiftsUnderReview(
 ): NeedsAttentionItem[] {
   const named = new Set(items.map((item) => item.contributionId));
 
-  return [...items, ...gifts.filter((gift) => !named.has(gift.contributionId))]
-    .sort(
-      (left, right) =>
-        Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt),
-    )
-    .slice(0, NEEDS_ATTENTION_LIMIT);
+  const waiting = gifts.filter((gift) => !named.has(gift.contributionId));
+  const placesLeft = Math.max(0, NEEDS_ATTENTION_LIMIT - items.length);
+
+  return [...items, ...waiting.slice(0, placesLeft)].sort(
+    (left, right) => Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt),
+  );
 }
 
 export function buildNeedsAttentionGroups(
