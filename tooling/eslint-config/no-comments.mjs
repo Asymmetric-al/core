@@ -23,7 +23,6 @@ const GENERATED_OR_DATA = [
   /^apps\/admin\/app\/\(payload\)\/web-studio\/importMap\.js$/,
   /^apps\/admin\/src\/migrations\//,
   /^apps\/[^/]+\/bones\//,
-  /^scripts\/archon-factory\/pack\//,
 ];
 
 export const ESLINT_DIRECTIVE =

@@ -316,6 +316,18 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     expect(ruleCheck(req, "update", coerced)).toEqual([]);
   });
 
+  it("tells an editor whose change was not a draft to use Publish", async () => {
+    const req = await pageRequest(actorUser);
+
+    expect(ruleCheck(req, "update", { _status: "draft" })).toEqual([
+      {
+        path: "_status",
+        message:
+          "Web Studio saves changes to a page as a draft. Use Publish to make them public.",
+      },
+    ]);
+  });
+
   it("refuses restoreVersion with draft: false or unpublishAllLocales: true", async () => {
     for (const args of [
       { id: VERSION, draft: false },

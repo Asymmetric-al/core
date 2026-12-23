@@ -34,7 +34,7 @@ const { doors, entries, scanned } = eveEntryPoints();
 
 describe("ADR-0241 / AL-2910: every way into Eve from an app, read from the import graph", () => {
   it("scans the entry points of every app", () => {
-    for (const app of ["admin", "donor", "missionary", "factory-console"]) {
+    for (const app of ["admin", "donor", "missionary"]) {
       expect(
         scanned.filter((entry) => entry.startsWith(`apps/${app}/`)).length,
         app,

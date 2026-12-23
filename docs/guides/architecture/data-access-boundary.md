@@ -34,7 +34,7 @@ projections. Do not import `@asym/api/crm/client*` or recreate
 `bun run verify:data-boundary` (run in the CI `lint` job and by
 `bun run ci:preflight`) fails when:
 
-- a file under `apps/*/app/api/**` or `apps/*/src/app/api/**` imports
+- a file under `apps/*/app/api/**` imports
   `@asym/database/supabase/{admin,server,client}`, `@supabase/ssr` or
   `@supabase/supabase-js` (every `api/health/route.ts` is skipped);
 - any file under `apps/**` imports `@supabase/supabase-js`;
@@ -124,6 +124,14 @@ The server's session clients send the result, not the proposal:
 `requestScopeOf(auth)`, the tenant and membership row the resolver selected.
 Pass `null` only for a client that reads no tenant table (sign-in, the
 callback, recovery, the health probe).
+
+An open page of Mission Control, the missionary workspace or Web Studio asks
+`GET /api/assignment` every 2.5 seconds whether its assignment is still live, and
+retires when it ended or its person is no longer a tenant administrator.
+`ownApiFetch` then discards every answer still on its way and the query cache
+is emptied, so page code needs no check of its own
+([ADR 0011](../../../packages/auth/docs/adr/0011-document-scope-guards.md),
+decision 9).
 
 The browser query cache keys every query by the document's person, tenant and
 assignment, and keys in browser storage carry the person and the tenant

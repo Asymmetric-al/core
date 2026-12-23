@@ -486,7 +486,6 @@ async function verifyArchitectureRules() {
     "**/apps/admin/**",
     "**/apps/donor/**",
     "**/apps/missionary/**",
-    "**/apps/factory-console/**",
   ]) {
     if (!groups.has(marker)) {
       errors.push(

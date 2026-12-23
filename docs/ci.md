@@ -57,7 +57,7 @@ and `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
 The queue is now the only place these tests block a merge. Before anyone turns
 it off, the push triggers for `develop` go back first, then the tests go back
 on pull requests: see
-[the runbook](ops/archon-vm100-factory-runbook.md) ("Turn it off").
+[Live required checks](#live-required-checks) ("Turn the queue off").
 
 A pull request is therefore not proof that the whole suites pass. Run the
 tests your change calls for before you queue it, because a failed entry leaves
@@ -68,8 +68,8 @@ branch first, dispatch the workflow on it:
 
 ### After a commit lands
 
-A push to `develop` starts three workflows: `ci-integration.yml`, the only one
-that runs `test-e2e` there, `oracles.yml`, and
+A push to `develop` starts four workflows: `ci-integration.yml`, the only one
+that runs `test-e2e` there, `oracles.yml`, `develop-alert.yml` (below), and
 `.github/workflows/develop-landed.yml`. The last has two jobs. Neither is a
 required check.
 
@@ -100,16 +100,20 @@ Two limits:
 
 A failure on `develop` reaches a person through one GitHub issue, "Checks
 failing on develop". GitHub emails only whoever started a run, and the merge
-queue's bot starts these. Every hour `.github/workflows/develop-alert.yml` looks
-for runs that a push, a schedule or a manual start put on `develop` and that
-failed or could not start. It opens or reopens the issue and adds one comment
-that mentions the owner and lists those the bot has not listed there yet. Close
-the issue when `develop` is green. It is silent about a cancelled run, and
-GitHub also reports a run whose job reached its time limit as cancelled.
+queue's bot starts these. `.github/workflows/develop-alert.yml` looks for runs
+that a push, a schedule or a manual start put on `develop` and that failed or
+could not start. It looks at each landing, and on an hourly timer that GitHub
+starts hours late or not at all in this repository. So a failure is reported at
+the first landing or timer start after the failed run ends, if that is within
+three days. It opens or reopens the issue and adds one comment that mentions
+the owner and lists those the bot has not listed there yet. Close the issue
+when `develop` is green. It is silent about a cancelled run, and GitHub also
+reports a run whose job reached its time limit as cancelled.
 
-The three workflows have no `develop` push trigger, rather than jobs that skip
-there, because GitHub counts a skipped job as a pass: on a release pull
-request, which shares its commit with `develop`, it could hide a failed check.
+`ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
+trigger, rather than jobs that skip there, because GitHub counts a skipped job
+as a pass: on a release pull request, which shares its commit with `develop`,
+it could hide a failed check.
 `tests/unit/workflows/develop-landed.test.ts` runs the proof against a
 stand-in GitHub and fails when its list differs from the eight required
 checks, when a workflow that no longer runs on the push is not started, or
@@ -194,12 +198,12 @@ bunx --no-install turbo prune @asym/donor --docker
 The local preflight has two profiles in one script
 (`scripts/verify/ci-preflight.mjs`):
 
-| Command                                     | Profile                         | Who runs it                                                                                   |
-| ------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
-| `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production` (do not run it before one)  |
-| `bun run ci:preflight`                      | full                            | The factory's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
-| `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
-| `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
+| Command                                     | Profile                         | Who runs it                                                                                           |
+| ------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `bun run ci:preflight -- --fast`            | fast                            | `.husky/pre-push` on every push that does not target `production` (do not run it before one)          |
+| `bun run ci:preflight`                      | full                            | The Samson workflow's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
+| `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                           |
+| `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                         |
 
 ### Measure the verification workflow
 
@@ -250,8 +254,7 @@ on standard error the count for each changed file. A file is named:
 - an `index` file also by its folder, as an import of the folder reads:
   `admin/crm/notes` for `packages/api/src/admin/crm/notes/index.ts`;
 - a file in a workspace package also by the package's own alias, read from
-  the package's manifest (its name and `exports`) and, for the tests inside
-  a workspace, from its `tsconfig.json` paths: `@asym/lib/utils` for
+  the package's manifest (its name and `exports`): `@asym/lib/utils` for
   `packages/lib/utils.ts`, `@asym/api/money` for
   `packages/api/src/money/index.ts`. No list of aliases is kept in the script;
 - by its bare name only in the test files of its own folder and below, where
@@ -311,8 +314,8 @@ before the handback is otherwise first read after the merge.
 ### Full profile
 
 `bun run ci:preflight` mirrors the blocking GitHub checks in the stage order
-below and prints `==> PASS ci:preflight` only when every stage passed (the
-factory reads that line). Its build stage is conditional under the same
+below and prints `==> PASS ci:preflight` only when every stage passed.
+Its build stage is conditional under the same
 development policy as `.github/workflows/ci.yml`; app-specific build inputs
 select `build:<app>`. Use `bun run ci:preflight -- --full` for a complete
 QA/release checkpoint. The release command and any authorized
@@ -408,7 +411,7 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
 - the TanStack Query pass (`turbo run lint:query --affected`, with
   `TURBO_SCM_BASE=origin/develop`, as typecheck) in the affected workspaces;
 - the UI bridge (`bun run lint:ui <workspaces>`) in each UI workspace whose
-  code, stylesheets or `components.json` changed, and in all six when
+  code, stylesheets or `components.json` changed, and in all five when
   `packages/ui` changed.
 
 It runs the whole `bun run lint` instead when the push changes
@@ -653,7 +656,8 @@ bun run openspec:validate
   workspace typechecks and `typecheck:programs` qualify. A Next workspace
   also runs `next typegen` first. The gate rejects `noCheck`.
   The unit matrix compiles the root programs and verifies one checked root
-  per active central test. Retired factory tests retain typed lint only.
+  per active central test. The native Codex setup tests
+  (`tests/unit/scripts/factory-*.test.ts`) have typed lint only.
   Capability-registry negative fixtures assert expected diagnostics.
   For scopes outside the ordinary compiler gate, CI checks the exact paths
   so an addition, removal or rename needs review even at the same count.
@@ -691,7 +695,7 @@ bun run openspec:validate
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the six UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, then `node tooling/quality/eslint-bridge.mjs all` runs the residual, Query and UI passes in parallel, checking one Query workspace at a time), then `bun run verify:comments` (the source comment ban compares parsed comment text and multiplicity per file against the base. Replacing old prose or adding a duplicate fails even at the same or a lower count. `tooling/eslint-config/comment-baseline.json` must also match the tree), then `node scripts/verify/ui-suppressions.mjs --require-base` (no new or increased shadcn allowance by file and rule, compared to the pull request base SHA, merge group base SHA or previous push SHA), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts` with `--typed`, the Query and residual commands use `tooling/quality/eslint-bridge.mjs` to reject alternative policies and implicit suppressions, and those of the five UI workspaces also call `tooling/eslint-config/lint.mjs`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), no folder it checks holds an `.eslintignore` file (Oxlint reads one at every level), no tracked JavaScript or TypeScript file is matched by a `.gitignore` or the repository's `info/exclude` (Oxlint skips what git ignores), no source file it checks holds a block comment whose first word is `eslint`, such as `/* eslint shadcn/no-restyle: "off" */` (in a UI workspace the UI bridge would apply it as rule settings), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
 - _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:ui-suppressions`, `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
@@ -718,7 +722,6 @@ cannot skip the report. Next.js saves it in the app's ignored
 building again. Reports can contain source code. Turbo excludes the report
 directory from build outputs, including on later builds that reuse the same
 workspace.
-The private factory console uses webpack and cannot produce this Turbopack report.
 
 ### `test-unit`
 
@@ -744,7 +747,7 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 
 ### `ci-gate-comment`
 
-- _What it does:_ Needs `ci-gate` and runs after it settles on a same-repository `pull_request` run. It posts one PR comment as `github-actions[bot]` that starts with the hidden marker `<!-- ci-gate-status -->`, then `ci-gate: <success|failure> on <PR head SHA>, run <run_id>` and a link to the run attempt. A new comment wakes the factory lead.
+- _What it does:_ Needs `ci-gate` and runs after it settles on a same-repository `pull_request` run. It posts one PR comment as `github-actions[bot]` that starts with the hidden marker `<!-- ci-gate-status -->`, then `ci-gate: <success|failure> on <PR head SHA>, run <run_id>` and a link to the run attempt. A new comment wakes the Samson workflow's coordinator.
 - _Delete and re-post:_ Each settled run deletes every earlier `github-actions[bot]` comment whose body starts with the marker, then posts a new comment, so the PR keeps at most one. Comments by other authors, and the bot's comments without the leading marker, are never touched.
 - _When it runs:_ Only for same-repository `pull_request` events where `ci-gate` is `success` or `failure`. It is skipped for fork PRs, `merge_group`, `push`, `workflow_dispatch`, a `skipped` or `cancelled` `ci-gate`, and cancelled runs, so a cancelled run posts nothing.
 - _Permissions and token:_ The job alone has `permissions: pull-requests: write`; the workflow default stays read-only. Its only credential is the run's `GITHUB_TOKEN` (`GH_TOKEN: ${{ github.token }}`). It has no checkout and no actions: one inline step uses the runner's `gh`, with every input passed through step `env`.
@@ -1211,9 +1214,39 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   `gh api repos/Asymmetric-al/core/rules/branches/develop --jq '.[].type'`
   prints `merge_queue`, and
   `gh api repos/Asymmetric-al/core/branches/develop/protection --jq .required_status_checks.strict`
-  prints `false`. `docs/ops/archon-vm100-factory-runbook.md` ("Merge queue on
-  develop") holds the order for turning it on and off and what the factory
-  needs.
+  prints `false`.
+
+  **Turn the queue off** (repository admin, in this order, so `develop` is
+  never unprotected):
+  1. Put the push triggers for `develop` back first. Without the queue nothing
+     else tests the commit that lands. Revert commit `e95d838060` (AL-3537)
+     through the queue, and delete the two files Git reports as conflicts,
+     `develop-landed.yml` and its test. That returns `develop` to the push
+     triggers of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not
+     revert the whole pull request: #3557 landed inside #3572, and that merge
+     also holds the alert for failed runs on `develop`. Do not continue until
+     the push of the revert to `develop` has started all three workflows.
+  2. Put the long tests back on pull requests. They run only in the queue, so
+     without it a pull request would merge on skipped checks. Revert the change
+     that moved them (AL-3450, pull request #3529) through the queue, then open
+     or update one pull request into `develop` and confirm that all eight
+     required checks ran and none was skipped. Do not continue until they did.
+  3. In the classic `develop` rule, tick **Require branches to be up to date
+     before merging**. Every pull request that ran before the revert must now
+     update, which runs its long tests.
+  4. Empty the queue: remove each entry, or let it drain. GitHub's
+     documentation does not say what happens to entries when the rule goes away.
+  5. Disable the `develop merge queue` ruleset. The first readback above no
+     longer prints `merge_queue`, and the second prints `true`.
+
+  To turn it on again, reverse the order: activate the ruleset, clear the
+  classic setting, and only then leave the long tests to the queue and remove
+  the push triggers. Every required check must report on `merge_group` while the
+  queue is on. Require the queue by a ruleset, not the classic rule's own box,
+  because the REST branch-protection response does not show that box. GitHub
+  offers the queue here only while the repository is public and owned by an
+  organization; a private repository needs GitHub Enterprise Cloud.
+
 - `production` uses strict status checks and requires `ci-gate`, `e2e-gate`,
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.
@@ -1251,7 +1284,7 @@ native branch protection control repository writes and merges.
 - `.github/CODEOWNERS` is the single source of code ownership; there is no
   other CODEOWNERS file.
 - Owners are people only: Blake (`@II-ricky-bobby-II`) and Conrad
-  (`@cobmojo`). GitHub Apps cannot be code owners, so factory roles are not
+  (`@cobmojo`). GitHub Apps cannot be code owners, so agent roles are not
   listed; per-role identities are tracked in #2156.
 - `*` defaults to both owners. Explicit entries name the same owners for
   `.github/workflows/`, `.github/CODEOWNERS`, `docs/ai/skills/`,

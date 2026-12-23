@@ -150,7 +150,7 @@ afterAll(() => removeFixture(root, directory));
 
 const locations = [
   { name: "repository root", cwd: root },
-  { name: "workspace", cwd: path.join(root, "apps/factory-console") },
+  { name: "workspace", cwd: path.join(root, "apps/donor") },
   { name: "outside repository", cwd: tmpdir() },
 ];
 
