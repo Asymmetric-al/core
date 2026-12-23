@@ -669,7 +669,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
 
       assert.isDefined(usual);
 
-      return usual(url, init);
+      return await usual(url, init);
     });
 
     const { code, dialog, save } = await editing("Building Fund");

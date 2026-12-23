@@ -334,7 +334,7 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
               resource_id: fund,
               status: "succeeded",
               command_payload: {
-                sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+                sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
               },
               result_summary: change,
             },

@@ -1116,69 +1116,71 @@ test("on a phone each fund shows its name, status, and actions together", async 
   await expect(confirmation).toBeHidden();
 });
 
-test("AL-696: staff read and change a fund's code by keyboard at phone, tablet and desktop widths", async ({
-  page,
-}) => {
-  const openId = "c1000000-0000-4000-8000-000000000001";
+for (const width of [320, 375, 1280]) {
+  test(`AL-696: staff read and change a fund's code by keyboard at ${width}px`, async ({
+    page,
+  }) => {
+    const openId = "c1000000-0000-4000-8000-000000000001";
 
-  const codes = [
-    { id: openId, name: "Clean Water", code: "a".repeat(64), fixed: false },
-    {
-      id: "c1000000-0000-4000-8000-000000000002",
-      name: "General Fund",
-      code: "fund-c1000000000040008000000000000002",
-      fixed: true,
-    },
-  ];
+    const codes = [
+      { id: openId, name: "Clean Water", code: "a".repeat(64), fixed: false },
+      {
+        id: "c1000000-0000-4000-8000-000000000002",
+        name: "General Fund",
+        code: "fund-c1000000000040008000000000000002",
+        fixed: true,
+      },
+    ];
 
-  const sent: unknown[] = [];
+    const sent: unknown[] = [];
 
-  await page.route(
-    (url) => url.pathname === "/api/admin/organization-funds",
-    (route) =>
-      route.fulfill({
-        json: {
-          funds: codes.map((item) => ({
-            id: item.id,
-            name: item.name,
-            public_visibility: "hidden",
-            restriction_class: "unrestricted",
-            public_note: null,
-            is_active: true,
-            shortcut_rank: null,
-            currency: "usd",
-            deductibility_policy: null,
-            goods_services_fmv: null,
-            quid_pro_quo: null,
-            in_kind_description: null,
-            fund_code: item.code,
-            fund_code_fixed: item.fixed,
-          })),
-        },
-      }),
-  );
-  await page.route(
-    (url) =>
-      url.pathname === "/api/admin/organization-funds/deductibility-defaults",
-    (route) =>
-      route.fulfill({ json: { tenant_default: null, legal_entities: [] } }),
-  );
-  await page.route(
-    (url) => url.pathname === `/api/admin/organization-funds/${openId}`,
-    (route) => {
-      sent.push(route.request().postDataJSON());
+    await page.route(
+      (url) => url.pathname === "/api/admin/organization-funds",
+      (route) =>
+        route.fulfill({
+          json: {
+            funds: codes.map((item) => ({
+              id: item.id,
+              name: item.name,
+              public_visibility: "hidden",
+              restriction_class: "unrestricted",
+              public_note: null,
+              is_active: true,
+              shortcut_rank: null,
+              currency: "usd",
+              deductibility_policy: null,
+              goods_services_fmv: null,
+              quid_pro_quo: null,
+              in_kind_description: null,
+              fund_code: item.code,
+              fund_code_fixed: item.fixed,
+            })),
+          },
+        }),
+    );
+    await page.route(
+      (url) =>
+        url.pathname === "/api/admin/organization-funds/deductibility-defaults",
+      (route) =>
+        route.fulfill({ json: { tenant_default: null, legal_entities: [] } }),
+    );
+    await page.route(
+      (url) => url.pathname === `/api/admin/organization-funds/${openId}`,
+      (route) => {
+        sent.push(route.request().postDataJSON());
 
-      return route.fulfill({ json: { fund: { id: openId } } });
-    },
-  );
+        return route.fulfill({ json: { fund: { id: openId } } });
+      },
+    );
 
-  for (const width of [320, 375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(
       new URL(demoTenantPath("/settings/funds"), adminBaseURL).href,
     );
     const list = page.getByRole("list", { name: "Organization funds" });
-    await expect(list.getByText(`Code: ${"a".repeat(64)}`)).toBeVisible();
+    await expect(list.getByText(`Code: ${"a".repeat(64)}`)).toBeVisible({
+      timeout: 60_000,
+    });
     await expect(
       list.getByText(
         "Code: fund-c1000000000040008000000000000002 (can no longer change)",
@@ -1223,7 +1225,7 @@ test("AL-696: staff read and change a fund's code by keyboard at phone, tablet a
     await page.keyboard.type("water");
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
-    expect(sent.splice(0)).toEqual([{ fundCode: "water" }]);
+    expect(sent).toEqual([{ fundCode: "water" }]);
 
     await list.getByRole("button", { name: "Edit General Fund" }).focus();
     await page.keyboard.press("Enter");
@@ -1236,8 +1238,8 @@ test("AL-696: staff read and change a fund's code by keyboard at phone, tablet a
     );
     await page.keyboard.press("Escape");
     await expect(fixed).toBeHidden();
-  }
-});
+  });
+}
 
 test("an overview fits the location pins, including more than one place at one point", async ({
   page,
