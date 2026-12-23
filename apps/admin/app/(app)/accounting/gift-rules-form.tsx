@@ -351,7 +351,7 @@ export function GiftRulesForm({
           expandTouchTarget
         />
         <FieldContent>
-          <FieldLabel htmlFor={`${id}-accepted`} className="font-normal">
+          <FieldLabel htmlFor={`${id}-accepted`}>
             {setup.proposed.acceptance}
           </FieldLabel>
           {acceptedProblem ? (
