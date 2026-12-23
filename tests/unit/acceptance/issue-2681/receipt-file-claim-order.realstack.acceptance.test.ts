@@ -251,7 +251,11 @@ function marksOnly(rows: readonly CatalogRow[]): CatalogMarks[] {
   return rows.map(({ def: _def, ...marks }) => marks);
 }
 
-async function parkForeignQueue(c: Client, excludeTenants: string[] = []) {
+async function parkForeignQueue(
+  c: Client,
+  template: string,
+  excludeTenants: string[] = [],
+) {
   await role(c, null);
 
   await c.query(
@@ -271,7 +275,7 @@ async function parkForeignQueue(c: Client, excludeTenants: string[] = []) {
   await c.query(
     `insert into public.gift_receipt_files
        (tenant_id, facts_id, template_version, status, pending_reason)
-     select f.tenant_id, f.id, private.receipt_file_template(f.facts_version), 'pending', 'render_failed'
+     select f.tenant_id, f.id, ${template}, 'pending', 'render_failed'
        from public.gift_receipt_facts f
       where f.fact_reason <> 'void'
         and not (f.tenant_id = any($1::uuid[]))
@@ -280,7 +284,7 @@ async function parkForeignQueue(c: Client, excludeTenants: string[] = []) {
            where r.tenant_id = f.tenant_id
              and r.facts_id = f.id
              and (r.status = 'ready'
-                  or r.template_version = private.receipt_file_template(f.facts_version))
+                  or r.template_version = ${template})
         )
         and not exists (
           select 1 from public.gift_receipt_facts n
@@ -305,7 +309,7 @@ async function parkForeignQueue(c: Client, excludeTenants: string[] = []) {
   );
 }
 
-function kit(c: Client) {
+function kit(c: Client, newest: number) {
   async function rpc(sql: string, args: unknown[] = []) {
     await role(c, null);
     await c.query(
@@ -405,7 +409,7 @@ function kit(c: Client) {
 
   type Gift = Awaited<ReturnType<typeof postGift>>;
 
-  const claim = async (limit: number, max = 2) =>
+  const claim = async (limit: number, max = newest) =>
     readClaims(
       await rpc("select public.gift_receipt_file_claim($1,$2) r", [limit, max]),
     );
@@ -475,7 +479,7 @@ function kit(c: Client) {
     retryAt: string,
   ) {
     const g = await postGift(side, surname);
-    const first = await claim(1, 2);
+    const first = await claim(1, newest);
     expect(first.map((row) => row.id)).toEqual([g.fileId]);
     expect(at(first, 0).attempt).toBe(1);
     await expect(
@@ -516,7 +520,7 @@ function kit(c: Client) {
       [side.tenant, g.donation],
     );
     await expect(decision(g)).resolves.toBe("inconsistent");
-    await expect(claim(1, 2)).resolves.toEqual([]);
+    await expect(claim(1, newest)).resolves.toEqual([]);
     const nextAttempt: unknown = expect.any(String);
 
     await expect(fileState(g.fileId)).resolves.toMatchObject({
@@ -599,17 +603,17 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 receipt file claim order: due render retries claim in turn ahead of newer files and behind older ones; admission-refused rows wait behind class 1 (real stack)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const k = kit(db);
+    const k = kit(db, 4);
 
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     async function world() {
-      await parkForeignQueue(db);
+      await parkForeignQueue(db, "private.receipt_file_template(f)");
       const { A, B } = await seedTwoTenants(db);
       const controlGift = await k.postGift(B, "Control");
-      const claimedControl = await k.claim(1, 2);
+      const claimedControl = await k.claim(1, 4);
       expect(claimedControl.map((row) => row.id)).toEqual([controlGift.fileId]);
       await k.ready(at(claimedControl, 0));
       const beforeB = await k.tenantSnapshot(B.tenant);
@@ -636,15 +640,15 @@ describe.skipIf(!ADMIN_URL)(
 
         const later = await k.makeFresh(A, "Later", "2000-01-03T00:00:00Z");
 
-        const first = await k.claim(1, 2);
+        const first = await k.claim(1, 4);
         expect(first.map((row) => row.id)).toEqual([retried.fileId]);
         expect(at(first, 0).attempt).toBe(2);
 
-        const second = await k.claim(1, 2);
+        const second = await k.claim(1, 4);
         expect(second.map((row) => row.id)).toEqual([later.fileId]);
         expect(at(second, 0).attempt).toBe(1);
 
-        await expect(k.claim(1, 2)).resolves.toEqual([]);
+        await expect(k.claim(1, 4)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -662,19 +666,19 @@ describe.skipIf(!ADMIN_URL)(
         const earlier = await k.makeFresh(A, "Earlier", "2000-01-01T00:00:00Z");
         const later = await k.makeFresh(A, "Later", "2000-01-03T00:00:00Z");
 
-        const first = await k.claim(1, 2);
+        const first = await k.claim(1, 4);
         expect(first.map((row) => row.id)).toEqual([earlier.fileId]);
         expect(at(first, 0).attempt).toBe(1);
 
-        const second = await k.claim(1, 2);
+        const second = await k.claim(1, 4);
         expect(second.map((row) => row.id)).toEqual([retried.fileId]);
         expect(at(second, 0).attempt).toBe(2);
 
-        const third = await k.claim(1, 2);
+        const third = await k.claim(1, 4);
         expect(third.map((row) => row.id)).toEqual([later.fileId]);
         expect(at(third, 0).attempt).toBe(1);
 
-        await expect(k.claim(1, 2)).resolves.toEqual([]);
+        await expect(k.claim(1, 4)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -708,19 +712,19 @@ describe.skipIf(!ADMIN_URL)(
 
         const fresh = await k.makeFresh(A, "Fresh", "2000-01-05T00:00:00Z");
 
-        const first = await k.claim(1, 2);
+        const first = await k.claim(1, 4);
         expect(first.map((row) => row.id)).toEqual([fresh.fileId]);
         expect(at(first, 0).attempt).toBe(1);
 
-        const second = await k.claim(1, 2);
+        const second = await k.claim(1, 4);
         expect(second.map((row) => row.id)).toEqual([retried.fileId]);
         expect(at(second, 0).attempt).toBe(2);
 
-        const third = await k.claim(1, 2);
+        const third = await k.claim(1, 4);
         expect(third.map((row) => row.id)).toEqual([refused.fileId]);
         expect(at(third, 0).attempt).toBe(1);
 
-        await expect(k.claim(1, 2)).resolves.toEqual([]);
+        await expect(k.claim(1, 4)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -752,13 +756,13 @@ describe.skipIf(!ADMIN_URL)(
           [refusedEarlier.fileId],
         );
 
-        const first = await k.claim(1, 2);
+        const first = await k.claim(1, 4);
         expect(first.map((row) => row.id)).toEqual([refusedEarlier.fileId]);
 
-        const second = await k.claim(1, 2);
+        const second = await k.claim(1, 4);
         expect(second.map((row) => row.id)).toEqual([refusedLater.fileId]);
 
-        await expect(k.claim(1, 2)).resolves.toEqual([]);
+        await expect(k.claim(1, 4)).resolves.toEqual([]);
         await unchanged();
       }));
 
@@ -812,7 +816,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(existsSync(MIGRATION_PATH)).toBe(true);
         expect(existsSync(ROLLBACK_PATH)).toBe(true);
         const c = must(client);
-        const r = kit(c);
+        const r = kit(c, 2);
 
         await c.query("BEGIN");
 
@@ -836,7 +840,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect(claimCatalog(c)).resolves.toEqual(afterCatalog);
 
-          await parkForeignQueue(c);
+          await parkForeignQueue(
+            c,
+            "private.receipt_file_template(f.facts_version)",
+          );
           const { A } = await seedTwoTenants(c);
 
           const retried = await r.makeFailedRetry(
