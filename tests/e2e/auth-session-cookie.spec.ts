@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test } from "@playwright/test";
 import type { APIResponse, Page, Request } from "@playwright/test";
 
@@ -14,6 +16,8 @@ import type { AuthMailMembership } from "./helpers/auth-mail";
 import {
   createPerson,
   deletePerson,
+  SEEDED,
+  SEEDED_PASSWORD,
   withOwner,
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
@@ -575,6 +579,56 @@ test("an unattended staff session expires on the next read of a page a tenant ad
   }
 });
 
+const UNCONFIRMED_CHANGE = "Your last change may not have been saved";
+
+const heldNotice = (page: Page) =>
+  page.getByRole("alertdialog", { name: "Your session has ended" });
+
+const unconfirmedToast = (page: Page) =>
+  page
+    .getByRole("region", { name: /^Notifications/ })
+    .getByRole("listitem")
+    .filter({ hasText: UNCONFIRMED_CHANGE });
+
+async function expireStaffSessions(userId: string) {
+  if (!env) {
+    throw new Error("Needs a local Supabase stack.");
+  }
+
+  await withOwner(env, async (db) => {
+    const aged = await db.query(
+      "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
+      [userId],
+    );
+
+    expect(aged.rowCount).toBeGreaterThan(0);
+  });
+}
+
+async function comeBackInANewTab(
+  page: Page,
+  { email, password }: { email: string; password: string },
+): Promise<Page> {
+  const link = heldNotice(page).getByRole("link", { name: "Sign in again" });
+  await expect(link).toBeFocused();
+
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"),
+    link.press("Enter"),
+  ]);
+
+  await expect(tab).toHaveURL((url) => url.pathname === "/login");
+  await waitForHydratedForm(tab);
+  await tab.getByLabel("Email").fill(email);
+  await tab.getByLabel("Password", { exact: true }).fill(password);
+  await tab.getByRole("button", { name: "Sign in" }).click();
+  await expect(tab).toHaveURL((url) => url.pathname !== "/login");
+  await page.bringToFront();
+  await expect(heldNotice(page)).toBeHidden();
+
+  return tab;
+}
+
 test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
   const NOTES = `${TENANT_HOME}/crm/notes`;
   const BODY = "Rang her on Tuesday; she asked for";
@@ -589,9 +643,6 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
 
     return { stackEnv: env, author, colleague };
   };
-
-  const heldNotice = (page: Page) =>
-    page.getByRole("alertdialog", { name: "Your session has ended" });
 
   const savedNotes = () =>
     withOwner(requirePeople().stackEnv, async (db) => {
@@ -671,18 +722,8 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await page.getByLabel("Body").pressSequentially(BODY);
   }
 
-  async function expireTheSession() {
-    const { stackEnv, author: person } = requirePeople();
-
-    await withOwner(stackEnv, async (db) => {
-      const aged = await db.query(
-        "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
-        [person.userId],
-      );
-
-      expect(aged.rowCount).toBe(1);
-    });
-  }
+  const expireTheSession = () =>
+    expireStaffSessions(requirePeople().author.userId);
 
   async function reportWhereTheNoteIsSeen(page: Page) {
     const seen: string[] = [];
@@ -733,35 +774,211 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await expect(page.getByLabel("Body")).toHaveValue(BODY);
     expect(await savedNotes()).toEqual([]);
 
+    await expect(heldNotice(page).getByRole("alert")).toContainText(
+      UNCONFIRMED_CHANGE,
+    );
+
+    const tab = await comeBackInANewTab(page, requirePeople().author);
+    await expect(tab).toHaveURL((url) => url.pathname === NOTES);
+    await expect(page.getByLabel("Title")).toHaveValue(title);
+    await expect(page.getByLabel("Body")).toBeVisible();
+    await expect(page.getByLabel("Body")).toHaveValue(BODY);
+    await expect(unconfirmedToast(page)).toBeVisible();
+    expect(await savedNotes(), "nothing was sent again by itself").toEqual([]);
+
+    await unconfirmedToast(page)
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await expect(unconfirmedToast(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Save note" }).click();
+    await expect(page.getByText("CRM note saved")).toBeVisible();
+    expect(await savedNotes()).toEqual([BODY]);
+  });
+
+  test("sign-in opened from the cover says why the session ended", async ({
+    page,
+  }) => {
+    await halfTypeANote(page);
+    await expireTheSession();
+
     const [tab] = await Promise.all([
       page.waitForEvent("popup"),
       heldNotice(page).getByRole("link", { name: "Sign in again" }).click(),
     ]);
 
-    await expect(tab).toHaveURL((url) => url.pathname === "/login");
     await expect(
       tab.getByText(
         "Your session ended for security. Sign in again to continue.",
       ),
     ).toBeVisible();
-    await waitForHydratedForm(tab);
-    await tab.getByLabel("Email").fill(requirePeople().author.email);
-    await tab
-      .getByLabel("Password", { exact: true })
-      .fill(requirePeople().author.password);
-    await tab.getByRole("button", { name: "Sign in" }).click();
-    await expect(tab).toHaveURL((url) => url.pathname === NOTES);
+  });
 
-    await page.bringToFront();
-    await expect(heldNotice(page)).toBeHidden();
-    await expect(page.getByLabel("Title")).toHaveValue(title);
-    await expect(page.getByLabel("Body")).toBeVisible();
-    await expect(page.getByLabel("Body")).toHaveValue(BODY);
-    expect(await savedNotes(), "nothing was sent again by itself").toEqual([]);
+  async function pressBesideTheCover(page: Page) {
+    const focusInTheCover = () =>
+      page.evaluate(() =>
+        document
+          .querySelector('[role="alertdialog"]')
+          ?.contains(document.activeElement),
+      );
 
-    await page.getByRole("button", { name: "Save note" }).click();
-    await expect(page.getByText("CRM note saved")).toBeVisible();
-    expect(await savedNotes()).toEqual([BODY]);
+    await page.mouse.click(20, 20);
+    expect(await focusInTheCover(), "after a click beside it").toBe(true);
+
+    for (const key of ["Escape", "Space", "ControlOrMeta+k", "/", "Escape"]) {
+      await page.keyboard.press(key);
+    }
+
+    await page.mouse.dblclick(20, 20);
+    await page.keyboard.press("Escape");
+
+    for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      expect(await focusInTheCover(), `after ${key}`).toBe(true);
+    }
+
+    await expect(heldNotice(page)).toBeVisible();
+    await heldNotice(page).getByRole("link", { name: "Sign in again" }).focus();
+  }
+
+  test("a note typed in the CRM record drawer outlives clicks, keys and Back while the page is covered", async ({
+    page,
+  }) => {
+    const { author: person } = requirePeople();
+    await signIn(page, person.email, person.password);
+    await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
+    await page.goto(NOTES);
+    await waitForHydratedForm(page);
+    await page.locator('a[href$="/crm"]:visible').first().click();
+    await expect(page).toHaveURL(
+      (url) => url.pathname === `${TENANT_HOME}/crm`,
+    );
+    await page.getByRole("row").nth(1).getByRole("cell").nth(1).click();
+    const drawer = page.getByRole("dialog");
+    const field = drawer.getByPlaceholder("Log a note, call, or meeting…");
+    await expect(field).toBeVisible();
+    await expect(page).toHaveURL((url) => url.searchParams.has("donor"));
+    const address = page.url();
+    await field.pressSequentially(BODY);
+    await expireTheSession();
+    await expect(heldNotice(page)).toBeVisible();
+    await pressBesideTheCover(page);
+    await page.goBack();
+    await expect(page).toHaveURL(address);
+    await comeBackInANewTab(page, person);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue(BODY);
+    await expect(page).toHaveURL(address);
+  });
+
+  test.describe("on a care record", () => {
+    let carer: Person | null = null;
+    let subject: Person | null = null;
+    const subjectId = randomUUID();
+
+    test.beforeEach(async () => {
+      const { stackEnv } = requirePeople();
+      const tenantId = AUTH_MAIL_TENANT_ID;
+
+      carer = await createPerson(stackEnv, "held-carer", [
+        { role: "staff", tenantId, staffRole: "member_care", admin: false },
+      ]);
+      subject = await createPerson(stackEnv, "held-subject", [
+        { role: "missionary", tenantId },
+      ]);
+
+      const { name, userId } = subject;
+      await withOwner(stackEnv, async (db) => {
+        await db.query(
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
+          [subjectId, tenantId, name],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, health_status, manual_attention, party_id)
+           select $1, tenant_id, $2, 'Nairobi', id, 'healthy', false, $1
+             from public.legal_entities
+            where tenant_id = $3`,
+          [subjectId, userId, tenantId],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [tenantId, userId, subjectId],
+        );
+      });
+    });
+
+    test.afterEach(async () => {
+      if (!env || !carer || !subject) {
+        return;
+      }
+
+      await withOwner(env, async (db) => {
+        await db.query("delete from public.account_links where party_id=$1", [
+          subjectId,
+        ]);
+        await db.query("delete from public.missionaries where id=$1", [
+          subjectId,
+        ]);
+        await db.query("delete from public.parties where id=$1", [subjectId]);
+      });
+      await deletePerson(env, carer);
+      await deletePerson(env, subject);
+      carer = null;
+      subject = null;
+    });
+
+    async function openTheCareRecord(page: Page): Promise<Person> {
+      if (!carer) {
+        throw new Error("Expected a member care fixture");
+      }
+
+      await signIn(page, carer.email, carer.password);
+      await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
+      await page.goto(`${TENANT_HOME}/care/directory/${subjectId}`);
+
+      return carer;
+    }
+
+    test("what was typed in an open dialog outlives clicks and keys while the page is covered", async ({
+      page,
+    }) => {
+      const person = await openTheCareRecord(page);
+      await page
+        .getByRole("button", { name: /log contact/i })
+        .first()
+        .click();
+      const field = page.getByRole("dialog").locator("textarea").first();
+      await field.pressSequentially(BODY);
+      await expireStaffSessions(person.userId);
+      await expect(heldNotice(page)).toBeVisible();
+      await expect(field).toBeHidden();
+      await expect(heldNotice(page).getByRole("alert")).toHaveCount(0);
+      await pressBesideTheCover(page);
+      await comeBackInANewTab(page, person);
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue(BODY);
+      await expect(field).toBeFocused();
+      await expect(unconfirmedToast(page)).toHaveCount(0);
+    });
+
+    test("rich text that was only pasted is kept like typed text", async ({
+      page,
+      context,
+    }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      const person = await openTheCareRecord(page);
+      await page.getByRole("tab", { name: /care thread/i }).click();
+      const editor = page.getByRole("textbox", { name: "Care thread update" });
+      await editor.click();
+      await page.evaluate((text) => navigator.clipboard.writeText(text), BODY);
+      await page.keyboard.press("ControlOrMeta+v");
+      await expect(editor).toHaveText(BODY);
+      await expireStaffSessions(person.userId);
+      await expect(heldNotice(page)).toBeVisible();
+      await expect(editor).toBeHidden();
+      await comeBackInANewTab(page, person);
+      await expect(editor).toBeVisible();
+      await expect(editor).toHaveText(BODY);
+    });
   });
 
   test("another person who signs in never sees the half-typed note, and it is gone from the page", async ({
@@ -812,5 +1029,77 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     ).toBeVisible();
     await expect(page.locator("textarea")).toHaveCount(0);
     expect(await savedNotes()).toEqual([]);
+  });
+});
+
+test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR-74)", () => {
+  const FIELDS = new Map([
+    [
+      "auth-mail-donor",
+      {
+        path: "/donor-dashboard/settings",
+        field: (page: Page) => page.locator("#settings-last-name"),
+        save: /^save/i,
+      },
+    ],
+    [
+      "auth-mail-missionary",
+      {
+        path: `${TENANT_HOME}/profile`,
+        field: (page: Page) => page.getByLabel("Location"),
+        save: /^save/i,
+      },
+    ],
+  ]);
+
+  function requireOtherSurface(projectName: string) {
+    const surface = FIELDS.get(projectName);
+    test.skip(!surface, "The donor portal and the missionary workspace only.");
+    test.skip(!env, "Needs a local Supabase stack.");
+
+    if (!surface) {
+      throw new Error("Expected skipped surface context.");
+    }
+
+    return surface;
+  }
+
+  test("is told in the cover and again after the same person is back, and is not sent again", async ({
+    page,
+  }, testInfo) => {
+    const surface = requireOtherSurface(testInfo.project.name);
+    const { email, userId } = SEEDED.owner;
+    await signIn(page, email, SEEDED_PASSWORD);
+    await expect(page).toHaveURL((url) => url.pathname !== "/login");
+    await page.goto(surface.path);
+    const field = surface.field(page);
+    await expect(field).toBeVisible();
+    const before = await field.inputValue();
+    const after = `${before} held`;
+    await field.press("End");
+    await field.pressSequentially(" held");
+    await expect(field).toHaveValue(after);
+
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+
+      if (request.method() !== "GET" && !pathname.startsWith("/api/auth/")) {
+        writes.push(`${request.method()} ${pathname}`);
+      }
+    });
+    await page.route("**/api/assignment", (route) => route.abort());
+    await expireStaffSessions(userId);
+    await page.getByRole("button", { name: surface.save }).first().click();
+    await expect(heldNotice(page).getByRole("alert")).toContainText(
+      UNCONFIRMED_CHANGE,
+    );
+    await page.unroute("**/api/assignment");
+    await comeBackInANewTab(page, { email, password: SEEDED_PASSWORD });
+
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue(after);
+    await expect(unconfirmedToast(page)).toBeVisible();
+    expect(writes).toHaveLength(1);
   });
 });
