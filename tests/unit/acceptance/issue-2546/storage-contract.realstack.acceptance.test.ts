@@ -27,7 +27,11 @@ import {
   STATE_GUARD,
   readPhase30Contract,
 } from "./harness";
-import type { GlobalScopeTable, Phase30Contract } from "./harness";
+import type {
+  GlobalScopeTable,
+  Phase30Contract,
+  ReviewedHelper,
+} from "./harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const NAME = "20270268160500_al2546_imports_migration_storage_contract.sql";
@@ -195,6 +199,14 @@ const platformCommand = (name: string, work: string) => `
     from public, anon, authenticated, service_role;
   grant execute on function public.${name}(boolean) to authenticated;`;
 
+const ownerHelper = (name: string, work: string) => `
+  create function tenant_guard.${name}() returns void
+    language sql set search_path = '' as $$ ${work} $$;
+  revoke all on function tenant_guard.${name}()
+    from public, anon, authenticated, service_role;
+  grant execute on function tenant_guard.${name}() to tenant_guard;
+  ${platformCommand(name, `perform tenant_guard.${name}();`)}`;
+
 const PIECED_TOGETHER = `perform tenant_guard.acc2546_step(null, null, 'read', null);
   execute 'select from ${table("")}' || 'fx_good';`;
 
@@ -202,6 +214,8 @@ const SWITCH = `insert into ${table("fx_global")} (environment, revision, switch
   values ('preview', 1, p_on);`;
 
 const WRITER = "platform.acc2546_switch(p_on boolean)";
+
+const UNREVIEWED = "calls a helper that is not reviewed for it";
 
 const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
   [
@@ -353,7 +367,57 @@ const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
       platformCommand("acc2546_pieced", PIECED_TOGETHER),
       "holds the Phase 30 prefix without a table this check knows",
     ],
+    [
+      "a platform command that reads through a helper nobody reviewed",
+      "platform.acc2546_reads(p_on boolean)",
+      ownerHelper("acc2546_reads", count("fx_good")),
+      UNREVIEWED,
+    ],
+    [
+      "a platform command that deletes through a helper nobody reviewed",
+      "platform.acc2546_deletes(p_on boolean)",
+      ownerHelper("acc2546_deletes", `delete from ${table("fx_good")}`),
+      UNREVIEWED,
+    ],
+    [
+      "a platform command whose helper puts the table name together",
+      "platform.acc2546_builds(p_on boolean)",
+      `create function tenant_guard.acc2546_builds() returns void
+         language plpgsql set search_path = '' as
+         $$ begin execute 'delete from ${table("")}' || 'fx_good'; end $$;
+       revoke all on function tenant_guard.acc2546_builds()
+         from public, anon, authenticated, service_role;
+       grant execute on function tenant_guard.acc2546_builds() to tenant_guard;
+       ${platformCommand("acc2546_builds", "perform tenant_guard.acc2546_builds();")}`,
+      UNREVIEWED,
+    ],
+    [
+      "a platform command that also calls a helper reviewed for another command",
+      "platform.acc2546_borrows(p_on boolean)",
+      platformCommand(
+        "acc2546_borrows",
+        "perform tenant_guard.acc2546_within(); perform tenant_guard.acc2546_reviewed();",
+      ),
+      UNREVIEWED,
+    ],
   ];
+
+const HELPER_FIXTURES: readonly ReviewedHelper[] = [
+  {
+    helper: "tenant_guard.acc2546_reviewed()",
+    reason: "fixture",
+    callers: [
+      "platform.acc2546_reviewed(p_on boolean)",
+      "platform.acc2546_caller_gone(p_on boolean)",
+      "platform.acc2546_delegate(p_on boolean)",
+    ],
+  },
+  {
+    helper: "tenant_guard.acc2546_helper_gone()",
+    reason: "fixture",
+    callers: [],
+  },
+];
 
 const DELEGATE = "platform.acc2546_delegate(p_on boolean)";
 
@@ -561,6 +625,7 @@ const FIXTURES = [
   LANES,
   platformCommand("acc2546_switch", SWITCH),
   HARMLESS,
+  ownerHelper("acc2546_reviewed", count("fx_good")),
   ...BROKEN_FUNCTIONS.map((fixture) => fixture[2]),
 ].join("\n");
 
@@ -684,7 +749,11 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
       try {
         await db.query(FIXTURES);
-        contract = await readPhase30Contract(db, GLOBAL_FIXTURES);
+        contract = await readPhase30Contract(
+          db,
+          GLOBAL_FIXTURES,
+          HELPER_FIXTURES,
+        );
       } finally {
         await db.query("rollback");
       }
@@ -752,6 +821,27 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     it("a platform command that names no table may call a guarded function", () => {
       expect(contract.functions).toContain(DELEGATE);
       expect(problemsOf(DELEGATE)).toBe("");
+    });
+
+    it("a platform command may call a helper that is reviewed for it", () => {
+      expect(problemsOf("tenant_guard.acc2546_reviewed()")).toBe("");
+      expect(problemsOf("platform.acc2546_reviewed(p_on boolean)")).toBe("");
+    });
+
+    it.each([
+      ["tenant_guard.acc2546_helper_gone()", "does not exist"],
+      [
+        "tenant_guard.acc2546_reviewed() for platform.acc2546_caller_gone(p_on boolean)",
+        "is not called by it",
+      ],
+      [
+        "tenant_guard.acc2546_reviewed() for platform.acc2546_delegate(p_on boolean)",
+        "is not called by it",
+      ],
+    ])("the reviewed entry %s fails when it is stale", (entry, problem) => {
+      expect(problemsOf(entry)).toBe(
+        `is on the reviewed helper list and ${problem}`,
+      );
     });
 
     it("a guarded function may read a view that runs as its caller", () => {

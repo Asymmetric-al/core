@@ -63,6 +63,39 @@ export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [
   },
 ];
 
+export interface ReviewedHelper {
+  readonly helper: string;
+  readonly reason: string;
+  readonly callers: readonly string[];
+}
+
+export const PLATFORM_HELPERS: readonly ReviewedHelper[] = [
+  {
+    helper: "tenant_guard.imports_switch_states(p_tenant_id uuid)",
+    reason:
+      "It enters the organization and reads only the switches that name it (AL-2552).",
+    callers: ["platform.imports_switches(p_tenant_id uuid)"],
+  },
+  {
+    helper:
+      "tenant_guard.write_imports_switch(p_tenant_id uuid, p_operator_id uuid, p_monitor_id text, p_target text, p_on boolean, p_expected_revision integer, p_gates jsonb, p_needs_reversal boolean)",
+    reason:
+      "It enters the organization, names it in every read and appends one row for it (AL-2552).",
+    callers: [
+      "platform.change_imports_switch(p_tenant_id uuid, p_target text, p_on boolean, p_expected_revision integer, p_gates jsonb, p_needs_reversal boolean)",
+    ],
+  },
+  {
+    helper:
+      "tenant_guard.write_imports_gate_evidence(p_tenant_id uuid, p_operator_id uuid, p_target text, p_gate_id text, p_evidence_reference text)",
+    reason:
+      "It enters the organization, reads nothing and appends one row for it (AL-2552).",
+    callers: [
+      "platform.record_imports_gate_evidence(p_tenant_id uuid, p_target text, p_gate_id text, p_evidence_reference text)",
+    ],
+  },
+];
+
 const BODY = "lower(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))";
 
 const CATALOG_SQL = `
@@ -576,6 +609,69 @@ function laneFunctions(
 const runsAsOwner = (routine: Routine) =>
   routine.definer && routine.owner !== "tenant_guard";
 
+const guardCalls = (routine: Routine) =>
+  z
+    .array(z.string())
+    .parse(callsIntoCommandSchemas(routine.body))
+    .filter((name) => name.startsWith("tenant_guard."));
+
+const callsOnlyGuarded = (
+  caller: Routine,
+  routines: readonly Routine[],
+  reviewed: readonly ReviewedHelper[],
+) =>
+  guardCalls(caller).every((name) => {
+    const called = routines.filter((routine) => routine.name === name);
+
+    return (
+      called.length > 0 &&
+      called.every(
+        (routine) =>
+          (routine.definer && routine.owner === "tenant_guard") ||
+          reviewed.some(
+            ({ helper, callers }) =>
+              helper === routine.signature &&
+              callers.includes(caller.signature),
+          ),
+      )
+    );
+  });
+
+function staleHelpers(
+  routines: readonly Routine[],
+  reviewed: readonly ReviewedHelper[],
+): (readonly [string, string[]])[] {
+  const bySignature = new Map(
+    routines.map((routine) => [routine.signature, routine]),
+  );
+
+  return reviewed.flatMap(({ helper, callers }) => {
+    const found = bySignature.get(helper);
+
+    if (found === undefined) {
+      return [
+        [
+          helper,
+          ["is on the reviewed helper list and does not exist"],
+        ] as const,
+      ];
+    }
+
+    return callers.flatMap((signature) => {
+      const caller = bySignature.get(signature);
+
+      return caller !== undefined && guardCalls(caller).includes(found.name)
+        ? []
+        : [
+            [
+              `${helper} for ${signature}`,
+              ["is on the reviewed helper list and is not called by it"],
+            ] as const,
+          ];
+    });
+  });
+}
+
 const wordsOf = (body: string) => new Set(body.match(/[\w$]+/g));
 
 export const denyByDefaultTables = () =>
@@ -587,6 +683,7 @@ export const denyByDefaultTables = () =>
 export async function readPhase30Contract(
   db: Client,
   globalScope: readonly GlobalScopeTable[] = GLOBAL_SCOPE_TABLES,
+  reviewedHelpers: readonly ReviewedHelper[] = PLATFORM_HELPERS,
 ): Promise<Phase30Contract> {
   const result = await db.query(CATALOG_SQL, [PHASE_30_TABLE_PREFIX]);
 
@@ -637,7 +734,8 @@ export async function readPhase30Contract(
   const reading = routines.filter(
     (routine) =>
       (reached.get(routine)?.size ?? 0) > 0 ||
-      (runsAsOwner(routine) && routine.body.includes(PHASE_30_TABLE_PREFIX)),
+      ((runsAsOwner(routine) || routine.schema === "tenant_guard") &&
+        routine.body.includes(PHASE_30_TABLE_PREFIX)),
   );
 
   const lane = laneFunctions(routines, reading);
@@ -689,8 +787,11 @@ export async function readPhase30Contract(
       reaches.length === 0 &&
       !routine.body.includes(PHASE_30_TABLE_PREFIX);
 
+    const reviewed =
+      platformCaller && callsOnlyGuarded(routine, routines, reviewedHelpers);
+
     const guarded =
-      routine.definer && !platformCaller
+      routine.definer && !reviewed
         ? routine.owner === "tenant_guard"
         : lane.has(routine);
 
@@ -704,10 +805,13 @@ export async function readPhase30Contract(
         globals.get(name)?.writers?.includes(routine.signature),
       );
 
-    const problem =
-      reaches.length > 0
-        ? "does not run as tenant_guard"
-        : "holds the Phase 30 prefix without a table this check knows";
+    let problem = "holds the Phase 30 prefix without a table this check knows";
+
+    if (reaches.length > 0) {
+      problem = "does not run as tenant_guard";
+    } else if (platformCaller) {
+      problem = "calls a helper that is not reviewed for it";
+    }
 
     problems.set(routine.signature, [
       ...failures
@@ -716,6 +820,10 @@ export async function readPhase30Contract(
       ...(guarded || declared ? [] : [problem]),
       ...(owned ? ["reads a view that runs as its owner"] : []),
     ]);
+  }
+
+  for (const [entry, found] of staleHelpers(routines, reviewedHelpers)) {
+    problems.set(entry, found);
   }
 
   return {
