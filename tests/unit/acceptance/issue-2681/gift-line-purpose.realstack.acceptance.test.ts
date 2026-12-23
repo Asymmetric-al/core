@@ -509,7 +509,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
       }
     }));
 
-  it.each([
+  it.each<[string, number[], [number, number][]]>([
     [
       "between them",
       [3000, 2000, 2000],
