@@ -1085,7 +1085,8 @@ DROP FUNCTION private.receipt_disclosure(TEXT, TEXT, TEXT, BIGINT, JSONB, BOOLEA
 
 ALTER POLICY "mission control attention items staff select" ON public.mission_control_attention_items
   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read())
-    AND (issue_type NOT IN ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute')
+    AND (issue_type NOT IN ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute',
+                            'recurring_request_unconfirmed')
          OR (SELECT authz.assignment_holds('contributions.apply_corrections')))
     AND (issue_type NOT IN ('payment_account_disconnected','payment_account_restricted')
          OR (SELECT authz.assignment_holds('payments.manage_account'))));

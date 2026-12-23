@@ -1751,7 +1751,8 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 -- Only staff who can give the answer see that a receipt waits for it.
 ALTER POLICY "mission control attention items staff select" ON public.mission_control_attention_items
   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read())
-    AND (issue_type NOT IN ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute','receipt_answer_missing')
+    AND (issue_type NOT IN ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute',
+                            'recurring_request_unconfirmed','receipt_answer_missing')
          OR (SELECT authz.assignment_holds('contributions.apply_corrections')))
     AND (issue_type NOT IN ('payment_account_disconnected','payment_account_restricted')
          OR (SELECT authz.assignment_holds('payments.manage_account'))));
