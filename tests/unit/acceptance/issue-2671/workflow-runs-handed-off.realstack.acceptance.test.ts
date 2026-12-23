@@ -66,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
       kind: typeof INVITATION,
       status: string,
       subjectId: string = randomUUID(),
+      context: Record<string, string> = {},
     ) {
       await role(db, null);
 
@@ -74,8 +75,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `INSERT INTO public.workflow_dispatch_requests
                (tenant_id, product_area, workflow_name, subject_type, subject_id,
-                idempotency_key, status, dispatch_attempts, dispatched_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7::text, 1,
+                idempotency_key, status, context, dispatch_attempts, dispatched_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7::text, $8::jsonb, 1,
                      CASE WHEN $7::text = 'dispatched' THEN now() END)
              RETURNING id`,
             [
@@ -86,6 +87,7 @@ describe.skipIf(!ADMIN_URL)(
               subjectId,
               `workflow-runs/${randomUUID()}`,
               status,
+              JSON.stringify(context),
             ],
           )
         ).rows[0],
@@ -146,7 +148,14 @@ describe.skipIf(!ADMIN_URL)(
         const check = await run(A, CONNECTION_CHECK, "dispatched");
         const starting = await run(A, CONNECTION_CHECK, "processing");
         const invitation = await run(A, INVITATION, "dispatched");
-        const resend = await run(A, RECEIPT_RESEND, "dispatched");
+
+        const resend = await run(
+          A,
+          RECEIPT_RESEND,
+          "dispatched",
+          randomUUID(),
+          { factsId: randomUUID() },
+        );
 
         for (const kind of ["finance", "member_care", "admin"] as const) {
           await expect(runsAs(A, kind)).resolves.toEqual({
