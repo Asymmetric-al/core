@@ -63,6 +63,10 @@ function loadFixtures() {
   );
 }
 
+const SERVICE_ROLE_KEY = "stub-service-role-key";
+const SIGN_IN_WINDOW_MS = 15 * 60_000;
+const SIGN_IN_OUTCOMES = new Set(["accepted", "refused", "provider_failed"]);
+
 const IDLE_MS = 60 * 60_000;
 const ABSOLUTE_MS = 12 * 60 * 60_000;
 
@@ -303,6 +307,63 @@ function moveClock(body) {
   return new Date(clockNow()).toISOString();
 }
 
+const isTextWithin = (value, limit) =>
+  typeof value === "string" &&
+  value.trim() !== "" &&
+  value.trim().length <= limit;
+
+const refusedArgument = (message) => ({
+  status: 400,
+  body: { code: "22023", message },
+});
+
+function signInKeyRefusal({ p_account, p_address }) {
+  if (!isTextWithin(p_account, 320)) {
+    return refusedArgument("sign_in_account_required");
+  }
+
+  return isTextWithin(p_address, 100)
+    ? null
+    : refusedArgument("sign_in_address_required");
+}
+
+function reserveSignInAttempt(args) {
+  const windowStart =
+    Math.floor(clockNow() / SIGN_IN_WINDOW_MS) * SIGN_IN_WINDOW_MS;
+
+  return (
+    signInKeyRefusal(args) ?? {
+      status: 200,
+      body: new Date(windowStart).toISOString().replace(".000Z", "+00:00"),
+    }
+  );
+}
+
+function settleSignInAttempt(args) {
+  const refusal = signInKeyRefusal(args);
+
+  if (refusal) {
+    return refusal;
+  }
+
+  return args.p_window && SIGN_IN_OUTCOMES.has(args.p_outcome)
+    ? { status: 204 }
+    : refusedArgument("sign_in_settlement_required");
+}
+
+function clearSignInAccount({ p_account }) {
+  return isTextWithin(p_account, 320)
+    ? { status: 204 }
+    : refusedArgument("sign_in_account_required");
+}
+
+const SIGN_IN_LIMITS = new Map([
+  ["/rest/v1/rpc/reserve_sign_in_attempt", reserveSignInAttempt],
+  ["/rest/v1/rpc/settle_sign_in_attempt", settleSignInAttempt],
+  ["/rest/v1/rpc/clear_sign_in_account", clearSignInAccount],
+  ["/rest/v1/rpc/trim_sign_in_windows", () => ({ status: 200, body: 0 })],
+]);
+
 function assignmentRows(person) {
   return person.memberships.map((membership) => ({
     id: membership.id,
@@ -410,6 +471,21 @@ const server = http.createServer((req, res) => {
 
     if (url.pathname.startsWith("/auth/v1/")) {
       return send(res, 200, {});
+    }
+
+    const signInLimit = SIGN_IN_LIMITS.get(url.pathname);
+
+    if (signInLimit) {
+      if (req.headers.authorization !== `Bearer ${SERVICE_ROLE_KEY}`) {
+        return send(res, person ? 403 : 401, {
+          code: "42501",
+          message: `permission denied for function ${url.pathname.split("/").pop()}`,
+        });
+      }
+
+      const { status, body } = signInLimit(raw ? JSON.parse(raw) : {});
+
+      return send(res, status, body);
     }
 
     if (url.pathname === "/rest/v1/tenants") {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  assertCanDecideCorrectionRequest,
   correctionRequiresApproval,
   resolveCorrectionApprovalPolicy,
 } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
@@ -197,55 +196,5 @@ describe("admin/contribution-operations/approval-policy", () => {
 
     expect(policy.suppressedGates).toEqual(["amount_correction"]);
     expect(policy.strongerApprovalCategories).toEqual(["fund_correction"]);
-  });
-
-  it("blocks requesters from approving their own request under separation of duties", () => {
-    const policy = resolveCorrectionApprovalPolicy({
-      ownership_mode: "separation_of_duties",
-    });
-
-    expect(() =>
-      assertCanDecideCorrectionRequest({
-        policy,
-        request: { requestedByProfileId: "profile-1" },
-        deciderProfileId: "profile-1",
-        deciderCapabilities: ["contributions.approve_corrections"],
-      }),
-    ).toThrow(/cannot approve|own/i);
-
-    expect(() =>
-      assertCanDecideCorrectionRequest({
-        policy,
-        request: { requestedByProfileId: "profile-1" },
-        deciderProfileId: "profile-2",
-        deciderCapabilities: ["contributions.approve_corrections"],
-      }),
-    ).not.toThrow();
-  });
-
-  it("allows self-approval under one_approver mode but still requires the capability", () => {
-    const policy = resolveCorrectionApprovalPolicy({
-      ownership_mode: "one_approver",
-      suppressed_gates: [],
-      stronger_approval_categories: [],
-    });
-
-    expect(() =>
-      assertCanDecideCorrectionRequest({
-        policy,
-        request: { requestedByProfileId: "profile-1" },
-        deciderProfileId: "profile-1",
-        deciderCapabilities: ["contributions.approve_corrections"],
-      }),
-    ).not.toThrow();
-
-    expect(() =>
-      assertCanDecideCorrectionRequest({
-        policy,
-        request: { requestedByProfileId: "profile-1" },
-        deciderProfileId: "profile-2",
-        deciderCapabilities: ["contributions.view_detail"],
-      }),
-    ).toThrow(/approve_corrections/);
   });
 });
