@@ -96,6 +96,24 @@ const DIRECTORY_ROWS = [
     display_name: null,
     has_profile: false,
   },
+  {
+    id: "worker-imported",
+    tenant_id: TENANT_ID,
+    location: null,
+    mission_field: null,
+    full_name: "Esther Imported",
+    display_name: "Esther Imported",
+    has_profile: false,
+  },
+  {
+    id: "worker-restricted-no-login",
+    tenant_id: TENANT_ID,
+    location: null,
+    mission_field: null,
+    full_name: null,
+    display_name: "Alias Juniper",
+    has_profile: false,
+  },
 ];
 
 const staff = {
@@ -217,6 +235,8 @@ test("GET reads locations on the session inside the caller's tenant and names wo
   );
   expect(json.linkedEntities.missionaries).toEqual([
     { id: "worker-restricted", full_name: "Alias Cedar" },
+    { id: "worker-restricted-no-login", full_name: "Alias Juniper" },
+    { id: "worker-imported", full_name: "Esther Imported" },
     { id: "worker-linked", full_name: "Grace Linked" },
     { id: "worker-no-login", full_name: "Unnamed missionary" },
   ]);

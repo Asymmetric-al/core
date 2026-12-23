@@ -3,11 +3,18 @@ import {
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { parseAdminContributionsParams } from "../../../../../packages/api/src/admin/contributions/query";
 import { listAdminContributions } from "../../../../../packages/api/src/admin/contributions/service";
 
 const pad = (n: number) => String(n).padStart(4, "0");
+
+const giftReadArgs = z.looseObject({
+  p_search_donor_ids: z.array(z.string()).nullish(),
+});
+
+type GiftRead = z.infer<typeof giftReadArgs>;
 
 function database(matching: number) {
   const donors = Array.from({ length: matching }, (_, i) => ({
@@ -15,9 +22,9 @@ function database(matching: number) {
   }));
 
   const donorReads: URLSearchParams[] = [];
-  const giftReads: URLSearchParams[] = [];
+  const giftReads: GiftRead[] = [];
 
-  const session = createFakeSupabaseClient(async (input) => {
+  const session = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
 
     if (pathname === "/rest/v1/donors") {
@@ -37,8 +44,8 @@ function database(matching: number) {
       return Response.json([]);
     }
 
-    if (pathname === "/rest/v1/donations") {
-      giftReads.push(searchParams);
+    if (pathname === "/rest/v1/rpc/staff_contribution_list") {
+      giftReads.push(giftReadArgs.parse(await new Request(input, init).json()));
 
       return Response.json([]);
     }
@@ -53,12 +60,8 @@ function database(matching: number) {
   return { session, donorReads, giftReads };
 }
 
-function searchedDonorIds(giftRead: URLSearchParams | undefined) {
-  const clause = (giftRead?.getAll("or") ?? []).find((value) =>
-    value.includes("donor_id.in."),
-  );
-
-  return /donor_id\.in\.\(([^)]*)\)/.exec(clause ?? "")?.[1]?.split(",") ?? [];
+function searchedDonorIds(giftRead: GiftRead | undefined) {
+  return giftRead?.p_search_donor_ids ?? [];
 }
 
 const search = (term: string) =>

@@ -1,8 +1,8 @@
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
-  parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { standardWorker } from "../../../../packages/api/tests/fixtures/worker-names";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -17,15 +17,9 @@ import type { AdminCrmReportParams } from "../../../../packages/api/src/admin/cr
 type Row = JsonObject & {
   id?: string;
   posted_gift_id?: string;
-  profile?: JsonObject;
 };
 
 const text = z.coerce.string();
-
-const parameters = z.looseObject({
-  p_ids: z.array(z.string()).optional(),
-  p_tenant_id: z.string().optional(),
-});
 
 /** PostgREST answers at most `max_rows` rows per request (supabase/config.toml). */
 const SERVER_MAX_ROWS = 1000;
@@ -250,7 +244,7 @@ function readRows(query: QueryBuilder, searchParams: URLSearchParams) {
 }
 
 function createSupabaseFixture(tables: Record<string, Row[]>) {
-  return createFakeSupabaseClient(async (input, init) => {
+  return createFakeSupabaseClient(async (input) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
 
@@ -264,31 +258,14 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
     }
 
     if (route.startsWith("rpc/")) {
-      const name = route.slice(4);
-      const args = await parsePostgrestJsonBody(init, parameters);
+      throw new Error(`Unexpected RPC ${route}`);
+    }
 
-      if (
-        name !== "crm_missionary_labels" ||
-        !args.p_ids ||
-        args.p_ids.length > 150
-      ) {
-        throw new Error("Unexpected worker label request");
-      }
-
-      return Response.json(
-        (tables.missionaries ?? [])
-          .filter(
-            (row) =>
-              row.tenant_id === args.p_tenant_id &&
-              args.p_ids?.includes(String(row.id)),
-          )
-          .map((row) => ({
-            id: row.id,
-            profile_id: row.id,
-            member_profile_id: row.id,
-            ...row.profile,
-          })),
-      );
+    if (
+      route === "missionaries" &&
+      (searchParams.get("id")?.split(",").length ?? 0) > 150
+    ) {
+      throw new Error("Unexpected worker name request");
     }
 
     return Response.json(
@@ -330,16 +307,8 @@ const funds = [
 ];
 
 const missionaries = [
-  {
-    id: "missionary-1",
-    profile: { display_name: "Mina" },
-    tenant_id: "tenant-1",
-  },
-  {
-    id: "missionary-2",
-    profile: { display_name: "Noah" },
-    tenant_id: "tenant-1",
-  },
+  standardWorker("missionary-1", "tenant-1", "Mina"),
+  standardWorker("missionary-2", "tenant-1", "Noah"),
 ];
 
 async function report(
@@ -386,10 +355,8 @@ describe("CRM giving report totals", () => {
     "resolves all %s dimensions across a lookup boundary and discloses a missing label",
     async (slice) => {
       const entries = Array.from({ length: 151 }, (_, i) => ({
-        id: `id-${i}`,
+        ...standardWorker(`id-${i}`, "tenant-1", `Label ${i}`),
         name: `Label ${i}`,
-        profile: { display_name: `Label ${i}` },
-        tenant_id: "tenant-1",
       }));
 
       const donations = entries.map(({ id }) =>

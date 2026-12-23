@@ -38,4 +38,24 @@ describe("Mission Control attention vocabulary", () => {
     expect(followUpLink({ contributionId: null, donorId: null })).toBeNull();
     expect(FOLLOW_UP_NOT_LINKED).toBe("Not linked to a gift or donor yet");
   });
+
+  it("links payment account work to payment settings unless it names a gift", () => {
+    expect(
+      followUpLink({
+        contributionId: null,
+        donorId: null,
+        destination: "payment_settings",
+      }),
+    ).toEqual({ href: "/settings/payments", label: "Open payment settings" });
+    expect(
+      followUpLink({
+        contributionId: "gift",
+        donorId: null,
+        destination: "payment_settings",
+      }),
+    ).toEqual({ href: "/contributions/gift", label: "Open contribution" });
+    expect(
+      followUpLink({ contributionId: null, donorId: null, destination: null }),
+    ).toBeNull();
+  });
 });
