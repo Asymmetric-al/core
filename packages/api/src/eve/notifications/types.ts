@@ -99,7 +99,5 @@ export interface EveNotificationRequest {
 }
 
 export interface EveNotificationRenderedMessage {
-  subject?: string;
   text: string;
-  html?: string;
 }
