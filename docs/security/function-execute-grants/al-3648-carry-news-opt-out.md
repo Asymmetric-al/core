@@ -1,4 +1,4 @@
-## AL-3648 a donor's news opt-out follows a change of sign-in e-mail
+## AL-3648 carry a donor's news opt-out to a new sign-in e-mail
 
 | Function                                                                        | Security | EXECUTE grantees (exact)           |
 | ------------------------------------------------------------------------------- | -------- | ---------------------------------- |
