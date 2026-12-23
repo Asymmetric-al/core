@@ -131,6 +131,15 @@ async function fill(page: Page, partner: typeof first) {
     await dialog.getByLabel("Phone").fill(partner.phone);
   }
 
+  const frequency = dialog.getByRole("combobox", {
+    name: "Expected giving frequency",
+  });
+
+  await expect(frequency).toContainText("Choose one");
+  await frequency.click();
+  await page
+    .getByRole("option", { name: "Irregular or not known", exact: true })
+    .click();
   await dialog.getByLabel("Location").fill(partner.location);
 
   return dialog;
