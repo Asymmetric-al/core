@@ -45,6 +45,16 @@ const channelModule = z.object({
   default: z.object({ routes: z.array(httpRoute).min(1) }),
 });
 
+const discovered = z.object({
+  diagnostics: z.array(z.unknown()),
+  manifest: z.object({
+    channels: z.array(z.looseObject({ logicalPath: z.string() })),
+    connections: z.array(z.unknown()),
+  }),
+});
+
+const disabledRoute = z.looseObject({ kind: z.literal("disabled") });
+
 const sourceNames = (folder: string) =>
   readdirSync(path.join(RUNTIME, "agent", folder), { withFileTypes: true })
     .map((entry) => entry.name)
@@ -58,13 +68,39 @@ const load = async (file: string) =>
 const loadFramework = async (file: string, name: string) =>
   anyFunction.parse((await load(path.join(FRAMEWORK, file)))[name]);
 
-const CHANNELS = await Promise.all(
-  sourceNames("channels").map(async (file) => ({
-    name: file.replace(/\.ts$/u, ""),
-    routes: channelModule.parse(
-      await load(path.join(RUNTIME, "agent/channels", file)),
-    ).default.routes,
+const AGENT_ROOT = path.join(RUNTIME, "agent");
+
+const discoverAgent = await loadFramework(
+  "discover/discover-agent.js",
+  "discoverAgent",
+);
+
+const AGENT = discovered.parse(
+  await discoverAgent({ appRoot: RUNTIME, agentRoot: AGENT_ROOT }),
+);
+
+const CHANNEL_FILES = await Promise.all(
+  AGENT.manifest.channels.map(async (source) => ({
+    source,
+    exports: await load(path.join(AGENT_ROOT, source.logicalPath)),
   })),
+);
+
+const CHANNELS = CHANNEL_FILES.flatMap(({ source, exports }) => {
+  const channel = channelModule.safeParse(exports);
+
+  return channel.success
+    ? [
+        {
+          name: source.logicalPath.replaceAll(/^channels\/|\.ts$/gu, ""),
+          routes: channel.data.default.routes,
+        },
+      ]
+    : [];
+});
+
+const OTHER_CHANNEL_FILES = CHANNEL_FILES.flatMap(({ source, exports }) =>
+  channelModule.safeParse(exports).success ? [] : [source],
 );
 
 const ROUTES = CHANNELS.flatMap(({ name, routes }) =>
@@ -280,8 +316,19 @@ afterEach(() => {
 });
 
 describe("ADR-0241 / AL-2910: every channel endpoint of the Eve runtime", () => {
-  it("serves exactly the routes of its channel files, and the framework's own routes this suite names", async () => {
+  it("serves exactly the routes of its channel files, the framework's home page and its health check, and no callback route", async () => {
     const handlers: { method?: string; route: string }[] = [];
+
+    const compileChannel = await loadFramework(
+      "compiler/normalize-channel.js",
+      "compileChannelDefinition",
+    );
+
+    const switchedOff = await Promise.all(
+      OTHER_CHANNEL_FILES.map(async (source) =>
+        disabledRoute.parse(await compileChannel(AGENT_ROOT, source)),
+      ),
+    );
 
     const configureRoutes = await loadFramework(
       "internal/nitro/host/configure-nitro-routes.js",
@@ -297,14 +344,17 @@ describe("ADR-0241 / AL-2910: every channel endpoint of the Eve runtime", () => 
       {
         compileResult: {
           manifest: {
-            channels: CHANNELS.flatMap(({ name, routes }) =>
-              routes.map(({ method, path: urlPath }) => ({
-                kind: "channel",
-                name,
-                method,
-                urlPath,
-              })),
-            ),
+            channels: [
+              ...switchedOff,
+              ...CHANNELS.flatMap(({ name, routes }) =>
+                routes.map(({ method, path: urlPath }) => ({
+                  kind: "channel",
+                  name,
+                  method,
+                  urlPath,
+                })),
+              ),
+            ],
             config: { name: "eve" },
           },
         },
@@ -318,11 +368,8 @@ describe("ADR-0241 / AL-2910: every channel endpoint of the Eve runtime", () => 
     expect(own.filter((name) => !served.includes(name))).toEqual([]);
     expect(served.filter((name) => !own.includes(name)).sort()).toEqual([
       "GET /",
-      "GET /eve/v1/connections/:name/callback/:token",
       "GET /eve/v1/health",
       "HEAD /eve/v1/health",
-      "POST /eve/v1/callback/:token",
-      "POST /eve/v1/connections/:name/callback/:token",
     ]);
 
     const source = readFileSync(
@@ -382,6 +429,11 @@ describe("ADR-0241 / AL-2910: every channel endpoint of the Eve runtime", () => 
     expect(signed.started).toEqual([]);
     const unsigned = await call(delivery, OPERATOR);
     expect(unsigned.response.status).toBe(401);
+  });
+
+  it("declares no connection, so nothing waits for the connection callback that is switched off", () => {
+    expect(AGENT.diagnostics).toEqual([]);
+    expect(AGENT.manifest.connections).toEqual([]);
   });
 
   it("lists the schedules, and the production build gives them a new random address in place of the framework's fixed one", async () => {

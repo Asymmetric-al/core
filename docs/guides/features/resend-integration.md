@@ -108,19 +108,10 @@ contact refuses the send. The mail
 schedule never takes up a `typed` record, since it cannot be rebuilt: a test
 send the provider did not answer is reported as one that may still arrive,
 its record stays open until it expires `unknown`, and the person sends again.
-The assistant's operator notifications by email (`operator_notification`) go
-to a person in their role, by their own notification settings, so they refuse
-only on a hard suppression of the address in the organization (bounce, spam
-complaint, or a manual block). A donor record that shares the address does not
-stop them, whether it asked for no contact or opted out of email, and neither
-does a marketing opt-out. A consent read that fails makes no call and opens no
-record; the notification records `consent_read_failed` and is retried on its
-usual schedule. A notification whose call had no answer is retried as its
-record's take-up under the same key: the next attempt is due eleven minutes
-after the outcome, past the claim's ten minutes. An attempt that the claim
-refuses because the earlier call is still inside those ten minutes makes no
-call, and the notification is put back, due eleven minutes later, without
-counting an attempt.
+Eve's operator notices never go through an organization's connection. Core
+sends none by email until it has a mail sender of its own
+([Eve operator notifications](../operations/eve-operator-notifications.md)).
+The purpose `operator_notification` stays for the records already written.
 
 Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
@@ -481,9 +472,6 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
   `422 consent_*`. When the admin client is unavailable, or the consent read
   or the record's open fails, the route answers
   `503 delivery_records_unavailable` and sends nothing.
-- `sendEveNotificationEmail` — the assistant's operator notifications by email
-  (`packages/api/src/eve/notifications/delivery.ts`): hard suppressions only
-  (bounce, spam complaint, manual block).
 - Sign-in links and notices (`packages/api/src/identity/auth-mail-store.ts`):
   invitations take the transactional rule, do-not-contact included, over every
   donor reachable at the address; recovery, registration, a change of sign-in

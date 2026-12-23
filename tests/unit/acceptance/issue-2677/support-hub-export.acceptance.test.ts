@@ -459,6 +459,11 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
         updated_at: "2026-06-01T10:45:00.000Z",
       },
     ];
+    data.messages.push({
+      ...data.messages[0],
+      id: "msg-sent",
+      delivery_state: "sent",
+    });
     policy.mockResolvedValue(
       policies("mission_control", "support_hub_report_buckets", [
         { fieldKey: "id", visible: false, exportable: false },

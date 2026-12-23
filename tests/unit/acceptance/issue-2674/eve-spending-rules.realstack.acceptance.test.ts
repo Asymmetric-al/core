@@ -11,6 +11,7 @@ import {
   test,
 } from "vitest";
 
+import { EVE_ACTION_CATALOG } from "../../../../packages/api/src/eve/approval-budget/catalog";
 import { readRow, readRowId, readRows } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
@@ -684,6 +685,12 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0],
           );
 
+          await client.query(
+            `SELECT pg_sleep(CASE WHEN rest < 10 THEN rest + 0.1 ELSE 0 END)
+               FROM (SELECT window_seconds - extract(epoch FROM clock_timestamp())::numeric % window_seconds AS rest
+                       FROM public.eve_operational_budgets WHERE scope_id = 'policy-tracer') AS current_window`,
+          );
+
           for (let requests = 1; requests <= Number(limit); requests += 1) {
             await expect(call(), `call ${requests}`).resolves.toMatchObject(
               allowed,
@@ -951,6 +958,34 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
       }));
+
+    it("the database allows exactly the actions the server names, with the same rules and prices, each with a budget", async () => {
+      const { rows } = await db.query(
+        `SELECT action_id AS "actionId", trust_zone AS "trustZone", write_class AS "writeClass",
+                governance_domain AS "domain", budget_scope_type AS "budgetScopeType",
+                budget_scope_id AS "budgetScopeId", request_cost::int AS "requestCost",
+                usd_micros_cost::int AS "usdMicrosCost", input_token_cost::int AS "inputTokenCost",
+                output_token_cost::int AS "outputTokenCost",
+                EXISTS (SELECT FROM public.eve_operational_budgets AS budget
+                         WHERE budget.scope_type = action.budget_scope_type
+                           AND budget.scope_id = action.budget_scope_id) AS "hasBudget"
+           FROM public.eve_action_policy_catalog AS action
+          WHERE is_active`,
+      );
+
+      expect(
+        Object.fromEntries(
+          readRows(rows).map((row) => [String(row.actionId), row]),
+        ),
+      ).toEqual(
+        Object.fromEntries(
+          Object.values(EVE_ACTION_CATALOG).map((action) => [
+            action.actionId,
+            { ...action, hasBudget: true },
+          ]),
+        ),
+      );
+    });
 
     it("eve_policy_decisions stores no zone or class outside the lists, and always an accountable actor", () =>
       inTx(db, async () => {
