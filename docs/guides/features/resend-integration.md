@@ -332,10 +332,16 @@ Both take the address from `private.donor_mail_key`, which chooses as the receip
 sender does: the address on the donor record, else the sign-in address of the one
 login linked to the Party. With neither, the choice is refused. The opt-out
 belongs to the address, so a login address and a donor record with the same
-mailbox share it. A change of sign-in e-mail does not carry it over yet (#3648):
-for a donor whose record has no address, the old address keeps the opt-out, the new
-one starts without, and the switch shows that. No screen changes the address of an
-existing donor record today; code that comes to do so must carry the opt-out over.
+mailbox share it.
+
+A finished change of sign-in e-mail carries the opt-outs over. In each organization
+where the login is the only one linked to a donor whose record has no address that
+can be mailed, `private.carry_news_opt_outs` copies every `unsubscribe` row, with
+and without a list, from the old sign-in address to the new one, in the transaction
+that marks the change applied. A bounce, a complaint and a manual block stay with
+the old mailbox. The old rows stay too, because another record can share that
+mailbox. No screen changes the address of an existing donor record today; code that
+comes to do so must carry the opt-out over.
 
 Until `20270319020000` the switch stored "off" as `do_not_email`, while its page
 said that receipts always arrive. That migration converted those choices: each

@@ -375,6 +375,82 @@ describe("Web Studio editor state adapter", () => {
     }
   });
 
+  describe("FR-88: a save that failed", () => {
+    const labels = (
+      input: Partial<Parameters<typeof buildNativeDocumentStateItems>[0]>,
+    ) => {
+      const items = buildNativeDocumentStateItems({
+        ...baseInput,
+        hasPublishedDoc: false,
+        modified: true,
+        previewSupported: true,
+        previewURL: "/web-studio/preview/pages/42",
+        unpublishedVersionCount: 0,
+        ...input,
+      });
+
+      return ["editing", "autosave"].map(
+        (id) => items.find((item) => item.id === id)?.label,
+      );
+    };
+
+    const failing = {
+      saveOutcome: { cause: "server", kind: "retrying" },
+    } as const;
+
+    const stopped = {
+      saveOutcome: { kind: "stopped", noticed: false, reason: "access" },
+    } as const;
+
+    it.each([
+      ["another save runs in the background", { backgroundProcessing: true }],
+      ["the version before it was autosaved", { modified: false }],
+      ["Payload counts the form as submitted", { submitted: true }],
+    ])("says Not saved although %s", (_name, other) => {
+      expect(
+        labels({ mostRecentVersionIsAutosaved: true, ...failing, ...other }),
+      ).toEqual(["Not saved", "Not saved"]);
+    });
+
+    it("points at the fields when one is invalid, because no retry is sent then", () => {
+      expect(labels({ ...failing, isValid: false, submitted: true })).toEqual([
+        "Needs fixes",
+        "Paused",
+      ]);
+    });
+
+    it("names the lock, the trash and a running save first, and a stopped save before them all", () => {
+      const others = [
+        { documentIsLocked: true },
+        { isTrashed: true },
+        { processing: true },
+      ];
+
+      expect(
+        others.map((other) => labels({ ...failing, ...other })[0]),
+      ).toEqual(["Locked", "In trash", "Saving"]);
+      expect(
+        others.map((other) => labels({ ...stopped, ...other })[0]),
+      ).toEqual(["Not saved", "Not saved", "Not saved"]);
+    });
+
+    it.each(["connection", "server"] as const)(
+      "does not promise to keep trying where nothing autosaves (%s)",
+      (cause) => {
+        const { description, label } = resolveNativeDocumentPrimaryState({
+          ...baseInput,
+          hasDrafts: false,
+          modified: true,
+          saveOutcome: { cause, kind: "retrying" },
+        });
+
+        expect(label).toBe("Not saved");
+        expect(description).toContain("ave again");
+        expect(description).not.toContain("keep trying");
+      },
+    );
+  });
+
   it("R5a: marks a live navigation as changed when updatedAt moves past the live release sourceUpdatedAt", () => {
     const editedNav = buildNativeDocumentStateItems({
       ...baseInput,

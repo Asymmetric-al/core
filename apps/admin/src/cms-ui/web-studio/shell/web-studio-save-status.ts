@@ -1,0 +1,415 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { z } from "zod";
+
+import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
+import { hasPersonActedSince, isTextUnsent } from "./web-studio-open-text";
+
+export type SaveFailureCause = "connection" | "server";
+
+export type SaveStopReason =
+  | "access"
+  | "locked"
+  | "missing"
+  | "organization"
+  | "refused"
+  | "stale"
+  | "too_large";
+
+export type SaveOutcome =
+  | { readonly kind: "none" }
+  | { readonly kind: "saved" }
+  | { readonly kind: "invalid" }
+  | { readonly kind: "retrying"; readonly cause: SaveFailureCause }
+  | { readonly kind: "ended"; readonly noticed: boolean }
+  | {
+      readonly kind: "stopped";
+      readonly noticed: boolean;
+      readonly reason: SaveStopReason;
+    };
+
+export type SaveResult = {
+  readonly isUnknown: boolean;
+  readonly outcome: SaveOutcome;
+  readonly retryAfterMs: number;
+};
+
+type SaveRetry = {
+  readonly at: number;
+  readonly isAsked: boolean;
+  readonly notBefore: number;
+};
+
+export type SaveStatus = {
+  readonly attempt: number;
+  readonly corrections: number;
+  readonly decidedBy: number;
+  readonly failures: number;
+  readonly hasUnsentText: boolean;
+  readonly inFlight: ReadonlyMap<number, string | null>;
+  readonly isOutcomeUnknown: boolean;
+  readonly outcome: SaveOutcome;
+  readonly retry: SaveRetry;
+  readonly sentText: string | null;
+  readonly spoken: "failing" | "nothing" | "recovered" | "stopped";
+  readonly startedAt: number;
+};
+
+const BACKOFF_MS = [5000, 10_000, 20_000, 40_000, 60_000] as const;
+const JITTER = 0.2;
+const LONGEST_WAIT_MS = 300_000;
+const MOST_CORRECTIONS = 3;
+
+const NO_RETRY: SaveRetry = { at: 0, isAsked: false, notBefore: 0 };
+
+const NEVER_SAVED: SaveStatus = {
+  attempt: 0,
+  corrections: 0,
+  decidedBy: 0,
+  failures: 0,
+  hasUnsentText: false,
+  inFlight: new Map(),
+  isOutcomeUnknown: false,
+  outcome: { kind: "none" },
+  retry: NO_RETRY,
+  sentText: null,
+  spoken: "nothing",
+  startedAt: 0,
+};
+
+const statuses = new Map<string, SaveStatus>();
+const openEditors = new Map<string, number>();
+const listeners = new Set<() => void>();
+let lastAttempt = 0;
+
+function publish(key: string, next: SaveStatus | null) {
+  if (next) {
+    statuses.set(key, next);
+  } else {
+    statuses.delete(key);
+  }
+
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function readSaveStatus(key: string): SaveStatus | null {
+  return statuses.get(key) ?? null;
+}
+
+const retrying = (cause: SaveFailureCause): SaveOutcome => ({
+  cause,
+  kind: "retrying",
+});
+
+const decided = (
+  outcome: SaveOutcome,
+  { isUnknown = false, retryAfterMs = 0 } = {},
+): SaveResult => ({ isUnknown, outcome, retryAfterMs });
+
+export const LOST_ANSWER = decided(retrying("connection"), { isUnknown: true });
+
+export const STALE_SAVE = decided({
+  kind: "stopped",
+  noticed: true,
+  reason: "stale",
+});
+
+export const ENDED_SCOPE = decided({ kind: "ended", noticed: true });
+
+const isFinal = ({ kind }: SaveOutcome): boolean =>
+  kind === "ended" || kind === "stopped";
+
+export function readFinalRefusal(key: string): SaveResult | null {
+  const outcome = statuses.get(key)?.outcome;
+
+  return outcome && isFinal(outcome) ? decided(outcome) : null;
+}
+
+const RETRIED_CLIENT_STATUSES = new Set([408, 425, 429]);
+
+const STOP_REASONS = new Map<number, SaveStopReason>([
+  [403, "access"],
+  [404, "missing"],
+  [413, "too_large"],
+  [423, "locked"],
+]);
+
+export const fieldRefusalSchema = z
+  .object({
+    errors: z.array(
+      z.object({
+        data: z
+          .object({ errors: z.array(z.object({ path: z.string().min(1) })) })
+          .nullable()
+          .catch(null),
+      }),
+    ),
+  })
+  .refine(({ errors }) =>
+    errors.some(({ data }) => data !== null && data.errors.length > 0),
+  );
+
+function readRetryAfter(header: string | null): number {
+  if (!header) {
+    return 0;
+  }
+
+  const seconds = Number(header);
+
+  const wait = Number.isNaN(seconds)
+    ? Date.parse(header) - Date.now()
+    : seconds * 1000;
+
+  return Number.isNaN(wait) ? 0 : Math.min(Math.max(wait, 0), LONGEST_WAIT_MS);
+}
+
+export function readSaveResult(
+  { headers, ok, status }: Response,
+  namesAField: boolean,
+  refusal: string | null,
+): SaveResult {
+  if (ok) {
+    return decided({ kind: "saved" });
+  }
+
+  if (status >= 500 || RETRIED_CLIENT_STATUSES.has(status)) {
+    return decided(retrying("server"), {
+      isUnknown: status >= 500,
+      retryAfterMs: readRetryAfter(headers.get("retry-after")),
+    });
+  }
+
+  if (status === 400 && namesAField) {
+    return decided({ kind: "invalid" });
+  }
+
+  const noticed = isWebStudioRefusal(refusal);
+
+  if (status === 401) {
+    return decided({ kind: "ended", noticed });
+  }
+
+  return decided({
+    kind: "stopped",
+    noticed,
+    reason: noticed ? "organization" : (STOP_REASONS.get(status) ?? "refused"),
+  });
+}
+
+export function startSave(key: string, sentText: string | null): number {
+  lastAttempt += 1;
+  const current = statuses.get(key);
+
+  if (current) {
+    publish(key, {
+      ...current,
+      attempt: lastAttempt,
+      inFlight: new Map([...current.inFlight, [lastAttempt, sentText]]),
+      sentText,
+      startedAt: Date.now(),
+    });
+  }
+
+  return lastAttempt;
+}
+
+function retryAfterFailure(failures: number, retryAfterMs: number): SaveRetry {
+  const now = Date.now();
+  const step = BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1] ?? 0;
+  const wait = step * (1 - JITTER + Math.random() * 2 * JITTER);
+
+  return {
+    at: now + Math.max(wait, retryAfterMs),
+    isAsked: false,
+    notBefore: now + retryAfterMs,
+  };
+}
+
+const SPOKEN_AFTER: Record<
+  Exclude<SaveOutcome["kind"], "saved">,
+  SaveStatus["spoken"] | null
+> = {
+  ended: "stopped",
+  invalid: "failing",
+  none: null,
+  retrying: "failing",
+  stopped: "stopped",
+};
+
+function spokenAfter(
+  { kind }: SaveOutcome,
+  spoken: SaveStatus["spoken"],
+): SaveStatus["spoken"] {
+  if (kind === "saved") {
+    return spoken === "nothing" ? "nothing" : "recovered";
+  }
+
+  return SPOKEN_AFTER[kind] ?? spoken;
+}
+
+function decide(
+  current: SaveStatus,
+  attempt: number,
+  { isUnknown, outcome: answered, retryAfterMs }: SaveResult,
+): SaveStatus {
+  const staysStopped =
+    isFinal(current.outcome) && !isFinal(answered) && answered.kind !== "saved";
+
+  const outcome = staysStopped ? current.outcome : answered;
+  const failures = outcome.kind === "retrying" ? current.failures + 1 : 0;
+
+  return {
+    ...current,
+    decidedBy: attempt,
+    failures,
+    isOutcomeUnknown:
+      outcome.kind !== "saved" && (isUnknown || current.isOutcomeUnknown),
+    outcome,
+    retry: failures > 0 ? retryAfterFailure(failures, retryAfterMs) : NO_RETRY,
+    spoken: spokenAfter(outcome, current.spoken),
+  };
+}
+
+function checkText(
+  key: string,
+  settled: SaveStatus,
+  acceptedText: string | null,
+  spokenBefore: SaveStatus["spoken"],
+): SaveStatus {
+  if (settled.outcome.kind !== "saved") {
+    return {
+      ...settled,
+      hasUnsentText: settled.hasUnsentText && settled.inFlight.size > 0,
+    };
+  }
+
+  const hasUnsentText = isTextUnsent(key, acceptedText);
+
+  if (settled.inFlight.size > 0) {
+    return { ...settled, hasUnsentText, spoken: spokenBefore };
+  }
+
+  if (!hasUnsentText) {
+    return { ...settled, corrections: 0, hasUnsentText };
+  }
+
+  const corrections = hasPersonActedSince(settled.startedAt)
+    ? 1
+    : settled.corrections + 1;
+
+  return corrections > MOST_CORRECTIONS
+    ? { ...settled, hasUnsentText: false }
+    : { ...settled, corrections, hasUnsentText, spoken: spokenBefore };
+}
+
+export function settleSave(
+  key: string,
+  attempt: number,
+  result: SaveResult,
+): void {
+  const current = statuses.get(key);
+
+  if (!current?.inFlight.has(attempt)) {
+    return;
+  }
+
+  const inFlight = new Map(current.inFlight);
+  const sentText = inFlight.get(attempt) ?? null;
+  inFlight.delete(attempt);
+
+  const settled = {
+    ...(attempt < current.decidedBy
+      ? current
+      : decide(current, attempt, result)),
+    inFlight,
+  };
+
+  publish(
+    key,
+    attempt < current.decidedBy
+      ? settled
+      : checkText(key, settled, sentText, current.spoken),
+  );
+}
+
+export function refuseSave(key: string, result: SaveResult): void {
+  settleSave(key, startSave(key, null), result);
+}
+
+export function resetSaveStatus(key: string): void {
+  const current = statuses.get(key);
+
+  if (current) {
+    publish(key, {
+      ...NEVER_SAVED,
+      attempt: current.attempt,
+      decidedBy: current.decidedBy,
+      inFlight: current.inFlight,
+    });
+  }
+}
+
+function moveRetry(key: string, move: (retry: SaveRetry) => SaveRetry) {
+  const current = statuses.get(key);
+
+  if (current?.outcome.kind === "retrying") {
+    publish(key, { ...current, retry: move(current.retry) });
+  }
+}
+
+export function askForRetry(key: string): void {
+  moveRetry(key, (retry) => ({ ...retry, at: Date.now(), isAsked: true }));
+}
+
+export function hurryRetry(key: string): void {
+  moveRetry(key, (retry) => ({
+    ...retry,
+    at: Math.max(Date.now(), retry.notBefore),
+  }));
+}
+
+export function useSaveStatus(key: string | null): SaveStatus | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => (key ? readSaveStatus(key) : null),
+    () => null,
+  );
+}
+
+export function useOpenSaveStatus(key: string | null): SaveStatus | null {
+  useEffect(() => {
+    if (!key) {
+      return () => undefined;
+    }
+
+    openEditors.set(key, (openEditors.get(key) ?? 0) + 1);
+
+    if (!statuses.has(key)) {
+      publish(key, NEVER_SAVED);
+    }
+
+    return () => {
+      const others = (openEditors.get(key) ?? 1) - 1;
+
+      if (others > 0) {
+        openEditors.set(key, others);
+
+        return;
+      }
+
+      openEditors.delete(key);
+      publish(key, null);
+    };
+  }, [key]);
+
+  return useSaveStatus(key);
+}
