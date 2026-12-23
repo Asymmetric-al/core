@@ -39,7 +39,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.workspace_guides') IS NOT NULL;
--- Down: rollback_20270311046000_al2147_starting_guide.sql, which refuses
+-- Down: rollback_20270312005000_al2147_starting_guide.sql, which refuses
 -- while any guide exists.
 
 BEGIN;
