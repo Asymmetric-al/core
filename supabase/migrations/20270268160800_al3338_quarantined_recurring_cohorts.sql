@@ -34,9 +34,12 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: run rollback_20270268140000_al3338_quarantined_recurring_cohorts.sql
--- as the migrating postgres role. It restores the four prior function bodies
--- from 20270231010000, 20270232010000, 20270233010000 and 20270268051000.
+-- Down: run rollback_20270268160800_al3338_quarantined_recurring_cohorts.sql
+-- as the migrating postgres role only while no cohort is quarantined; once
+-- quarantined cohorts exist, keep this fix and repair forward because the
+-- restored disconnect trigger overwrites quarantined cohorts with control_lost.
+-- It restores the four prior function bodies from 20270231010000,
+-- 20270232010000, 20270233010000 and 20270268051000.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

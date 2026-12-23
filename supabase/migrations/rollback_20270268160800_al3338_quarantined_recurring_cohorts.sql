@@ -1,4 +1,7 @@
--- Down for 20270268140000_al3338_quarantined_recurring_cohorts.sql.
+-- Down for 20270268160800_al3338_quarantined_recurring_cohorts.sql.
+-- Run only while no cohort is quarantined; once quarantined cohorts exist, keep
+-- the forward fix and repair forward because the restored disconnect trigger
+-- overwrites quarantined cohorts with control_lost.
 -- Restores the prior bodies from 20270231010000, 20270232010000, 20270233010000
 -- and 20270268051000. Run as the migrating postgres role.
 BEGIN;

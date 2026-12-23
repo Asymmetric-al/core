@@ -724,10 +724,10 @@ describe.skipIf(!ADMIN_URL)("quarantined recurring gift cohorts", () => {
   it("preserves exact owners and EXECUTE grants across rollback and forward reapply", () =>
     inTx(db, async () => {
       const forward =
-        "supabase/migrations/20270268140000_al3338_quarantined_recurring_cohorts.sql";
+        "supabase/migrations/20270268160800_al3338_quarantined_recurring_cohorts.sql";
 
       const rollback =
-        "supabase/migrations/rollback_20270268140000_al3338_quarantined_recurring_cohorts.sql";
+        "supabase/migrations/rollback_20270268160800_al3338_quarantined_recurring_cohorts.sql";
 
       const metadataRow = z.object({
         fn: z.string(),
