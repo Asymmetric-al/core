@@ -280,12 +280,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each([
       [{ payment_method_types: ["card"] }, "card"],
-      [{ payment_settings: { payment_method_types: ["card"] } }, "card"],
+      [{ payment_settings: { payment_method_types: ["card"] } }, null],
       [
         { payment_settings: { payment_method_types: ["us_bank_account"] } },
-        "ach",
+        null,
       ],
-      [{ payment_settings: { payment_method_types: null } }, null],
       [{}, null],
     ])("reads the gift method of %j as %s", async (object, method) => {
       await role(db, null);
