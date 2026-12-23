@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
+  collectReads,
   createPerson,
   DEMO,
   deletePerson,
@@ -45,6 +46,8 @@ const donorListSchema = z.object({
     }),
   ),
 });
+
+const addedPartnerSchema = z.object({ donorId: z.string() });
 
 function requireEnv() {
   if (!env?.dbUrl) {
@@ -128,6 +131,15 @@ async function fill(page: Page, partner: typeof first) {
     await dialog.getByLabel("Phone").fill(partner.phone);
   }
 
+  const frequency = dialog.getByRole("combobox", {
+    name: "Expected giving frequency",
+  });
+
+  await expect(frequency).toContainText("Choose one");
+  await frequency.click();
+  await page
+    .getByRole("option", { name: "Irregular or not known", exact: true })
+    .click();
   await dialog.getByLabel("Location").fill(partner.location);
 
   return dialog;
@@ -272,12 +284,13 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
     dialog = await fill(page, second);
     const added = partnerPosts(page);
 
-    const listed = await nextRead(page, PARTNERS, async () => {
-      await dialog
-        .getByRole("button", { name: "Add Partner", exact: true })
-        .click();
-      expect((await added).status()).toBe(201);
-    });
+    const reads = collectReads(page, PARTNERS);
+    await dialog
+      .getByRole("button", { name: "Add Partner", exact: true })
+      .click();
+    const addition = await added;
+    expect(addition.status()).toBe(201);
+    const { donorId } = addedPartnerSchema.parse(await addition.json());
 
     const after = await stored();
     expect(after.donors.map((donor) => [donor.name, donor.email])).toEqual([
@@ -286,7 +299,24 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
     ]);
     expect(after.logs).toBe(2);
 
-    const rows = donorListSchema.parse(listed.json).donors;
+    const listWithAddition = () =>
+      reads
+        .map((read) => donorListSchema.safeParse(read.json).data?.donors ?? [])
+        .find((donors) => donors.some((donor) => donor.id === donorId)) ?? [];
+
+    await expect
+      .poll(() => listWithAddition().length, {
+        message: "the page reads a list that holds the added partner",
+        timeout: 120_000,
+      })
+      .toBeGreaterThan(0);
+
+    expect(
+      reads.filter(({ status }) => status >= 400),
+      "no list the page asked for was refused or failed",
+    ).toEqual([]);
+
+    const rows = listWithAddition();
 
     expect(rows.map((donor) => donor.id).sort()).toEqual(
       after.donors.map((donor) => donor.id).sort(),

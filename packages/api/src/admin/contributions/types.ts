@@ -7,7 +7,6 @@ import type {
 
 export type {
   AdminContributionsFilters,
-  ContributionCursor,
   ContributionSortDirection,
   ContributionSortField,
 } from "./query";
@@ -17,10 +16,6 @@ export type {
   ContributionGridRow,
   ContributionGridSource,
   ContributionGridStatus,
-  ContributionGridType,
-  ContributionReceiptStatus,
-  StagedGiftCrmPostStatus,
-  StagedGiftGridStatus,
 } from "./model";
 
 export interface AdminContributionsListResponse {

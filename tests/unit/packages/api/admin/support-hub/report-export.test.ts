@@ -51,6 +51,7 @@ type Message = Pick<
   | "conversation_id"
   | "type"
   | "direction"
+  | "delivery_state"
   | "is_private"
   | "posted_at"
 >;
@@ -439,6 +440,52 @@ describe("Support Hub server report export series parity", () => {
     ).rejects.toBeInstanceOf(ApiHttpError);
   });
 
+  it("excludes unconfirmed outbound email before applying the sent export row limit", async () => {
+    tables.support_conversations = [makeConv({ id: "conv-sent" })];
+    tables.support_messages = [
+      "draft",
+      "queued",
+      "stored",
+      "sending",
+      "failed",
+      "bounced",
+      "sent",
+      "delivered",
+    ].map((state, index) => ({
+      id: state,
+      tenant_id: TENANT_ID,
+      conversation_id: "conv-sent",
+      type: "email",
+      direction: "outbound",
+      delivery_state: state,
+      is_private: false,
+      posted_at: `2026-06-0${index + 1}T10:30:00.000Z`,
+    }));
+
+    const series = await buildServerSupportReportSeries(
+      createPagedSessionClient(tables).client,
+      TENANT_ID,
+      {
+        slice: "messages-sent",
+        format: "json",
+        from: "2026-06-01T00:00:00.000Z",
+        to: "2026-06-09T00:00:00.000Z",
+        groupBy: "day",
+        scopeKind: "all",
+        scopeId: null,
+        businessHoursOnly: false,
+        columns: null,
+      },
+      { pageSize: 2, maxRows: 2 },
+    );
+
+    expect(series.total).toBe(2);
+    expect(series.buckets).toMatchObject([
+      { key: "2026-06-07", value: 1 },
+      { key: "2026-06-08", value: 1 },
+    ]);
+  });
+
   it("filters messages using the tenant default business-hours schedule when businessHoursOnly=true", async () => {
     tables.support_conversations = [makeConv({ id: "conv-bh" })];
     tables.support_business_hours = [
@@ -460,6 +507,7 @@ describe("Support Hub server report export series parity", () => {
     tables.support_messages = [
       {
         id: "msg-in-hours",
+        delivery_state: "sent",
         tenant_id: TENANT_ID,
         conversation_id: "conv-bh",
         type: "email",
@@ -469,6 +517,7 @@ describe("Support Hub server report export series parity", () => {
       },
       {
         id: "msg-after-hours",
+        delivery_state: "delivered",
         tenant_id: TENANT_ID,
         conversation_id: "conv-bh",
         type: "email",

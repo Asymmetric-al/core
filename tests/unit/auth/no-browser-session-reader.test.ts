@@ -76,11 +76,7 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     const aliasRoot = (from: string) => {
       const app = /^apps\/([^/]+)\//.exec(from)?.[1];
 
-      if (!app) {
-        return null;
-      }
-
-      return app === "factory-console" ? `apps/${app}/src` : `apps/${app}`;
+      return app ? `apps/${app}` : null;
     };
 
     const resolve = (from: string, specifier: string) => {

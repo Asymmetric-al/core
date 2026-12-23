@@ -247,6 +247,46 @@ describe("donor overview", () => {
     expect(alerts).toEqual([]);
   });
 
+  it("says when a failed gift was started, not that it was given that day", () => {
+    const [alert] = overviewAlerts({
+      snapshot: snapshot({
+        donations: [
+          donation({
+            id: "failed",
+            date: new Date(2026, 9, 20, 12).toISOString(),
+            dateKind: "started",
+            status: "Failed",
+            missionary: team,
+          }),
+        ],
+      }),
+      wallet: wallet(4, 2029),
+      now: NOW,
+    });
+
+    expect(alert?.detail).toContain("Field Team 1, started Oct 20, didn’t go");
+    expect(alert?.detail).not.toContain("on Oct 20");
+  });
+
+  it("raises nothing for a failed gift with no date, whose age nobody knows", () => {
+    const alerts = overviewAlerts({
+      snapshot: snapshot({
+        donations: [
+          donation({
+            id: "undated",
+            date: "",
+            status: "Failed",
+            missionary: team,
+          }),
+        ],
+      }),
+      wallet: wallet(4, 2029),
+      now: NOW,
+    });
+
+    expect(alerts).toEqual([]);
+  });
+
   it("does not treat another recipient or gift type as recovery", () => {
     const failed = donation({
       id: "failed",
@@ -400,6 +440,26 @@ describe("givenThisYear completeness", () => {
       paidCount: 1,
       complete: false,
     });
+  });
+
+  it("a payment started last year does not prove a capped list reaches last year", () => {
+    const year = givenThisYear(
+      snapshot({
+        donationsComplete: false,
+        donations: [
+          thisYear("a"),
+          donation({
+            id: "b",
+            date: "2025-12-31",
+            dateKind: "started",
+            status: "Processing",
+          }),
+        ],
+      }),
+      NOW,
+    );
+
+    expect(year).toMatchObject({ complete: false });
   });
 
   it("is complete when a capped list already reaches last year", () => {

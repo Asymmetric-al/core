@@ -5,9 +5,11 @@ import {
   mapToRecentUpdate,
   useDonorFeedPosts,
   useDonorPortalSnapshot,
+  useDonorRecurring,
   useDonorWallet,
 } from "@asym/database/hooks";
 import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -29,6 +31,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useLoadRetry, useOwnApiDownload } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
@@ -39,9 +46,10 @@ import { FeaturedUpdateHero } from "./featured-update-hero";
 import {
   giveHref,
   givenThisYear,
+  hasPassedGiftDate,
   lastSupported,
   nextScheduledGift,
-  noNextGiftNote,
+  noNextGift,
   overviewAlerts,
   statementPromptYear,
   statementSeasonYear,
@@ -52,6 +60,7 @@ import { UpdateRailThumbnail } from "./update-rail-thumbnail";
 import type { OverviewAlert } from "./overview/overview-model";
 
 import { formatGiftMoney } from "@/lib/gift-status";
+import { parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
@@ -134,6 +143,7 @@ function StatCard({
   href,
   linkLabel,
   loading,
+  failure,
 }: {
   title: string;
   value: React.ReactNode;
@@ -141,6 +151,7 @@ function StatCard({
   href: string;
   linkLabel: string;
   loading: boolean;
+  failure?: React.ReactNode;
 }) {
   const titleId = React.useId();
 
@@ -177,16 +188,55 @@ function StatCard({
         </CardAction>
       </CardHeader>
       <CardContent>
-        <div className="@container flex flex-col gap-1">
-          <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[8rem]:text-base sm:min-h-8 sm:text-2xl">
-            {loading ? <Skeleton className="h-lh w-16" /> : value}
+        {failure ?? (
+          <div className="@container flex flex-col gap-1">
+            <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[8rem]:text-base sm:min-h-8 sm:text-2xl">
+              {loading ? <Skeleton className="h-lh w-16" /> : value}
+            </div>
+            <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
+              {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
+            </div>
           </div>
-          <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
-            {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
-          </div>
-        </div>
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+function SupportedList({
+  people,
+}: {
+  people: ReturnType<typeof supportedMissionaries>;
+}) {
+  return (
+    <ul className="flex flex-col gap-3 pointer-coarse:gap-1.5">
+      {people.map((person) => (
+        <li
+          key={person.id}
+          className="flex items-center gap-3 md:max-lg:flex-col md:max-lg:items-start md:max-lg:gap-1"
+        >
+          <Avatar size="sm" className="md:max-lg:hidden">
+            {person.avatarUrl ? (
+              <AvatarImage src={person.avatarUrl} alt="" />
+            ) : null}
+            <AvatarFallback>{initials(person.name)}</AvatarFallback>
+          </Avatar>
+          <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground md:max-lg:flex-none">
+            {person.name}
+          </span>
+          <Link
+            href={giveHref(person.id)}
+            aria-label={`Give to ${person.name}`}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "md:max-lg:-ml-2",
+            )}
+          >
+            Give
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -227,39 +277,23 @@ function SupportedCard({
     );
   } else {
     supportedContent = (
-      <ul className="flex flex-col gap-3">
-        {people.slice(0, 3).map((person) => (
-          <li
-            key={person.id}
-            className="flex items-center gap-3 md:max-lg:flex-col md:max-lg:items-start md:max-lg:gap-1"
-          >
-            <Avatar size="sm" className="md:max-lg:hidden">
-              {person.avatarUrl ? (
-                <AvatarImage src={person.avatarUrl} alt="" />
-              ) : null}
-              <AvatarFallback>{initials(person.name)}</AvatarFallback>
-            </Avatar>
-            <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground md:max-lg:flex-none">
-              {person.name}
-            </span>
-            <Link
-              href={giveHref(person.id)}
-              aria-label={`Give to ${person.name}`}
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "sm" }),
-                "md:max-lg:-ml-2",
-              )}
-            >
-              Give
-            </Link>
-          </li>
-        ))}
+      <>
+        <SupportedList people={people.slice(0, 3)} />
         {people.length > 3 ? (
-          <li className="text-sm tabular-nums text-muted-foreground">
-            and {people.length - 3} more
-          </li>
+          <Collapsible>
+            <CollapsibleTrigger
+              render={(props, { open }) => (
+                <Button {...props} variant="link" size="sm">
+                  {open ? "Show fewer" : `Show ${people.length - 3} more`}
+                </Button>
+              )}
+            />
+            <CollapsibleContent>
+              <SupportedList people={people.slice(3)} />
+            </CollapsibleContent>
+          </Collapsible>
         ) : null}
-      </ul>
+      </>
     );
   }
 
@@ -293,57 +327,27 @@ function SupportedCard({
 }
 
 function RecentUpdatesCard({
-  feedQuery,
+  posts,
   loading,
   showAllLink,
-  retry,
-  errorView,
 }: {
-  feedQuery: Updates;
+  posts: Updates["data"];
   loading: boolean;
   showAllLink: boolean;
-  retry: Omit<ReturnType<typeof useLoadRetry>, "failureView">;
-  errorView: React.Ref<HTMLDivElement>;
 }) {
   const titleId = React.useId();
 
   // The newest update is the featured one; the list shows the next few.
-  const updates = feedQuery.data
-    .slice(1, 5)
-    .map((post) => mapToRecentUpdate(post));
+  const updates = posts.slice(1, 5).map((post) => mapToRecentUpdate(post));
 
   let updatesContent: React.ReactNode;
 
-  if (loading && !retry.retrying) {
+  if (loading) {
     updatesContent = (
       <div className="flex flex-col gap-4" aria-busy="true">
         {[0, 1, 2].map((row) => (
           <Skeleton key={row} className="h-12 w-full" />
         ))}
-      </div>
-    );
-  } else if (feedQuery.error || retry.retrying) {
-    // The featured update's alert announces the failure for both. The
-    // key stops the skeleton reusing this view, so a recovery removes
-    // it and the focus hand-off sees focus leave.
-    updatesContent = (
-      <div
-        key="failed"
-        ref={errorView}
-        className="flex flex-col items-start gap-3"
-      >
-        <p className="text-sm text-muted-foreground">
-          Updates couldn’t load right now.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={retry.retrying}
-          focusableWhenDisabled
-          onClick={retry.retry}
-        >
-          {retry.retrying ? "Trying again…" : "Try again"}
-        </Button>
       </div>
     );
   } else if (updates.length === 0) {
@@ -458,23 +462,75 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const today = dayKey === null ? null : calendarStart(dayKey);
   const portal = portalQuery.data;
   const firstName = portal?.profile?.displayName?.split(" ")[0];
+  const donorId = portal?.donor?.id;
+  const monthlyQuery = useDonorRecurring(donorId, parseMonthlyGifts);
+  const monthlyRefused = readRefusalKind(monthlyQuery.error) !== null;
+  const monthlyGifts = monthlyRefused ? undefined : monthlyQuery.data;
+  const dayStart = today?.getTime() ?? 0;
+
+  const monthlyRereadDue =
+    monthlyQuery.data !== undefined &&
+    Math.max(monthlyQuery.dataUpdatedAt, monthlyQuery.errorUpdatedAt) <
+      dayStart;
+
+  const monthlyDatePassed =
+    today !== null &&
+    monthlyGifts !== undefined &&
+    monthlyQuery.dataUpdatedAt < dayStart &&
+    hasPassedGiftDate(monthlyGifts, today);
+
+  const monthlyFailed =
+    monthlyQuery.isError &&
+    (monthlyGifts === undefined ||
+      monthlyQuery.hasNextPage ||
+      (monthlyDatePassed && !monthlyRereadDue));
+
+  const monthlyLoading =
+    donorId !== undefined &&
+    !monthlyQuery.isError &&
+    (monthlyQuery.isPending || monthlyQuery.hasNextPage);
+
+  React.useEffect(() => {
+    if (monthlyRereadDue && monthlyQuery.fetchStatus === "idle") {
+      monthlyQuery.refetch({ cancelRefetch: false }).catch(() => undefined);
+    }
+  });
+
+  React.useEffect(() => {
+    if (
+      monthlyQuery.hasNextPage &&
+      !monthlyRereadDue &&
+      !monthlyQuery.isFetching &&
+      !monthlyQuery.isError
+    ) {
+      monthlyQuery
+        .fetchNextPage({ cancelRefetch: false })
+        .catch(() => undefined);
+    }
+  });
 
   const alerts =
     today === null
       ? []
       : overviewAlerts({
           snapshot: portal,
+          monthlyGifts,
           wallet: walletQuery.data,
           now: today,
         });
 
   const year = today === null ? null : givenThisYear(portal, today);
-  const next = today === null ? null : nextScheduledGift(portal, today);
 
-  const nextDetail =
+  const next =
+    today === null ? null : nextScheduledGift(portal, today, monthlyGifts);
+
+  const nextGift =
     next === null || today === null
-      ? noNextGiftNote(portal)
-      : `To ${next.name} ${whenFrom(next.date, today)}`;
+      ? noNextGift(portal, monthlyGifts)
+      : {
+          value: next.amount,
+          note: `To ${next.name} ${whenFrom(next.date, today)}`,
+        };
 
   const showStatementSlot =
     today !== null && statementSeasonYear(today) !== null;
@@ -488,7 +544,20 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   // still loading, not failed or empty.
   const portalLoading = portalQuery.isPending;
 
+  const pageRef = React.useRef<HTMLDivElement>(null);
+  const heading = () => pageRef.current?.querySelector("h1");
+
+  const { failureView: monthlyView, ...monthlyRetry } = useLoadRetry({
+    error: monthlyFailed && monthlyQuery.error,
+    loading: monthlyLoading,
+    onRetry: monthlyQuery.isFetchNextPageError
+      ? monthlyQuery.fetchNextPage
+      : monthlyQuery.refetch,
+    landing: heading,
+  });
+
   const attentionPending =
+    (monthlyLoading && !monthlyRetry.retrying) ||
     (portalLoading && !portalQuery.isFetched) ||
     (walletQuery.isPending && !walletQuery.isFetched);
 
@@ -496,11 +565,6 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
 
   const feedLoading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
-
-  // Both retries, and any recovery, land on the same page heading: however a
-  // load recovers, focus on its error view moves there.
-  const pageRef = React.useRef<HTMLDivElement>(null);
-  const heading = () => pageRef.current?.querySelector("h1");
 
   const summaryError =
     Boolean(portalQuery.error) || !portal?.donations || !portal.recurringGifts;
@@ -518,6 +582,11 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
     onRetry: feedQuery.refetch,
     landing: heading,
   });
+
+  const updatesLoading = feedLoading || attentionPending;
+
+  const updatesFailed =
+    feedRetry.retrying || (!updatesLoading && Boolean(feedQuery.error));
 
   const givingHref = organizationGivingHref(portal?.organizationWebsiteHost);
 
@@ -673,11 +742,36 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
           />
           <StatCard
             title="Next gift"
-            value={next ? next.amount : "None scheduled"}
-            detail={nextDetail}
+            value={nextGift.value}
+            detail={nextGift.note}
             href="/donor-dashboard/pledges"
             linkLabel="Recurring gifts"
-            loading={summaryLoading}
+            loading={summaryLoading || (monthlyDatePassed && monthlyRereadDue)}
+            failure={
+              monthlyRetry.retrying || (!summaryLoading && monthlyFailed) ? (
+                <div
+                  ref={monthlyView}
+                  className="flex flex-col items-start gap-3"
+                >
+                  <p
+                    key={monthlyRetry.failedRetries}
+                    role="alert"
+                    className="text-sm text-foreground"
+                  >
+                    We couldn’t load monthly gifts.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={monthlyRetry.retrying}
+                    focusableWhenDisabled
+                    onClick={monthlyRetry.retry}
+                  >
+                    {monthlyRetry.retrying ? "Trying again…" : "Try again"}
+                  </Button>
+                </div>
+              ) : null
+            }
           />
           <SupportedCard
             snapshot={portal}
@@ -691,25 +785,31 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
         key={attentionPending ? "updates-placeholder" : "updates"}
         className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12"
       >
-        <section aria-label="Latest update" className="min-w-0 lg:col-span-8">
+        <section
+          aria-label="Latest update"
+          className={cn(
+            "min-w-0",
+            updatesFailed ? "lg:col-span-12" : "lg:col-span-8",
+          )}
+        >
           <FeaturedUpdateHero
             key={feedQuery.data[0]?.id ?? "none"}
             post={feedQuery.data[0] ?? null}
-            isLoading={feedLoading || attentionPending}
+            isLoading={updatesLoading}
             error={feedQuery.error}
             retry={feedRetry}
             retryRef={feedView}
           />
         </section>
-        <div className="min-w-0 lg:col-span-4">
-          <RecentUpdatesCard
-            feedQuery={feedQuery}
-            loading={feedLoading || attentionPending}
-            showAllLink={!attentionPending}
-            retry={feedRetry}
-            errorView={feedView}
-          />
-        </div>
+        {updatesFailed ? null : (
+          <div ref={feedView} className="min-w-0 lg:col-span-4">
+            <RecentUpdatesCard
+              posts={feedQuery.data}
+              loading={updatesLoading}
+              showAllLink={!attentionPending}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

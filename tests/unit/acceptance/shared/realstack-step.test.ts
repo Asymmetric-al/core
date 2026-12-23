@@ -17,6 +17,7 @@ import path from "node:path";
 
 import ts from "typescript";
 import { discoverSuites } from "../../../../scripts/github/run-local-stack-suites.mjs";
+import { REAL_DATABASE_TEST } from "../../../../scripts/verify/test-runners.mts";
 import { describe, expect, it, test } from "vitest";
 
 import {
@@ -33,10 +34,10 @@ import type { WorkflowStep } from "../../helpers/workflow-yaml";
 const A = "tests/unit/acceptance";
 const F2250 = `${A}/issue-2250/tenant-guard.realstack.acceptance.test.ts`;
 const F2260 = `${A}/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts`;
-const F2364 = `${A}/issue-2364/missionaries-reads.realstack.acceptance.test.ts`;
+const F2312 = `${A}/issue-2312/public-reads.realstack.acceptance.test.ts`;
 const STEP = "Verify tenant isolation (real stack)";
 const ENV = { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` };
-const RUN = `bun x vitest run ${F2250} ${F2364}`;
+const RUN = `bun x vitest run ${F2250} ${F2312}`;
 
 /** A `migrate` job's steps with the real-stack step written as `run`. */
 const stepsWith = (
@@ -52,18 +53,18 @@ const stepsWith = (
 ];
 
 const problems = (run: string, extra?: Partial<WorkflowStep>) =>
-  realstackStepProblems(stepsWith(run, extra), STEP, [F2364], ENV);
+  realstackStepProblems(stepsWith(run, extra), STEP, [F2312], ENV);
 
 describe("realstackStepProblems (fixtures)", () => {
   it("a sound step has no problems, including a block scalar's newline or Bash line continuation", () => {
     expect(problems(RUN)).toEqual([]);
     expect(problems(`${RUN}\n`)).toEqual([]);
-    expect(problems(`bun x vitest run \\\n  ${F2250} \\\n  ${F2364}`)).toEqual(
+    expect(problems(`bun x vitest run \\\n  ${F2250} \\\n  ${F2312}`)).toEqual(
       [],
     );
     // Bash removes backslash-newline without adding a separator, so adjacent
     // paths become one argument and must be rejected.
-    expect(problems(`bun x vitest run ${F2250}\\\n${F2364}`)).toContainEqual(
+    expect(problems(`bun x vitest run ${F2250}\\\n${F2312}`)).toContainEqual(
       expect.stringMatching(/not a plain test path|does not exist/),
     );
   });
@@ -80,7 +81,7 @@ describe("realstackStepProblems (fixtures)", () => {
         () => problems(RUN, { "continue-on-error": false }),
       ],
       ["an if", () => problems(RUN, { if: "github.event_name == 'push'" })],
-      ["a different command", () => problems(`bunx vitest run ${F2364}`)],
+      ["a different command", () => problems(`bunx vitest run ${F2312}`)],
       [
         "a wrong env value",
         () =>
@@ -96,13 +97,13 @@ describe("realstackStepProblems (fixtures)", () => {
     it("rejects a step before Apply migrations or a weakened Apply migrations step", () => {
       const [fork, apply, step] = stepsWith(RUN);
       expect(
-        realstackStepProblems([fork, step, apply], STEP, [F2364], ENV),
+        realstackStepProblems([fork, step, apply], STEP, [F2312], ENV),
       ).toEqual([expect.stringMatching(/before Apply migrations/)]);
       expect(
         realstackStepProblems(
           [fork, { ...apply, run: "echo skipped" }, step],
           STEP,
-          [F2364],
+          [F2312],
           ENV,
         ),
       ).toEqual([expect.stringMatching(/Apply migrations: does not run/)]);
@@ -110,7 +111,7 @@ describe("realstackStepProblems (fixtures)", () => {
         realstackStepProblems(
           [fork, { ...apply, "continue-on-error": true }, step],
           STEP,
-          [F2364],
+          [F2312],
           ENV,
         ),
       ).toEqual([
@@ -121,9 +122,9 @@ describe("realstackStepProblems (fixtures)", () => {
     it("rejects a duplicated or missing step", () => {
       const steps = stepsWith(RUN);
       expect(
-        realstackStepProblems([...steps, steps[2]], STEP, [F2364]),
+        realstackStepProblems([...steps, steps[2]], STEP, [F2312]),
       ).toEqual([expect.stringMatching(/exactly one/)]);
-      expect(realstackStepProblems(steps, "Verify nothing", [F2364])).toEqual([
+      expect(realstackStepProblems(steps, "Verify nothing", [F2312])).toEqual([
         expect.stringMatching(/exactly one/),
       ]);
     });
@@ -144,7 +145,7 @@ describe("realstackStepProblems (fixtures)", () => {
       `${RUN} 2>&1 | tee realstack.log`,
       `${RUN} --passWithNoTests`,
       `${RUN} $EXTRA_FILES`,
-      `${RUN} "${A}/issue-2406/profiles-storage.realstack.acceptance.test.ts"`,
+      `${RUN} "${A}/issue-2402/crm-table-preferences.realstack.acceptance.test.ts"`,
     ])("rejects %j", (run) => {
       expect(problems(run)).toContainEqual(
         expect.stringMatching(/not a plain test path/),
@@ -166,7 +167,7 @@ describe("realstackStepProblems (fixtures)", () => {
 
     // #2716 review: Bash runs each line as its own command, so a path on a
     // later line is not a vitest argument.
-    it.each([`bun x vitest run\n${F2364}`, `${RUN}\n${F2250}`])(
+    it.each([`bun x vitest run\n${F2312}`, `${RUN}\n${F2250}`])(
       "rejects a run spread over lines: %j",
       (run) => {
         expect(problems(run)).toContainEqual(
@@ -202,7 +203,7 @@ describe("realstackStepProblems (fixtures)", () => {
     it("allows DATABASE_URL when the caller expects that exact value", () => {
       const env = { DATABASE_URL: `\${{ env.DATABASE_URL }}` };
       expect(
-        realstackStepProblems(stepsWith(RUN, { env }), STEP, [F2364], env),
+        realstackStepProblems(stepsWith(RUN, { env }), STEP, [F2312], env),
       ).toEqual([]);
     });
   });
@@ -220,13 +221,13 @@ describe("realstackStepProblems (fixtures)", () => {
         [],
       );
       expect(
-        stepTestPaths({ run: `bun x vitest run ${GLOB} ${F2364}` }),
-      ).toEqual([F2250, F2260, F2364]);
+        stepTestPaths({ run: `bun x vitest run ${GLOB} ${F2312}` }),
+      ).toEqual([F2250, F2260, F2312]);
     });
 
     it("rejects a glob that does not match an expected file", () => {
-      expect(globProblems(`bun x vitest run ${GLOB}`, [F2364])).toEqual([
-        expect.stringMatching(/does not run .*issue-2364/),
+      expect(globProblems(`bun x vitest run ${GLOB}`, [F2312])).toEqual([
+        expect.stringMatching(/does not run .*issue-2312/),
       ]);
     });
 
@@ -262,17 +263,17 @@ describe("realstackStepProblems (fixtures)", () => {
   });
 
   describe("a step that runs its files one at a time", () => {
-    const SERIAL = `bun x vitest run ${ONE_FILE_AT_A_TIME} ${F2250} ${F2364}`;
+    const SERIAL = `bun x vitest run ${ONE_FILE_AT_A_TIME} ${F2250} ${F2312}`;
 
     const serialProblems = (run: string, extra?: Partial<WorkflowStep>) =>
-      realstackStepProblems(stepsWith(run, extra), STEP, [F2364], ENV, {
+      realstackStepProblems(stepsWith(run, extra), STEP, [F2312], ENV, {
         oneFileAtATime: true,
       });
 
     it("accepts the flag right after the command and counts the paths after it", () => {
       expect(serialProblems(SERIAL)).toEqual([]);
       expect(problems(SERIAL)).toEqual([]);
-      expect(stepTestPaths({ run: SERIAL })).toEqual([F2250, F2364]);
+      expect(stepTestPaths({ run: SERIAL })).toEqual([F2250, F2312]);
     });
 
     it("rejects a step that went back to running its files in parallel", () => {
@@ -285,10 +286,10 @@ describe("realstackStepProblems (fixtures)", () => {
 
     it.each([
       `${RUN} ${ONE_FILE_AT_A_TIME}`,
-      `bun x vitest run ${ONE_FILE_AT_A_TIME} ${ONE_FILE_AT_A_TIME} ${F2364}`,
-      `bun x vitest run ${ONE_FILE_AT_A_TIME} --file-parallelism ${F2364}`,
-      `bun x vitest run ${ONE_FILE_AT_A_TIME} --maxWorkers=4 ${F2364}`,
-      `bun x vitest run --maxWorkers=1 ${F2250} ${F2364}`,
+      `bun x vitest run ${ONE_FILE_AT_A_TIME} ${ONE_FILE_AT_A_TIME} ${F2312}`,
+      `bun x vitest run ${ONE_FILE_AT_A_TIME} --file-parallelism ${F2312}`,
+      `bun x vitest run ${ONE_FILE_AT_A_TIME} --maxWorkers=4 ${F2312}`,
+      `bun x vitest run --maxWorkers=1 ${F2250} ${F2312}`,
     ])("rejects %j", (run) => {
       expect(serialProblems(run)).toContainEqual(
         expect.stringMatching(/not a plain test path/),
@@ -305,15 +306,11 @@ describe("realstackStepProblems (fixtures)", () => {
 
 const MINIMUM_REAL_DATABASE_FILES = 168;
 
-/** A real-database test by its name: `*.realstack.*` or `*.integration.acceptance.*`. */
-const REAL_DATABASE_NAME =
-  /\.(?:realstack(?:\.acceptance)?|integration\.acceptance)\.test\.tsx?$/;
-
 /** Real-database test files on disk, so a new one cannot go unwired. */
 const discovered = (directory = "tests/unit"): string[] =>
   readdirSync(directory, { recursive: true, encoding: "utf-8" })
     .map((f) => `tests/unit/${f.split(path.sep).join("/")}`)
-    .filter((f) => REAL_DATABASE_NAME.test(f))
+    .filter((f) => REAL_DATABASE_TEST.test(f))
     .sort();
 
 function requiredDatabaseFiles(files = discovered()): string[] {
@@ -590,7 +587,10 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
 
   it.each([
     ["1", /\/issue-267[0-4]\/|\/issue-2681\/[^w/]/],
-    ["2", /\/issue-267[5-9]\/|\/issue-268[2-9]\//],
+    [
+      "2",
+      /\/issue-267[5-9]\/|\/issue-268[2-9]\/|\/issue-1041\/|\/issue-3581\//,
+    ],
     ["3", /\/issue-2680\/|\/issue-2681\/w/],
   ] as const)(
     "shard %s runs exactly its files, one at a time",

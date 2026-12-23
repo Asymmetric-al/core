@@ -95,6 +95,23 @@ describe("InvitationDoorway", () => {
     });
   });
 
+  it.each(["Mission Control", "Missionary Workspace"] as const)(
+    "directs new %s users to request an emailed invitation without looking up an account",
+    (surfaceName) => {
+      window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
+      render(
+        <InvitationDoorway selector={SELECTOR} surfaceName={surfaceName} />,
+      );
+
+      expect(
+        screen.getByText(/verified the invited email address/i).textContent,
+      ).toMatch(
+        /ask the person who invited you for a new invitation by email/i,
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
   it("disables acceptance when the verifier fragment is absent", async () => {
     window.history.replaceState(null, "", `/invite/${SELECTOR}`);
     render(

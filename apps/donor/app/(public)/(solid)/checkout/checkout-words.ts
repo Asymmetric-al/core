@@ -1,4 +1,8 @@
 export const CHECKOUT_WORDS = {
+  signedInOnWebsite:
+    "For people who already have a donor account with this ministry. New here? Give as a guest on this page: you don't need an account.",
+  signedInOnCore:
+    "For people who already have a donor account with this ministry. New here? Go back to the ministry's website and give as a guest: you don't need an account.",
   claimOffer: "Verify your email to claim your giving history.",
   unavailable: "Giving here is unavailable right now. Nothing was charged.",
   unavailableUnconfirmed:

@@ -21,7 +21,6 @@ import type { AuthenticatedContext } from "@asym/auth/context";
  * file (AL-2675).
  */
 export {
-  APPROVE_CORRECTION_CAPABILITY,
   REQUEST_CORRECTION_CAPABILITY,
   directContributionCapabilityForAction,
   isProviderGranularContributionAction,

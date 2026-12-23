@@ -53,7 +53,6 @@ const fixture = vi.hoisted(() => ({
     },
     docPermissions: { read: true, update: true },
     hasPublishedDoc: false,
-    hasPublishPermission: true,
     hasSavePermission: true,
     isInitializing: false,
     isTrashed: false,
@@ -128,7 +127,6 @@ beforeEach(() => {
     },
     docPermissions: { read: true, update: true },
     hasPublishedDoc: false,
-    hasPublishPermission: true,
     hasSavePermission: true,
     isInitializing: false,
     isTrashed: false,
@@ -150,6 +148,14 @@ beforeEach(() => {
       !init?.method
     ) {
       return Promise.resolve(Response.json({ value: [] }));
+    }
+
+    if (
+      init?.method === "POST" &&
+      (path === "/web-studio-api/web-studio/publish" ||
+        path === "/web-studio-api/web-studio/withdraw")
+    ) {
+      return Promise.resolve(Response.json({}));
     }
 
     if (
@@ -205,6 +211,7 @@ function headResponse(
     canPublish?: boolean;
     withdrawalCause?: "manual" | "worker_restriction";
     head?: null;
+    hasUnavailableFund?: boolean | null;
     siteHost?: string | null;
   } = {},
 ) {
@@ -226,6 +233,7 @@ function headResponse(
             releaseId: overrides.status === "withdrawn" ? null : REL_A,
             withdrawalCause: overrides.withdrawalCause ?? null,
             headRevision: 1,
+            hasUnavailableFund: overrides.hasUnavailableFund,
             reach: overrides.reach === undefined ? "listed" : overrides.reach,
             sourceVersionId:
               overrides.sourceVersionId === undefined
@@ -297,6 +305,55 @@ async function expectPublishedLinks(href: string) {
 }
 
 describe("Web Studio published page address from Core heads", () => {
+  it("invalidates the cached Pages list when publishing and withdrawing without any Payload edit", async () => {
+    const listKey = [
+      "web-studio",
+      "page-publication",
+      fixture.api,
+      "en",
+      [DOC_A],
+      [fixture.info.data.updatedAt],
+    ];
+
+    queryClient.setQueryData(listKey, { [DOC_A]: "editors_only" });
+    fetchMock
+      .mockResolvedValueOnce(headResponse({ head: null, canPublish: true }))
+      .mockResolvedValueOnce(headResponse({ canPublish: true }))
+      .mockResolvedValueOnce(
+        headResponse({ status: "withdrawn", canPublish: true }),
+      );
+    render(editor());
+
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+
+    const publish = await screen.findByRole("dialog", {
+      name: /Publish page/i,
+    });
+
+    fireEvent.click(
+      within(publish).getByRole("button", { name: "Publish now" }),
+    );
+    await screen.findByRole("button", { name: "Withdraw" });
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+
+    queryClient.setQueryData(listKey, { [DOC_A]: "public" });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    const withdraw = await screen.findByRole("dialog", {
+      name: /Withdraw from site/i,
+    });
+
+    fireEvent.change(within(withdraw).getByLabelText("Reason"), {
+      target: { value: "Campaign ended" },
+    });
+    fireEvent.click(
+      within(withdraw).getByRole("button", { name: "Withdraw now" }),
+    );
+    await waitFor(() =>
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true),
+    );
+  });
+
   it("opens the live page on the Site's own live name, and offers no link while the Site has none", async () => {
     fetchMock.mockResolvedValueOnce(
       headResponse({ path: "/", siteHost: null }),
@@ -313,6 +370,34 @@ describe("Web Studio published page address from Core heads", () => {
     fixture.info.versionCount += 1;
     view.rerender(editor());
     await expectPublishedLinks("https://www.mission.example/");
+  });
+
+  it("warns editors about the live version’s fund even with a newer draft, and clears the warning on recovery", async () => {
+    fetchMock.mockResolvedValueOnce(
+      headResponse({
+        hasUnavailableFund: true,
+        latestVersionId: VER_2,
+      }),
+    );
+    const view = render(editor());
+    await expectPublishedLinks("https://site-a.example.org/about");
+    expect(screen.getByRole("alert").textContent).toContain("closed or hidden");
+    expect(screen.getAllByText("Older version public").length).toBeGreaterThan(
+      0,
+    );
+    fetchMock.mockResolvedValueOnce(
+      headResponse({ hasUnavailableFund: false }),
+    );
+    fixture.info.versionCount += 1;
+    view.rerender(editor());
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("keeps the published link and reports an unknown fund status when the check fails", async () => {
+    fetchMock.mockResolvedValueOnce(headResponse({ hasUnavailableFund: null }));
+    render(editor());
+    await expectPublishedLinks("https://site-a.example.org/about");
+    expect(screen.getByRole("alert").textContent).toContain("couldn’t check");
   });
 
   it("reads the live address and visibility from /web-studio/heads instead of Payload _status", async () => {

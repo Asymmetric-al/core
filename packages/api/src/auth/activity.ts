@@ -35,6 +35,14 @@ function carriesNoSessionCookie(request: Request): boolean {
   });
 }
 
+export async function readStaffSessionOf(request: Request) {
+  const bearer = getBearerToken(request);
+
+  return bearer
+    ? await readBearerStaffSession(bearer, null, false)
+    : await readStaffSession(await createClient(null), null, false);
+}
+
 async function answerDeadlines(request: Request) {
   const refused = refuseUnlessCoreName(request);
 
@@ -43,15 +51,11 @@ async function answerDeadlines(request: Request) {
   }
 
   try {
-    const bearer = getBearerToken(request);
-
-    if (!bearer && carriesNoSessionCookie(request)) {
+    if (!getBearerToken(request) && carriesNoSessionCookie(request)) {
       return noStoreJson(SIGNED_OUT, 401);
     }
 
-    const state = bearer
-      ? await readBearerStaffSession(bearer, null, false)
-      : await readStaffSession(await createClient(null), null, false);
+    const state = await readStaffSessionOf(request);
 
     if (state.state === "active" || state.state === "unrestricted") {
       return noStoreJson(

@@ -482,20 +482,6 @@ async function verifyDesktopEmptyDetailY(
   }
 }
 
-async function arrowDownToMenuItem(
-  page: Page,
-  target: Locator,
-  maxSteps: number,
-) {
-  for (let step = 0; step < maxSteps; step += 1) {
-    if (await hasFocus(target)) {
-      break;
-    }
-
-    await page.keyboard.press("ArrowDown");
-  }
-}
-
 async function verifyPhoneDetailBackFocus(page: Page, viewport: Viewport) {
   if (viewport.phone) {
     await expect(
@@ -561,7 +547,6 @@ function apiPost(fixture: {
     },
     user_liked: false,
     user_prayed: false,
-    user_fired: false,
   };
 }
 
@@ -1303,6 +1288,9 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await hydrated(page, firstName);
       await expect(firstName).toHaveValue("Avery");
       await expect(lastName).toHaveValue("Brooks");
+      await expect(
+        form.getByRole("group", { name: "Sign-in email" }),
+      ).toContainText("hermetic-donor@example.test");
       await expect(firstName).not.toHaveAttribute("readonly", "");
 
       // Enter in a field submits the form once.
@@ -1455,10 +1443,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         timeout: 60_000,
       });
       await expect(retry).toHaveText("Try again");
-      await expect(more).toContainText("Updates couldn’t load right now.");
+      await expect(more).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+        1,
+      );
       await expect(
-        more.getByRole("button", { name: "Try again" }),
-      ).toBeVisible();
+        latest.getByRole("link", { name: "Go to Updates" }),
+      ).toHaveAttribute("href", "/donor-dashboard/feed");
       const failedLoads = feedRequests.length;
       expect(failedLoads).toBe(4);
       await snap(
@@ -1470,8 +1461,6 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         await axeViolations(page, testInfo, "donor-overview-updates-error"),
       ).toEqual([]);
 
-      // Try again from the keyboard: it keeps focus while the retry runs,
-      // and both cards show the one shared retry.
       await heading.click();
       await tabTo(page, retry);
       feedLoads = true;
@@ -1480,9 +1469,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(retry).toHaveText("Trying again…");
       await expect(retry).toBeFocused();
       await expect(retry).toHaveAttribute("aria-disabled", "true");
+      await expect(more).toHaveCount(0);
       await expect(
-        more.getByRole("button", { name: "Trying again…" }),
-      ).toBeVisible();
+        page.getByRole("button", { name: "Trying again…" }),
+      ).toHaveCount(1);
       await expect.poll(() => feedRequests.length).toBe(failedLoads + 1);
       // Pressing it again while it retries sends nothing more.
       await page.keyboard.press("Enter");
@@ -2113,7 +2103,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     });
 
     for (const width of [320, 768, 1024]) {
-      test(`partner names, locations and statuses fit at ${width}px`, async ({
+      test(`partner names, locations and monthly badges fit at ${width}px`, async ({
         page,
       }) => {
         await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
@@ -2168,10 +2158,15 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             .toBe(true);
         }
 
-        const status = roster.getByText("Active", { exact: true }).first();
-        await expect(status).toBeVisible();
+        await expect(roster.getByText("Active", { exact: true })).toHaveCount(
+          0,
+        );
+        const monthly = roster.getByText("Monthly", { exact: true });
+        await expect(monthly).toBeVisible();
         expect
-          .soft(await status.evaluate((el) => el.getBoundingClientRect().right))
+          .soft(
+            await monthly.evaluate((el) => el.getBoundingClientRect().right),
+          )
           .toBeLessThanOrEqual(bounds);
         expect
           .soft(await page.evaluate(() => document.documentElement.scrollWidth))
@@ -2429,7 +2424,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
           donors.release();
           await expect(
-            page.getByText(/^\d+ active$/).filter({ visible: true }),
+            page.getByText(String(PARTNERS.length), { exact: true }),
           ).toBeVisible({ timeout: 30_000 });
           expect.soft((await geometry()).top).toBe(pending.top);
 
@@ -2536,36 +2531,28 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         .poll(order)
         .toEqual(["Morgan Lee", "Grace Community Church", "Avery Brooks"]);
 
-      // Filter: status and monthly giving are radio groups.
       await page.keyboard.press("Tab");
       await expect(filter).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole("group", { name: "Status" })).toBeVisible();
+      await expect(menu.getByRole("menuitemradio")).toHaveText([
+        "All",
+        "Gives monthly",
+        "Doesn’t give monthly",
+      ]);
+      await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
       await expect(
         menu.getByRole("group", { name: "Monthly giving" }),
       ).toBeVisible();
-
-      const active = menu.getByRole("menuitemradio", {
-        name: "Active",
-        exact: true,
-      });
-
       await expect(
-        menu.getByRole("menuitemradio", { name: "All" }).first(),
+        menu.getByRole("menuitemradio", { name: "All" }),
       ).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(active).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(active).toHaveAttribute("aria-checked", "true");
 
-      // Down to "Gives monthly" in the next group.
       const givesMonthly = menu.getByRole("menuitemradio", {
         name: "Gives monthly",
       });
 
-      await arrowDownToMenuItem(page, givesMonthly, 8);
-
+      await page.keyboard.press("ArrowDown");
       await expect(givesMonthly).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(givesMonthly).toHaveAttribute("aria-checked", "true");
@@ -2578,25 +2565,13 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(filter).toBeFocused();
       await expect.poll(order).toEqual(["Avery Brooks"]);
 
-      // Removing a chip moves focus to the chip now in its place, then to
-      // the search box when none is left.
-      const clearStatus = page.getByRole("button", {
-        name: "Clear Active status filter",
-      });
-
       const clearMonthly = page.getByRole("button", {
         name: "Clear recurring filter",
       });
 
       await search.click();
       await page.keyboard.press("Tab");
-      await expect(clearStatus).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(clearStatus).toHaveCount(0);
       await expect(clearMonthly).toBeFocused();
-      // "Gives monthly" alone still leaves Morgan Lee out: it follows the
-      // active pledges, not the stored Monthly frequency Morgan still has.
-      await expect.poll(order).toEqual(["Avery Brooks"]);
       await page.keyboard.press("Enter");
       await expect(clearMonthly).toHaveCount(0);
       await expect(search).toBeFocused();

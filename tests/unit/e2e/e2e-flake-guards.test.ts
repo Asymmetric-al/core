@@ -66,6 +66,27 @@ describe("e2e flake guards", () => {
     ).toEqual([]);
   });
 
+  it("checks the address after a sign-out in a way that survives a cancelled page load", () => {
+    const untilNextAction =
+      /name: "(?:Sign|Log) out"[\s\S]*?\.click\(\)[\s\S]*?(?=\.click\(|\.goto\(|signIn|\n(?:test|\}\);)|$)/g;
+
+    const stopsAtFirstCancelledLoad =
+      /\.waitForURL\(|\.toHaveURL\((?!\s*(?:["'`/]|new (?:RegExp|URL)\())/g;
+
+    const offenders = listE2eTypeScriptFiles(E2E_ROOT).flatMap((filePath) => {
+      const source = readFileSync(filePath, "utf-8");
+
+      return [...source.matchAll(untilNextAction)].flatMap((signOut) =>
+        [...signOut[0].matchAll(stopsAtFirstCancelledLoad)].map(
+          ({ index }) =>
+            `${path.relative(process.cwd(), filePath)}:${source.slice(0, signOut.index + index).split("\n").length}`,
+        ),
+      );
+    });
+
+    expect(offenders).toEqual([]);
+  });
+
   it("keeps CI Playwright retries enabled for transient navigation flakes", () => {
     const config = readFileSync(
       path.join(process.cwd(), "playwright.config.ts"),
