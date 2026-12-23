@@ -375,6 +375,16 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
     ]);
   });
 
+  it("fails when the links cannot be read, instead of answering that nobody has a login", async () => {
+    const client = createFakeSupabaseClient(async () =>
+      Response.json({ message: "links unavailable" }, { status: 400 }),
+    );
+
+    await expect(
+      linkedLoginsByParty(client, "tenant-1", ["party-sole"]),
+    ).rejects.toThrow("Failed to load account links: links unavailable");
+  });
+
   it("reads the links in chunks of 150 Parties", async () => {
     const parties = Array.from({ length: 151 }, (_, i) => `party-${i}`);
 
