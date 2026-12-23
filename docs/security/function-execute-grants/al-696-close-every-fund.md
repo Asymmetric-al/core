@@ -8,7 +8,7 @@
 | `public.web_studio_fund_subject(uuid, uuid)`                         | DEFINER  | `postgres` (owner), `authenticated`     |
 | `private.unavailable_site_funds(public.site_releases)`               | INVOKER  | `postgres` (owner)                      |
 
-Migration `20270326020000_al696_close_every_fund.sql` replaces these functions
+Migration `20270319030000_al696_close_every_fund.sql` replaces these functions
 in place. Their signatures, owners and grants do not change, and
 `tenant_guard` runs no new function. `close_organization_fund` closes
 organization, missionary, project, campaign and other funds under

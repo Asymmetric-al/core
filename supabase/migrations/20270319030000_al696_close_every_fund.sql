@@ -1,11 +1,44 @@
--- Rollback of 20270326020000_al696_close_every_fund.sql (AL-696).
--- Restores the earlier text of the five functions (20261203010100,
--- 20270268160800, 20261203020000 and 20270311070000) and the earlier condition
--- of the trigger (20270235020000). A fund that was closed stays closed. A closed
--- fund that is not an organization fund can then be published in Web Studio
--- again, but checkout still refuses it. A late monthly payment for such a fund can
--- then no longer be put on it ('Allocation target unavailable'): its case stays
--- open in monthly gift review until this change is applied again.
+-- EXPAND-EXCEPTION: The REVOKE CREATE statement removes only this transaction's temporary CREATE grant on the tenant_guard schema. Five functions are replaced in place with their signature, owner and grants, and one trigger with a wider condition, so the running release still works. issue=AL-696
+-- AL-696: staff close every kind of fund, not only an organization fund.
+--
+-- 1. The trigger require_settled_fund_commitments fires for every fund but a
+--    system fund. Its function is unchanged: no fund closes while a monthly
+--    gift names it or collected money waits. It changes in the same
+--    transaction as the command, so no kind can close without it.
+-- 2. tenant_guard.close_organization_fund accepts organization, missionary,
+--    project, campaign and other funds. A system fund stays refused, now with a
+--    sentence staff can read, as is a fund that is already closed. The answer
+--    leaves out the name and note of a worker's fund, which can hold a withheld
+--    name, and the restriction class of the other kinds, which nobody chose.
+-- 3. A closed fund of any of these kinds counts as closed where only a closed
+--    organization fund did (ADR-0124):
+--    private.check_publish_worker_safety refuses to publish a gift to it and
+--    locks every fund a page names; public.web_studio_fund_subject does not
+--    offer it to bind; private.unavailable_site_funds takes its Give links off
+--    a live page and reports it to Web Studio; and
+--    tenant_guard.adopt_recurring_invoice_case puts a late monthly payment,
+--    collected before the stop, on the closed fund it was given to.
+--    In Web Studio "hidden" still counts only for an organization fund.
+--    Checkout, monthly sign-up and corrections refuse a hidden fund of any
+--    kind, as before.
+--
+-- public.read_public_project_frame is not replaced. It returns the card of a
+-- closed fund of another kind, and the page leaves out the Give button because
+-- checkout refuses the fund.
+--
+-- Locks. SHARE ROW EXCLUSIVE on public.funds for the trigger, taken first and
+-- NOWAIT, so nothing queues behind this file while it waits. Reads go on; writes
+-- wait until COMMIT. When the table is in use, the file sleeps 0.10 to 0.25
+-- seconds and tries again, 40 times at most. Then it stops with 55P03
+-- al696_close_every_fund_busy, having changed nothing, and can be run again.
+--
+-- Recovery. Running this file twice gives the same result. It has committed when
+-- this read-only check is true: SELECT pg_catalog.pg_get_triggerdef(t.oid) LIKE
+-- '%<> ''system''%' FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid =
+-- 'public.funds'::regclass AND t.tgname = 'require_settled_fund_commitments';
+--
+-- Down: rollback_20270319030000_al696_close_every_fund.sql.
+
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -34,7 +67,7 @@ $locks$;
 
 CREATE OR REPLACE TRIGGER require_settled_fund_commitments
   BEFORE UPDATE OF is_active ON public.funds
-  FOR EACH ROW WHEN (OLD.fund_kind = 'organization' AND OLD.is_active AND NEW.is_active IS NOT TRUE)
+  FOR EACH ROW WHEN (OLD.fund_kind <> 'system' AND OLD.is_active AND NEW.is_active IS NOT TRUE)
   EXECUTE FUNCTION private.require_settled_fund_commitments();
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -137,6 +170,7 @@ BEGIN
          f.name,
          f.currency,
          f.fund_kind,
+         f.missionary_id,
          f.public_visibility,
          f.restriction_class,
          f.public_note,
@@ -155,14 +189,16 @@ BEGIN
       USING ERRCODE = 'P0002';
   END IF;
 
-  IF v_fund.fund_kind IS DISTINCT FROM 'organization' OR v_fund.is_reserved_fee_cover THEN
-    RAISE EXCEPTION 'fund_not_organization'
-      USING ERRCODE = '23514';
+  IF v_fund.fund_kind = 'system' OR v_fund.is_reserved_fee_cover THEN
+    RAISE EXCEPTION 'Core uses this fund itself, so it cannot be closed.'
+      USING ERRCODE = '23514',
+            HINT = 'fund_not_closable';
   END IF;
 
   IF v_fund.is_active IS NOT TRUE THEN
-    RAISE EXCEPTION 'fund_already_closed'
-      USING ERRCODE = '23514';
+    RAISE EXCEPTION 'This fund is already closed.'
+      USING ERRCODE = '23514',
+            HINT = 'fund_already_closed';
   END IF;
 
   v_pin_removed := v_fund.shortcut_rank IS NOT NULL;
@@ -272,16 +308,18 @@ BEGIN
     )
   );
 
+  -- The name and note of a worker's fund are free text and can hold a withheld
+  -- name. Only an organization fund's class was chosen by a person.
   RETURN pg_catalog.jsonb_build_object(
     'tenant_id', tenant_guard.current_tenant_id(),
     'id', v_fund.id,
     'legal_entity_id', v_fund.legal_entity_id,
-    'name', v_fund.name,
+    'name', CASE WHEN v_fund.missionary_id IS NULL THEN v_fund.name END,
     'currency', v_fund.currency,
     'fund_kind', v_fund.fund_kind,
     'public_visibility', v_fund.public_visibility,
-    'restriction_class', v_fund.restriction_class,
-    'public_note', v_fund.public_note,
+    'restriction_class', CASE WHEN v_fund.fund_kind = 'organization' THEN v_fund.restriction_class END,
+    'public_note', CASE WHEN v_fund.missionary_id IS NULL THEN v_fund.public_note END,
     'is_active', false,
     'shortcut_rank', NULL,
     'pin_removed', v_pin_removed,
@@ -487,7 +525,7 @@ BEGIN
      AND f.id = ANY(v_funds) AND f.currency = k.currency
      AND NOT f.is_reserved_fee_cover
      AND ((f.is_active AND f.public_visibility <> 'hidden')
-       OR (NOT f.is_active AND f.fund_kind = 'organization' AND k.kind = 'amount_mismatch' AND EXISTS (
+       OR (NOT f.is_active AND f.fund_kind <> 'system' AND k.kind = 'amount_mismatch' AND EXISTS (
        SELECT FROM public.recurring_invoices AS i
        JOIN public.recurring_groups AS stopped ON stopped.tenant_id = i.tenant_id AND stopped.id = i.group_id
        JOIN public.recurring_invoice_effects AS fx ON fx.tenant_id = i.tenant_id AND fx.inv_row_id = i.id
@@ -662,7 +700,7 @@ BEGIN
        FROM public.funds AS f0
       WHERE f0.tenant_id = p_tenant_id
         AND f0.id = ANY (v_clean_funds)
-        AND f0.fund_kind = 'organization'
+        AND f0.fund_kind <> 'system'
       ORDER BY f0.id
         FOR KEY SHARE;
     SELECT f0.id
@@ -670,12 +708,13 @@ BEGIN
       FROM public.funds AS f0
      WHERE f0.tenant_id = p_tenant_id
        AND f0.id = ANY (v_clean_funds)
-       AND f0.fund_kind = 'organization'
-       AND (f0.is_active IS NOT TRUE OR f0.public_visibility = 'hidden')
+       AND f0.fund_kind <> 'system'
+       AND (f0.is_active IS NOT TRUE
+            OR (f0.fund_kind = 'organization' AND f0.public_visibility = 'hidden'))
      ORDER BY f0.id
      LIMIT 1;
     IF v_closed_or_hidden_fund IS NOT NULL THEN
-      RAISE EXCEPTION 'Cannot publish a page that gives to a closed or hidden organization fund'
+      RAISE EXCEPTION 'Cannot publish a page that gives to a closed or hidden fund'
         USING ERRCODE = '42501',
               HINT = 'fund_closed_or_hidden',
               DETAIL = 'fund_id=' || v_closed_or_hidden_fund::TEXT;
@@ -846,8 +885,8 @@ AS $$
    WHERE f.tenant_id = p_tenant_id
      AND f.id = p_fund_id
      AND f.system_purpose IS NULL
-     AND (f.fund_kind <> 'organization'
-          OR (f.is_active IS TRUE AND f.public_visibility <> 'hidden'))
+     AND f.is_active IS TRUE
+     AND (f.fund_kind <> 'organization' OR f.public_visibility <> 'hidden')
      AND (f.missionary_id IS NULL OR (p.id IS NOT NULL AND p.do_not_publish IS FALSE))
      AND p_tenant_id = authz.current_tenant_id()
      AND authz.assignment_holds('web_studio.edit');
@@ -886,8 +925,9 @@ BEGIN
     SELECT f.id FROM public.funds AS f
      WHERE f.tenant_id = p_release.tenant_id
        AND f.id = ANY (v_ids)
-       AND f.fund_kind = 'organization'
-       AND (f.is_active IS NOT TRUE OR f.public_visibility = 'hidden')
+       AND f.fund_kind <> 'system'
+       AND (f.is_active IS NOT TRUE
+            OR (f.fund_kind = 'organization' AND f.public_visibility = 'hidden'))
   );
 END;
 $$;
