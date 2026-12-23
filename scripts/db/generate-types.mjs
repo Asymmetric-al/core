@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 import { POSTGRES_IMAGE } from "../api-contract/stack.mjs";
+import { HOSTED_LIKE_INITDB_ARGS } from "../lib/database-locale.mjs";
 import { formatSource } from "../lib/format-source.mts";
 import { sqlArgumentRules } from "./sql-argument-rules.mts";
 import { acceptSqlNullArguments } from "./sql-null-arguments.mts";
@@ -184,6 +185,8 @@ export async function replayPublicSchema(run = execute) {
           "127.0.0.1::5432",
           "--env",
           "POSTGRES_DB=asymmetrical_test",
+          "--env",
+          `POSTGRES_INITDB_ARGS=${HOSTED_LIKE_INITDB_ARGS}`,
           "--env",
           "POSTGRES_PASSWORD",
           local.split(/\s+/).includes(digest) ? digest : POSTGRES_IMAGE,

@@ -3,8 +3,6 @@ export {
   type ContributionActionAvailability,
 } from "./action-availability";
 
-export { executeContributionAction } from "./actions";
-
 export {
   parseContributionCommand,
   serializeContributionCommand,
@@ -12,7 +10,6 @@ export {
 } from "./command";
 
 export {
-  assertCanDecideCorrectionRequest,
   correctionRequiresApproval,
   resolveCorrectionApprovalPolicy,
   type CorrectionApprovalOwnershipMode,
@@ -106,16 +103,13 @@ export {
   type ContributionProviderProof,
   type ContributionReceiptDeliveryView,
   type ContributionViewerProjectionOptions,
-  type ProjectContributionDetailOptions,
   type ViewerProjectedContributionDetail,
 } from "./viewer-projection";
 
 export type {
-  ContributionActionDependencies,
   ContributionActionPolicy,
   ContributionActionResult,
   ContributionActionType,
-  ContributionCorrectionRecordInput,
   ContributionOperationAuditEventInput,
   ContributionOperationOrganizationSettings,
   ContributionOperationUserPreferences,
@@ -124,7 +118,6 @@ export type {
   ContributionReasonMode,
   ContributionRiskLevel,
   ContributionSourceSurface,
-  ExecuteContributionActionInput,
 } from "./types";
 
 export {

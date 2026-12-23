@@ -800,7 +800,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows["public.contribution_approval_policies"]).toEqual([
           expect.objectContaining({
             tenant_id: tenant,
-            ownership_mode: "no_approval_required",
+            ownership_mode: "one_approver",
           }),
         ]);
         expect(rows["public.membership_invitations"]).toEqual([

@@ -20,13 +20,11 @@ import {
   it,
   vi,
 } from "vitest";
-import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import {
   describePostingCommandRefusal,
   isStaleContributionErrorMessage,
   RETURNED_GIFT_MESSAGE,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
@@ -554,51 +552,6 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     expect(getAdminClient).not.toHaveBeenCalled();
   });
 
-  it("refuses executeDonorRelink when expectedRevision does not match the current canonical contribution revision", async () => {
-    const relinkSpy = vi.fn().mockResolvedValue({
-      before: { donorId: OLD_DONOR_ID },
-      after: { donorId: NEW_DONOR_ID },
-    });
-
-    await expect(
-      executeContributionAction({
-        tenantId: TENANT_ID,
-        actorProfileId: PROFILE_ID,
-        actorPermissions: ["finance:manage_contributions"],
-        actorCapabilities: [
-          "contributions.apply_corrections",
-          "contributions.view_detail",
-        ],
-        approvalPolicy: {
-          ownershipMode: "no_approval_required",
-          suppressedGates: [],
-          strongerApprovalCategories: [],
-          reminderHours: 24,
-          escalationHours: 72,
-        },
-        sourceSurface: "contribution_hub",
-        contributionId: DONATION_ID,
-        command: parseContributionCommand("donor_relink", {
-          donorId: NEW_DONOR_ID,
-        }),
-        reason: "Merged duplicate donor",
-        confirmationToken: "confirm-relink",
-        expectedRevision: "stale-revision-from-page",
-        dependencies: {
-          loadContributionDetail: vi.fn().mockResolvedValue({
-            id: DONATION_ID,
-            revision: "newer-revision-in-db",
-          }),
-          relinkDonor: relinkSpy,
-          createCorrectionRecord: vi.fn().mockResolvedValue("corr-1"),
-          appendAuditEvent: vi.fn().mockResolvedValue("audit-1"),
-        },
-      }),
-    ).rejects.toMatchObject({ status: 409 });
-
-    expect(relinkSpy).not.toHaveBeenCalled();
-  });
-
   it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5) (D-18, AL-2681: the route reads the gift on the caller's session, so the session stub now serves the detail tables)", async () => {
     for (const refusal of ALL_REFUSAL_CASES) {
       const tables = tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT });
@@ -707,5 +660,80 @@ describe("AL-2671 FR-01: a gift whose date is not resolved yet is refused in pla
         "This gift's date cannot be set because no payment record says when it was paid. Check the payment with the payment provider before posting.",
       stale: false,
     });
+  });
+});
+
+describe("AL-2671 FR-103: an approval refused because the gift is already posted", () => {
+  const PATTERNS_IN_TABS_OPENED_BEFORE_THE_NEW_WORDS = [
+    /changed since you loaded/i,
+    /another person changed this gift/i,
+    /another person already posted this gift/i,
+    /can no longer be relinked/i,
+    /already been refunded, voided, or closed/i,
+  ];
+
+  const WORDS_OF_A_SERVER_NOT_YET_REPLACED =
+    "Another person already posted this gift. Refresh the detail to view the posted gift.";
+
+  beforeEach(() => {
+    useSession(
+      tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT }),
+      vi.fn().mockResolvedValue({
+        data: null,
+        error: { code: "23514", message: "staged_gift_already_posted" },
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    const rejected = transportFailures.splice(0);
+
+    if (rejected.length > 0) {
+      throw new AggregateError(rejected, "Unexpected offline request");
+    }
+  });
+
+  async function approveAnAlreadyPostedGift() {
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
+      idempotencyKey: IDEMPOTENCY_KEY,
+      payload: {},
+    });
+
+    const { error } = errorAnswer.parse(await response.json());
+
+    return { status: response.status, words: error ?? "" };
+  }
+
+  it("says the gift is posted and to refresh, and names nobody, because the same person may have posted it (red: Another person already posted this gift)", async () => {
+    const { status, words } = await approveAnAlreadyPostedGift();
+
+    expect(status).toBe(409);
+    expect(words).toMatch(/already posted/i);
+    expect(words).toMatch(/refresh/i);
+    expect(words).not.toMatch(/person|someone|somebody|colleague|else/i);
+  });
+
+  it("is read as a stale gift by a tab opened before the new words and by a new tab, so both refresh", async () => {
+    const { words } = await approveAnAlreadyPostedGift();
+
+    expect(words).not.toBe(WORDS_OF_A_SERVER_NOT_YET_REPLACED);
+    expect(
+      PATTERNS_IN_TABS_OPENED_BEFORE_THE_NEW_WORDS.some((pattern) =>
+        pattern.test(words),
+      ),
+    ).toBe(true);
+    expect(isStaleContributionErrorMessage(words)).toBe(true);
+  });
+
+  it("a new tab still reads the old words of a server not yet replaced as a stale gift", () => {
+    expect(
+      isStaleContributionErrorMessage(WORDS_OF_A_SERVER_NOT_YET_REPLACED),
+    ).toBe(true);
   });
 });

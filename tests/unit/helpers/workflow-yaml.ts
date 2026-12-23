@@ -338,6 +338,8 @@ const runtime = z
   })
   .parse(globalThis);
 
+const parsedSources = new Map<string, string>();
+
 /** Parse workflow YAML text with Bun's YAML parser (in-process under Bun, else via `bun`). */
 export function parseWorkflowSource(
   source: string,
@@ -348,22 +350,29 @@ export function parseWorkflowSource(
   if (runtime.Bun?.YAML) {
     document = runtime.Bun.YAML.parse(source);
   } else {
-    const result = spawnSync(
-      "bun",
-      [
-        "-e",
-        "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
-      ],
-      { encoding: "utf-8", input: source },
-    );
+    let parsed = parsedSources.get(source);
 
-    if (result.status !== 0) {
-      throw new Error(
-        `${label}: Bun YAML parse failed: ${result.stderr || result.stdout}`,
+    if (parsed === undefined) {
+      const result = spawnSync(
+        "bun",
+        [
+          "-e",
+          "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
+        ],
+        { encoding: "utf-8", input: source },
       );
+
+      if (result.status !== 0) {
+        throw new Error(
+          `${label}: Bun YAML parse failed: ${result.stderr || result.stdout}`,
+        );
+      }
+
+      parsed = result.stdout;
+      parsedSources.set(source, parsed);
     }
 
-    document = JSON.parse(result.stdout);
+    document = JSON.parse(parsed);
   }
 
   if (!isWorkflowDocument(document, label)) {
@@ -772,7 +781,7 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
     "name:Verify tenant isolation (real stack)": {
       index: 16,
-      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
+      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts",
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify authz EXECUTE grants (real stack)": {

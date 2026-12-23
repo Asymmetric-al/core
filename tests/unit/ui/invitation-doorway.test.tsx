@@ -64,6 +64,8 @@ describe("InvitationDoorway", () => {
     });
     expect(window.location.pathname).toBe(`/invite/${SELECTOR}`);
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/your signed-in account/i)).toBeNull();
+    expect(screen.getByText(/invited email address/i)).toBeTruthy();
 
     const button = screen.getByRole("button", { name: /accept invitation/i });
     expect(button).toHaveProperty("disabled", false);
@@ -93,6 +95,23 @@ describe("InvitationDoorway", () => {
     });
   });
 
+  it.each(["Mission Control", "Missionary Workspace"] as const)(
+    "directs new %s users to request an emailed invitation without looking up an account",
+    (surfaceName) => {
+      window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
+      render(
+        <InvitationDoorway selector={SELECTOR} surfaceName={surfaceName} />,
+      );
+
+      expect(
+        screen.getByText(/verified the invited email address/i).textContent,
+      ).toMatch(
+        /ask the person who invited you for a new invitation by email/i,
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
   it("disables acceptance when the verifier fragment is absent", async () => {
     window.history.replaceState(null, "", `/invite/${SELECTOR}`);
     render(
@@ -104,6 +123,8 @@ describe("InvitationDoorway", () => {
     });
     const button = screen.getByRole("button", { name: /accept invitation/i });
     expect(button).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
+    expect(screen.queryByText(/invited email address/i)).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -151,9 +172,13 @@ describe("InvitationDoorway", () => {
     fireEvent.click(button);
     await waitFor(() => {
       expect(
-        screen.getByRole("link", { name: /sign in/i }).getAttribute("href"),
+        screen.getByRole("link", { name: "Sign in" }).getAttribute("href"),
       ).toBe(`/login?next=${encodeURIComponent(`/invite/${SELECTOR}`)}`);
     });
+    expect(screen.getAllByText(/invited email address/i)).toHaveLength(1);
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /reopen your full invitation link/i,
+    );
 
     fireEvent.click(button);
     await waitFor(() => {

@@ -93,8 +93,8 @@ const GivingChart = dynamic<{
   currency: string | null | undefined;
 }>(
   async () => {
-    const { Bar, BarChart, CartesianGrid, XAxis, YAxis } =
-      await import("recharts");
+    const [{ Bar, BarChart, CartesianGrid, XAxis, YAxis }, { GroupAxisLabel }] =
+      await Promise.all([import("recharts"), import("./group-axis-label")]);
 
     function GivingChartInner({
       title,
@@ -128,6 +128,7 @@ const GivingChart = dynamic<{
               <YAxis
                 type="category"
                 dataKey="label"
+                tick={GroupAxisLabel}
                 tickLine={false}
                 axisLine={false}
                 width={150}
@@ -156,8 +157,8 @@ const GivingChart = dynamic<{
 
 const DonorsChart = dynamic<{ title: string; data: DonorsByFundPoint[] }>(
   async () => {
-    const { Bar, BarChart, CartesianGrid, XAxis, YAxis } =
-      await import("recharts");
+    const [{ Bar, BarChart, CartesianGrid, XAxis, YAxis }, { GroupAxisLabel }] =
+      await Promise.all([import("recharts"), import("./group-axis-label")]);
 
     function DonorsChartInner({
       title,
@@ -187,6 +188,7 @@ const DonorsChart = dynamic<{ title: string; data: DonorsByFundPoint[] }>(
               <YAxis
                 type="category"
                 dataKey="label"
+                tick={GroupAxisLabel}
                 tickLine={false}
                 axisLine={false}
                 width={150}

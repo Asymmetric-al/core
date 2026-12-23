@@ -159,12 +159,22 @@ describe("admin/contribution-shared/filters", () => {
     ).toBe(false);
   });
 
+  it.each(["failed", "blocked"] as const)(
+    "keeps a %s CRM post searchable as history without flagging the gift",
+    (crmPostStatus) => {
+      const row = { shared: sharedFields({ crmPostStatus }) };
+
+      expect(
+        matchesSharedContributionFilter(row, {
+          id: "crm_post_state",
+          value: crmPostStatus,
+        }),
+      ).toBe(true);
+      expect(hasSharedContributionIssue(row)).toBe(false);
+    },
+  );
+
   it("composes compact issue filters from the shared definitions", () => {
-    expect(
-      hasSharedContributionIssue({
-        shared: sharedFields({ crmPostStatus: "failed" }),
-      }),
-    ).toBe(true);
     expect(
       hasSharedContributionIssue({
         shared: sharedFields({ recurringLinkState: "provider_only" }),

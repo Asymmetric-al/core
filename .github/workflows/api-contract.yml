@@ -2,9 +2,10 @@ name: API Contract
 
 # API contract check (#2708, openspec/changes/add-api-contract-verification).
 # A required status check on develop (owner ruling 2026-12-03). It reports on
-# every pull request and runs in the merge queue and on develop pushes. A
-# same-repository pull request skips the job, which the merge queue runs on
-# the commit that lands (AL-3450, docs/ci.md).
+# every pull request and runs in the merge queue, on the commit that lands. So
+# a same-repository pull request skips the job (AL-3450) and the push to
+# develop does not start it again (AL-3537, docs/ci.md); develop-landed.yml
+# dispatches it for a commit the queue did not test.
 #
 # Builds the database the way ci-integration.yml's migrate job does (plain
 # Postgres 17, compat bootstrap, every migration, the demo seed), serves it
@@ -24,8 +25,6 @@ name: API Contract
 on:
   workflow_dispatch:
   pull_request:
-  push:
-    branches: [develop]
   merge_group:
     types: [checks_requested]
 
@@ -64,6 +63,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -79,6 +79,10 @@ jobs:
         run: |
           echo "fork PRs need a maintainer to run CI"
           exit 1
+      # PostgREST listens on 54401. Linux may give that port to an outgoing
+      # download first, and then PostgREST cannot start (AL-3537).
+      - name: Reserve PostgREST's port
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54401
       # Rule: the registry token is never on disk, in the environment or on a
       # command line while code from the pull request runs. So this step comes
       # before checkout, runs no repository code, calls tools by absolute path,

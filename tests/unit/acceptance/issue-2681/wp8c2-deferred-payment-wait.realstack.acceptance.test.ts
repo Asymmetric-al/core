@@ -16,6 +16,7 @@ import {
   IN_MIGRATE_JOB,
   blockedBy,
   claimEvent,
+  endClean,
   giftOf,
   inTx,
   pay,
@@ -58,7 +59,7 @@ const {
 describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   it.each(["refund", "dispute"] as const)(
     "permits one recovery for an old %s claim when stage processing precedes the claim but commit order is unknown",

@@ -3,7 +3,14 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, asRole, compareText } from "./harness";
+import { jsonInstant } from "../shared/json-instant";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asRole,
+  compareText,
+  keepAs,
+} from "./harness";
 import {
   readRequiredRow,
   readRow,
@@ -142,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const as = asRole(db, id);
+    const keep = keepAs(db, id);
 
     async function call(who: (typeof PEOPLE)[number], sql: string) {
       const out = await as(
@@ -256,7 +264,7 @@ describe.skipIf(!ADMIN_URL)(
         [party, id.T],
       );
       await db.query(
-        "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
+        "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id, created_at, updated_at) values ($1, $2, $3, $2, '2026-07-01T00:00:00Z', '2026-07-01T00:00:00Z')",
         [key("careWorker"), id.T, party],
       );
     };
@@ -352,19 +360,21 @@ describe.skipIf(!ADMIN_URL)(
             `commitment:${id.pledge}`,
           ].sort(),
         );
+        const seededAt = await jsonInstant(db, "2026-08-18T12:00:00Z");
+
         expect(byId[`person:${jordan}`]).toEqual({
           authorityLabel: "Asym CRM",
           authorityScope: "crm_relationship",
           commitmentAmountCents: null,
           commitmentCurrency: null,
           commitmentFrequency: null,
-          createdAt: "2026-08-18T12:00:00+00:00",
+          createdAt: seededAt,
           dedupeKey: "person:jordan-lee",
           displayName: "Jordan Lee",
           donorId: jordan,
           domain: "people",
           id: `person:${jordan}`,
-          lastActivityAt: "2026-08-18T12:00:00+00:00",
+          lastActivityAt: seededAt,
           location: null,
           memberCount: null,
           primaryContactName: null,
@@ -375,7 +385,7 @@ describe.skipIf(!ADMIN_URL)(
           sourceSystem: "Asym CRM",
           status: null,
           tenantId: id.T,
-          updatedAt: "2026-08-18T12:00:00+00:00",
+          updatedAt: seededAt,
         });
         expect(byId[`household:${pat}`]).toMatchObject({
           displayName: "Pat Rivera Household",
@@ -500,61 +510,86 @@ describe.skipIf(!ADMIN_URL)(
         expect(pledges.report).toEqual(page.report);
       }));
 
-    it("care: a non-care caller's whole response is the same before and after care activity is added, every care number 0; a care reader sees non-sensitive activity and the sensitive counted, whatever the letter case of the care words (fix round F6; red: a capitalised or mixed-case title is listed)", () =>
+    it("care: nobody sees Member Care here, the care reader included: adding care activity of every kind and marking the worker for attention changes no row, date, count, total, filter answer or page length (AL-2899 criterion 3; red: the care reader gets a row)", () =>
       tx(async () => {
-        await donor("Jordan Lee");
+        await donor("Jordan Lee", { spouse: "Alex Lee" });
+        await donor("Check Point Church", { type: "church" });
+        await pledge({ frequency: "monthly" });
         await careWorker();
 
+        const capture = async (who: (typeof PEOPLE)[number]) => ({
+          all: await relationships(who),
+          activity: await relationships(who, { domains: ["activity"] }),
+          people: await relationships(who, { domains: ["people"] }),
+          search: await relationships(who, { search: "check" }),
+          careSearch: await relationships(who, { search: "member care" }),
+          byDomain: await relationships(who, { sort: "domain" }),
+          firstPage: await relationships(who, { limit: 2 }),
+          lastPage: await relationships(who, { limit: 2, offset: 4 }),
+        });
+
         const before = {
-          all: await relationships("staff"),
-          activity: await relationships("staff", { domains: ["activity"] }),
-          search: await relationships("staff", { search: "check" }),
-          admin: await relationships("admin"),
+          care: await capture("care"),
+          admin: await capture("admin"),
+          staff: await capture("staff"),
         };
 
         await care("check_in", "Weekly check-in", "Follow-up call");
-        await care("pastoral_note", "Pastoral note", "Confidential");
-        await care(
-          "crisis_intervention",
-          "Crisis intervention",
-          "Confidential crisis details",
-        );
-        await care("in_person_visit", "A private conversation");
         await care("video_call", "Scared of flying");
-        await care("check_in", "Private Visit", "Capitalised");
-        await care("check_in", "A PasToral call", "Mixed case");
-        expect({
-          all: await relationships("staff"),
-          activity: await relationships("staff", { domains: ["activity"] }),
-          search: await relationships("staff", { search: "check" }),
-          admin: await relationships("admin"),
-        }).toEqual(before);
-        expect(before.all.report).toMatchObject({
-          excludedCareActivityCount: 0,
-          recentActivityCount: 0,
-          domainCounts: { activity: 0 },
-        });
+        await care("in_person_visit", "A private conversation");
+        await care("pastoral_note", "Pastoral note", "Confidential");
+        await care("crisis_intervention", "Crisis intervention");
+        await care("care_plan_update", "Care plan");
 
-        const reader = await relationships("care", { domains: ["activity"] });
-        expect(reader.rows.map((r) => r.displayName)).toEqual([
-          "Weekly check-in",
-        ]);
-        expect(reader.rows[0]).toMatchObject({
-          authorityLabel: "Asym member care",
-          authorityScope: "member_care",
-          sourceSystem: "Asym member care",
-          secondaryLabel: "Follow-up call",
-          relationshipKind: "check_in",
-          updatedAt: "2026-08-02T00:00:00+00:00",
-        });
-        expect(JSON.stringify(reader)).not.toMatch(
-          /Confidential|private conversation|Scared|Capitalised|Mixed case/i,
+        const careReader = {
+          sub: "care",
+          headers: {
+            "x-asym-tenant": readText(id.T),
+            "x-asym-assignment": readText(id["m:care"]),
+          },
+        };
+
+        const marked = await keep(
+          "authenticated",
+          careReader,
+          `select id from public.set_manual_attention_flag('${id.careWorker}', true)`,
         );
-        expect(reader.report).toMatchObject({
-          excludedCareActivityCount: 6,
-          recentActivityCount: 1,
-        });
+
+        expect(marked.code, marked.message).toBeNull();
+        expect(marked.rows).toEqual([{ id: id.careWorker }]);
+
+        const held = await as(
+          "authenticated",
+          careReader,
+          `select id from public.member_care_activities where tenant_id = '${id.T}'`,
+        );
+
+        expect(held.code, held.message).toBeNull();
+        expect(held.rows).toHaveLength(6);
+
+        expect({
+          care: await capture("care"),
+          admin: await capture("admin"),
+          staff: await capture("staff"),
+        }).toEqual(before);
+
+        for (const answers of Object.values(before)) {
+          expect(answers.all.totalCount).toBe(5);
+          expect(answers.firstPage.rows).toHaveLength(2);
+          expect(answers.lastPage.rows).toHaveLength(1);
+          expect(answers.activity).toMatchObject({ rows: [], totalCount: 0 });
+          expect(answers.careSearch).toMatchObject({ rows: [], totalCount: 0 });
+        }
       }));
+
+    it("care: the CRM functions do not name a member care table (AL-2899 criterion 3; red: crm_relationships_page reads member_care_activities)", async () => {
+      const r = await db.query(
+        `select p.oid::regprocedure::text fn from pg_proc p
+          where p.pronamespace = 'public'::regnamespace and p.proname like 'crm\\_%' and p.prosrc ~* 'member_care'`,
+      );
+
+      expect(r.rows).toEqual([]);
+    });
 
     it("counts only active pledges toward commitments whatever the status spelling, states each as a monthly equivalent, counts unknown frequencies and keeps currencies apart, ordered by currency", () =>
       tx(async () => {

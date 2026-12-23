@@ -9,12 +9,7 @@ import { assert, describe, expect, it } from "vitest";
 import { memberRow } from "../../../../fixtures/fake-service-client";
 import { contributionListRows } from "./organization-funds-fixture";
 
-import {
-  createContributionCorrectionRecord,
-  loadContributionDetailFromSupabase,
-} from "../../../../../packages/api/src/admin/contribution-operations/store";
-
-import type { ContributionCorrectionRecordInput } from "../../../../../packages/api/src/admin/contribution-operations/types";
+import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/store";
 
 type QueryResult = {
   data: unknown;
@@ -836,46 +831,6 @@ describe("contribution operations store", () => {
   });
 });
 
-function createCorrectionInsertStub() {
-  const payload = z.object({
-    status: z.string(),
-    applied_at: z.string().nullable(),
-  });
-
-  const inserts: z.infer<typeof payload>[] = [];
-
-  const client = createFakeSupabaseClient(async (input, init) => {
-    const { pathname } = postgrestRequestUrl(input);
-
-    if (
-      pathname !== "/rest/v1/contribution_corrections" ||
-      init?.method !== "POST"
-    ) {
-      throw new Error(`Unexpected correction request: ${pathname}`);
-    }
-
-    inserts.push(await parsePostgrestJsonBody(init, payload));
-
-    return Response.json({ id: "correction-1" });
-  });
-
-  return { client, inserts };
-}
-
-function correctionRecordInput(
-  overrides: Partial<ContributionCorrectionRecordInput> = {},
-): ContributionCorrectionRecordInput {
-  return {
-    tenantId: "tenant-1",
-    contributionId: "donation-1",
-    actorProfileId: "profile-1",
-    sourceSurface: "contribution_hub",
-    correctionType: "refund",
-    reason: "Donor requested a refund",
-    ...overrides,
-  };
-}
-
 describe("the detail's history on the caller's session", () => {
   it("merges the gift's staff commands from audit_logs with the operation audit events, newest first", async () => {
     const tenantId = "00000000-0000-4000-8000-000000000001";
@@ -1020,49 +975,4 @@ describe("the detail's history on the caller's session", () => {
       }),
     ).resolves.toMatchObject({ auditEvents: [] });
   });
-});
-
-describe("createContributionCorrectionRecord", () => {
-  it("stamps applied_at for applied corrections (including the default status)", async () => {
-    const explicit = createCorrectionInsertStub();
-    await createContributionCorrectionRecord({
-      supabaseAdmin: explicit.client,
-      correction: correctionRecordInput({ status: "applied" }),
-    });
-
-    const defaulted = createCorrectionInsertStub();
-    await createContributionCorrectionRecord({
-      supabaseAdmin: defaulted.client,
-      correction: correctionRecordInput(),
-    });
-
-    const explicitInsert = explicit.inserts[0];
-    assert.isDefined(explicitInsert);
-    expect(explicitInsert).toMatchObject({ status: "applied" });
-    expect(explicitInsert.applied_at).toBeTypeOf("string");
-
-    const defaultedInsert = defaulted.inserts[0];
-    assert.isDefined(defaultedInsert);
-    expect(defaultedInsert).toMatchObject({ status: "applied" });
-    expect(defaultedInsert.applied_at).toBeTypeOf("string");
-  });
-
-  it.each(["pending", "failed"] as const)(
-    "records %s corrections without an applied_at timestamp",
-    async (status) => {
-      const stub = createCorrectionInsertStub();
-
-      await createContributionCorrectionRecord({
-        supabaseAdmin: stub.client,
-        correction: correctionRecordInput({ status }),
-      });
-
-      // A correction that has not (or never) applied must not carry an
-      // applied timestamp implying finality (#265).
-      expect(stub.inserts[0]).toMatchObject({
-        status,
-        applied_at: null,
-      });
-    },
-  );
 });

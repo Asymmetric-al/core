@@ -4,11 +4,6 @@ import { z } from "zod";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
-import type {
-  MoveConversationResult,
-  RetryFailedBulkMoveResult,
-} from "./move-service";
-
 const moveFailureCodeSchema = z.enum([
   "reason_invalid",
   "conversation_not_found",
@@ -18,42 +13,40 @@ const moveFailureCodeSchema = z.enum([
   "move_failed",
 ]);
 
-const moveConversationResultSchema: z.ZodType<MoveConversationResult> =
-  z.discriminatedUnion("status", [
-    z.object({
-      status: z.literal("moved"),
-      conversationId: z.string(),
-      sourceInboxId: z.string(),
-      destinationInboxId: z.string(),
-      assigneeCleared: z.boolean(),
-    }),
-    z.object({
-      status: z.literal("failed"),
-      conversationId: z.string(),
-      code: moveFailureCodeSchema,
-      message: z.string(),
-    }),
-  ]);
+const moveConversationResultSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("moved"),
+    conversationId: z.string(),
+    sourceInboxId: z.string(),
+    destinationInboxId: z.string(),
+    assigneeCleared: z.boolean(),
+  }),
+  z.object({
+    status: z.literal("failed"),
+    conversationId: z.string(),
+    code: moveFailureCodeSchema,
+    message: z.string(),
+  }),
+]);
 
-const retryFailedBulkMoveResultSchema: z.ZodType<RetryFailedBulkMoveResult> =
-  z.discriminatedUnion("status", [
-    z.object({ status: z.literal("active_retry_in_progress") }),
-    z.object({ status: z.literal("nothing_to_retry") }),
-    z.object({
-      status: z.literal("retried"),
-      batchOperationId: z.string(),
-      moved: z.number(),
-      failed: z.number(),
-      items: z.array(
-        z.object({
-          conversationId: z.string(),
-          status: z.enum(["moved", "failed", "skipped_claimed"]),
-          code: moveFailureCodeSchema.optional(),
-          message: z.string().optional(),
-        }),
-      ),
-    }),
-  ]);
+const retryFailedBulkMoveResultSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("active_retry_in_progress") }),
+  z.object({ status: z.literal("nothing_to_retry") }),
+  z.object({
+    status: z.literal("retried"),
+    batchOperationId: z.string(),
+    moved: z.number(),
+    failed: z.number(),
+    items: z.array(
+      z.object({
+        conversationId: z.string(),
+        status: z.enum(["moved", "failed", "skipped_claimed"]),
+        code: moveFailureCodeSchema.optional(),
+        message: z.string().optional(),
+      }),
+    ),
+  }),
+]);
 
 const moveSchema = z
   .object({
@@ -96,10 +89,6 @@ function assertMoveCommand(error: { code?: string; message?: string } | null) {
   throw new ApiHttpError(500, "Support move command failed.");
 }
 
-/**
- * Explicit audited Support Hub conversation move. Tenant scoping, reason
- * validation, retention rules, markers, and audit live in the move service.
- */
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
     const parsed = moveSchema.safeParse(await ensureJsonBody(request));
