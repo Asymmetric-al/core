@@ -67,7 +67,7 @@ function problemsOf(replacing: boolean, reason: string, accepted: boolean) {
 
   if (replacing && !reason) {
     problems.push({ field: "reason", message: "Say why the rules change." });
-  } else if ([...reason].length > POLICY_REASON_LIMIT) {
+  } else if ((reason.match(/./gsu) ?? []).length > POLICY_REASON_LIMIT) {
     problems.push({
       field: "reason",
       message: `Keep the reason to ${POLICY_REASON_LIMIT} characters or fewer.`,

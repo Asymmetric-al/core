@@ -77,8 +77,14 @@ export const GET = withOperation(
         );
       }
 
-      default: {
+      case "found":
+      case "blocked":
+      case "setup_not_started": {
         return NextResponse.json(answerOf(result), { headers: NO_STORE });
+      }
+
+      default: {
+        return result satisfies never;
       }
     }
   },
@@ -145,8 +151,13 @@ export const POST = withOperation(
         );
       }
 
-      default: {
+      case "applied":
+      case "exact_replay": {
         return NextResponse.json(result, { headers: NO_STORE });
+      }
+
+      default: {
+        return result satisfies never;
       }
     }
   },
