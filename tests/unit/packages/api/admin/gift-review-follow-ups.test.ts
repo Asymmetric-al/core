@@ -20,7 +20,7 @@ const STAFF_READABLE_COLUMNS = new Set([
   "missionary_id",
 ]);
 
-const PAGING = new Set(["select", "order", "limit", "offset"]);
+const PAGING = new Set(["select", "order", "limit", "offset", "or"]);
 
 function unreadableStagedColumns(params: URLSearchParams) {
   return [
@@ -71,6 +71,7 @@ function followUps(
   stagedRows: StagedRow[],
   attention: AttentionRow[] = [],
   failure: { staged?: string; gifts?: string } = {},
+  afterStagedRead: () => void = () => {},
 ) {
   const writes: string[] = [];
   const reads: string[] = [];
@@ -144,21 +145,35 @@ function followUps(
 
     const offset = Number(searchParams.get("offset") ?? "0");
 
+    const cursor =
+      /^\(updated_at\.lt\."([^"]+)",and\(updated_at\.eq\."([^"]+)",id\.gt\.([^)]+)\)\)$/.exec(
+        searchParams.get("or") ?? "",
+      );
+
+    if (searchParams.has("or") && !cursor) {
+      return Response.json({ message: "unknown filter" }, { status: 400 });
+    }
+
     const direction = searchParams.get("order")?.startsWith("updated_at.desc")
       ? -1
       : 1;
 
-    return Response.json(
+    const answer = Response.json(
       stagedRows
         .filter(
           (row) =>
             equals("tenant_id", row.tenant_id) &&
             equals("status", row.status) &&
-            (searchParams.get("fund_id") !== "is.null" || row.fund_id === null),
+            (searchParams.get("fund_id") !== "is.null" ||
+              row.fund_id === null) &&
+            (!cursor ||
+              row.updated_at < String(cursor[1]) ||
+              (row.updated_at === cursor[2] && row.id > String(cursor[3]))),
         )
         .toSorted(
           (left, right) =>
-            direction * left.updated_at.localeCompare(right.updated_at),
+            direction * left.updated_at.localeCompare(right.updated_at) ||
+            Number(left.id > right.id) - Number(left.id < right.id),
         )
         .slice(offset, offset + Number(searchParams.get("limit") ?? "1000"))
         .map((row) => ({
@@ -169,6 +184,10 @@ function followUps(
           updated_at: row.updated_at,
         })),
     );
+
+    afterStagedRead();
+
+    return answer;
   });
 
   return {
@@ -298,6 +317,32 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     ]).read();
 
     expect(items.map((item) => item.id)).toEqual(["staged:waiting"]);
+  });
+
+  it("a gift posted between two pages hides no other gift that waits", async () => {
+    const rows = [
+      ...Array.from({ length: 100 }, (_, index) =>
+        staged(`older${index}`, {
+          intake_format: "legacy_header",
+          updated_at: hour(9),
+        }),
+      ),
+      staged("waiting"),
+      staged("waiting-too"),
+    ];
+
+    const { items } = await followUps(rows, [], {}, () => {
+      const first = rows.find((row) => row.id === "older0");
+
+      if (first) {
+        first.status = "posted";
+      }
+    }).read();
+
+    expect(items.map((item) => item.id)).toEqual([
+      "staged:waiting",
+      "staged:waiting-too",
+    ]);
   });
 
   it("when more than a hundred gifts wait, the most recent hundred are listed", async () => {

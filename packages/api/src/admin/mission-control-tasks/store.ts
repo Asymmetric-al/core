@@ -9,6 +9,7 @@ import {
 } from "./read-model";
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
+import { postgrestQuoted } from "../shared/postgrest-filter-values";
 
 import type { NeedsAttentionItem } from "./read-model";
 import type {
@@ -151,21 +152,29 @@ async function listGiftsUnderReview(input: {
 }): Promise<NeedsAttentionItem[]> {
   const gifts = new Map<string, NeedsAttentionItem>();
 
-  for (
-    let from = 0;
-    gifts.size < NEEDS_ATTENTION_LIMIT;
-    from += NEEDS_ATTENTION_LIMIT
-  ) {
-    const staged = await input.sessionClient
+  let last: { id: string; updated_at: string } | undefined;
+
+  while (gifts.size < NEEDS_ATTENTION_LIMIT) {
+    let query = input.sessionClient
       .from("staged_gifts")
       .select("id, donation_id, review_reason, created_at, updated_at")
       .eq("tenant_id", input.tenantId)
       .eq("status", "needs_review")
       .is("fund_id", null)
-      .is("missionary_id", null)
+      .is("missionary_id", null);
+
+    if (last) {
+      const updatedAt = postgrestQuoted(last.updated_at);
+
+      query = query.or(
+        `updated_at.lt.${updatedAt},and(updated_at.eq.${updatedAt},id.gt.${last.id})`,
+      );
+    }
+
+    const staged = await query
       .order("updated_at", { ascending: false })
       .order("id", { ascending: true })
-      .range(from, from + NEEDS_ATTENTION_LIMIT - 1);
+      .limit(NEEDS_ATTENTION_LIMIT);
 
     if (staged.error) {
       throw new Error(staged.error.message);
@@ -202,6 +211,8 @@ async function listGiftsUnderReview(input: {
     if (page.length < NEEDS_ATTENTION_LIMIT) {
       break;
     }
+
+    last = page.at(-1);
   }
 
   return [...gifts.values()];

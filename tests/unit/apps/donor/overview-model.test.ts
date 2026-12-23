@@ -253,7 +253,7 @@ describe("donor overview", () => {
         donations: [
           donation({
             id: "failed",
-            date: "2026-10-20T15:00:00.000Z",
+            date: new Date(2026, 9, 20, 12).toISOString(),
             dateKind: "started",
             status: "Failed",
             missionary: team,
@@ -440,6 +440,26 @@ describe("givenThisYear completeness", () => {
       paidCount: 1,
       complete: false,
     });
+  });
+
+  it("a payment started last year does not prove a capped list reaches last year", () => {
+    const year = givenThisYear(
+      snapshot({
+        donationsComplete: false,
+        donations: [
+          thisYear("a"),
+          donation({
+            id: "b",
+            date: "2025-12-31",
+            dateKind: "started",
+            status: "Processing",
+          }),
+        ],
+      }),
+      NOW,
+    );
+
+    expect(year).toMatchObject({ complete: false });
   });
 
   it("is complete when a capped list already reaches last year", () => {

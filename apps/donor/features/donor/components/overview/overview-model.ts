@@ -411,7 +411,11 @@ export function givenThisYear(
   // proves every gift from this year is already in it.
   const complete =
     snapshot.donationsComplete !== false ||
-    donations.some((gift) => makeDisplayDate(gift.date).getFullYear() < year);
+    donations.some(
+      (gift) =>
+        gift.dateKind !== "started" &&
+        makeDisplayDate(gift.date).getFullYear() < year,
+    );
 
   // A partly refunded gift stays Paid; count what the donor still gave, and
   // leave out a gift refunded in full.

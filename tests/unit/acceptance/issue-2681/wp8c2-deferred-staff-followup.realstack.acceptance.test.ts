@@ -93,7 +93,6 @@ function answerGiftsUnderReview(who: Staff, params: Record<string, string>) {
     fund_id: "is.null",
     missionary_id: "is.null",
     order: "updated_at.desc,id.asc",
-    offset: "0",
     limit: "100",
   });
 
