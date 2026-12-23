@@ -144,6 +144,7 @@ export interface EveApprovalBudgetAdminView {
 export interface EvePolicyConsultResult {
   actionId: string;
   artifactId?: string;
+  consumedApprovalId?: string;
   decision: Exclude<EvePolicyDecision, "override">;
   reason: EvePolicyDecisionReason;
   retryAfterSeconds?: number;

@@ -102,6 +102,7 @@ export type DonorPortalSnapshot = {
     preferredLanguage: string;
     doNotContact: boolean;
     doNotEmail: boolean;
+    newsOptOut: boolean;
     givingPreferences: JsonObject;
     address: DonorPortalAddress | null;
     stripeCustomerConfigured: boolean;
@@ -172,7 +173,7 @@ export type DonorPortalPatch = {
   defaultUpdateFrequency?: string | null;
   preferredLanguage?: string;
   doNotContact?: boolean;
-  doNotEmail?: boolean;
+  newsOptOut?: boolean;
   givingPreferences?: JsonObject;
   address?: Partial<DonorPortalAddress> | null;
 };
@@ -281,6 +282,7 @@ const donorPortalSnapshotSchema: z.ZodType<DonorPortalSnapshot> = z.looseObject(
         preferredLanguage: z.string(),
         doNotContact: z.boolean(),
         doNotEmail: z.boolean(),
+        newsOptOut: z.boolean(),
         givingPreferences: jsonObjectSchema,
         address: addressSchema.nullable(),
         stripeCustomerConfigured: z.boolean(),
@@ -471,7 +473,8 @@ export function applyCommittedDonorPortalPatch(
           : patch.defaultUpdateFrequency,
       preferredLanguage: patch.preferredLanguage ?? donor.preferredLanguage,
       doNotContact: patch.doNotContact ?? donor.doNotContact,
-      doNotEmail: patch.doNotEmail ?? donor.doNotEmail,
+      doNotEmail: patch.newsOptOut === false ? false : donor.doNotEmail,
+      newsOptOut: patch.newsOptOut ?? donor.newsOptOut,
       givingPreferences:
         patch.givingPreferences === undefined
           ? donor.givingPreferences

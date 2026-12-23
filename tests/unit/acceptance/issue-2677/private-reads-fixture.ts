@@ -35,10 +35,12 @@ const ids = {
   workerRecord: randomUUID(),
   otherWorkerRecord: randomUUID(),
   fund: randomUUID(),
+  awaitingFund: randomUUID(),
   entity: randomUUID(),
   donation: randomUUID(),
   legacyDonation: randomUUID(),
   staged: randomUUID(),
+  awaiting: randomUUID(),
   posted: randomUUID(),
   corrected: randomUUID(),
   correctedLine: randomUUID(),
@@ -357,6 +359,33 @@ async function seedGifts(db: pg.Client) {
     is_initial: "false",
     line_number: "1",
   });
+  await insertRow(db, "funds", {
+    ...tenant,
+    id: quoted("awaitingFund"),
+    name: "'Reveal Awaiting Fund'",
+    fund_kind: "'organization'",
+    legal_entity_id: quoted("entity"),
+  });
+  await insertRow(db, "staged_gifts", {
+    ...tenant,
+    ...money,
+    id: quoted("awaiting"),
+    donor_id: quoted("donorRecord"),
+    intake_format: "'line_based'",
+    legal_entity_id: quoted("entity"),
+    status: "'needs_review'",
+  });
+  await insertRow(db, "staged_gift_allocations", {
+    ...tenant,
+    staged_gift_id: quoted("awaiting"),
+    amount: `${GIFT_CENTS}`,
+    intake_format: "'line_based'",
+    legal_entity_id: quoted("entity"),
+    fund_id: quoted("awaitingFund"),
+    is_fee_cover: "false",
+    is_initial: "false",
+    line_number: "1",
+  });
   await insertRow(db, "staged_gift_holds", {
     ...tenant,
     staged_gift_id: quoted("staged"),
@@ -605,6 +634,8 @@ async function seedMessages(db: pg.Client) {
 
   await insertRow(db, "audit_logs", {
     ...tenant,
+    action: "'staged_gift_posted'",
+    resource_id: quoted("staged"),
     details: `'{"amount":${GIFT_CENTS}}'::jsonb`,
   });
   await insertRow(db, "notification_queue", {

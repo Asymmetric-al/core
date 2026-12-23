@@ -221,6 +221,7 @@ describe.skipIf(!ADMIN_URL)("what the donor receives in return", () => {
           ["int8", (name: string) => `${name} + 1`],
           ["text", (name: string) => `coalesce(${name}, '') || 'x'`],
           ["timestamptz", (name: string) => `${name} + interval '1 day'`],
+          ["jsonb", (name: string) => `${name} || '{"changed":true}'`],
         ]);
 
         expect(facts.map(({ name }) => name)).toEqual(

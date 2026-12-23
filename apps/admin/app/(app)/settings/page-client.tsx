@@ -14,6 +14,7 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import {
+  BookOpen,
   ChevronRight,
   CreditCard,
   Landmark,
@@ -41,6 +42,14 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Staff and missionaries in this organization, their roles and invitations.",
         href: "/settings/teams",
         icon: Users,
+      },
+      {
+        title: "Starting guide",
+        description:
+          "One short guide missionaries can read under Resources, when you offer it.",
+        href: "/settings/starting-guide",
+        icon: BookOpen,
+        requiredCapability: "workspace_guide.manage",
       },
     ],
   },
@@ -71,7 +80,7 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
       {
         title: "Funds",
         description:
-          "Your organization's own funds, what donors see about each, and the shortcuts staff use.",
+          "Every fund a gift can name, what donors see about your organization’s own funds, and the shortcuts staff use.",
         href: "/settings/funds",
         icon: Landmark,
         requiredCapability: "contributions.manage_settings",

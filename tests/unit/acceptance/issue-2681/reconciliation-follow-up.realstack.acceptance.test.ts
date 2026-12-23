@@ -391,9 +391,9 @@ describe.skipIf(!ADMIN_URL)(
             fn === "money_due_work"
               ? await db.query(
                   `SELECT coalesce(jsonb_agg(to_jsonb(w)), '[]'::jsonb) AS r
-                     FROM public.money_due_work($1) AS w
-                    WHERE w.kind = 'account' AND w.id = ANY($2::uuid[])`,
-                  [1000, accounts],
+                     FROM public.money_due_work(NULL) AS w
+                    WHERE w.kind = 'account' AND w.id = ANY($1::uuid[])`,
+                  [accounts],
                 )
               : await db.query(
                   `SELECT public.${fn}(${Object.keys(args)

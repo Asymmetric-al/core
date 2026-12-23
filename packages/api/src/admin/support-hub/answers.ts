@@ -179,7 +179,9 @@ export const supportReportsAnswer = z.object({
   messages: z.array(messageRow),
 });
 
-export const supportAgentsAnswer = z.object({ agents: z.array(agentRow) });
+export const supportAgentsAnswer = z.object({
+  agents: z.array(agentRow.extend({ userId: z.string().nullish() })),
+});
 
 export const supportTeamsAnswer = z.object({ teams: z.array(teamRow) });
 

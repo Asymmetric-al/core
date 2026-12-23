@@ -51,6 +51,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+const OWN_FUND_ALIAS = "Partners in the north";
 const AUTO_POST = "SELECT public.auto_post_staged_gift($1::uuid) AS r";
 
 const APPROVE =
@@ -421,7 +422,7 @@ describe.skipIf(!ADMIN_URL)(
           withTwoSessions(async (a, b, fx) => {
             const admin = await staff(db, fx.A, "admin");
             const manager = await staff(db, fx.A, "finance");
-            const w = await worker(db, fx.A, "standard");
+            const w = await worker(db, fx.A, "standard", OWN_FUND_ALIAS);
 
             const party = readRow(
               (
@@ -500,7 +501,7 @@ describe.skipIf(!ADMIN_URL)(
             const admin = await staff(db, fx.A, "admin");
             const manager = await staff(db, fx.A, "finance");
 
-            const w = await worker(db, fx.A, "standard");
+            const w = await worker(db, fx.A, "standard", OWN_FUND_ALIAS);
 
             const party = readRow(
               (
@@ -701,7 +702,8 @@ describe.skipIf(!ADMIN_URL)(
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
           await settingOn(adminA);
-          const workerA = await worker(db, fx.A, "standard");
+
+          const workerA = await worker(db, fx.A, "standard", OWN_FUND_ALIAS);
 
           const party = readText(
             readRow(

@@ -1025,6 +1025,46 @@ describe("Contributions hub grid column fit", () => {
     expect(grid().textContent).not.toMatch(/individual/i);
   });
 
+  it("offers staff without provider actions every other column, and no Transaction ID", async () => {
+    renderHub([
+      makeMobileContribution({
+        donorName: "Kenji Nakamura",
+        transactionId: null,
+      }),
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    await screen.findByRole("menuitemcheckbox", { name: "Entry method" });
+    expect(
+      screen.queryByRole("menuitemcheckbox", { name: "Transaction ID" }),
+    ).toBeNull();
+  });
+
+  it("offers staff with provider actions the Transaction ID column, and shows it on choice", async () => {
+    renderHub(
+      [
+        makeMobileContribution({
+          donorName: "Kenji Nakamura",
+          transactionId: "pi_kenji",
+        }),
+      ],
+      { canUseProviderActions: true },
+    );
+    expect(headerCell("transactionId")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+
+    const option = await screen.findByRole("menuitemcheckbox", {
+      name: "Transaction ID",
+    });
+
+    await act(async () => {
+      fireEvent.click(option);
+    });
+    await waitFor(() => expect(headerCell("transactionId")).toBeTruthy());
+    expect(within(grid()).getByText("pi_kenji")).toBeTruthy();
+  });
+
   it("pins the donor and the row actions when the visible columns overflow", () => {
     renderHub();
     resizePanels(560);

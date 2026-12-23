@@ -38,7 +38,14 @@ function stripe() {
   );
 }
 
-type Action = "list" | "live" | "amount" | "cancel" | "setup" | "confirm";
+type Action =
+  | "list"
+  | "live"
+  | "amount"
+  | "cancel"
+  | "skip"
+  | "setup"
+  | "confirm";
 
 const SUSPENDED_DONOR = {
   readAuth: async (request?: Request) =>
@@ -148,6 +155,7 @@ function route(action: Action, ports?: typeof SUSPENDED_DONOR) {
 export const getDonorRecurring = route("list");
 export const changeRecurringAmount = route("amount");
 export const cancelRecurring = route("cancel");
+export const skipRecurringGift = route("skip");
 export const setupRecurringCard = route("setup");
 export const confirmRecurringCard = route("confirm");
 export const getSuspendedDonorRecurring = route("live", SUSPENDED_DONOR);

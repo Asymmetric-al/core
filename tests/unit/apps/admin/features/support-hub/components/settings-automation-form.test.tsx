@@ -112,6 +112,37 @@ describe("Inbox rule editor", () => {
     expect(fetchSupport).not.toHaveBeenCalled();
   });
 
+  it("shows a saved untimed snooze, offers no new one and asks for the hours", async () => {
+    const fetchSupport = renderRule(
+      <AutomationRuleForm
+        rule={{
+          ...rule,
+          conditions: [],
+          actions: [{ kind: "set_status", status: "snoozed" }],
+        }}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Receipt routing v2" },
+    });
+    const status = screen.getByRole("combobox", { name: "Action 1 status" });
+    expect(status.textContent).toContain("Snoozed");
+    fireEvent.click(status);
+    await screen.findByRole("option", { name: "Pending" });
+    expect(screen.queryByRole("option", { name: "Snoozed" })).toBeNull();
+    fireEvent.keyDown(status, { key: "Escape" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save changes", hidden: true }),
+    );
+    expect(
+      screen.getByText("Choose Snooze and enter the number of hours."),
+    ).toBeTruthy();
+    expect(fetchSupport).not.toHaveBeenCalled();
+  });
+
   it("flags a missing name inline instead of only in a toast", () => {
     const fetchSupport = renderRule(
       <AutomationRuleForm

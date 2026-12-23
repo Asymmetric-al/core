@@ -37,6 +37,7 @@ import {
 } from "../../../../../packages/api/src/admin/workers/contract";
 import {
   GET,
+  GET_ALIAS_WARNINGS,
   GET_LEGAL_ENTITIES,
   GET_RECORD,
   GET_UNREVIEWED_COUNT,
@@ -155,6 +156,11 @@ function commandAnswer(
 
 type Answer = { data?: unknown; error?: unknown; count?: number | null };
 
+const PAGED_READS = new Map([
+  ["worker_records", "display_name.asc,assignment_id.asc"],
+  ["worker_alias_warnings", "assignment_id.asc"],
+]);
+
 function stubSession(
   answers: Record<string, Answer | { readPage: (page: number) => Answer }>,
   cap = Number.POSITIVE_INFINITY,
@@ -229,8 +235,8 @@ function stubSession(
 
     if (searchParams.size > 0) {
       if (
-        name !== "worker_records" ||
-        order !== "display_name.asc,assignment_id.asc" ||
+        order === null ||
+        order !== PAGED_READS.get(name) ||
         searchParams.size !== 3
       ) {
         throw new Error(`Unexpected worker query ${searchParams.toString()}`);
@@ -1281,6 +1287,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         p_public_alias: null,
         p_legal_entity_id: null,
         p_reason: "New field worker",
+        p_alias_is_pseudonym: false,
       });
       expect(rpc).toHaveBeenCalledWith("worker_records", {
         p_assignment_id: WORKER,
@@ -1349,6 +1356,274 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       expect(body).toEqual({ error: text, code: errorCode });
     },
   );
+
+  const KNOWN_NAME_REFUSAL = {
+    code: "23514",
+    message:
+      "a name Core already holds for a restricted or high-risk worker is not an alias; the worker needs a public alias",
+    hint: "alias_repeats_known_name",
+  };
+
+  const NOT_CONFIRMABLE_REFUSAL = {
+    code: "23514",
+    message:
+      "this alias cannot be confirmed as a pseudonym; a restricted or high-risk worker needs a public alias",
+    hint: "alias_confirmation_refused",
+  };
+
+  it.each([
+    [
+      "ALIAS_ALREADY_KNOWN",
+      KNOWN_NAME_REFUSAL,
+      "Core already uses this name for the worker, so people may know it. Choose a different alias, or confirm below.",
+    ],
+    [
+      "PSEUDONYM_NOT_CONFIRMABLE",
+      NOT_CONFIRMABLE_REFUSAL,
+      "This name can't be confirmed as a pseudonym. Choose a different alias.",
+    ],
+  ] as const)(
+    "AL-2671: restrict and create answer %s from the refusal's hint, before its message, with the fixed text and none of the database's",
+    async (code, error, text) => {
+      selectWorker("admin");
+      stubSession({
+        worker_records: { data: [row()] },
+        restrict_worker_publication: { error: { ...error, details: SECRET } },
+        create_worker: { error: { ...error, details: SECRET } },
+      });
+
+      const answers = [
+        await POST_RESTRICT(
+          post(`/api/admin/workers/${WORKER}/restrict`, {
+            level: "restricted",
+            alias: "Heron",
+            reason: "Review",
+          }),
+          params(),
+        ),
+        await POST_CREATE(
+          post("/api/admin/workers", {
+            displayName: "Worker Kestrel",
+            legalName: SECRET,
+            level: "restricted",
+            alias: "Heron",
+            reason: "New",
+          }),
+        ),
+      ];
+
+      for (const response of answers) {
+        expect(response.status).toBe(400);
+        await expect(read(response)).resolves.toEqual({ error: text, code });
+      }
+
+      expect(h.captureError).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-2671: the build that reads refusals by message alone shows both new ones as the alias refusal it already has", () => {
+    const readByMessage = ({ message }: { message: string }) => {
+      if (message.endsWith("needs a public alias")) {
+        return "ALIAS_REQUIRED";
+      }
+
+      if (message.endsWith("must differ from the legal name")) {
+        return "ALIAS_IS_LEGAL_NAME";
+      }
+
+      return null;
+    };
+
+    expect(
+      [KNOWN_NAME_REFUSAL, NOT_CONFIRMABLE_REFUSAL].map(readByMessage),
+    ).toEqual(["ALIAS_REQUIRED", "ALIAS_REQUIRED"]);
+  });
+
+  it("AL-2671: a hint counts only on a check violation, and an unknown hint leaves the message to decide", async () => {
+    selectWorker("admin");
+
+    for (const [error, status, code] of [
+      [{ ...KNOWN_NAME_REFUSAL, code: "XX000" }, 500, undefined],
+      [{ ...KNOWN_NAME_REFUSAL, hint: "other" }, 400, "ALIAS_REQUIRED"],
+      [{ ...KNOWN_NAME_REFUSAL, hint: null }, 400, "ALIAS_REQUIRED"],
+    ] as const) {
+      stubSession({
+        worker_records: { data: [row()] },
+        restrict_worker_publication: { error },
+      });
+
+      const response = await POST_RESTRICT(
+        post(`/api/admin/workers/${WORKER}/restrict`, {
+          level: "restricted",
+          alias: "Heron",
+          reason: "Review",
+        }),
+        params(),
+      );
+
+      expect(response.status).toBe(status);
+      expect((await read(response)).code).toBe(code);
+    }
+  });
+
+  it.each([
+    [undefined, false],
+    [false, false],
+    [true, true],
+  ])(
+    "AL-2671: restrict and create given aliasIsPseudonym %s send p_alias_is_pseudonym %s, so a rise is always held to a typed alias",
+    async (aliasIsPseudonym, sent) => {
+      selectWorker("admin");
+
+      const rpc = stubSession({
+        worker_records: { data: [row()] },
+        restrict_worker_publication: { data: commandAnswer() },
+        create_worker: { error: { code: "40001", message: "serialize" } },
+      });
+
+      const alias = { level: "restricted", alias: "Heron", aliasIsPseudonym };
+
+      await POST_RESTRICT(
+        post(`/api/admin/workers/${WORKER}/restrict`, {
+          ...alias,
+          reason: "Review",
+        }),
+        params(),
+      );
+      await POST_CREATE(
+        post("/api/admin/workers", {
+          ...alias,
+          displayName: "Worker Kestrel",
+          legalName: SECRET,
+          reason: "New",
+        }),
+      );
+
+      for (const command of ["restrict_worker_publication", "create_worker"]) {
+        expect(
+          rpc.mock.calls.find(([fn]) => fn === command)?.[1],
+        ).toMatchObject({
+          p_public_alias: "Heron",
+          p_alias_is_pseudonym: sent,
+        });
+      }
+    },
+  );
+
+  it("AL-2671: restrict and create refuse a pseudonym confirmation that is not true or false before any command", async () => {
+    selectWorker("admin");
+    const rpc = stubSession({});
+
+    const alias = {
+      level: "restricted",
+      alias: "Heron",
+      aliasIsPseudonym: "yes",
+      reason: "Review",
+    };
+
+    const answers = [
+      await POST_RESTRICT(
+        post(`/api/admin/workers/${WORKER}/restrict`, alias),
+        params(),
+      ),
+      await POST_CREATE(
+        post("/api/admin/workers", {
+          ...alias,
+          displayName: "Worker Kestrel",
+          legalName: SECRET,
+        }),
+      ),
+    ];
+
+    for (const response of answers) {
+      expect(response.status).toBe(400);
+      expect((await read(response)).code).toBe("INVALID_INPUT");
+    }
+
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  const SECOND = "00000000-0000-4000-8000-00000000c0c2";
+
+  it("AL-2671: the alias warnings answer the assignment and the kinds of name only, every page, with no-store", async () => {
+    selectWorker("admin");
+
+    const rpc = stubSession(
+      {
+        worker_alias_warnings: {
+          data: [
+            { assignment_id: WORKER, sources: ["display_name", "fund"] },
+            { assignment_id: SECOND, sources: ["profile_revision"] },
+          ],
+        },
+      },
+      1,
+    );
+
+    const response = await GET_ALIAS_WARNINGS(
+      get("/api/admin/workers/alias-warnings"),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(read(response)).resolves.toEqual({
+      warnings: [
+        { assignmentId: WORKER, sources: ["display_name", "fund"] },
+        { assignmentId: SECOND, sources: ["profile_revision"] },
+      ],
+    });
+    expect(new Set(rpc.mock.calls.map(([fn]) => fn))).toEqual(
+      new Set(["worker_alias_warnings"]),
+    );
+    expect(
+      rpc.orders.every((order) => order.join(",") === "assignment_id"),
+    ).toBe(true);
+  });
+
+  it.each(["staff", "missionary", "donor"] as const)(
+    "AL-2671: the alias warnings refuse a %s without safety.restrict_publication with 403 and read nothing",
+    async (who) => {
+      selectWorker(who);
+      const rpc = stubSession({});
+
+      const response = await GET_ALIAS_WARNINGS(
+        get("/api/admin/workers/alias-warnings"),
+      );
+
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-2671: the alias warnings answer 403 when the database refuses the caller, and 500 with the fixed text for a failure, a name in the answer or an unknown kind", async () => {
+    selectWorker("admin");
+
+    for (const [answer, status, error] of [
+      [{ error: { code: "42501", message: SECRET } }, 403, NOT_PERMITTED],
+      [{ error: { code: "57014", message: SECRET } }, 500, FAILURE],
+      [
+        {
+          data: [
+            { assignment_id: WORKER, sources: ["fund"], legal_name: SECRET },
+          ],
+        },
+        500,
+        FAILURE,
+      ],
+      [{ data: [{ assignment_id: WORKER, sources: [SECRET] }] }, 500, FAILURE],
+    ] as const) {
+      stubSession({ worker_alias_warnings: answer });
+
+      const response = await GET_ALIAS_WARNINGS(
+        get("/api/admin/workers/alias-warnings"),
+      );
+
+      expect(response.status).toBe(status);
+      const body = await read(response);
+      expect(body.error).toBe(error);
+      expect(JSON.stringify(body)).not.toContain(SECRET);
+    }
+  });
 
   const INVITATION = "00000000-0000-4000-8000-00000000e0e1";
   const SELECTOR = "s".repeat(32);

@@ -55,6 +55,15 @@ summary as a replacement for it.
   before the id is returned, and repeated idempotently on `turn.started`, while
   continuation, cancel, and stream requests check the app-owned binding during
   route auth.
+- The framework also mounts three routes of its own: `GET` and `POST`
+  `/eve/v1/connections/:name/callback/:token` for a connection's sign-in, and
+  `POST /eve/v1/callback/:token` for the result of a remote agent. This agent
+  has no connection and no remote agent, so a file under `agent/channels/eve/v1/`
+  named after each route switches it off. Its default export is the marker the
+  framework's `disableRoute()` returns; 0.25.1 does not export that helper from a
+  public entry. The build stops on a name or a marker the framework does not
+  know, so an upgrade cannot bring a route back unnoticed. Decide who may call a
+  route before adding a connection or a remote agent that needs it.
 - The default harness can expose shell, file, network, todo, question, and
   delegation tools. A same-slug `disableTool()` authored file removes a
   framework tool and fails discovery on an unknown slug.

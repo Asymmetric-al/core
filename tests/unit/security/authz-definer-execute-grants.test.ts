@@ -54,6 +54,11 @@ const EVE_OPERATOR_MIGRATION = /^\d{14}_al2910_eve_operator_only\.sql$/;
 const EVE_OPERATOR_DEFINER = "authz.caller_is_verified_operator()";
 const EDITOR_IMAGES_MIGRATION = /^\d{14}_al2671_editor_images_care_only\.sql$/;
 const MEMBER_CARE_TENANTS_DEFINER = "authz.caller_member_care_tenant_ids()";
+
+const OWN_RECORD_READERS_MIGRATION =
+  /^\d{14}_al2671_donor_and_missionary_gated_readers\.sql$/;
+
+const CALLER_DONORS_DEFINER = "authz.caller_donor_ids()";
 const ENGAGEMENT_MIGRATION = /^\d{14}_al2671_engagement_privacy\.sql$/;
 
 const POLICIES = [
@@ -109,7 +114,7 @@ function statements(sql: string) {
 }
 
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
-  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids)", () => {
+  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids and the gated readers migration caller_donor_ids)", () => {
     const definers = new Set<string>();
 
     for (const { sql } of forwardMigrations()) {
@@ -130,6 +135,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ...Object.keys(AUTHZ_DEFINER_GRANTS),
         ...Object.keys(REQUEST_TENANT_DEFINERS),
         ...Object.keys(IDENTITY_KEYS_DEFINERS),
+        "caller_donor_ids",
         "caller_is_verified_operator",
         "caller_member_care_tenant_ids",
         "approved_profile_photo_uses",
@@ -307,6 +313,28 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ),
     ).toEqual([
       `GRANT EXECUTE ON FUNCTION ${MEMBER_CARE_TENANTS_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("grants the caller's own donor ids to the signed-in user role only, owned by postgres and revoked from every role by name first (AL-2671)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      OWN_RECORD_READERS_MIGRATION.test(filename),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    expect(all).toContain(
+      `ALTER FUNCTION ${CALLER_DONORS_DEFINER} OWNER TO postgres`,
+    );
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${CALLER_DONORS_DEFINER} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(
+      all.filter(
+        (s) => /^GRANT\b/i.test(s) && s.includes(CALLER_DONORS_DEFINER),
+      ),
+    ).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${CALLER_DONORS_DEFINER} TO authenticated`,
     ]);
   });
 

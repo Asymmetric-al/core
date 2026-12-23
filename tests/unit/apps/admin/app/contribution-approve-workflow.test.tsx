@@ -118,14 +118,6 @@ function makeApproveDetail() {
       reviewReason: "manual review",
       twentyRecordId: null,
     },
-    crm: {
-      postStatus: null,
-      twentyRecordId: null,
-      parent: { status: null, twentyRecordId: null, lastError: null },
-      designationRecords: [],
-      failedScopes: [],
-      adapterLimitation: null,
-    },
     actionAvailability: [
       {
         actionType: "approve_staged_gift",
