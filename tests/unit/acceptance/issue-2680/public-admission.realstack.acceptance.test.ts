@@ -11,6 +11,9 @@ import {
   ADMITTED_PATHS,
   REFUSED_PATHS,
   admissionIds,
+  platformOperator,
+  releaseFor,
+  releaseState,
   seedAdmission,
 } from "./public-admission-fixture";
 
@@ -188,6 +191,50 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       } finally {
         await db.query("rollback to savepoint reopen");
+      }
+    });
+
+    it("refuses every page while the organization is suspended, then admits the same releases once it is active again, with no republish (AL-2671 FR-66)", async () => {
+      await db.query("savepoint lifecycle");
+
+      try {
+        const setStatus = await platformOperator(db);
+        const before = await releaseState(db, id.TA);
+
+        const statusAlone = [
+          { tenant_id: id.TA, release_id: null, listed: null },
+        ];
+
+        await expect(admit(id.hosts.a, null)).resolves.toEqual(statusAlone);
+
+        await setStatus(id.TA, "suspended");
+
+        for (const path of [null, ...ADMITTED_PATHS]) {
+          await expect(
+            admit(id.hosts.a, path),
+            `suspended ${path}`,
+          ).resolves.toEqual([]);
+        }
+
+        await setStatus(id.TA, "active");
+        await expect(admit(id.hosts.a, null)).resolves.toEqual(statusAlone);
+
+        for (const path of ADMITTED_PATHS) {
+          await expect(
+            admit(id.hosts.a, path),
+            `active again ${path}`,
+          ).resolves.toEqual([
+            {
+              tenant_id: id.TA,
+              release_id: releaseFor(seeded.releases, path),
+              listed: path !== "/w-restricted-link",
+            },
+          ]);
+        }
+
+        await expect(releaseState(db, id.TA)).resolves.toEqual(before);
+      } finally {
+        await db.query("rollback to savepoint lifecycle");
       }
     });
 

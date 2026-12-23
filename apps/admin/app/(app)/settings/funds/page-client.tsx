@@ -110,6 +110,13 @@ const CLASS_ORDER: FundRestrictionClass[] = [
   "purpose_restricted",
 ];
 
+const RESTRICTION_CLASS_HINTS: Record<FundRestrictionClass, string> = {
+  unrestricted:
+    "For general use. Financial activity locks the restriction. You can still rename the fund.",
+  purpose_restricted:
+    "For a specific purpose. Financial activity locks the restriction and the fund name.",
+};
+
 const REASON_TEXT = "Give a reason of at least 3 characters.";
 
 const WEB_STUDIO_WARNING =
@@ -361,6 +368,7 @@ function FundFormDialog({
             value={restrictionClass}
             options={CLASS_ORDER}
             labels={RESTRICTION_CLASS_LABELS}
+            hints={RESTRICTION_CLASS_HINTS}
             onChange={setRestrictionClass}
           />
           {fund ? null : (
@@ -830,85 +838,86 @@ function FundsSection({
           Six funds are pinned. Unpin one to pin another.
         </p>
       ) : null}
-      <ul aria-label="Organization funds" className="flex flex-col gap-3">
+      <ul
+        aria-label="Organization funds"
+        className="flex flex-col gap-3 wrap-anywhere"
+      >
         {funds.map((fund) => {
           const pinned = shortcuts.pinnedIds.includes(fund.id);
 
           return (
-            <li key={fund.id} className="wrap-anywhere">
-              <Item variant="outline">
-                <ItemContent className="min-w-0 basis-64">
-                  <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {fundFacts(fund)}
-                  </ItemDescription>
-                  <p className="text-sm break-words text-muted-foreground">
-                    {fund.public_note ?? "No public note."}
-                  </p>
-                  <p className="text-sm break-words text-muted-foreground">
-                    {fundReceiveText(fund)}
-                  </p>
-                </ItemContent>
-                <ItemActions className="max-w-full flex-wrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Edit ${fund.name}`}
-                    onClick={() => setDialog({ kind: "edit", fund })}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`What donors receive: ${fund.name}`}
-                    onClick={() => setDialog({ kind: "deductibility", fund })}
-                  >
-                    What donors receive
-                  </Button>
-                  {fund.is_active ? (
-                    <>
+            <Item key={fund.id} variant="outline" render={<li />}>
+              <ItemContent className="min-w-0 basis-64">
+                <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {fundFacts(fund)}
+                </ItemDescription>
+                <p className="text-sm break-words text-muted-foreground">
+                  {fund.public_note ?? "No public note."}
+                </p>
+                <p className="text-sm break-words text-muted-foreground">
+                  {fundReceiveText(fund)}
+                </p>
+              </ItemContent>
+              <ItemActions className="max-w-full flex-wrap">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Edit ${fund.name}`}
+                  onClick={() => setDialog({ kind: "edit", fund })}
+                >
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`What donors receive: ${fund.name}`}
+                  onClick={() => setDialog({ kind: "deductibility", fund })}
+                >
+                  What donors receive
+                </Button>
+                {fund.is_active ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Change visibility of ${fund.name}`}
+                      onClick={() => setDialog({ kind: "visibility", fund })}
+                    >
+                      Change visibility
+                    </Button>
+                    {pinned ? null : (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Change visibility of ${fund.name}`}
-                        onClick={() => setDialog({ kind: "visibility", fund })}
+                        aria-label={`Pin ${fund.name}`}
+                        disabled={shortcuts.pending || shortcuts.atLimit}
+                        onClick={() => shortcuts.pin(fund.id)}
                       >
-                        Change visibility
+                        Pin
                       </Button>
-                      {pinned ? null : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Pin ${fund.name}`}
-                          disabled={shortcuts.pending || shortcuts.atLimit}
-                          onClick={() => shortcuts.pin(fund.id)}
-                        >
-                          Pin
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Close ${fund.name}`}
-                        onClick={() => setDialog({ kind: "close", fund })}
-                      >
-                        <TriangleAlert
-                          aria-hidden="true"
-                          className="text-destructive"
-                        />
-                        Close
-                      </Button>
-                    </>
-                  ) : null}
-                </ItemActions>
-              </Item>
-            </li>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Close ${fund.name}`}
+                      onClick={() => setDialog({ kind: "close", fund })}
+                    >
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="text-destructive"
+                      />
+                      Close
+                    </Button>
+                  </>
+                ) : null}
+              </ItemActions>
+            </Item>
           );
         })}
       </ul>

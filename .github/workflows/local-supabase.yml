@@ -2,10 +2,11 @@ name: Local Supabase Stack
 
 # The proof job and the two mail jobs each start a fresh Supabase stack.
 # The migration chain and seed run with the real image's roles and grants.
-# Every push to develop and every merge group runs all three (AL-2671). A
-# same-repository pull request skips them, because the merge queue runs them
-# on the commit that lands (AL-3450, docs/ci.md). Each still reports, so each
-# can be a required check.
+# Every merge group runs all three (AL-2671) on the commit that lands. So a
+# same-repository pull request skips them (AL-3450) and the push to develop
+# does not start them again (AL-3537, docs/ci.md); develop-landed.yml
+# dispatches them for a commit the queue did not test. Each still reports on
+# a pull request, so each can be a required check.
 # - Missionary handler authority through PostgREST, with release policies in force.
 # - Identity keys through PostgREST (AL-2678): the running build's task embed
 #   and own-row reads on the new keys, the worker safety room and the claim.
@@ -33,8 +34,6 @@ name: Local Supabase Stack
 on:
   workflow_dispatch:
   pull_request:
-  push:
-    branches: [develop]
   merge_group:
     types: [checks_requested]
 
@@ -89,6 +88,11 @@ jobs:
         run: |
           echo "fork PRs need a maintainer to run CI"
           exit 1
+      # The stack listens on 54320-54329. Linux may give those ports to an
+      # outgoing download first, and then the stack cannot start (AL-3537).
+      - &reserve-ports
+        name: Reserve the stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -311,6 +315,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - *reject-forks
+      - *reserve-ports
       - *checkout
       - *node
       - *cli-pin
@@ -358,6 +363,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - *reject-forks
+      - *reserve-ports
       - *checkout
       - *node
       - *cli-pin
@@ -378,6 +384,7 @@ jobs:
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: >-
           bun run test:e2e:auth-mail
+          tests/e2e/auth-accounting-doorway.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-members-invitations.spec.ts

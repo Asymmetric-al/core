@@ -4,13 +4,18 @@ import { supportMessagesAnswerFor } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
-import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import {
+  supportInboxGet,
+  supportApiQueryDefaults,
+  supportInboxRefresh,
+} from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportMessage } from "@asym/database/hooks";
 
 interface UseSupportMessagesOptions {
+  messageCount?: number;
   /** When true, drops private rows (`isPrivate`, such as internal notes). */
   excludePrivate?: boolean;
 }
@@ -35,16 +40,57 @@ export function useSupportMessages(
     queryKey: conversationId
       ? supportHubQueryKeys.messages(conversationId)
       : [...supportHubQueryKeys.messagesAll, "empty"],
-    queryFn: async () =>
+    queryFn: async (context) =>
       (
-        await supportApiGet(
+        await supportInboxGet(
+          context,
           `/api/admin/support/conversations/${conversationId}/messages`,
           supportMessagesAnswerFor(conversationId ?? ""),
         )
       ).messages,
     enabled: Boolean(conversationId),
     ...supportApiQueryDefaults,
+    ...supportInboxRefresh,
+    refetchInterval: (messages) =>
+      messages.state.status === "error"
+        ? supportInboxRefresh.refetchInterval(messages)
+        : false,
   });
+
+  const { messageCount } = options;
+  const { data: messages, isFetching, refetch, isSuccess } = query;
+
+  const checked = React.useRef<{
+    conversationId: string;
+    messageCount: number;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (
+      !isSuccess ||
+      isFetching ||
+      !conversationId ||
+      messageCount === undefined
+    ) {
+      return;
+    }
+
+    if (
+      checked.current?.conversationId === conversationId &&
+      checked.current.messageCount === messageCount
+    ) {
+      return;
+    }
+
+    checked.current = { conversationId, messageCount };
+
+    if (
+      messages.filter((message) => message.deliveryState !== "draft").length <
+      messageCount
+    ) {
+      refetch().catch(globalThis.reportError);
+    }
+  }, [conversationId, isFetching, isSuccess, messageCount, messages, refetch]);
 
   const data = React.useMemo<SupportMessage[]>(() => {
     if (!conversationId) {

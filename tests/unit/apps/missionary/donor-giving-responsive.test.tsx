@@ -111,6 +111,16 @@ beforeEach(() => {
       score: 0,
       activities: [
         {
+          id: "giving-fixture-euro",
+          type: "gift",
+          title: "Euro gift fixture",
+          date: "2026-04-09T12:00:00Z",
+          gift_type: "Check",
+          amount: 8125,
+          currency: "EUR",
+          status: "Refunded",
+        },
+        {
           id: "giving-fixture-bank",
           type: "gift",
           title: "Bank gift fixture",
@@ -285,6 +295,7 @@ test.each([1440, 390])(
     expect(
       giving.queryByText("Non-gift fixture must stay outside giving"),
     ).toBeNull();
+    expect(giving.getByText("€81.25")).toBeTruthy();
 
     await waitFor(() =>
       expect(screen.queryByRole("tabpanel", { name: "Overview" })).toBeNull(),
@@ -312,7 +323,11 @@ test("names the partner's gift table instead of leaving a generic label", async 
   const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
   const table = await giving.findByRole("grid", { name: "Giving history" });
   expect(within(table).getByText("Bank gift fixture")).toBeTruthy();
-  expect(giving.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
+  expect(
+    giving.getByText(
+      /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
+    ),
+  ).toBeTruthy();
   expect(giving.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 

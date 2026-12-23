@@ -13,7 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -22,7 +22,12 @@ import {
   PublicationPolicyDialog,
   ReasonDialog,
 } from "./update-review-controls";
-import { useModerationActions, useProfileReviews } from "./use-moderation-feed";
+import {
+  ModerationNotice,
+  useModerationActions,
+  useProfileReviews,
+  workerLabel,
+} from "./use-moderation-feed";
 import type {
   ModerationProfile,
   PublicationPolicy,
@@ -36,16 +41,6 @@ const states = {
   withdrawn: "Withdrawn",
 } as const;
 
-function workerLabel(revision: ModerationProfile): string {
-  const staffName = revision.worker?.display_name?.trim();
-
-  if (staffName) {
-    return staffName;
-  }
-
-  return `Worker ${revision.ministry_assignment_id.slice(0, 8)}`;
-}
-
 function ProfileCard({
   revision,
   policy,
@@ -56,6 +51,7 @@ function ProfileCard({
   canSetPolicy: boolean;
 }) {
   const { decideProfile, held } = useModerationActions();
+  const { acting, settled } = useContext(ModerationNotice);
   const decisionHeld = held.profile(revision.id);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,11 +66,12 @@ function ProfileCard({
       setError(await decideProfile(revision, "approve"));
     } finally {
       setPending(false);
+      settled();
     }
   };
 
   return (
-    <Card>
+    <Card data-review-card={revision.id}>
       <CardHeader className="gap-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 space-y-1 break-words">
@@ -159,7 +156,10 @@ function ProfileCard({
                 disabled={pending || decisionHeld}
                 focusableWhenDisabled
                 aria-label={`Approve ${revisionTarget}`}
-                onClick={() => runDetached(approve())}
+                onClick={(event) => {
+                  acting(event.currentTarget);
+                  runDetached(approve());
+                }}
               >
                 Approve
               </Button>

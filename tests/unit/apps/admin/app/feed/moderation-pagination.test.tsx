@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { mount, stubServer } from "./review-queue-fixture";
@@ -122,4 +122,20 @@ test("All posts retries its own failed page, and both lists can page back indepe
   fireEvent.click(button("Previous"));
   await screen.findByText("Showing 1–100 of 101 updates.");
   expect(screen.getByText("Report 100")).toBeTruthy();
+});
+
+test("FR-90: approving the only update on the last page leaves focus on the page heading while the list goes back a page", async () => {
+  servePages();
+  mount();
+  await screen.findByText("Report 1");
+  fireEvent.click(button("Next"));
+  await screen.findByText("Clinic opens");
+  const approve = button("Approve Clinic opens");
+  approve.focus();
+  fireEvent.click(approve);
+  await screen.findByText("Showing 1–100 of 100 updates.");
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("Moderation"),
+  );
+  expect(document.activeElement?.tagName).toBe("H1");
 });

@@ -20,7 +20,7 @@
 | `tenant_guard.set_fund_deductibility(uuid, uuid, jsonb, text)`                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.set_gift_line_deductibility(uuid, uuid, jsonb, text)`                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270268080000_al575_deductibility_policy.sql` adds the answer to
+Migration `20270268184000_al575_deductibility_policy.sql` adds the answer to
 "what did the donor receive in return" and the commands that keep it. The three
 commands and the two readers are human commands. `set_fund_deductibility`,
 `set_deductibility_default` and `deductibility_defaults` need

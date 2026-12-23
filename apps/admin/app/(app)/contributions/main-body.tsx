@@ -1,6 +1,9 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  formatSharedContributionAmount,
+  receiptDeliveryLabel,
+} from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
 import {
@@ -871,7 +874,7 @@ function ContributionSummarySection({
     <section
       aria-labelledby={headingId}
       aria-busy={isLoadingOlder || undefined}
-      className="flex flex-col gap-3"
+      className="@container/gift-summary flex flex-col gap-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -886,7 +889,7 @@ function ContributionSummarySection({
         <ContributionFreshnessIndicator show={showFreshness} />
       </div>
       {loadIssue ? <ContributionLoadIssueNote issue={loadIssue} /> : null}
-      <MetricGrid className="lg:grid-cols-4">
+      <MetricGrid className="@max-xs/gift-summary:grid-cols-1 lg:grid-cols-4">
         <MetricCard
           compactUntil="xl"
           state={metricState}
@@ -1041,6 +1044,7 @@ function ContributionMobileRow({
   const contribution = row.original;
   const donorLabel = contributionDonorLabel(contribution);
   const dateLabel = useContributionDateLabel(contribution.date);
+  const designation = contribution.shared.designationSummary;
 
   // Checkbox and avatar form the card's leading edge; the donor, amount and
   // status rows share one content column, so the status row starts exactly
@@ -1074,8 +1078,13 @@ function ContributionMobileRow({
                   {donorLabel}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {contribution.shared.designationSummary.fundName}
+                  {designation.fundName}
                 </span>
+                {designation.missionaryName ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {designation.missionaryName}
+                  </span>
+                ) : null}
               </span>
             </DataGridRowPrimary>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 @min-[19rem]/gift:flex-col @min-[19rem]/gift:items-end">
@@ -1097,6 +1106,11 @@ function ContributionMobileRow({
             {/* Receipt state, as in the grid's Receipt column. */}
             <ContributionReceiptStatus
               status={contribution.shared.receiptStatus}
+              label={
+                contribution.receiptState
+                  ? receiptDeliveryLabel(contribution.receiptState)
+                  : undefined
+              }
             />
           </div>
           <span className="text-xs text-muted-foreground wrap-anywhere">
@@ -1580,6 +1594,46 @@ function ContributionResultsGrid({
   );
 }
 
+// Skip link target: the first gift's open control, else the search box,
+// else the grid box itself (an empty workspace has nothing focusable).
+function skipToGifts(
+  event: MouseEvent<HTMLAnchorElement>,
+  frame: HTMLDivElement | null,
+) {
+  if (!frame) {
+    return;
+  }
+
+  event.preventDefault();
+
+  const target =
+    frame.querySelector<HTMLElement>(`[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`) ??
+    frame.querySelector<HTMLElement>('input[type="search"]') ??
+    frame;
+
+  frame.scrollIntoView?.({ block: "start" });
+  target.focus({ preventScroll: true });
+}
+
+export function ContributionJumpToGifts({
+  targetRef,
+}: {
+  targetRef: RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <ButtonLink
+      variant="outline"
+      size="sm"
+      className="self-start md:hidden"
+      href={`#${CONTRIBUTION_GIFTS_ID}`}
+      onClick={(event) => skipToGifts(event, targetRef.current)}
+    >
+      <ArrowDown aria-hidden="true" />
+      Jump to gifts
+    </ButtonLink>
+  );
+}
+
 export function ContributionsMainBody({
   data,
   hasFundGifts = false,
@@ -1595,6 +1649,7 @@ export function ContributionsMainBody({
   showFreshness = false,
   onRefresh,
   initialNeedsAttentionKeys,
+  externalJumpTargetRef,
 }: {
   data: Contribution[];
   hasFundGifts?: boolean;
@@ -1630,11 +1685,13 @@ export function ContributionsMainBody({
   onRefresh?: () => void;
   /** Needs-attention kinds to filter to on arrival (`?attention=`). */
   initialNeedsAttentionKeys?: readonly string[];
+  externalJumpTargetRef?: RefObject<HTMLDivElement | null>;
 }) {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const gridState = useContributionGridState(initialNeedsAttentionKeys);
   const { setColumnFilters, setMoreFiltersOpen } = gridState;
-  const gridFrameRef = useRef<HTMLDivElement>(null);
+  const localGridFrameRef = useRef<HTMLDivElement>(null);
+  const gridFrameRef = externalJumpTargetRef ?? localGridFrameRef;
 
   const [pendingBulkReceiptRows, setPendingBulkReceiptRows] = useState<
     Contribution[]
@@ -1765,30 +1822,8 @@ export function ContributionsMainBody({
         target?.focus({ preventScroll: true });
       });
     },
-    [setColumnFilters, setMoreFiltersOpen],
+    [gridFrameRef, setColumnFilters, setMoreFiltersOpen],
   );
-
-  // Skip link target: the first gift's open control, else the search box,
-  // else the grid box itself (an empty workspace has nothing focusable).
-  const skipToGifts = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
-    const frame = gridFrameRef.current;
-
-    if (!frame) {
-      return;
-    }
-
-    event.preventDefault();
-
-    const target =
-      frame.querySelector<HTMLElement>(
-        `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`,
-      ) ??
-      frame.querySelector<HTMLElement>('input[type="search"]') ??
-      frame;
-
-    frame.scrollIntoView?.({ block: "start" });
-    target.focus({ preventScroll: true });
-  }, []);
 
   const handleBulkReceiptDialogOpenChange = useCallback(
     (open: boolean) => {
@@ -1925,31 +1960,15 @@ export function ContributionsMainBody({
 
   return (
     <div className="relative flex flex-col gap-4 sm:gap-6">
-      {/* Needs attention, the summary and the grid toolbar put dozens of
-          Tab stops before the first gift; this link jumps straight to it.
-          Hidden until focused, so it never moves the layout. Below md the
-          visible link below replaces it. */}
       <a
         href={`#${CONTRIBUTION_GIFTS_ID}`}
-        onClick={skipToGifts}
+        onClick={(event) => skipToGifts(event, gridFrameRef.current)}
         className="pointer-events-none absolute top-0 left-0 z-50 rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground opacity-0 shadow-md outline-none focus:pointer-events-auto focus:opacity-100 focus:ring-2 focus:ring-ring max-md:hidden"
       >
         Skip to gifts
       </a>
-      {summary.totalCount > 0 ? (
-        // Below md (phones and small tablets, where gifts show as cards)
-        // Needs attention and the summary stack above the gifts and push the
-        // first one below the fold; touch users get a visible way to them.
-        <ButtonLink
-          variant="outline"
-          size="sm"
-          className="self-start md:hidden"
-          href={`#${CONTRIBUTION_GIFTS_ID}`}
-          onClick={skipToGifts}
-        >
-          <ArrowDown aria-hidden="true" />
-          Jump to gifts
-        </ButtonLink>
+      {summary.totalCount > 0 && !externalJumpTargetRef ? (
+        <ContributionJumpToGifts targetRef={gridFrameRef} />
       ) : null}
       <BulkReceiptConfirmDialog
         batchMayBeSaved={bulkReceiptBatchLock === "held"}

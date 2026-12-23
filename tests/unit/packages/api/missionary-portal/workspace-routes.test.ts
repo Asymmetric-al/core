@@ -580,8 +580,8 @@ const ROUTES: [string, () => Promise<Response>][] = [
       ),
   ],
   [
-    "partner tags",
-    () => patchDonor(request("PATCH", "/x", { tags: [] }), params),
+    "partner edit",
+    () => patchDonor(request("PATCH", "/x", { spouse: "Sam" }), params),
   ],
   [
     "partner activity",
@@ -723,27 +723,17 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     phone: "",
     mobile: "555",
     work_phone: "",
-    preferred_contact: null,
-    type: "Individual",
-    status: "Active",
-    frequency: " Monthly ",
+    preferred_contact: "text",
     location: "",
     website: "",
     organization: "",
-    title: "",
     spouse: "",
     birthday: "",
     anniversary: "",
-    notes: "Met at church",
-    street: "1 Main",
-    street2: "",
-    city: "Gulu",
-    state: "",
-    zip: "",
   };
 
   it.each([
-    ["tags", { tags: ["a"] }, {}],
+    ["spouse", { spouse: " Sam " }, { spouse: "Sam" }],
     [
       "fields",
       PARTNER_FIELDS,
@@ -752,6 +742,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         phone: null,
         mobile: "555",
         work_phone: null,
+        preferred_contact: "text",
         location: null,
         website: null,
         organization: null,
@@ -759,23 +750,6 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         birthday: null,
         anniversary: null,
       },
-    ],
-    [
-      "manifest-only fields beside a phone",
-      {
-        phone: "555-0199",
-        type: "Church",
-        status: "At Risk",
-        frequency: "Quarterly",
-        title: "Pastor",
-        notes: "Staff note",
-        street: "1 Main",
-        street2: "Unit 2",
-        city: "Gulu",
-        state: "Northern",
-        zip: "256",
-      },
-      { phone: "555-0199" },
     ],
   ] as const)(
     "a partner edit (%s) is one call to update_missionary_partner, which decides placement, the key, anonymity and the restricted-person rule where it writes; the route reads and updates no donor itself (C2; red: a read, then an update by key)",
@@ -797,11 +771,56 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     },
   );
 
+  it.each([
+    ["type", { type: "Church" }, "type"],
+    ["status", { status: "At Risk" }, "status"],
+    ["frequency", { frequency: "Quarterly" }, "frequency"],
+    ["title", { title: "Pastor" }, "title"],
+    ["notes", { notes: "Staff note" }, "notes"],
+    ["street", { street: "1 Main" }, "street"],
+    ["street2", { street2: "Unit 2" }, "street2"],
+    ["city", { city: "Gulu" }, "city"],
+    ["state", { state: "Northern" }, "state"],
+    ["zip", { zip: "256" }, "zip"],
+    ["tags", { tags: ["a"] }, "tags"],
+    ["email", { email: "new@example.test" }, "email"],
+    ["an empty street", { street: "" }, "street"],
+    ["two fields", { street: "1 Main", city: "Gulu" }, "street, city"],
+  ])(
+    "a partner edit that carries %s beside a phone is refused by name and saves nothing (AL-3535; red: 200 with the phone alone saved)",
+    async (_name, refused, named) => {
+      const response = await patchDonor(
+        request("PATCH", "/x", { phone: "555-0199", ...refused }),
+        params,
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: `Nothing was saved. These fields can’t be changed here: ${named}.`,
+      });
+      expect(observed.rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a partner edit that clears the preferred contact is refused and saves nothing (AL-3535; red: 200 with nothing cleared)", async () => {
+    const response = await patchDonor(
+      request("PATCH", "/x", { phone: "555-0199", preferred_contact: null }),
+      params,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error:
+        "Nothing was saved. Preferred contact must be email, phone or text.",
+    });
+    expect(observed.rpc).not.toHaveBeenCalled();
+  });
+
   it("a partner edit the entry answers with nothing (not the worker's, anonymous or a restricted person) is 404 (C2)", async () => {
     answer = null;
 
     const response = await patchDonor(
-      request("PATCH", "/x", { tags: ["a"] }),
+      request("PATCH", "/x", { spouse: "Sam" }),
       params,
     );
 

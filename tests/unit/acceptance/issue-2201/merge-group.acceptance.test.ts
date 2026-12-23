@@ -95,18 +95,21 @@ const runs = (job: Job, res?: Record<string, string>, s = MG) =>
   evalIf(W.ifExpression(job) || undefined, ctxFor(s, job, res));
 
 describe("#2201 criteria 1-3, 13: on: triggers", () => {
-  describe.each([CI, CII])("%s", (file) => {
+  describe.each([
+    [CI, ["production"]],
+    [CII, ["develop", "production"]],
+  ])("%s", (file, pushBranches) => {
     it(`${file}: on: is exactly the four triggers; merge_group unfiltered`, () => {
       const on = triggerMap(doc(file).on);
       expect(Object.keys(on).sort()).toEqual(TRIGGERS);
       expect(on.merge_group).toStrictEqual({ types: ["checks_requested"] });
     });
 
-    it(`${file}: other triggers unfiltered; push runs on develop and production only`, () => {
+    it(`${file}: other triggers unfiltered; push runs on ${pushBranches.join(" and ")} only (AL-3537: ci.yml leaves a landed commit to its queue run)`, () => {
       const on = triggerMap(doc(file).on);
       expect(on.workflow_dispatch).toBeNull();
       expect(on.pull_request).toBeNull();
-      expectPushBranches(on.push, ["develop", "production"]);
+      expectPushBranches(on.push, pushBranches);
     });
   });
 });
