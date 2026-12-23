@@ -75,11 +75,11 @@ const REFUSALS = new Map([
   ],
   [
     "recurring_pause_date_invalid",
-    { status: 400, text: "Choose a later day to resume." },
+    { status: 409, text: "Choose a later day to resume." },
   ],
   [
     "recurring_pause_unchanged",
-    { status: 400, text: "This gift is already paused that way." },
+    { status: 409, text: "This gift is already paused that way." },
   ],
 ]);
 
@@ -239,7 +239,9 @@ export function donorRecurring({
 
     if (
       error.message === "recurring_change_unsendable" &&
-      (name === "pause_recurring_gift" || name === "resume_recurring_gift")
+      (name === "pause_recurring_gift" ||
+        name === "resume_recurring_gift" ||
+        name === "preview_recurring_pause")
     ) {
       throw new ApiHttpError(409, PAUSE_BUSY);
     }

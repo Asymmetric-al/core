@@ -1041,7 +1041,16 @@ export function createStripeRecurringAdapter({
         return budgetSpent;
       }
 
-      return collectionSet(await setCollection(input, read.sub, skipUntil));
+      return collectionSet(
+        await setCollection(
+          input,
+          read.sub,
+          skipUntil,
+          skipUntil === undefined
+            ? input.idempotencyKey
+            : `${input.idempotencyKey}:skip`,
+        ),
+      );
     }),
     checkCollection: operation(async (given) => {
       const input = withDeadline(given);

@@ -784,13 +784,13 @@ test.each([
   [
     "recurring_pause_date_invalid",
     "22023",
-    400,
+    409,
     "Choose a later day to resume.",
   ],
   [
     "recurring_pause_unchanged",
     "22023",
-    400,
+    409,
     "This gift is already paused that way.",
   ],
   ["recurring_not_paused", "55000", 409, "This gift is not paused any more."],
@@ -816,6 +816,12 @@ test.each([
       status,
       message: words,
     });
+    await expect(portal.preview(groupId, "resume", null)).rejects.toMatchObject(
+      {
+        status,
+        message: words,
+      },
+    );
     expect(dispatch.sendOperation).not.toHaveBeenCalled();
   },
 );

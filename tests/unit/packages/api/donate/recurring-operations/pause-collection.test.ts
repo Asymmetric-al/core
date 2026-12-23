@@ -169,6 +169,25 @@ describe("setting a pause", () => {
     ).toEqual(["rec:group:rev:2:pause:clear", "rec:group:rev:2:pause"]);
   });
 
+  it("sets the pause on the next attempt when the second answer was lost, even over today's paused draft", async () => {
+    retrieve
+      .mockResolvedValueOnce(skipped)
+      .mockResolvedValueOnce({ ...running, latest_invoice: draft });
+    update
+      .mockResolvedValueOnce(running)
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(paused);
+
+    const given = asked({
+      skip_date: "2027-02-10",
+      paused_dates: ["2027-01-10"],
+    });
+
+    await expect(adapter.pauseCollection(given)).resolves.toEqual(UNKNOWN);
+    await expect(adapter.pauseCollection(given)).resolves.toEqual(PAUSED);
+    expect(update.mock.calls.at(-1)?.[1]).toEqual(sent({ behavior: "void" }));
+  });
+
   it("answers from the reading when the pause is already set", async () => {
     retrieve.mockResolvedValue(paused);
 
@@ -254,6 +273,9 @@ describe("ending a pause", () => {
     expect(update.mock.calls[0]?.[1]).toEqual(
       sent({ behavior: "void", resumes_at: skipUntil }),
     );
+    expect(update.mock.calls[0]?.[2]).toMatchObject({
+      idempotencyKey: "rec:group:rev:2:pause:skip",
+    });
   });
 
   it.each([
