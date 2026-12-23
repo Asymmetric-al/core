@@ -31,6 +31,7 @@ import type { GlobalScopeTable, Phase30Contract } from "./harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const NAME = "20270268160500_al2546_imports_migration_storage_contract.sql";
+const SWITCHES = "20270312110000_al2552_import_switches.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -194,6 +195,9 @@ const platformCommand = (name: string, work: string) => `
     from public, anon, authenticated, service_role;
   grant execute on function public.${name}(boolean) to authenticated;`;
 
+const PIECED_TOGETHER = `perform tenant_guard.acc2546_step(null, null, 'read', null);
+  execute 'select from ${table("")}' || 'fx_good';`;
+
 const SWITCH = `insert into ${table("fx_global")} (environment, revision, switched_on)
   values ('preview', 1, p_on);`;
 
@@ -343,7 +347,15 @@ const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
       ),
       "does not run as tenant_guard",
     ],
+    [
+      "a platform command that calls a guarded function and puts a table name together",
+      "platform.acc2546_pieced(p_on boolean)",
+      platformCommand("acc2546_pieced", PIECED_TOGETHER),
+      "holds the Phase 30 prefix without a table this check knows",
+    ],
   ];
+
+const DELEGATE = "platform.acc2546_delegate(p_on boolean)";
 
 const HARMLESS = `
   create function private.acc2546_refuse() returns void
@@ -356,7 +368,8 @@ const HARMLESS = `
     language sql security definer set search_path = '' as $$ select now() $$;
   create view private.acc2546_inside with (security_invoker = true) as
     select id from ${table("fx_good")};
-  ${guardedHelper("acc2546_within", "private.acc2546_inside")}`;
+  ${guardedHelper("acc2546_within", "private.acc2546_inside")}
+  ${platformCommand("acc2546_delegate", "perform tenant_guard.acc2546_within();")}`;
 
 const GLOBAL_FIXTURES: readonly GlobalScopeTable[] = [
   {
@@ -734,6 +747,11 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("a platform command passes when the global table names it as a writer", () => {
       expect(problemsOf(WRITER)).toBe("");
+    });
+
+    it("a platform command that names no table may call a guarded function", () => {
+      expect(contract.functions).toContain(DELEGATE);
+      expect(problemsOf(DELEGATE)).toBe("");
     });
 
     it("a guarded function may read a view that runs as its caller", () => {
@@ -1272,6 +1290,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${SWITCHES}`));
       await db.query(batch(`rollback_${NAME}`));
 
       const gone = await db.query(
@@ -1289,6 +1308,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         { log: null, class: null, guard: null, fields: 0 },
       ]);
       await db.query(batch(NAME));
+      await db.query(batch(SWITCHES));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);

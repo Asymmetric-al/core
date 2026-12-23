@@ -40,7 +40,28 @@ export interface GlobalScopeTable {
   readonly writers?: readonly string[];
 }
 
-export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [];
+export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [
+  {
+    table: "imports_migration_global_reversal_changes",
+    reason:
+      "Import reversal can be turned off for every organization at once (decision 42), so a change here has no tenant.",
+    appendOnly: true,
+    writers: [
+      "platform.set_import_reversal_everywhere(p_on boolean, p_expected_revision integer)",
+      "private.imports_reversal_everywhere()",
+    ],
+  },
+  {
+    table: "imports_migration_global_gate_evidence",
+    reason:
+      "A one-off proof, such as a release gate or a rehearsal, holds for every organization (decision 43), so its evidence has no tenant.",
+    appendOnly: true,
+    writers: [
+      "platform.record_global_imports_gate_evidence(p_target text, p_gate_id text, p_evidence_reference text)",
+      "private.imports_global_evidence_recorded(p_target text, p_gate_id text)",
+    ],
+  },
+];
 
 const BODY = "lower(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))";
 
@@ -661,11 +682,18 @@ export async function readPhase30Contract(
   }
 
   for (const routine of new Set([...lane, ...reading])) {
-    const guarded = routine.definer
-      ? routine.owner === "tenant_guard"
-      : lane.has(routine);
-
     const reaches = [...(reached.get(routine) ?? [])];
+
+    const platformCaller =
+      routine.schema === "platform" &&
+      reaches.length === 0 &&
+      !routine.body.includes(PHASE_30_TABLE_PREFIX);
+
+    const guarded =
+      routine.definer && !platformCaller
+        ? routine.owner === "tenant_guard"
+        : lane.has(routine);
+
     const words = wordsOf(routine.body);
 
     const owned = views.some((view) => view.owned && words.has(view.name));
