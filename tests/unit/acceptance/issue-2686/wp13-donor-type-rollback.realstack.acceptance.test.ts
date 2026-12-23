@@ -39,7 +39,7 @@ import {
 import type { ImportTenantFixture } from "./wp13-0-harness";
 import { claimFor, giftRow, ok, seedGiftTargets } from "./wp13-3-harness";
 
-const MIGRATION = "20270268171000_al3544_imported_donor_type.sql";
+const MIGRATION = "20270271030000_al3544_imported_donor_type.sql";
 
 const PATCHED = [
   "tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb)",

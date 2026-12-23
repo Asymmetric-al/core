@@ -45,7 +45,7 @@
 --     AS committed;
 -- Check ends
 --
--- Down: rollback_20270268171000_al3544_imported_donor_type.sql
+-- Down: rollback_20270271030000_al3544_imported_donor_type.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
