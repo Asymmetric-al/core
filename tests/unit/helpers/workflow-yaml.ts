@@ -2064,6 +2064,7 @@ const CI_GATE_SUCCESS_RESULTS = {
   integrity: "success",
   lint: "success",
   typecheck: "success",
+  affected: "skipped",
   unit: "success",
   build: "success",
   acceptance: "success",
@@ -2075,6 +2076,7 @@ const CI_GATE_FORK_SKIP_RESULTS = {
   integrity: "success",
   lint: "success",
   typecheck: "success",
+  affected: "skipped",
   unit: "skipped",
   build: "skipped",
 } as const;

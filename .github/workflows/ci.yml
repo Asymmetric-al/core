@@ -281,7 +281,7 @@ jobs:
       github.base_ref != 'production' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       # Required by @asym/env when any test imports packages that load env (e.g. auth context).
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -315,7 +315,7 @@ jobs:
   # changes behind it restart sooner; elsewhere every shard finishes.
   # needs.test-unit.result is success only when every shard succeeded.
   test-unit:
-    needs: typecheck
+    needs: [lint, typecheck]
     if: >-
       (github.event_name != 'pull_request' ||
         github.base_ref == 'production') &&

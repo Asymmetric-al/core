@@ -211,3 +211,8 @@
 - [ ] 14.3 After the merge, confirm on GitHub that a pull request runs
       `affected-tests`, that the queue skips it, and that the next failed shard
       in the queue cancels the others.
+- [x] 14.4 Red first, from the review after the merge: the shards wait for
+      `lint` as well; `ci-gate` accepts only a skipped or passed
+      `affected-tests` beside the whole suites; the search finds a relative
+      import from a folder further above the changed file; and the workflow
+      tests pin the plan step and cover stacked pull requests.

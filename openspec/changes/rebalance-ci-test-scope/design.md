@@ -83,6 +83,10 @@ belongs to the pre-push workstream (#2710), which owns
 
 ### 2. Every unit test on every event, in three shards
 
+§9 and §10 changed three things below: which events run `test-unit` and
+`acceptance-tests`, `fail-fast` in the merge queue, and the shards' wait.
+`docs/ci.md` describes the current workflow.
+
 `test-unit` runs every file `test:unit` selects (everything Vitest's
 configuration includes except `tests/unit/acceptance/`) on every event,
 whatever a pull request changes. It is a matrix job of three shards: shard
@@ -476,6 +480,11 @@ good changes queued behind a broken one.
   for the shards. The shards now wait for `typecheck` (median 1.6 minutes). They
   still end before the slowest database job (median 19 minutes), so a passing
   group takes no longer.
+- **Lint errors report early too.** The first version left `lint` out of that
+  wait. On 23 December a queue group failed `lint` after 1.3 minutes and
+  reported it after 12.7, because the shards still ran
+  (run 51284098902). `lint` takes about a minute longer than `typecheck`, and
+  in 27 passing groups after the change `ci.yml` never finished last.
 - **The first red shard ends the others in the queue.** This reported unit
   failures 0.5 to 6 minutes sooner. No group had failures in two shards, so
   nothing was hidden in that period; a later group could hide one.

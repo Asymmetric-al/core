@@ -227,7 +227,7 @@ pass only when every shard succeeded. No required status check SHALL be renamed.
 
 ### Requirement: The merge queue learns of a failure early
 
-The unit-test shards SHALL start only after the type check succeeds. In the
+The unit-test shards SHALL start only after lint and the type check succeed. In the
 merge queue a failing shard SHALL cancel the others, so the changes queued
 behind it restart sooner. On every other event it SHALL NOT.
 
@@ -245,9 +245,9 @@ behind it restart sooner. On every other event it SHALL NOT.
 - **THEN** the other shards are cancelled, and the CI gate fails when the other
   jobs it needs have finished
 
-#### Scenario: The type check fails
+#### Scenario: Lint or the type check fails
 
-- **WHEN** the type check fails for a queued commit
+- **WHEN** lint or the type check fails for a queued commit
 - **THEN** no shard starts and the CI gate fails without waiting for one
 
 ### Requirement: Required integration checks run in parallel where independent

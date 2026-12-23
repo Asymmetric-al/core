@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   deferTestsToQueue,
@@ -88,6 +89,16 @@ function runs(job: WorkflowJob, scenario: EventScenario, result = "success") {
 const sameRepository = EVENT_SCENARIOS.filter((scenario) => !scenario.fork);
 const deferred = EVENT_SCENARIOS.filter(leavesTestsToQueue);
 
+const stacked = deferred.map((scenario): EventScenario => {
+  const github = z.looseObject({}).parse(scenario.github);
+
+  return {
+    ...scenario,
+    label: `${scenario.label} (stacked)`,
+    github: { ...github, base_ref: "feature/base" },
+  };
+});
+
 describe("each change runs the long tests once, in the merge queue (AL-3450)", () => {
   it("leaves the tests to the queue only for same-repository pull requests into develop", () => {
     expect(deferred.map((scenario) => scenario.label)).toEqual([
@@ -133,8 +144,10 @@ describe("a change runs the tests that name its files before it joins the queue 
   const job = loadWorkflowJobs(CI)["affected-tests"];
   assert(job, `${CI} has no job affected-tests`);
 
-  it("runs exactly where the long tests are left to the queue", () => {
-    for (const scenario of EVENT_SCENARIOS) {
+  it("runs exactly where the long tests are left to the queue, stacked pull requests included", () => {
+    expect(stacked.map(leavesTestsToQueue)).toEqual([true, true]);
+
+    for (const scenario of [...EVENT_SCENARIOS, ...stacked]) {
       expect(runs(job, scenario), scenario.label).toBe(
         leavesTestsToQueue(scenario),
       );
@@ -289,14 +302,19 @@ describe("the plan and the job conditions agree on which events defer", () => {
 describe("ci.yml carries the plan's answer to the gate", () => {
   const jobs = loadWorkflowJobs(CI);
 
-  it("passes the head repository in and the answer out", () => {
+  it("runs the policy script on the pull request's commits and passes its answers out", () => {
     const plan = jobs["compilation-plan"];
     const step = plan?.steps?.find((entry) => entry.id === "plan");
 
-    expect(step?.env).toMatchObject({
+    expect(step?.run).toBe("node scripts/verify/ci-build-policy.mjs");
+    expect(step?.env).toEqual({
+      CI_BASE_SHA: `\${{ github.event.pull_request.base.sha }}`,
+      CI_HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
       CI_HEAD_REPOSITORY: `\${{ github.event.pull_request.head.repo.full_name }}`,
     });
-    expect(plan?.outputs).toMatchObject({
+    expect(plan?.outputs).toEqual({
+      requested: `\${{ steps.plan.outputs.requested }}`,
+      apps: `\${{ steps.plan.outputs.apps }}`,
       "tests-deferred": `\${{ steps.plan.outputs.tests-deferred }}`,
     });
   });

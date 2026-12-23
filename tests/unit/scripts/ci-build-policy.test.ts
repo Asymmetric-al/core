@@ -313,9 +313,26 @@ describe("required CI gate", () => {
     integrity: "success",
     lint: "success",
     typecheck: "success",
+    affected: "skipped",
     unit: "success",
     acceptance: "success",
   };
+
+  it("accepts affected-tests beside the whole suites only when it was skipped or passed", () => {
+    const gate = (affected: string | undefined) =>
+      validateCiGate({
+        results: { ...results, build: "success", affected },
+        buildRequested: true,
+      });
+
+    expect(["skipped", "success"].map(gate)).toEqual([true, true]);
+    expect(["failure", "cancelled", "", undefined].map(gate)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
 
   it("accepts an intentional no-build result while keeping the gate present", () => {
     expect(
@@ -439,6 +456,7 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
     integrity: "success",
     lint: "success",
     typecheck: "success",
+    affected: "skipped",
     unit: "success",
     build: "success",
     acceptance: "success",

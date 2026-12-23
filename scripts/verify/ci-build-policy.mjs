@@ -153,7 +153,7 @@ export function validateCiGate({
 
   const affectedPassed = testsDeferred
     ? results.affected === "success"
-    : results.affected !== "failure" && results.affected !== "cancelled";
+    : results.affected === "skipped" || results.affected === "success";
 
   if (!affectedPassed) {
     return false;

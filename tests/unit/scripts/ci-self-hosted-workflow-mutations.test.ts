@@ -486,7 +486,7 @@ describe("hosted-only CI routing", () => {
   const expectedNeeds = new Map<string, readonly string[]>(
     Object.entries({
       build: ["compilation-plan"],
-      "test-unit": ["typecheck"],
+      "test-unit": ["lint", "typecheck"],
       ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, []])),
       smoke: ["migrate"],
       "test-e2e-smoke": [],
@@ -1434,6 +1434,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       integrity: "success",
       lint: "success",
       typecheck: "success",
+      affected: "skipped",
       unit: "success",
       build: "success",
       acceptance: "success",
@@ -3234,6 +3235,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
         integrity: "success",
         lint: "success",
         typecheck: "success",
+        affected: "skipped",
         unit: "success",
         build: "success",
         acceptance: "success",
