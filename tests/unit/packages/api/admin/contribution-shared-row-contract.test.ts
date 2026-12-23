@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSharedContributionRowFields,
+  deriveSharedRecurringLinkState,
   formatSharedContributionAmount,
   isSharedReceiptSuppressed,
   SHARED_CRM_POST_STATUS_LABELS,
@@ -88,6 +89,22 @@ describe("admin/contribution-shared/row-contract", () => {
     });
   });
 
+  it.each([
+    [{ pledge_id: "pledge-1", is_recurring: true }, "agreement_linked"],
+    [{ pledge_id: "pledge-1", is_recurring: false }, "agreement_linked"],
+    [{ intake_format: "line_based", is_recurring: true }, "agreement_linked"],
+    [{ intake_format: "line_based", is_recurring: false }, "none"],
+    [{ intake_format: "line_based", is_recurring: null }, "none"],
+    [{ intake_format: "legacy_header", is_recurring: true }, "provider_only"],
+    [{ intake_format: null, is_recurring: true }, "provider_only"],
+    [{ is_recurring: true }, "provider_only"],
+    [{ recurring_interval: "month" }, "provider_only"],
+    [{ intake_format: "legacy_header", is_recurring: false }, "none"],
+    [{}, "none"],
+  ])("reads the recurring link state of %j as %s", (donation, state) => {
+    expect(deriveSharedRecurringLinkState(donation)).toBe(state);
+  });
+
   it("derives missionary identity from a missionary fund when no missionary input is given", () => {
     const shared = buildSharedContributionRowFields({
       donation: makeDonation({ fund_id: "fund-2", missionary_id: null }),
@@ -136,7 +153,7 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(shared.designationSummary.missionaryName).toBeNull();
   });
 
-  it("falls back to General Fund, created_at gift date, and Anonymous donor", () => {
+  it("falls back to No fund, created_at gift date, and Anonymous donor", () => {
     const shared = buildSharedContributionRowFields({
       donation: makeDonation({
         donor_id: null,
@@ -150,7 +167,7 @@ describe("admin/contribution-shared/row-contract", () => {
       stagedGift: null,
     });
 
-    expect(shared.designationSummary.fundName).toBe("General Fund");
+    expect(shared.designationSummary.fundName).toBe("No fund");
     expect(shared.designationSummary.fundId).toBeNull();
     expect(shared.giftDate).toBe("2026-04-08T10:00:00.000Z");
     expect(shared.donorName).toBe("Anonymous");

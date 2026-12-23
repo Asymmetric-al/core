@@ -17,6 +17,7 @@ import { isFailedProviderOutcomeStatus } from "@asym/api/admin/contribution-oper
 import {
   formatSharedContributionAmount,
   receiptDeliveryAction,
+  resolveSharedDesignationLabel,
   SHARED_RECEIPT_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
@@ -1238,7 +1239,7 @@ function OperationEffectiveSummary({
       )}
       <dt className="text-muted-foreground">Designation</dt>
       <dd className="text-right font-medium text-foreground">
-        {detail.shared.designationSummary.fundName}
+        {resolveSharedDesignationLabel(detail.shared.designationSummary)}
       </dd>
       <dt className="text-muted-foreground">Receipt</dt>
       <dd className="text-right font-medium text-foreground">

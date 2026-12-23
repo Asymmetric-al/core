@@ -83,8 +83,8 @@ BEGIN
       ('private.withheld_folded_names_for_parties(uuid,uuid[])', '716c715f7c646835f8be31f72bbafade'),
       ('private.parties_alias_check()', '68147074a74f0a9170d6644fdbba19ab'),
       ('private.party_restricted_alias_check()', 'b6da583406ec962eb805eea66ad4670e'),
-      ('private.import_create_person_or_fund(uuid,uuid,bigint)', '4255b9914393a4af5c84723541159828'),
-      ('tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb)', 'e66b37a81ce2d1c2ac0f43d511d183a5'),
+      ('private.import_create_person_or_fund(uuid,uuid,bigint)', '85a58ab25751ecc772f364d3eae44380'),
+      ('tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb)', '72994c75c326aaa795141ba8bf1df403'),
       ('tenant_guard.restrict_worker_publication(uuid,uuid,text,text,boolean,text)', 'cfc68c836a893033927cf6d55c23e81b'),
       ('tenant_guard.create_worker(uuid,text,text,text,text,text,text,uuid,text)', '99187227f1325e1558d7f09f9adaa0d8')
     ) AS f (signature, body)
@@ -502,7 +502,7 @@ BEGIN
     allowed := ARRAY['kind','source','external_id'] || CASE k
       WHEN 'worker' THEN ARRAY['legal_name','alias','security_level','legal_entity_id']
       WHEN 'fund' THEN ARRAY['name','restriction_class','legal_entity_id']
-      WHEN 'donor' THEN ARRAY['name','email']
+      WHEN 'donor' THEN ARRAY['name','email','type']
       WHEN 'gift' THEN ARRAY['donor_ref','gift_date','currency','amount','is_anonymous','lines']
     END;
     IF k IS NULL OR NOT k = ANY(kinds)
@@ -567,6 +567,11 @@ BEGIN
           EXIT validate;
         END IF;
       END IF;
+    END IF;
+    IF k = 'donor' AND coalesce(p_input->'type', 'null')
+       NOT IN ('null','"individual"','"church"','"foundation"','"organization"') THEN
+      problem := 'invalid_donor_type';
+      EXIT validate;
     END IF;
     IF k IN ('worker','fund') THEN
       -- An exact repeat with no explicit entity inherits it from the live target below.
@@ -978,7 +983,8 @@ BEGIN
     v_name := private.normalize_safety_text(v_payload ->> 'name');
     v_email := NULLIF(pg_catalog.btrim(v_payload ->> 'email'), '');
 
-    IF v_name IS NULL OR pg_catalog.char_length(v_name) > 200 THEN
+    IF v_name IS NULL OR pg_catalog.char_length(v_name) > 200
+       OR v_payload ->> 'type' NOT IN ('individual', 'church', 'foundation', 'organization') THEN
       RETURN pg_catalog.jsonb_build_object('problem', 'invalid_staged_row');
     END IF;
 
@@ -996,9 +1002,9 @@ BEGIN
     RETURNING id INTO v_party;
 
     INSERT INTO public.donors (
-      id, tenant_id, party_id, ministry_assignment_id, name, email, status, import_batch_id, created_at, updated_at
+      id, tenant_id, party_id, ministry_assignment_id, name, email, type, status, import_batch_id, created_at, updated_at
     )
-    VALUES (v_target, p_tenant_id, v_party, NULL, v_name, v_email, 'active', p_batch_id, v_now, v_now);
+    VALUES (v_target, p_tenant_id, v_party, NULL, v_name, v_email, v_payload ->> 'type', 'active', p_batch_id, v_now, v_now);
 
     INSERT INTO public.external_identifiers (
       tenant_id, source, external_id, target_type, target_id, donor_id, import_batch_id

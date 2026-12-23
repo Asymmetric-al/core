@@ -129,17 +129,14 @@ describe("toEngagementSnapshot (I5, I1)", () => {
         id: "post-1",
         like_count: 3,
         prayer_count: 4,
-        fires_count: 5,
         comment_count: 6,
         user_liked: true,
         user_prayed: false,
-        user_fired: true,
       }),
     ).toEqual({
       updateId: "post-1",
       love: { count: 3, mine: true },
       prayer: { count: 4, mine: false },
-      fire: { count: 5, mine: true },
       commentCount: 6,
     });
   });
@@ -176,7 +173,6 @@ describe("toEngagementSnapshot (I5, I1)", () => {
 
     expect(snapshot.love).toEqual({ count: 7, mine: true });
     expect(snapshot.prayer).toEqual({ count: 8, mine: true });
-    expect(snapshot.fire).toEqual({ count: 0, mine: false });
     expect(snapshot.commentCount).toBe(3);
   });
 
@@ -195,7 +191,6 @@ describe("toEngagementSnapshot (I5, I1)", () => {
       updateId: "42",
       love: { count: 0, mine: false },
       prayer: { count: 0, mine: false },
-      fire: { count: 0, mine: false },
       commentCount: 0,
     });
 
@@ -203,14 +198,12 @@ describe("toEngagementSnapshot (I5, I1)", () => {
       id: "x",
       like_count: -5,
       prayer_count: 2.9,
-      fires_count: Number.NaN,
       comment_count: Number.POSITIVE_INFINITY,
       comments: null,
     });
 
     expect(clamped.love.count).toBe(0);
     expect(clamped.prayer.count).toBe(2);
-    expect(clamped.fire.count).toBe(0);
     expect(clamped.commentCount).toBe(0);
   });
 
@@ -263,7 +256,7 @@ describe("createMemoryEngagementTransport", () => {
     transport.failNext(new EngagementError("not_found", "gone"));
 
     await expect(
-      transport.setReaction("u1", "fire", true),
+      transport.setReaction("u1", "prayer", true),
     ).rejects.toMatchObject({
       name: "EngagementError",
       code: "unavailable",
@@ -272,7 +265,7 @@ describe("createMemoryEngagementTransport", () => {
     await expect(transport.listComments("u1")).rejects.toMatchObject({
       code: "not_found",
     });
-    await expect(transport.setReaction("u1", "fire", true)).resolves.toEqual({
+    await expect(transport.setReaction("u1", "prayer", true)).resolves.toEqual({
       applied: true,
     });
   });
@@ -312,7 +305,6 @@ describe("engagement engine (internal reducer)", () => {
     updateId: "e1",
     love: { count: 2, mine: false },
     prayer: { count: 5, mine: true },
-    fire: { count: 0, mine: false },
     commentCount: 1,
   };
 
@@ -327,11 +319,11 @@ describe("engagement engine (internal reducer)", () => {
   it("never derives a negative count (I1)", () => {
     let state = createEngineState({
       ...baseline,
-      fire: { count: 0, mine: true },
+      love: { count: 0, mine: true },
     });
 
-    state = engagementEngineReducer(state, { type: "toggle", kind: "fire" });
-    expect(deriveEngagementSnapshot(state).fire.count).toBe(0);
+    state = engagementEngineReducer(state, { type: "toggle", kind: "love" });
+    expect(deriveEngagementSnapshot(state).love.count).toBe(0);
   });
 
   it("rolls back mine and count atomically on failure (I7)", () => {
@@ -404,7 +396,6 @@ describe("engagement engine (internal reducer)", () => {
         updateId: "e1",
         love: { count: 100, mine: false },
         prayer: { count: 9, mine: false },
-        fire: { count: 4, mine: true },
         commentCount: 7,
       },
     });
@@ -414,7 +405,6 @@ describe("engagement engine (internal reducer)", () => {
     expect(derived.love).toEqual({ count: 3, mine: true });
     // Idle kinds adopt the fresh baseline.
     expect(derived.prayer).toEqual({ count: 9, mine: false });
-    expect(derived.fire).toEqual({ count: 4, mine: true });
     expect(derived.commentCount).toBe(7);
   });
 
@@ -695,7 +685,6 @@ describe("ReactionBar readOnly (I3)", () => {
           id: nextUpdateId(),
           like_count: 3,
           prayer_count: 4,
-          fires_count: 5,
           comment_count: 6,
           user_liked: true,
         }}
@@ -707,7 +696,6 @@ describe("ReactionBar readOnly (I3)", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.getByText("4")).toBeTruthy();
-    expect(screen.getByText("5")).toBeTruthy();
     expect(screen.getByText("6")).toBeTruthy();
     expect(screen.getByText("loves")).toBeTruthy();
     expect(screen.getByText("comments")).toBeTruthy();
@@ -755,7 +743,7 @@ describe("ReactionBar read-only comments", () => {
 });
 
 describe("ReactionBar interactive", () => {
-  const kinds: ReactionKind[] = ["love", "prayer", "fire"];
+  const kinds: ReactionKind[] = ["love", "prayer"];
 
   it("renders toggle buttons and persists a click through the transport", async () => {
     const id = nextUpdateId();
@@ -763,7 +751,7 @@ describe("ReactionBar interactive", () => {
 
     render(
       <ReactionBar
-        update={{ id, like_count: 2, prayer_count: 0, fires_count: 0 }}
+        update={{ id, like_count: 2, prayer_count: 0 }}
         transport={transport}
       />,
     );
@@ -843,7 +831,6 @@ describe("ReactionBar interactive", () => {
               id: nextUpdateId(),
               like_count: 2,
               prayer_count: 1,
-              fires_count: 0,
               comment_count: 4,
             }}
             appearance={appearance}
@@ -853,9 +840,9 @@ describe("ReactionBar interactive", () => {
         </>,
       );
       const buttons = screen.getAllByRole("button");
-      expect(buttons).toHaveLength(4);
+      expect(buttons).toHaveLength(3);
 
-      for (const name of ["Love 2", "Pray 1", "Fire 0", "Comments 4"]) {
+      for (const name of ["Love 2", "Pray 1", "Comments 4"]) {
         expect(
           screen.getByRole("button", { name, description: "Field update" }),
         ).toBeTruthy();

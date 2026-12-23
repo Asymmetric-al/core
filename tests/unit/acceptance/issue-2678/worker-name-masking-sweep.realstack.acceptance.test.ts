@@ -444,6 +444,22 @@ const READERS = {
         `select private.receipt_fact_lines(${t(x)}, '${stagedGift[x]}') as r`,
     ),
   },
+  "private.posted_line_name(uuid,uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.posted_line_name(${t(o)}, null, '${w(o, l).worker}') as by_worker,
+                private.posted_line_name(${t(o)}, '${w(o, l).fund}', null) as by_fund`,
+      own,
+    ),
+    cross: crossAs(
+      OWNER,
+      (o, x) =>
+        `select private.posted_line_name(${t(o)}, null, '${w(x, "standard").worker}') as by_worker,
+                private.posted_line_name(${t(o)}, '${w(x, "standard").fund}', null) as by_fund`,
+    ),
+  },
   "private.posted_gift_current_lines": {
     audience: "public",
     calls: once(
@@ -558,6 +574,20 @@ const READERS = {
         `select * from public.crm_missionary_labels(${t(x)}, ${list(workerIdsOf(x))})`,
     ),
   },
+  "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
+    audience: "public",
+    calls: asStaff(
+      (o) =>
+        `select public.gift_deductibility_inputs(${t(o)}, '${ids[o].stagedDonation}') as r`,
+      { capability: "contributions.apply_corrections" },
+      publicNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.gift_deductibility_inputs(${t(x)}, '${ids[x].stagedDonation}') as r`,
+    ),
+  },
   "public.tenant_member_directory(uuid)": {
     audience: "staff",
     calls: asStaff(
@@ -661,8 +691,13 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.crm_donor_rows(uuid,text)": "donors' names",
+  "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
+    "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
   "public.search_crm_donors(uuid,text)": "donors' names",
+  "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
+    "the givers' names; a gift's worker is an id",
   "public.decide_follower_request(uuid,text,uuid,text,text)": "a donor's name",
   "tenant_guard.decide_follower_request(uuid,text,uuid,text,text)":
     "a donor's name",

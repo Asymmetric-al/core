@@ -1,6 +1,9 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  formatSharedContributionAmount,
+  receiptDeliveryLabel,
+} from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
 import {
@@ -104,7 +107,10 @@ import {
 } from "./data";
 import { ContributionFreshnessIndicator } from "./freshness-indicator";
 import {
+  ASKED_TO_BE_ANONYMOUS,
   bulkReceiptRowsToSend,
+  contributionAskedForAnonymity,
+  contributionDesignation,
   contributionDonorLabel,
   effectiveContributionStatus,
   formatCurrencyAmounts,
@@ -871,7 +877,7 @@ function ContributionSummarySection({
     <section
       aria-labelledby={headingId}
       aria-busy={isLoadingOlder || undefined}
-      className="flex flex-col gap-3"
+      className="@container/gift-summary flex flex-col gap-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -886,7 +892,7 @@ function ContributionSummarySection({
         <ContributionFreshnessIndicator show={showFreshness} />
       </div>
       {loadIssue ? <ContributionLoadIssueNote issue={loadIssue} /> : null}
-      <MetricGrid className="lg:grid-cols-4">
+      <MetricGrid className="@max-xs/gift-summary:grid-cols-1 lg:grid-cols-4">
         <MetricCard
           compactUntil="xl"
           state={metricState}
@@ -1041,6 +1047,7 @@ function ContributionMobileRow({
   const contribution = row.original;
   const donorLabel = contributionDonorLabel(contribution);
   const dateLabel = useContributionDateLabel(contribution.date);
+  const designation = contributionDesignation(contribution);
 
   // Checkbox and avatar form the card's leading edge; the donor, amount and
   // status rows share one content column, so the status row starts exactly
@@ -1073,9 +1080,17 @@ function ContributionMobileRow({
                 <span className="block text-sm font-medium text-foreground">
                   {donorLabel}
                 </span>
+                {contributionAskedForAnonymity(contribution) ? (
+                  <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+                ) : null}
                 <span className="block text-xs text-muted-foreground">
-                  {contribution.shared.designationSummary.fundName}
+                  {designation.label}
                 </span>
+                {designation.detail ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {designation.detail}
+                  </span>
+                ) : null}
               </span>
             </DataGridRowPrimary>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 @min-[19rem]/gift:flex-col @min-[19rem]/gift:items-end">
@@ -1097,6 +1112,11 @@ function ContributionMobileRow({
             {/* Receipt state, as in the grid's Receipt column. */}
             <ContributionReceiptStatus
               status={contribution.shared.receiptStatus}
+              label={
+                contribution.receiptState
+                  ? receiptDeliveryLabel(contribution.receiptState)
+                  : undefined
+              }
             />
           </div>
           <span className="text-xs text-muted-foreground wrap-anywhere">

@@ -592,7 +592,11 @@ export function ConfirmLevelDialog({
       description={
         dialog.latch.held
           ? "The current level is not confirmed yet. Confirm it once what is stored has been read."
-          : `The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.`
+          : `The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.${
+              worker.securityLevel === "standard" && !worker.doNotPublish
+                ? " Their updates and profile revisions may then publish without review, if their publication policy allows it."
+                : ""
+            }`
       }
       submitLabel={dialog.latch.pending ? "Confirming…" : "Confirm level"}
       latch={dialog.latch}
@@ -967,6 +971,7 @@ export function LiftDialog({
       trigger="Lift restriction"
       triggerLabel={`Lift restriction for ${worker.displayName}`}
       title={`Lift ${worker.displayName}'s restriction`}
+      description="Once a missionary is confirmed as Standard and not marked do not publish, their updates can publish without review if their publication policy allows it."
       submitLabel={dialog.latch.pending ? "Saving…" : "Lift restriction"}
       latch={dialog.latch}
       heldTitle={CHANGE_UNKNOWN_TITLE}

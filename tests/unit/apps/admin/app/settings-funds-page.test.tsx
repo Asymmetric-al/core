@@ -29,6 +29,17 @@ import { MCProvider } from "@asym/lib/mission-control/context";
 
 const h = {
   capabilities: ["contributions.manage_settings"],
+  defaults: {
+    tenant_default: null as string | null,
+    legal_entities: [
+      {
+        id: "eeeeeeee-0000-4000-8000-00000000000a",
+        name: "Example Mission Inc.",
+        currency: "usd",
+        deductibility_policy: "fully_deductible" as string | null,
+      },
+    ],
+  },
   fetch: vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(),
   listStatus: 200,
 };
@@ -37,6 +48,9 @@ const GENERAL = "aaaaaaaa-0000-4000-8000-00000000000a";
 const BUILDING = "aaaaaaaa-0000-4000-8000-00000000000b";
 const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";
 const OLD = "aaaaaaaa-0000-4000-8000-00000000000d";
+
+const NOT_ON_RECEIPTS =
+  "Receipts don’t use these answers yet. They still show the full amount as tax-deductible.";
 
 function fund(
   id: string,
@@ -47,6 +61,9 @@ function fund(
     shortcut_rank?: number;
     restriction_class?: "purpose_restricted";
     is_active?: boolean;
+    deductibility_policy?: string;
+    goods_services_fmv?: number;
+    quid_pro_quo?: string;
   },
 ) {
   return {
@@ -61,6 +78,10 @@ function fund(
     public_note: null,
     is_active: true,
     shortcut_rank: null,
+    deductibility_policy: null,
+    goods_services_fmv: null,
+    quid_pro_quo: null,
+    in_kind_description: null,
     created_at: "2026-12-01T00:00:00.000Z",
     updated_at: "2026-12-01T00:00:00.000Z",
     ...overrides,
@@ -117,6 +138,16 @@ beforeEach(() => {
         return h.listStatus === 200
           ? Response.json({ funds })
           : Response.json({ error: "Forbidden" }, { status: h.listStatus });
+      }
+
+      if (url === "/api/admin/organization-funds/deductibility-defaults") {
+        return Response.json(
+          method === "GET" ? h.defaults : { deductibility_policy: null },
+        );
+      }
+
+      if (url.endsWith("/deductibility")) {
+        return Response.json({ answer: null });
       }
 
       return Response.json(
@@ -251,6 +282,18 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       expect.stringContaining("General Fund"),
       expect.stringContaining("Building Fund"),
     ]);
+  });
+
+  it("FR-75 (e): makes each fund one item of the list, with no list item outside a list", async () => {
+    const view = await loaded();
+    const list = view.getByRole("list", { name: "Organization funds" });
+    const items = within(list).getAllByRole("listitem");
+
+    expect(items).toHaveLength(funds.length);
+    expect(items.map((item) => item.parentElement)).toEqual(
+      funds.map(() => list),
+    );
+    expect(items.map((item) => item.tagName)).toEqual(funds.map(() => "LI"));
   });
 
   it("pins, reorders and unpins with the whole order each time", async () => {
@@ -512,6 +555,110 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       restrictionClass: "unrestricted",
       publicNote: "Where the need is greatest",
     });
+  });
+
+  it("AL-575: shows what donors to each fund receive, and says so when nobody has answered", async () => {
+    funds = [
+      fund(GENERAL, "General Fund", {}),
+      fund(BUILDING, "Banquet", {
+        deductibility_policy: "has_goods_services",
+        goods_services_fmv: 5000,
+        quid_pro_quo: "A dinner",
+      }),
+    ];
+    const view = await loaded();
+    expect(itemOf(view, "General Fund").textContent).toContain(
+      "Nobody has said what donors receive.",
+    );
+    expect(itemOf(view, "Banquet").textContent).toContain(
+      "Donors receive: A dinner, worth $50.00",
+    );
+  });
+
+  it("AL-575: sends a fund's answer with its reason and reads the funds again", async () => {
+    const view = await loaded();
+    fireEvent.click(
+      view.getByRole("button", { name: "What donors receive: General Fund" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Nothing in return" }),
+    );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Reviewed the appeal" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save answer" }),
+    );
+    const path = `/api/admin/organization-funds/${GENERAL}/deductibility`;
+    await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
+    expect(bodyOf(writes("POST", path)[0])).toEqual({
+      answer: { deductibility_policy: "fully_deductible" },
+      reason: "Reviewed the appeal",
+    });
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(
+      h.fetch.mock.calls.filter(
+        ([url]) => url === "/api/admin/organization-funds",
+      ).length,
+    ).toBeGreaterThan(1);
+  });
+
+  it("AL-575: keeps a default for each legal entity and for the organization", async () => {
+    const view = await loaded();
+
+    const section = within(
+      await view.findByRole("region", { name: "When a fund has no answer" }),
+    );
+
+    const path = "/api/admin/organization-funds/deductibility-defaults";
+
+    expect(
+      (await section.findByText("Example Mission Inc.")).closest("li")
+        ?.textContent,
+    ).toContain("Nothing in return");
+    expect(
+      section.getByText("Your organization").closest("li")?.textContent,
+    ).toContain("No default");
+
+    fireEvent.click(
+      section.getByRole("button", { name: "Change: Your organization" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    expect(
+      within(dialog).queryByRole("radio", { name: "Goods or services" }),
+    ).toBeNull();
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Not deductible" }),
+    );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Board decision" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save answer" }),
+    );
+    await waitFor(() => expect(writes("PUT", path)).toHaveLength(1));
+    expect(bodyOf(writes("PUT", path)[0])).toEqual({
+      legalEntityId: null,
+      policy: "non_deductible",
+      reason: "Board decision",
+    });
+  });
+
+  it("AL-575: says beside the defaults and in the dialog that receipts do not use the answers yet", async () => {
+    const view = await loaded();
+
+    const section = await view.findByRole("region", {
+      name: "When a fund has no answer",
+    });
+
+    expect(section.textContent).toContain(NOT_ON_RECEIPTS);
+    fireEvent.click(
+      view.getByRole("button", { name: "What donors receive: General Fund" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    expect(dialog.textContent).toContain(NOT_ON_RECEIPTS);
+    expect(dialog.textContent).not.toContain("Core uses this answer");
   });
 
   it.each([

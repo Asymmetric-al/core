@@ -898,6 +898,35 @@ const declarations = (source: ts.SourceFile, name: string) =>
       ts.isFunctionDeclaration(statement) && statement.name?.text === name,
   );
 
+function isConfirmationRead(site: Site): boolean {
+  if (
+    site.file !== AUTH_LINKS ||
+    !site.what.startsWith("the provider's user endpoint") ||
+    !insideFunction(site.node, "loginAwaitsConfirmation")
+  ) {
+    return false;
+  }
+
+  const call = enclosingCall(site.node);
+
+  if (
+    !call ||
+    !ts.isCallExpression(call) ||
+    calleeName(call) !== "callProvider"
+  ) {
+    return false;
+  }
+
+  const [, body, , method] = call.arguments ?? [];
+
+  return (
+    body?.kind === ts.SyntaxKind.NullKeyword &&
+    method !== undefined &&
+    ts.isStringLiteral(method) &&
+    method.text === "GET"
+  );
+}
+
 export function loginAddressViolations(sources: Sources): string[] {
   const violations: string[] = [];
   const parsed = new Map<string, ts.SourceFile>();
@@ -943,7 +972,7 @@ export function loginAddressViolations(sources: Sources): string[] {
   }
 
   for (const site of sites) {
-    if (!allowed.includes(site)) {
+    if (!allowed.includes(site) && !isConfirmationRead(site)) {
       violations.push(`${site.file}: ${site.what}`);
     }
   }

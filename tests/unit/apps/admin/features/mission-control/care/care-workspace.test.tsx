@@ -116,7 +116,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Member Care personnel grid", () => {
+describe("Care directory", () => {
+  it("identifies the workers listed in the directory even before any are added", () => {
+    renderCare(<CarePersonnelGrid personnel={[]} />);
+    const directory = screen.getByRole("region", { name: "Care directory" });
+    expect(within(directory).getByText("No workers yet")).toBeTruthy();
+  });
+
   it("keeps phone care needs and flags visible and sorts the cards", async () => {
     const width = window.innerWidth;
     Object.defineProperty(window, "innerWidth", {
@@ -140,7 +146,7 @@ describe("Member Care personnel grid", () => {
       expect(name.classList.contains("truncate")).toBe(false);
       const nameLink = screen.getByRole("link", { name: "Samuel Osei" });
       expect(nameLink.nextElementSibling?.textContent).toContain("Flagged");
-      const sort = screen.getByRole("combobox", { name: "Sort personnel" });
+      const sort = screen.getByRole("combobox", { name: "Sort workers" });
       fireEvent.mouseDown(sort);
 
       const option = await screen.findByRole("option", {
@@ -197,6 +203,29 @@ describe("Member Care personnel grid", () => {
     expect(within(grid).queryByText("Grace Mwangi")).toBeNull();
   });
 
+  it("shows all open care needs in a tooltip on the shortened cell, as text and not as an attribute", async () => {
+    const needs = ["Family support", "Monthly video call", "Sabbatical plan"];
+    renderCare(
+      <CarePersonnelGrid personnel={[{ ...PEOPLE[0], careGaps: needs }]} />,
+    );
+    const grid = screen.getByRole("table");
+    const cell = within(grid).getByText("Family support");
+    expect(cell.textContent).toBe("Family support +2");
+    expect(screen.queryByText(needs.join(", "))).toBeNull();
+
+    fireEvent.mouseEnter(cell);
+    fireEvent.mouseMove(cell);
+    await expect(screen.findByText(needs.join(", "))).resolves.toBeTruthy();
+
+    const attributes = [...document.querySelectorAll("*")].flatMap((element) =>
+      [...element.attributes].map((attribute) => attribute.value),
+    );
+
+    for (const need of needs) {
+      expect(attributes.filter((value) => value.includes(need))).toEqual([]);
+    }
+  });
+
   it("opens each person's profile from a link named by the person", () => {
     renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     const link = screen.getByRole("link", { name: /Grace Mwangi/ });
@@ -215,7 +244,7 @@ describe("Member Care personnel grid", () => {
   it("narrows the list by search and by status", () => {
     renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     fireEvent.change(
-      screen.getByRole("searchbox", { name: "Search personnel" }),
+      screen.getByRole("searchbox", { name: "Search workers" }),
       {
         target: { value: "samuel" },
       },
@@ -284,7 +313,7 @@ describe("Member Care overview", () => {
     ).toBeTruthy();
   });
 
-  it("discloses capped counts and uses the full total for Field staff", () => {
+  it("discloses capped counts and uses the full worker total", () => {
     renderCare(
       <CareOverview
         personnel={PEOPLE}
@@ -292,7 +321,7 @@ describe("Member Care overview", () => {
         personnelTotal={290}
       />,
     );
-    expect(screen.getByText("Showing 3 of 290 members")).toBeTruthy();
+    expect(screen.getByText("Showing 3 of 290 workers")).toBeTruthy();
     expect(screen.getByText("Newest 3 listed")).toBeTruthy();
     expect(screen.getByText("290")).toBeTruthy();
   });
@@ -323,7 +352,7 @@ describe("Member Care overview", () => {
   it("summarizes the team from the data shown", () => {
     renderCare(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
     const summary = screen.getByRole("region", { name: "Member Care summary" });
-    expect(within(summary).getByText("Field staff")).toBeTruthy();
+    expect(within(summary).getByText("Workers")).toBeTruthy();
     expect(within(summary).getByText("3")).toBeTruthy();
   });
 

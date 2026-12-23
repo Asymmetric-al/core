@@ -17,11 +17,15 @@
     "e2e/**",
     "integration/**",
     "unit/acceptance/issue-492",
+    "unit/acceptance/issue-1041",
+    "unit/acceptance/issue-3581",
     "unit/acceptance/issue-2269",
     "unit/acceptance/issue-2308",
     "unit/acceptance/issue-2402",
     "unit/acceptance/issue-2406",
     "unit/acceptance/issue-2407",
+    "unit/acceptance/issue-2545",
+    "unit/acceptance/issue-2546",
     "unit/acceptance/issue-2671",
     "unit/acceptance/issue-2675",
     "unit/acceptance/issue-2676",
@@ -44,8 +48,6 @@
     "unit/scripts/dashboard-http-fixture.test.ts",
     "unit/supabase/**",
     "unit/ui/**",
-    "unit/apps/factory-console/**",
-    "unit/scripts/archon-*.ts",
     "unit/scripts/factory-*.ts"
   ]
 }

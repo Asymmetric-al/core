@@ -14,11 +14,42 @@ import {
 
 import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
 import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
+
+import type { StaffPersonaName } from "../../../fixtures/staff-personas";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
+
+let client: QueryClient;
+
+const ignoreNavigation = () => {};
+
+function Search({
+  persona,
+  onNavigate = ignoreNavigation,
+}: {
+  persona: StaffPersonaName;
+  onNavigate?: (href: string) => void;
+}) {
+  const { role, capabilities } = STAFF_PERSONAS[persona];
+
+  return (
+    <QueryClientProvider client={client}>
+      <MissionControlNavigationSearch
+        role={role}
+        capabilities={capabilities}
+        onNavigate={onNavigate}
+      />
+    </QueryClientProvider>
+  );
+}
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
@@ -27,6 +58,9 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
 
 beforeEach(() => {
   setPlatform("other");
+  client = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),
@@ -59,12 +93,10 @@ afterEach(() => {
 async function openAdminSearch() {
   const navigate = vi.fn<(url: string) => void>();
 
-  const view = render(
-    <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
-  );
+  const view = render(<Search persona="tenant_admin" onNavigate={navigate} />);
 
   const trigger = view.getAllByRole("button", {
-    name: "Open Mission Control search",
+    name: "Search pages in Mission Control",
   })[0];
 
   assert.isDefined(trigger);
@@ -78,7 +110,7 @@ async function openAdminSearch() {
 }
 
 describe("Mission Control navigation search", () => {
-  it("matches module and page aliases without exposing restricted destinations", async () => {
+  it("FR-75 (e): names the header search with the words it shows, so speaking them reaches it (WCAG 2.5.3)", () => {
     const view = render(
       <MissionControlNavigationSearch
         role="admin"
@@ -86,8 +118,26 @@ describe("Mission Control navigation search", () => {
       />,
     );
 
+    const shown = view.getByText("Search pages…");
+    const entry = shown.closest("button");
+    assert.isNotNull(entry);
+
+    const words = (shown.textContent ?? "").replace("…", "");
+
+    expect(words).toBe("Search pages");
+    expect(view.getAllByRole("button", { name: /^Search pages/ })).toContain(
+      entry,
+    );
+    expect(view.getAllByRole("button", { name: /Search pages/ })).toHaveLength(
+      view.getAllByRole("button").length,
+    );
+  });
+
+  it("matches module and page aliases without exposing restricted destinations", async () => {
+    const view = render(<Search persona="tenant_admin" />);
+
     const entry = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
@@ -110,12 +160,13 @@ describe("Mission Control navigation search", () => {
     const restricted = render(
       <MissionControlNavigationSearch
         role="staff"
+        capabilities={["admin.dashboard.access"]}
         onNavigate={vi.fn<() => void>()}
       />,
     );
 
     const entry1 = restricted.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry1);
@@ -131,12 +182,10 @@ describe("Mission Control navigation search", () => {
   it("finds Tasks by its follow-up queue and skips retired team work", async () => {
     const navigate = vi.fn<() => void>();
 
-    const view = render(
-      <MissionControlNavigationSearch role="staff" onNavigate={navigate} />,
-    );
+    const view = render(<Search persona="mobilizer" onNavigate={navigate} />);
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -161,10 +210,7 @@ describe("Mission Control navigation search", () => {
   it("preserves another modal's keyboard ownership", async () => {
     const view = render(
       <>
-        <MissionControlNavigationSearch
-          role="admin"
-          onNavigate={vi.fn<() => void>()}
-        />
+        <Search persona="tenant_admin" />
         <Dialog open>
           <DialogContent>
             <DialogTitle>Edit record</DialogTitle>
@@ -185,15 +231,10 @@ describe("Mission Control navigation search", () => {
   });
 
   it("toggles an open palette when its non-editing control owns focus", async () => {
-    const view = render(
-      <MissionControlNavigationSearch
-        role="admin"
-        onNavigate={vi.fn<() => void>()}
-      />,
-    );
+    const view = render(<Search persona="tenant_admin" />);
 
     const entry2 = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry2);
@@ -211,15 +252,10 @@ describe("Mission Control navigation search", () => {
   it("advertises and runs this platform's own shortcut", async () => {
     setPlatform("apple");
 
-    const view = render(
-      <MissionControlNavigationSearch
-        role="admin"
-        onNavigate={vi.fn<() => void>()}
-      />,
-    );
+    const view = render(<Search persona="tenant_admin" />);
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -237,15 +273,10 @@ describe("Mission Control navigation search", () => {
   });
 
   it("opens advertised keyboard search with only the role's permitted routes", async () => {
-    const view = render(
-      <MissionControlNavigationSearch
-        role="staff"
-        onNavigate={vi.fn<() => void>()}
-      />,
-    );
+    const view = render(<Search persona="finance" />);
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -255,19 +286,22 @@ describe("Mission Control navigation search", () => {
     await view.findByRole("dialog", { name: "Mission Control navigation" });
     expect(view.getByRole("option", { name: "Web Studio" })).toBeTruthy();
     expect(view.getByRole("option", { name: "CRM" })).toBeTruthy();
-    expect(view.queryByRole("option", { name: "Contributions" })).toBeNull();
-    expect(view.queryByRole("option", { name: "Admin" })).toBeNull();
+    expect(view.getByRole("option", { name: "Contributions" })).toBeTruthy();
+
+    for (const name of ["Member Care", "Email Studio", "Administration"]) {
+      expect(view.queryByRole("option", { name }), name).toBeNull();
+    }
   });
 
   it("runs a real navigation command and restores trigger focus on dismissal", async () => {
     const navigate = vi.fn<() => void>();
 
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
+      <Search persona="tenant_admin" onNavigate={navigate} />,
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -351,11 +385,11 @@ describe("Mission Control navigation search", () => {
     const navigate = vi.fn<() => void>();
 
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
+      <Search persona="tenant_admin" onNavigate={navigate} />,
     );
 
     const entry3 = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry3);
@@ -374,10 +408,7 @@ describe("Mission Control navigation search", () => {
     const view = render(
       <>
         <input aria-label="Message" />
-        <MissionControlNavigationSearch
-          role="admin"
-          onNavigate={vi.fn<() => void>()}
-        />
+        <Search persona="tenant_admin" />
       </>,
     );
 

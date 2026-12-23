@@ -63,6 +63,7 @@ export interface ContributionReceiptDeliveryView {
 export type ViewerProjectedContributionDetail = ContributionDetail & {
   canReviewPostedChanges?: boolean;
   canResolveHolds?: boolean;
+  canSetDeductibility?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
   /**
@@ -77,16 +78,8 @@ export type ViewerProjectedContributionDetail = ContributionDetail & {
 };
 
 export interface ContributionViewerProjectionOptions {
-  /**
-   * Tenant correction approval policy. When omitted, the same conservative
-   * default as the executor and the CRM inline builder applies
-   * (`resolveCorrectionApprovalPolicy(null)`).
-   */
   approvalPolicy?: CorrectionApprovalPolicy | null;
 }
-
-export type ProjectContributionDetailOptions =
-  ContributionViewerProjectionOptions;
 
 const REDACTED_HISTORICAL_CRM_ERROR =
   "Historical CRM posting failed. Provider details are available to authorized operators.";

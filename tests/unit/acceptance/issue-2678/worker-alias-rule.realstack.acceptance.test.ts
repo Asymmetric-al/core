@@ -104,9 +104,9 @@ const BODY_BEFORE = {
   "private.parties_alias_check()": "68147074a74f0a9170d6644fdbba19ab",
   "private.party_restricted_alias_check()": "b6da583406ec962eb805eea66ad4670e",
   "private.import_create_person_or_fund(uuid,uuid,bigint)":
-    "4255b9914393a4af5c84723541159828",
+    "85a58ab25751ecc772f364d3eae44380",
   "tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb)":
-    "e66b37a81ce2d1c2ac0f43d511d183a5",
+    "72994c75c326aaa795141ba8bf1df403",
   "tenant_guard.restrict_worker_publication(uuid,uuid,text,text,boolean,text)":
     "cfc68c836a893033927cf6d55c23e81b",
   "tenant_guard.create_worker(uuid,text,text,text,text,text,text,uuid,text)":

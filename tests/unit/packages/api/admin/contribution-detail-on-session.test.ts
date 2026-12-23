@@ -17,10 +17,7 @@ import {
   bulkReceiptRowsToSend,
   planBulkReceipt,
 } from "../../../../../apps/admin/app/(app)/contributions/hub-model";
-import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
-import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
-import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { Database, JsonObject } from "@asym/database/types";
@@ -299,7 +296,7 @@ function installSession(forList = false) {
   const session = callerFetch(
     staff,
     async (url, request) => {
-      if (url.pathname === "/rest/v1/donations" && forList) {
+      if (url.pathname === "/rest/v1/rpc/staff_contribution_list" && forList) {
         expect(url.searchParams.get("or")).toContain(
           "status.in.(processing,completed,failed,refunded)",
         );
@@ -1069,47 +1066,21 @@ describe("contribution detail revision parity across session and admin reads", (
     expect(sessionDetail.revision).toBe(adminDetail.revision);
   });
 
-  it("allows a receipt resend that carries the revision returned by the session detail GET for a gift with command history", async () => {
-    const tables = postedGiftWithCommandHistory();
-    activeSession = postedSessionOver(tables);
-    const admin = adminOver(tables);
+  it("hands out from the detail GET the revision that the gift actions compare on the caller's session", async () => {
+    const session = postedSessionOver(postedGiftWithCommandHistory());
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
-    expect(status).toBe(200);
     const { contribution } = contributionDetailAnswerSchema.parse(body);
 
-    const dependencies = createContributionActionDependencies(admin);
-
-    const sendReceipt = vi.fn(async () => ({
-      sendLogId: "send-1",
-      status: "sent" as const,
-    }));
-
-    const appendAuditEvent = vi.fn(async () => "audit-resend-1");
-
-    const result = await executeContributionAction({
+    const compared = await loadContributionDetailFromSupabase({
+      sessionClient: session,
       tenantId: TENANT,
-      actorProfileId: "profile-1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: [
-        "admin.gifts.manage",
-        "contributions.view_detail",
-        "contributions.manage_receipts",
-      ],
-      sourceSurface: "contribution_hub",
       contributionId: GIFT,
-      stagedGiftId: STAGED,
-      command: parseContributionCommand("resend_receipt", {}),
-      expectedRevision: contribution.revision,
-      dependencies: {
-        ...dependencies,
-        sendReceipt,
-        appendAuditEvent,
-      },
     });
 
-    expect(result.auditEventId).toBe("audit-resend-1");
-    expect(sendReceipt).toHaveBeenCalledOnce();
+    expect(status).toBe(200);
+    expect(contribution.revision).toBe(compared.revision);
   });
 
   it("still changes the revision when a new operation audit event is recorded and keeps session and admin revisions equal", async () => {

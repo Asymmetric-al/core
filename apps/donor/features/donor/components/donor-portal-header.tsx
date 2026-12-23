@@ -132,11 +132,11 @@ export function DonorPortalHeader() {
           <Link
             href="/donor-dashboard"
             className="flex shrink-0 items-center justify-center gap-2 pointer-coarse:min-w-11"
-            aria-label={`${siteConfig.name} donor portal`}
+            aria-label={`${siteConfig.shortName} ${siteConfig.name} donor portal`}
           >
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
               {siteConfig.shortName}
-            </span>
+            </span>{" "}
             {/* Tablets need the room for the tabs; the mark keeps the link named. */}
             <span className="hidden text-base font-semibold tracking-tight text-foreground sm:inline md:hidden xl:inline">
               {siteConfig.name}

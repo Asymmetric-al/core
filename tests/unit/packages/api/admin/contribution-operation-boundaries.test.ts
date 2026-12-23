@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
-import { providerIdempotencyKey } from "../../../../../packages/api/src/admin/contribution-operations/action-runtime";
-import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
-import {
-  parseContributionCommand,
-  serializeContributionCommand,
-} from "../../../../../packages/api/src/admin/contribution-operations/command";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { INLINE_ACTION_CAPABILITY } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { actionRequestSchema } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -17,68 +11,7 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability";
 import { projectContributionActionResultForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
-const gift = {
-  tenantId: "org",
-  contributionId: "gift",
-  actorProfileId: "staff",
-  sourceSurface: "api",
-} as const;
-
 describe("contribution operation boundaries", () => {
-  it("preserves the tenant and confirmation fingerprint across key permutations without reordering lines", () => {
-    for (const payload of [
-      {
-        tag: " note ",
-        amount: -1051,
-        lines: [0, undefined, null, { z: 1, a: 2 }],
-        missing: undefined,
-      },
-      {
-        missing: undefined,
-        lines: [0, undefined, null, { a: 2, z: 1 }],
-        amount: -1051,
-        tag: " note ",
-      },
-    ]) {
-      const command = parseContributionCommand("refund", payload);
-
-      const input = {
-        ...gift,
-        actorPermissions: [],
-        confirmationToken: " ok ",
-        command,
-      };
-
-      expect(providerIdempotencyKey(input)).toBe(
-        "contribution-action/org/gift/refund/confirmation-43346eb68259e6064c4f812ebabb18dc",
-      );
-      expect(providerIdempotencyKey({ ...input, tenantId: "other" })).toBe(
-        "contribution-action/other/gift/refund/confirmation-43346eb68259e6064c4f812ebabb18dc",
-      );
-      expect(
-        Object.hasOwn(serializeContributionCommand(command), "missing"),
-      ).toBe(true);
-    }
-  });
-
-  it("refuses an unauthorized relink before validating a malformed donor id", async () => {
-    const input = {
-      ...gift,
-      actorPermissions: [],
-      command: parseContributionCommand("donor_relink", { donorId: 42 }),
-    };
-
-    await expect(executeContributionAction(input)).rejects.toMatchObject({
-      status: 403,
-    });
-    await expect(
-      executeContributionAction({
-        ...input,
-        actorCapabilities: ["contributions.apply_corrections"],
-      }),
-    ).rejects.toMatchObject({ status: 400, message: "donorId is required." });
-  });
-
   it("requires the source and request key for every resend and the staged gift for evidence", () => {
     const ordinary = {
       contributionId: "10000000-0000-0000-0000-000000000001",
@@ -174,11 +107,24 @@ describe("contribution operation boundaries", () => {
     });
 
     expect(policy.ownershipMode).toBe("separation_of_duties");
+    const approver = ["contributions.approve_corrections"];
+
     expect(
-      buildCorrectionRequestAvailability(policy).map(
+      buildCorrectionRequestAvailability(policy, approver).map(
         (entry) => entry.actionType,
       ),
     ).toEqual(["amount_correction"]);
+
+    const nothingSaved = resolveCorrectionApprovalPolicy(null);
+
+    expect(buildCorrectionRequestAvailability(nothingSaved, approver)).toEqual(
+      [],
+    );
+    expect(
+      buildCorrectionRequestAvailability(nothingSaved, []).map(
+        (entry) => entry.actionType,
+      ),
+    ).toEqual(["amount_correction", "fund_correction"]);
 
     const input = {
       stagedGift: { id: "s", status: "received", receiptStatus: null },

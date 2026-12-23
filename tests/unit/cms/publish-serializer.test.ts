@@ -297,7 +297,23 @@ describe("AL-2680 publish serializer", () => {
         },
         sitePagePaths,
       ),
-    ).toThrow("Navigation external href is invalid.");
+    ).toThrow(
+      'Navigation item 1 ("Bad") needs a full web address starting with https://.',
+    );
+    expect(() =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [
+            { label: "Blog", href: "https://example.org/blog" },
+            { label: "Partner", href: "http://partner.example" },
+          ],
+        },
+        sitePagePaths,
+      ),
+    ).toThrow(
+      'Navigation item 2 ("Partner") needs a full web address starting with https://.',
+    );
   });
 
   it("computes deterministic canonical SHA-256 publish digest regardless of key order", () => {

@@ -9,6 +9,7 @@ import {
   paymentIntent,
   recordReference,
   role,
+  seeded,
   storeEvent,
   work,
 } from "./wp8a-p2r2a-harness";
@@ -221,6 +222,7 @@ export async function person(
   await role(db, null);
   const user = randomUUID();
   const email = uniqueEmail("login");
+  seeded.users.push(user);
   await db.query(
     `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, $3)`,
     [user, email, options.confirmed === false ? null : new Date()],
@@ -436,6 +438,7 @@ export async function staff(
 ) {
   await role(db, null);
   const user = randomUUID();
+  seeded.users.push(user);
   await db.query(
     "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
     [user, uniqueEmail("staff")],

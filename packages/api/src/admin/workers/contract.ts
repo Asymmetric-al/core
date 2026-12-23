@@ -34,7 +34,6 @@ export {
   SECURITY_LEVELS,
   workerRowSchema,
   workerRowsSchema,
-  type SecurityLevel,
   type Worker,
 } from "./envelopes";
 

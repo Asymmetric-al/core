@@ -4,6 +4,7 @@ import {
   FAKE_SUPABASE_URL,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { standardWorker } from "../../../../../packages/api/tests/fixtures/worker-names";
 import { isObject, isString } from "../../../helpers/workflow-values";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
@@ -304,6 +305,7 @@ const readerArgs = z.looseObject({
   p_date_to: z.string().nullish(),
   p_posted_gift_ids: z.array(z.string()).nullish(),
   p_ids: z.array(z.string()).nullish(),
+  p_donation_ids: z.array(z.string()).nullish(),
 });
 
 type ReaderArgs = z.infer<typeof readerArgs>;
@@ -781,6 +783,118 @@ const MIXED_DONATIONS: Row[] = [
   },
 ];
 
+const HOME_COUNTS = {
+  crm_record_count: 1,
+  missionary_count: 1,
+  active_fund_count: 1,
+} satisfies Row;
+
+const KEPT_MONTHS_NOT_READY = {
+  ready: false,
+  month_start: null,
+  currency: null,
+  designated_cents: null,
+  fee_cover_cents: null,
+  designated_gift_count: null,
+} satisfies Row;
+
+const KEPT_NOVEMBER_FROM_POSTED_LINES = {
+  ready: true,
+  month_start: "2026-11-01",
+  currency: "usd",
+  designated_cents: 20_500,
+  fee_cover_cents: 0,
+  designated_gift_count: 3,
+} satisfies Row;
+
+const POSTED_GIFT_HEADERS: Row[] = [
+  {
+    id: "pg-1",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-posted",
+    amount: 10_300,
+    fee_cover_amount_cents: 300,
+    posted_at: "2026-11-10T12:00:00.000Z",
+  },
+  {
+    id: "pg-import",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: null,
+    amount: 7500,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-12T12:00:00.000Z",
+  },
+  {
+    id: "pg-anon",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-anon",
+    amount: 3000,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-14T12:00:00.000Z",
+  },
+  {
+    id: "pg-refunded",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-refunded",
+    amount: 2000,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-15T12:00:00.000Z",
+  },
+];
+
+const POSTED_INTAKE_ROWS: Row[] = [
+  {
+    ...MIXED_DONATIONS[2],
+    id: "don-anon",
+    fund_id: null,
+    amount: 3000,
+    gift_date: "2026-11-14",
+    created_at: "2026-11-14T10:00:00.000Z",
+    updated_at: "2026-11-14T10:00:00.000Z",
+  },
+  {
+    ...MIXED_DONATIONS[2],
+    id: "don-refunded",
+    fund_id: FUND_A,
+    missionary_id: null,
+    amount: 2000,
+    refund_amount: 2000,
+    status: "refunded",
+    gift_date: "2026-11-15",
+    created_at: "2026-11-15T10:00:00.000Z",
+    updated_at: "2026-11-15T10:00:00.000Z",
+  },
+];
+
+function postedContributionRows(args: ReaderArgs): Row[] {
+  return (args.p_donation_ids ?? []).map((donationId) => {
+    const matching = POSTED_LINES_TENANT.filter(
+      (line) => line.donation_id === donationId,
+    );
+
+    const lines = matching.map((line, index) => ({
+      line_number: index + 1,
+      fund_id: line.fund_id,
+      fund_name: null,
+      missionary_id: line.missionary_id,
+      worker_public_name: null,
+      is_fee_cover: false,
+      amount: line.effective_amount_cents,
+    }));
+
+    return {
+      donation_id: donationId,
+      correction_state: "none",
+      line_count: lines.length,
+      lines,
+    };
+  });
+}
+
 function hasFilter(value: string | null | undefined) {
   return value !== undefined && value !== null && value !== "";
 }
@@ -1245,6 +1359,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         {
           posted_gift_effective_lines_for_staff: (args) =>
             filterPostedLines(POSTED_LINES_TENANT, args),
+          staff_home_counts: () => [HOME_COUNTS],
+          staff_giving_months: () => [KEPT_MONTHS_NOT_READY],
         },
       );
 
@@ -1272,6 +1388,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       ).not.toMatch(/getAdminClient|createAdminClient|supabase\/admin/);
       expect(clients).not.toHaveBeenCalled();
       expect(sessionTables).toHaveBeenCalledWith("donations");
+      expect(sessionRpc).toHaveBeenCalledWith("staff_giving_months", {
+        p_from_month: "2025-11-01",
+        p_to_month: "2026-11-01",
+      });
       expect(sessionRpc).toHaveBeenCalledWith(
         "posted_gift_effective_lines_for_staff",
         { p_date_from: "2025-11-01" },
@@ -1301,6 +1421,44 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     }
   });
 
+  it("Mission Control dashboard stats adds the ready kept months to legacy gifts once and reads no posted line", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
+    try {
+      const { client, rpcCalls } = createFakeClient(
+        {
+          donations: MIXED_DONATIONS,
+          contribution_adjustments: [],
+        },
+        {
+          staff_home_counts: () => [HOME_COUNTS],
+          staff_giving_months: () => [KEPT_NOVEMBER_FROM_POSTED_LINES],
+        },
+      );
+
+      const stats = await getDashboardStats(client, TENANT);
+
+      expect(rpcCalls).toEqual([
+        { fn: "staff_home_counts", args: { p_tenant_id: TENANT } },
+        {
+          fn: "staff_giving_months",
+          args: { p_from_month: "2025-11-01", p_to_month: "2026-11-01" },
+        },
+      ]);
+      expect(unexpected).not.toHaveBeenCalled();
+      expect(stats.totalDonationsThisMonth).toBe(4);
+      expect(stats.revenueThisMonthCents).toBe(23_000);
+      expect(stats.givingTrend.months.at(-1)).toMatchObject({
+        giftCount: 4,
+        netCents: 23_000,
+      });
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
   it("CRM reports read posted_gift_effective_lines_for_staff, count split posted gifts once, and never count unposted line-based donations", async () => {
     const { client } = createFakeClient(
       {
@@ -1314,16 +1472,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
         ],
         missionaries: [
-          {
-            id: WORKER_1,
-            tenant_id: TENANT,
-            profile: { display_name: "Mina" },
-          },
-          {
-            id: WORKER_2,
-            tenant_id: TENANT,
-            profile: { display_name: "Noah" },
-          },
+          standardWorker(WORKER_1, TENANT, "Mina"),
+          standardWorker(WORKER_2, TENANT, "Noah"),
         ],
       },
       {
@@ -1340,15 +1490,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
                 ]
               : [],
           ),
-        crm_missionary_labels: (args) =>
-          [
-            {
-              id: WORKER_1,
-              profile_id: WORKER_1,
-              member_profile_id: WORKER_1,
-              display_name: "Mina",
-            },
-          ].filter((row) => (args.p_ids ?? []).includes(row.id)),
       },
     );
 
@@ -1398,7 +1539,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             tags: [],
           },
         ],
-        donations: MIXED_DONATIONS,
+        donations: [...MIXED_DONATIONS, ...POSTED_INTAKE_ROWS],
+        posted_gifts: POSTED_GIFT_HEADERS,
         staged_gifts: [],
         donor_activities: [],
         donor_pledges: [],
@@ -1409,13 +1551,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
           { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
         ],
-        missionaries: [
-          {
-            id: WORKER_1,
-            tenant_id: TENANT,
-            profile: { display_name: "Mina" },
-          },
-        ],
+        missionaries: [standardWorker(WORKER_1, TENANT, "Mina")],
       },
       {
         posted_gift_effective_lines_for_staff: (args) =>
@@ -1431,15 +1567,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
                 ]
               : [],
           ),
-        crm_missionary_labels: (args) =>
-          [
-            {
-              id: WORKER_1,
-              profile_id: WORKER_1,
-              member_profile_id: WORKER_1,
-              display_name: "Mina",
-            },
-          ].filter((row) => (args.p_ids ?? []).includes(row.id)),
+        staff_posted_contribution_rows: postedContributionRows,
         staff_receipt_delivery_states: () => [],
       },
     );
@@ -1481,6 +1609,26 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           },
         ],
         donations: [],
+        posted_gifts: [
+          {
+            id: "pg-positive",
+            tenant_id: TENANT,
+            donor_id: DONOR,
+            donation_id: null,
+            amount: 4500,
+            fee_cover_amount_cents: 0,
+            posted_at: "2026-11-14T12:00:00.000Z",
+          },
+          {
+            id: "pg-zero",
+            tenant_id: TENANT,
+            donor_id: DONOR,
+            donation_id: null,
+            amount: 1000,
+            fee_cover_amount_cents: 0,
+            posted_at: "2026-12-01T12:00:00.000Z",
+          },
+        ],
         staged_gifts: [],
         donor_activities: [],
         donor_pledges: [],
@@ -1517,7 +1665,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             recorded_outside_asym: false,
           },
         ],
-        crm_missionary_labels: () => [],
       },
     );
 
