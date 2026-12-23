@@ -132,6 +132,10 @@ async function portalRequest(url: URL, request: Request) {
       return Response.json([{ state: "none", asset_id: null }]);
     }
 
+    case "donor_own_news_opt_out": {
+      return Response.json(false);
+    }
+
     case "donor_own_giving_years":
     case "donor_own_pledges":
     case "donor_own_gift_page": {

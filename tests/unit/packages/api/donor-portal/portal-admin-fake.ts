@@ -227,6 +227,10 @@ export function fakeAdmin(input: {
         return Promise.resolve({ data: [], error: null });
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return Promise.resolve({ data: false, error: null });
+      }
+
       if (fn === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],

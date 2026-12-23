@@ -274,7 +274,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(
       (
         await db.query(
-          "UPDATE public.donors SET do_not_email=true WHERE tenant_id=$1 AND id=$2 RETURNING id",
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+           SELECT tenant_id, email, 'unsubscribe', 'resend' FROM public.donors
+            WHERE tenant_id=$1 AND id=$2 RETURNING id`,
           [a.tenantId, a.donorId],
         )
       ).rowCount,
@@ -1792,10 +1794,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const address = `changed-${randomUUID()}@example.test`;
     expect(
       (
-        await db.query(
-          "UPDATE public.donors SET email=$2,do_not_email=true WHERE id=$1",
-          [gift.donorId, address],
-        )
+        await db.query("UPDATE public.donors SET email=$2 WHERE id=$1", [
+          gift.donorId,
+          address,
+        ])
       ).rowCount,
     ).toBe(1);
     files.projections.set(
@@ -1835,13 +1837,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(
       (
         await db.query(
-          "UPDATE public.donors SET do_not_contact=true WHERE id=$1",
+          "UPDATE public.donors SET do_not_email=true WHERE id=$1",
           [gift.donorId],
         )
       ).rowCount,
     ).toBe(1);
     expect((await send(must(copy.sendLogId))).status).toBe("suppressed");
     expect(sink.calls).toHaveLength(2);
+    expect((await currentDownload(gift)).status).toBe(200);
 
     const b = await sendStagedGiftReceipt({
       ...other,
