@@ -874,10 +874,15 @@ describe("AL-2685 WP12: the default invoice reader", () => {
         invoices: { retrieve: inTime, listLineItems: vi.fn() },
       }).retrieveInvoiceWithPayments(asked),
     ).resolves.toEqual({ id: "in_alpha1" });
-    expect(inTime.mock.calls.map((call) => call[2])).toEqual([
-      { stripeAccount: "acct_alpha1", timeout: 5000 },
-      { stripeAccount: "acct_alpha1", timeout: 2000 },
-    ]);
+    const params: unknown = expect.objectContaining({});
+    expect(inTime).toHaveBeenCalledTimes(2);
+
+    for (const [index, timeout] of [5000, 2000].entries()) {
+      expect(inTime).toHaveBeenNthCalledWith(index + 1, "in_alpha1", params, {
+        stripeAccount: "acct_alpha1",
+        timeout,
+      });
+    }
 
     const late = refusedAfter(5000);
 
