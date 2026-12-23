@@ -16002,7 +16002,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
     "scope": "test",
-    "line": 344,
+    "line": 345,
     "column": 24,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16011,7 +16011,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
     "scope": "test",
-    "line": 375,
+    "line": 377,
     "column": 22,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16020,7 +16020,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
     "scope": "test",
-    "line": 400,
+    "line": 402,
     "column": 22,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16029,7 +16029,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
     "scope": "test",
-    "line": 437,
+    "line": 439,
     "column": 22,
     "kind": "call",
     "name": "fakeDatabase",
