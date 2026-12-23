@@ -17,7 +17,7 @@
 --    - more than one entity in the organization answers
 --      multi_entity_not_ready, named or not (ADR-0044).
 -- 2. authz.assignment_capabilities(uuid), replaced whole from
---    20270271130000 with field_accounts.view added to staff_finance and
+--    20270276130000 with field_accounts.view added to staff_finance and
 --    tenant_administration, as packages/auth/capabilities/bundles.ts reads.
 --    The right opens the start status only. Every later command and every
 --    view of an assignment or account brings its own right (D17, D19).
