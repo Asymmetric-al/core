@@ -41,7 +41,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270271070000_al554_record_mail_history.sql. It stops the
+-- Down: rollback_20270276070000_al554_record_mail_history.sql. It stops the
 -- capture and keeps every row already written.
 
 BEGIN;
