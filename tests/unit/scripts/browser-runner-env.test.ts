@@ -1,3 +1,4 @@
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -14,7 +15,15 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { strictLocalE2eEnv } from "../../../scripts/cms/lib/strict-e2e-env.mjs";
@@ -337,6 +346,7 @@ createServer((request, response) => response.end("ready")).listen(Number(process
     });
 
     afterEach(() => {
+      vi.unstubAllEnvs();
       rmSync(root, { recursive: true, force: true });
     });
 
@@ -417,11 +427,89 @@ createServer((request, response) => response.end("ready")).listen(Number(process
         expect(env, name).toMatchObject({
           NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${stub}`,
           PAYLOAD_DATABASE_URI: LOCAL_DATABASE,
-          VERCEL_ENV: "preview",
           EXPOSE_TESTING_API: "1",
         });
       }
     }, 60_000);
+
+    it.each(["admin", "missionary"])(
+      "the tenant address proof of %s: only its build is a preview deployment, and only its server gets a service key, the stub's own (FR-105)",
+      async (app) => {
+        const [stub, port] = await freePorts(2);
+
+        const run = launch("e2e/tenant-address-production.sh", [app], {
+          PAYLOAD_DATABASE_URI: LOCAL_DATABASE,
+          TENANT_E2E_STUB_PORT: String(stub),
+          [`TENANT_E2E_${app.toUpperCase()}_PORT`]: String(port),
+          VERCEL_ENV: "production",
+        });
+
+        expect(run.status, run.stderr).toBe(0);
+
+        const started = recorded();
+        expect(
+          started.map(({ name, env }) => ({
+            name,
+            deployment: env.VERCEL_ENV,
+          })),
+        ).toEqual([
+          { name: "build", deployment: "preview" },
+          { name: "server", deployment: undefined },
+          { name: "specs", deployment: undefined },
+        ]);
+
+        const [build, server, specs] = started;
+        expect(build?.env).not.toHaveProperty("SUPABASE_SERVICE_ROLE_KEY");
+        expect(server?.env.SUPABASE_SERVICE_ROLE_KEY).toBe(
+          "stub-service-role-key",
+        );
+        expect(plantedNames(specs?.env ?? {})).not.toContain(
+          "SUPABASE_SERVICE_ROLE_KEY",
+        );
+      },
+      60_000,
+    );
+
+    it.each(["admin", "missionary"] as const)(
+      "the tenant address specs' second %s server, bound to 127.0.0.1: no deployment and no credential of the shell (FR-105)",
+      async (app) => {
+        const [port] = await freePorts(1);
+        assert.isDefined(port);
+
+        for (const [name, value] of Object.entries({
+          ...planted,
+          NEXT_PUBLIC_SUPABASE_URL: LOCAL_SUPABASE,
+          VERCEL_ENV: "preview",
+          EXPOSE_TESTING_API: "1",
+          PATH: `${at("bin")}:${process.env.PATH ?? ""}`,
+        })) {
+          vi.stubEnv(name, value);
+        }
+
+        allowUnitLoopback(`http://127.0.0.1:${port}`);
+
+        const { withServerBoundToLoopbackLiteral } =
+          await import("../../e2e/helpers/tenant-address");
+
+        const answered: string[] = [];
+        await withServerBoundToLoopbackLiteral(app, port, async (baseURL) => {
+          answered.push(await (await fetch(baseURL)).text());
+        });
+
+        expect(answered).toEqual(["ready"]);
+
+        const [server, ...others] = recorded();
+        expect(others).toEqual([]);
+        expect(server?.name).toBe("server");
+        expect(plantedNames(server?.env ?? {})).toEqual([]);
+        expect(server?.env).not.toHaveProperty("VERCEL_ENV");
+        expect(server?.env).toMatchObject({
+          NEXT_PUBLIC_SUPABASE_URL: LOCAL_SUPABASE,
+          NODE_ENV: "production",
+        });
+      },
+      60_000,
+    );
 
     it("the tenant address proof refuses a database that is not on this machine, and starts nothing", () => {
       const run = launch("e2e/tenant-address-production.sh", ["admin"], {
@@ -642,9 +730,26 @@ describe("FR-106: no browser launcher hands its whole environment on", () => {
       expect(starts.length, file).toBeGreaterThan(0);
 
       for (const line of starts) {
-        expect(line, file).toMatch(
-          /run-with-ci-env\.mjs (?:--app-server|"\$(?:app|front)_server") --/,
-        );
+        const option =
+          /run-with-ci-env\.mjs (?:(--app-server)|"\$([a-z_]+)") --/.exec(line);
+
+        const [, literal, variable] = option ?? [];
+        expect(literal ?? variable, `${file}: ${line}`).toBeDefined();
+
+        const values = joined
+          .split("\n")
+          .filter((assigned) => assigned.startsWith(`${variable}=`));
+
+        expect(
+          literal !== undefined || values.length > 0,
+          `${file}: ${variable} is assigned`,
+        ).toBe(true);
+
+        for (const value of values) {
+          expect(value, file).toMatch(
+            /[=](?:--app-server=|"\$\{app_server\},)[A-Z0-9_,]+"?$/,
+          );
+        }
       }
     }
   });
