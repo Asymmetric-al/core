@@ -14,7 +14,7 @@ import {
 } from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -279,6 +279,7 @@ function useContributionDetailOverlayActions({
 }) {
   const queryClient = useQueryClient();
   const watchQueuedReceipt = useQueuedReceiptRefetch();
+  const approving = useRef(false);
 
   /**
    * Stale-save recovery (ADR-CD-022): when the server rejects a save
@@ -339,7 +340,25 @@ function useContributionDetailOverlayActions({
       await invalidateContributionOperationQueries(queryClient);
       onActionSuccess?.();
     },
+    onSettled() {
+      approving.current = false;
+    },
   });
+
+  const approveStagedGift = (stagedGiftId: string, contributionId: string) => {
+    if (approving.current) {
+      return;
+    }
+
+    approving.current = true;
+
+    try {
+      approveMutation.mutate({ contributionId, stagedGiftId });
+    } catch (error) {
+      approving.current = false;
+      throw error;
+    }
+  };
 
   const receiptMutation = useMutation({
     mutationFn: (input: {
@@ -392,7 +411,12 @@ function useContributionDetailOverlayActions({
     },
   });
 
-  return { approveMutation, receiptMutation, watchQueuedReceipt };
+  return {
+    approveMutation,
+    approveStagedGift,
+    receiptMutation,
+    watchQueuedReceipt,
+  };
 }
 
 function resolveOverlayPendingAction({
@@ -469,23 +493,27 @@ export function ContributionDetailOverlay({
     detailQuery,
   );
 
-  const { approveMutation, receiptMutation, watchQueuedReceipt } =
-    useContributionDetailOverlayActions({
-      sourceSurface,
-      detailRevision: detailQuery.data?.revision,
-      detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
-      donationId,
-      onActionSuccess,
-      afterWriteError: (error, thing, giftId) =>
-        detailReread.afterWriteErrorOn(
-          contributionDetailQueryKey(giftId),
-          error,
-          thing,
-          (read) =>
-            read !== undefined &&
-            canonicalGiftId(read.id) === canonicalGiftId(giftId),
-        ),
-    });
+  const {
+    approveMutation,
+    approveStagedGift,
+    receiptMutation,
+    watchQueuedReceipt,
+  } = useContributionDetailOverlayActions({
+    sourceSurface,
+    detailRevision: detailQuery.data?.revision,
+    detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
+    donationId,
+    onActionSuccess,
+    afterWriteError: (error, thing, giftId) =>
+      detailReread.afterWriteErrorOn(
+        contributionDetailQueryKey(giftId),
+        error,
+        thing,
+        (read) =>
+          read !== undefined &&
+          canonicalGiftId(read.id) === canonicalGiftId(giftId),
+      ),
+  });
 
   // Refund entry point (issue #265): the sheet's "Refund gift" action opens
   // the shared operation shell for the gift it was requested for. Keying the
@@ -552,9 +580,7 @@ export function ContributionDetailOverlay({
         isOpen={Boolean(donationId)}
         onClose={onClose}
         onRetry={validDonationId ? detailReread.readAgain : undefined}
-        onApproveStagedGift={(stagedGiftId, contributionId) =>
-          approveMutation.mutate({ contributionId, stagedGiftId })
-        }
+        onApproveStagedGift={approveStagedGift}
         onSendReceipt={(stagedGiftId, contributionId, resendOf, requestKey) =>
           receiptMutation.mutate({
             contributionId,

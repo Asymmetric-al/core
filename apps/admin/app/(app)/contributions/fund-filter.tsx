@@ -3,6 +3,7 @@
 import { formatMoney } from "@asym/api/money";
 import { useOrganizationFundGifts } from "@asym/database/hooks";
 import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { Button } from "@asym/ui/components/shadcn/button";
 
 import { runDetached } from "../_lib/route-guards";
@@ -156,10 +157,7 @@ function FundFilterStatus({
         Each row shows the whole gift; the total counts only the{" "}
         {gifts.fund ? "fund’s" : "organization funds’"} share.
       </p>
-      <p>
-        Checks and bank transfers count toward the total once your organization
-        records or imports them.
-      </p>
+      <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
       {shownCount < gifts.giftCount ? (
         <p>
           Showing {shownCount.toLocaleString("en-US")} of{" "}

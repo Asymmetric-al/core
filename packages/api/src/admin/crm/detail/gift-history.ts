@@ -1,6 +1,8 @@
 import { buildContributionActionAvailability } from "../../contribution-operations/action-availability";
 import { receiptStatusForAction } from "../../contribution-operations/catalog";
 import { buildInlineContributionActions } from "../../contribution-operations/inline-actions";
+import { buildContributionDesignationSet } from "../../contribution-shared/designation-set";
+import type { DesignationFundInput } from "../../contribution-shared/designation-set";
 import {
   buildSharedContributionRowFields,
   projectCurrentReceiptFields,
@@ -12,6 +14,7 @@ import type {
   SharedContributionDonorInput,
 } from "../../contribution-shared/row-contract";
 
+import type { PersonPostedGift } from "./giving-record";
 import type { CorrectionApprovalPolicy } from "../../contribution-operations/approval-policy";
 import type { StaffReceiptDeliveryAnswer } from "../../contribution-shared/receipt-delivery-state";
 import type {
@@ -168,4 +171,122 @@ export function buildCrmGiftHistoryRow(
       : null,
     inlineActions,
   };
+}
+
+export interface BuildCrmPostedGiftHistoryRowInput {
+  gift: PersonPostedGift;
+  donor: SharedContributionDonorInput;
+  funds: Map<string, DesignationFundInput>;
+  fundNames: Map<string, string | null>;
+  missionaries: Map<string, string | null>;
+}
+
+export function buildCrmPostedGiftHistoryRow(
+  input: BuildCrmPostedGiftHistoryRowInput,
+): CrmGiftHistoryRow {
+  const { gift } = input;
+  const voided = gift.currentCents <= 0;
+  const amountCents = voided ? gift.postedCents : gift.currentCents;
+  const [firstLine] = gift.lines;
+  const fundId = firstLine?.fund_id ?? null;
+  const missionaryId = firstLine?.missionary_id ?? null;
+
+  const donation: SharedContributionDonationInput = {
+    id: gift.id,
+    donor_id: input.donor.id,
+    missionary_id: missionaryId,
+    fund_id: fundId,
+    amount: amountCents,
+    currency: gift.currency,
+    status: "completed",
+    gift_date: gift.giftDate,
+    refund_amount: 0,
+    refunded_at: null,
+    created_at: gift.postedAt,
+    updated_at: gift.postedAt,
+  };
+
+  const designationSet =
+    gift.lines.length > 1
+      ? buildContributionDesignationSet({
+          donation: {
+            id: gift.id,
+            amount: amountCents,
+            currency: gift.currency,
+            fund_id: fundId,
+            missionary_id: missionaryId,
+          },
+          effectiveAmountCents: gift.currentCents,
+          allocations: gift.lines.map((line, index) => ({
+            id: `${gift.id}:${index + 1}`,
+            line_number: index + 1,
+            amount: Math.max(0, line.effective_amount_cents),
+            fund_id: line.fund_id,
+            missionary_id: line.missionary_id,
+            memo: null,
+            is_fee_cover: false,
+          })),
+          funds: input.funds,
+          missionaries: input.missionaries,
+        })
+      : undefined;
+
+  const built = buildSharedContributionRowFields({
+    donation,
+    donor: input.donor,
+    profile: null,
+    fund: fundId
+      ? { id: fundId, name: input.fundNames.get(fundId) ?? null }
+      : null,
+    missionary: missionaryId
+      ? {
+          id: missionaryId,
+          display_name: input.missionaries.get(missionaryId) ?? null,
+        }
+      : null,
+    stagedGift: null,
+    designationSet,
+    amountNetOfRefunds: true,
+  });
+
+  const shared = voided
+    ? { ...built, paymentStatus: "reversed" as const }
+    : built;
+
+  if (gift.recordedOutsideAsym) {
+    shared.receiptStatus = "not_sent";
+    shared.receiptSuppressed = true;
+  }
+
+  const row: CrmGiftHistoryRow = {
+    shared,
+    id: shared.donationId,
+    donationId: shared.donationId,
+    amountCents: shared.amountCents,
+    currencyCode: shared.currencyCode,
+    giftDate: shared.giftDate,
+    paymentStatus: shared.paymentStatus,
+    receiptStatus: shared.receiptStatus,
+    crmPostStatus: shared.crmPostStatus,
+    refundState: shared.refundState,
+    correctionState: shared.correctionState,
+    fundId: shared.designationSummary.fundId,
+    fundName: shared.designationSummary.fundName,
+    missionaryId: shared.designationSummary.missionaryId,
+    missionaryName: shared.designationSummary.missionaryName,
+    stagedGiftId: null,
+    twentyRecordId: null,
+    inlineActions: { nextBestActionType: null, entries: [] },
+    postedOnly: true,
+  };
+
+  if (gift.recordedOutsideAsym) {
+    row.recordedOutsideAsym = true;
+  }
+
+  if (voided) {
+    row.voided = true;
+  }
+
+  return row;
 }
