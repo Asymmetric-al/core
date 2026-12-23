@@ -205,13 +205,10 @@ export function portalRequest() {
               }
 
               if (
-                path === "GET /rest/v1/donors" &&
+                path === "POST /rest/v1/rpc/donor_own_record" &&
                 row === ROW &&
                 tenant === TENANT &&
-                params.get("party_id") === "eq.party" &&
-                params.get("tenant_id") === `eq.${TENANT}` &&
-                params.get("select") === "id" &&
-                params.get("limit") === "2"
+                state.destination === null
               ) {
                 return Response.json([{ id: "donor" }]);
               }

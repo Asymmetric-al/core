@@ -36,6 +36,7 @@ import { useId, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { readInstant } from "../../../../../cms/stale-document";
 
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
 
@@ -47,6 +48,7 @@ export type DocumentPublishControlsProps = {
   locale: string;
   latestVersionId: string | null;
   navigationUpdatedAt: string | null;
+  pageUpdatedAt?: string | null;
   modified: boolean;
   headState: DocumentReleaseHeadPayload;
   headAvailable: boolean;
@@ -60,7 +62,7 @@ type PublishRequestPayload = {
   siteId: string;
   locale: string;
   reach: "listed" | "link_only" | null;
-  page?: { docId: string; versionId: string };
+  page?: { docId: string; versionId: string; versionUpdatedAt?: string };
   navigation?: { docId: string; updatedAt: string };
 };
 
@@ -99,6 +101,24 @@ async function readErrorMessage(
   return fallback;
 }
 
+function compareLatestSave(
+  open: string | null | undefined,
+  latest: string | null | undefined,
+): "newer" | "older" | "same" {
+  const openInstant = readInstant(open);
+  const latestInstant = readInstant(latest);
+
+  if (
+    openInstant === null ||
+    latestInstant === null ||
+    openInstant === latestInstant
+  ) {
+    return "same";
+  }
+
+  return latestInstant > openInstant ? "newer" : "older";
+}
+
 export function DocumentPublishControls({
   apiRoute,
   docKind,
@@ -107,6 +127,7 @@ export function DocumentPublishControls({
   locale,
   latestVersionId,
   navigationUpdatedAt,
+  pageUpdatedAt,
   modified,
   headState,
   headAvailable,
@@ -155,8 +176,14 @@ export function DocumentPublishControls({
   const withdrawDisabled =
     busy || !headAvailable || !liveReleaseId || !confirmedReleaseId;
 
+  const latestSave =
+    docKind === "page"
+      ? compareLatestSave(pageUpdatedAt, headState.latestVersionUpdatedAt)
+      : "same";
+
   const missingTarget =
     (docKind === "page" && !latestVersionId) ||
+    latestSave !== "same" ||
     (docKind === "navigation" && !navigationUpdatedAt);
 
   const resetPublish = () => {
@@ -205,7 +232,11 @@ export function DocumentPublishControls({
         return;
       }
 
-      payload.page = { docId, versionId: latestVersionId };
+      payload.page = {
+        docId,
+        versionId: latestVersionId,
+        ...(pageUpdatedAt ? { versionUpdatedAt: pageUpdatedAt } : undefined),
+      };
 
       if (pairedNav) {
         payload.navigation = {
@@ -373,6 +404,20 @@ export function DocumentPublishControls({
                   Save your latest draft changes before publishing.
                 </AlertDescription>
               </Alert>
+            ) : null}
+            {latestSave === "newer" ? (
+              <Alert>
+                <AlertTitle>A newer version was saved</AlertTitle>
+                <AlertDescription>
+                  This page was saved somewhere else after you opened it. Reload
+                  to review that version before publishing.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {latestSave === "older" ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Checking your latest save…
+              </p>
             ) : null}
             {docKind === "page" ? (
               <fieldset className="flex flex-col gap-2">

@@ -41,6 +41,7 @@ function makeSnapshot() {
       preferredLanguage: "en",
       doNotContact: false,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {
         causes: ["water"],
         defaultAnonymousToRecipient: true,

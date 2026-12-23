@@ -62,6 +62,7 @@ function snapshot() {
       doNotContact: false,
       stripeCustomerConfigured: false,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: fixture.givingPreferences,
       address: {
         street: "12 Elm St",
@@ -457,12 +458,12 @@ test("saves a switch's changes in click order, so a slow save can't win", async 
   fireEvent.click(news);
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   // The second save waits for the first instead of racing it.
-  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: true });
+  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ newsOptOut: true });
   expect(news.getAttribute("aria-checked")).toBe("true");
 
   finishFirst();
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
-  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: false });
+  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ newsOptOut: false });
 });
 
 test("ignores an older switch failure while the latest choice is saving", async () => {
@@ -557,7 +558,7 @@ test("saves email and privacy choices as soon as they change", async () => {
     within(panel).getByRole("switch", { name: "News and appeals" }),
   );
   await waitFor(() =>
-    expect(fixture.mutateAsync).toHaveBeenCalledWith({ doNotEmail: true }),
+    expect(fixture.mutateAsync).toHaveBeenCalledWith({ newsOptOut: true }),
   );
 
   fireEvent.click(

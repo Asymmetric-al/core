@@ -116,6 +116,7 @@ function database({
 type Answers = {
   marketing: EmailConsentDecision;
   transactional: EmailConsentDecision;
+  receipt: EmailConsentDecision;
   hardOnly: EmailConsentDecision;
 };
 
@@ -137,13 +138,18 @@ const only = (suppression_type: string, group_id: string | null = null) => ({
 
 describe("AL-2350: what each block of an address answers for a message that names no list", () => {
   it.each<[string, Stored, Answers]>([
-    ["nothing", {}, { marketing: SENT, transactional: SENT, hardOnly: SENT }],
+    [
+      "nothing",
+      {},
+      { marketing: SENT, transactional: SENT, receipt: SENT, hardOnly: SENT },
+    ],
     [
       "do not contact",
       { flags: { do_not_contact: true } },
       {
         marketing: stopped("do_not_contact"),
         transactional: stopped("do_not_contact"),
+        receipt: stopped("do_not_contact"),
         hardOnly: SENT,
       },
     ],
@@ -153,6 +159,7 @@ describe("AL-2350: what each block of an address answers for a message that name
       {
         marketing: stopped("do_not_email"),
         transactional: SENT,
+        receipt: stopped("do_not_email"),
         hardOnly: SENT,
       },
     ],
@@ -164,6 +171,7 @@ describe("AL-2350: what each block of an address answers for a message that name
           {
             marketing: suppressed(type),
             transactional: suppressed(type),
+            receipt: suppressed(type),
             hardOnly: suppressed(type),
           },
         ]),
@@ -174,6 +182,7 @@ describe("AL-2350: what each block of an address answers for a message that name
       {
         marketing: suppressed("unsubscribe"),
         transactional: SENT,
+        receipt: SENT,
         hardOnly: SENT,
       },
     ],
@@ -183,13 +192,19 @@ describe("AL-2350: what each block of an address answers for a message that name
       {
         marketing: suppressed("unsubscribe"),
         transactional: SENT,
+        receipt: SENT,
         hardOnly: SENT,
       },
     ],
     [
       "a block of a kind the gate does not know",
       only("paused", PRAYER_LETTER),
-      { marketing: suppressed("paused"), transactional: SENT, hardOnly: SENT },
+      {
+        marketing: suppressed("paused"),
+        transactional: SENT,
+        receipt: SENT,
+        hardOnly: SENT,
+      },
     ],
     [
       "an opt-out followed by a bounce",
@@ -202,6 +217,7 @@ describe("AL-2350: what each block of an address answers for a message that name
       {
         marketing: suppressed("bounce"),
         transactional: suppressed("bounce"),
+        receipt: suppressed("bounce"),
         hardOnly: suppressed("bounce"),
       },
     ],
@@ -211,6 +227,27 @@ describe("AL-2350: what each block of an address answers for a message that name
       {
         marketing: stopped("do_not_email"),
         transactional: SENT,
+        receipt: stopped("do_not_email"),
+        hardOnly: SENT,
+      },
+    ],
+    [
+      "do not email and a bounce",
+      { ...only("bounce"), flags: { do_not_email: true } },
+      {
+        marketing: suppressed("bounce"),
+        transactional: suppressed("bounce"),
+        receipt: suppressed("bounce"),
+        hardOnly: suppressed("bounce"),
+      },
+    ],
+    [
+      "do not contact and do not email",
+      { flags: { do_not_contact: true, do_not_email: true } },
+      {
+        marketing: stopped("do_not_contact"),
+        transactional: stopped("do_not_contact"),
+        receipt: stopped("do_not_contact"),
         hardOnly: SENT,
       },
     ],
@@ -220,30 +257,37 @@ describe("AL-2350: what each block of an address answers for a message that name
       {
         marketing: stopped("do_not_contact"),
         transactional: stopped("do_not_contact"),
+        receipt: stopped("do_not_contact"),
         hardOnly: suppressed("spam"),
       },
     ],
   ])("%s", async (_state, stored, expected) => {
     const answer = async (
       messageType: "marketing" | "transactional",
-      hardSuppressionsOnly = false,
+      options: Pick<
+        EvaluateEmailConsentInput,
+        "hardSuppressionsOnly" | "receipt"
+      > = {},
     ) =>
       await evaluateEmailConsent({
         supabaseAdmin: database(stored).client,
         tenantId: TENANT,
         email: ADDRESS,
         donorId: DONOR,
-        hardSuppressionsOnly,
         messageType,
+        ...options,
       });
 
     await expect(answer("marketing")).resolves.toEqual(expected.marketing);
     await expect(answer("transactional")).resolves.toEqual(
       expected.transactional,
     );
-    await expect(answer("transactional", true)).resolves.toEqual(
-      expected.hardOnly,
+    await expect(answer("transactional", { receipt: true })).resolves.toEqual(
+      expected.receipt,
     );
+    await expect(
+      answer("transactional", { hardSuppressionsOnly: true }),
+    ).resolves.toEqual(expected.hardOnly);
   });
 });
 
@@ -415,7 +459,7 @@ const NO_FLAGS = {
   do_not_email: false,
 };
 
-const RULE = "2026-12-23";
+const RULE = "2026-12-23.receipts";
 
 describe("AL-2350: the consent record keeps the lists that decided a marketing message", () => {
   const sent = { allowed: true, reason: null, suppression_type: null };

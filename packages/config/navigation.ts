@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   Mail,
   Megaphone,
+  NotebookTabs,
   Rocket,
   Shield,
   ShieldCheck,
@@ -156,6 +157,15 @@ export const navigation: NavItem[] = [
     requiredCapability: "accounting.view",
     section: "modules",
     keywords: ["books", "ready for accounting", "quickbooks", "xero"],
+  },
+  {
+    id: "field-accounts",
+    title: "Field Accounts",
+    href: "/field-accounts",
+    icon: NotebookTabs,
+    requiredCapability: "field_accounts.view",
+    section: "modules",
+    keywords: ["ministry support", "missionary support", "support account"],
   },
   {
     id: "reports",
@@ -367,6 +377,7 @@ export const navigation: NavItem[] = [
       "payments.manage_account",
       "contributions.manage_settings",
       "sites.manage",
+      "workspace_guide.manage",
     ],
     section: "system",
     keywords: ["settings", "access", "roles"],
@@ -395,6 +406,13 @@ export const navigation: NavItem[] = [
       },
       // Same order as the Administration page: people and access, then
       // services (Email delivery, Eve).
+      {
+        id: "admin-starting-guide",
+        title: "Starting guide",
+        href: "/settings/starting-guide",
+        requiredCapability: "workspace_guide.manage",
+        keywords: ["getting started", "missionary resources", "onboarding"],
+      },
       {
         id: "admin-email-delivery",
         title: "Email delivery",

@@ -73,6 +73,7 @@ describe("Mission Control navigation", () => {
           "workers",
           "contributions",
           "accounting",
+          "field-accounts",
           "reports",
           "feed",
           "mobilize",
@@ -144,6 +145,40 @@ describe("Mission Control navigation", () => {
     expect(findNavDestination("/accounting")?.item).toMatchObject({
       title: "Accounting",
       section: "modules",
+    });
+  });
+
+  it("offers Field Accounts only with field_accounts.view, beside Accounting (AL-1134)", () => {
+    const offered = (role: "staff" | "admin", capabilities: string[]) =>
+      getNavItemsByRole(role, capabilities).some(
+        (item) => item.id === "field-accounts",
+      );
+
+    expect(offered("staff", ["field_accounts.view"])).toBe(true);
+    expect(offered("admin", ["field_accounts.view"])).toBe(true);
+    expect(offered("staff", ["accounting.view"])).toBe(false);
+    expect(offered("admin", [])).toBe(false);
+    expect(findNavDestination("/field-accounts")?.item).toMatchObject({
+      title: "Field Accounts",
+      section: "modules",
+    });
+
+    const order = navigation.map((item) => item.id);
+    expect(order.indexOf("field-accounts")).toBe(
+      order.indexOf("accounting") + 1,
+    );
+  });
+
+  it("offers the starting guide only with workspace_guide.manage (AL-2147)", () => {
+    const offered = (capabilities: string[]) =>
+      getNavItemsByRole("admin", capabilities).some((item) =>
+        item.items?.some(({ id }) => id === "admin-starting-guide"),
+      );
+
+    expect(offered(["workspace_guide.manage"])).toBe(true);
+    expect(offered(["sites.manage"])).toBe(false);
+    expect(findNavDestination("/settings/starting-guide")).toMatchObject({
+      item: { id: "admin" },
     });
   });
 
@@ -328,6 +363,7 @@ describe("Mission Control destinations by role", () => {
     ["payments.manage_account", "/settings/payments"],
     ["contributions.manage_settings", "/settings/funds"],
     ["sites.manage", "/settings/sites"],
+    ["workspace_guide.manage", "/settings/starting-guide"],
   ])(
     "offers a holder of %s alone just that page of Administration (FR-67)",
     (capability, href) => {

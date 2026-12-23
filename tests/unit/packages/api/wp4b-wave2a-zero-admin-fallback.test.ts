@@ -321,43 +321,6 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
-      if (table === "donors") {
-        return {
-          data: [
-            {
-              id: DONOR_ID,
-              tenant_id: TENANT_ID,
-              missionary_id: WORKER_ID,
-              name: "Ada Lovelace",
-              email: "u@w2a.test",
-              phone: null,
-              mobile: null,
-              preferred_contact: "email",
-              avatar_url: null,
-              location: null,
-              status: "active",
-              giving_preferences: {},
-              total_given: 0,
-              first_gift_date: null,
-              last_gift_date: null,
-              last_gift_amount: null,
-              gift_count: 0,
-              frequency: null,
-              joined_date: null,
-              receipt_email_frequency: "monthly",
-              default_update_frequency: null,
-              preferred_language: "en",
-              do_not_contact: false,
-              do_not_email: false,
-              has_active_pledge: false,
-              stripe_customer_id: null,
-              address: null,
-            },
-          ],
-          error: null,
-        };
-      }
-
       if (table === "donor_feed_preferences") {
         return { data: null, error: null };
       }
@@ -369,7 +332,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
-      if (table === "posts" || table === "donor_pledges") {
+      if (table === "posts") {
         return { data: [], error: null };
       }
 
@@ -403,6 +366,47 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
       if (fn === "update_missionary_partner") {
         return { data: null, error: null };
+      }
+
+      if (fn === "donor_own_record") {
+        return {
+          data: [
+            {
+              id: DONOR_ID,
+              tenant_id: TENANT_ID,
+              missionary_id: WORKER_ID,
+              name: "Ada Lovelace",
+              email: "u@w2a.test",
+              phone: null,
+              mobile: null,
+              preferred_contact: "email",
+              avatar_url: null,
+              location: null,
+              status: "active",
+              giving_preferences: {},
+              total_given: 0,
+              first_gift_date: null,
+              last_gift_date: null,
+              last_gift_amount: null,
+              gift_count: 0,
+              frequency: null,
+              joined_date: null,
+              receipt_email_frequency: "monthly",
+              default_update_frequency: null,
+              preferred_language: "en",
+              do_not_contact: false,
+              do_not_email: false,
+              has_active_pledge: false,
+              stripe_customer_configured: false,
+              address: null,
+            },
+          ],
+          error: null,
+        };
+      }
+
+      if (fn === "missionary_own_pledge_rows") {
+        return { data: [], error: null };
       }
 
       if (fn === "decide_follower_request" || fn === "write_missionary_task") {
@@ -444,6 +448,10 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return { data: false, error: null };
+      }
+
       if (fn === "donor_own_avatar_state") {
         return {
           data: [{ state: "none", asset_id: null }],
@@ -480,6 +488,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           "missionary_tenant_directory",
           "missionary_own_legacy_gifts",
           "missionary_posted_effective_lines",
+          "missionary_posted_gift_history",
           "missionary_own_partners",
           "missionary_own_tasks",
           "donor_own_giving_years",
@@ -738,17 +747,17 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
-      if (table === "donations") {
-        return {
-          data: null,
-          error: {
-            code: "42501",
-            message: "permission denied for table donations",
-          },
-        };
+      throw new Error(`Unexpected metrics read ${table}`);
+    });
+    sessionRpc.mockImplementation(async (name) => {
+      if (name !== "staff_worker_legacy_gifts") {
+        throw new Error(`Unexpected metrics RPC ${name}`);
       }
 
-      throw new Error(`Unexpected metrics read ${table}`);
+      return {
+        data: null,
+        error: { code: "42501", message: "Forbidden: staff only" },
+      };
     });
 
     const { GET } =

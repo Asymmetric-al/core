@@ -16,6 +16,9 @@
 --    both, whatever the entry's kind. A refund's or dispute's is
 --    '<source>/<line id>'. An entry that names no successor is its own item, so
 --    the items add up to the gift's current amount.
+--    Items follow entry_number, the order the ledger wrote them in, because an
+--    entry is stamped with its transaction's start and a correction with the
+--    clock.
 --    A fund or designation tied to a worker goes through
 --    private.safe_receipt_designation, so a restricted worker appears only
 --    under the public name. The author's name needs a membership in the tenant,

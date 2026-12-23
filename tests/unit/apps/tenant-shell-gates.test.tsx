@@ -154,8 +154,7 @@ async function shellFetch(input: RequestInfo | URL, init?: RequestInit) {
     if (
       method === "GET" &&
       url.pathname === "/rest/v1/profiles" &&
-      url.searchParams.get("select") ===
-        "email,first_name,last_name,avatar_url" &&
+      url.searchParams.get("select") === "first_name,last_name,avatar_url" &&
       url.searchParams.get("user_id") === `eq.${SCOPE.userId}` &&
       url.searchParams.size === 2 &&
       pending.delete(url.pathname)

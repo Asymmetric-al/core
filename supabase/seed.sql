@@ -610,13 +610,24 @@ VALUES
   ('22000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-000000000001', 'Sam Ortiz', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('22000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000002', 'Sam Ortiz', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('23000000-0000-0000-0000-000000000016', '00000000-0000-0000-0000-000000000001', 'Riley Okafor', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
+INSERT INTO private.party_restricted (party_id, tenant_id, legal_name, real_country, precise_location)
+VALUES ('22000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'Samira Haddad', 'Jordan', 'Amman');
+-- Field Team 4's staff name is already a pseudonym, so the same alias is a
+-- confirmed one (AL-2671). A schema migrated only up to an earlier release has
+-- no confirmations, and the seed leaves it so.
+DO $pseudonym$
+BEGIN
+  IF to_regclass('private.worker_pseudonym_confirmations') IS NOT NULL THEN
+    INSERT INTO private.worker_pseudonym_confirmations (party_id, tenant_id, alias_folded, source)
+    VALUES ('22000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'field team 4', 'import');
+  END IF;
+END
+$pseudonym$;
 UPDATE public.parties
    SET security_level = 'restricted',
        security_level_source = 'manual',
        public_alias = 'Field Team 4'
  WHERE id = '22000000-0000-0000-0000-000000000004';
-INSERT INTO private.party_restricted (party_id, tenant_id, legal_name, real_country, precise_location)
-VALUES ('22000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'Samira Haddad', 'Jordan', 'Amman');
 
 -- Sites, claimed names and the home record (AL-2676, WP3a part 1b). The seed
 -- writes as owner and stands for a passed challenge: each organization's one

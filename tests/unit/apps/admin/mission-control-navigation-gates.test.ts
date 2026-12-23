@@ -19,6 +19,7 @@ import { GET as crmNotes } from "../../../../apps/admin/app/api/admin/crm/notes/
 import { GET as crmRecords } from "../../../../apps/admin/app/api/admin/crm/records/route";
 import { GET as crmRelationships } from "../../../../apps/admin/app/api/admin/crm/relationships/route";
 import { GET as crmReports } from "../../../../apps/admin/app/api/admin/crm/reports/route";
+import { GET as fieldAccounts } from "../../../../apps/admin/app/api/admin/field-accounts/route";
 import { GET as locations } from "../../../../apps/admin/app/api/admin/locations/route";
 import { GET as careDashboard } from "../../../../apps/admin/app/api/admin/member-care/dashboard/route";
 import { GET as careDirectory } from "../../../../apps/admin/app/api/admin/member-care/directory/route";
@@ -29,6 +30,7 @@ import { GET as organizationFunds } from "../../../../apps/admin/app/api/admin/o
 import { GET as paymentAccounts } from "../../../../apps/admin/app/api/admin/payment-accounts/route";
 import { GET as posts } from "../../../../apps/admin/app/api/admin/posts/route";
 import { GET as sites } from "../../../../apps/admin/app/api/admin/sites/route";
+import { GET as startingGuide } from "../../../../apps/admin/app/api/admin/starting-guide/route";
 import { GET as supportConversations } from "../../../../apps/admin/app/api/admin/support/conversations/route";
 import { GET as supportInboxSettings } from "../../../../apps/admin/app/api/admin/support/inbox-settings/route";
 import { GET as supportReports } from "../../../../apps/admin/app/api/admin/support/reports/route";
@@ -60,6 +62,7 @@ const PAGE_READS = {
   "/workers": workers,
   "/contributions": contributions,
   "/accounting": accounting,
+  "/field-accounts": fieldAccounts,
   "/reports": crmReports,
   "/feed": posts,
   "/care": careDashboard,
@@ -80,6 +83,7 @@ const PAGE_READS = {
   "/settings/payments": paymentAccounts,
   "/settings/funds": organizationFunds,
   "/settings/sites": sites,
+  "/settings/starting-guide": startingGuide,
 } satisfies Record<string, RouteRead>;
 
 const PAGES_WITHOUT_A_READ = ["/", "/feed/org-updates", "/mobilize", "/events"];

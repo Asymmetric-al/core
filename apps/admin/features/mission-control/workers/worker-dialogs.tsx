@@ -44,6 +44,11 @@ import {
   WHOLE,
 } from "../use-reread-after-unknown";
 import type { AccountsFor, ReadSource } from "../use-reread-after-unknown";
+import {
+  PseudonymConfirmation,
+  StoredAliasChoice,
+  useAliasConfirmation,
+} from "./worker-alias";
 import styles from "./worker-dialogs.module.css";
 import {
   DO_NOT_PUBLISH_NOTE,
@@ -81,6 +86,10 @@ const REASON_MAX = 500;
 const FAILURE_TEXT = "Something went wrong. Nothing was changed.";
 const REASON_MISSING = "Give a reason.";
 const ALIAS_MISSING = "A restricted or high-risk worker needs a public alias.";
+
+const ALIAS_CHOICE_MISSING =
+  "Choose whether to keep this public alias or use a different one.";
+
 const NOTHING_CHOSEN = "Choose what to change.";
 const DISPLAY_NAME_MISSING = "Give a display name.";
 const LEGAL_NAME_MISSING = "Give the worker's legal name.";
@@ -156,6 +165,20 @@ function useFieldErrors() {
     });
 
   return { errors, check, clear, reset: () => setErrors({}) };
+}
+
+function useFocusAfterPending(pending: boolean) {
+  const target = useRef<string | null>(null);
+  useEffect(() => {
+    if (pending || !target.current) {
+      return;
+    }
+
+    document.querySelector<HTMLElement>(`[id="${target.current}"]`)?.focus();
+    target.current = null;
+  }, [pending]);
+
+  return target;
 }
 
 const reasonProblem = (reason: string, id: string): Problem[] =>
@@ -453,9 +476,21 @@ function useCommandDialog(worker: Worker, read: ReadSource) {
   const fields = useFieldErrors();
   const command = useWorkerCommand(worker.assignmentId);
 
-  const send = (next: WorkerCommand) =>
+  const send = (
+    next: WorkerCommand,
+    showsRefusal?: (error: WorkerRequestError) => boolean,
+  ) =>
     latch.run(async () => {
-      await command.mutateAsync(next);
+      try {
+        await command.mutateAsync(next);
+      } catch (error) {
+        if (error instanceof WorkerRequestError && showsRefusal?.(error)) {
+          return;
+        }
+
+        throw error;
+      }
+
       setOpen(false);
       setReason("");
     });
@@ -608,7 +643,15 @@ function restrictionSummary(worker: Worker, body: RestrictBody) {
   ];
 
   if (body.alias) {
-    summary.push("Save the public alias.");
+    summary.push(
+      body.alias === worker.publicAlias
+        ? "Keep the public alias."
+        : "Save the public alias.",
+    );
+  }
+
+  if (body.aliasIsPseudonym) {
+    summary.push("Confirm it as a pseudonym.");
   }
 
   if (body.doNotPublish) {
@@ -621,6 +664,33 @@ function restrictionSummary(worker: Worker, body: RestrictBody) {
   }
 
   return summary.join(" ");
+}
+
+const isRestricted = (level: SecurityLevel | null) =>
+  level === "restricted" || level === "high_risk";
+
+type AliasChoice = { keeps: string } | "other" | null;
+
+function chosenAlias(
+  stored: string | null,
+  choice: AliasChoice,
+  typed: string | undefined,
+): "keep" | "other" | null {
+  if (choice !== null && choice !== "other" && choice.keeps === stored) {
+    return "keep";
+  }
+
+  return choice === "other" || typed !== undefined ? "other" : null;
+}
+
+function donorSentence(worker: Worker) {
+  if (worker.doNotPublish) {
+    return null;
+  }
+
+  return worker.publicAlias
+    ? `Donors see this worker as ${worker.publicAlias} today.`
+    : "Donors see this worker's own name today, because no public alias is stored.";
 }
 
 export function RestrictDialog({
@@ -647,11 +717,36 @@ export function RestrictDialog({
       ? choice.level
       : worker.securityLevel;
 
-  const choose = (next: SecurityLevel) =>
-    setChoice({ level: next, basis: worker.securityLevel });
-
   const [alias, setAlias] = useState("");
+  const [aliasChoice, setAliasChoice] = useState<AliasChoice>(null);
   const [doNotPublish, setDoNotPublish] = useState(false);
+
+  const typedAlias = normalizesToNothing(alias) ? undefined : alias;
+  const rises = level !== worker.securityLevel && isRestricted(level);
+
+  const storedAlias =
+    rises && !dialog.latch.held ? worker.publicAlias || null : null;
+
+  const kept =
+    storedAlias === null
+      ? "other"
+      : chosenAlias(storedAlias, aliasChoice, typedAlias);
+
+  const nextAlias =
+    kept === "keep" && storedAlias !== null ? storedAlias : typedAlias;
+
+  const confirmation = useAliasConfirmation(nextAlias, level);
+  const focusAfterPending = useFocusAfterPending(dialog.latch.pending);
+
+  const clearAliasRefusal = () => {
+    confirmation.clear();
+    dialog.fields.clear("alias");
+  };
+
+  const choose = (next: SecurityLevel) => {
+    setChoice({ level: next, basis: worker.securityLevel });
+    clearAliasRefusal();
+  };
 
   const body: RestrictBody = { reason: dialog.reason };
 
@@ -659,8 +754,12 @@ export function RestrictDialog({
     body.level = level;
   }
 
-  if (!normalizesToNothing(alias)) {
-    body.alias = alias;
+  if (nextAlias !== undefined) {
+    body.alias = nextAlias;
+  }
+
+  if (confirmation.confirmed) {
+    body.aliasIsPseudonym = true;
   }
 
   if (doNotPublish) {
@@ -670,15 +769,20 @@ export function RestrictDialog({
   const summary = restrictionSummary(worker, body);
 
   const needsAlias =
-    (level === "restricted" || level === "high_risk") &&
-    !worker.publicAlias &&
-    !body.alias;
+    isRestricted(level) && !body.alias && (rises || !worker.publicAlias);
+
+  const aliasFocus =
+    storedAlias !== null && kept !== "other"
+      ? `${id}-stored-alias-keep`
+      : `${id}-alias`;
+
+  const donorsSee = rises && !dialog.latch.held ? donorSentence(worker) : null;
 
   let aliasHelp = "Required for a restricted or high-risk worker.";
 
   if (dialog.latch.held) {
     aliasHelp = "Leave empty to keep the alias that is stored.";
-  } else if (worker.publicAlias) {
+  } else if (worker.publicAlias && !rises) {
     aliasHelp = `Leave empty to keep ${worker.publicAlias}.`;
   }
 
@@ -686,6 +790,7 @@ export function RestrictDialog({
     if (next) {
       choose(worker.securityLevel);
       setAlias("");
+      setAliasChoice(null);
       setDoNotPublish(false);
     }
 
@@ -712,8 +817,8 @@ export function RestrictDialog({
             ? [
                 {
                   field: "alias" as const,
-                  message: ALIAS_MISSING,
-                  focus: `${id}-alias`,
+                  message: kept === null ? ALIAS_CHOICE_MISSING : ALIAS_MISSING,
+                  focus: aliasFocus,
                 },
               ]
             : []),
@@ -724,7 +829,20 @@ export function RestrictDialog({
           return;
         }
 
-        dialog.send({ kind: "restrict", body }).catch(globalThis.reportError);
+        dialog
+          .send({ kind: "restrict", body }, (refusal) => {
+            if (!confirmation.refused(refusal)) {
+              return false;
+            }
+
+            focusAfterPending.current = aliasFocus;
+            dialog.fields.check([
+              { field: "alias", message: refusal.message, focus: aliasFocus },
+            ]);
+
+            return true;
+          })
+          .catch(globalThis.reportError);
       }}
     >
       <LevelChoice
@@ -739,32 +857,42 @@ export function RestrictDialog({
         onChange={choose}
         disabled={dialog.latch.pending}
       />
-      <Field data-invalid={dialog.fields.errors.alias ? true : undefined}>
-        <FieldLabel htmlFor={`${id}-alias`}>Public alias</FieldLabel>
-        <Input
-          id={`${id}-alias`}
-          value={alias}
-          maxLength={200}
-          autoComplete="off"
-          disabled={dialog.latch.pending}
-          aria-invalid={dialog.fields.errors.alias ? true : undefined}
-          aria-describedby={
-            dialog.fields.errors.alias
-              ? `${id}-alias-help ${id}-alias-error`
-              : `${id}-alias-help`
-          }
-          onChange={(event) => {
-            setAlias(event.target.value);
-            dialog.fields.clear("alias");
+      {donorsSee ? <p className="text-sm wrap-anywhere">{donorsSee}</p> : null}
+      {storedAlias === null ? null : (
+        <StoredAliasChoice
+          id={`${id}-stored-alias`}
+          alias={storedAlias}
+          value={kept}
+          onChange={(next) => {
+            setAliasChoice(next === "keep" ? { keeps: storedAlias } : "other");
+            clearAliasRefusal();
           }}
+          disabled={dialog.latch.pending}
+          error={kept === "other" ? undefined : dialog.fields.errors.alias}
         />
-        <FieldDescription id={`${id}-alias-help`}>{aliasHelp}</FieldDescription>
-        {dialog.fields.errors.alias ? (
-          <FieldError id={`${id}-alias-error`}>
-            {dialog.fields.errors.alias}
-          </FieldError>
-        ) : null}
-      </Field>
+      )}
+      {kept === "other" ? (
+        <TextField
+          id={`${id}-alias`}
+          label={
+            storedAlias === null ? "Public alias" : "Different public alias"
+          }
+          value={alias}
+          onChange={(next) => {
+            setAlias(next);
+            clearAliasRefusal();
+          }}
+          disabled={dialog.latch.pending}
+          maxLength={NAME_MAX}
+          description={aliasHelp}
+          error={dialog.fields.errors.alias}
+        />
+      ) : null}
+      <PseudonymConfirmation
+        id={`${id}-pseudonym`}
+        confirmation={confirmation}
+        disabled={dialog.latch.pending}
+      />
       {worker.doNotPublish ? null : (
         <Field orientation="horizontal">
           <Checkbox
@@ -1144,19 +1272,18 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
     entityFocus = `${id}-entity-${firstEntity.id}`;
   }
 
-  const focusAfterPending = useRef<string | null>(null);
-  useEffect(() => {
-    if (latch.pending || !focusAfterPending.current) {
-      return;
-    }
+  const focusAfterPending = useFocusAfterPending(latch.pending);
 
-    document
-      .querySelector<HTMLElement>(`[id="${focusAfterPending.current}"]`)
-      ?.focus();
-    focusAfterPending.current = null;
-  }, [latch.pending]);
+  const nextAlias = filled(form.alias) ? form.alias : undefined;
+  const confirmation = useAliasConfirmation(nextAlias, level);
+
+  const clearAliasRefusal = () => {
+    confirmation.clear();
+    fields.clear("alias");
+  };
 
   const reset = () => {
+    confirmation.clear();
     setForm(NEW_WORKER);
     setLevel(null);
     setChosenEntity(null);
@@ -1171,11 +1298,11 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
 
       if (field) {
         fields.clear(field);
+        clearAliasRefusal();
       }
     };
 
-  const needsAlias =
-    (level === "restricted" || level === "high_risk") && !filled(form.alias);
+  const needsAlias = isRestricted(level) && nextAlias === undefined;
 
   let entityArea: ReactNode = (
     <div className="flex flex-col gap-2 text-sm">
@@ -1342,8 +1469,12 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           body.level = level;
         }
 
-        if (filled(form.alias)) {
-          body.alias = form.alias;
+        if (nextAlias !== undefined) {
+          body.alias = nextAlias;
+        }
+
+        if (confirmation.confirmed) {
+          body.aliasIsPseudonym = true;
         }
 
         if (entity !== null) {
@@ -1355,6 +1486,22 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
             try {
               await create.mutateAsync(body);
             } catch (error) {
+              if (
+                error instanceof WorkerRequestError &&
+                confirmation.refused(error)
+              ) {
+                focusAfterPending.current = `${id}-alias`;
+                fields.check([
+                  {
+                    field: "alias",
+                    message: error.message,
+                    focus: focusAfterPending.current,
+                  },
+                ]);
+
+                return;
+              }
+
               if (
                 error instanceof WorkerRequestError &&
                 error.code !== null &&
@@ -1439,7 +1586,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           value={level}
           onChange={(next) => {
             setLevel(next);
-            fields.clear("alias");
+            clearAliasRefusal();
           }}
           disabled={latch.pending}
         />
@@ -1452,6 +1599,11 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           maxLength={NAME_MAX}
           description="Required for a restricted or high-risk worker."
           error={fields.errors.alias}
+        />
+        <PseudonymConfirmation
+          id={`${id}-pseudonym`}
+          confirmation={confirmation}
+          disabled={latch.pending}
         />
         <ReasonField
           id={`${id}-reason`}

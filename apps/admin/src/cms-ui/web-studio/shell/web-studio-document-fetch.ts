@@ -19,6 +19,7 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
+import { documentSaveOf, sendDocumentSave } from "./web-studio-document-save";
 import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
 
 /**
@@ -204,7 +205,21 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    return send(input, { ...init, headers }).then((response) => {
+    const save = documentSaveOf({
+      method: requestMethod(input, init),
+      pagePath: target.location.pathname,
+      pathname,
+      searchParams: url.searchParams,
+    });
+
+    const sendWith = (named: Headers) =>
+      send(input, { ...init, headers: named });
+
+    const answered = save
+      ? sendDocumentSave(save, headers, sendWith, withoutMessage)
+      : sendWith(headers);
+
+    return answered.then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = noticeWebStudioRefusal(refusal);
 

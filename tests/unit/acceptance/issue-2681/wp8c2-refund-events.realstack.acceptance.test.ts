@@ -875,8 +875,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
       const fresh = await event(f.A, f.pi, 10);
       await db.query(
-        "update public.stripe_connect_events set next_attempt_at=now()-interval '2 hours' where id=any($1)",
+        "update public.stripe_connect_events set next_attempt_at=timestamptz '1900-01-01' where id=any($1)",
         [parked],
+      );
+      await db.query(
+        "update public.stripe_connect_events set next_attempt_at=timestamptz '1900-01-02' where id=$1",
+        [fresh.event],
       );
 
       const due = await db.query(
@@ -907,7 +911,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
         const finance = await staff(db, f.A, "finance");
         await db.query(`create function pg_temp.correct_current_amount(uuid) returns uuid language sql security definer set search_path='' as $$
-      select private.append_posted_gift_successor($1,0,gen_random_uuid(),'amount_correction','{"amountCents":4000}','Reviewed correction',true) $$`);
+      select private.append_posted_gift_successor($1,0,gen_random_uuid(),'amount_correction','{"amountCents":4000}','Reviewed correction',true) $$;
+      grant execute on function pg_temp.correct_current_amount(uuid) to authenticated`);
         expect(
           (
             await asCaller(
