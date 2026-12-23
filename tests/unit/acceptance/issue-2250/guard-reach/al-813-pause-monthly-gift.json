@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-813 (20270312080000): the donor's pause, resume and preview commands, the claim and the recording of a provider answer, tenant_guard.apply_invoice, tenant_guard.apply_subscription_state and the donor, staff and missionary lists all ask the same private functions which gift dates a pause covers, which pause is open, what Core expects the payment provider to hold, and whether a change may be sent. They are postgres-owned SECURITY INVOKER functions with an empty search path, so they read and write only what the guard may already read and write. The one new table privilege is SELECT and INSERT on public.recurring_pause_events, whose rows no role may change or delete."
+    "AL-813 (20270350070000): the donor's pause, resume and preview commands, the claim and the recording of a provider answer, tenant_guard.apply_invoice, tenant_guard.apply_subscription_state and the donor, staff and missionary lists all ask the same private functions which gift dates a pause covers, which pause is open, what Core expects the payment provider to hold, and whether a change may be sent. They are postgres-owned SECURITY INVOKER functions with an empty search path, so they read and write only what the guard may already read and write. The one new table privilege is SELECT and INSERT on public.recurring_pause_events, whose rows no role may change or delete."
   ],
   "entries": [
     "private.look_at_recurring_pause(uuid,uuid) EXECUTE",
