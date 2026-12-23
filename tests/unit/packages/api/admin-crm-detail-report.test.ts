@@ -10,6 +10,7 @@ import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/c
 import { policies } from "./projection/fixtures";
 
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
+import { deriveGiftHistoryRows } from "../../../../packages/api/src/admin/crm/gift-history-row-model";
 import {
   buildAdminCrmReport,
   buildAdminCrmExportGroups,
@@ -572,6 +573,64 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(
       detail.timeline.find((item) => item.kind === "activity")?.paymentStatus,
     ).toBeNull();
+  });
+
+  it("asks for attention on a recurring gift only when no agreement can be found for it", async () => {
+    const gift = (id: string, extra: Row) => ({
+      ...baseTables.donations[0],
+      id,
+      pledge_id: null,
+      recurring_interval: null,
+      ...extra,
+    });
+
+    const { sessionClient, selects } = createSupabaseFixture({
+      ...baseTables,
+      donations: [
+        gift("monthly", { intake_format: "line_based", is_recurring: true }),
+        gift("one-time", { intake_format: "line_based", is_recurring: false }),
+        gift("pledged", {
+          intake_format: "legacy_header",
+          is_recurring: true,
+          pledge_id: "pledge-1",
+        }),
+        gift("unlinked", {
+          intake_format: "legacy_header",
+          is_recurring: true,
+        }),
+      ],
+      staged_gifts: [],
+    });
+
+    const { giftHistory } = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(selects.get("donations")?.split(",")).toContain("intake_format");
+    expect(
+      Object.fromEntries(
+        giftHistory.map((row) => [row.id, row.shared.recurringLinkState]),
+      ),
+    ).toEqual({
+      monthly: "agreement_linked",
+      "one-time": "none",
+      pledged: "agreement_linked",
+      unlinked: "provider_only",
+    });
+    expect(
+      deriveGiftHistoryRows({
+        gifts: giftHistory,
+        filtersSort: {
+          issue: "needs_attention",
+          paymentStatus: "all",
+          sortDirection: "desc",
+          sortField: "giftDate",
+        },
+      }).map((row) => row.id),
+    ).toEqual(["unlinked"]);
   });
 
   it("titles a gift closed by a lost dispute before posting as reversed", async () => {
