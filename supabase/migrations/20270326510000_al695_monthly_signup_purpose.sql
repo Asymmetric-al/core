@@ -9,10 +9,11 @@
 -- 1. recurring_line_terms.purpose_snapshot, filled by the trigger
 --    recurring_line_terms_purpose. At sign-up it is the fund or worker of that
 --    day (identity_as_of signup). A change of amount copies the value of the
---    line's previous version and takes only its own amount as coverage, so the
---    evidence still names the sign-up. If the fund or worker differs from the
---    previous version it is no copy: the value is taken that day and says so
---    (identity_as_of terms_change). No command does that today.
+--    line's previous version, so the evidence still names the sign-up. It takes
+--    its own amount as coverage and asks for a worker's name again, because the
+--    worker may have been restricted since. If the fund or worker differs from
+--    the previous version it is no copy: the value is taken that day and says
+--    so (identity_as_of terms_change). No command does that today.
 -- 2. monthly_signup_terms, inside the purpose_snapshot of each monthly intake
 --    line and posted line. 20270313060000 wrote not_recorded there. It is now
 --    an object with one of these states:
@@ -37,8 +38,11 @@
 -- 3. posted_gift_successors.purpose_snapshot, for a fund correction only: the
 --    new fund on that day, with the amount moved as coverage. donor_terms is
 --    not_applicable and allocation says corrected_by_staff with
---    donor_restriction unchanged, because staff moved the money and the donor
---    restricted nothing anew. The original posted line stays as it is.
+--    donor_restriction unchanged: staff moved the money, and that changes
+--    nothing about the donor's terms. It does not say that a restriction is
+--    recorded: what Core knows of those terms is in donor_terms on the original
+--    posted line, not_captured today and nothing on lines from before AL-695.
+--    That line stays as it is.
 --
 -- How a line finds its version. When the lines of a monthly gift are inserted,
 -- neither the invoice nor the gift date names the donation yet, but both
@@ -126,9 +130,9 @@ ALTER TABLE public.posted_gift_successors
   ) NOT VALID;
 
 COMMENT ON COLUMN public.recurring_line_terms.purpose_snapshot IS
-  'What this line of the monthly gift was for, filled by the table itself. identity_as_of signup: as it was on the day the donor signed up. A change of amount copies the previous version and has its own amount as coverage. terms_change: the fund or worker is another one than before, taken that day. NULL when the sign-up is from before AL-695, also on later changes of its amount; never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms never says that a donor accepted terms. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
+  'What this line of the monthly gift was for, filled by the table itself. identity_as_of signup: as it was on the day the donor signed up. A change of amount copies the previous version, but has its own amount as coverage and asks for a worker''s name again. terms_change: the fund or worker is another one than before, taken that day. NULL when the sign-up is from before AL-695, also on later changes of its amount; never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms never says that a donor accepted terms. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
 COMMENT ON COLUMN public.posted_gift_successors.purpose_snapshot IS
-  'For a fund correction, the fund the money was moved to, as it was that day, filled by the table itself; coverage is the amount moved. NULL on every other action and on rows from before AL-695, which are never filled in later. Staff moved the money: donor_terms is not_applicable, and the donor''s own restriction is unchanged and stands on the original posted line. Digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
+  'For a fund correction, the fund the money was moved to, as it was that day, filled by the table itself; coverage is the amount moved. NULL on every other action and on rows from before AL-695, which are never filled in later. Staff moved the money, so donor_terms is not_applicable here and the correction changes nothing about the donor''s terms. What Core knows of those terms is in donor_terms on the original posted line: not_captured today, and nothing at all on lines from before AL-695. Digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
 COMMENT ON COLUMN public.donation_intake_lines.purpose_snapshot IS
   'What the gift was for at giving, filled by the table itself; NULL on lines from before AL-695, which are never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms never says that a donor accepted terms: not_captured, or not_applicable on the fee line. A worker is saved by ID only: missionary_display_name is always null here. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. monthly_signup_terms is not_applicable when the gift is not monthly, not_recorded on monthly lines from before sign-up terms were kept, and otherwise an object with a state. found: what the donor signed up for, in the version this payment was charged under. allocated_by_staff: the same, but the payment did not match the terms and staff divided it, so the amounts may differ. signup_older_than_record: the donor signed up before Core kept this. terms_version_not_found: no terms are known for this payment or line. line_not_identified: staff divided the payment and two sign-up lines have this target. Its digest covers its own identity in the same way. Only postgres reads it.';
 COMMENT ON COLUMN public.posted_gift_lines.purpose_snapshot IS
@@ -200,7 +204,14 @@ BEGIN
   IF NOT v_is_signup
      AND v_previous.fund_id IS NOT DISTINCT FROM NEW.fund_id
      AND v_previous.missionary_id IS NOT DISTINCT FROM NEW.missionary_id THEN
-    NEW.purpose_snapshot := v_previous.purpose_snapshot || pg_catalog.jsonb_build_object(
+    -- The worker may have been restricted since, so the name is asked again. The
+    -- digest does not cover it.
+    NEW.purpose_snapshot := pg_catalog.jsonb_set(
+      v_previous.purpose_snapshot,
+      '{identity,missionary_display_name}',
+      private.line_purpose_target(NEW.tenant_id, NEW.fund_id, NEW.missionary_id)
+        #> '{identity,missionary_display_name}'
+    ) || pg_catalog.jsonb_build_object(
       'coverage', pg_catalog.jsonb_build_object('amount', NEW.amount_cents, 'currency', v_currency)
     );
 
@@ -334,7 +345,12 @@ BEGIN
     'term_id', v_match.id,
     'term_rev', v_match.term_rev,
     'version_number', v_match.version_num,
-    'identity_as_of', v_match.purpose_snapshot -> 'identity_as_of',
+    -- Without a saved identity the held one is of today, and so is its date.
+    'identity_as_of', CASE
+      WHEN pg_catalog.jsonb_typeof(v_match.purpose_snapshot -> 'identity') = 'object'
+        THEN COALESCE(v_match.purpose_snapshot -> 'identity_as_of', v_held -> 'identity_as_of')
+      ELSE v_held -> 'identity_as_of'
+    END,
     'coverage', v_match.purpose_snapshot -> 'coverage',
     'digest', private.line_purpose_digest((v_held -> 'identity') - 'missionary_display_name')
   );

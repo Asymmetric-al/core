@@ -26,6 +26,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  existingDonor,
   feeFund,
   outcomeOf,
   person,
@@ -61,6 +62,7 @@ export type ChargeOptions = {
   cents?: number[];
   start?: number;
   reason?: string;
+  pi?: string;
 };
 
 export function monthlyKit(db: Client) {
@@ -269,7 +271,10 @@ export function monthlyKit(db: Client) {
         data: [
           {
             status: "paid",
-            payment: { type: "payment_intent", payment_intent: sid("pi") },
+            payment: {
+              type: "payment_intent",
+              payment_intent: options.pi ?? sid("pi"),
+            },
           },
         ],
       },
@@ -418,6 +423,85 @@ export function monthlyKit(db: Client) {
     return (await kit.approve(stage)).posted_gift_id;
   }
 
+  async function moveTo(who: Staff, donation: string, fund: string) {
+    const [stage] = await kit.rows(
+      "select id, updated_at::text as rev, amount::int as amount from public.staged_gifts where donation_id=$1",
+      [donation],
+    );
+
+    const { rev, amount } = readRow(stage);
+
+    outcomeOf(
+      await asCaller(
+        db,
+        who,
+        "select public.review_staged_gift_allocations($1,$2,$3::jsonb,$4::timestamptz,$5) as r",
+        [
+          who.tenant,
+          readRowId(stage),
+          JSON.stringify([{ fund_id: fund, amount, line_number: 1 }]),
+          readText(rev),
+          "The donor's letter names another fund",
+        ],
+      ),
+    );
+  }
+
+  async function adoptParked(side: Side, who: Staff, fund: string) {
+    const stored = await storeEvent(db, side, {
+      pi: sid("pi"),
+      amount: 2500,
+      received: 2500,
+      metadata: {},
+    });
+
+    await guard(side.tenant);
+
+    const parked = await db.query(
+      "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id) values($1,'unmatched_payment',$2,$3) returning id",
+      [side.tenant, stored.id, stored.pi],
+    );
+
+    const adopted = readCommand(
+      (
+        await asCaller(
+          db,
+          who,
+          "select public.resolve_parked_provider_work('event_case',$1,0,'adopt','Reviewed payment evidence',true,null,$2::jsonb) as r",
+          [
+            readRowId(parked.rows[0]),
+            JSON.stringify([{ fund_id: fund, amount: 2500 }]),
+          ],
+        )
+      ).rows[0],
+    );
+
+    const donation = readText(adopted.donationId);
+    const donor = await existingDonor(db, side, { name: "Reviewed Giver" });
+
+    const [stage] = await kit.rows(
+      "select id, updated_at::text as rev from public.staged_gifts where donation_id=$1",
+      [donation],
+    );
+
+    outcomeOf(
+      await asCaller(
+        db,
+        who,
+        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) as r",
+        [
+          side.tenant,
+          readRowId(stage),
+          donor,
+          readText(readRow(stage).rev),
+          "Reviewed donor evidence",
+        ],
+      ),
+    );
+
+    return { donation, pi: readText(stored.pi) };
+  }
+
   const saved = async (sql: string, id: string) =>
     (await kit.rows(sql, [id])).map((row) => row.v);
 
@@ -489,6 +573,8 @@ export function monthlyKit(db: Client) {
     skipNext,
     guard,
     post,
+    moveTo,
+    adoptParked,
     terms,
     signupOnIntake,
     signupOnPosted,

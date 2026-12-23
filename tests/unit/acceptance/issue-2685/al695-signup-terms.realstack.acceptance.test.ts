@@ -241,7 +241,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("names each line's own terms for a fund, a worker, the fee and two lines to one fund", () =>
+    it("names each line's own terms for a fund, a worker, the fee and two equal lines to one fund", () =>
       inTx(db, async () => {
         const { A, admin } = await kit.world();
         const fund = await wells(A);
@@ -252,7 +252,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             { fund, cents: 2000 },
             { missionary, cents: 3000 },
-            { fund, cents: 1000 },
+            { fund, cents: 2000 },
           ],
           { coverFees: true },
         );
@@ -401,44 +401,35 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, admin } = await kit.world();
         const fund = await wells(A);
-        const gift = await kit.signUp(A, [{ fund, cents: 2500 }]);
-        await kit.paid(gift);
-
-        const adopted = async (linked: boolean) => {
-          const stage = await kit.stage(A, admin, {
-            lines: [{ amount: 2500, fund }],
-          });
-
-          await kit.inReplica(
-            `insert into public.parked_provider_resolutions
-               (tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
-                donation_id,provider_account_ref,livemode,payment_object_id)
-             select tenant_id,'event_case',gen_random_uuid(),0,'adopted','Reviewed',$2,$3,id,
-                    provider_account_ref,livemode,stripe_payment_intent_id
-               from public.donations where id=$1`,
-            [stage.donation, admin.user, admin.assignment],
-          );
-
-          if (linked) {
-            await kit.inReplica(
-              `update public.recurring_invoices set pi_id=$2, donation_id=null where group_id=$1`,
-              [gift.group, stage.pi],
-            );
-          }
-
-          await kit.clearHolds(admin, stage.stageId);
-
-          return (await kit.approve(stage)).posted_gift_id;
-        };
-
-        await expect(kit.signupOnPosted(await adopted(false))).resolves.toEqual(
-          ["not_applicable"],
-        );
+        const alone = await kit.adoptParked(A, admin, fund);
         await expect(
-          kit.signupOnPosted(await adopted(true)),
-        ).resolves.toMatchObject([
-          { state: "allocated_by_staff", identity: { fund_id: fund } },
-        ]);
+          kit.signupOnPosted(await kit.post(A, admin, alone.donation)),
+        ).resolves.toEqual(["not_applicable"]);
+
+        for (const { reason, expected } of [
+          {
+            reason: undefined,
+            expected: {
+              state: "allocated_by_staff",
+              term_rev: 1,
+              identity: { fund_id: fund },
+              coverage: { amount: 2500, currency: "usd" },
+            },
+          },
+          { reason: "manual", expected: notFound },
+        ]) {
+          const gift = await kit.signUp(A, [{ fund, cents: 2500 }]);
+          const { donation, pi } = await kit.adoptParked(A, admin, fund);
+          await expect(
+            kit.charge(gift, { cents: [2700], reason, pi }),
+          ).resolves.toMatchObject({ outcome: "reconciliation" });
+          await expect(kit.signupOnIntake(donation)).resolves.toEqual([
+            "not_applicable",
+          ]);
+          await expect(
+            kit.signupOnPosted(await kit.post(A, admin, donation)),
+          ).resolves.toMatchObject([expected]);
+        }
       }));
 
     it("says on the posted line that review changed the split, while the intake line keeps the terms", () =>
@@ -448,16 +439,88 @@ describe.skipIf(!ADMIN_URL)(
         const other = await kit.orgFund(A, { name: "Schools" });
         const gift = await kit.signUp(A, [{ fund, cents: 2500 }]);
         const donation = await kit.paid(gift);
-        await kit.inReplica(
-          "update public.staged_gift_allocations set fund_id=$2 where staged_gift_id=(select id from public.staged_gifts where donation_id=$1)",
-          [donation, other],
-        );
+        await kit.moveTo(admin, donation, other);
         await expect(
           kit.signupOnPosted(await kit.post(A, admin, donation)),
         ).resolves.toEqual([{ state: "changed_in_review" }]);
         await expect(kit.signupOnIntake(donation)).resolves.toMatchObject([
           { state: "found", identity: { fund_id: fund } },
         ]);
+      }));
+
+    it("asks for the worker's name again when the donor changes the amount", () =>
+      inTx(db, async () => {
+        const { A, admin } = await kit.world();
+        const missionary = await worker(db, A, "standard");
+        await kit.rows(
+          "update public.parties set public_alias=null where id=(select party_id from public.missionaries where id=$1)",
+          [missionary],
+        );
+        const gift = await kit.signUp(A, [{ missionary, cents: 2500 }]);
+        await kit.paid(gift);
+        await restrict(missionary);
+        const effective = await kit.changeAmount(gift, 0, 4000);
+        const [first, second] = await kit.terms(gift.group);
+        const signUp = readRow(first);
+        expect(signUp).toMatchObject({
+          identity: { missionary_display_name: "Rest1 worker" },
+        });
+        expect(second).toEqual({
+          ...signUp,
+          identity: {
+            ...readRow(signUp.identity),
+            missionary_display_name: "Second alias",
+          },
+          coverage: { amount: 4000, currency: "usd" },
+        });
+
+        const donation = await kit.paid(gift, { start: effective + DAY });
+        const posted = await kit.post(A, admin, donation);
+        await expect(kit.signupOnPosted(posted)).resolves.toMatchObject([
+          {
+            state: "found",
+            version_number: 2,
+            identity: { missionary_display_name: "Second alias" },
+          },
+        ]);
+      }));
+
+    it("dates a sign-up value of a later format, which has no identity it can read, by the identity it shows", () =>
+      inTx(db, async () => {
+        const { A } = await kit.world();
+        const fund = await wells(A);
+
+        for (const { value, asOf } of [
+          { value: { version: 2, identity_as_of: "signup" }, asOf: "posting" },
+          { value: { version: 2 }, asOf: "posting" },
+          {
+            value: { version: 2, identity: { kind: "fund", fund_id: fund } },
+            asOf: "giving",
+          },
+        ]) {
+          const gift = await kit.signUp(A, [{ fund, cents: 2500 }]);
+          await kit.inReplica(
+            `insert into public.recurring_line_terms
+               select (jsonb_populate_record(t, jsonb_build_object(
+                 'id',gen_random_uuid(),'term_rev',2,'version_num',2,'purpose_snapshot',$2::jsonb))).*
+                 from public.recurring_line_terms t where group_id=$1`,
+            [gift.group, JSON.stringify(value)],
+          );
+          await kit.inReplica(
+            "update public.recurring_occurrences set term_rev=2 where cohort_id=(select id from public.recurring_cohorts where group_id=$1)",
+            [gift.group],
+          );
+          await expect(
+            kit.signupOnIntake(await kit.paid(gift)),
+          ).resolves.toMatchObject([
+            {
+              state: "found",
+              term_rev: 2,
+              identity: { fund_id: fund },
+              identity_as_of: asOf,
+            },
+          ]);
+        }
       }));
 
     it("a worker who was restricted after the sign-up is not named by the earlier name anywhere on the gift", () =>
@@ -566,31 +629,70 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("never shows another organization's terms", () =>
-      inTx(db, async () => {
-        const { A, B, admin } = await kit.world();
-        const fund = await wells(A);
+    it.each([
+      {
+        link: "the gift date",
+        sql: `update public.recurring_invoices set occurrence_id=(select occurrence_id from public.recurring_invoices where group_id=$2)
+               where group_id=$1`,
+      },
+      {
+        link: "the sign-up",
+        sql: "update public.recurring_invoices set group_id=$2 where group_id=$1",
+      },
+      {
+        link: "the payment",
+        sql: `with own as (
+                update public.recurring_invoices i set pi_id='pi_other' from (
+                  select id, pi_id, provider_account_id from public.recurring_invoices where group_id=$1) o
+                 where i.id=o.id returning o.pi_id, o.provider_account_id)
+              update public.recurring_invoices i
+                 set pi_id=own.pi_id, provider_account_id=own.provider_account_id, group_id=$1
+                from own where i.group_id=$2`,
+      },
+      {
+        link: "the line",
+        sql: `update public.recurring_lines set tenant_id=(select tenant_id from public.recurring_groups where id=$2)
+               where group_id=$1`,
+      },
+    ])(
+      "never shows another organization's terms when $link is the other's",
+      ({ sql }) =>
+        inTx(db, async () => {
+          const { A, B, admin } = await kit.world();
+          const fund = await wells(A);
 
-        const foreign = await kit.signUp(B, [
-          {
-            fund: await kit.orgFund(B, { name: "Other organization" }),
-            cents: 2500,
-          },
-        ]);
+          const foreign = await kit.signUp(B, [
+            {
+              fund: await kit.orgFund(B, { name: "Other organization" }),
+              cents: 2500,
+            },
+          ]);
 
-        await kit.paid(foreign);
-        const gift = await kit.signUp(A, [{ fund, cents: 2500 }]);
-        const donation = await kit.paid(gift);
-        await kit.inReplica(
-          "update public.recurring_invoices set occurrence_id=(select occurrence_id from public.recurring_invoices where group_id=$2 limit 1) where donation_id=$1",
-          [donation, foreign.group],
-        );
-        const posted = await kit.post(A, admin, donation);
-        await expect(kit.signupOnPosted(posted)).resolves.toEqual([notFound]);
-        await expect(kit.wholeLines(donation, posted)).resolves.not.toContain(
-          "Other organization",
-        );
-      }));
+          await kit.paid(foreign);
+          const line = randomUUID();
+          await kit.inReplica(
+            `insert into public.recurring_lines (id,tenant_id,group_id,legal_entity_id,line_num,fund_id,is_fee_cover,status)
+               values ($1,$2,$3,$4,2,$5,false,'active')`,
+            [line, B.tenant, foreign.group, B.entity, fund],
+          );
+          await kit.inReplica(
+            `insert into public.recurring_line_terms
+               select (jsonb_populate_record(t, jsonb_build_object(
+                 'id',gen_random_uuid(),'line_id',$2::uuid,'fund_id',$3::uuid))).*
+                 from public.recurring_line_terms t where group_id=$1`,
+            [foreign.group, line, fund],
+          );
+
+          const gift = await kit.signUp(A, [{ fund, cents: 2500 }]);
+          const donation = await kit.paid(gift);
+          await kit.inReplica(sql, [gift.group, foreign.group]);
+          const posted = await kit.post(A, admin, donation);
+          await expect(kit.signupOnPosted(posted)).resolves.toEqual([notFound]);
+          await expect(kit.wholeLines(donation, posted)).resolves.not.toContain(
+            "Other organization",
+          );
+        }),
+    );
 
     it("replaces a value that a caller sends", () =>
       inTx(db, async () => {
@@ -599,37 +701,84 @@ describe.skipIf(!ADMIN_URL)(
         const gift = await kit.signUp(A, [{ fund, cents: 2500 }]);
         const sent = '{"version": 1, "sent": true}';
 
-        await kit.guard(A.tenant);
-
-        const written = await attempt(
-          db,
-          `insert into public.recurring_line_terms
-             (tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind,purpose_snapshot)
-           values ($1,$2,$3,2,2,$4,false,2600,'2027-02-01','donor',$5::jsonb)`,
-          [A.tenant, gift.group, gift.lines[0]?.id, fund, sent],
+        const other = await kit.orgFund(A, { name: "Schools" });
+        const added = randomUUID();
+        await kit.rows(
+          `insert into public.recurring_lines (id,tenant_id,group_id,legal_entity_id,line_num,fund_id,is_fee_cover,status)
+             values ($1,$2,$3,$4,2,$5,false,'active')`,
+          [added, A.tenant, gift.group, A.entity, fund],
         );
 
-        expect(written.ok, written.message).toBe(true);
-        const [, second] = await kit.terms(gift.group);
-        expect(second).toMatchObject({
-          identity: { fund_id: fund },
-          coverage: { amount: 2600 },
-        });
-        expect(second).not.toHaveProperty("sent");
+        for (const { line, version, target, asOf } of [
+          { line: added, version: 1, target: fund, asOf: "signup" },
+          {
+            line: gift.lines[0]?.id,
+            version: 2,
+            target: fund,
+            asOf: "signup",
+          },
+          {
+            line: gift.lines[0]?.id,
+            version: 3,
+            target: other,
+            asOf: "terms_change",
+          },
+        ]) {
+          await kit.guard(A.tenant);
 
-        const posted = await kit.post(A, admin, await kit.paid(gift));
+          const written = await attempt(
+            db,
+            `insert into public.recurring_line_terms
+               (tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind,purpose_snapshot)
+             values ($1,$2,$3,$4,$4,$5,false,2600,'2027-02-01','donor',$6::jsonb)`,
+            [A.tenant, gift.group, line, version, target, sent],
+          );
+
+          expect(written.ok, written.message).toBe(true);
+
+          const [value] = await kit.rows(
+            "select purpose_snapshot as v from public.recurring_line_terms where line_id=$1 and version_num=$2",
+            [line, version],
+          );
+
+          expect(value?.v).toMatchObject({
+            identity: { fund_id: target },
+            identity_as_of: asOf,
+            coverage: { amount: 2600 },
+          });
+          expect(value?.v).not.toHaveProperty("sent");
+        }
+
+        const single = await kit.signUp(A, [{ fund, cents: 2500 }]);
+        const posted = await kit.post(A, admin, await kit.paid(single));
         await kit.rows(
           `insert into public.posted_gift_successors
-             (tenant_id,posted_gift_id,revision,command_id,command_digest,action,is_anonymous,reason,actor_user_id,actor_assignment_id,purpose_snapshot)
-           values ($1,$2,1,$3,sha256('x'),'anonymity_correction',true,'Reviewed',$4,$5,$6::jsonb)`,
-          [A.tenant, posted, randomUUID(), admin.user, admin.assignment, sent],
-        );
-        await expect(
-          kit.saved(
-            "select purpose_snapshot as v from public.posted_gift_successors where posted_gift_id=$1",
+             (tenant_id,posted_gift_id,revision,command_id,command_digest,action,is_anonymous,posted_gift_line_id,
+              previous_fund_id,fund_id,reason,actor_user_id,actor_assignment_id,purpose_snapshot)
+           values ($1,$2,1,gen_random_uuid(),sha256('x'),'anonymity_correction',true,null,null,null,'Reviewed',$3,$4,$5::jsonb),
+                  ($1,$2,2,gen_random_uuid(),sha256('y'),'fund_correction',null,$6,$7,$8,'Reviewed',$3,$4,$5::jsonb)`,
+          [
+            A.tenant,
             posted,
-          ),
-        ).resolves.toEqual([null]);
+            admin.user,
+            admin.assignment,
+            sent,
+            await kit.lineId(posted, 1),
+            fund,
+            other,
+          ],
+        );
+
+        const successors = await kit.saved(
+          "select purpose_snapshot as v from public.posted_gift_successors where posted_gift_id=$1 order by revision",
+          posted,
+        );
+
+        expect(successors).toMatchObject([
+          null,
+          { identity: { fund_id: other }, identity_as_of: "correction" },
+        ]);
+        expect(successors[1]).not.toHaveProperty("sent");
       }));
 
     it("refuses to change or delete saved terms, and shows them to no one but the owner", () =>
@@ -674,18 +823,64 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ ok: true });
       }));
 
-    it("asks a new row only for an object with a version", () =>
+    it("asks a new row only for an object with a version number, of any version", () =>
       inTx(db, async () => {
-        await role(db, null);
-        await expect(
-          kit.rows(
-            `select conrelid::regclass::text as t, convalidated from pg_constraint
-              where conname in ('recurring_line_terms_purpose_snapshot_check','posted_gift_successors_purpose_snapshot_check') order by 1`,
-          ),
-        ).resolves.toEqual([
-          { t: "posted_gift_successors", convalidated: false },
-          { t: "recurring_line_terms", convalidated: false },
+        const { A, admin } = await kit.world();
+        await kit.directCorrections(admin);
+
+        const gift = await kit.signUp(A, [
+          { fund: await wells(A), cents: 2500 },
         ]);
+
+        const posted = await kit.post(A, admin, await kit.paid(gift));
+        await kit.correct(admin, posted, "fund_correction", {
+          fundId: await kit.orgFund(A, { name: "Schools" }),
+        });
+        await kit.rows("set local session_replication_role=replica");
+
+        let next = 10;
+
+        const write = async (
+          copy: string,
+          id: string,
+          value: string | null,
+        ) => {
+          next += 1;
+
+          const { ok, code } = await attempt(db, copy, [id, next, value]);
+
+          return { ok, code };
+        };
+
+        for (const { copy, id } of [
+          {
+            copy: `insert into public.recurring_line_terms
+                     select (jsonb_populate_record(t, jsonb_build_object(
+                       'id',gen_random_uuid(),'term_rev',$2::int,'version_num',$2::int,'purpose_snapshot',$3::jsonb))).*
+                       from public.recurring_line_terms t where group_id=$1 and version_num=1`,
+            id: gift.group,
+          },
+          {
+            copy: `insert into public.posted_gift_successors
+                     select (jsonb_populate_record(s, jsonb_build_object(
+                       'id',gen_random_uuid(),'command_id',gen_random_uuid(),'revision',$2::int,'purpose_snapshot',$3::jsonb))).*
+                       from public.posted_gift_successors s where posted_gift_id=$1 and revision=1`,
+            id: posted,
+          },
+        ]) {
+          for (const refused of ["[]", "{}", '{"version":"1"}']) {
+            await expect(write(copy, id, refused)).resolves.toMatchObject({
+              ok: false,
+              code: "23514",
+            });
+          }
+
+          for (const taken of ['{"version":2}', null]) {
+            await expect(write(copy, id, taken)).resolves.toMatchObject({
+              ok: true,
+            });
+          }
+        }
       }));
 
     it("a skipped month changes nothing in the terms or in the next gift", () =>
