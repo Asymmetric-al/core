@@ -42,7 +42,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('authz.assignment_legal_entity_grants') IS NOT NULL;
--- Down: rollback_20270268180000_al3581_assignment_legal_entities.sql, which
+-- Down: rollback_20270271050000_al3581_assignment_legal_entities.sql, which
 -- refuses while any row says more than the quiet default.
 
 BEGIN;
