@@ -1378,19 +1378,11 @@ async function addLine(
   );
 }
 
-async function correctAnonymity(
+async function approveAndPost(
   db: pg.Client,
   finance: Staff,
-  gift: MonthlyGift,
-  anonymous: boolean,
+  gift: { staged: string },
 ) {
-  await role(db, null);
-  await db.query(
-    `INSERT INTO public.contribution_approval_policies (tenant_id, ownership_mode)
-     VALUES ($1, 'no_approval_required') ON CONFLICT (tenant_id) DO NOTHING`,
-    [finance.tenant],
-  );
-
   const stage = await db.query<{ at: string }>(
     "SELECT updated_at::text AS at FROM public.staged_gifts WHERE id=$1",
     [gift.staged],
@@ -1415,9 +1407,27 @@ async function correctAnonymity(
       ),
     );
 
+  return posted.posted_gift_id;
+}
+
+async function correctAnonymity(
+  db: pg.Client,
+  finance: Staff,
+  gift: MonthlyGift,
+  anonymous: boolean,
+) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.contribution_approval_policies (tenant_id, ownership_mode)
+     VALUES ($1, 'no_approval_required') ON CONFLICT (tenant_id) DO NOTHING`,
+    [finance.tenant],
+  );
+
+  const postedId = await approveAndPost(db, finance, gift);
+
   const state = await db.query<{ revision: number }>(
     "SELECT revision FROM private.posted_gift_revision_state WHERE posted_gift_id=$1",
-    [posted.posted_gift_id],
+    [postedId],
   );
 
   expect(
@@ -1428,7 +1438,7 @@ async function correctAnonymity(
         `SELECT public.correct_posted_gift(p_gift_id => $1, p_revision => $2, p_command => $3,
            p_action => 'anonymity_correction', p_proposal => $4::jsonb, p_reason => $5, p_confirmed => true) AS r`,
         [
-          posted.posted_gift_id,
+          postedId,
           state.rows[0]?.revision,
           randomUUID(),
           JSON.stringify({ anonymous }),
@@ -1571,6 +1581,30 @@ describe.skipIf(!ADMIN_URL)("the monthly commitment behind a gift", () => {
         commitmentOf(db, finance, undated.donation),
       ).resolves.toMatchObject({
         commitment: { gift_count: 2, last_gift_date: "2026-10-05" },
+      });
+    }));
+
+  it("keeps the date of a gift posted before staged gifts had one", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Early giver" });
+      const c = await commitment(db, A, { donor, invoice: null });
+      const early = await collect(db, A, c, { donor });
+      await approveAndPost(db, finance, early);
+
+      await role(db, null);
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        "UPDATE public.staged_gifts SET gift_date = NULL, gift_date_time_zone = NULL, paid_at = NULL WHERE id = $1",
+        [early.staged],
+      );
+      await db.query("SET LOCAL session_replication_role = origin");
+
+      await expect(
+        commitmentOf(db, finance, early.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 1, last_gift_date: "2026-12-05" },
       });
     }));
 

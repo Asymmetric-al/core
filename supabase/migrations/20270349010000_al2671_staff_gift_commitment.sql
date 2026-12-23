@@ -14,7 +14,8 @@
 --   - linked true and the commitment, in the figures of
 --     tenant_guard.staff_recurring_commitments: status, amount, currency,
 --     labels and next date, with the number of its gifts and the latest gift
---     date. A gift still waiting for its date is counted and gives no date.
+--     date. An unposted gift still waiting for its date is counted and gives
+--     no date.
 -- The commitment is withheld from
 --   - every reader when its donor, or the gift's donor, is restricted;
 --   - staff other than finance and the organization's administrator when the
@@ -142,10 +143,14 @@ BEGIN
      WHERE l.tenant_id = v_tenant AND l.group_id = g.id AND l.status = 'active'
   ), "gifts" AS (
     SELECT pg_catalog.count(*) AS total,
-           pg_catalog.max(CASE WHEN s.id IS NULL THEN d.gift_date ELSE s.gift_date END) AS last_date
+           pg_catalog.max(d.gift_date) FILTER (WHERE NOT EXISTS (
+             SELECT FROM public.staged_gifts AS s
+              WHERE s.tenant_id = d.tenant_id AND s.donation_id = d.id
+                AND s.gift_date IS NULL AND s.status <> 'posted'
+                AND NOT EXISTS (SELECT FROM public.posted_gifts AS p
+                                 WHERE p.tenant_id = d.tenant_id AND p.donation_id = d.id))) AS last_date
       FROM public.recurring_invoices AS i
       JOIN public.donations AS d ON d.tenant_id = i.tenant_id AND d.id = i.donation_id
-      LEFT JOIN public.staged_gifts AS s ON s.tenant_id = d.tenant_id AND s.donation_id = d.id
      WHERE i.tenant_id = v_tenant AND i.group_id = g.id
        AND (v_sees_anonymous OR NOT private.contribution_is_anonymous(d.tenant_id, d.id, d.is_anonymous))
   )
