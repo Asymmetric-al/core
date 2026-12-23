@@ -44,11 +44,16 @@ import type pg from "pg";
 
 const SINCE = "2020-01-01T00:00:00.000Z";
 
-const CHARGE_COLUMNS = "id, amount, has_provider_charge";
+const PROCESSOR_COLUMNS =
+  "id, amount, stripe_payment_intent_id, stripe_charge_id, stripe_refund_ids, provider_account_ref, has_provider_charge";
 
-const chargeRow = z.object({
+const processorRow = z.object({
   id: z.string(),
   amount: z.number(),
+  stripe_payment_intent_id: z.string().nullable(),
+  stripe_charge_id: z.string().nullable(),
+  stripe_refund_ids: z.array(z.string()).nullable(),
+  provider_account_ref: z.string().nullable(),
   has_provider_charge: z.boolean(),
 });
 
@@ -366,33 +371,123 @@ describeLive(
       await db?.end();
     });
 
-    describe("whether a gift was charged", () => {
-      it.each(EVERY_STAFF_ROLE)(
-        "%s staff get the gift, its money and whether it was charged",
-        async (kind) => {
-          const answer = await as(kind)
-            .rpc("staff_contribution_list", {
-              p_donation_ids: [hidden.donationId, f.gifts.declined.donationId],
-            })
-            .select(CHARGE_COLUMNS);
+    describe("processor ids", () => {
+      async function processorRows(kind: StaffRoleKind) {
+        const answer = await as(kind)
+          .rpc("staff_contribution_list", {
+            p_donation_ids: [hidden.donationId, f.gifts.declined.donationId],
+          })
+          .select(PROCESSOR_COLUMNS);
 
-          expect(answer.error, kind).toBeNull();
-          expect(z.array(chargeRow).parse(answer.data)).toEqual(
-            expect.arrayContaining([
-              {
-                id: hidden.donationId,
-                amount: hidden.amount,
-                has_provider_charge: true,
-              },
-              {
-                id: f.gifts.declined.donationId,
-                amount: f.gifts.declined.amount,
-                has_provider_charge: false,
-              },
-            ]),
-          );
+        expect(answer.error, kind).toBeNull();
+
+        const rows = z.array(processorRow).parse(answer.data);
+
+        return {
+          paid: rows.find((row) => row.id === hidden.donationId),
+          declined: rows.find((row) => row.id === f.gifts.declined.donationId),
+        };
+      }
+
+      async function foundBy(kind: StaffRoleKind, pattern: string) {
+        const answer = await as(kind)
+          .rpc("staff_contribution_list", { p_search_pattern: pattern })
+          .select("id, amount");
+
+        expect(answer.error, kind).toBeNull();
+
+        return answer.data;
+      }
+
+      const paymentIntent = () =>
+        one(
+          "SELECT stripe_payment_intent_id AS value FROM public.donations WHERE id = $1",
+          [hidden.donationId],
+        );
+
+      it.each(ROLES_WITHOUT_PROVIDER_ACTIONS)(
+        "%s staff get the gift, its money and whether it was charged, and no processor id",
+        async (kind) => {
+          const { paid, declined } = await processorRows(kind);
+
+          expect(paid).toEqual({
+            id: hidden.donationId,
+            amount: hidden.amount,
+            stripe_payment_intent_id: null,
+            stripe_charge_id: null,
+            stripe_refund_ids: null,
+            provider_account_ref: null,
+            has_provider_charge: true,
+          });
+          expect(declined).toMatchObject({
+            amount: f.gifts.declined.amount,
+            has_provider_charge: false,
+          });
         },
       );
+
+      it("the administrator, who holds the provider capability, gets every processor id", async () => {
+        const { paid } = await processorRows("admin");
+
+        expect(paid).toEqual({
+          id: hidden.donationId,
+          amount: hidden.amount,
+          stripe_payment_intent_id: await paymentIntent(),
+          stripe_charge_id: charge,
+          stripe_refund_ids: [refund],
+          provider_account_ref: f.fx.A.account,
+          has_provider_charge: true,
+        });
+      });
+
+      it.each(ROLES_WITHOUT_PROVIDER_ACTIONS)(
+        "a search by processor id finds nothing for %s staff",
+        async (kind) => {
+          await expect(foundBy(kind, await paymentIntent())).resolves.toEqual(
+            [],
+          );
+          await expect(foundBy(kind, `%${charge}%`)).resolves.toEqual([]);
+        },
+      );
+
+      it("a search by processor id finds the gift for the administrator", async () => {
+        const found = [{ id: hidden.donationId, amount: hidden.amount }];
+
+        await expect(foundBy("admin", await paymentIntent())).resolves.toEqual(
+          found,
+        );
+        await expect(foundBy("admin", `%${charge}%`)).resolves.toEqual(found);
+      });
+
+      it("staff_filtered_contributions follows the same rule and returns every gift to each role", async () => {
+        const filtered = async (kind: StaffRoleKind) => {
+          const answer = await as(kind)
+            .rpc("staff_filtered_contributions", { p_fund_ids: [f.fx.A.fund] })
+            .select("id, amount, stripe_payment_intent_id, stripe_charge_id");
+
+          expect(answer.error, kind).toBeNull();
+
+          return answer.data ?? [];
+        };
+
+        const admin = await filtered("admin");
+
+        expect(admin.find((row) => row.id === hidden.donationId)).toMatchObject(
+          { stripe_charge_id: charge },
+        );
+
+        for (const kind of ROLES_WITHOUT_PROVIDER_ACTIONS) {
+          const rows = await filtered(kind);
+
+          expect(idsOf(rows), kind).toEqual(idsOf(admin));
+          expect(
+            rows.filter(
+              (row) => row.stripe_payment_intent_id ?? row.stripe_charge_id,
+            ),
+            kind,
+          ).toEqual([]);
+        }
+      });
     });
 
     describe("a donor's gifts in the CRM", () => {

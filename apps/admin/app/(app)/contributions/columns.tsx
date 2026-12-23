@@ -369,12 +369,29 @@ function matchesSelectedValue(
   return filterValue.includes(value);
 }
 
+const transactionIdColumn: DataGridColumnDef<Contribution> = {
+  accessorKey: "transactionId",
+  header: ({ column }) => (
+    <DataGridColumnHeader column={column} title="Transaction ID" />
+  ),
+  cell: ({ row }) => (
+    <span className="block truncate font-mono text-xs text-muted-foreground">
+      {row.original.transactionId || "Unavailable"}
+    </span>
+  ),
+  enableSorting: false,
+  size: CONTRIBUTION_COLUMN_SIZES.transactionId,
+  meta: { headerTitle: "Transaction ID", skeleton: textSkeleton },
+};
+
 export function getContributionColumns({
   onViewContribution,
   donorCellLayout = DEFAULT_DONOR_CELL_LAYOUT,
+  canUseProviderActions = false,
 }: {
   onViewContribution: (contribution: Contribution) => void;
   donorCellLayout?: ContributionDonorCellLayout;
+  canUseProviderActions?: boolean;
 }): DataGridColumnDef<Contribution>[] {
   const columns: DataGridColumnDef<Contribution>[] = [
     {
@@ -671,20 +688,7 @@ export function getContributionColumns({
       size: CONTRIBUTION_COLUMN_SIZES.entryMethod,
       meta: { headerTitle: "Entry method", skeleton: textSkeleton },
     },
-    {
-      accessorKey: "transactionId",
-      header: ({ column }) => (
-        <DataGridColumnHeader column={column} title="Transaction ID" />
-      ),
-      cell: ({ row }) => (
-        <span className="block truncate font-mono text-xs text-muted-foreground">
-          {row.original.transactionId || "Unavailable"}
-        </span>
-      ),
-      enableSorting: false,
-      size: CONTRIBUTION_COLUMN_SIZES.transactionId,
-      meta: { headerTitle: "Transaction ID", skeleton: textSkeleton },
-    },
+    ...(canUseProviderActions ? [transactionIdColumn] : []),
     {
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,

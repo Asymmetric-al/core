@@ -1208,6 +1208,7 @@ function ContributionsEmptyState({
  */
 function ContributionResultsGrid({
   data,
+  canUseProviderActions,
   hasFundGifts,
   isLoading,
   gridState,
@@ -1220,6 +1221,7 @@ function ContributionResultsGrid({
   onRefresh,
 }: {
   data: Contribution[];
+  canUseProviderActions: boolean;
   hasFundGifts: boolean;
   isLoading: boolean;
   gridState: ContributionGridState;
@@ -1307,8 +1309,9 @@ function ContributionResultsGrid({
       getContributionColumns({
         onViewContribution: viewContribution,
         donorCellLayout: { showAvatar, fundInDonorLine },
+        canUseProviderActions,
       }),
-    [fundInDonorLine, showAvatar, viewContribution],
+    [canUseProviderActions, fundInDonorLine, showAvatar, viewContribution],
   );
 
   const columns = useMemo(
@@ -1642,6 +1645,7 @@ export function ContributionJumpToGifts({
 
 export function ContributionsMainBody({
   data,
+  canUseProviderActions = false,
   hasFundGifts = false,
   isLoading,
   isLoadingOlder = false,
@@ -1658,6 +1662,7 @@ export function ContributionsMainBody({
   externalJumpTargetRef,
 }: {
   data: Contribution[];
+  canUseProviderActions?: boolean;
   hasFundGifts?: boolean;
   isLoading: boolean;
   /**
@@ -2018,6 +2023,7 @@ export function ContributionsMainBody({
 
       <ContributionResultsGrid
         data={data}
+        canUseProviderActions={canUseProviderActions}
         hasFundGifts={hasFundGifts}
         isLoading={isLoading}
         gridState={gridState}

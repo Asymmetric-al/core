@@ -71,6 +71,13 @@
 --     of an anonymous gift to staff who may not see its giver, whatever
 --     capability the organization's receipt settings name.
 --
+-- Processor ids. contributions.use_provider_actions governs them (contract
+-- contribution-operations.md, "Processor Actions"), so for staff without it
+-- public.staff_contribution_list, and public.staff_filtered_contributions
+-- which returns its rows, give NULL for stripe_payment_intent_id,
+-- stripe_charge_id, stripe_refund_ids and provider_account_ref, and a search
+-- does not match the first two. No row, amount, count or order changes.
+--
 -- Expand only apart from the exception above: no table, column, index, policy,
 -- table grant or row changes. The running release reads the tables as before.
 --
@@ -94,6 +101,9 @@
 --    AND pg_catalog.strpos(pg_catalog.pg_get_function_result(
 --          'public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)'::regprocedure),
 --          'has_provider_charge') > 0
+--    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+--          'public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)'::regprocedure),
+--          'v_sees_provider') > 0
 --    AND (SELECT p.prosecdef FROM pg_catalog.pg_proc AS p
 --          WHERE p.oid = 'public.crm_donor_text_page(uuid,text,boolean,integer)'::regprocedure)
 --    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef(
@@ -627,6 +637,7 @@ AS $function$
 DECLARE
   v_tenant_id uuid;
   v_can_see_anonymous boolean;
+  v_sees_provider boolean;
   v_filter_funds boolean;
   v_filter_missionaries boolean;
   v_filter_receipts boolean;
@@ -667,6 +678,7 @@ BEGIN
   END IF;
 
   v_can_see_anonymous := private.staff_sees_anonymous_giver();
+  v_sees_provider := authz.assignment_holds('contributions.use_provider_actions');
 
   v_filter_funds := p_fund_ids IS NOT NULL AND pg_catalog.cardinality(p_fund_ids) > 0;
   v_filter_missionaries := p_missionary_ids IS NOT NULL AND pg_catalog.cardinality(p_missionary_ids) > 0;
@@ -768,8 +780,13 @@ BEGIN
      )
      AND (
        NOT v_search
-       OR d.stripe_payment_intent_id ILIKE p_search_pattern
-       OR d.stripe_charge_id ILIKE p_search_pattern
+       OR (
+         v_sees_provider
+         AND (
+           d.stripe_payment_intent_id ILIKE p_search_pattern
+           OR d.stripe_charge_id ILIKE p_search_pattern
+         )
+       )
        OR (
          v_search_donors
          AND COALESCE(d.donor_id = ANY (p_search_donor_ids), FALSE)
@@ -1008,7 +1025,7 @@ BEGIN
          d.is_recurring,
          d.recurring_interval,
          d.notes,
-         d.stripe_payment_intent_id,
+         CASE WHEN v_sees_provider THEN d.stripe_payment_intent_id END,
          d.created_at,
          d.updated_at,
          d.gift_date,
@@ -1019,13 +1036,13 @@ BEGIN
          d.failed_at,
          d.error_code,
          d.error_message,
-         d.stripe_charge_id,
+         CASE WHEN v_sees_provider THEN d.stripe_charge_id END,
          d.refunded_at,
          d.refund_amount,
          d.source,
          d.intake_format,
-         d.stripe_refund_ids,
-         d.provider_account_ref,
+         CASE WHEN v_sees_provider THEN d.stripe_refund_ids END,
+         CASE WHEN v_sees_provider THEN d.provider_account_ref END,
          d.livemode,
          anonymity.is_anonymous,
          NOT giver.shown,

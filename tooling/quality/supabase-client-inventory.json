@@ -5074,7 +5074,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-channels.live.test.ts",
     "scope": "test",
-    "line": 121,
+    "line": 123,
     "column": 22,
     "kind": "call",
     "name": "dataApiClient",
@@ -5083,7 +5083,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-channels.live.test.ts",
     "scope": "test",
-    "line": 173,
+    "line": 175,
     "column": 31,
     "kind": "call",
     "name": "dataApiClient",
@@ -5092,7 +5092,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 116,
+    "line": 121,
     "column": 22,
     "kind": "wrapper",
     "name": "clientOf",
@@ -5101,7 +5101,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 117,
+    "line": 122,
     "column": 7,
     "kind": "call",
     "name": "dataApiClient",
@@ -5110,7 +5110,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 124,
     "column": 16,
     "kind": "wrapper",
     "name": "as",
@@ -5119,7 +5119,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 124,
     "column": 41,
     "kind": "call",
     "name": "clientOf",
@@ -5128,7 +5128,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 205,
+    "line": 210,
     "column": 5,
     "kind": "wrapper",
     "name": "signedInWorker",
@@ -5137,7 +5137,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 234,
+    "line": 239,
     "column": 28,
     "kind": "call",
     "name": "userClient",
@@ -5146,7 +5146,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 284,
+    "line": 289,
     "column": 28,
     "kind": "call",
     "name": "signedInWorker",
@@ -5155,7 +5155,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 356,
+    "line": 361,
     "column": 21,
     "kind": "call",
     "name": "userClient",
@@ -5164,16 +5164,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 373,
-    "column": 32,
-    "kind": "call",
-    "name": "as",
-    "database": "generated"
-  },
-  {
-    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
-    "scope": "test",
-    "line": 402,
+    "line": 376,
     "column": 30,
     "kind": "call",
     "name": "as",
@@ -5182,7 +5173,16 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 463,
+    "line": 393,
+    "column": 30,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
+    "scope": "test",
+    "line": 464,
     "column": 32,
     "kind": "call",
     "name": "as",
@@ -5191,26 +5191,8 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 495,
-    "column": 34,
-    "kind": "call",
-    "name": "as",
-    "database": "generated"
-  },
-  {
-    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
-    "scope": "test",
-    "line": 526,
-    "column": 28,
-    "kind": "call",
-    "name": "as",
-    "database": "generated"
-  },
-  {
-    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
-    "scope": "test",
-    "line": 552,
-    "column": 32,
+    "line": 497,
+    "column": 30,
     "kind": "call",
     "name": "as",
     "database": "generated"
@@ -5219,6 +5201,42 @@
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
     "line": 558,
+    "column": 32,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
+    "scope": "test",
+    "line": 590,
+    "column": 34,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
+    "scope": "test",
+    "line": 621,
+    "column": 28,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
+    "scope": "test",
+    "line": 647,
+    "column": 32,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
+    "scope": "test",
+    "line": 653,
     "column": 31,
     "kind": "call",
     "name": "as",
@@ -5227,7 +5245,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 588,
+    "line": 683,
     "column": 32,
     "kind": "call",
     "name": "as",
@@ -5236,7 +5254,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 617,
+    "line": 712,
     "column": 13,
     "kind": "call",
     "name": "as",
@@ -5245,7 +5263,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 642,
+    "line": 737,
     "column": 30,
     "kind": "call",
     "name": "as",
@@ -5254,7 +5272,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 696,
+    "line": 791,
     "column": 15,
     "kind": "call",
     "name": "as",
@@ -5263,7 +5281,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 714,
+    "line": 809,
     "column": 13,
     "kind": "call",
     "name": "as",
@@ -5272,7 +5290,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 726,
+    "line": 821,
     "column": 32,
     "kind": "call",
     "name": "as",
@@ -5281,7 +5299,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 768,
+    "line": 863,
     "column": 40,
     "kind": "call",
     "name": "as",
@@ -5290,7 +5308,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 795,
+    "line": 890,
     "column": 9,
     "kind": "call",
     "name": "as",
@@ -5299,7 +5317,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 842,
+    "line": 937,
     "column": 30,
     "kind": "call",
     "name": "as",
@@ -5308,7 +5326,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 928,
+    "line": 1023,
     "column": 24,
     "kind": "call",
     "name": "clientOf",
@@ -5317,7 +5335,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-readers.live.test.ts",
     "scope": "test",
-    "line": 954,
+    "line": 1049,
     "column": 32,
     "kind": "call",
     "name": "as",
@@ -6730,7 +6748,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 408,
+    "line": 428,
     "column": 30,
     "kind": "call",
     "name": "sessionOf",
@@ -6739,7 +6757,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 456,
+    "line": 476,
     "column": 23,
     "kind": "wrapper",
     "name": "sessionOf",
@@ -6748,7 +6766,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 457,
+    "line": 477,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -6758,7 +6776,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 697,
+    "line": 717,
     "column": 22,
     "kind": "call",
     "name": "sessionOf",
@@ -6767,7 +6785,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 702,
+    "line": 722,
     "column": 21,
     "kind": "call",
     "name": "sessionOf",
@@ -6776,7 +6794,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 717,
+    "line": 737,
     "column": 23,
     "kind": "call",
     "name": "sessionOf",
@@ -6785,7 +6803,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 779,
+    "line": 799,
     "column": 34,
     "kind": "call",
     "name": "sessionOf",
@@ -6794,7 +6812,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 789,
+    "line": 809,
     "column": 29,
     "kind": "call",
     "name": "sessionOf",
@@ -6803,7 +6821,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 807,
+    "line": 827,
     "column": 22,
     "kind": "call",
     "name": "sessionOf",
@@ -6812,7 +6830,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 923,
+    "line": 943,
     "column": 27,
     "kind": "call",
     "name": "sessionOf",
@@ -6821,7 +6839,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 938,
+    "line": 958,
     "column": 29,
     "kind": "call",
     "name": "sessionOf",
@@ -6830,7 +6848,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 945,
+    "line": 965,
     "column": 28,
     "kind": "call",
     "name": "sessionOf",

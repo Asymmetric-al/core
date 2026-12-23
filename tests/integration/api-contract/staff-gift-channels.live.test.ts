@@ -55,6 +55,8 @@ const STAFF_WITHOUT_THE_GIVER = [
 const TOKEN =
   /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\b[a-z]{2,5}_\w{8,}|\b[0-9a-f]{40,64}\b/g;
 
+const PROCESSOR_ID = /\b(?:pi|ch|re|sub|cus|in|evt)_(?=\w*\d)\w{8,}/;
+
 type SweptRow = { relation: string; text: string };
 
 const without =
@@ -297,6 +299,19 @@ describeLive(
             name,
           ).toEqual([]);
         }
+      });
+
+      it("outside those columns finance staff read no payment processor id", async () => {
+        const naming = async (readable: ReturnType<typeof without>) => {
+          const rows = await rowsReadBy(staff.finance, readable);
+
+          return relationsOf(
+            rows.filter(({ text }) => PROCESSOR_ID.test(text)),
+          );
+        };
+
+        await expect(naming(closed)).resolves.toEqual([]);
+        await expect(naming(() => true)).resolves.toContain("donations");
       });
     });
 
