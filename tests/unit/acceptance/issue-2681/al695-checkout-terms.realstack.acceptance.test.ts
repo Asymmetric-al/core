@@ -49,6 +49,18 @@ const transactionBody = (file: string) => {
   );
 };
 
+const uuidText = z.templateLiteral([
+  z.string(),
+  "-",
+  z.string(),
+  "-",
+  z.string(),
+  "-",
+  z.string(),
+  "-",
+  z.string(),
+]);
+
 const savedSnapshot = z.looseObject({
   donor_terms: z.looseObject({ state: z.string() }),
 });
@@ -645,7 +657,7 @@ describe.skipIf(!ADMIN_URL)(
     const paidAndPosted = async (
       w: World,
       fund: string,
-      between?: (donation: string) => Promise<object>,
+      between?: (donation: string) => Promise<void>,
     ) => {
       const shown = digestsOf(await shownOn(w.hosts.site, [{ fund }]));
 
@@ -656,7 +668,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await pay(db, {
         side: w.A,
-        donationId: id,
+        donationId: uuidText.parse(id),
         amount: 2500,
         lines: [{ fund, amount: 2500 }],
         contact: null,
@@ -683,7 +695,11 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await world();
         const fund = await fundOf(w.A);
-        const gift = await paidAndPosted(w, fund, () => rename(fund));
+
+        const gift = await paidAndPosted(w, fund, async () => {
+          await rename(fund);
+        });
+
         expect(gift.terms).toMatchObject({
           state: "captured",
           text: WORDS,
