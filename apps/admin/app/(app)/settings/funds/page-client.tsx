@@ -325,6 +325,13 @@ type FundEdit = {
   publicNote: string | null;
 };
 
+type TypedFund = {
+  name?: string;
+  code?: string;
+  restrictionClass?: FundRestrictionClass;
+  publicNote?: string;
+};
+
 async function saveFund(
   fund: OrganizationFund,
   nextCode: string,
@@ -370,18 +377,26 @@ function FundFormDialog({
   const noteId = useId();
   const noteHintId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(fund?.name ?? "");
+  const [typed, setTyped] = useState<TypedFund>({});
+  const name = typed.name ?? fund?.name ?? "";
 
-  const [restrictionClass, setRestrictionClass] =
-    useState<FundRestrictionClass>(fund?.restriction_class ?? "unrestricted");
+  const restrictionClass =
+    typed.restrictionClass ?? fund?.restriction_class ?? "unrestricted";
+
+  const publicNote = typed.publicNote ?? fund?.public_note ?? "";
+
+  const code = fund?.fund_code_fixed
+    ? fund.fund_code
+    : (typed.code ?? fund?.fund_code ?? "");
+
+  const type = (change: TypedFund) =>
+    setTyped((current) => ({ ...current, ...change }));
 
   const [publicVisibility, setPublicVisibility] =
     useState<FundVisibility>("hidden");
 
-  const [publicNote, setPublicNote] = useState(fund?.public_note ?? "");
   const [nameMissing, setNameMissing] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
-  const [code, setCode] = useState(fund?.fund_code ?? "");
   const [codeInvalid, setCodeInvalid] = useState(false);
   const submission = useSubmission(onSettled, onClose);
 
@@ -456,7 +471,7 @@ function FundFormDialog({
               aria-invalid={nameMissing || undefined}
               aria-describedby={nameMissing ? nameErrorId : undefined}
               onChange={(event) => {
-                setName(event.target.value);
+                type({ name: event.target.value });
                 setNameMissing(false);
               }}
             />
@@ -471,7 +486,7 @@ function FundFormDialog({
               invalid={codeInvalid}
               inputRef={codeRef}
               onChange={(next) => {
-                setCode(next);
+                type({ code: next });
                 setCodeInvalid(false);
               }}
             />
@@ -482,7 +497,7 @@ function FundFormDialog({
             options={CLASS_ORDER}
             labels={RESTRICTION_CLASS_LABELS}
             hints={RESTRICTION_CLASS_HINTS}
-            onChange={setRestrictionClass}
+            onChange={(next) => type({ restrictionClass: next })}
           />
           {fund ? null : (
             <ChoiceGroup
@@ -501,7 +516,7 @@ function FundFormDialog({
               value={publicNote}
               maxLength={500}
               aria-describedby={noteHintId}
-              onChange={(event) => setPublicNote(event.target.value)}
+              onChange={(event) => type({ publicNote: event.target.value })}
             />
             <FieldDescription id={noteHintId}>
               Donors see this under the fund&apos;s name. Leave it empty for
@@ -919,7 +934,7 @@ type FundDialog =
   | { kind: "create" }
   | {
       kind: "edit" | "visibility" | "close" | "deductibility";
-      fund: OrganizationFund;
+      fundId: string;
     }
   | null;
 
@@ -935,6 +950,11 @@ function FundsSection({
   const headingId = useId();
   const [dialog, setDialog] = useState<FundDialog>(null);
   const closeDialog = () => setDialog(null);
+
+  const dialogFund =
+    dialog && "fundId" in dialog
+      ? funds.find((fund) => fund.id === dialog.fundId)
+      : undefined;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -982,7 +1002,7 @@ function FundsSection({
                   variant="outline"
                   size="sm"
                   aria-label={`Edit ${fund.name}`}
-                  onClick={() => setDialog({ kind: "edit", fund })}
+                  onClick={() => setDialog({ kind: "edit", fundId: fund.id })}
                 >
                   Edit
                 </Button>
@@ -991,7 +1011,9 @@ function FundsSection({
                   variant="outline"
                   size="sm"
                   aria-label={`What donors receive: ${fund.name}`}
-                  onClick={() => setDialog({ kind: "deductibility", fund })}
+                  onClick={() =>
+                    setDialog({ kind: "deductibility", fundId: fund.id })
+                  }
                 >
                   What donors receive
                 </Button>
@@ -1002,7 +1024,9 @@ function FundsSection({
                       variant="outline"
                       size="sm"
                       aria-label={`Change visibility of ${fund.name}`}
-                      onClick={() => setDialog({ kind: "visibility", fund })}
+                      onClick={() =>
+                        setDialog({ kind: "visibility", fundId: fund.id })
+                      }
                     >
                       Change visibility
                     </Button>
@@ -1023,7 +1047,9 @@ function FundsSection({
                       variant="ghost"
                       size="sm"
                       aria-label={`Close ${fund.name}`}
-                      onClick={() => setDialog({ kind: "close", fund })}
+                      onClick={() =>
+                        setDialog({ kind: "close", fundId: fund.id })
+                      }
                     >
                       <TriangleAlert
                         aria-hidden="true"
@@ -1045,34 +1071,34 @@ function FundsSection({
           onSettled={onSettled}
         />
       ) : null}
-      {dialog?.kind === "edit" ? (
+      {dialogFund && dialog?.kind === "edit" ? (
         <FundFormDialog
-          key={dialog.fund.id}
-          fund={dialog.fund}
+          key={dialogFund.id}
+          fund={dialogFund}
           onClose={closeDialog}
           onSettled={onSettled}
         />
       ) : null}
-      {dialog?.kind === "visibility" ? (
+      {dialogFund && dialog?.kind === "visibility" ? (
         <VisibilityDialog
-          key={dialog.fund.id}
-          fund={dialog.fund}
+          key={dialogFund.id}
+          fund={dialogFund}
           onClose={closeDialog}
           onSettled={onSettled}
         />
       ) : null}
-      {dialog?.kind === "deductibility" ? (
+      {dialogFund && dialog?.kind === "deductibility" ? (
         <FundDeductibilityDialog
-          key={dialog.fund.id}
-          fund={dialog.fund}
+          key={dialogFund.id}
+          fund={dialogFund}
           onClose={closeDialog}
           onSettled={onSettled}
         />
       ) : null}
-      {dialog?.kind === "close" ? (
+      {dialogFund && dialog?.kind === "close" ? (
         <CloseFundDialog
-          key={dialog.fund.id}
-          fund={dialog.fund}
+          key={dialogFund.id}
+          fund={dialogFund}
           onClose={closeDialog}
           onSettled={onSettled}
         />

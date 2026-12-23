@@ -650,7 +650,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
   });
 
   it("AL-696: keeps the dialog open with the server's reason, and says when only the code was saved", async () => {
-    const taken = "Another fund already has this code. Choose another one.";
+    const taken = "This code is not available. Choose another one.";
     const locked = "This fund has received a gift.";
 
     const answers = [
@@ -689,6 +689,129 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     );
     save();
     await within(dialog).findByText(`The code was saved. ${locked}`);
+  });
+
+  function serveBuilding(refusals: string[]) {
+    const usual = h.fetch.getMockImplementation();
+    h.fetch.mockImplementation(async (url, init) => {
+      if (init?.method === "PATCH" && url === BUILDING_PATH) {
+        const { fundCode } = z
+          .object({ fundCode: z.string().optional() })
+          .parse(JSON.parse(z.string().parse(init.body)));
+
+        if (fundCode !== undefined) {
+          funds = funds.map((row) =>
+            row.id === BUILDING ? { ...row, fund_code: fundCode } : row,
+          );
+
+          return Response.json({ fund: {} });
+        }
+
+        const error = refusals.shift();
+
+        if (error) {
+          return Response.json({ error }, { status: 409 });
+        }
+      }
+
+      assert.isDefined(usual);
+
+      return await usual(url, init);
+    });
+  }
+
+  const saveIsReady = (dialog: HTMLElement) =>
+    waitFor(() =>
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Save changes" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+
+  it("AL-696: puts the old code back after the code was saved and the name was refused", async () => {
+    serveBuilding(["This name is taken."]);
+    const { code, dialog, save } = await editing("Building Fund");
+    const name = within(dialog).getByRole("textbox", { name: "Name" });
+    assert.instanceOf(name, HTMLInputElement);
+    fireEvent.change(code, { target: { value: "building" } });
+    fireEvent.change(name, { target: { value: "New Building" } });
+    save();
+    await within(dialog).findByText("The code was saved. This name is taken.");
+    await saveIsReady(dialog);
+    expect(name.value).toBe("New Building");
+
+    fireEvent.change(code, { target: { value: BUILDING_CODE } });
+    save();
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+
+    const edit = {
+      name: "New Building",
+      restrictionClass: "purpose_restricted",
+      publicNote: null,
+    };
+
+    expect(writes("PATCH", BUILDING_PATH).map(bodyOf)).toEqual([
+      { fundCode: "building" },
+      edit,
+      { fundCode: BUILDING_CODE },
+      edit,
+    ]);
+  });
+
+  it("AL-696: makes the code read-only in the open dialog when a gift has just fixed it, and keeps the other fields", async () => {
+    const { code, dialog, save } = await editing("Building Fund");
+    const name = within(dialog).getByRole("textbox", { name: "Name" });
+    const note = within(dialog).getByRole("textbox", { name: "Public note" });
+    assert.instanceOf(name, HTMLInputElement);
+    assert.instanceOf(note, HTMLTextAreaElement);
+    fireEvent.change(code, { target: { value: "building" } });
+    fireEvent.change(name, { target: { value: "New Building" } });
+
+    funds = funds.map((row) =>
+      row.id === BUILDING
+        ? { ...row, fund_code_fixed: true, public_note: "Saved by a colleague" }
+        : row,
+    );
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(code.readOnly).toBe(true));
+    expect(code.value).toBe(BUILDING_CODE);
+    expect(name.value).toBe("New Building");
+    expect(note.value).toBe("Saved by a colleague");
+
+    save();
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+    expect(writes("PATCH", BUILDING_PATH).map(bodyOf)).toEqual([
+      {
+        name: "New Building",
+        restrictionClass: "purpose_restricted",
+        publicNote: "Saved by a colleague",
+      },
+    ]);
+  });
+
+  it("AL-696: asks for a reason to hide a fund that a colleague listed while the dialog was open", async () => {
+    const view = await loaded();
+    fireEvent.click(
+      view.getByRole("button", { name: "Change visibility of Building Fund" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Hidden" }));
+    within(dialog).getByText("Optional. It is kept with the change.");
+
+    funds = funds.map((row) =>
+      row.id === BUILDING ? { ...row, public_visibility: "listed" } : row,
+    );
+    await act(() => client.invalidateQueries());
+    await within(dialog).findByText(
+      "Needed to hide a listed fund. It is kept with the change.",
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save visibility" }),
+    );
+    await within(dialog).findByText("Give a reason of at least 3 characters.");
+    expect([...writes("PATCH"), ...writes("POST")]).toHaveLength(0);
   });
 
   it("AL-575: shows what donors to each fund receive, and says so when nobody has answered", async () => {
