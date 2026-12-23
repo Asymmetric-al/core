@@ -198,3 +198,16 @@
 - [x] 13.9 Red first: start `develop-alert.yml` at each push to `develop` too,
       because GitHub does not start the timer on time, and let it look back
       three days.
+
+## 14. Broken changes stopped earlier (AL-3450)
+
+- [x] 14.1 Red first: workflow tests for `affected-tests` (which events run it,
+      its base, no way to wave it through), the gate's answer for each result,
+      `fail-fast` per event and the shards' wait for `typecheck`; selector tests
+      for `SOURCE_GUARDS`. Then change `ci.yml`, `ci-build-policy.mjs` and
+      `tests-naming-changes.mjs`.
+- [x] 14.2 Amend the pinned lists of `ci-gate`'s jobs (#2153, #2158, #2201,
+      #2221) and update `docs/ci.md` and `docs/ai/rules/general.md`.
+- [ ] 14.3 After the merge, confirm on GitHub that a pull request runs
+      `affected-tests`, that the queue skips it, and that the next failed shard
+      in the queue cancels the others.
