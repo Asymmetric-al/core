@@ -3034,7 +3034,7 @@
   {
     "file": "packages/api/src/stripe/payment-events-webhook.ts",
     "scope": "production",
-    "line": 311,
+    "line": 327,
     "column": 47,
     "kind": "call",
     "name": "getAdminClient",
@@ -17681,7 +17681,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 379,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17690,7 +17690,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 438,
+    "line": 448,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17699,7 +17699,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 462,
+    "line": 472,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17708,7 +17708,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 499,
+    "line": 509,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17717,7 +17717,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 517,
+    "line": 527,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17726,7 +17726,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 537,
+    "line": 547,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17735,7 +17735,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 587,
+    "line": 597,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17744,7 +17744,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 612,
+    "line": 622,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17753,7 +17753,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 644,
+    "line": 654,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17762,7 +17762,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 662,
+    "line": 672,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17771,7 +17771,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 685,
+    "line": 695,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17780,7 +17780,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 710,
+    "line": 720,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17789,7 +17789,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 738,
+    "line": 748,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17798,7 +17798,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 761,
+    "line": 771,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17807,7 +17807,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 789,
+    "line": 799,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17816,7 +17816,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 825,
+    "line": 835,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17825,7 +17825,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 838,
+    "line": 848,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17834,7 +17834,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 853,
+    "line": 863,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17843,7 +17843,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 868,
+    "line": 878,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17852,7 +17852,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 887,
+    "line": 897,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17861,7 +17861,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 907,
+    "line": 917,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17870,7 +17870,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 931,
+    "line": 941,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17879,7 +17879,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 945,
+    "line": 955,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17888,7 +17888,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 957,
+    "line": 967,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17897,7 +17897,16 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 981,
+    "line": 989,
+    "column": 16,
+    "kind": "call",
+    "name": "fakeDatabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
+    "scope": "test",
+    "line": 1013,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17906,7 +17915,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1015,
+    "line": 1047,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17915,7 +17924,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1042,
+    "line": 1074,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17924,7 +17933,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1056,
+    "line": 1088,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17933,7 +17942,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1075,
+    "line": 1107,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17942,7 +17951,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1094,
+    "line": 1126,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17951,7 +17960,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1115,
+    "line": 1147,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17960,7 +17969,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1133,
+    "line": 1165,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17969,7 +17978,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1158,
+    "line": 1190,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17978,7 +17987,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 1172,
+    "line": 1204,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
