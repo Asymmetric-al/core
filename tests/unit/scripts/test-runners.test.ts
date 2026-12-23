@@ -142,6 +142,13 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     expect(
       problemsOf({
         ...tree,
+        [SPEC]: `// @layout: the phone cases\n${tree[SPEC]}`,
+      }),
+      "a comment that names the tag runs nothing",
+    ).toEqual(problemsOf(tree));
+    expect(
+      problemsOf({
+        ...tree,
         [manualTestsFile]: JSON.stringify({
           [SPEC]: "Run it by path when checkout changes",
         }),
