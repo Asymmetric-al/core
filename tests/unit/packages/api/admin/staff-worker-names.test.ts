@@ -294,7 +294,7 @@ async function answer(url: URL, request: Request): Promise<Response> {
       return Response.json(loginLabels(await request.json()));
     }
 
-    const args = await request.json();
+    const args: unknown = await request.json();
 
     if (name === "staff_giving_report_snapshot") {
       return staffReportAnswer(
