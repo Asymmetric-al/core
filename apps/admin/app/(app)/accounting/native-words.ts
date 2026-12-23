@@ -220,7 +220,6 @@ interface AmountWords {
 }
 
 const DOLLARS = {
-  label: "Amount in U.S. dollars",
   problem: "Enter an amount, such as 250.00.",
   read: centsOf,
 };
@@ -236,11 +235,13 @@ export const AMOUNTS: Record<AmountChoice, AmountWords> = {
   year_end_exception: {
     ...DOLLARS,
     option: "Yes, up to an amount",
+    label: "Largest difference in U.S. dollars",
     say: (cents) => `Yes, up to ${inDollars(cents)}`,
   },
   uncorrected_differences_referral: {
     ...DOLLARS,
     option: "An amount",
+    label: "Total in U.S. dollars",
     say: (cents) => `Above ${inDollars(cents)}`,
   },
 };

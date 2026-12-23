@@ -506,9 +506,12 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     );
     choose(view, /work in U\.S\. dollars only/u, "Yes, every one of them");
     choose(view, /unexplained difference/u, "Yes, up to an amount");
-    fireEvent.change(view.getByLabelText("Amount in U.S. dollars"), {
-      target: { value: "1,250.5" },
-    });
+    fireEvent.change(
+      view.getByLabelText("Largest difference in U.S. dollars"),
+      {
+        target: { value: "1,250.5" },
+      },
+    );
     await view.findByText("Yes, up to $1,250.50");
     await accept(view);
     fireEvent.click(await confirmButton(view));

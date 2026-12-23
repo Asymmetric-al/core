@@ -600,7 +600,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       .press("Space");
     await rules.getByRole("button", { name: "Confirm rules" }).press("Enter");
     await rules.getByRole("link", { name: /Enter an amount/ }).press("Enter");
-    await expect(rules.getByLabel("Amount in U.S. dollars")).toBeFocused();
+    await expect(
+      rules.getByLabel("Largest difference in U.S. dollars"),
+    ).toBeFocused();
     await page.keyboard.type("25.00");
     await expect(rules.getByText("Yes, up to $25.00")).toBeVisible();
     await expectAccessible(page);
