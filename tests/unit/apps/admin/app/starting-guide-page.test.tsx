@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -14,6 +15,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { ShellNavigationProvider } from "../../../../../apps/admin/components/studio/shell-navigation-guard";
 
 import type {
   GuideContent,
@@ -116,6 +118,18 @@ const unreadable = () => refused(503, "unavailable");
 
 let client: QueryClient;
 
+const push = vi.fn<(href: string) => void>();
+
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push,
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "starting-guide-test",
+};
+
 beforeEach(() => {
   stored.standing = NEVER;
   stored.draft = null;
@@ -154,24 +168,31 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  push.mockReset();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 function show(capabilities = ["workspace_guide.manage"]) {
   return render(
-    <QueryClientProvider client={client}>
-      <MCProvider
-        initialState={createMCBootstrapState({
-          userId: "staff",
-          tenantId: "11111111-1111-4111-8111-111111111111",
-          email: "staff@example.test",
-          role: "admin",
-          capabilities,
-        })}
-      >
-        <StartingGuidePage />
-      </MCProvider>
-    </QueryClientProvider>,
+    <AppRouterContext value={router}>
+      <QueryClientProvider client={client}>
+        <MCProvider
+          initialState={createMCBootstrapState({
+            userId: "staff",
+            tenantId: "11111111-1111-4111-8111-111111111111",
+            email: "staff@example.test",
+            role: "admin",
+            capabilities,
+          })}
+        >
+          <ShellNavigationProvider>
+            <a href="/crm">CRM</a>
+            <StartingGuidePage />
+          </ShellNavigationProvider>
+        </MCProvider>
+      </QueryClientProvider>
+    </AppRouterContext>,
   );
 }
 
@@ -677,6 +698,41 @@ describe("AL-2147: the starting guide page", () => {
     expect(leave()).toBe(false);
     type(view.getByLabelText("Title"), "Changed");
     expect(leave()).toBe(true);
+  });
+
+  it("asks once before a link takes unsaved text away", async () => {
+    const view = await showOffered();
+    type(view.getByLabelText("Title"), "Changed");
+    fireEvent.click(view.getByRole("link", { name: "CRM" }));
+    expect(view.getAllByRole("alertdialog")).toHaveLength(1);
+    press(view, "Keep editing");
+    expect(push).not.toHaveBeenCalled();
+    expect(view.getByLabelText("Title")).toHaveProperty("value", "Changed");
+    fireEvent.click(view.getByRole("link", { name: "CRM" }));
+    press(view, "Discard changes");
+    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith("/crm"));
+    expect(view.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks before the browser's Back button takes unsaved text away", async () => {
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+    const view = await showOffered();
+    history.pushState({}, "", "/settings/starting-guide");
+
+    const at = z
+      .looseObject({ coreShellIndex: z.number() })
+      .parse(history.state);
+
+    const step = (coreShellIndex: number) =>
+      fireEvent.popState(window, { state: { ...at, coreShellIndex } });
+
+    type(view.getByLabelText("Title"), "Changed");
+    step(at.coreShellIndex - 1);
+    expect(go).toHaveBeenCalledExactlyOnceWith(1);
+    step(at.coreShellIndex);
+    expect(view.getAllByRole("alertdialog")).toHaveLength(1);
+    press(view, "Discard changes");
+    expect(go).toHaveBeenLastCalledWith(-1);
   });
 
   it("offers another try when the guide cannot be read, never an empty form", async () => {
