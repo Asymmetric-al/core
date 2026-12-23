@@ -51,16 +51,12 @@ function Stats() {
   );
 }
 
-function inactiveStatus(index: number) {
-  return index === 13 ? "At Risk" : "Lapsed";
-}
-
 async function renderStats() {
   const rows = Array.from({ length: 15 }, (_, index): Donor => ({
     ...partner,
     id: String(index),
     has_active_pledge: index < 6,
-    status: index < 13 ? "Active" : inactiveStatus(index),
+    status: index < 13 ? "Active" : "Lapsed",
     total_given: index === 0 ? 2_487_700 : 0,
   }));
 
@@ -81,7 +77,7 @@ async function renderStats() {
       </QueryClientProvider>,
     ),
   );
-  await screen.findByText("13 active");
+  await screen.findByText("15");
 }
 
 afterEach(cleanup);
@@ -115,6 +111,19 @@ describe("Partners summary", () => {
     expect(screen.queryByText(/Lifetime giving/i)).toBeNull();
     expect(screen.queryByText("Unavailable")).toBeNull();
     expect(screen.queryByText(/\$24,877/)).toBeNull();
+  });
+
+  it("shows only what Core knows: no partner status and no attention tile", async () => {
+    await renderStats();
+    expect(
+      Array.from(
+        document.querySelectorAll('[data-slot="card-description"]'),
+        (label) => label.textContent,
+      ),
+    ).toEqual(["Partners", "Monthly partners"]);
+    expect(document.body.textContent).not.toMatch(
+      /\bactive\b|at risk|lapsed|attention/iu,
+    );
   });
 
   it("uses the snapshot currency for monthly commitments", async () => {
