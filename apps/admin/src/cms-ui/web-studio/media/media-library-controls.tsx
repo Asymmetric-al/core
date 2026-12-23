@@ -251,9 +251,8 @@ export function MediaUploadButton({
           <DialogHeader>
             <DialogTitle>Upload image</DialogTitle>
             <DialogDescription>
-              A JPEG, PNG or WebP image up to 15 MB and 25 megapixels. It is
-              stored privately and shown only to signed-in staff until
-              publishing arrives.
+              A JPEG, PNG or WebP image up to 15 MB and 25 megapixels. Visitors
+              can see it once a page that uses it is published.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
