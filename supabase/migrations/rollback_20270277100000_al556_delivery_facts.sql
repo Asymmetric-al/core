@@ -1,4 +1,4 @@
--- Down for 20270276180000_al556_delivery_facts.sql. The history stops moving.
+-- Down for 20270277100000_al556_delivery_facts.sql. The history stops moving.
 -- The statuses, complaints and conflicts already recorded stay, with their
 -- columns and the trigger that protects them. The forward file can run again.
 BEGIN;
