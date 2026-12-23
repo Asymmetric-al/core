@@ -130,6 +130,10 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+  IF (pg_catalog.current_setting('app.current_tenant_id', true) = p_tenant_id::TEXT) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: tenant mismatch' USING ERRCODE = '42501';
+  END IF;
+
   RETURN private.fund_has_money_history(p_tenant_id, p_fund_id)
       OR EXISTS (
            SELECT 1

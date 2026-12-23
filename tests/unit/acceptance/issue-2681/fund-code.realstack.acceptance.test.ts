@@ -546,6 +546,38 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         expect(reserved).toEqual(taken);
         expect(named).toEqual(taken);
       }));
+
+    it("asks whether a code is fixed only for the organization the command works for", () =>
+      inTx(db, async () => {
+        const { A, B } = await world();
+        const fund = await newFund(B);
+        await db.query(
+          `create or replace function private.fund_has_money_history(p_tenant_id uuid, p_fund_id uuid)
+           returns boolean language sql stable security definer set search_path = '' as 'select false'`,
+        );
+        await db.query("select set_config('app.current_tenant_id', $1, true)", [
+          A.tenant,
+        ]);
+        await role(db, "tenant_guard");
+
+        const ask = "select private.fund_code_is_fixed($1, $2) as fixed";
+
+        for (const values of [
+          [B.tenant, fund],
+          [null, fund],
+        ]) {
+          await expect(attempt(db, ask, values)).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+            message: "tenant_guard: tenant mismatch",
+          });
+        }
+
+        await expect(
+          attempt(db, ask, [A.tenant, A.fund]),
+        ).resolves.toMatchObject({ ok: true, rows: [{ fixed: false }] });
+        await role(db, null);
+      }));
   });
 
   describe("the migration", () => {
