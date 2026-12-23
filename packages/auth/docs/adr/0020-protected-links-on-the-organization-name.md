@@ -137,8 +137,10 @@ person meets changes: the provider's mail, the browser's sign-up,
    only module that reads `SUPABASE_SECRET_KEY` (ruling D-266-Q2). It builds no
    client and exports only its calls: generate a token of a kind (recovery, or
    sign-up with a random password no one keeps), redeem a token, a fetch that
-   forwards the visitor's address on the provider's Auth calls, and set a
-   login's address (`setLoginAddress`, the one address update of ruling D3).
+   forwards the visitor's address on the provider's Auth calls, set a
+   login's address (`setLoginAddress`, the one address update of ruling D3),
+   and read whether one login still awaits its confirmation
+   (`loginAwaitsConfirmation`, decision 9).
    Sign-in, the current-password check, recovery, registration, invitations
    and the change of e-mail use them; no other module names the key.
 
@@ -192,10 +194,33 @@ person meets changes: the provider's mail, the browser's sign-up,
    invitation accepted as that login with the organization named
    (`accept_membership_invitation`, the accept route's own call) and the landing
    confirmed and used. A refused password or invitation grants nothing and
-   leaves no session in the browser. An existing login is asked to sign in in
-   that browser and open the link again, then only to accept; its password is
-   never touched. A membership the login already holds is refused, not taken
-   as an acceptance.
+   leaves no session in the browser. For an existing login, Continue binds the
+   link only when that login is signed in, and the landing step then only asks
+   it to accept; its password is never touched. A membership the login already
+   holds is refused, not taken as an acceptance.
+
+   The producer decides this in `admit`, between the press that reads the link
+   and the press that binds it. A signed-out browser is answered `401` and
+   asked to sign in, and a browser signed in to another account is answered
+   `401` with "Sign out and continue"; both leave the link as it was issued,
+   for the invited account to open later in any browser, and neither page names
+   an account. When the session or the login's confirmation cannot be read, the
+   answer is `503` and the link stays unbound. A login still awaiting
+   confirmation has nothing to sign in with, so its Continue binds whoever is
+   signed in. A browser that already holds the link's landing goes on with it
+   and is not asked again: a new person's login is confirmed by its own landing
+   step, and reading its confirmation a second time would refuse it.
+
+   "Sign out and continue" is the doorway's own `POST` (`step=switch`), under
+   the same origin and CSRF checks as every other step and never a `GET`. It
+   ends this browser's session through the function behind
+   `/api/auth/signout`, keeps a landing the browser holds, and answers `303` to
+   the surface's sign-in page. When the sign-out fails it answers `503` with
+   the button again and does not redirect. The link's secret is only in the
+   mailed address, so the person opens the email again after signing in; it is
+   put in no address, cookie or log. The donor app's account-claim link
+   (`doorway-account-claim.ts`) follows the same rules, except that it is only
+   ever sent to a confirmed login and so reads no confirmation.
 
 10. **Change of e-mail (ruling D3).** With the switch on, each surface's
     settings offer it, and `POST <surface base>/api/auth/email-change` takes the
