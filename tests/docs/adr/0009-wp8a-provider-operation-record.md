@@ -736,13 +736,14 @@ writes a line-based intake, a provider request or a connected payment event.
       (`comparison_refused`, `comparison_unrecorded`), as before;
     - Stripe refused our key, or no usable test-mode key is set
       (`provider_credentials_refused`). One account is enough, because one
-      key serves every account, and any read counts: the account, its
-      payment, refund or dispute listing, or an ended account's payments. A
-      `403` with the code `account_invalid` is that account taking its access
-      back (decision 55), not a refused key. A gift or refund request counts
-      for a `401` only: its answer to every `403` is `stripe_permission`
-      (row 9), which can also be the account taking its access back. That
-      request ends `parked` with a staff task;
+      key serves every account, and any read of the reconciliation counts:
+      the account, its payment, refund or dispute listing, or an ended
+      account's payments. A `403` with the code `account_invalid` is that
+      account taking its access back (decision 55), not a refused key. A gift
+      or refund request counts for a `401` only: the adapter answers every
+      `403` with `stripe_permission` (case A9 of
+      `provider-operations-stripe.test.ts`), which can also be the account
+      taking its access back. That request ends `parked` with a staff task;
     - a part could not start, or the due work could not be read
       (`part_failed`);
     - no account was reconciled and two or more failed

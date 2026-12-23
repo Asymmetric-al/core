@@ -48,6 +48,29 @@ const accounts = (count: number) =>
     detail: `acct_fr117n${n}`,
   }));
 
+const endedDue = (count: number) =>
+  Array.from({ length: count }, (_, n) => ({
+    kind: "ended_account",
+    id: accountId(n),
+    tenant_id: TENANT,
+    detail: null,
+  }));
+
+const endedRead = {
+  ended_payment_comparison: {
+    data: {
+      outcome: "read",
+      kind: "page",
+      ticket: "6f1c2c1e-6a43-4c8e-9a51-0d8f2d6c1a10",
+      account: "acct_frozen",
+      created_gte: 10,
+      cursor: null,
+      expires_at: "2999-01-01T00:00:00Z",
+    },
+    error: null,
+  },
+};
+
 const operation = {
   kind: "operation",
   id: OPERATION,
@@ -657,6 +680,44 @@ describe("AL-2671 FR-117: a key that may read accounts but not their payments", 
     await expect(ended(result)).resolves.not.toContain("credentials");
   });
 
+  it.each([1, 2])(
+    "a missing key is named when only ended accounts are due, %i of them",
+    async (count) => {
+      const { rpc } = database(endedDue(count), endedRead);
+
+      const result = await schedule(rpc, {
+        ...missingKey,
+        paymentReader: noKey,
+      });
+
+      expect(part(result, "reconciliation")).toMatchObject({
+        handled: 0,
+        failures: count,
+      });
+      await expect(ended(result)).resolves.toBe(
+        "provider_credentials_refused no_usable_key",
+      );
+    },
+  );
+
+  it("a refused key stays named when a later account fails for another reason", async () => {
+    const { rpc } = database(accounts(2));
+
+    const result = await schedule(rpc, {
+      paymentReader: () => ({
+        list: async (account) =>
+          await refusal(
+            account === "acct_fr117n0" ? forbiddenKey : providerDown,
+          )(),
+      }),
+    });
+
+    expect(part(result, "reconciliation")).toMatchObject({ failures: 2 });
+    await expect(ended(result)).resolves.toBe(
+      "provider_credentials_refused payment_list 403",
+    );
+  });
+
   it("a comparison the database refused is named before the same account's refused refund listing", async () => {
     const { rpc } = database(accounts(1), {
       ...compared,
@@ -790,35 +851,9 @@ describe("AL-2671 FR-117: a reason carries codes only", () => {
       error: "provider_credentials_refused refund_list 403",
     });
 
-    const read = {
-      ended_payment_comparison: {
-        data: {
-          outcome: "read",
-          kind: "page",
-          ticket: OPERATION,
-          account: "acct_frozen",
-          created_gte: 10,
-          cursor: null,
-          expires_at: "2999-01-01T00:00:00Z",
-        },
-        error: null,
-      },
-    } satisfies Record<string, Reply>;
-
-    const endedAccount = await schedule(
-      database(
-        [
-          {
-            kind: "ended_account",
-            id: accountId(1),
-            tenant_id: TENANT,
-            detail: null,
-          },
-        ],
-        read,
-      ).rpc,
-      { paymentReader: listing(revokedKey) },
-    );
+    const endedAccount = await schedule(database(endedDue(1), endedRead).rpc, {
+      paymentReader: listing(revokedKey),
+    });
 
     expect(part(endedAccount, "reconciliation")).toMatchObject({
       failures: 1,

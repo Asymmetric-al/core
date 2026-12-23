@@ -1207,7 +1207,14 @@ async function runDueRows(
       return "deferred";
     }
 
-    const reader = paymentReader();
+    let reader: PaymentReader;
+
+    try {
+      reader = paymentReader();
+    } catch (error) {
+      throw new Error(NO_USABLE_KEY, { cause: error });
+    }
+
     const nowMs = Date.now();
 
     if (nowMs >= expiresAt) {
