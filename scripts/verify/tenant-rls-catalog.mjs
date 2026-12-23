@@ -181,6 +181,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.donor_own_gift_page(p_after text, p_limit integer)",
   "public.donor_own_giving_years()",
   "public.donor_own_lifetime()",
+  "public.donor_own_news_opt_out()",
   "public.donor_own_pledges(p_limit integer)",
   "public.donor_own_receipt_file_download(p_posted_gift_id uuid)",
   "public.donor_own_receipt_file_projections(p_posted_gift_ids uuid[])",

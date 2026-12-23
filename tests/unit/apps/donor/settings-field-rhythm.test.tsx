@@ -24,6 +24,7 @@ function showSettings() {
     },
     donor: {
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {},
       address: {
         street: "12 Elm St",

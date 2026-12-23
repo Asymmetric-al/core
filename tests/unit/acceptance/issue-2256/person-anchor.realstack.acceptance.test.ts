@@ -429,6 +429,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       );
 
       const receiptLookups = new Map([
+        ["private.donor_mail_key(uuid, uuid)", false],
         ["private.receipt_has_mailbox(uuid, uuid)", false],
         ["public.staff_receipt_delivery_states(uuid[], boolean)", true],
       ]);
