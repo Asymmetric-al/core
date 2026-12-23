@@ -35,14 +35,17 @@ import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
 import {
   answerSkip,
   claim,
+  dateSkip,
   dates,
   dayFrom,
   donorPage,
+  endLease,
   giftBilledDaysAgo,
   giftCount,
   giftDay,
   invoiceEvent,
   invoiceFor,
+  lastAttempt,
   makeDue,
   member,
   movePast,
@@ -976,6 +979,193 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("drops a skip that changed nothing at Stripe when the donor stops the gift", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const op = await skipOp(db, gift);
+        await expect(
+          answerSkip(db, gift, op, {
+            result: "not_performed",
+            errorCode: "invoice_draft",
+          }),
+        ).resolves.toMatchObject({ status: "retry_wait" });
+        const stop = readText(outcomeOf(await cancel(gift, 2)(db)).op_id);
+
+        await expect(claim(db, stop)).resolves.toMatchObject({
+          outcome: "claimed",
+        });
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "abandoned",
+        });
+      }));
+
+    it("keeps a skip that may be set at Stripe when the donor stops the gift", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const op = await skipOp(db, gift);
+        await answerSkip(db, gift, op, {
+          result: "unknown",
+          errorCode: "stripe_timeout",
+        });
+        const stop = readText(outcomeOf(await cancel(gift, 2)(db)).op_id);
+
+        await expect(claim(db, stop)).resolves.toMatchObject({
+          outcome: "claimed",
+        });
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "retry_wait",
+          unknown_out: true,
+        });
+      }));
+
+    it.each([0, SKIP_RESUME_DAYS + 1])(
+      "never hides a skip that is still unknown, %i days after its date",
+      (days) =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          const op = await skipOp(db, gift);
+          await answerSkip(db, gift, op, {
+            result: "unknown",
+            errorCode: "stripe_timeout",
+          });
+          await parkUnknown(db, op);
+          await dateSkip(db, gift, op, days);
+
+          const uncertain = { date: dayFrom(-days), state: "uncertain" };
+          await expect(donorGift(db, gift)).resolves.toMatchObject({
+            skip: uncertain,
+            can_skip: false,
+          });
+          await expect(staffGift(db, gift)).resolves.toMatchObject({
+            skip: uncertain,
+          });
+        }),
+    );
+
+    it("ends a confirmed skip when the payment of its date was tried and failed, and lets the donor skip again", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const op = await skipOp(db, gift);
+        await answerSkip(db, gift, op);
+        await dateSkip(db, gift, op, 0);
+
+        await invoiceEvent(
+          db,
+          gift,
+          "payment_failed",
+          invoiceFor(gift, dayFrom(0)),
+        );
+        await expect(dates(db, gift)).resolves.toMatchObject([
+          { date: dayFrom(0), status: "failed" },
+        ]);
+
+        const row = await donorGift(db, gift);
+        expect(row).toMatchObject({
+          next_date: gift.next,
+          skip: null,
+          can_skip: true,
+        });
+        await expect(staffGift(db, gift)).resolves.toMatchObject({
+          skip: null,
+          has_failed_invoice: true,
+        });
+        await expect(supportLine(db, gift)).resolves.toMatchObject({
+          skipped_next: null,
+          skipped_dates: [],
+        });
+        await expect(
+          skip(db, gift, { revision: row.revision }),
+        ).resolves.toMatchObject({ ok: true });
+      }));
+
+    it("keeps a voided date skipped when an earlier failed payment is reported late", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        await answerSkip(db, gift, await skipOp(db, gift));
+        const invoice = invoiceFor(gift, gift.next);
+        await invoiceEvent(db, gift, "voided", invoice);
+        await invoiceEvent(db, gift, "payment_failed", invoice);
+
+        await expect(dates(db, gift)).resolves.toMatchObject([
+          { date: gift.next, status: "skipped" },
+        ]);
+      }));
+
+    it("shows no open skip on the gift date after an unknown one was settled by a failed payment", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const op = await skipOp(db, gift);
+        await answerSkip(db, gift, op, {
+          result: "unknown",
+          errorCode: "stripe_timeout",
+        });
+        await dateSkip(db, gift, op, 0);
+        await invoiceEvent(
+          db,
+          gift,
+          "payment_failed",
+          invoiceFor(gift, dayFrom(0)),
+        );
+
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "refused",
+        });
+        await expect(staffGift(db, gift)).resolves.toMatchObject({
+          skip: null,
+        });
+      }));
+
+    it("settles an unknown answer when nothing was due on its date", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const op = await skipOp(db, gift);
+        await answerSkip(db, gift, op, {
+          result: "unknown",
+          errorCode: "stripe_timeout",
+        });
+        await parkUnknown(db, op);
+        await invoiceEvent(db, gift, "paid", {
+          ...invoiceFor(gift, gift.next),
+          amount_due: 0,
+        });
+
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "refused",
+          unknown_out: false,
+          last_error: "skip_date_zero_due",
+        });
+        await expect(donorGift(db, gift)).resolves.toMatchObject({
+          skip: null,
+        });
+      }));
+
+    it("offers no skip while the organization is suspended", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+
+        const live = async () =>
+          DonorCommitment.array().parse(
+            (
+              await asCaller(
+                db,
+                gift.donor,
+                "SELECT public.donor_live_recurring_commitments($1,50) AS r",
+                [gift.side.tenant],
+              )
+            ).rows[0]?.r,
+          );
+
+        await expect(live()).resolves.toMatchObject([{ can_skip: true }]);
+        await rowsOf(
+          db,
+          "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+          [gift.side.tenant],
+        );
+        await expect(live()).resolves.toMatchObject([
+          { can_skip: false, can_edit: false },
+        ]);
+      }));
+
     it("lets staff stop a gift whose next date is skipped", () =>
       inTx(db, async () => {
         const gift = await skippableGift(db);
@@ -1300,6 +1490,94 @@ describe.skipIf(!ADMIN_URL)(
             await expect(giftCount(db, gift)).resolves.toBe(
               type === "voided" ? 0 : 1,
             );
+          });
+        },
+      );
+
+      const answers = {
+        unknown: { result: "unknown", errorCode: "stripe_timeout" },
+        not_performed: {
+          result: "not_performed",
+          errorCode: "subscription_unread",
+        },
+        refused: { result: "refused", errorCode: "skip_not_set" },
+        succeeded: null,
+        "lease end": null,
+      } as const;
+
+      const settled = {
+        voided: { status: "linked", date: "skipped", error: null },
+        paid: { status: "refused", date: "paid", error: "skip_date_paid" },
+        payment_failed: {
+          status: "refused",
+          date: "failed",
+          error: "skip_date_failed",
+        },
+      } as const;
+
+      const orders = ([true, false] as const).flatMap((earlierUnknown) =>
+        (["voided", "paid", "payment_failed"] as const).flatMap((event) =>
+          (
+            [
+              "unknown",
+              "not_performed",
+              "refused",
+              "succeeded",
+              "lease end",
+            ] as const
+          ).map((ending) => ({ earlierUnknown, event, ending })),
+        ),
+      );
+
+      it.each(orders)(
+        "leaves no skip unknown when $event comes during the last attempt and it ends with $ending (earlier unknown: $earlierUnknown)",
+        async ({ earlierUnknown, event, ending }) => {
+          const gift = await committed(() => skippableGift(db));
+
+          const { op, attempt } = await committed(async () => {
+            const id = await skipOp(db, gift);
+            await lastAttempt(db, id, earlierUnknown);
+            const claimed = await claim(db, id);
+
+            if (ending === "lease end") {
+              await endLease(db, id);
+            }
+
+            return { op: id, attempt: readInteger(claimed.attempt) };
+          });
+
+          const settle = await committed(() =>
+            prepareInvoiceEvent(db, gift, event, invoiceFor(gift, gift.next)),
+          );
+
+          const result = await race(settle, (client) =>
+            ending === "lease end"
+              ? claim(client, op)
+              : report(client, op, attempt, answers[ending] ?? succeeded(gift)),
+          );
+
+          const expected = settled[event];
+          const status = ending === "succeeded" ? "linked" : expected.status;
+          expect(result.waited).toBe(true);
+          expect(result.followed).toMatchObject({ status });
+          await inTx(db, async () => {
+            await expect(operation(db, op)).resolves.toMatchObject({
+              status,
+              unknown_out: false,
+              last_error: ending === "succeeded" ? null : expected.error,
+            });
+            await expect(dates(db, gift)).resolves.toMatchObject([
+              { status: expected.date },
+            ]);
+            await expect(
+              report(db, op, attempt, answers.unknown),
+            ).resolves.toMatchObject({ outcome: "lease_lost" });
+
+            const row = await donorGift(db, gift);
+            expect(row.skip).toBeNull();
+            await expect(
+              changeAmount(gift, row.revision)(db),
+            ).resolves.toMatchObject({ ok: true });
           });
         },
       );

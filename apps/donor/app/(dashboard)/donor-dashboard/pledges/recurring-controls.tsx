@@ -793,7 +793,7 @@ function MonthlyGift({
             </p>
           ) : (
             <Controls
-              key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${detail?.can_edit}-${gift.can_request_stop}-${detail?.amount_change}-${detail?.card_change}-${gift.stop_failed}`}
+              key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${detail?.can_edit}-${gift.can_request_stop}-${detail?.amount_change}-${detail?.card_change}-${detail?.skip?.state === "uncertain"}-${gift.stop_failed}`}
               gift={gift}
               donorId={donorId}
               source={source}
