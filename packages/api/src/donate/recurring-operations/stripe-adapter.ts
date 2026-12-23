@@ -720,24 +720,21 @@ export function createStripeRecurringAdapter({
         "",
       ).catch(() => null);
 
-      if (!before) {
+      const first = before?.items.data[0];
+
+      if (
+        before?.id !== req.sub_id ||
+        !first ||
+        before.items.data.some(
+          (entry) => entry.current_period_end !== first.current_period_end,
+        )
+      ) {
         return { result: "not_performed", errorCode: "subscription_unread" };
       }
-
-      check(before.id === req.sub_id);
 
       if (!skippable.safeParse(before.status).success) {
         return refused("subscription_inactive");
       }
-
-      const [first, ...others] = before.items.data;
-
-      check(
-        first !== undefined &&
-          others.every(
-            (entry) => entry.current_period_end === first.current_period_end,
-          ),
-      );
 
       const renewal = [
         first.current_period_end,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { AuthClient } from "@supabase/supabase-js";
 import { Stripe } from "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node.js";
@@ -50,6 +51,7 @@ const parkedStop = {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function recurringResult(name: string) {
@@ -316,6 +318,12 @@ test.each([
     { revision: 2, key },
   ],
   [
+    "skip",
+    routes.skipRecurringGift,
+    `/${groupId}/skip`,
+    { revision: 2, key, date: "2027-02-10" },
+  ],
+  [
     "setup",
     routes.setupRecurringCard,
     `/${groupId}/payment-method/setup`,
@@ -381,6 +389,85 @@ test("allows the signed-in donor to request a stop on their own session", async 
     p_key: key,
   });
   expect(stripe).not.toHaveBeenCalled();
+});
+
+test("asks for one named date on the donor's own session while new gifts are closed", async () => {
+  vi.stubEnv("GUEST_GIVING_ENABLED", "false");
+  const { request, rpc, stripe } = signIn("donor");
+  rpc.mockResolvedValueOnce({
+    data: {
+      group_id: groupId,
+      op_id: randomUUID(),
+      outcome: "queued",
+      effective_date: "2027-02-10",
+      revision: 3,
+    },
+    error: null,
+  });
+
+  const response = await routes.skipRecurringGift(
+    request(`/${groupId}/skip`, { revision: 2, key, date: "2027-02-10" }),
+    { params: Promise.resolve({ groupId }) },
+  );
+
+  expect(response.status).toBe(202);
+  await expect(response.json()).resolves.toEqual({
+    effectiveDate: "2027-02-10",
+    revision: 3,
+  });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("skip_recurring_gift", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_date: "2027-02-10",
+    p_rev: 2,
+    p_key: key,
+  });
+  expect(stripe).not.toHaveBeenCalled();
+});
+
+test.each([
+  [
+    "recurring_skip_too_late",
+    "55000",
+    409,
+    "This gift is already being processed. Your change will apply to the next eligible gift.",
+  ],
+  [
+    "recurring_skip_open",
+    "55000",
+    409,
+    "You already asked to skip a gift. You can skip another one after that date.",
+  ],
+  [
+    "Monthly gift changed",
+    "40001",
+    409,
+    "This gift has changed. Reload before trying again.",
+  ],
+  ["Unknown gift", "P0002", 404, "Monthly gift not found."],
+])(
+  "answers a skip refused with %s in plain words",
+  async (message, code, status, words) => {
+    const { portal, rpc, dispatch } = fixture();
+    rpc.mockResolvedValueOnce({ data: null, error: { code, message } });
+
+    await expect(
+      portal.skip(groupId, { revision: 2, key, date: "2027-02-10" }),
+    ).rejects.toMatchObject({ status, message: words });
+    expect(dispatch.sendOperation).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { revision: 2, key },
+  { revision: 2, key, date: "10 February" },
+  { revision: 2, key, date: "2027-02-30" },
+  { revision: 2, key, date: "2027-02-10", months: 2 },
+])("refuses a skip without exactly one civil date %j", async (body) => {
+  const { portal, rpc } = fixture();
+
+  await expect(portal.skip(groupId, body)).rejects.toThrow(z.ZodError);
+  expect(rpc).not.toHaveBeenCalled();
 });
 
 test("returns a parked stop as pending without disclosing the operation or calling Stripe", async () => {
