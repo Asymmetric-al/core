@@ -21,6 +21,7 @@ import type {
 } from "../../../../packages/api/src/email/gateway";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   readInteger,
   readRow,
@@ -515,6 +516,34 @@ export function serviceClient(url: string, session?: SessionContext) {
   return { from, rpc };
 }
 
+export async function receiptAuditRequest(
+  url: string,
+  serviceKey: string,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) {
+  const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+  const headers = new Headers(init?.headers);
+
+  if (
+    origin !== FAKE_SUPABASE_URL ||
+    init?.method !== "POST" ||
+    pathname !== "/rest/v1/rpc/record_export_audit" ||
+    searchParams.size !== 0 ||
+    headers.get("apikey") !== serviceKey ||
+    headers.get("authorization") !== `Bearer ${serviceKey}`
+  ) {
+    throw new Error("Expected the audit writer's one command");
+  }
+
+  const { data, error } = await serviceClient(url).rpc(
+    "record_export_audit",
+    readRow(await new Response(init.body).json()),
+  );
+
+  return error ? Response.json(error, { status: 400 }) : Response.json(data);
+}
+
 type ReceiptData = {
   from: ReturnType<typeof serviceClient>["from"];
   rpc: (
@@ -587,15 +616,14 @@ const access = {
     ],
     commands: [
       ...deliveryCommands,
+      "tenant_login_emails",
       "mail_receipt_clock",
       "receipt_resend_authorized",
     ],
   },
   detail: {
     tables: [
-      "donations",
       "donors",
-      "donor_pledges",
       "staged_gifts",
       "posted_gifts",
       "staged_gift_allocations",
@@ -605,15 +633,15 @@ const access = {
       "contribution_operation_audit_events",
       "contribution_corrections",
       "contribution_correction_requests",
-      "donation_crm_links",
       "contribution_receipt_delivery_policies",
-      "audit_logs",
-      "email_send_logs",
     ],
     commands: [
       "staff_contribution_list",
       "staff_staged_gift_holds",
       "staff_receipt_delivery_states",
+      "staff_contribution_agreement",
+      "staff_gift_receipt_attempt",
+      "staff_gift_command_history",
     ],
   },
   settings: {
@@ -1245,50 +1273,10 @@ export async function releaseMailPart(db: Client) {
 }
 
 export async function removeMailSides(db: Client, sides: MailSide[]) {
-  const tenants = sides.map((side) => side.tenant);
-  await db.query("BEGIN");
-
-  try {
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "communication_event_relations",
-      "communication_events",
-      "account_links",
-      "email_events",
-      "email_suppressions",
-      "email_suppression_groups",
-      "staged_gifts",
-      "email_send_logs",
-      "audit_logs",
-      "contribution_receipt_snapshots",
-      "contribution_adjustments",
-      "donations",
-      "donors",
-      "parties",
-    ]) {
-      await db.query(
-        `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-    }
-
-    await db.query(
-      "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
-      [tenants],
-    );
-    await db.query(
-      "DELETE FROM private.crm_donor_giving WHERE tenant_id = ANY($1::uuid[])",
-      [tenants],
-    );
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  await removeTenantsAndLogins(db, {
+    tenants: sides.map((side) => side.tenant),
+    users: [],
+  });
 }
 
 export const SENDER: MailSender = {
@@ -1365,6 +1353,7 @@ export function mailDeps(
         email: input.email,
         donorId: input.donorId,
         everyDonorAtAddress: input.everyDonorAtAddress === true,
+        receipt: input.receipt === true,
         messageType: "transactional",
       });
     },

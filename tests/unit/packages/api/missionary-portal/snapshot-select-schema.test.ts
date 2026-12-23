@@ -148,9 +148,10 @@ function recordingClient(selects: Map<string, string[]>) {
     ["missionary_own_workspace_record", "missionaries"],
     ["missionary_workspace_record", "missionaries"],
     ["missionary_own_partners", "donors"],
-    ["missionary_posted_effective_lines", "posted_gift_effective_lines"],
+    ["missionary_posted_gift_history", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
+    ["missionary_own_pledge_rows", "donor_pledges"],
   ]);
 
   return createFakeSupabaseClient(async (input) => {
@@ -193,6 +194,7 @@ describe("missionary portal snapshot reads", () => {
       assignmentId: "assignment-1",
       tenantId: "tenant-1",
       profileId: "profile-1",
+      loginEmail: null,
     });
     const schema = migratedColumns();
 

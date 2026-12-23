@@ -130,8 +130,8 @@ const CASES: [string, string, string[], unknown?][] = [
     ],
   ],
   [
-    "a definer left with Postgres's default PUBLIC EXECUTE",
-    DEF("public", "acc2674_public"),
+    "a definer granted to PUBLIC",
+    `${DEF("public", "acc2674_public")} grant execute on function public.acc2674_public() to public;`,
     [
       "DEFINER_ANON_EXECUTE public.acc2674_public()",
       "DEFINER_PUBLIC_EXECUTE public.acc2674_public()",
@@ -191,8 +191,8 @@ const CASES: [string, string, string[], unknown?][] = [
     ],
   ],
   [
-    "an invoker wrapper with no search path, left with PUBLIC EXECUTE, around the health function",
-    "create function public.acc2674_health() returns jsonb language sql as 'select platform.health()';",
+    "an invoker wrapper with no search path, granted to PUBLIC, around the health function",
+    "create function public.acc2674_health() returns jsonb language sql as 'select platform.health()'; grant execute on function public.acc2674_health() to public;",
     [
       "WRAPPER_GRANTS_WORKER public.acc2674_health()",
       "WRAPPER_PUBLIC_EXECUTE public.acc2674_health()",
@@ -261,8 +261,8 @@ const CASES: [string, string, string[], unknown?][] = [
     ["PLATFORM_COMMAND_NO_OPERATOR_CHECK platform.acc2674_cmd(p uuid)"],
   ],
   [
-    "an invoker helper in tenant_guard left with PUBLIC EXECUTE",
-    "create function tenant_guard.acc2674_helper() returns int language sql set search_path = '' as 'select 1';",
+    "an invoker helper in tenant_guard granted to PUBLIC",
+    "create function tenant_guard.acc2674_helper() returns int language sql set search_path = '' as 'select 1'; grant execute on function tenant_guard.acc2674_helper() to public;",
     // PUBLIC reaches both lanes, so the lane rules fire as well.
     [
       "COMMAND_HUMAN_NO_PREAMBLE tenant_guard.acc2674_helper()",

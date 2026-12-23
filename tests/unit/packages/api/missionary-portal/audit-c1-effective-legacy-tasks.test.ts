@@ -73,8 +73,9 @@ function createFakeClient(
       }
 
       if (
-        name === "missionary_posted_effective_lines" ||
-        name === "posted_gift_effective_lines_for_staff"
+        name === "missionary_posted_gift_history" ||
+        name === "posted_gift_effective_lines_for_staff" ||
+        name === "missionary_own_pledge_rows"
       ) {
         return answer(name, []);
       }
@@ -335,7 +336,6 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       funds: [{ id: "fund-1", tenant_id: TENANT, name: "Sam Support" }],
       donations: legacyDonations,
       contribution_adjustments: adjustments,
-      donor_pledges: [],
       posts: [],
     });
 
@@ -344,6 +344,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const homeGifts = recentGifts(homeSnapshot(snapshot), 10);
@@ -470,7 +471,6 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
           created_at: "2026-08-12T00:00:00.000Z",
         },
       ],
-      donor_pledges: [],
       posts: [],
     });
 
@@ -479,6 +479,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const home = new Map(
@@ -563,12 +564,12 @@ describe("Audit 3 M11: closed tasks never take a place among Home's open tasks",
         missionaries: [{ id: WORKER, tenant_id: TENANT }],
         donors: [],
         donations: [],
-        donor_pledges: [],
         posts: [],
       }),
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(taskPageCalls).toEqual([

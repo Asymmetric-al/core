@@ -19,6 +19,7 @@ import { GET as crmNotes } from "../../../../apps/admin/app/api/admin/crm/notes/
 import { GET as crmRecords } from "../../../../apps/admin/app/api/admin/crm/records/route";
 import { GET as crmRelationships } from "../../../../apps/admin/app/api/admin/crm/relationships/route";
 import { GET as crmReports } from "../../../../apps/admin/app/api/admin/crm/reports/route";
+import { GET as fieldAccounts } from "../../../../apps/admin/app/api/admin/field-accounts/route";
 import { GET as locations } from "../../../../apps/admin/app/api/admin/locations/route";
 import { GET as careDashboard } from "../../../../apps/admin/app/api/admin/member-care/dashboard/route";
 import { GET as careDirectory } from "../../../../apps/admin/app/api/admin/member-care/directory/route";
@@ -61,6 +62,7 @@ const PAGE_READS = {
   "/workers": workers,
   "/contributions": contributions,
   "/accounting": accounting,
+  "/field-accounts": fieldAccounts,
   "/reports": crmReports,
   "/feed": posts,
   "/care": careDashboard,

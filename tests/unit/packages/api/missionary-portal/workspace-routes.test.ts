@@ -126,6 +126,7 @@ const WORKER_RPCS = new Set([
   "missionary_own_legacy_gifts",
   "missionary_own_partners",
   "missionary_own_donor_activities",
+  "missionary_own_pledge_rows",
   "missionary_own_tasks",
   "missionary_task_page",
   "missionary_task_counts",
@@ -277,8 +278,10 @@ const dispatched: string[] = [];
 
 const otherRpcs = new Set([
   "missionary_posted_effective_lines",
+  "missionary_posted_gift_history",
   "posted_gift_effective_lines_for_staff",
   "staff_resolve_metrics_worker",
+  "staff_worker_legacy_gifts",
   "feed_post_authors",
   "get_user_post_interactions",
   "donor_own_avatar_state",
@@ -289,7 +292,6 @@ const tables = new Set([
   "donors",
   "posts",
   "missionaries",
-  "donor_pledges",
   "donations",
   "contribution_adjustments",
   "ministry_profile_revisions",
@@ -710,7 +712,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     },
   );
 
-  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts with no id from the caller, and updates/pledges by the worker row, never by the caller's profile id (never-1)", async () => {
+  const pledgeReads = () =>
+    observed.rpc.mock.calls
+      .filter(([fn]) => fn === "missionary_own_pledge_rows")
+      .map(([, callArgs]) => callArgs);
+
+  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts with no id from the caller, pledges through missionary_own_pledge_rows, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
 
     const by = (table: string) =>
@@ -729,14 +736,14 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     ).toEqual([["missionary_own_legacy_gifts"]]);
     expect(by("missionary_own_legacy_gifts")).toEqual([["tenant_id", TENANT]]);
     expect(by("donations")).toEqual([]);
-    expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
+    expect(pledgeReads()).toEqual([{ p_active_only: true, p_limit: 500 }]);
 
     for (const table of ["donors", "posts"]) {
       expect(by(table)).not.toContainEqual(["missionary_id", PROFILE]);
     }
   });
 
-  it("the partner list reads partners through missionary_own_partners and pledges by the worker row (never-1)", async () => {
+  it("the partner list reads partners through missionary_own_partners and pledges through missionary_own_pledge_rows, by the page's partners alone (never-1)", async () => {
     const baseRpc = fake.rpcReply.getMockImplementation();
     assert.isDefined(baseRpc);
     fake.rpcReply.mockImplementation((fn: string, callArgs?: unknown) =>
@@ -758,7 +765,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(observed.rpc.mock.calls.map(([fn]) => fn)).toContain(
       "missionary_own_partners",
     );
-    expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
+    expect(pledgeReads()).toEqual([{ p_donor_ids: [ID], p_limit: 500 }]);
     expect(by("donors")).not.toContainEqual(["missionary_id", PROFILE]);
   });
 
@@ -947,13 +954,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         ["eq", "tenant_id", TENANT],
       ].sort(compareFilters),
     );
-    expect(fake.filters).toContainEqual([
-      "donations",
-      "eq",
-      "missionary_id",
-      OTHER,
-    ]);
+    expect(fake.filters.filter(([t]) => t === "donations")).toEqual([]);
     expect(observed.rpc.mock.calls).toEqual([
+      [
+        "staff_worker_legacy_gifts",
+        expect.objectContaining({ p_worker_id: OTHER }),
+      ],
       [
         "posted_gift_effective_lines_for_staff",
         expect.objectContaining({

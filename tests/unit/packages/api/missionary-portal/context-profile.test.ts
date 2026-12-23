@@ -14,7 +14,12 @@ function context(profile: Json, links: Json) {
   const tables = strictTableClient<JsonObject>({
     profiles: [
       { id: "other", tenant_id: "other-tenant", phone: "private" },
-      { id: "caller", tenant_id: "tenant", phone: null },
+      {
+        id: "caller",
+        tenant_id: "tenant",
+        phone: null,
+        email: "before@example.test",
+      },
     ],
     "rpc/missionary_own_workspace_record": [
       {
@@ -47,6 +52,7 @@ function context(profile: Json, links: Json) {
     profileId: "caller",
     tenantId: "tenant",
     assignmentId: "assignment",
+    loginEmail: "current@example.test",
   });
 }
 
@@ -61,7 +67,11 @@ test("keeps approved profile text, extra fields and arbitrary social link JSON",
   const links = { website: null, more: [{ enabled: false, rank: 0 }] };
   const result = await context(profile, links);
 
-  expect(result.profile).toMatchObject({ id: "caller", phone: null });
+  expect(result.profile).toMatchObject({
+    id: "caller",
+    phone: null,
+    email: "current@example.test",
+  });
   expect(result.missionary.worker_public_profile).toStrictEqual(profile);
   expect(result.missionary.social_links).toStrictEqual(links);
 });

@@ -5,15 +5,18 @@ import {
   supportTeamsAnswer,
 } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
+import type { z } from "zod";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
-import type { SupportAssignee, SupportTeam } from "@asym/database/hooks";
+import type { SupportTeam } from "@asym/database/hooks";
+
+type SupportAgentRow = z.infer<typeof supportAgentsAnswer>["agents"][number];
 
 interface UseSupportAgentsReturn {
-  data: SupportAssignee[];
+  data: SupportAgentRow[];
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;

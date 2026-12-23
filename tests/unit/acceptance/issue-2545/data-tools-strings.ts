@@ -1,5 +1,6 @@
 import { importFileTooLargeText } from "@asym/lib/import/profiles";
 
+import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import type { DataToolsString } from "./copy-rules";
 
@@ -19,4 +20,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     { text: nextStep },
   ]),
   { text: fileTooLarge },
+  ...Object.values(DATA_TOOLS_LEVELS).map(({ description }) => ({
+    text: description,
+  })),
 ];

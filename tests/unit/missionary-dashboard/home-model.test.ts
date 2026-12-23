@@ -238,6 +238,37 @@ describe("buildNeedsYou", () => {
     ]);
   });
 
+  it("doesn't call a monthly gift the first when older gifts may be cut off", () => {
+    const items = buildNeedsYou({
+      snapshot: snapshot({
+        recentGifts: [
+          {
+            id: "c1",
+            donorId: "old",
+            amountCents: 2500,
+            currency: "USD",
+            date: "2026-11-08T09:00:00.000Z",
+            type: "Recurring",
+          },
+          ...Array.from({ length: 249 }, (_, index) => ({
+            id: `a${index}`,
+            donorId: null,
+            amountCents: 1000,
+            currency: "USD",
+            date: "2026-11-01T09:00:00.000Z",
+            type: "One-Time" as const,
+          })),
+        ],
+      }),
+      followRequestCount: 0,
+      now: NOW,
+    });
+
+    expect(
+      items.filter((item) => item.kind === "thank").map((item) => item.title),
+    ).toEqual(["Thank Casey Brooks for their monthly gift of $25.00"]);
+  });
+
   it.each(["active", "at_risk", "lapsed"])(
     "never guesses from dates that a monthly gift is late (partner status %s)",
     (status) => {

@@ -50,6 +50,7 @@ type WorkerFrame = {
     title: string | null;
     content: string | null;
     created_at: string;
+    time_zone: string;
   }[];
   photo_asset_id: string | null;
 };
@@ -421,6 +422,49 @@ describe.skipIf(!ADMIN_URL)(
           title: "Newest",
           content: "Newest body",
           created_at: anyTimestamp,
+          time_zone: "UTC",
+        });
+      });
+
+      it("gives every update its own organization's time zone, never another organization's", async () => {
+        await within(async () => {
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            `insert into public.posts
+               (id, tenant_id, ministry_assignment_id, title, content, status, visibility,
+                review_state, worker_withheld, created_at, updated_at)
+             values ($1, $2, $3, 'From B', 'From B body', 'published', 'public',
+                     'approved', false, now(), now())`,
+            [randomUUID(), id.TB, id.workers.foreign],
+          );
+          await db.query("set local session_replication_role = origin");
+
+          const setZone = (tenant: string, zone: string) =>
+            db.query(
+              "update public.tenants set default_timezone = $2 where id = $1",
+              [tenant, zone],
+            );
+
+          await setZone(id.TA, "Asia/Bangkok");
+          await setZone(id.TB, "America/Los_Angeles");
+
+          const [onSiteA] = await worker(...onA("/w-ok"));
+          expect(
+            readRequiredRow(onSiteA).updates.map((update) => update.time_zone),
+          ).toEqual(["Asia/Bangkok", "Asia/Bangkok", "Asia/Bangkok"]);
+
+          const [onSiteB] = await worker(
+            id.hosts.b,
+            "/w-foreign",
+            releaseFor(pages, "b /w-foreign"),
+          );
+
+          expect(
+            readRequiredRow(onSiteB).updates.map((update) => [
+              update.title,
+              update.time_zone,
+            ]),
+          ).toEqual([["From B", "America/Los_Angeles"]]);
         });
       });
 
@@ -531,6 +575,7 @@ describe.skipIf(!ADMIN_URL)(
                 title: "Sensitive",
                 content: "Sensitive body",
                 created_at: anyTimestamp,
+                time_zone: "UTC",
               },
             ],
             photo_asset_id: null,
@@ -560,8 +605,8 @@ describe.skipIf(!ADMIN_URL)(
             [orphan, id.TA, randomUUID()],
           );
           await db.query(
-            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
-             values ($1, $2, $2, 'Fund of nobody', true, 'missionary', 'direct_link_only', $3)`,
+            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id, fund_code)
+             values ($1, $2, $2, 'Fund of nobody', true, 'missionary', 'direct_link_only', $3, 'fund-of-nobody')`,
             [orphanFund, id.TA, orphan],
           );
           const A = { tenant: id.TA, site: id.sites.a, kind: "page" as const };

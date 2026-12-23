@@ -182,10 +182,9 @@ function tableTransport(options: {
       [
         "staged_gift_holds",
         "contribution_adjustments",
-        "donation_crm_links",
         "staged_gift_allocations",
-        "audit_logs",
         "rpc/line_based_gift_lines",
+        "rpc/staff_gift_command_history",
       ].includes(table)
     ) {
       return Response.json([]);
@@ -381,6 +380,7 @@ function useSession(
           if (
             !pathname.startsWith("/rest/v1/rpc/") ||
             pathname === "/rest/v1/rpc/line_based_gift_lines" ||
+            pathname === "/rest/v1/rpc/staff_gift_command_history" ||
             pathname === "/rest/v1/rpc/staff_contribution_list"
           ) {
             return await tables(request, {

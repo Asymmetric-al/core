@@ -1023,6 +1023,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
             {
               id: "c1000000-0000-4000-8000-000000000001",
               name: fundName,
+              fund_kind: "organization",
               public_visibility: "listed",
               restriction_class: "purpose_restricted",
               public_note: "Published on the ministry site.",
@@ -1033,6 +1034,8 @@ test("on a phone each fund shows its name, status, and actions together", async 
               goods_services_fmv: 5000,
               quid_pro_quo: "A dinner for two",
               in_kind_description: null,
+              fund_code: "fund-c1000000000040008000000000000001",
+              fund_code_fixed: true,
             },
           ],
         },
@@ -1059,7 +1062,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
   await page.goto(
     new URL(demoTenantPath("/settings/funds"), adminBaseURL).href,
   );
-  const list = page.getByRole("list", { name: "Organization funds" });
+  const list = page.getByRole("list", { name: "All funds" });
   const label = list.getByText(fundName, { exact: true });
   await expect(label).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
@@ -1113,6 +1116,283 @@ test("on a phone each fund shows its name, status, and actions together", async 
   await confirmation.getByRole("button", { name: "Cancel" }).tap();
   await expect(confirmation).toBeHidden();
 });
+
+for (const width of [375, 1280]) {
+  test(`AL-696: staff see every kind of fund and close a worker's fund at ${width}px`, async ({
+    page,
+  }) => {
+    const refusal =
+      "This fund still has an active monthly gift, so it cannot be closed yet.";
+
+    const workerFund = "c1000000-0000-4000-8000-000000000012";
+
+    const rows = [
+      ["organization", "General Fund", "general", "unrestricted"],
+      ["missionary", "Worker 12", "field-one", null],
+      ["missionary", "Worker 12", "field-two", null],
+      ["project", "Clean Water", "water", null],
+      ["campaign", "Year End", "year-end", null],
+      ["other", "Relief", "relief", null],
+    ] as const;
+
+    const sent: unknown[] = [];
+    let closed = false;
+
+    await page.route(
+      (url) => url.pathname === "/api/admin/organization-funds",
+      (route) =>
+        route.fulfill({
+          json: {
+            funds: rows.map(([kind, name, code, restriction], index) => ({
+              id: `c1000000-0000-4000-8000-00000000001${index}`,
+              name,
+              fund_kind: kind,
+              public_visibility:
+                kind === "organization" ? "hidden" : "direct_link_only",
+              restriction_class: restriction,
+              public_note: null,
+              is_active: !(closed && code === "field-two"),
+              shortcut_rank: null,
+              currency: "usd",
+              deductibility_policy: null,
+              goods_services_fmv: null,
+              quid_pro_quo: null,
+              in_kind_description: null,
+              fund_code: code,
+              fund_code_fixed: false,
+            })),
+          },
+        }),
+    );
+    await page.route(
+      (url) =>
+        url.pathname === "/api/admin/organization-funds/deductibility-defaults",
+      (route) =>
+        route.fulfill({ json: { tenant_default: null, legal_entities: [] } }),
+    );
+    await page.route(
+      (url) =>
+        url.pathname === `/api/admin/organization-funds/${workerFund}/close`,
+      (route) => {
+        sent.push(route.request().postDataJSON());
+
+        if (sent.length === 1) {
+          return route.fulfill({ status: 409, json: { error: refusal } });
+        }
+
+        closed = true;
+
+        return route.fulfill({ json: { fund: { id: workerFund } } });
+      },
+    );
+
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      new URL(demoTenantPath("/settings/funds"), adminBaseURL).href,
+    );
+    const list = page.getByRole("list", { name: "All funds" });
+    const items = list.getByRole("listitem");
+    await expect(items).toHaveCount(rows.length, { timeout: 60_000 });
+
+    for (const [index, kind] of [
+      "Organization fund · Unrestricted · Hidden",
+      "Missionary fund · Restriction: Not recorded · Open",
+      "Missionary fund · Restriction: Not recorded · Open",
+      "Project fund · Restriction: Not recorded · Open",
+      "Campaign · Restriction: Not recorded · Open",
+      "Other fund · Restriction: Not recorded · Open",
+    ].entries()) {
+      await expect(items.nth(index)).toContainText(kind);
+    }
+
+    await expect(list.getByRole("button", { name: /^Edit / })).toHaveCount(1);
+    await expect(list.getByRole("button", { name: /^Pin / })).toHaveCount(1);
+    await expect(
+      list.getByRole("button", { name: /^Change visibility/ }),
+    ).toHaveCount(1);
+    await expect(list.getByRole("button", { name: /^Close / })).toHaveCount(6);
+    expect
+      .soft(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(1);
+
+    await list
+      .getByRole("button", { name: "Close Worker 12 (field-two)" })
+      .focus();
+    await page.keyboard.press("Enter");
+
+    const confirmation = page.getByRole("alertdialog", {
+      name: "Close Worker 12 (field-two)?",
+    });
+
+    await waitForOverlayOpen(confirmation);
+    await expect(
+      confirmation.getByText("Closing can’t be undone."),
+    ).toBeInViewport();
+    await expect(
+      confirmation.getByText(
+        "Gifts made on the page of Worker 12 name the worker and not this fund, so they go on.",
+      ),
+    ).toBeVisible();
+    expect.soft(await top(confirmation)).toBeGreaterThanOrEqual(8);
+    expect
+      .soft(
+        await confirmation.evaluate((el) => el.getBoundingClientRect().bottom),
+      )
+      .toBeLessThanOrEqual(792);
+    expect
+      .soft(
+        await confirmation.evaluate((el) => el.scrollWidth - el.clientWidth),
+      )
+      .toBeLessThanOrEqual(1);
+
+    await confirmation
+      .getByRole("textbox", { name: "Reason" })
+      .fill("Moved home");
+    await confirmation.getByRole("button", { name: "Close fund" }).click();
+    await expect(confirmation.getByText(refusal)).toBeInViewport();
+    await confirmation.getByRole("button", { name: "Close fund" }).click();
+    await expect(confirmation).toBeHidden();
+    expect(sent).toEqual([{ reason: "Moved home" }, { reason: "Moved home" }]);
+    await expect(items.nth(2)).toContainText(
+      "Restriction: Not recorded · Closed",
+    );
+    await expect(
+      list.getByRole("button", { name: "Close Worker 12 (field-two)" }),
+    ).toHaveCount(0);
+  });
+}
+
+for (const width of [320, 375, 1280]) {
+  test(`AL-696: staff read and change a fund's code by keyboard at ${width}px`, async ({
+    page,
+  }) => {
+    const openId = "c1000000-0000-4000-8000-000000000001";
+
+    const codes = [
+      { id: openId, name: "Clean Water", code: "a".repeat(64), fixed: false },
+      {
+        id: "c1000000-0000-4000-8000-000000000002",
+        name: "General Fund",
+        code: "fund-c1000000000040008000000000000002",
+        fixed: true,
+      },
+    ];
+
+    const sent: unknown[] = [];
+
+    await page.route(
+      (url) => url.pathname === "/api/admin/organization-funds",
+      (route) =>
+        route.fulfill({
+          json: {
+            funds: codes.map((item) => ({
+              id: item.id,
+              name: item.name,
+              fund_kind: "organization",
+              public_visibility: "hidden",
+              restriction_class: "unrestricted",
+              public_note: null,
+              is_active: true,
+              shortcut_rank: null,
+              currency: "usd",
+              deductibility_policy: null,
+              goods_services_fmv: null,
+              quid_pro_quo: null,
+              in_kind_description: null,
+              fund_code: item.code,
+              fund_code_fixed: item.fixed,
+            })),
+          },
+        }),
+    );
+    await page.route(
+      (url) =>
+        url.pathname === "/api/admin/organization-funds/deductibility-defaults",
+      (route) =>
+        route.fulfill({ json: { tenant_default: null, legal_entities: [] } }),
+    );
+    await page.route(
+      (url) => url.pathname === `/api/admin/organization-funds/${openId}`,
+      (route) => {
+        sent.push(route.request().postDataJSON());
+
+        return route.fulfill({ json: { fund: { id: openId } } });
+      },
+    );
+
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      new URL(demoTenantPath("/settings/funds"), adminBaseURL).href,
+    );
+    const list = page.getByRole("list", { name: "All funds" });
+    await expect(list.getByText(`Code: ${"a".repeat(64)}`)).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(
+      list.getByText(
+        "Code: fund-c1000000000040008000000000000002 (can no longer change)",
+      ),
+    ).toBeVisible();
+    expect
+      .soft(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(1);
+
+    const edit = list.getByRole("button", { name: "Edit Clean Water" });
+    await edit.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Edit Clean Water" });
+    await waitForOverlayOpen(dialog);
+    await expect(
+      dialog.getByRole("textbox", { name: "Name", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    const code = dialog.getByRole("textbox", { name: "Code" });
+    await expect(code).toBeFocused();
+    await expect(code).toHaveAccessibleDescription(
+      /You can change it until a gift or monthly sign-up names this fund\.$/,
+    );
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("-water");
+    await page.keyboard.press("Enter");
+    await expect(code).toBeFocused();
+    await expect(code).toHaveAttribute("aria-invalid", "true");
+    await expect(code).toHaveAccessibleDescription(
+      /^Use 1 to 64 lowercase letters/,
+    );
+    expect
+      .soft(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("water");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    expect(sent).toEqual([{ fundCode: "water" }]);
+
+    await list.getByRole("button", { name: "Edit General Fund" }).focus();
+    await page.keyboard.press("Enter");
+    const fixed = page.getByRole("dialog", { name: "Edit General Fund" });
+    await waitForOverlayOpen(fixed);
+    const fixedCode = fixed.getByRole("textbox", { name: "Code" });
+    await expect(fixedCode).toHaveAttribute("readonly", "");
+    await expect(fixedCode).toHaveAccessibleDescription(
+      "A gift or monthly sign-up already names this fund, so its code can no longer change.",
+    );
+    await page.keyboard.press("Escape");
+    await expect(fixed).toBeHidden();
+  });
+}
 
 test("an overview fits the location pins, including more than one place at one point", async ({
   page,

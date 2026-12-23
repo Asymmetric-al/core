@@ -934,12 +934,38 @@ export function isInboundLifecycleFailure(message: string | undefined) {
   );
 }
 
+async function endFailedAttachmentRetry(
+  client: InboundWorkflowClient,
+  input: InboundRun,
+) {
+  const row = await loadInboundEmailForWorkflow(client, input);
+
+  if (
+    (await resolveAttachmentRetry(client, row, input.dispatchRequestId)) !==
+    "retrying"
+  ) {
+    return;
+  }
+
+  const recorded = await recordAttachmentListing(client, input, {
+    status: "failed",
+    attempts: row.attachment_retrieval_attempts + 1,
+    count: row.attachment_count ?? 0,
+    errorCode: "inbound_attachments_retry_failed",
+  });
+
+  if (!recorded) {
+    throw new Error("inbound_attachment_retry_failure_record_failed");
+  }
+}
+
 export async function recordInboundProcessingFailure(
   client: InboundWorkflowClient,
   input: {
     tenantId?: string;
     inboundEmailRowId: string;
     dispatchRequestId?: string;
+    attachmentRetry?: boolean;
   },
   errorMessage: string | undefined,
 ): Promise<void> {
@@ -947,6 +973,15 @@ export async function recordInboundProcessingFailure(
     console.error("[workflows] inbound_processing_failure_missing_tenant");
 
     return;
+  }
+
+  if (input.attachmentRetry && errorMessage !== "inbound_email_not_found") {
+    await endFailedAttachmentRetry(client, {
+      tenantId: input.tenantId,
+      inboundEmailRowId: input.inboundEmailRowId,
+      dispatchRequestId: input.dispatchRequestId,
+      attachmentRetry: true,
+    });
   }
 
   if (routingFailureCodes.has(errorMessage?.split(":", 1)[0] ?? "")) {
