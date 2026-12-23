@@ -205,7 +205,8 @@ function fakeDatabase(
     ),
   ];
 
-  const accounts = strictTableClient({
+  const tables = strictTableClient({
+    payment_account_bindings: connections,
     payment_provider_accounts: [
       { tenant_id: OTHER, provider_account_id: "acct_other", livemode: false },
       { tenant_id: OTHER, provider_account_id: "acct_alpha1", livemode: true },
@@ -230,17 +231,26 @@ function fakeDatabase(
         return Response.json({ message: "unavailable" }, { status: 500 });
       }
 
-      const asked = [...searchParams].filter(([name]) => name !== "select");
+      const query = tables
+        .from("payment_account_bindings")
+        .select(searchParams.get("select") ?? "");
 
-      return Response.json(
-        connections.filter((row) =>
-          asked.every(([name, test]) =>
-            Object.entries(row).some(
-              ([column, value]) => column === name && test === `eq.${value}`,
-            ),
-          ),
-        ),
-      );
+      for (const [name, test] of searchParams) {
+        if (name === "select") {
+          continue;
+        }
+
+        if (!test.startsWith("eq.")) {
+          throw new Error(`Unexpected connection filter: ${name}=${test}`);
+        }
+
+        const value = test.slice(3);
+        query.eq(name, name === "livemode" ? value === "true" : value);
+      }
+
+      const result = await query;
+
+      return Response.json(result.data);
     }
 
     if (
@@ -312,7 +322,7 @@ function fakeDatabase(
         throw new Error("Missing exact test account lookup");
       }
 
-      const result = await accounts
+      const result = await tables
         .from("payment_provider_accounts")
         .select("tenant_id")
         .eq("provider_account_id", account.slice(3))
@@ -975,6 +985,28 @@ describe("AL-2671 FR-54: the account lease covers database work only", () => {
     expect(db.steps).not.toContain(FAILURE);
   });
 
+  it("still claims for a read that outlasted the request's ten seconds, so what it read is not lost", async () => {
+    const db = fakeDatabase();
+
+    const h = handler(
+      db,
+      vi.fn(async () => {
+        await answersAfter(10_500);
+
+        return { id: "in_alpha1", payments: { data: [] } };
+      }),
+    );
+
+    const answer = await answered(h);
+
+    expect(answer).toMatchObject({ status: 200, body: { received: true } });
+    expect(answer.took).toBeGreaterThan(10_000);
+    expect(db.calls.map(({ fn }) => fn)).toEqual([
+      "claim_provider_event",
+      "apply_invoice",
+    ]);
+  });
+
   it.each(["lease_active", "not_due"])(
     "does not wait when the claim answers %s about this event itself",
     async (outcome) => {
@@ -1433,6 +1465,48 @@ describe("AL-2685 WP12: the default invoice reader", () => {
       }).retrieveInvoiceWithPayments(asked),
     ).rejects.toThrow("invoice_read_deadline_passed");
     expect(late).toHaveBeenCalledOnce();
+  });
+
+  it("ends at its time limit when Stripe never finishes an answer, and asks for nothing more", async () => {
+    vi.useFakeTimers();
+    const listLineItems = vi.fn();
+
+    const reader = createInvoiceReader({
+      invoices: {
+        retrieve: vi.fn(async () => {
+          await answersAfter(9000);
+
+          return {
+            id: "in_alpha1",
+            lines: { data: [{ id: "il_1" }], has_more: true },
+          };
+        }),
+        listLineItems,
+      },
+    });
+
+    const started = Date.now();
+
+    const ended = async () => {
+      try {
+        return await reader.retrieveInvoiceWithPayments({
+          account: "acct_alpha1",
+          invoiceId: "in_alpha1",
+          timeoutMs: 5000,
+        });
+      } catch (error) {
+        return { error: String(error), after: Date.now() - started };
+      }
+    };
+
+    const end = ended();
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    await expect(end).resolves.toEqual({
+      error: "Error: invoice_read_deadline_passed",
+      after: 5000,
+    });
+    expect(listLineItems).not.toHaveBeenCalled();
   });
 
   it("refuses an invoice other than the one asked for", async () => {

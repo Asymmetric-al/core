@@ -189,28 +189,44 @@ export function createInvoiceReader(
         return { stripeAccount: account, timeout };
       };
 
-      const invoice = await readInvoicePayments(
-        async (expand) =>
-          await stripe.invoices.retrieve(
-            invoiceId,
-            { expand },
-            requestOptions(),
-          ),
-      );
+      const readWhole = async () => {
+        const invoice = await readInvoicePayments(
+          async (expand) =>
+            await stripe.invoices.retrieve(
+              invoiceId,
+              { expand },
+              requestOptions(),
+            ),
+        );
 
-      if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
-        throw new Error("invoice_mismatch");
+        if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
+          throw new Error("invoice_mismatch");
+        }
+
+        return await withAllInvoiceLines(
+          invoice,
+          async (params) =>
+            await stripe.invoices.listLineItems(
+              invoiceId,
+              params,
+              requestOptions(),
+            ),
+        );
+      };
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const late = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("invoice_read_deadline_passed"));
+        }, timeoutMs);
+      });
+
+      try {
+        return await Promise.race([readWhole(), late]);
+      } finally {
+        clearTimeout(timer);
       }
-
-      return await withAllInvoiceLines(
-        invoice,
-        async (params) =>
-          await stripe.invoices.listLineItems(
-            invoiceId,
-            params,
-            requestOptions(),
-          ),
-      );
     },
   };
 }

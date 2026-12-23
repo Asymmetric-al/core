@@ -791,14 +791,18 @@ writes a line-based intake, a provider request or a connected payment event.
     2. reads the account's test-mode connections. It asks Stripe only if
        there is at least one and none is disconnected;
     3. reads the invoice, within 8 seconds in total. Only a `429` is
-       repeated, after a random wait that grows;
+       repeated, after a random wait that grows. An answer Stripe has not
+       finished by then is given up and counts as a failed read;
     4. claims the event for 30 seconds. On `account_busy` it looks at the
        lease until the account is free and claims again. It waits for at
        most 5 seconds and never past 10 seconds after the request began. A
-       look that is still open at that limit is cancelled, and no claim is
-       sent after it. A claim already sent is never cancelled: the database
-       could still commit it, and nobody would use the lease it took. Every
-       event type waits the same way. A busy answer uses no attempt;
+       look that is still open at that limit is cancelled, and the event is
+       not claimed again after it. The limit ends the waiting only: the
+       first claim is always sent, because without it the invoice, or the
+       failure of its read, would be lost. A claim already sent is never
+       cancelled: the database could still commit it, and nobody would use
+       the lease it took. Every event type waits the same way. A busy answer
+       uses no attempt;
     5. applies the invoice, or records the failure, under that lease.
 
     **The claim still authorizes the read.** It decides under its locks
