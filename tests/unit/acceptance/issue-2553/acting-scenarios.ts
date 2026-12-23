@@ -316,6 +316,34 @@ export function describeActingPerson(label: string, open: () => World) {
         reason: "authority_lost",
       });
     });
+
+    it("gives a job step no client of its own, and never starts it for nobody", async () => {
+      const s = stage(open(), { chunks: 1 });
+      const step = s.job.processChunk;
+      const refused: unknown[] = [];
+      const given: string[] = [];
+
+      s.holdAll(s.confirmer);
+      s.steps.during = async (work) => {
+        await Promise.resolve(given.push(...Object.keys(work)));
+      };
+
+      s.job.processChunk = async (work) => {
+        refused.push(await failureOf(step({ ...work, actorId: undefined })));
+
+        return await step(work);
+      };
+
+      await s.begin();
+      await s.run(s.nextEvent());
+
+      expect(refused).toEqual([
+        { name: "NonRetriableError", message: "job_request_refused" },
+      ]);
+      expect(s.owner.writes).toHaveLength(2);
+      expect(given).toContain("fencingToken");
+      expect(given).not.toContain("client");
+    });
   });
 
   describe(`#2553 pause, ${label}`, () => {
@@ -414,6 +442,33 @@ export function describeActingPerson(label: string, open: () => World) {
       const before = await world.requests();
       await other.run(late, LAST_ATTEMPT);
       await expect(world.requests()).resolves.toEqual(before);
+    });
+
+    it("ends the lease its own caller holds, and gives back one send at most", async () => {
+      const world = open();
+      const s = stage(world);
+      const id = await s.begin();
+
+      const pause = async () =>
+        dataOf(
+          await world.rpc("pause_workflow_chunk", {
+            p_expected_tenant_id: world.A,
+            p_dispatch_request_id: id,
+            p_held_token: 1,
+            p_pause_seconds: 60,
+          }),
+        );
+
+      const claim = async () =>
+        dataOf(await world.rpc("claim_workflow_chunk", claimArgs(world.A, id)));
+
+      await expect(claim()).resolves.toMatchObject({ fencing_token: 1 });
+      await pause();
+      await pause();
+      await expect(s.requests()).resolves.toMatchObject([
+        { dispatch_attempts: 0 },
+      ]);
+      await expect(claim()).resolves.toMatchObject({ fencing_token: 2 });
     });
 
     it("never reaches a request of another organization", async () => {
@@ -636,6 +691,26 @@ export function describeActingPerson(label: string, open: () => World) {
 
       await expect(s.leases()).resolves.toEqual(before);
       expect(before).toMatchObject([{ acting_person_id: s.confirmer }]);
+    });
+
+    it("names the same person in the one request it queues for the next chunk", async () => {
+      const world = open();
+      const s = stage(world);
+      const id = await s.begin();
+
+      await world.rpc("claim_workflow_chunk", claimArgs(world.A, id));
+      dataOf(
+        await world.rpc(
+          "complete_workflow_chunk",
+          completeArgs(world.A, id, 1, { saved: 1 }, true),
+        ),
+      );
+
+      const requests = await s.requests();
+      expect(requests.map(({ context }) => context)).toEqual([
+        { planRevision: 1, chunk: 1, actorId: s.confirmer },
+        { planRevision: 1, chunk: 2, actorId: s.confirmer },
+      ]);
     });
 
     it("records nobody for a request that names nobody", async () => {
