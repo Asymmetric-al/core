@@ -107,7 +107,7 @@
   "apps/admin/features/mission-control/components/tiles/tile-card.tsx": 4,
   "apps/admin/features/mission-control/locations/components/LocationEditor.tsx": 9,
   "apps/admin/features/mission-control/locations/components/LocationTable.tsx": 12,
-  "apps/admin/features/mission-control/needs-attention/attention-vocabulary.ts": 5,
+  "apps/admin/features/mission-control/needs-attention/attention-vocabulary.ts": 3,
   "apps/admin/features/studios/studio-save-shortcut.ts": 6,
   "apps/admin/features/support-hub/components/SupportFailureBanner.tsx": 3,
   "apps/admin/features/support-hub/components/SupportInbox.tsx": 69,

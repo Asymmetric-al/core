@@ -6685,6 +6685,16 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2681/ism31-task-attention.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 53,
+    "column": 25,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2681/list-opt-out-scope.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 122,
