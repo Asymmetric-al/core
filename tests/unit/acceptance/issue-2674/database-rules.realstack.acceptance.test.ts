@@ -367,9 +367,11 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ).resolves.toBe(refusal);
 
-          await outcome("DELETE FROM public.donations WHERE id = $1", [
-            side.donation,
-          ]);
+          await expect(
+            outcome("DELETE FROM public.donations WHERE id = $1 RETURNING id", [
+              side.donation,
+            ]),
+          ).resolves.toBe("accepted 1");
 
           await expect(
             outcome(pointsNowhere(table, "donation_id", "donations"), [id]),
@@ -407,7 +409,6 @@ describe.skipIf(!ADMIN_URL)(
       (table, column, parent, refusal) =>
         inTx(db, async () => {
           const side = await organization("A");
-          const parentTable = `contribution_${parent}s`;
 
           const id = await create(table, {
             ...validRow[table](side),
@@ -421,16 +422,18 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ).resolves.toBe(refusal);
 
-          await outcome(`DELETE FROM public.${parentTable} WHERE id = $1`, [
-            side[parent],
-          ]);
-
           await expect(
-            outcome(`SELECT 1 FROM public.${table} WHERE id = $1`, [id]),
+            outcome(
+              `DELETE FROM public.contribution_${parent}s WHERE id = $1 RETURNING id`,
+              [side[parent]],
+            ),
           ).resolves.toBe("accepted 1");
           await expect(
-            outcome(pointsNowhere(table, column, parentTable), [id]),
-          ).resolves.toBe("accepted 0");
+            outcome(
+              `SELECT 1 FROM public.${table} WHERE id = $1 AND ${column} IS NULL`,
+              [id],
+            ),
+          ).resolves.toBe("accepted 1");
         }),
     );
 

@@ -360,6 +360,7 @@ async function readDetail(
         },
       ],
       staged_gift_allocations: [],
+      gift_disputes: [],
       email_send_logs: deliveryRows(),
     },
     undefined,

@@ -598,10 +598,18 @@ export function buildContributionDetail(
     }
   }
 
+  const isLineBasedGift =
+    input.isLineBasedGift ?? donation.intakeFormat === "line_based";
+
+  const isPostedLineBasedGift =
+    input.isPostedLineBasedGift ??
+    (isLineBasedGift && stagedGift?.status === "posted");
+
   const shared = buildSharedContributionRowFields({
     designationSet: designations,
     refundBasis: { originalAmountCents: donation.amount },
     amountNetOfRefunds: Boolean(input.postedLines?.length),
+    isPosted: isPostedLineBasedGift,
     donation: {
       id: donation.id,
       donor_id: donation.donorId,
@@ -618,7 +626,7 @@ export function buildContributionDetail(
       is_recurring: donation.isRecurring,
       recurring_interval: donation.recurringInterval,
       pledge_id: donation.pledgeId,
-      intake_format: donation.intakeFormat,
+      intake_format: isLineBasedGift ? "line_based" : donation.intakeFormat,
     },
     donor: donor
       ? { id: donor.id, name: donor.name, email: donor.email }
@@ -635,6 +643,7 @@ export function buildContributionDetail(
           status: stagedGift.status,
           receipt_status: stagedGift.receiptStatus,
           crm_post_status: stagedGift.crmPostStatus,
+          gift_date: stagedGift.giftDate,
         }
       : null,
     corrections: [
@@ -663,13 +672,6 @@ export function buildContributionDetail(
   const providerRecurrenceWithoutAgreement =
     shared.recurringLinkState === "provider_only" &&
     !hasLoadedRecurringAgreement;
-
-  const isLineBasedGift =
-    input.isLineBasedGift ?? donation.intakeFormat === "line_based";
-
-  const isPostedLineBasedGift =
-    input.isPostedLineBasedGift ??
-    (isLineBasedGift && stagedGift?.status === "posted");
 
   return {
     shared,
