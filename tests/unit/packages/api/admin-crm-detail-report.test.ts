@@ -208,7 +208,7 @@ function createSupabaseFixture(
   donorError?: { code?: string; message: string },
   embeddedTables: Record<string, Row[]> = tables,
 ) {
-  const selects = new Map<string, string>();
+  const selects = new Map<string, string[]>();
   const from = vi.fn();
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
@@ -276,7 +276,7 @@ function createSupabaseFixture(
     const columns = searchParams.get("select");
 
     if (columns !== null) {
-      selects.set(route, columns);
+      selects.set(route, [...(selects.get(route) ?? []), columns]);
     }
 
     const rows = readRows(
@@ -635,7 +635,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    expect(selects.get("donations")?.split(",")).toContain("intake_format");
+    expect(
+      selects
+        .get("donations")
+        ?.some((columns) => columns.split(/\s*,\s*/).includes("intake_format")),
+    ).toBe(true);
     expect(
       Object.fromEntries(
         giftHistory.map((row) => [row.id, row.shared.recurringLinkState]),
@@ -710,7 +714,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       sessionClient: client.sessionClient,
       tenantId: "tenant-1",
     });
-    const columns = client.selects.get("donors")?.split(/\s*,\s*/);
+    const columns = client.selects.get("donors")?.[0]?.split(/\s*,\s*/);
     expect(columns).toContain("ministry_assignment_id");
     expect(columns).not.toContain("missionary_id");
   });
