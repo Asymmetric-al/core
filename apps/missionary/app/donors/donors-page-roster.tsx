@@ -38,7 +38,6 @@ import { cn } from "@asym/ui/lib/utils";
 import { Search, Filter, ArrowDownUp, X } from "lucide-react";
 import * as React from "react";
 
-import { AVAILABLE_TAGS, getTagLabel, getTagVariant } from "./donors-model";
 import {
   createDonorColumns,
   PartnerCard,
@@ -116,33 +115,19 @@ function DonorRosterSorting({
 
 function DonorRosterFilterMenu({
   hasActiveFilters,
-  statusFilter,
-  setStatusFilter,
   pledgeFilter,
   setPledgeFilter,
-  tagFilter,
-  toggleFilterTag,
   clearAllFilters,
 }: {
   hasActiveFilters: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["hasActiveFilters"];
-  statusFilter: ReturnType<
-    typeof useDonorsPageViewFields
-  >["filters"]["statusFilter"];
-  setStatusFilter: ReturnType<
-    typeof useDonorsPageViewFields
-  >["filters"]["setStatusFilter"];
   pledgeFilter: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["pledgeFilter"];
   setPledgeFilter: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["setPledgeFilter"];
-  tagFilter: ReturnType<typeof useDonorsPageViewFields>["filters"]["tagFilter"];
-  toggleFilterTag: ReturnType<
-    typeof useDonorsPageViewFields
-  >["filters"]["toggleTag"];
   clearAllFilters: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["clearAll"];
@@ -162,28 +147,6 @@ function DonorRosterFilterMenu({
       />
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Status</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuRadioGroup
-            value={statusFilter}
-            onValueChange={(value: string) => setStatusFilter(value)}
-          >
-            {[
-              "All",
-              "Active",
-              "New",
-              "Lapsed",
-              "At Risk",
-              "Needs Attention",
-            ].map((s) => (
-              <DropdownMenuRadioItem key={s} value={s}>
-                {s}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
           <DropdownMenuLabel>Monthly giving</DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuRadioGroup
@@ -196,20 +159,6 @@ function DonorRosterFilterMenu({
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Tags</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          {AVAILABLE_TAGS.map((tag) => (
-            <DropdownMenuCheckboxItem
-              key={tag.id}
-              checked={tagFilter.includes(tag.id)}
-              onCheckedChange={() => toggleFilterTag(tag.id)}
-            >
-              {tag.label}
-            </DropdownMenuCheckboxItem>
-          ))}
         </DropdownMenuGroup>
         {hasActiveFilters && (
           <>
@@ -263,80 +212,27 @@ function DonorRosterSearch({
 function DonorRosterActiveFilters({
   searchInputRef,
   hasActiveFilters,
-  statusFilter,
-  setStatusFilter,
   pledgeFilter,
   setPledgeFilter,
-  tagFilter,
-  removeFilterTag,
   clearAllFilters,
 }: {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   hasActiveFilters: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["hasActiveFilters"];
-  statusFilter: ReturnType<
-    typeof useDonorsPageViewFields
-  >["filters"]["statusFilter"];
-  setStatusFilter: ReturnType<
-    typeof useDonorsPageViewFields
-  >["filters"]["setStatusFilter"];
   pledgeFilter: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["pledgeFilter"];
   setPledgeFilter: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["setPledgeFilter"];
-  tagFilter: ReturnType<typeof useDonorsPageViewFields>["filters"]["tagFilter"];
-  removeFilterTag: ReturnType<
-    typeof useDonorsPageViewFields
-  >["filters"]["removeTag"];
   clearAllFilters: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["clearAll"];
 }) {
-  const chipKeys = React.useMemo(
-    () => [
-      ...(statusFilter === "All" ? [] : ["status"]),
-      ...(pledgeFilter === "All" ? [] : ["pledge"]),
-      ...tagFilter.map((tag) => `tag:${tag}`),
-    ],
-    [statusFilter, pledgeFilter, tagFilter],
-  );
-
-  const removeButtonRefs = React.useRef(new Map<string, HTMLElement>());
-
-  const registerRemoveButton = (key: string, element: HTMLElement | null) => {
-    if (element) {
-      removeButtonRefs.current.set(key, element);
-    } else {
-      removeButtonRefs.current.delete(key);
-    }
-  };
-
-  // Removing a chip (or Clear all) unmounts the focused button. As in the
-  // shared FilterBar, focus the chip now in its place, else the search box.
-  const pendingFocusIndex = React.useRef<number | null>(null);
-  React.useEffect(() => {
-    const index = pendingFocusIndex.current;
-
-    if (index === null) {
-      return;
-    }
-
-    pendingFocusIndex.current = null;
-
-    const key = hasActiveFilters
-      ? chipKeys[Math.min(index, chipKeys.length - 1)]
-      : undefined;
-
-    const next = key ? removeButtonRefs.current.get(key) : undefined;
-    (next ?? searchInputRef.current)?.focus();
-  }, [chipKeys, hasActiveFilters, searchInputRef]);
-
-  const removeChip = (key: string, remove: () => void) => {
-    pendingFocusIndex.current = chipKeys.indexOf(key);
-    remove();
+  const clearWithFocus = (clear: () => void) => {
+    searchInputRef.current?.focus();
+    clear();
   };
 
   return (
@@ -348,32 +244,6 @@ function DonorRosterActiveFilters({
           exit={{ opacity: 0, y: -4 }}
           className="flex flex-wrap gap-1.5 overflow-hidden"
         >
-          {statusFilter !== "All" && (
-            <motion.div
-              layout
-              initial={scaleIn.initial}
-              animate={scaleIn.animate}
-              exit={scaleIn.exit}
-              transition={springTransition}
-            >
-              <Badge variant="outline">
-                {statusFilter}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Clear ${statusFilter} status filter`}
-                  ref={(element) => registerRemoveButton("status", element)}
-                  onClick={() =>
-                    removeChip("status", () => setStatusFilter("All"))
-                  }
-                  className="ml-1"
-                >
-                  <X aria-hidden />
-                </Button>
-              </Badge>
-            </motion.div>
-          )}
           {pledgeFilter !== "All" && (
             <motion.div
               layout
@@ -391,10 +261,7 @@ function DonorRosterActiveFilters({
                   variant="ghost"
                   size="icon-xs"
                   aria-label="Clear recurring filter"
-                  ref={(element) => registerRemoveButton("pledge", element)}
-                  onClick={() =>
-                    removeChip("pledge", () => setPledgeFilter("All"))
-                  }
+                  onClick={() => clearWithFocus(() => setPledgeFilter("All"))}
                   className="ml-1"
                 >
                   <X aria-hidden />
@@ -402,39 +269,12 @@ function DonorRosterActiveFilters({
               </Badge>
             </motion.div>
           )}
-          {tagFilter.map((tag) => (
-            <motion.div
-              key={tag}
-              layout
-              initial={scaleIn.initial}
-              animate={scaleIn.animate}
-              exit={scaleIn.exit}
-              transition={springTransition}
-            >
-              <Badge variant={getTagVariant(tag)}>
-                {getTagLabel(tag)}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Clear ${getTagLabel(tag)} tag filter`}
-                  ref={(element) => registerRemoveButton(`tag:${tag}`, element)}
-                  onClick={() =>
-                    removeChip(`tag:${tag}`, () => removeFilterTag(tag))
-                  }
-                  className="ml-1"
-                >
-                  <X aria-hidden />
-                </Button>
-              </Badge>
-            </motion.div>
-          ))}
           <motion.div layout>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => removeChip("all", clearAllFilters)}
+              onClick={() => clearWithFocus(clearAllFilters)}
             >
               Clear all
             </Button>
@@ -785,15 +625,10 @@ export function DonorsPageRoster() {
 
   const {
     searchTerm,
-    statusFilter,
-    tagFilter,
     pledgeFilter,
     hasActiveFilters,
     setSearchTerm,
-    setStatusFilter,
     setPledgeFilter,
-    toggleTag: toggleFilterTag,
-    removeTag: removeFilterTag,
     clearAll: clearAllFilters,
   } = view.filters;
 
@@ -896,12 +731,8 @@ export function DonorsPageRoster() {
               />
               <DonorRosterFilterMenu
                 hasActiveFilters={hasActiveFilters}
-                statusFilter={statusFilter}
-                setStatusFilter={setStatusFilter}
                 pledgeFilter={pledgeFilter}
                 setPledgeFilter={setPledgeFilter}
-                tagFilter={tagFilter}
-                toggleFilterTag={toggleFilterTag}
                 clearAllFilters={clearAllFilters}
               />
             </div>
@@ -915,12 +746,8 @@ export function DonorsPageRoster() {
             <DonorRosterActiveFilters
               searchInputRef={searchInputRef}
               hasActiveFilters={hasActiveFilters}
-              statusFilter={statusFilter}
-              setStatusFilter={setStatusFilter}
               pledgeFilter={pledgeFilter}
               setPledgeFilter={setPledgeFilter}
-              tagFilter={tagFilter}
-              removeFilterTag={removeFilterTag}
               clearAllFilters={clearAllFilters}
             />
           </div>

@@ -60,7 +60,7 @@ import {
 import * as React from "react";
 
 import { DonorTasks } from "./donor-tasks";
-import { getStatusBadge, getTagLabel, getTagVariant } from "./donors-model";
+import { getTagLabel, getTagVariant } from "./donors-model";
 import { createGivingHistoryColumns } from "./donors-page-columns";
 import { parseDisplayDate } from "./donors-page-dates";
 import { DonorsPageDetailContact } from "./donors-page-detail-contact";
@@ -289,12 +289,9 @@ function DonorDetailIdentity({
         <AvatarFallback>{selectedDonor.initials}</AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl tracking-tight wrap-anywhere text-foreground">
-            {selectedDonor.name}
-          </h2>
-          {getStatusBadge(selectedDonor.status)}
-        </div>
+        <h2 className="text-xl tracking-tight wrap-anywhere text-foreground">
+          {selectedDonor.name}
+        </h2>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm wrap-anywhere text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1">
             <MapPin className="size-3 shrink-0" />

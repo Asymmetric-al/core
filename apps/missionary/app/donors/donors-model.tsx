@@ -100,21 +100,6 @@ export const AVAILABLE_TAGS = [
 
 type StatusBadgeVariant = "success" | "info" | "warning" | "secondary";
 
-const STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
-  ["Active", "success"],
-  ["Lapsed", "secondary"],
-  ["New", "info"],
-  ["At Risk", "warning"],
-]);
-
-export function getStatusBadge(status: string) {
-  return (
-    <Badge variant={STATUS_BADGE_VARIANTS.get(status) ?? "secondary"}>
-      {status}
-    </Badge>
-  );
-}
-
 const RECURRING_STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
   ["active", "success"],
   ["completed", "info"],

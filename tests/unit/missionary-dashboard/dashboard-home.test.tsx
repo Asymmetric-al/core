@@ -391,20 +391,27 @@ describe("missionary home", () => {
     );
   });
 
-  it("explains an unavailable goal comparison without a settings link", async () => {
-    setup({
-      data: { ...snapshot, support: { ...snapshot.support, goalCents: 0 } },
-    });
-    await show();
-    const card = screen.getByRole("region", { name: "Monthly support" });
-    expect(within(card).queryByRole("meter")).toBeNull();
-    expect(
-      within(card).getByText(
-        "Goal comparison unavailable: the goal and commitments need the same known currency.",
-      ),
-    ).toBeTruthy();
-    expect(within(card).queryByRole("link")).toBeNull();
-  });
+  it.each([
+    { goalCents: null, goalCurrency: null },
+    { goalCents: null, goalCurrency: "JPY" },
+    { goalCents: 0, goalCurrency: "USD" },
+    { goalCents: 0, goalCurrency: "JPY" },
+  ])(
+    "says goal progress isn't available yet when there is no goal ($goalCents $goalCurrency)",
+    async (goal) => {
+      setup({
+        data: { ...snapshot, support: { ...snapshot.support, ...goal } },
+      });
+      await show();
+      const card = screen.getByRole("region", { name: "Monthly support" });
+      expect(within(card).queryByRole("meter")).toBeNull();
+      expect(
+        within(card).getByText("Goal progress isn’t available yet."),
+      ).toBeTruthy();
+      expect(within(card).queryByText(/currency/)).toBeNull();
+      expect(within(card).queryByRole("link")).toBeNull();
+    },
+  );
 
   it("says no partner has committed yet instead of an unavailable amount", async () => {
     setup({
@@ -424,7 +431,7 @@ describe("missionary home", () => {
       within(card).getByText("No partners have committed monthly support yet."),
     ).toBeTruthy();
     expect(within(card).queryByText("Unavailable")).toBeNull();
-    expect(within(card).queryByText(/Goal comparison unavailable/)).toBeNull();
+    expect(within(card).queryByText(/^Goal /)).toBeNull();
     expect(within(card).queryByRole("meter")).toBeNull();
   });
 
@@ -657,8 +664,11 @@ describe("Home currency containment", () => {
       const card = screen.getByRole("region", { name: "Monthly support" });
       expect(within(card).queryByRole("meter")).toBeNull();
       expect(
-        within(card).getByText(/Goal comparison unavailable/),
+        within(card).getByText(
+          "Goal comparison unavailable: the goal and commitments need the same known currency.",
+        ),
       ).toBeTruthy();
+      expect(within(card).queryByText(/isn’t available yet/)).toBeNull();
       expect(card.textContent).not.toContain("40%");
     },
   );

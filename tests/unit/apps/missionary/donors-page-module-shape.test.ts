@@ -154,8 +154,6 @@ describe("missionary Partners page module shape", () => {
     expect(roster).toContain('aria-label="Filter partners"');
     expect(roster).toContain("Search partners");
     expect(roster).toContain('type="button"');
-    expect(roster).toContain("Needs Attention");
-    expect(stats).toContain("needsAttention");
     expect(stats).toContain("aria-pressed");
     expect(dialogs).toContain(
       '<FieldLabel htmlFor="activity-note">Activity note</FieldLabel>',
