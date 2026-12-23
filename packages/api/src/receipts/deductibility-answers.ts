@@ -45,6 +45,7 @@ const statedReceiptSchema = z.object({
   deductible_amount: z.number(),
   uses_answers: z.boolean(),
   is_before_current_answer: z.boolean(),
+  leaves_out_an_answer: z.boolean(),
 });
 
 export const giftDeductibilityInputsSchema = z.object({

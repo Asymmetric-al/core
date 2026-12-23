@@ -233,6 +233,7 @@ describe("AL-575: the routes that keep and show deductibility answers", () => {
       deductible_amount: 2000,
       uses_answers: true,
       is_before_current_answer: false,
+      leaves_out_an_answer: false,
     };
 
     for (const stated of [receipt, null]) {

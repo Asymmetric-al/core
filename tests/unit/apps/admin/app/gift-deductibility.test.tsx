@@ -295,9 +295,7 @@ describe("AL-575: what the donor received, on a gift", () => {
     await expect(refresh()).resolves.toBeUndefined();
     expect(reads).toHaveLength(2);
     status = 500;
-    await expect(refresh()).rejects.toThrow(
-      "What the donor received couldn’t be read.",
-    );
+    await expect(refresh()).rejects.toThrow("Not read");
   });
 
   it("says when the receipt was issued without the answers, and when there is no receipt", async () => {

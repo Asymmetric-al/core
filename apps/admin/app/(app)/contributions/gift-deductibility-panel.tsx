@@ -15,6 +15,8 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
+import { ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY } from "./contribution-detail-query";
+
 import {
   DeductibilityDialog,
   ON_NEW_RECEIPTS,
@@ -143,8 +145,14 @@ function StatedReceipt({
       </p>
       {receipt.is_before_current_answer ? (
         <p className="text-muted-foreground">
-          This receipt was issued before the current answer. A new version after
-          a refund keeps the answer it was issued with.
+          This receipt uses an answer that differs from the current one. A new
+          version after a refund keeps the answer it was issued with.
+        </p>
+      ) : null}
+      {receipt.leaves_out_an_answer ? (
+        <p className="text-muted-foreground">
+          An answer given for one line of this gift is not in this receipt,
+          because the line was changed before posting.
         </p>
       ) : null}
       {receipt.uses_answers ? null : (
@@ -161,31 +169,45 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
   const headingId = useId();
   const queryClient = useQueryClient();
   const [lineId, setLineId] = useState<string | null>(null);
-  const queryKey = ["admin", "gift-deductibility", donationId];
+  const queryKey = [...ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY, donationId];
 
   const query = useQuery({
     queryKey,
     retry: false,
-    queryFn: ({ signal }) =>
-      readRoute(
-        () =>
-          ownApiFetch(
-            `/api/admin/contributions/${encodeURIComponent(donationId)}/deductibility`,
-            { signal },
-          ),
-        giftDeductibilitySchema,
-        {
-          refused: "What the donor received couldn’t be read.",
-          unread: unreadAnswer("What the donor received"),
-        },
-      ),
+    queryFn: async ({ signal }) => {
+      try {
+        return await readRoute(
+          () =>
+            ownApiFetch(
+              `/api/admin/contributions/${encodeURIComponent(donationId)}/deductibility`,
+              { signal },
+            ),
+          giftDeductibilitySchema,
+          {
+            refused: "What the donor received couldn’t be read.",
+            unread: unreadAnswer("What the donor received"),
+          },
+        );
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "status" in error &&
+          error.status === 404
+        ) {
+          return null;
+        }
+
+        throw error;
+      }
+    },
   });
 
-  if (query.error && "status" in query.error && query.error.status === 404) {
+  const gift = query.data;
+
+  if (gift === null) {
     return null;
   }
 
-  const gift = query.data;
   const editing = gift?.lines.find((line) => line.line_id === lineId);
 
   return (
