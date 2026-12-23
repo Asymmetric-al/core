@@ -242,7 +242,8 @@ behind it restart sooner. On every other event it SHALL NOT.
 #### Scenario: One shard fails in the merge queue
 
 - **WHEN** one shard fails for a queued commit
-- **THEN** the other shards are cancelled and the CI gate fails at once
+- **THEN** the other shards are cancelled, and the CI gate fails when the other
+  jobs it needs have finished
 
 #### Scenario: The type check fails
 
