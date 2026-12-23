@@ -62,33 +62,95 @@ const db = new Client({ connectionString: ADMIN_URL });
 
 const { deferCharge } = deferredFixtures(db);
 
+function answerAttention(who: Staff, params: Record<string, string>) {
+  expect(params).toEqual({
+    select:
+      "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
+    tenant_id: `eq.${who.tenant}`,
+    status: "eq.open",
+    issue_type: "not.in.(crm_post_failed)",
+    order: "last_seen_at.desc",
+    limit: "100",
+  });
+
+  return asCaller(
+    db,
+    who,
+    `select id, task_id, issue_type, urgency, status, summary, dedupe_key,
+        first_seen_at::text, last_seen_at::text, details
+       from public.mission_control_attention_items
+      where tenant_id=$1 and status='open' and issue_type not in ('crm_post_failed')
+      order by last_seen_at desc limit 100`,
+    [who.tenant],
+  );
+}
+
+function answerGiftsUnderReview(who: Staff, params: Record<string, string>) {
+  expect(params).toEqual({
+    select: "id,donation_id,review_reason,created_at,updated_at",
+    tenant_id: `eq.${who.tenant}`,
+    status: "eq.needs_review",
+    fund_id: "is.null",
+    missionary_id: "is.null",
+    order: "updated_at.desc,id.asc",
+    limit: "100",
+  });
+
+  return asCaller(
+    db,
+    who,
+    `select id, donation_id, review_reason, created_at::text, updated_at::text
+       from public.staged_gifts
+      where tenant_id=$1 and status='needs_review'
+        and fund_id is null and missionary_id is null
+      order by updated_at desc, id limit 100`,
+    [who.tenant],
+  );
+}
+
+function answerLineBasedGifts(who: Staff, params: Record<string, string>) {
+  const { id, ...rest } = params;
+
+  expect(rest).toEqual({
+    select: "id",
+    tenant_id: `eq.${who.tenant}`,
+    intake_format: "eq.line_based",
+  });
+
+  return asCaller(
+    db,
+    who,
+    `select id from public.donations
+      where tenant_id=$1 and intake_format='line_based' and id=any($2::uuid[])`,
+    [
+      who.tenant,
+      must(id)
+        .replaceAll(/^in\.\(|\)$/g, "")
+        .split(","),
+    ],
+  );
+}
+
+const TASK_READS = new Map([
+  ["/rest/v1/mission_control_attention_items", answerAttention],
+  ["/rest/v1/staged_gifts", answerGiftsUnderReview],
+  ["/rest/v1/donations", answerLineBasedGifts],
+]);
+
 async function read(who: Staff) {
+  let turn: Promise<unknown> = Promise.resolve();
+
   const sessionClient = createClient<Database>("http://127.0.0.1", "fixture", {
     accessToken: async () => null,
     global: {
       fetch: async (input) => {
         const url = new URL(input instanceof Request ? input.url : input);
-        expect(url.pathname).toBe("/rest/v1/mission_control_attention_items");
-        expect(Object.fromEntries(url.searchParams)).toEqual({
-          select:
-            "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
-          tenant_id: `eq.${who.tenant}`,
-          status: "eq.open",
-          issue_type: "not.in.(crm_post_failed)",
-          order: "last_seen_at.desc",
-          limit: "100",
-        });
+        const params = Object.fromEntries(url.searchParams);
+        const answerTable = must(TASK_READS.get(url.pathname));
+        const answer = turn.then(() => answerTable(who, params));
 
-        const result = await asCaller(
-          db,
-          who,
-          `select id, task_id, issue_type, urgency, status, summary, dedupe_key,
-        first_seen_at::text, last_seen_at::text, details
-       from public.mission_control_attention_items
-      where tenant_id=$1 and status='open' and issue_type not in ('crm_post_failed')
-      order by last_seen_at desc limit 100`,
-          [who.tenant],
-        );
+        turn = answer.catch(() => null);
+        const result = await answer;
 
         expect(result.ok, result.message).toBe(true);
         expect(JSON.stringify(result.rows)).not.toMatch(
@@ -514,7 +576,13 @@ describe.skipIf(!ADMIN_URL)(
           "update public.mission_control_tasks set status='completed',completed_at=now() where id=$1",
           [review.taskId],
         );
-        expect((await read(finance)).items).toEqual([]);
+        expect((await read(finance)).items).toMatchObject([
+          {
+            issueType: "staged_gift_review",
+            taskId: null,
+            contributionId: gift.donationId,
+          },
+        ]);
       }));
 
     it.each(["refund", "dispute"] as const)(
@@ -987,7 +1055,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(before).toHaveLength(3);
         await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
         await expect(history()).resolves.toEqual(before);
-        expect((await read(who)).items).toEqual([]);
+        expect((await read(who)).items).toMatchObject([
+          {
+            issueType: "staged_gift_review",
+            taskId: null,
+            contributionId: gift.donationId,
+          },
+        ]);
       }));
 
     it("shows a known intake timeout without linking to a missing contribution and refreshes on recovery", () =>

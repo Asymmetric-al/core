@@ -445,9 +445,12 @@ export type Database = {
           actor_kind: string;
           actor_user_id: string | null;
           channel: string;
+          complained_at: string | null;
           consent_snapshot: Json | null;
           correlation_id: string;
           created_at: string;
+          delivery_conflict: string | null;
+          delivery_conflict_at: string | null;
           direction: string;
           email_send_log_id: string | null;
           id: string;
@@ -475,9 +478,12 @@ export type Database = {
           actor_kind: string;
           actor_user_id?: string | null;
           channel: string;
+          complained_at?: string | null;
           consent_snapshot?: Json | null;
           correlation_id?: string;
           created_at?: string;
+          delivery_conflict?: string | null;
+          delivery_conflict_at?: string | null;
           direction: string;
           email_send_log_id?: string | null;
           id?: string;
@@ -504,9 +510,12 @@ export type Database = {
           actor_kind?: string;
           actor_user_id?: string | null;
           channel?: string;
+          complained_at?: string | null;
           consent_snapshot?: Json | null;
           correlation_id?: string;
           created_at?: string;
+          delivery_conflict?: string | null;
+          delivery_conflict_at?: string | null;
           direction?: string;
           email_send_log_id?: string | null;
           id?: string;
@@ -16814,6 +16823,149 @@ export type Database = {
           },
         ];
       };
+      workspace_guide_disables: {
+        Row: {
+          command_id: string;
+          disabled_at: string;
+          disabled_by: string;
+          disabled_by_assignment_id: string;
+          release_number: number;
+          revision: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          command_id: string;
+          disabled_at?: string;
+          disabled_by: string;
+          disabled_by_assignment_id: string;
+          release_number: number;
+          revision: number;
+          tenant_id: string;
+        };
+        Update: {
+          command_id?: string;
+          disabled_at?: string;
+          disabled_by?: string;
+          disabled_by_assignment_id?: string;
+          release_number?: number;
+          revision?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workspace_guide_disables_release_fk";
+            columns: ["tenant_id", "release_number"];
+            isOneToOne: true;
+            referencedRelation: "workspace_guide_releases";
+            referencedColumns: ["tenant_id", "release_number"];
+          },
+          {
+            foreignKeyName: "workspace_guide_disables_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workspace_guide_releases: {
+        Row: {
+          command_id: string;
+          guide_text: NonNullable<Json>;
+          published_at: string;
+          published_by: string;
+          published_by_assignment_id: string;
+          release_number: number;
+          revision: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          command_id: string;
+          guide_text: NonNullable<Json>;
+          published_at?: string;
+          published_by: string;
+          published_by_assignment_id: string;
+          release_number: number;
+          revision: number;
+          tenant_id: string;
+        };
+        Update: {
+          command_id?: string;
+          guide_text?: NonNullable<Json>;
+          published_at?: string;
+          published_by?: string;
+          published_by_assignment_id?: string;
+          release_number?: number;
+          revision?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workspace_guide_releases_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workspace_guides: {
+        Row: {
+          draft: NonNullable<Json>;
+          draft_command_id: string;
+          draft_revision: number;
+          draft_saved_at: string;
+          draft_saved_by: string;
+          draft_saved_by_assignment_id: string;
+          offer_state: string;
+          offered_release: number | null;
+          revision: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          draft: NonNullable<Json>;
+          draft_command_id: string;
+          draft_revision: number;
+          draft_saved_at?: string;
+          draft_saved_by: string;
+          draft_saved_by_assignment_id: string;
+          offer_state?: string;
+          offered_release?: number | null;
+          revision: number;
+          tenant_id: string;
+        };
+        Update: {
+          draft?: NonNullable<Json>;
+          draft_command_id?: string;
+          draft_revision?: number;
+          draft_saved_at?: string;
+          draft_saved_by?: string;
+          draft_saved_by_assignment_id?: string;
+          offer_state?: string;
+          offered_release?: number | null;
+          revision?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workspace_guides_offered_release_fk";
+            columns: ["tenant_id", "offered_release"];
+            isOneToOne: false;
+            referencedRelation: "workspace_guide_releases";
+            referencedColumns: ["tenant_id", "release_number"];
+          },
+          {
+            foreignKeyName: "workspace_guides_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: true;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       posted_gift_effective_lines: {
@@ -18708,6 +18860,15 @@ export type Database = {
       };
       designate_home: {
         Args: { p_host: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      disable_workspace_guide: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_release_number: number | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       discard_backfilled_donor_avatar: {
@@ -20795,6 +20956,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      publish_workspace_guide: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       purge_import_chunk: {
         Args: {
           p_attempt: number | null;
@@ -20829,6 +20999,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_active_import: { Args: Record<PropertyKey, never>; Returns: Json };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
@@ -20875,6 +21046,10 @@ export type Database = {
           p_expected_tenant_id: string;
           p_invitation_id: string | null;
         };
+        Returns: Json;
+      };
+      read_offered_starting_guide: {
+        Args: { p_tenant_id: string };
         Returns: Json;
       };
       read_operator_domain_onboarding: {
@@ -20952,6 +21127,7 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_workspace_guide: { Args: { p_tenant_id: string }; Returns: Json };
       receipt_attempt_can_project: {
         Args: { p_candidate: string | null; p_current: string | null };
         Returns: boolean;
@@ -21712,6 +21888,15 @@ export type Database = {
           p_run_mode: string | null;
           p_tenant_id: string;
           p_trigger: Json | null;
+        };
+        Returns: Json;
+      };
+      save_workspace_guide_draft: {
+        Args: {
+          p_command_id: string | null;
+          p_draft: Json | null;
+          p_expected_revision: number | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -23053,6 +23238,10 @@ export type Database = {
         Returns: {
           host: string;
         }[];
+      };
+      web_studio_release_fund_unavailable: {
+        Args: { p_release_id: string | null; p_tenant_id: string };
+        Returns: boolean;
       };
       web_studio_site_live_host: {
         Args: { p_site_id: string | null; p_tenant_id: string };

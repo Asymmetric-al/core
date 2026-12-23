@@ -7,7 +7,10 @@ export type {
   SharedContributionCorrectionState,
   SharedContributionCrmPostStatus,
   SharedContributionDesignationSummary,
+  SharedContributionDispute,
   SharedContributionPaymentStatus,
+  SharedContributionPostingState,
+  SharedContributionReceiptDue,
   SharedContributionReceiptStatus,
   SharedContributionRecurringLinkState,
   SharedContributionRefundState,
@@ -193,6 +196,7 @@ export { rpcArgs } from "./rpc";
 export type { RpcArgs, RpcClient, RpcFunctionName, RpcResponse } from "./rpc";
 
 export type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,

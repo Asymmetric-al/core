@@ -2,7 +2,7 @@
 
 import {
   formatSharedContributionAmount,
-  receiptDeliveryLabel,
+  sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
@@ -95,9 +95,12 @@ import {
   ContributionStatusBadge,
   getContributionColumns,
   getVisibleContributionColumnsWidth,
-  useContributionDateLabel,
 } from "./columns";
-import { ContributionReceiptStatus } from "./contribution-status";
+import {
+  ContributionDisputeState,
+  ContributionReceiptStatus,
+  useContributionDateText,
+} from "./contribution-status";
 import {
   contributionStatusOptions,
   contributionTypeOptions,
@@ -909,7 +912,7 @@ function ContributionSummarySection({
           state={metricState}
           label="Pending"
           value={formatCurrencyAmounts(summary.pending)}
-          detail={`${formatGiftCount(summary.pendingCount)} pending or processing`}
+          detail={`${formatGiftCount(summary.pendingCount)} pending, processing or waiting for review`}
         />
         <MetricCard
           compactUntil="xl"
@@ -1046,7 +1049,7 @@ function ContributionMobileRow({
 }) {
   const contribution = row.original;
   const donorLabel = contributionDonorLabel(contribution);
-  const dateLabel = useContributionDateLabel(contribution.date);
+  const { date, started } = useContributionDateText(contribution.shared);
   const designation = contributionDesignation(contribution);
 
   // Checkbox and avatar form the card's leading edge; the donor, amount and
@@ -1101,22 +1104,25 @@ function ContributionMobileRow({
                 )}
               </span>
               <span className="text-xs whitespace-nowrap text-muted-foreground">
-                {dateLabel}
+                {date}
               </span>
+              {started ? (
+                <span className="text-xs text-muted-foreground">{started}</span>
+              ) : null}
             </div>
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <ContributionStatusBadge
-              status={effectiveContributionStatus(contribution)}
-            />
-            {/* Receipt state, as in the grid's Receipt column. */}
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <ContributionStatusBadge
+                status={effectiveContributionStatus(contribution)}
+              />
+              <ContributionDisputeState shared={contribution.shared} />
+            </div>
             <ContributionReceiptStatus
-              status={contribution.shared.receiptStatus}
-              label={
-                contribution.receiptState
-                  ? receiptDeliveryLabel(contribution.receiptState)
-                  : undefined
-              }
+              {...sharedReceiptDisplay(
+                contribution.shared,
+                contribution.receiptState,
+              )}
             />
           </div>
           <span className="text-xs text-muted-foreground wrap-anywhere">

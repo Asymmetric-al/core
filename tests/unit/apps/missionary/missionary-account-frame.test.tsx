@@ -94,6 +94,7 @@ beforeEach(() => {
         [
           "GET /api/auth/session?profile=1",
           "GET /api/missionary/portal",
+          "GET /api/missionary/starting-guide/entry",
           "GET /api/follower-requests?status=pending",
         ].includes(request)
       ) {
