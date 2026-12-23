@@ -23,7 +23,7 @@ function useUnconfirmedChange(): boolean {
 
 export function UnconfirmedChangeNote() {
   return useUnconfirmedChange() ? (
-    <p role="alert" className="font-medium text-foreground">
+    <p role="alert" className="mt-2 font-medium text-foreground">
       {MAY_BE_LOST}. {WHY} After you sign in, check it, then save it again.
     </p>
   ) : null;

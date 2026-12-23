@@ -279,7 +279,7 @@ function HeldPageDialog({ unverified }: { unverified: boolean }) {
       >
         <AlertDialogHeader>
           <AlertDialogTitle>Your session has ended</AlertDialogTitle>
-          <AlertDialogDescription render={<div />} className="grid gap-2">
+          <AlertDialogDescription render={<div />}>
             <p>
               What you were typing is still on this page. Sign in again in a new
               tab, as yourself, and it comes back here. It is discarded after 12
