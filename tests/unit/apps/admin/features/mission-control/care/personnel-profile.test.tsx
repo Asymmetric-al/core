@@ -281,6 +281,7 @@ test("opens a contact form instead of fabricating a check-in; retains notes afte
   fireEvent.click(screen.getByRole("button", { name: "Log contact" }));
   expect(log).not.toHaveBeenCalled();
   const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("Record contact with this worker.");
   fireEvent.change(within(dialog).getByLabelText("Contact note"), {
     target: { value: "  We spoke about rest.  " },
   });
