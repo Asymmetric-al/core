@@ -36,7 +36,7 @@ export function ChartStatus({
     return (
       <Alert variant={chart ? "warning" : "destructive"}>
         <AlertCircle aria-hidden="true" />
-        <AlertTitle className="line-clamp-none">
+        <AlertTitle wrap>
           {chart
             ? "These accounts may be out of date"
             : "Your chart of accounts couldn’t load"}

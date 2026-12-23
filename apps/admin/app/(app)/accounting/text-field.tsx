@@ -18,7 +18,6 @@ export function TextField({
   problem,
   description,
   multiline = false,
-  className,
   autoFocus = false,
   ...input
 }: {
@@ -29,7 +28,6 @@ export function TextField({
   problem: string | undefined;
   description?: string;
   multiline?: boolean;
-  className?: string;
   autoFocus?: boolean;
 } & Pick<ComponentProps<typeof Input>, "inputMode" | "type">) {
   const describedBy = [
@@ -48,7 +46,7 @@ export function TextField({
   };
 
   return (
-    <Field data-invalid={problem !== undefined} className={className}>
+    <Field data-invalid={problem !== undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       {multiline ? (
         <Textarea

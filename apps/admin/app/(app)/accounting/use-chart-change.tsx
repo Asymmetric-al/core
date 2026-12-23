@@ -138,7 +138,7 @@ function ChangeProblem({
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
+      <AlertTitle wrap>
         {lost && fate === "unknown" ? unknown : refused}
       </AlertTitle>
       <AlertDescription>
@@ -152,7 +152,7 @@ function SavedUnseen({ kind }: { kind: ChartChange["kind"] }) {
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">{TITLES[kind].saved}</AlertTitle>
+      <AlertTitle wrap>{TITLES[kind].saved}</AlertTitle>
       <AlertDescription>
         This page couldn’t load the change, so what you see below is older.
       </AlertDescription>

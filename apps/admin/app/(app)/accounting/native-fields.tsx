@@ -119,15 +119,16 @@ export function NativeFields({
               problem={undefined}
             />
             {words && given.answer === AMOUNT ? (
-              <TextField
-                id={field}
-                label={words.label}
-                value={given.amount}
-                onChange={(amount) => change({ amount })}
-                problem={messageOf(field)}
-                inputMode="decimal"
-                className="pl-7 sm:w-64"
-              />
+              <div className="pl-7 sm:w-64">
+                <TextField
+                  id={field}
+                  label={words.label}
+                  value={given.amount}
+                  onChange={(amount) => change({ amount })}
+                  problem={messageOf(field)}
+                  inputMode="decimal"
+                />
+              </div>
             ) : null}
           </div>
         );

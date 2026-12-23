@@ -177,7 +177,7 @@ function ChangeProblem({
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
+      <AlertTitle wrap>
         {lost && fate === "unknown" ? unknown : refused}
       </AlertTitle>
       <AlertDescription>
@@ -191,9 +191,7 @@ function SavedUnseen({ change }: { change: BooksChange }) {
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
-        {TITLES[change.action].saved}
-      </AlertTitle>
+      <AlertTitle wrap>{TITLES[change.action].saved}</AlertTitle>
       <AlertDescription>
         This page couldn’t load the change, so what you see below is older.
       </AlertDescription>
@@ -225,7 +223,7 @@ function Started({ books }: { books: AccountingBooks }) {
       {books.earlierActivity.includes("gifts") ? (
         <Alert role="note">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle className="line-clamp-none">
+          <AlertTitle wrap>
             Asym holds gifts dated before the opening
           </AlertTitle>
           <AlertDescription>
@@ -492,7 +490,7 @@ export function Books({
       {answer.isError ? (
         <Alert variant={data ? "warning" : "destructive"}>
           <AlertCircle aria-hidden="true" />
-          <AlertTitle className="line-clamp-none">
+          <AlertTitle wrap>
             {data
               ? "This may be out of date"
               : "Where your books are kept couldn’t load"}

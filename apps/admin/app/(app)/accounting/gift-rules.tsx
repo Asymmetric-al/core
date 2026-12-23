@@ -290,9 +290,7 @@ function Rules({
           {inForce && asksNative && !inForce.choices.nativeBooks ? (
             <Alert role="note" variant="warning">
               <AlertCircle aria-hidden="true" />
-              <AlertTitle className="line-clamp-none">
-                Your books in Asym need more answers
-              </AlertTitle>
+              <AlertTitle wrap>Your books in Asym need more answers</AlertTitle>
               <AlertDescription>
                 These rules cover your gifts only. Change them to answer the
                 questions about books kept in Asym.

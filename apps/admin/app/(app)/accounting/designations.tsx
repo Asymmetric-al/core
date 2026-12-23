@@ -126,20 +126,21 @@ function DesignationForm({
             problem={problemOf(`${id}-name`)}
             autoFocus
           />
-          <TextField
-            id={`${id}-amount`}
-            label="Amount in U.S. dollars"
-            description={
-              last
-                ? "The new total. Enter 0 to end the designation."
-                : undefined
-            }
-            value={amount}
-            onChange={setAmount}
-            problem={problemOf(`${id}-amount`)}
-            inputMode="decimal"
-            className="sm:w-56"
-          />
+          <div className="sm:w-56">
+            <TextField
+              id={`${id}-amount`}
+              label="Amount in U.S. dollars"
+              description={
+                last
+                  ? "The new total. Enter 0 to end the designation."
+                  : undefined
+              }
+              value={amount}
+              onChange={setAmount}
+              problem={problemOf(`${id}-amount`)}
+              inputMode="decimal"
+            />
+          </div>
           <TextField
             id={`${id}-by`}
             label="Who decided?"
@@ -147,15 +148,16 @@ function DesignationForm({
             onChange={setDecidedBy}
             problem={problemOf(`${id}-by`)}
           />
-          <TextField
-            id={`${id}-on`}
-            label="When did they decide?"
-            value={decidedOn}
-            onChange={setDecidedOn}
-            problem={problemOf(`${id}-on`)}
-            type="date"
-            className="sm:w-56"
-          />
+          <div className="sm:w-56">
+            <TextField
+              id={`${id}-on`}
+              label="When did they decide?"
+              value={decidedOn}
+              onChange={setDecidedOn}
+              problem={problemOf(`${id}-on`)}
+              type="date"
+            />
+          </div>
         </>
       )}
     >

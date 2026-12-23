@@ -81,22 +81,24 @@ function AccountFields({
     <FieldSet className="gap-2">
       <FieldLegend variant="label">{label}</FieldLegend>
       <div className="flex flex-wrap items-start gap-3">
-        <TextField
-          id={numberField}
-          label="Number"
-          value={account.number}
-          onChange={(number) => onChange({ number })}
-          problem={messageOf(numberField)}
-          className="w-32"
-        />
-        <TextField
-          id={nameField}
-          label="Name"
-          value={account.name}
-          onChange={(name) => onChange({ name })}
-          problem={messageOf(nameField)}
-          className="min-w-0 flex-1 basis-56"
-        />
+        <div className="w-32">
+          <TextField
+            id={numberField}
+            label="Number"
+            value={account.number}
+            onChange={(number) => onChange({ number })}
+            problem={messageOf(numberField)}
+          />
+        </div>
+        <div className="min-w-0 flex-1 basis-56">
+          <TextField
+            id={nameField}
+            label="Name"
+            value={account.name}
+            onChange={(name) => onChange({ name })}
+            problem={messageOf(nameField)}
+          />
+        </div>
         {onRemove ? (
           <Button
             type="button"

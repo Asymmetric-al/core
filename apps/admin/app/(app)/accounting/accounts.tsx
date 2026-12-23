@@ -56,27 +56,29 @@ function UseField({
   return (
     <Field data-invalid={problem !== undefined}>
       <FieldLabel htmlFor={id}>What is it for?</FieldLabel>
-      <Select
-        value={value || null}
-        items={items}
-        onValueChange={(next) => onChange(next ?? "")}
-      >
-        <SelectTrigger
-          id={id}
-          className="w-full sm:w-72"
-          aria-invalid={problem !== undefined}
-          aria-describedby={problem ? `${id}-problem` : undefined}
+      <div className="sm:w-72">
+        <Select
+          value={value || null}
+          items={items}
+          onValueChange={(next) => onChange(next ?? "")}
         >
-          <SelectValue placeholder="Choose what it’s for" />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            id={id}
+            className="w-full"
+            aria-invalid={problem !== undefined}
+            aria-describedby={problem ? `${id}-problem` : undefined}
+          >
+            <SelectValue placeholder="Choose what it’s for" />
+          </SelectTrigger>
+          <SelectContent>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
     </Field>
   );
@@ -187,23 +189,25 @@ function AccountForm({
             />
           )}
           <div className="flex flex-wrap items-start gap-3">
-            <TextField
-              id={`${id}-number`}
-              label="Number"
-              value={number}
-              onChange={setNumber}
-              problem={problemOf(`${id}-number`)}
-              className="w-32"
-              autoFocus
-            />
-            <TextField
-              id={`${id}-name`}
-              label="Name"
-              value={name}
-              onChange={setName}
-              problem={problemOf(`${id}-name`)}
-              className="min-w-0 flex-1 basis-56"
-            />
+            <div className="w-32">
+              <TextField
+                id={`${id}-number`}
+                label="Number"
+                value={number}
+                onChange={setNumber}
+                problem={problemOf(`${id}-number`)}
+                autoFocus
+              />
+            </div>
+            <div className="min-w-0 flex-1 basis-56">
+              <TextField
+                id={`${id}-name`}
+                label="Name"
+                value={name}
+                onChange={setName}
+                problem={problemOf(`${id}-name`)}
+              />
+            </div>
           </div>
         </>
       )}
