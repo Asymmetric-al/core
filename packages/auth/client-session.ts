@@ -483,7 +483,11 @@ export function subscribeToClientAuthState(
       return;
     }
 
-    if (continuesDocumentSession(seenSignal)) {
+    const failedInEarlierSession =
+      sessionReads.get(retire)?.kind === "failed" &&
+      seenSignal !== readBrowserSessionSignal();
+
+    if (continuesDocumentSession(seenSignal) && !failedInEarlierSession) {
       return;
     }
 

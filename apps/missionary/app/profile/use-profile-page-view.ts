@@ -820,6 +820,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       }
 
       const restartQueued = saveCancelledRef.current && saveQueuedRef.current;
+      saveQueuedRef.current = restartQueued;
 
       const restartSubmitPublic =
         restartQueued && queuedSubmitPublicRef.current;

@@ -593,7 +593,7 @@ describe("a person's own save that met the end of the session", () => {
     ["no answer", noAnswer, "Failed to save profile"],
     ["a refusal", refused, "Sign in again."],
   ])(
-    "sends no queued profile save when it ends in %s after the return, and gives the reason",
+    "sends no queued profile save when it ends in %s after the return, gives the reason, and sends the next one",
     async (_label, outcome, reason) => {
       const { toast } = await import("sonner");
       const told = vi.spyOn(toast, "error");
@@ -619,6 +619,15 @@ describe("a person's own save that met the end of the session", () => {
       expect(page.current().isSaving).toBe(false);
       expect(told.mock.calls).toEqual([[reason]]);
       told.mockRestore();
+
+      await act(async () => {
+        await page.current().handleSave();
+      });
+      expect(writes.map(({ location }) => location)).toEqual([
+        "Paris",
+        "Paris",
+      ]);
+      expect(page.current().hasChanges).toBe(false);
     },
   );
 

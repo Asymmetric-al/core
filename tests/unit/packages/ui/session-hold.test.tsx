@@ -1743,6 +1743,48 @@ describe("what else follows the session while a page is held", () => {
     expect(page.continuesDocumentSession("signal-a2")).toBe(false);
     expect(page.continuesDocumentSession("signal-b")).toBe(true);
   });
+
+  it("reads the person again after the return when the last read had failed", async () => {
+    const { subscribeToClientAuthState } =
+      await import("../../../../packages/auth/client-session");
+
+    answers.set(SESSION, unavailable);
+    const readFailed = vi.fn<(failed: boolean) => void>();
+    const states = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
+    await openPage();
+    undo.push(
+      subscribeToClientAuthState(states, {
+        logger: { warn: vi.fn<Console["warn"]>() },
+        onReadFailed: readFailed,
+      }),
+    );
+    await elapse(0);
+    expect(readFailed).toHaveBeenLastCalledWith(true);
+    window.dispatchEvent(new Event("focus"));
+    await elapse(0);
+    expect(asked(SESSION)).toHaveLength(1);
+
+    const field = typeNote();
+    await elapse(UNTIL_ASKED);
+    expect(pageOf(field)).toEqual(HELD);
+    answers.set(ACTIVITY, deadlines);
+    answers.set(SESSION, () => Response.json({ user: person, profile: null }));
+    await signIn("signal-a2");
+    window.dispatchEvent(new Event("focus"));
+    await elapse(0);
+
+    expect(states).toHaveBeenLastCalledWith({
+      user: person,
+      profile: null,
+      loading: false,
+    });
+    expect(readFailed).toHaveBeenLastCalledWith(false);
+    expect(asked(SESSION)).toHaveLength(2);
+    window.dispatchEvent(new Event("focus"));
+    await elapse(0);
+    expect(asked(SESSION)).toHaveLength(2);
+    expect(pageOf(field)).toEqual(RETURNED);
+  });
 });
 
 describe("Back to a page the browser kept", () => {
