@@ -38,7 +38,7 @@ type SupabaseResult<T> = {
 };
 
 const PROFILE_SELECT =
-  "id, email, first_name, last_name, full_name, display_name, phone";
+  "id, first_name, last_name, full_name, display_name, phone";
 
 const MISSIONARY_SELECT = `
   id,
@@ -286,6 +286,8 @@ type ScopedClient = MissionaryScope & {
   assignment?: PortalAssignment | null;
 };
 
+type PortalOwner = ScopedClient & { loginEmail: string | null };
+
 function readPublicProfile(value: Json) {
   if (!isRecord(value)) {
     return null;
@@ -300,7 +302,7 @@ function readPublicProfile(value: Json) {
 }
 
 export async function resolveMissionaryPortalContext(
-  input: ScopedClient,
+  input: PortalOwner,
 ): Promise<MissionaryPortalContext> {
   const profileResult = await input.sessionClient
     .from("profiles")
@@ -321,7 +323,7 @@ export async function resolveMissionaryPortalContext(
   );
 
   return {
-    profile,
+    profile: { ...profile, email: input.loginEmail },
     missionary: {
       ...missionary,
       worker_public_profile: readPublicProfile(
@@ -335,7 +337,7 @@ export async function resolveMissionaryPortalContext(
 }
 
 export async function getMissionaryPortalSnapshot(
-  input: ScopedClient,
+  input: PortalOwner,
 ): Promise<MissionaryPortalSnapshot> {
   const { profile, missionary: rawMissionary } =
     await resolveMissionaryPortalContext(input);

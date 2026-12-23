@@ -166,3 +166,29 @@ export async function linkedLoginsByParty(
 
   return logins;
 }
+
+export async function loginEmails(
+  supabase: Pick<AdminSupabaseClient, "rpc">,
+  tenantId: string,
+  userIds: Iterable<string>,
+): Promise<Map<string, string>> {
+  const unique = [...new Set([...userIds].filter(Boolean))];
+  const emails = new Map<string, string>();
+
+  for (let offset = 0; offset < unique.length; offset += ACCOUNT_LINK_CHUNK) {
+    const { data, error } = await supabase.rpc("tenant_login_emails", {
+      p_tenant_id: tenantId,
+      p_user_ids: unique.slice(offset, offset + ACCOUNT_LINK_CHUNK),
+    });
+
+    if (error) {
+      throw new Error(`Failed to load login addresses: ${error.message}`);
+    }
+
+    for (const login of data) {
+      emails.set(login.user_id, login.email);
+    }
+  }
+
+  return emails;
+}

@@ -663,7 +663,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       });
     }));
 
-  it("trims whitespace on donor name and falls through on blank profile email", () =>
+  it("trims whitespace on donor name and falls through on a login with a blank address", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
       const owner = await viewer(A);
@@ -671,8 +671,16 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         "UPDATE public.donors SET name = '   ', email = '  fallback@example.test  ' WHERE id = $1",
         [owner.donor],
       );
+
+      const setLogin = (address: string) =>
+        db.query("UPDATE auth.users SET email = $1 WHERE id = $2", [
+          address,
+          owner.user,
+        ]);
+
+      await setLogin("   ");
       await db.query(
-        "UPDATE public.profiles SET display_name = '  Profile Display  ', email = '   ' WHERE user_id = $1",
+        "UPDATE public.profiles SET display_name = '  Profile Display  ' WHERE user_id = $1",
         [owner.user],
       );
       const annual = await asCaller(db, owner, sql, [2024]);
@@ -688,9 +696,10 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         [owner.donor],
       );
       await db.query(
-        "UPDATE public.profiles SET display_name = E' \t\u00A0 ', full_name = E'\n  Profile Full Name \t', email = E'\r\n\t' WHERE user_id = $1",
+        "UPDATE public.profiles SET display_name = E' \t\u00A0 ', full_name = E'\n  Profile Full Name \t' WHERE user_id = $1",
         [owner.user],
       );
+      await setLogin("\r\n\t");
       const tabNewline = await asCaller(db, owner, sql, [2024]);
       expect(tabNewline.ok, tabNewline.message).toBe(true);
       expect(tabNewline.rows).toHaveLength(1);
@@ -704,9 +713,10 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         ["\u000B\f", owner.donor],
       );
       await db.query(
-        "UPDATE public.profiles SET display_name = 'Slav', email = $1 WHERE user_id = $2",
-        ["\u000B", owner.user],
+        "UPDATE public.profiles SET display_name = 'Slav' WHERE user_id = $1",
+        [owner.user],
       );
+      await setLogin("\u000B");
       const vBoundary = await asCaller(db, owner, sql, [2024]);
       expect(vBoundary.ok, vBoundary.message).toBe(true);
       expect(vBoundary.rows).toHaveLength(1);
