@@ -114,9 +114,25 @@ function shouldClearSignedInCheckoutRecord(
   return !hasDifferentLiveSession;
 }
 
+const scopedStateCleanups = new Set<() => void>();
+
+export function registerScopedStateCleanup(cleanup: () => void) {
+  scopedStateCleanups.add(cleanup);
+
+  return () => {
+    scopedStateCleanups.delete(cleanup);
+  };
+}
+
 export function clearScopedBrowserStorage(
   options: ClearScopedBrowserStorageOptions = {},
 ): void {
+  const cleanups = [...scopedStateCleanups];
+
+  for (const cleanup of cleanups) {
+    cleanup();
+  }
+
   const reloadClaims = options.reloadClaims ?? "all";
   const retiringOwner = options.owner ?? null;
 
