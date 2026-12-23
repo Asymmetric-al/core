@@ -1676,7 +1676,7 @@ BEGIN
            CASE WHEN g.donor_id IS NOT NULL AND NOT g.needs_proof
                  AND private.donor_is_restricted_by_id(g.tenant_id, g.donor_id) IS FALSE
                  AND (v_finance OR (NOT g.is_anonymous
-                   AND private.donor_is_anonymous_to_recipient_by_id(g.tenant_id, g.donor_id) IS FALSE))
+                   AND private.donor_chose_anonymity_by_id(g.tenant_id, g.donor_id) IS FALSE))
                 THEN g.donor_id END AS donor_id
       FROM public.recurring_groups AS g
      WHERE g.tenant_id = v_ctx.tenant_id
