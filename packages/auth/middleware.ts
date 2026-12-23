@@ -772,6 +772,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       request: { headers: requestHeaders },
     });
 
+    const opensStudioPage =
+      !isStudioApi && request.headers.get("sec-fetch-dest") === "document";
+
+    const refusedAsApi =
+      isApi || isEve || (isWebStudioPath(pathname) && !opensStudioPage);
+
     const refreshHeaders = new Headers();
     const policy = sessionCookiePolicyForRequest(request, { url });
 
@@ -795,6 +801,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           requestHeaders.set("cookie", cookieHeader);
         }
 
+        const leavesThemToThePage =
+          refusedAsApi &&
+          endReason === "expired" &&
+          cookiesToSet.every(({ options: { maxAge } }) => maxAge === 0);
+
         const previousCookies = supabaseResponse.cookies.getAll();
         supabaseResponse = NextResponse.next({
           request: { headers: requestHeaders },
@@ -805,10 +816,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         cookiesToSet.forEach(
           ({ name: cookieName, value, options: cookieOptions }) => {
             if (
-              !isApi ||
-              isCoreSessionHost(
-                request.headers.get("host") ?? request.nextUrl.host,
-              )
+              !leavesThemToThePage &&
+              (!isApi ||
+                isCoreSessionHost(
+                  request.headers.get("host") ?? request.nextUrl.host,
+                ))
             ) {
               supabaseResponse.cookies.set(cookieName, value, cookieOptions);
             }
@@ -836,11 +848,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     if (user && carriesSession) {
       const limited: StaffDeadlines = {};
 
-      const opensStudioPage =
-        !isStudioApi && request.headers.get("sec-fetch-dest") === "document";
-
       const staffRefusal = await staffSessionRefusal(request, supabase, {
-        api: isApi || isEve || (isWebStudioPath(pathname) && !opensStudioPage),
+        api: refusedAsApi,
         policy,
         touch: activity && !getBearerToken(request),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
