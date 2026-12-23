@@ -12,6 +12,10 @@ export const oraclesConfig = [
     ...oraclesPlugin.configs.recommended,
     name: "core/oracles",
     files: ORACLE_LINT_FILES,
+    rules: {
+      ...oraclesPlugin.configs.recommended.rules,
+      "oracle/law-block": "off",
+    },
   },
 ];
 

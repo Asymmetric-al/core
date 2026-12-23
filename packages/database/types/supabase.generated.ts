@@ -445,9 +445,12 @@ export type Database = {
           actor_kind: string;
           actor_user_id: string | null;
           channel: string;
+          complained_at: string | null;
           consent_snapshot: Json | null;
           correlation_id: string;
           created_at: string;
+          delivery_conflict: string | null;
+          delivery_conflict_at: string | null;
           direction: string;
           email_send_log_id: string | null;
           id: string;
@@ -475,9 +478,12 @@ export type Database = {
           actor_kind: string;
           actor_user_id?: string | null;
           channel: string;
+          complained_at?: string | null;
           consent_snapshot?: Json | null;
           correlation_id?: string;
           created_at?: string;
+          delivery_conflict?: string | null;
+          delivery_conflict_at?: string | null;
           direction: string;
           email_send_log_id?: string | null;
           id?: string;
@@ -504,9 +510,12 @@ export type Database = {
           actor_kind?: string;
           actor_user_id?: string | null;
           channel?: string;
+          complained_at?: string | null;
           consent_snapshot?: Json | null;
           correlation_id?: string;
           created_at?: string;
+          delivery_conflict?: string | null;
+          delivery_conflict_at?: string | null;
           direction?: string;
           email_send_log_id?: string | null;
           id?: string;
@@ -20977,6 +20986,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_active_import: { Args: Record<PropertyKey, never>; Returns: Json };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
@@ -23207,6 +23217,10 @@ export type Database = {
         Returns: {
           host: string;
         }[];
+      };
+      web_studio_release_fund_unavailable: {
+        Args: { p_release_id: string | null; p_tenant_id: string };
+        Returns: boolean;
       };
       web_studio_site_live_host: {
         Args: { p_site_id: string | null; p_tenant_id: string };

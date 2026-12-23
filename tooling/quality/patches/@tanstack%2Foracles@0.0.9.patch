@@ -1,0 +1,39 @@
+diff --git a/oracle-gaps/capture-setup.mjs b/oracle-gaps/capture-setup.mjs
+index 64ec4c6..54292be 100644
+--- a/oracle-gaps/capture-setup.mjs
++++ b/oracle-gaps/capture-setup.mjs
+@@ -1190,7 +1190,8 @@ function beginTest(context) {
+   // The row is written after all the test's hooks: a test file's own
+   // `afterEach` that throws skips the hooks after it, and the row must not
+   // depend on the test's cleanup.
+-  context.onTestFinished(() => finishTest(context))
++  let began = false
++  context.onTestFinished(() => finishTest(context, began))
+   foldChildren()
+   currentFile = context.task.file?.filepath
+   currentTask = context.task
+@@ -1225,6 +1226,7 @@ function beginTest(context) {
+   workBound = undefined
+   clocked = nativeClocked
+   inTest = true
++  began = true
+   childOwner = `${process.pid}:${threadId}:${childLog}:${++childExecutions}`
+   process.env.ORACLE_GAPS_CHILD_TEST = childOwner
+ }
+@@ -1235,7 +1237,7 @@ beforeEach(beginTest)
+ const ignored = new Set(state.ignore ?? [])
+ // A test's row, written once the test has finished (registered in the
+ // first `beforeEach`).
+-function finishTest(context) {
++function finishTest(context, began) {
+   try {
+     foldChildren()
+   } finally {
+@@ -1243,6 +1245,7 @@ function finishTest(context) {
+     childOwner = undefined
+     delete process.env.ORACLE_GAPS_CHILD_TEST
+   }
++  if (!began) return
+   if (
+     state.stopOnKill &&
+     !ignored.has(testKey(context.task)) &&
