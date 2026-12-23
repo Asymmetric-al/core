@@ -29,6 +29,7 @@ import type {
 
 const GIFT_HISTORY_LIMIT = 100;
 const TIMELINE_ACTIVITY_LIMIT = 50;
+const DONOR_PLEDGE_LIMIT = 50;
 
 interface DonorRow {
   id: string;
@@ -62,7 +63,7 @@ interface DonationRow {
   intake_format?: string | null;
   is_recurring: boolean | null;
   recurring_interval: string | null;
-  pledge_id: string | null;
+  pledge_linked: boolean;
   donation_type: string | null;
   gift_date: string | null;
   refund_amount: number | string | null;
@@ -228,19 +229,96 @@ type HistoryCandidate =
       donation: DonationRow;
     };
 
-function selectDonations(client: RequestSessionClient, tenantId: string) {
-  return client
-    .from("donations")
-    .select(
-      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at, posted_gifts!left(id)",
-    )
-    .eq("tenant_id", tenantId);
+const INTAKE_COLUMNS =
+  "id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at";
+
+async function loadUnpostedIntake(
+  client: RequestSessionClient,
+  donorId: string,
+): Promise<DonationRow[]> {
+  const { data, error } = await client
+    .rpc("staff_donor_gifts", { p_donor_id: donorId })
+    .select(`${INTAKE_COLUMNS}, pledge_linked`)
+    .eq("is_posted", false)
+    .order("gift_date", { ascending: false })
+    .order("created_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: false })
+    .limit(GIFT_HISTORY_LIMIT + 1);
+
+  assertNoError(error, "Failed to load donor gifts.");
+
+  return (data ?? []).map((gift) => ({ ...gift, donor_id: donorId }));
 }
 
-function withoutPostedLink<Row extends { posted_gifts: unknown }>(
-  rows: Row[] | null,
-): Omit<Row, "posted_gifts">[] {
-  return (rows ?? []).map(({ posted_gifts: _posted, ...donation }) => donation);
+async function loadIntakeOfPostedGifts(
+  client: RequestSessionClient,
+  tenantId: string,
+  donorId: string,
+  donationIds: string[],
+): Promise<DonationRow[]> {
+  if (donationIds.length === 0) {
+    return [];
+  }
+
+  const [gifts, givers] = await Promise.all([
+    client
+      .from("donations")
+      .select(INTAKE_COLUMNS)
+      .eq("tenant_id", tenantId)
+      .in("id", donationIds),
+    client
+      .rpc("staff_contribution_list", { p_donation_ids: donationIds })
+      .select("id, donor_id, pledge_linked"),
+  ]);
+
+  assertNoError(gifts.error, "Failed to load donor gifts.");
+  assertNoError(givers.error, "Failed to load donor gifts.");
+
+  const giverByGift = new Map(
+    (givers.data ?? []).map((giver) => [giver.id, giver]),
+  );
+
+  return (gifts.data ?? []).map((gift) => {
+    const giver = giverByGift.get(gift.id);
+
+    return {
+      ...gift,
+      donor_id: giver?.donor_id ?? donorId,
+      pledge_linked: giver?.pledge_linked ?? false,
+    };
+  });
+}
+
+async function loadDonorPledges(
+  client: RequestSessionClient,
+  tenantId: string,
+  donorId: string,
+): Promise<PledgeRow[]> {
+  const givers = await client
+    .rpc("staff_pledge_givers", { p_donor_id: donorId })
+    .select("pledge_id")
+    .order("updated_at", { ascending: false })
+    .limit(DONOR_PLEDGE_LIMIT);
+
+  assertNoError(givers.error, "Failed to load donor commitments.");
+  const pledgeIds = (givers.data ?? []).map((giver) => giver.pledge_id);
+
+  if (pledgeIds.length === 0) {
+    return [];
+  }
+
+  const pledges = await client
+    .from("donor_pledges")
+    .select(
+      "id, amount, frequency, status, missionary_id, fund_id, next_payment_date, updated_at",
+    )
+    .eq("tenant_id", tenantId)
+    .in("id", pledgeIds)
+    .order("updated_at", { ascending: false });
+
+  assertNoError(pledges.error, "Failed to load donor commitments.");
+
+  return pledges.data ?? [];
 }
 
 function dayOf(value: string | null | undefined): string {
@@ -486,22 +564,10 @@ export async function getAdminCrmDonorDetail(input: {
     profile_id: linkedProfileId,
   };
 
-  const [donationsResult, giving] = await Promise.all([
-    selectDonations(input.sessionClient, input.tenantId)
-      .eq("donor_id", donor.id)
-      .is("posted_gifts", null)
-      .order("gift_date", { ascending: false })
-      .order("created_at", { ascending: false, nullsFirst: false })
-      .order("id", { ascending: false })
-      .limit(GIFT_HISTORY_LIMIT + 1),
+  const [fetchedIntakeRows, giving] = await Promise.all([
+    loadUnpostedIntake(input.sessionClient, donor.id),
     loadPersonGivingRecord(input.sessionClient, input.tenantId, donor.id),
   ]);
-
-  assertNoError(donationsResult.error, "Failed to load donor gifts.");
-
-  const fetchedIntakeRows: DonationRow[] = withoutPostedLink(
-    donationsResult.data,
-  );
 
   const postedDonationIds = new Set(
     giving.postedGifts.flatMap((gift) =>
@@ -545,17 +611,13 @@ export async function getAdminCrmDonorDetail(input: {
       : [],
   );
 
-  if (missingIntakeIds.length > 0) {
-    const missingResult = await selectDonations(
-      input.sessionClient,
-      input.tenantId,
-    ).in("id", missingIntakeIds);
-
-    assertNoError(missingResult.error, "Failed to load donor gifts.");
-
-    for (const donation of withoutPostedLink(missingResult.data)) {
-      intakeById.set(donation.id, donation);
-    }
+  for (const donation of await loadIntakeOfPostedGifts(
+    input.sessionClient,
+    input.tenantId,
+    donor.id,
+    missingIntakeIds,
+  )) {
+    intakeById.set(donation.id, donation);
   }
 
   type ListedEntry =
@@ -606,7 +668,7 @@ export async function getAdminCrmDonorDetail(input: {
   const [
     stagedGiftResult,
     activityResult,
-    pledgeResult,
+    pledges,
     duplicateResult,
     approvalPolicy,
   ] = await Promise.all([
@@ -620,20 +682,13 @@ export async function getAdminCrmDonorDetail(input: {
           .in("donation_id", donationIds)
       : Promise.resolve({ data: [], error: null }),
     input.sessionClient
-      .from("donor_activities")
+      .rpc("staff_donor_activities", {
+        p_donor_id: donor.id,
+        p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
+      })
       .select("id, type, title, description, amount, date, created_at")
-      .eq("donor_id", donor.id)
-      .order("date", { ascending: false })
-      .limit(TIMELINE_ACTIVITY_LIMIT + 1),
-    input.sessionClient
-      .from("donor_pledges")
-      .select(
-        "id, amount, frequency, status, missionary_id, fund_id, next_payment_date, updated_at",
-      )
-      .eq("tenant_id", input.tenantId)
-      .eq("donor_id", donor.id)
-      .order("updated_at", { ascending: false })
-      .limit(50),
+      .order("date", { ascending: false }),
+    loadDonorPledges(input.sessionClient, input.tenantId, donor.id),
     input.sessionClient
       .from("donor_merge_candidates")
       .select(
@@ -650,7 +705,6 @@ export async function getAdminCrmDonorDetail(input: {
 
   assertNoError(stagedGiftResult.error, "Failed to load staged gift links.");
   assertNoError(activityResult.error, "Failed to load donor activities.");
-  assertNoError(pledgeResult.error, "Failed to load donor commitments.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
   const activityRows = activityResult.data ?? [];
 
@@ -658,7 +712,6 @@ export async function getAdminCrmDonorDetail(input: {
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
 
   const stagedGifts = stagedGiftResult.data ?? [];
-  const pledges = pledgeResult.data ?? [];
 
   const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
 
@@ -754,9 +807,9 @@ export async function getAdminCrmDonorDetail(input: {
         updated_at: donation.updated_at ?? donation.created_at ?? "",
         is_recurring: donation.is_recurring,
         recurring_interval: donation.recurring_interval,
-        pledge_id: donation.pledge_id,
         intake_format: donation.intake_format,
       },
+      pledgeLinked: donation.pledge_linked,
       donor: giftDonor,
       fund: effective.fundId
         ? {

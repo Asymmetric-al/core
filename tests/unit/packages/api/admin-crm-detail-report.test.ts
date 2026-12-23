@@ -3,6 +3,7 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffGiverRows } from "../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   standardWorker,
   WORKER_NAMES_SELECT,
@@ -29,6 +30,7 @@ const text = z.coerce.string();
 
 const parameters = z.looseObject({
   p_contribution_ids: z.array(z.string()).optional(),
+  p_donation_ids: z.array(z.string()).optional(),
   p_posted_gift_ids: z.array(z.string()).optional(),
   p_profile_ids: z.array(z.string()).optional(),
   p_tenant_id: z.string().optional(),
@@ -174,6 +176,8 @@ function readRows(
       }
     } else if (column === "or") {
       query.or(term.slice(1, -1));
+    } else if (term === "eq.true" || term === "eq.false") {
+      query.eq(column, term === "eq.true");
     } else if (term.startsWith("eq.")) {
       query.eq(column, term.slice(3));
     } else if (term.startsWith("neq.")) {
@@ -209,14 +213,18 @@ const LOCKED_COLUMN = {
   code: "42501",
   details: null,
   hint: null,
-  message: "permission denied for table posted_gifts",
+  message: "permission denied",
 };
+
+const GIVER_TABLES = new Set(["posted_gifts", "donations", "donor_pledges"]);
 
 function readsLockedColumn(route: string, params: URLSearchParams) {
   return (
-    route === "posted_gifts" &&
-    (params.has("donor_id") ||
-      /\*|\bdonor_id\b/.test(params.get("select") ?? "*"))
+    route === "donor_activities" ||
+    (GIVER_TABLES.has(route) &&
+      (params.has("donor_id") ||
+        params.has("pledge_id") ||
+        /\*|\b(donor_id|pledge_id)\b/.test(params.get("select") ?? "*")))
   );
 }
 
@@ -255,6 +263,12 @@ function createSupabaseFixture(
         .map((row) => ({ ...row, profile_id: row.id }));
     }
 
+    const rows = staffGiverRows(name, tables, args);
+
+    if (rows) {
+      return rows;
+    }
+
     throw new Error(`Unexpected RPC ${name}`);
   });
 
@@ -264,7 +278,13 @@ function createSupabaseFixture(
 
     if (route.startsWith("rpc/")) {
       const args = await parsePostgrestJsonBody(init, parameters);
-      const rows = rpc(route.slice(4), args);
+      const reader = route.slice(4);
+      const rows = rpc(reader, args);
+      const columns = searchParams.get("select");
+
+      if (columns !== null) {
+        selects.set(reader, [...(selects.get(reader) ?? []), columns]);
+      }
 
       return Response.json(readRows(new QueryBuilder(rows), searchParams));
     }
@@ -419,6 +439,53 @@ describe("Phase 5 CRM donor detail and reports", () => {
       }),
     ).rejects.toMatchObject({ status: 404 });
     expect(client.from.mock.calls).toEqual([["donors"]]);
+  });
+
+  it("lists and adds up only the gifts, commitments and activities whose giver the caller may see", async () => {
+    const [gift] = baseTables.donations;
+    const [pledge] = baseTables.donor_pledges;
+    const activity = baseTables.donor_activities[1];
+
+    assert.isDefined(gift);
+    assert.isDefined(pledge);
+    assert.isDefined(activity);
+
+    const detail = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donations: [
+          gift,
+          {
+            ...gift,
+            id: "donation-withheld",
+            intake_format: "line_based",
+            giver_withheld: true,
+          },
+        ],
+        donor_pledges: [
+          pledge,
+          { ...pledge, id: "pledge-withheld", giver_withheld: true },
+        ],
+        donor_activities: [
+          activity,
+          { ...activity, id: "activity-withheld", giver_withheld: true },
+        ],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory.map((row) => row.id)).toEqual(["donation-1"]);
+    expect(detail.timeline.map((entry) => entry.id).toSorted()).toEqual([
+      "activity:activity-1",
+      "gift:donation-1",
+    ]);
+    expect(detail.support).toMatchObject({
+      activeRecurringCommitments: 1,
+      lifetimeGivingCents: 12_500,
+    });
+    expect(JSON.stringify(detail)).not.toContain("withheld");
   });
 
   it("builds donor care detail without making Twenty payment truth", async () => {
@@ -635,7 +702,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(
       selects
-        .get("donations")
+        .get("staff_donor_gifts")
         ?.some((columns) => columns.split(/\s*,\s*/).includes("intake_format")),
     ).toBe(true);
     expect(
@@ -744,8 +811,13 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor).not.toHaveProperty("missionaryId");
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
-    expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
+    expect(
+      [...new Set(client.rpc.mock.calls.map(([name]) => name))].sort(),
+    ).toEqual([
       "posted_gift_effective_lines_for_staff",
+      "staff_donor_activities",
+      "staff_donor_gifts",
+      "staff_pledge_givers",
       "staff_receipt_delivery_states",
     ]);
     expect(client.selects.get("missionaries")).toEqual([WORKER_NAMES_SELECT]);

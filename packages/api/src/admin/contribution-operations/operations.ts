@@ -445,47 +445,25 @@ const COMMAND_HISTORY_ACTIONS = new Map<string, ContributionActionType>([
   ["receipt_resend_requested", "resend_receipt"],
 ]);
 
-async function loadCommandHistory(input: {
-  sessionClient: RequestSessionClient;
-  tenantId: string;
-  contributionId: string;
-  stagedGiftId: string;
-}): Promise<ContributionDetail["auditEvents"]> {
-  const postedGiftId = await findPostedGiftId({
-    supabaseAdmin: input.sessionClient,
-    tenantId: input.tenantId,
-    contributionId: input.contributionId,
-  });
-
-  const { data, error } = await input.sessionClient
-    .from("audit_logs")
-    .select("id, action, details, created_at")
-    .eq("tenant_id", input.tenantId)
-    .in(
-      "resource_id",
-      postedGiftId ? [input.stagedGiftId, postedGiftId] : [input.stagedGiftId],
-    )
-    .in("action", [...COMMAND_HISTORY_ACTIONS.keys()])
+async function loadCommandHistory(
+  sessionClient: RequestSessionClient,
+  contributionId: string,
+): Promise<ContributionDetail["auditEvents"]> {
+  const { data, error } = await sessionClient
+    .rpc("staff_gift_command_history", { p_donation_id: contributionId })
+    .select("id, action, source_surface, created_at")
     .order("created_at", { ascending: false })
     .limit(HISTORY_LIMIT);
 
   assertNoError(error, "Failed to load contribution history.");
 
-  return (data ?? []).flatMap((row) => {
-    const details = isRecord(row.details) ? row.details : {};
-
-    return row.created_at
-      ? [
-          {
-            id: row.id,
-            actionType: COMMAND_HISTORY_ACTIONS.get(row.action) ?? row.action,
-            sourceSurface: asString(details.source_surface) ?? "api",
-            reason: null,
-            createdAt: row.created_at,
-          },
-        ]
-      : [];
-  });
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    actionType: COMMAND_HISTORY_ACTIONS.get(row.action) ?? row.action,
+    sourceSurface: asString(row.source_surface) ?? "api",
+    reason: null,
+    createdAt: row.created_at,
+  }));
 }
 
 type ContributionDetailReadInput = ContributionDetailReader & {
@@ -494,6 +472,50 @@ type ContributionDetailReadInput = ContributionDetailReader & {
   withHolds?: boolean;
   postedClient?: PostedContributionRowsSourceClient;
 };
+
+interface PledgeGiftHistory {
+  giftCount: number;
+  lastGiftDate: string | null;
+}
+
+async function loadPledgeGiftHistory(
+  input: ContributionDetailReadInput,
+  pledgeId: string | null,
+): Promise<PledgeGiftHistory> {
+  if (!pledgeId) {
+    return { giftCount: 0, lastGiftDate: null };
+  }
+
+  const failure = "Failed to load recurring agreement gift history.";
+
+  if (input.sessionClient) {
+    const { data, error } = await input.sessionClient
+      .rpc("staff_pledge_gift_history", { p_pledge_id: pledgeId })
+      .single();
+
+    assertNoError(error, failure);
+
+    return {
+      giftCount: data?.gift_count ?? 0,
+      lastGiftDate: data?.last_gift_date ?? null,
+    };
+  }
+
+  const { data, error, count } = await input.supabaseAdmin
+    .from("donations")
+    .select("gift_date", { count: "exact" })
+    .eq("tenant_id", input.tenantId)
+    .eq("pledge_id", pledgeId)
+    .order("gift_date", { ascending: false, nullsFirst: false })
+    .limit(1);
+
+  assertNoError(error, failure);
+
+  return {
+    giftCount: count ?? 0,
+    lastGiftDate: data?.[0]?.gift_date ?? null,
+  };
+}
 
 async function loadContributionHolds(
   input: ContributionDetailReadInput,
@@ -590,7 +612,7 @@ async function loadContributionOperationDetail(
     correctionRequestResult,
     crmLinksResult,
     pledgeRow,
-    pledgeGiftHistoryResult,
+    pledgeGiftHistory,
   ] = await Promise.all([
     maybeFetchTenantRow({
       reader,
@@ -648,15 +670,7 @@ async function loadContributionOperationDetail(
     // Gift-history context for the linked agreement (ADR-CD-007): the total
     // linked gift count plus the most recent gift date, without loading full
     // donation rows.
-    donation.pledgeId
-      ? reader
-          .from("donations")
-          .select("gift_date", { count: "exact" })
-          .eq("tenant_id", input.tenantId)
-          .eq("pledge_id", donation.pledgeId)
-          .order("gift_date", { ascending: false, nullsFirst: false })
-          .limit(1)
-      : Promise.resolve({ data: [], error: null, count: 0 }),
+    loadPledgeGiftHistory(input, donation.pledgeId),
   ]);
 
   assertNoError(stagedGiftResult.error, "Failed to load staged gift.");
@@ -671,10 +685,6 @@ async function loadContributionOperationDetail(
   );
 
   assertNoError(crmLinksResult.error, "Failed to load CRM record links.");
-  assertNoError(
-    pledgeGiftHistoryResult.error,
-    "Failed to load recurring agreement gift history.",
-  );
 
   const stagedGift = isRecord(stagedGiftResult.data)
     ? {
@@ -834,20 +844,6 @@ async function loadContributionOperationDetail(
       ) ?? null)
     : null;
 
-  const pledgeGiftHistoryRows = Array.isArray(pledgeGiftHistoryResult.data)
-    ? pledgeGiftHistoryResult.data
-    : [];
-
-  const latestPledgeGiftRow = pledgeGiftHistoryRows[0];
-  // The query is limited to 1 row, so row length can never stand in for the
-  // exact count; treat a missing count as zero rather than undercounting.
-  const pledgeLinkedGiftCount = pledgeGiftHistoryResult.count ?? 0;
-
-  const pledgeLastLinkedGiftAt =
-    latestPledgeGiftRow !== undefined && isRecord(latestPledgeGiftRow)
-      ? asString(latestPledgeGiftRow.gift_date)
-      : null;
-
   const primaryFund =
     donation.fundId === null
       ? null
@@ -873,12 +869,7 @@ async function loadContributionOperationDetail(
 
   const commandEvents =
     input.sessionClient && stagedGift?.id
-      ? await loadCommandHistory({
-          sessionClient: input.sessionClient,
-          tenantId: input.tenantId,
-          contributionId: input.contributionId,
-          stagedGiftId: stagedGift.id,
-        })
+      ? await loadCommandHistory(input.sessionClient, input.contributionId)
       : [];
 
   const auditEvents = [...commandEvents, ...operationEvents]
@@ -943,8 +934,8 @@ async function loadContributionOperationDetail(
             asString(pledgeRow.next_charge_at) ??
             asString(pledgeRow.next_payment_date),
           stripeSubscriptionId: asString(pledgeRow.stripe_subscription_id),
-          linkedGiftCount: pledgeLinkedGiftCount,
-          lastLinkedGiftAt: pledgeLastLinkedGiftAt,
+          linkedGiftCount: pledgeGiftHistory.giftCount,
+          lastLinkedGiftAt: pledgeGiftHistory.lastGiftDate,
         }
       : null,
     isLineBasedGift,

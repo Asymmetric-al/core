@@ -16,6 +16,7 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   standardWorker,
   workerNamesResponse,
@@ -231,7 +232,6 @@ const tables = new Map<string, JsonObject[]>(
 );
 
 const NO_ROWS = new Set([
-  "audit_logs",
   "contribution_adjustments",
   "contribution_approval_policies",
   "contribution_correction_requests",
@@ -283,7 +283,16 @@ async function answer(url: URL, request: Request): Promise<Response> {
   const giftList = asked === "staff_contribution_list";
   const name = giftList ? "donations" : asked;
 
-  if (url.pathname.includes("/rpc/") && !giftList) {
+  const givers =
+    url.pathname.includes("/rpc/") && !giftList
+      ? staffGiverRows(
+          name,
+          Object.fromEntries(tables),
+          await request.clone().json(),
+        )
+      : undefined;
+
+  if (url.pathname.includes("/rpc/") && !giftList && !givers) {
     if (name === "crm_missionary_labels") {
       return Response.json(loginLabels(await request.json()));
     }
@@ -306,7 +315,7 @@ async function answer(url: URL, request: Request): Promise<Response> {
         );
   }
 
-  const stored = tables.get(name);
+  const stored = givers ?? tables.get(name);
 
   if (!stored && !NO_ROWS.has(name)) {
     throw new Error(`Unexpected read ${name}`);
@@ -315,7 +324,7 @@ async function answer(url: URL, request: Request): Promise<Response> {
   const rows = (stored ?? []).filter((row) =>
     [...url.searchParams].every(([column, term]) => {
       if (term.startsWith("eq.")) {
-        return row[column] === term.slice(3);
+        return String(row[column]) === term.slice(3);
       }
 
       return (

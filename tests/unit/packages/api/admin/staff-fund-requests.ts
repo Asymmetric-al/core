@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import { staffRequests } from "./staff-requests";
 import {
   administrator,
@@ -80,6 +81,24 @@ export function fundRequests() {
         staffRole: role === "staff" ? "finance" : null,
       });
       read = async ({ pathname, searchParams }, request) => {
+        const ownRows = (rows: JsonObject[]) =>
+          rows.filter((row) => row.tenant_id === tenantId);
+
+        if (pathname === "/rest/v1/rpc/staff_contribution_list") {
+          rpcCalls.push("staff_contribution_list");
+
+          const givers = staffGiverRows(
+            "staff_contribution_list",
+            { donations: ownRows(tables.donations ?? []) },
+            await request.json(),
+          );
+
+          const listed = new QueryBuilder(givers ?? []);
+          filterRows(listed, searchParams);
+
+          return Response.json((await listed).data);
+        }
+
         let table: string;
 
         if (
@@ -105,9 +124,7 @@ export function fundRequests() {
           throw new Error(`Unexpected fund table ${table}`);
         }
 
-        const query = new QueryBuilder(
-          rows.filter((row) => row.tenant_id === tenantId),
-        );
+        const query = new QueryBuilder(ownRows(rows));
 
         filterRows(query, searchParams);
 

@@ -107,7 +107,7 @@ function staffSession(world: World) {
     const from = Number(url.searchParams.get("offset") ?? 0);
     const count = Number(url.searchParams.get("limit") ?? 1000);
 
-    if (url.pathname === "/rest/v1/donations") {
+    if (url.pathname === "/rest/v1/rpc/staff_donor_gifts") {
       return Response.json([]);
     }
 

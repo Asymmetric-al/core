@@ -9,6 +9,7 @@ import {
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Row = JsonObject;
@@ -391,10 +392,25 @@ export function createCallerClient(
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
 
-  const client = createFakeSupabaseClient(async (input) => {
+  const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = z.string().parse(pathname.split("/").at(-1));
     let table = name;
+
+    if (name === "staff_contribution_list") {
+      rpcCalls.push(name);
+
+      const givers = staffGiverRows(
+        name,
+        { donations: ownTenant(tables.donations ?? []) },
+        await new Request(input, init).json(),
+      );
+
+      const listed = new QueryBuilder(givers ?? []);
+      applyReadFilters(listed, searchParams);
+
+      return Response.json((await listed).data);
+    }
 
     if (pathname.includes("/rpc/")) {
       rpcCalls.push(name);
@@ -669,6 +685,11 @@ export function contributionListRows(
   }));
 }
 
+const GIFT_HISTORY_READERS = new Set([
+  "staff_gift_command_history",
+  "staff_pledge_gift_history",
+]);
+
 export function strictReadFetch(
   tables: Record<string, Row[]>,
   onSelect?: (name: string, columns: string) => void,
@@ -698,6 +719,31 @@ export function strictReadFetch(
         "application/vnd.pgrst.object+json";
 
       const { error, data } = single ? await query.single() : await query;
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
+
+    if (GIFT_HISTORY_READERS.has(table)) {
+      const history = staffGiverRows(
+        table,
+        tables,
+        await new Request(input, init).json(),
+      );
+
+      const columns = searchParams.get("select");
+      const query = new StrictTableQuery(table, history ?? []);
+
+      if (columns !== null) {
+        query.select(columns);
+      }
+
+      applyReadFilters(query, searchParams);
+
+      const { error, data } =
+        new Headers(init?.headers).get("accept") ===
+        "application/vnd.pgrst.object+json"
+          ? await query.single()
+          : await query;
 
       return Response.json(error ?? data, { status: error ? 400 : 200 });
     }

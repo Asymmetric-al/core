@@ -58,6 +58,7 @@ export interface BuildCrmGiftHistoryRowInput {
   currentReceipt?: StaffReceiptDeliveryAnswer;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
+  pledgeLinked?: boolean;
 }
 
 /**
@@ -92,6 +93,7 @@ export function buildCrmGiftHistoryRow(
     designationSet: input.designationSet,
     refundBasis: input.refundBasis,
     amountNetOfRefunds: input.isPostedLineBasedGift,
+    pledgeLinked: input.pledgeLinked,
   });
 
   const current = input.currentReceipt;

@@ -183,7 +183,6 @@ function makeAdminStub(options: {
     ["contribution_adjustments", []],
     ["contribution_corrections", []],
     ["contribution_operation_audit_events", []],
-    ["audit_logs", []],
     ["staged_gift_allocations", []],
     ["posted_gifts", []],
     ["donation_crm_links", []],
@@ -208,6 +207,10 @@ function makeAdminStub(options: {
     if (pathname.includes("/rpc/")) {
       if (name === "mail_read_tenant_sender") {
         return Response.json(null);
+      }
+
+      if (name === "staff_gift_command_history") {
+        return Response.json([]);
       }
 
       if (name === "staff_contribution_list") {
@@ -290,7 +293,10 @@ function stubSession(
 
     const fn = z.string().parse(pathname.split("/").at(-1));
 
-    if (fn === "staff_staged_gift_holds") {
+    if (
+      fn === "staff_staged_gift_holds" ||
+      fn === "staff_gift_command_history"
+    ) {
       return Response.json([]);
     }
 
