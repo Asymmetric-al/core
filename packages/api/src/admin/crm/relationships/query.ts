@@ -15,7 +15,6 @@ export const SUPPORTED_CRM_RELATIONSHIP_DOMAINS = [
   "churches",
   "households",
   "pledges",
-  "activity",
 ] as const satisfies readonly CrmRelationshipDomain[];
 
 export const SUPPORTED_CRM_RELATIONSHIP_SORT_FIELDS = [
