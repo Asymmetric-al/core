@@ -310,21 +310,36 @@ relationship" carve-out and this schema's own `EmailMessageType` +
 `bypassListManagement` design. A donation receipt or a contribution-correction
 notice is _transactional_; a campaign or appeal is _marketing_.
 
-| Signal (per recipient)                         | Blocks marketing | Blocks transactional |
-| ---------------------------------------------- | :--------------: | :------------------: |
-| donor `do_not_contact` (all channels)          |        ✔         |          ✔           |
-| suppression `bounce` (dead address)            |        ✔         |          ✔           |
-| suppression `spam` (complaint)                 |        ✔         |          ✔           |
-| suppression `manual` (admin/provider block)    |        ✔         |          ✔           |
-| donor `do_not_email` (email opt-out)           |        ✔         |          ✘           |
-| suppression `unsubscribe` (marketing list-out) |        ✔         |          ✘           |
+| Signal (per recipient)                      | Blocks marketing | Blocks transactional |
+| ------------------------------------------- | :--------------: | :------------------: |
+| donor `do_not_contact` (all channels)       |        ✔         |          ✔           |
+| suppression `bounce` (dead address)         |        ✔         |          ✔           |
+| suppression `spam` (complaint)              |        ✔         |          ✔           |
+| suppression `manual` (admin/provider block) |        ✔         |          ✔           |
+| donor `do_not_email` (email opt-out)        |        ✔         |          ✘           |
+| suppression `unsubscribe` with no list      |        ✔         |          ✘           |
+| suppression `unsubscribe` from one list     |  that list only  |          ✘           |
+
+A list is an `email_suppression_groups` row, named by `email_suppressions.group_id`.
+A marketing message says which list it is sent to in `suppressionGroupId`. An
+opt-out from another list lets it through only when both lists exist in the
+organization. A message that names no list, or a list the organization does not
+have, is stopped by every opt-out of the address. "Stop all marketing" is an
+opt-out with no list, and so is an older or imported opt-out whose list is not
+known. Deleting a list clears it from its opt-outs, which then stop all
+marketing; the delete is refused while an address on that list already holds an
+opt-out with no list. Two lists that one address left cannot both be deleted,
+because each delete would leave it an opt-out with no list. No application code
+writes a list opt-out yet, and no marketing sender exists.
 
 Rationale: a transactional receipt is not stopped by a _marketing_ opt-out
 (`do_not_email` / `unsubscribe`), but a global `do_not_contact`, a hard bounce,
 or a spam complaint always stops it — the last two also protect deliverability
 and honor Resend's terms. Because one address can carry both an `unsubscribe`
 and a `bounce`, the gate reads **all** suppression rows for the address, not
-just one. PostgreSQL derives the suppression key from the original recipient field with
+just one. An address with more than 150 rows stops every send, because the gate
+cannot tell what it did not read; `private.member_invitation_handoff_allowed`
+and `public.staff_receipt_delivery_states` use the same limit. PostgreSQL derives the suppression key from the original recipient field with
 `public.mail_suppression_key`. The webhook, row trigger, migration and consent
 lookup use that same function. The key folds case with the database's ICU `en-US` collation: ASCII and
 non-ASCII letters lowercase by ICU `en-US` rules (for example, `É` matches `é`,
@@ -437,8 +452,8 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
   **no email consumer/worker yet**. Any future consumer must call
   `evaluateEmailConsent()` before sending.
 - Campaign/marketing sends do not exist yet. When added they must pass
-  `messageType: "marketing"` (which honors every opt-out) and additionally
-  respect campaign suppression groups.
+  `messageType: "marketing"` and the list they are sent to as
+  `suppressionGroupId`. Without a list, every opt-out stops them.
 
 ## Error Codes
 
@@ -866,8 +881,10 @@ tables:
   `mail_delivery_apply_event`. The event id is the verified `svix-id`, which
   Resend keeps across the retries of one event, so a retry stays one event and
   two events with equal bodies stay two.
-- `email_suppressions`: one row per `(tenant_id, email, suppression_type)`, the
-  address in its normal form, written by `mail_delivery_apply_event`.
+- `email_suppressions`: one row per
+  `(tenant_id, email, suppression_type, group_id)`, where two rows with no list
+  count as equal; the address in its normal form, written by
+  `mail_delivery_apply_event`.
 - `private.mail_event_holds`: one row per event id.
 - `email_inbound_messages`: one row per `resend_email_id`, stored by
   `mail_inbound_store`; the first organization keeps it.
