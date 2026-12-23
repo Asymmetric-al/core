@@ -8672,7 +8672,7 @@
   {
     "file": "tests/unit/acceptance/issue-3581/assignment-legal-entities.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 129,
+    "line": 131,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
