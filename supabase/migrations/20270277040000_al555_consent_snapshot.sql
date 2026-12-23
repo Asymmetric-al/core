@@ -37,7 +37,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270276140000_al555_consent_snapshot.sql. It keeps every
+-- Down: rollback_20270277040000_al555_consent_snapshot.sql. It keeps every
 -- snapshot already written.
 
 BEGIN;
