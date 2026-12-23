@@ -305,7 +305,8 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
     await db.query("SET CONSTRAINTS ALL IMMEDIATE");
     await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
       RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
-        SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+        SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$;
+        GRANT EXECUTE ON FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated`);
 
     let revision = 0;
 
@@ -583,7 +584,8 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
       await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
         RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
-          SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+          SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$;
+        GRANT EXECUTE ON FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated`);
 
       const apply = async (
         giftId: string,
@@ -1000,7 +1002,8 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
       await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
         RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
-          SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+          SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$;
+        GRANT EXECUTE ON FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated`);
 
       const applyFor = async (
         actor: Awaited<ReturnType<typeof staff>>,

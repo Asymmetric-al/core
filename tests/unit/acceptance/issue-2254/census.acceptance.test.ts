@@ -73,6 +73,7 @@ const manifestSource = z.looseObject({
     z.string(),
     z.record(z.string(), z.looseObject({})),
   ),
+  internal_unprojected_tables: z.record(z.string(), z.string()),
 });
 
 type Manifest = z.infer<typeof manifestSource>;
@@ -217,8 +218,11 @@ function oracle() {
     column("profiles", "person_id", "uuid", true),
   ];
 
+  const relations = [...new Set(columns.map((c) => c.record_type))].sort();
+
   return {
-    relations: [...new Set(columns.map((c) => c.record_type))].sort(),
+    relations,
+    base_tables: relations,
     columns,
     reserved_present: [],
     rows,
@@ -231,6 +235,7 @@ type Mutate = (dir: string, m: Manifest, db: Catalog) => void;
 /** Keeps, on both sides, only the columns both the manifest and the oracle classify. */
 function align(m: Manifest, db: Catalog) {
   m.derived_record_types = {};
+  m.internal_unprojected_tables = {};
   const key = (t: string, c: string) => `${t}.${c}`;
 
   const inOracle = new Set(
@@ -260,6 +265,7 @@ function align(m: Manifest, db: Catalog) {
     inManifest.has(key(r.record_type, r.field_key)),
   );
   db.relations = [...new Set(db.columns.map((c) => c.record_type))].sort();
+  db.base_tables = db.relations;
 }
 
 /** Runs the gate's checks on a temp copy of the files it reads. */
