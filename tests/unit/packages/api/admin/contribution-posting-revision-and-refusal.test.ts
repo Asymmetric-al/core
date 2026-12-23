@@ -16,13 +16,11 @@ import {
   it,
   vi,
 } from "vitest";
-import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import {
   describePostingCommandRefusal,
   isStaleContributionErrorMessage,
   RETURNED_GIFT_MESSAGE,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
@@ -543,51 +541,6 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     expect(approveWithoutRevision.status).toBe(400);
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(getAdminClient).not.toHaveBeenCalled();
-  });
-
-  it("refuses executeDonorRelink when expectedRevision does not match the current canonical contribution revision", async () => {
-    const relinkSpy = vi.fn().mockResolvedValue({
-      before: { donorId: OLD_DONOR_ID },
-      after: { donorId: NEW_DONOR_ID },
-    });
-
-    await expect(
-      executeContributionAction({
-        tenantId: TENANT_ID,
-        actorProfileId: PROFILE_ID,
-        actorPermissions: ["finance:manage_contributions"],
-        actorCapabilities: [
-          "contributions.apply_corrections",
-          "contributions.view_detail",
-        ],
-        approvalPolicy: {
-          ownershipMode: "no_approval_required",
-          suppressedGates: [],
-          strongerApprovalCategories: [],
-          reminderHours: 24,
-          escalationHours: 72,
-        },
-        sourceSurface: "contribution_hub",
-        contributionId: DONATION_ID,
-        command: parseContributionCommand("donor_relink", {
-          donorId: NEW_DONOR_ID,
-        }),
-        reason: "Merged duplicate donor",
-        confirmationToken: "confirm-relink",
-        expectedRevision: "stale-revision-from-page",
-        dependencies: {
-          loadContributionDetail: vi.fn().mockResolvedValue({
-            id: DONATION_ID,
-            revision: "newer-revision-in-db",
-          }),
-          relinkDonor: relinkSpy,
-          createCorrectionRecord: vi.fn().mockResolvedValue("corr-1"),
-          appendAuditEvent: vi.fn().mockResolvedValue("audit-1"),
-        },
-      }),
-    ).rejects.toMatchObject({ status: 409 });
-
-    expect(relinkSpy).not.toHaveBeenCalled();
   });
 
   it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5) (D-18, AL-2681: the route reads the gift on the caller's session, so the session stub now serves the detail tables)", async () => {

@@ -396,7 +396,7 @@ export async function withServerBoundToLoopbackLiteral(
     {
       detached: true,
       env: {
-        ...appServerEnv(["VERCEL_ENV", "EXPOSE_TESTING_API"]),
+        ...appServerEnv(["EXPOSE_TESTING_API"]),
         NODE_ENV: "production",
       },
       stdio: "ignore",
