@@ -19,6 +19,7 @@ import {
   ACCOUNTING_QUERY_KEY,
   BOOKS_QUERY_KEY,
   changeBooks,
+  isNotAllowed,
   loadBooks,
 } from "./accounting-api";
 import { BooksForm } from "./books-form";
@@ -33,8 +34,13 @@ import { Day, Moment } from "./moment";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
-import { BOOKS_REFUSED } from "@asym/api/admin/accounting/answer";
+import {
+  BOOKS_OVERTAKEN,
+  BOOKS_REFUSED,
+  booksAnswersSchema,
+} from "@asym/api/admin/accounting/answer";
 import type { BooksChange } from "./accounting-api";
+import type { Deciding } from "./books-preparation";
 import type {
   AccountingBooks,
   AccountingBooksAnswer,
@@ -48,34 +54,62 @@ export const useBooks = (started: boolean) =>
     retry: false,
   });
 
-const TITLES: Record<BooksChange["action"], { refused: string; lost: string }> =
-  {
-    prepare: {
-      refused: "The preparation wasn’t saved",
-      lost: "We don’t know if the preparation was saved",
-    },
-    abandon: {
-      refused: "The preparation wasn’t abandoned",
-      lost: "We don’t know if the preparation was abandoned",
-    },
-    approve: {
-      refused: "The books didn’t start",
-      lost: "We don’t know if the books started",
-    },
-  };
+const TITLES: Record<
+  BooksChange["action"],
+  { refused: string; lost: string; saved: string }
+> = {
+  prepare: {
+    refused: "Your preparation wasn’t saved",
+    lost: "We don’t know if the preparation was saved",
+    saved: "Your preparation was saved",
+  },
+  abandon: {
+    refused: "Your request to abandon the preparation wasn’t used",
+    lost: "We don’t know if the preparation was abandoned",
+    saved: "The preparation was abandoned",
+  },
+  approve: {
+    refused: "Your approval wasn’t used",
+    lost: "We don’t know if the books started",
+    saved: "The books started, and Asym keeps them now",
+  },
+};
 
-function hasMovedOn({ action, body }: BooksChange, books: AccountingBooks) {
-  const [latest] = books.preparations;
+const NOT_ALLOWED =
+  "Your active assignment can’t do this. Ask an administrator of this organization.";
 
+type Fate = "stored" | "overtaken" | "unknown";
+
+function fateOf({ action, body }: BooksChange, books: AccountingBooks): Fate {
   if (action === "prepare") {
-    return (latest?.preparation ?? 0) > body.expectedPreparation;
+    const next = books.preparations.find(
+      ({ preparation }) => preparation === body.expectedPreparation + 1,
+    );
+
+    if (!next) {
+      return "unknown";
+    }
+
+    return JSON.stringify(booksAnswersSchema.parse(next.answers)) ===
+      JSON.stringify(booksAnswersSchema.parse(body.answers))
+      ? "stored"
+      : "overtaken";
   }
 
-  return books.preparations.some(
-    ({ preparation, decision }) =>
-      preparation === body.preparation && decision !== null,
-  );
+  const decision = books.preparations.find(
+    ({ preparation }) => preparation === body.preparation,
+  )?.decision;
+
+  if (!decision) {
+    return "unknown";
+  }
+
+  return decision.outcome === DECIDED[action] && decision.reason === body.reason
+    ? "stored"
+    : "overtaken";
 }
+
+const DECIDED = { approve: "approved", abandon: "abandoned" } as const;
 
 function useChangeBooks(
   heading: RefObject<HTMLHeadingElement | null>,
@@ -100,7 +134,6 @@ function useChangeBooks(
       return changeBooks(change, attempt.current.id);
     },
     onSuccess: async () => {
-      attempt.current = { id: "", content: "" };
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
       finish();
     },
@@ -114,7 +147,10 @@ function useChangeBooks(
       const latest =
         queryClient.getQueryData<AccountingBooksAnswer>(BOOKS_QUERY_KEY);
 
-      if (latest?.state === "found" && hasMovedOn(change, latest.books)) {
+      if (
+        latest?.state === "found" &&
+        fateOf(change, latest.books) !== "unknown"
+      ) {
         finish();
       }
     },
@@ -131,20 +167,38 @@ function ChangeProblem({
   books: AccountingBooks;
 }) {
   const lost = isUnknownOutcome(error);
+  const fate = fateOf(change, books);
 
-  if (lost && hasMovedOn(change, books)) {
+  if (lost && fate === "stored") {
     return null;
   }
 
   const { refused, lost: unknown } = TITLES[change.action];
+  const said = isNotAllowed(error) ? NOT_ALLOWED : error.message;
 
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
       <AlertTitle className="line-clamp-none">
-        {lost ? unknown : refused}
+        {lost && fate === "unknown" ? unknown : refused}
       </AlertTitle>
-      <AlertDescription>{error.message}</AlertDescription>
+      <AlertDescription>
+        {fate === "unknown" ? said : BOOKS_OVERTAKEN}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function SavedUnseen({ change }: { change: BooksChange }) {
+  return (
+    <Alert role="status">
+      <CircleCheck aria-hidden="true" />
+      <AlertTitle className="line-clamp-none">
+        {TITLES[change.action].saved}
+      </AlertTitle>
+      <AlertDescription>
+        This page couldn’t load the change, so what you see below is older.
+      </AlertDescription>
     </Alert>
   );
 }
@@ -174,7 +228,7 @@ function Started({ books }: { books: AccountingBooks }) {
         <Alert role="note">
           <AlertCircle aria-hidden="true" />
           <AlertTitle className="line-clamp-none">
-            Asym holds gifts for this legal entity
+            Asym holds gifts dated before the opening
           </AlertTitle>
           <AlertDescription>
             The books opened at zero, so the opening includes none of them.
@@ -195,18 +249,12 @@ function NothingChosen({
   onPrepare: () => void;
 }) {
   if (books.refusal) {
-    return (
+    return canManage ? (
       <div className="flex flex-col gap-6">
-        <Alert role="note">
-          <AlertCircle aria-hidden="true" />
-          <AlertTitle className="line-clamp-none">
-            Asym can’t start books for this legal entity yet
-          </AlertTitle>
-          <AlertDescription>{BOOKS_REFUSED[books.refusal]}</AlertDescription>
-        </Alert>
+        <p className="text-sm">{BOOKS_REFUSED[books.refusal]}</p>
         <EarlierRecords found={books.earlierActivity} />
       </div>
-    );
+    ) : null;
   }
 
   return (
@@ -241,11 +289,23 @@ function BooksContent({
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const [preparing, setPreparing] = useState(false);
-  const change = useChangeBooks(heading, () => setPreparing(false));
+
+  const [deciding, setDeciding] = useState<{
+    preparation: number;
+    how: Deciding;
+  } | null>(null);
+
+  const close = () => {
+    setPreparing(false);
+    setDeciding(null);
+  };
+
+  const change = useChangeBooks(heading, close);
   const [latest] = books.preparations;
   const open = latest && latest.decision === null ? latest : null;
 
   const leave = () => {
+    close();
     change.reset();
     heading.current?.focus();
   };
@@ -257,6 +317,12 @@ function BooksContent({
         change={change.variables}
         books={books}
       />
+    ) : null;
+
+  const savedUnseen =
+    change.status === "success" &&
+    fateOf(change.variables, books) === "unknown" ? (
+      <SavedUnseen change={change.variables} />
     ) : null;
 
   const past = (
@@ -286,9 +352,17 @@ function BooksContent({
           preparation={open}
           canManage={canManage}
           pending={change.isPending}
+          deciding={
+            deciding?.preparation === open.preparation ? deciding.how : null
+          }
+          onDeciding={(how) => {
+            change.reset();
+            setDeciding({ preparation: open.preparation, how });
+          }}
           onChange={(next) => change.mutate(next)}
           onLeave={leave}
         >
+          {savedUnseen}
           {problem}
         </OpenPreparation>
         {past}
@@ -297,7 +371,12 @@ function BooksContent({
   }
 
   if (books.state === "external") {
-    return problem;
+    return (
+      <>
+        {problem}
+        {past}
+      </>
+    );
   }
 
   return (
@@ -309,16 +388,14 @@ function BooksContent({
             books={books}
             pending={change.isPending}
             onPrepare={(next) => change.mutate(next)}
-            onCancel={() => {
-              setPreparing(false);
-              leave();
-            }}
+            onCancel={leave}
           >
             {problem}
           </BooksForm>
         </>
       ) : (
         <>
+          {savedUnseen}
           {problem}
           <NothingChosen
             books={books}

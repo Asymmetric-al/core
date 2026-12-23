@@ -34,12 +34,13 @@ import {
   giftIntake,
   giftOf,
   pay,
+  paymentIntent,
   pidOf,
   role,
   seedTwoTenants,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
+import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
 
 type Org = Omit<OneEntityOrg, "tenant"> & { tenant: string };
@@ -311,6 +312,10 @@ export const NATIVE_POLICY = {
   native_books: { ...NATIVE, operations_in_usd: "confirmed" },
 };
 
+export const LAST_OPENING = `${YEAR - 1}-01-01`;
+
+export const AFTER_NEXT_OPENING = `${YEAR + 2}-01-01`;
+
 export const ANSWERS = {
   outside_books: "none",
   basis: "accrual",
@@ -565,15 +570,20 @@ export async function insertOutsideBooks(
   );
 }
 
-export async function postGift(db: Client, org: Org, donor: string) {
+export async function postGift(
+  db: Client,
+  org: Pick<Org, "tenant" | "entity">,
+  donor: string,
+  date = OPENING,
+) {
   await role(db, null);
   const gift = randomUUID();
   await db.query(
     `INSERT INTO public.posted_gifts
        (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
         amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode)
-     VALUES ($1, $2, $3, 'manual', $4, $5, 5000, 0, 'usd', '2026-03-15', 'eligible', 'human')`,
-    [gift, org.tenant, `manual:${gift}`, donor, org.entity],
+     VALUES ($1, $2, $3, 'manual', $4, $5, 5000, 0, 'usd', $6, 'eligible', 'human')`,
+    [gift, org.tenant, `manual:${gift}`, donor, org.entity, date],
   );
 }
 
@@ -629,6 +639,36 @@ export async function withTwoBookSessions(
   });
 }
 
+export async function startSetup(
+  db: Client,
+  tenant: string,
+  entity: string,
+  who: Staff,
+) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.accounting_roots
+       (tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id)
+     VALUES ($1, $2, gen_random_uuid(), $3, $4)`,
+    [tenant, entity, who.user, who.assignment],
+  );
+}
+
+export async function startedSide(
+  db: Client,
+): Promise<{ org: Org; side: Side; other: Side }> {
+  const { A, B } = await seedTwoTenants(db);
+  const finance = await staff(db, A, "finance");
+  await grantAllEntities(db, finance);
+  await startSetup(db, A.tenant, A.entity, finance);
+
+  return {
+    org: { tenant: A.tenant, entity: A.entity, finance },
+    side: A,
+    other: B,
+  };
+}
+
 export async function withGiftOnItsWay(
   db: Client,
   committed: CommittedFixtures,
@@ -641,20 +681,12 @@ export async function withGiftOnItsWay(
 ) {
   await withTwoSessions(async (books, giving) => {
     await db.query("BEGIN");
-    const { A, B } = await seedTwoTenants(db);
-    const finance = await staff(db, A, "finance");
+    const { org, side: A, other: B } = await startedSide(db);
     const poster = await staff(db, A, "admin");
-    const org = { tenant: A.tenant, entity: A.entity, finance };
-    await grantAllEntities(db, finance);
+    await role(db, null);
     await db.query(
       "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
       [A.entity],
-    );
-    await db.query(
-      `INSERT INTO public.accounting_roots
-         (tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id)
-       VALUES ($1, $2, gen_random_uuid(), $3, $4)`,
-      [A.tenant, A.entity, finance.user, finance.assignment],
     );
     const email = `${randomUUID()}@example.test`;
     const donor = await existingDonor(db, A, { name: "Ada Giver", email });
@@ -668,7 +700,7 @@ export async function withGiftOnItsWay(
     await role(db, null);
     await db.query("COMMIT");
     committed.tenants.push(A.tenant, B.tenant);
-    committed.users.push(finance.user, poster.user);
+    committed.users.push(org.finance.user, poster.user);
     await books.query("BEGIN");
     await giving.query("BEGIN");
     const kit = postingKit(giving);
@@ -677,7 +709,13 @@ export async function withGiftOnItsWay(
       books,
       giving,
       postTheGift: async () => {
-        const { pi } = await pay(giving, intake);
+        const { pi } = await pay(
+          giving,
+          intake,
+          paymentIntent(),
+          Math.floor(Date.now() / 1000),
+        );
+
         const staged = readStagedGift(await giftOf(giving, intake.donationId));
 
         const posted = await kit.approve({

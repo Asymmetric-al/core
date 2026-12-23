@@ -34,7 +34,7 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import type { ReactNode, Ref, SubmitEvent } from "react";
 
 import {
   QUESTIONS,
@@ -73,19 +73,20 @@ const FIELD_NAMES: Record<FieldName, string> = {
   attested: "Your statement",
 };
 
+export const focusSoon = (target: { current: HTMLElement | null }) =>
+  requestAnimationFrame(() => target.current?.focus());
+
 export function ProblemSummary({
+  ref,
   title,
   problems,
 }: {
+  ref: Ref<HTMLDivElement>;
   title: string;
   problems: readonly ShownProblem[];
 }) {
   return (
-    <Alert
-      ref={(element) => element?.focus()}
-      tabIndex={-1}
-      variant="destructive"
-    >
+    <Alert ref={ref} tabIndex={-1} variant="destructive">
       <AlertCircle aria-hidden="true" />
       <AlertTitle className="line-clamp-none">{title}</AlertTitle>
       <AlertDescription>
@@ -308,15 +309,16 @@ export function BooksForm({
   children?: ReactNode;
 }) {
   const id = useId();
-  const attempts = useRef(0);
+  const summary = useRef<HTMLDivElement>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [firstMonth, setFirstMonth] = useState<number | null>(null);
   const [openingDate, setOpeningDate] = useState<string>();
-  const [attested, setAttested] = useState(false);
-  const [checked, setChecked] = useState(0);
+  const [ticked, setTicked] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
+  const attested = ticked === books.attestation.sha256;
 
   const now = problemsOf(answers, firstMonth, openingDate, attested);
-  const problems = checked > 0 ? now : [];
+  const problems = checked ? now : [];
 
   const messageOf = (field: FieldName) =>
     problems.find((problem) => problem.field === field)?.message;
@@ -340,9 +342,9 @@ export function BooksForm({
       openingDate,
     });
 
-    if (now.length > 0 || !given.success) {
-      attempts.current += 1;
-      setChecked(attempts.current);
+    if (now.length > 0 || !given.success || ticked === null) {
+      setChecked(true);
+      focusSoon(summary);
 
       return;
     }
@@ -354,7 +356,7 @@ export function BooksForm({
         answers: given.data,
         expectedPreparation: books.preparations[0]?.preparation ?? 0,
         attested: true,
-        attestationSha256: books.attestation.sha256,
+        attestationSha256: ticked,
       },
     });
   };
@@ -363,7 +365,7 @@ export function BooksForm({
     <form noValidate onSubmit={submit} className="flex flex-col gap-6">
       {problems.length > 0 ? (
         <ProblemSummary
-          key={checked}
+          ref={summary}
           title="These books can’t be prepared yet"
           problems={problems.map(({ field, message }) => ({
             id: `${id}-${field}`,
@@ -381,7 +383,7 @@ export function BooksForm({
           value={answers[question]}
           onChange={(value) => {
             setAnswers((current) => ({ ...current, [question]: value }));
-            setAttested(false);
+            setTicked(null);
           }}
           problem={stopOf(question)}
         />
@@ -392,7 +394,7 @@ export function BooksForm({
         onChange={(month) => {
           setFirstMonth(month);
           setOpeningDate(undefined);
-          setAttested(false);
+          setTicked(null);
         }}
         problem={messageOf("firstMonth")}
       />
@@ -408,7 +410,7 @@ export function BooksForm({
           value={openingDate}
           onChange={(date) => {
             setOpeningDate(date);
-            setAttested(false);
+            setTicked(null);
           }}
           problem={messageOf("openingDate")}
         />
@@ -416,7 +418,7 @@ export function BooksForm({
       <TickBox
         id={`${id}-attested`}
         checked={attested}
-        onChange={setAttested}
+        onChange={(tick) => setTicked(tick ? books.attestation.sha256 : null)}
         problem={messageOf("attested")}
       >
         {books.attestation.text}

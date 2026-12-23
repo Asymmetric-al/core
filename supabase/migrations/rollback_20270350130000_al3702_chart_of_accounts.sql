@@ -148,6 +148,10 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'reason_too_long');
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended(v_ctx.tenant_id::TEXT, 2896)
+  );
+
   v_problem := (private.native_books_waiting_for(
     v_ctx.tenant_id, v_entity, p_preparation, v_ctx.actor_id))[1];
 
@@ -571,9 +575,11 @@ BEGIN
       'releases', 'none', 'books', 'none'
     ),
     'limits', pg_catalog.jsonb_build_array(
-      'no_move_from_native_books_yet', 'no_year_close_with_cash_or_checks_yet'
+      'no_move_from_native_books_yet', 'no_year_close_with_offline_gifts_yet'
     ),
-    'attestation', private.native_books_attestation()
+    'attestation', private.native_books_attestation(),
+    'acceptance', 'I have the authority to approve this for our organization. I confirm that '
+      'the statement above is true, and I approve that these books open at zero on that date.'
   )::TEXT;
 END;
 $$;

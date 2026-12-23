@@ -33,7 +33,7 @@ DROP FUNCTION private.native_books_waiting_for(UUID, UUID, BIGINT, UUID);
 DROP FUNCTION private.native_books_refusal(UUID, UUID);
 DROP FUNCTION private.native_books_opening(UUID, JSONB);
 DROP FUNCTION private.native_books_attestation();
-DROP FUNCTION private.accounting_earlier_activity(UUID, UUID);
+DROP FUNCTION private.accounting_earlier_activity(UUID, UUID, DATE);
 DROP FUNCTION private.native_books_can_start(UUID, UUID);
 DROP FUNCTION private.accounting_books_state(UUID, UUID);
 DROP TABLE private.accounting_destinations;

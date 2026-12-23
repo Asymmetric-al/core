@@ -74,6 +74,16 @@ export function isNoAccess(error: Error | null) {
   );
 }
 
+const codedSchema = z.object({ code: z.string() });
+
+export function isNotAllowed(error: Error) {
+  return (
+    error instanceof RefusedWriteError &&
+    error.status === 403 &&
+    !codedSchema.safeParse(error.payload).success
+  );
+}
+
 const POLICY_ROUTE = `${ROUTE}/policy`;
 
 export const policyQueryKey = (choices: PolicyChoices | null) =>
@@ -169,19 +179,19 @@ const BOOKS_CHANGES: Record<
 > = {
   prepare: {
     route: BOOKS_ROUTE,
-    refused: "The preparation wasn’t saved.",
+    refused: "Your preparation wasn’t saved.",
     unknown:
       "We couldn’t tell whether the preparation was saved. You can try again: it won’t be saved twice.",
   },
   abandon: {
     route: `${BOOKS_ROUTE}/abandon`,
-    refused: "The preparation wasn’t abandoned.",
+    refused: "Your request to abandon it wasn’t used.",
     unknown:
       "We couldn’t tell whether the preparation was abandoned. You can try again: it won’t be abandoned twice.",
   },
   approve: {
     route: `${BOOKS_ROUTE}/approve`,
-    refused: "The books didn’t start.",
+    refused: "Your approval wasn’t used.",
     unknown:
       "We couldn’t tell whether the books started. You can try again: they won’t start twice.",
   },

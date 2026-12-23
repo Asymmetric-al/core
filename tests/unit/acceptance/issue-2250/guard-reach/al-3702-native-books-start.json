@@ -4,7 +4,7 @@
   ],
   "entries": [
     "private.accounting_books_state(uuid,uuid) EXECUTE",
-    "private.accounting_earlier_activity(uuid,uuid) EXECUTE",
+    "private.accounting_earlier_activity(uuid,uuid,date) EXECUTE",
     "private.native_books_attestation() EXECUTE",
     "private.native_books_can_start(uuid,uuid) EXECUTE",
     "private.native_books_opening(uuid,jsonb) EXECUTE",

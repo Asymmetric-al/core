@@ -129,7 +129,9 @@ and 6.1.
       for one that has gifts in Core and never kept books, and for one starting from
       nothing. The organization's accountant or finance authority approves. Until
       group 10 ships, carry amounts owed to vendors at the opening in an ordinary
-      accrued-expenses account, with the list of unpaid bills as evidence.
+      accrued-expenses account, with the list of unpaid bills as evidence. The first
+      slice of 1.2 offers only the first day of the present or the next fiscal year as
+      the opening date. The approver chooses here how often restrictions are released.
 - [ ] 6.2 Book once each: a payout that spans the opening, a refund of an earlier
       gift, a gift staged before the opening and approved after it, and a gift dated
       after the opening date that Giving posted before the opening was approved.

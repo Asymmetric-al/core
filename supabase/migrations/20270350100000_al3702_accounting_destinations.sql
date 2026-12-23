@@ -18,7 +18,14 @@
 --    all. It answers no. The slice that makes the books usable replaces it.
 -- 5. private.accounting_earlier_activity(...): what Core already holds for the
 --    entity. Any gift counts, posted or not, test payments included, unless its
---    payment was never made; one that names no entity counts for every entity.
+--    payment was never made. Money that Core knows was collected but holds for
+--    staff to decide counts as a gift, whatever they decided: a payment case that
+--    reports received money, a recurring invoice case with money paid, and a
+--    successful payment that Core applied to a gift it left unpaid. That agrees
+--    with the rule for a paid gift in private.compare_bound_payment. One that
+--    names no entity counts for every entity. Each case and event read uses an
+--    index that starts with the tenant. The events are read last, only when
+--    nothing else was found, and only for successful and cancelled payments.
 --    Core has no table yet for deposits, Field Accounts or accounting releases.
 --    The slice that adds one adds it here.
 -- 6. private.native_books_opening(...): checks the answers against a closed
@@ -27,7 +34,9 @@
 --    preparation, and that is all.
 -- 7. private.native_books_refusal(...) and private.native_books_waiting_for(...):
 --    why the entity cannot open from nothing, and what an open preparation still
---    waits for, in the order approval answers.
+--    waits for, in the order approval answers. Only prepare_native_books checks
+--    that the opening is the start of this fiscal year or the next one: a
+--    preparation still counts after the year turns.
 -- 8. Four human commands with their public wrappers. read_accounting_books
 --    needs accounting.view; prepare_native_books, abandon_native_books and
 --    approve_native_books need accounting.manage_setup, which finance staff and
@@ -38,11 +47,14 @@
 -- Expand only: nothing is backfilled and no existing row changes.
 --
 -- Locks. A command locks, in this order: the tenant row FOR SHARE, the caller's
--- assignment FOR SHARE, then the advisory lock accounting_books:<tenant>. The
--- foreign keys then take KEY SHARE on the accounting root. Giving takes none of
--- these beyond KEY SHARE on the tenant, so a gift never waits for accounting. A
--- gift that commits first stops the approval. One that commits after it is
--- outside the zero opening, and read_accounting_books says that Core holds it.
+-- assignment FOR SHARE, then the advisory lock accounting_books:<tenant>.
+-- Approval then takes the shared lock of the organization's approval policy (key
+-- 2896, 20270268020000), so it follows a policy that is being saved, and a
+-- policy waits for an approval that has begun. The foreign keys then take KEY
+-- SHARE on the accounting root. Giving takes none of these beyond KEY SHARE on
+-- the tenant, so a gift never waits for accounting. A gift that commits first
+-- stops the approval. One that commits after it is outside the zero opening, and
+-- read_accounting_books says so when that gift is dated before the opening.
 -- This file itself takes SHARE ROW EXCLUSIVE on public.tenants and
 -- public.accounting_roots while the empty tables are created. lock_timeout =
 -- '5s' stops rather than queue behind traffic.
@@ -245,7 +257,7 @@ ALTER TABLE private.accounting_destinations
   ENABLE ALWAYS TRIGGER accounting_destinations_no_truncate;
 
 COMMENT ON TABLE private.accounting_destinations IS
-  'Where a Legal Entity''s books are kept: one dated line per entity, each row in force until the next one starts. No row means Not managed in Core (AL-3702).';
+  'Where a Legal Entity''s books are kept: one dated line per entity, each row in force until the next one starts. A row is written only when its start is final: a replacement that is still scheduled stays in its own approval record until then. No row means Not managed in Core (AL-3702).';
 
 CREATE FUNCTION private.accounting_books_state(
   p_tenant_id UUID,
@@ -300,15 +312,22 @@ REVOKE ALL ON FUNCTION private.native_books_can_start(UUID, UUID)
 GRANT EXECUTE ON FUNCTION private.native_books_can_start(UUID, UUID) TO tenant_guard;
 
 COMMENT ON FUNCTION private.native_books_can_start(UUID, UUID) IS
-  'Whether a Legal Entity may start Native books. No, until Core has the entries, periods, close and reports to keep them, the confirmed policy covers U.S. dollars and field offices, and nothing from a restore is unresolved. The slice that delivers those replaces this function (AL-3702).';
+  'Whether a Legal Entity may start Native books. No, until Core has the entries, periods, close and reports to keep them, the confirmed policy covers U.S. dollars and field offices, and nothing from a restore is unresolved. The slice that delivers those replaces this function. Before the answer becomes yes, approve_native_books must release gifts dated on or after the opening date instead of refusing them, and must take the approver''s choice of how often releases are made (AL-3702).';
 
-CREATE FUNCTION private.accounting_earlier_activity(p_tenant_id UUID, p_legal_entity_id UUID)
+CREATE FUNCTION private.accounting_earlier_activity(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_dated_before DATE
+)
 RETURNS TEXT[]
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_before DATE := COALESCE(p_dated_before, 'infinity'::DATE);
+  v_zone TEXT;
 BEGIN
   IF p_tenant_id IS NULL OR p_tenant_id::TEXT IS DISTINCT FROM
      pg_catalog.current_setting('app.current_tenant_id', TRUE) THEN
@@ -316,22 +335,71 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  SELECT le.tax_time_zone INTO v_zone
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = p_tenant_id AND le.id = p_legal_entity_id;
+  v_zone := COALESCE(v_zone, 'UTC');
+
   RETURN ARRAY(
     SELECT k.kind
       FROM (VALUES
         (1, 'gifts', EXISTS (
            SELECT 1 FROM public.posted_gifts AS g
-            WHERE g.tenant_id = p_tenant_id AND g.legal_entity_id = p_legal_entity_id
+            WHERE g.tenant_id = p_tenant_id
+              AND g.legal_entity_id = p_legal_entity_id
+              AND g.gift_date < v_before
          ) OR EXISTS (
            SELECT 1 FROM public.staged_gifts AS s
             WHERE s.tenant_id = p_tenant_id
               AND COALESCE(s.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
               AND s.status <> 'failed'
+              AND COALESCE(s.gift_date,
+                    (COALESCE(s.paid_at, s.created_at) AT TIME ZONE v_zone)::DATE) < v_before
          ) OR EXISTS (
            SELECT 1 FROM public.donations AS d
             WHERE d.tenant_id = p_tenant_id
               AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
               AND COALESCE(d.status, '') NOT IN ('pending', 'failed', 'abandoned')
+              AND d.gift_date < v_before
+         ) OR EXISTS (
+           -- A case found by the comparison with the provider reports money
+           -- received, except the one that says the provider has no payment.
+           SELECT 1
+             FROM public.payment_event_cases AS c
+             LEFT JOIN public.stripe_connect_events AS e
+               ON e.tenant_id = c.tenant_id AND e.id = c.event_id
+            WHERE c.tenant_id = p_tenant_id
+              AND COALESCE(c.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+              AND CASE c.provenance
+                    WHEN 'event' THEN e.event_type = 'payment_intent.succeeded'
+                    ELSE c.kind <> 'effect_missing_at_provider'
+                  END
+              AND (COALESCE(e.event_created_at, c.created_at) AT TIME ZONE v_zone)::DATE < v_before
+         ) OR EXISTS (
+           SELECT 1
+             FROM public.recurring_invoice_cases AS c
+             JOIN public.recurring_invoices AS i
+               ON i.tenant_id = c.tenant_id AND i.id = c.inv_row_id
+             JOIN public.recurring_groups AS r
+               ON r.tenant_id = i.tenant_id AND r.id = i.group_id
+             JOIN public.stripe_connect_events AS e
+               ON e.tenant_id = c.tenant_id AND e.id = c.event_id
+            WHERE c.tenant_id = p_tenant_id
+              AND c.paid_cents > 0
+              AND r.legal_entity_id = p_legal_entity_id
+              AND (e.event_created_at AT TIME ZONE v_zone)::DATE < v_before
+         ) OR EXISTS (
+           SELECT 1
+             FROM public.stripe_connect_events AS e
+             LEFT JOIN public.donations AS d
+               ON d.tenant_id = e.tenant_id
+              AND d.id = (e.processing_outcome ->> 'donation_id')::UUID
+            WHERE e.tenant_id = p_tenant_id
+              AND e.event_type = 'payment_intent.succeeded'
+              AND e.processing_status = 'processed'
+              AND e.processing_outcome ->> 'effect' = 'succeeded'
+              AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+              AND (e.event_created_at AT TIME ZONE v_zone)::DATE < v_before
          )),
         (2, 'books', EXISTS (
            SELECT 1 FROM private.accounting_destinations AS b
@@ -344,10 +412,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION private.accounting_earlier_activity(UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.accounting_earlier_activity(UUID, UUID)
+ALTER FUNCTION private.accounting_earlier_activity(UUID, UUID, DATE) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_earlier_activity(UUID, UUID, DATE)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.accounting_earlier_activity(UUID, UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.accounting_earlier_activity(UUID, UUID, DATE) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_earlier_activity(UUID, UUID, DATE) IS
+  'Which kinds of activity Core already holds for a Legal Entity of the entered organization, never a row. With a date, only gifts dated before it count (AL-3702).';
 
 CREATE FUNCTION private.native_books_attestation()
 RETURNS TEXT
@@ -356,8 +427,9 @@ IMMUTABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT 'This legal entity has no books outside Asym, and it has no money, property, debts '
-    'or other obligations to bring into its books. Its books can open at zero.';
+  SELECT 'On its opening date, this legal entity has no books outside Asym, and it has no '
+    'money, property, debts or other obligations to bring into its books. Its books can '
+    'open at zero.';
 $$;
 
 ALTER FUNCTION private.native_books_attestation() OWNER TO postgres;
@@ -433,9 +505,11 @@ BEGIN
       'releases', 'none', 'books', 'none'
     ),
     'limits', pg_catalog.jsonb_build_array(
-      'no_move_from_native_books_yet', 'no_year_close_with_cash_or_checks_yet'
+      'no_move_from_native_books_yet', 'no_year_close_with_offline_gifts_yet'
     ),
-    'attestation', private.native_books_attestation()
+    'attestation', private.native_books_attestation(),
+    'acceptance', 'I have the authority to approve this for our organization. I confirm that '
+      'the statement above is true, and I approve that these books open at zero on that date.'
   )::TEXT;
 END;
 $$;
@@ -456,7 +530,7 @@ AS $$
            WHEN b.state = 'native' THEN 'native_books_started'
            WHEN b.state = 'external' THEN 'external_books_current'
            WHEN pg_catalog.cardinality(
-             private.accounting_earlier_activity(p_tenant_id, p_legal_entity_id)) > 0
+             private.accounting_earlier_activity(p_tenant_id, p_legal_entity_id, NULL)) > 0
              THEN 'earlier_activity'
          END
     FROM private.accounting_books_state(p_tenant_id, p_legal_entity_id) AS b;
@@ -560,7 +634,13 @@ BEGIN
         FROM public.legal_entities AS le
        WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity
     ),
-    'earlier_activity', private.accounting_earlier_activity(v_ctx.tenant_id, v_entity),
+    'earlier_activity', private.accounting_earlier_activity(
+      v_ctx.tenant_id, v_entity, (
+        SELECT p.opening_date FROM private.accounting_native_preparations AS p
+         WHERE p.tenant_id = v_ctx.tenant_id
+           AND p.legal_entity_id = v_entity
+           AND p.preparation = v_books.native_preparation
+      )),
     'refusal', private.native_books_refusal(v_ctx.tenant_id, v_entity),
     'can_start', private.native_books_can_start(v_ctx.tenant_id, v_entity),
     'attestation', pg_catalog.jsonb_build_object(
@@ -631,6 +711,8 @@ DECLARE
   v_last private.accounting_native_preparations;
   v_opening RECORD;
   v_digest TEXT;
+  v_today DATE;
+  v_year_start DATE;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
 
@@ -720,6 +802,26 @@ BEGIN
 
   IF v_opening.problem IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', v_opening.problem);
+  END IF;
+
+  SELECT (pg_catalog.clock_timestamp() AT TIME ZONE COALESCE(le.tax_time_zone, 'UTC'))::DATE
+    INTO v_today
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity;
+
+  v_year_start := pg_catalog.make_date(
+    EXTRACT(YEAR FROM v_today)::INTEGER,
+    (p_answers ->> 'fiscal_year_first_month')::INTEGER, 1);
+
+  IF v_year_start > v_today THEN
+    v_year_start := (v_year_start - INTERVAL '1 year')::DATE;
+  END IF;
+
+  IF v_opening.opening_date NOT IN (
+    v_year_start, (v_year_start + INTERVAL '1 year')::DATE
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'refused', 'reason', 'opening_date_not_offered');
   ELSIF p_attested IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'attestation_missing');
   END IF;
@@ -1017,6 +1119,10 @@ BEGIN
   ELSIF pg_catalog.char_length(v_reason) > 500 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'reason_too_long');
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended(v_ctx.tenant_id::TEXT, 2896)
+  );
 
   v_problem := (private.native_books_waiting_for(
     v_ctx.tenant_id, v_entity, p_preparation, v_ctx.actor_id))[1];
