@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const builderSurface =
-  /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^(?:CONTRIBUTING\.md|README\.md|contribution-workflow\.md|cursor\.md|docs\/(?:ci\.md|ai\/(?:rules|skills|repo-groundtruth\.md)|guides\/|ops\/)|\.(?:agents|claude|cursor|codex|github)\/|scripts\/archon-factory\/pack\/|apps\/factory-console\/)/;
+  /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^(?:CONTRIBUTING\.md|README\.md|contribution-workflow\.md|cursor\.md|docs\/(?:ci\.md|ai\/(?:rules|skills|repo-groundtruth\.md)|guides\/|ops\/)|\.(?:agents|claude|cursor|codex|github)\/)/;
 
 const historical =
   /^docs\/ops\/(?:phase-(?:evidence|assessments|handoffs)|deployment-reports)\//;
@@ -126,7 +126,7 @@ function violations(contents: string) {
       beforePr.test(line) || beforePr.test(heading) || beforePr.test(preceding);
 
     const exempt =
-      /\b(?:no whole suite|none a whole suite|not a local full profile|a test runs it|never|do not|not a step|not required|only (?:on|for)|CI runs|runs in CI|production push|factory publish)\b/i.test(
+      /\b(?:no whole suite|none a whole suite|not a local full profile|a test runs it|never|do not|not a step|not required|only (?:on|for)|CI runs|runs in CI|production push)\b/i.test(
         line,
       );
 
@@ -271,7 +271,7 @@ describe("local checks before a pull request", () => {
     expect(ship).toContain("bun run ci:preflight -- --fast");
   });
 
-  it("routes both factory builder roles and the browser example to their owning checks", () => {
+  it("routes the builder role and the browser example to their owning checks", () => {
     expect(readFileSync(".codex/agents/bezalel.toml", "utf-8")).toContain(
       "docs/ci.md",
     );
