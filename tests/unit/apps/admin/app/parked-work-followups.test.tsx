@@ -424,7 +424,10 @@ function sentDecisions() {
     );
 }
 
-function parkedUntilDecided<Item>(item: Item, decisions = 1) {
+function parkedUntilDecided(
+  item: Record<string, string | number | boolean | undefined>,
+  decisions = 1,
+) {
   return Response.json({
     items: sentDecisions().length < decisions ? [item] : [],
     next: null,
