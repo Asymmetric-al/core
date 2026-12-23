@@ -366,24 +366,25 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     ).toBeNull();
   });
 
-  it.each([
-    {
-      whose: "other rules",
-      first: { choices: { refunds: SEPARATE, lostDisputes: SEPARATE } },
-      later: [],
-    },
+  it.each<{ whose: string; later: Stored[] }>([
+    { whose: "other rules", later: [] },
     {
       whose: "other rules, followed by the ones this person sent",
-      first: { choices: { refunds: SEPARATE, lostDisputes: SEPARATE } },
       later: [{ choices: START, reason: null }],
     },
   ])(
     "says that the rules weren’t confirmed when a colleague confirmed $whose and the answer never came",
-    async ({ first, later }) => {
+    async ({ later }) => {
       const view = show();
       fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
       server.write = () => {
-        server.versions = [{ ...first, reason: null }, ...later];
+        server.versions = [
+          {
+            choices: { refunds: SEPARATE, lostDisputes: SEPARATE },
+            reason: null,
+          },
+          ...later,
+        ];
 
         return Response.json({ error: "No" }, { status: 503 });
       };
