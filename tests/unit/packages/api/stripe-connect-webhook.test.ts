@@ -159,7 +159,13 @@ function fakeDatabase(
       provider_account_id: string;
       livemode: boolean;
     }[];
-    claim?: { claimed: boolean; terminal: boolean; outcome: string };
+    claim?: {
+      claimed: boolean;
+      terminal: boolean;
+      outcome: string;
+      attempt?: number;
+      provider_read_account?: string | null;
+    };
     applyError?: { code?: string; message: string };
     confirmOutcome?: string;
     seed?: StoredEvent[];
@@ -199,6 +205,7 @@ function fakeDatabase(
           terminal: false,
           outcome: "claimed",
           attempt: 1,
+          provider_read_account: mappings[0]?.provider_account_id,
         },
         error: null,
       };
@@ -617,7 +624,40 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
     });
   });
 
-  it("applies a closed event even when the closed account cannot be read", async () => {
+  it("passes no snapshot when a mapped update has no permission to read Stripe", async () => {
+    const db = fakeDatabase({
+      mappings: [
+        {
+          tenant_id: TENANT_A,
+          provider_account_id: "acct_alpha1",
+          livemode: false,
+        },
+      ],
+      claim: {
+        claimed: true,
+        terminal: false,
+        outcome: "claimed",
+        attempt: 3,
+        provider_read_account: null,
+      },
+    });
+
+    const provider = fakeProvider({}, { fail: true });
+    const { rawBody, signature } = signed(thinEvent());
+
+    const response = await handler(db, provider).POST(
+      request(rawBody, signature),
+    );
+
+    expect(provider.retrieved).toEqual([]);
+    expect(response.status).toBe(200);
+    expect(db.rpcCalls.at(-1)).toMatchObject({
+      fn: "apply_account_event",
+      args: { p_attempt: 3, p_snapshot: null },
+    });
+  });
+
+  it("applies a closed event without reading the closed account", async () => {
     const db = fakeDatabase({
       mappings: [
         {
@@ -632,11 +672,11 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       thinEvent({ type: "v2.core.account.closed" }),
     );
 
-    const res = await handler(db, fakeProvider({}, { fail: true })).POST(
-      request(rawBody, signature),
-    );
+    const provider = fakeProvider({}, { fail: true });
+    const res = await handler(db, provider).POST(request(rawBody, signature));
 
     expect(res.status).toBe(200);
+    expect(provider.retrieved).toEqual([]);
     const eventId: unknown = expect.any(String);
     expect(db.rpcCalls.at(-1)).toEqual({
       fn: "apply_account_event",
@@ -752,9 +792,8 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
     const res = await handler(db, provider).POST(request(rawBody, signature));
     expect(res.status).toBe(200);
     expect(db.stored[0]).toMatchObject({ tenant_id: null, livemode: true });
-    expect(db.rpcCalls.map((c) => c.fn)).toEqual([
-      "confirm_payment_account_onboarding",
-    ]);
+    expect(provider.retrieved).toEqual([]);
+    expect(db.rpcCalls).toEqual([]);
   });
 
   it("admits originless signed POST to /api/webhooks/stripe-connect through the admin proxy", async () => {

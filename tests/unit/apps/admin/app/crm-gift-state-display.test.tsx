@@ -1,0 +1,238 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { GiftHistoryRows } from "../../../../../apps/admin/app/(app)/crm/gift-history-rows";
+import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
+import { crmRecordDetailSchema } from "../../../../../packages/database/hooks/crm-record-detail-schema";
+
+import type { BuildCrmGiftHistoryRowInput } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
+import type { CrmGiftHistoryRow } from "@asym/database/types";
+
+const STARTED = "2026-12-22T12:00:00.000Z";
+
+function gift({
+  staged = { status: "needs_review", giftDate: null },
+  worker = null,
+  amount = 5000,
+  ...overrides
+}: {
+  staged?: { status: string; giftDate: string | null };
+  worker?: string | null;
+  amount?: number;
+} & Pick<
+  Partial<BuildCrmGiftHistoryRowInput>,
+  "dispute" | "isPostedLineBasedGift" | "isLineBasedGift"
+>) {
+  return buildCrmGiftHistoryRow({
+    donation: {
+      id: "gift-1",
+      donor_id: "donor-1",
+      missionary_id: worker ? "worker-1" : null,
+      fund_id: worker ? null : "fund-1",
+      amount,
+      currency: "usd",
+      status: "completed",
+      intake_format: overrides.isLineBasedGift === false ? null : "line_based",
+      gift_date: STARTED,
+      refund_amount: 0,
+      refunded_at: null,
+      created_at: STARTED,
+      updated_at: STARTED,
+    },
+    donor: { id: "donor-1", name: "Ada Giver", email: "ada@example.invalid" },
+    fund: worker ? null : { id: "fund-1", name: "General Fund" },
+    missionary: worker ? { id: "worker-1", display_name: worker } : null,
+    refundBasis: { originalAmountCents: 5000 },
+    isLineBasedGift: true,
+    stagedGift: {
+      id: "staged-1",
+      status: staged.status,
+      receipt_status: "pending",
+      crm_post_status: null,
+      gift_date: staged.giftDate,
+    },
+    ...overrides,
+  });
+}
+
+function rowOf(row: CrmGiftHistoryRow) {
+  const view = render(
+    <GiftHistoryRows
+      giftRows={[row]}
+      onOpenGift={vi.fn<() => void>()}
+      onPinRowAction={vi.fn<() => void>()}
+      onRunOperation={vi.fn<() => void>()}
+      tablePreferences={undefined}
+      viewSettings={{
+        columns: { designation: true, statusLine: true },
+        filtersSort: {
+          sortField: "giftDate",
+          sortDirection: "desc",
+          paymentStatus: "all",
+          issue: "all",
+        },
+      }}
+    />,
+  );
+
+  return within(view.getByRole("listitem"));
+}
+
+const describedBy = (button: HTMLElement) =>
+  (button.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+    .join(" | ");
+
+const POSTED = { status: "posted", giftDate: "2026-12-21" };
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () => {
+  it("a paid gift under review says Needs review, no date yet and no receipt due yet (red: a plain received gift)", () => {
+    const row = rowOf(gift({}));
+
+    expect(row.getByText("Needs review")).toBeTruthy();
+    expect(row.getByText("No gift date yet")).toBeTruthy();
+    expect(row.getByText("Started Dec 22, 2026")).toBeTruthy();
+    expect(row.getByText("Receipt not yet due")).toBeTruthy();
+    expect(row.queryByText(/queued/i)).toBeNull();
+
+    expect(
+      describedBy(row.getByRole("button", { name: /^Open gift detail/ })),
+    ).toMatch(/Needs review.*No gift date yet.*Started Dec 22, 2026/);
+  });
+
+  it("a gift that is ready to post says so under its own date", () => {
+    const row = rowOf(
+      gift({ staged: { status: "ready_to_post", giftDate: "2026-12-22" } }),
+    );
+
+    expect(row.getByText("Ready to post")).toBeTruthy();
+    expect(row.getByText("Dec 22, 2026")).toBeTruthy();
+    expect(row.queryByText("No gift date yet")).toBeNull();
+  });
+
+  it("a posted gift needs no payment badge, and a posted gift that lost everything reads Reversed with no receipt due", () => {
+    const posted = rowOf(gift({ staged: POSTED, isPostedLineBasedGift: true }));
+
+    expect(posted.queryByText("Needs review")).toBeNull();
+    expect(posted.queryByText("Completed")).toBeNull();
+    cleanup();
+
+    const lost = rowOf(
+      gift({ staged: POSTED, isPostedLineBasedGift: true, amount: 0 }),
+    );
+
+    expect(lost.getByText("Reversed")).toBeTruthy();
+    expect(lost.getByText("Receipt not due")).toBeTruthy();
+  });
+
+  it("a dispute is named with its amount, and read with the gift", () => {
+    const row = rowOf(
+      gift({
+        staged: POSTED,
+        isPostedLineBasedGift: true,
+        dispute: { state: "open", amountCents: 4000, currencyCode: "USD" },
+      }),
+    );
+
+    expect(row.getByText("Dispute open · $40.00 held")).toBeTruthy();
+    expect(
+      describedBy(row.getByRole("button", { name: /^Open gift detail/ })),
+    ).toContain("Dispute open · $40.00 held");
+  });
+
+  it("an unposted gift for a worker whose name is withheld still shows only the public alias", () => {
+    const row = rowOf(gift({ worker: "Field Worker 12" }));
+
+    expect(row.getByText("Field Worker 12")).toBeTruthy();
+    expect(row.getByText("Needs review")).toBeTruthy();
+  });
+
+  it("a gift in the older format looks as it did", () => {
+    const row = rowOf(gift({ isLineBasedGift: false }));
+
+    expect(row.queryByText("Needs review")).toBeNull();
+    expect(row.queryByText("No gift date yet")).toBeNull();
+    expect(row.getByText("Dec 22, 2026")).toBeTruthy();
+    expect(row.getByText("Receipt queued")).toBeTruthy();
+  });
+
+  it("the browser's answer check keeps every new fact", () => {
+    const row = gift({
+      dispute: { state: "open", amountCents: 4000, currencyCode: "USD" },
+    });
+
+    const answer = {
+      donor: {
+        id: "donor-1",
+        name: "Ada Giver",
+        title: null,
+        email: null,
+        phone: null,
+        organization: null,
+        location: null,
+        status: null,
+        type: null,
+        profileId: null,
+        notesPreview: null,
+        tags: [],
+        avatarUrl: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      giftHistory: [row],
+      giftHistoryTruncated: false,
+      timeline: [
+        {
+          id: "gift:gift-1",
+          kind: "gift",
+          occurredAt: STARTED,
+          dateKind: "started",
+          title: "Gift waiting for review",
+          description: "General Fund",
+          amountCents: 5000,
+          currencyCode: "USD",
+          paymentStatus: "pending",
+          source: "platform",
+          visibility: "standard",
+        },
+      ],
+      timelineActivityTruncated: false,
+      duplicateWarnings: [],
+      support: {
+        lifetimeGivingCents: 0,
+        lastGiftAt: null,
+        activeRecurringCommitments: 0,
+        lapsedCommitments: 0,
+        atRiskCommitments: 0,
+        byFund: [],
+        byMissionary: [],
+      },
+      privacy: {
+        roleGate: "staff",
+        restrictedNotesVisible: false,
+        missionaryContactDataExposed: false,
+      },
+      reconciliation: { crmWriteMode: "enabled", platformPaymentTruth: true },
+    };
+
+    const parsed = crmRecordDetailSchema.parse(answer);
+
+    expect(parsed.giftHistory[0]).toEqual(row);
+    expect(parsed.timeline[0]?.dateKind).toBe("started");
+    expect(
+      crmRecordDetailSchema.safeParse({
+        ...answer,
+        giftHistory: [
+          { ...row, shared: { ...row.shared, postingState: "somewhere" } },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+});
