@@ -73,14 +73,6 @@ interface DonationRow {
   updated_at: string | null;
 }
 
-interface DonationCrmLinkRow {
-  id: string;
-  donation_id: string | null;
-  staged_gift_id: string | null;
-  link_status: string | null;
-  twenty_record_id: string | null;
-}
-
 interface PledgeRow {
   id: string;
   amount: number | string | null;
@@ -660,19 +652,7 @@ export async function getAdminCrmDonorDetail(input: {
   const stagedGifts = stagedGiftResult.data ?? [];
   const pledges = pledgeResult.data ?? [];
 
-  const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
-
-  const [linkResult, sharedInputs, receiptStates] = await Promise.all([
-    stagedGiftIds.length > 0
-      ? input.sessionClient
-          .from("donation_crm_links")
-          .select(
-            "id, donation_id, staged_gift_id, link_status, twenty_record_id",
-          )
-          .eq("tenant_id", input.tenantId)
-          .eq("scope", "parent")
-          .in("staged_gift_id", stagedGiftIds)
-      : Promise.resolve({ data: [], error: null }),
+  const [sharedInputs, receiptStates] = await Promise.all([
     loadSharedContributionRowInputs(input.sessionClient, {
       readMissionaryLabels: (ids) =>
         loadCrmMissionaryLabels(input.sessionClient, input.tenantId, ids),
@@ -694,9 +674,6 @@ export async function getAdminCrmDonorDetail(input: {
     loadStaffReceiptDeliveryStates(input.sessionClient, donationIds),
   ]);
 
-  assertNoError(linkResult.error, "Failed to load donation CRM links.");
-  const links = linkResult.data ?? [];
-
   const {
     correctionsByDonationId,
     effectiveByDonationId,
@@ -715,19 +692,10 @@ export async function getAdminCrmDonorDetail(input: {
     stagedGifts.map((gift) => [gift.donation_id, gift]),
   );
 
-  const linkByStagedGiftId = new Map<string, DonationCrmLinkRow>();
-
-  for (const link of links) {
-    if (link.staged_gift_id) {
-      linkByStagedGiftId.set(link.staged_gift_id, link);
-    }
-  }
-
   const giftDonor = { id: donor.id, name: donor.name, email: donor.email };
 
   const buildIntakeRow = (donation: DonationRow) => {
     const stagedGift = stagedByDonationId.get(donation.id) ?? null;
-    const link = stagedGift ? linkByStagedGiftId.get(stagedGift.id) : null;
     const effectiveResult = effectiveByDonationId.get(donation.id);
 
     const effective = effectiveResult?.effective ?? {
@@ -776,8 +744,7 @@ export async function getAdminCrmDonorDetail(input: {
             status: stagedGift.status,
             receipt_status: stagedGift.receipt_status,
             crm_post_status: stagedGift.crm_post_status,
-            twenty_record_id:
-              stagedGift.twenty_record_id ?? link?.twenty_record_id ?? null,
+            twenty_record_id: stagedGift.twenty_record_id,
             gift_date: stagedGift.gift_date,
             paid_at: stagedGift.paid_at,
           }

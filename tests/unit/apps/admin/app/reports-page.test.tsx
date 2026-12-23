@@ -410,6 +410,41 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     ).toContain("All time");
   });
 
+  it("opens the default report from an old link to the removed sync-failures report, and says it is gone", async () => {
+    reportResponse = Response.json(createReport());
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures&period=30d",
+    );
+
+    expect(requests).toHaveBeenLastCalledWith("funds", {
+      dateFrom: dateString,
+      dateTo: null,
+    });
+    expect(view.getByText("That report no longer exists.")).toBeTruthy();
+    expect(view.queryByText("Could not load reports")).toBeNull();
+    expect(
+      within(view.getByRole("group", { name: "Group by" }))
+        .getByRole("button", { name: "Fund" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(view.getByRole("button", { name: "Donor" }));
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+  });
+
+  it.each(["", "?group=donors", "?group=regions"])(
+    "says nothing about a removed report at %j",
+    async (search) => {
+      reportResponse = Response.json(createReport());
+      const view = await renderWithUrl(<ReportsPage />, search);
+      expect(view.queryByText("That report no longer exists.")).toBeNull();
+    },
+  );
+
   it("feeds grouping and period controls to the hook and exports the applied report", async () => {
     reportResponse = Response.json(createReport());
     const view = await renderWithUrl(<ReportsPage />);

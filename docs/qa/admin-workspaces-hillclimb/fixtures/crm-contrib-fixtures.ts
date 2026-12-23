@@ -3010,16 +3010,6 @@ function buildContributionDetailBody(
       : [],
     allocationFunds: FUND_ROWS,
     allocationMissionaries: MISSIONARY_ROWS,
-    crmLinks: CRM_LINKS.filter((link) => link.donation_id === donation.id).map(
-      (link) => ({
-        id: link.id,
-        scope: link.scope,
-        allocationId: link.allocation_id,
-        linkStatus: link.link_status,
-        twentyRecordId: link.twenty_record_id,
-        lastError: link.last_error,
-      }),
-    ),
     recurringAgreement: pledge
       ? {
           id: pledge.id,

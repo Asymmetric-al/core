@@ -562,7 +562,6 @@ export function ContributionDetailOverlay({
         designations={detailQuery.data?.designations}
         errorMessage={detailErrorMessage}
         providerProof={detailQuery.data?.providerProof ?? null}
-        crmPostState={detailQuery.data?.crm ?? null}
         recurring={detailQuery.data?.recurring}
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null

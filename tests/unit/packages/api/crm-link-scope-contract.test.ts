@@ -1,26 +1,11 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 const stagedGiftsSource = readFileSync(
   new URL(
     "../../../../packages/api/src/giving/staged-gifts.ts",
-    import.meta.url,
-  ),
-  "utf-8",
-);
-
-const crmDetailSource = readFileSync(
-  new URL(
-    "../../../../packages/api/src/admin/crm/detail/service.ts",
-    import.meta.url,
-  ),
-  "utf-8",
-);
-
-const crmReportsSource = readFileSync(
-  new URL(
-    "../../../../packages/api/src/admin/crm/reports/service.ts",
     import.meta.url,
   ),
   "utf-8",
@@ -34,25 +19,28 @@ const crmLinksMigrationSource = readFileSync(
   "utf-8",
 );
 
-function sourceSection(
-  source: string,
-  startMarker: string,
-  endMarker?: string,
-): string {
-  const start = source.indexOf(startMarker);
-  expect(start).toBeGreaterThanOrEqual(0);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const GENERATED_TYPES = "packages/database/types/supabase.generated.ts";
+const BUILD_FOLDERS = new Set(["node_modules", ".next", ".turbo", "dist"]);
 
-  const end = endMarker
-    ? source.indexOf(endMarker, start + startMarker.length)
-    : source.length;
+function filesNamingTheLinkTable(folder: string): string[] {
+  return readdirSync(path.join(REPO_ROOT, folder), {
+    withFileTypes: true,
+  }).flatMap((entry) => {
+    const file = `${folder}/${entry.name}`;
 
-  expect(end).toBeGreaterThan(start);
+    if (entry.isDirectory()) {
+      return BUILD_FOLDERS.has(entry.name) ? [] : filesNamingTheLinkTable(file);
+    }
 
-  return source.slice(start, end);
+    return /\.[cm]?[jt]sx?$/.test(entry.name) &&
+      readFileSync(path.join(REPO_ROOT, file), "utf-8").includes(
+        "donation_crm_links",
+      )
+      ? [file]
+      : [];
+  });
 }
-
-const parentLinkCollectionRead =
-  /\.from\("donation_crm_links"\)[\s\S]*?\.eq\("scope", "parent"\)[\s\S]*?(?:\.in\(|\.limit\()/;
 
 describe("CRM donation link parent-scope contract", () => {
   it("backs parent staged gift singleton reads with a partial unique index", () => {
@@ -68,21 +56,10 @@ describe("CRM donation link parent-scope contract", () => {
     expect(crmLinksMigrationSource).toContain("AND scope = 'parent'");
   });
 
-  it("keeps CRM detail and report leftover gift-link readers scoped to parent links", () => {
-    const detail = sourceSection(
-      crmDetailSource,
-      "const [linkResult, sharedInputs, receiptStates] =",
-      "assertNoError(linkResult.error",
-    );
-
-    const report = sourceSection(
-      crmReportsSource,
-      "async function buildSyncFailureRows(",
-      'assertNoError(linksResult.error, "Failed to load leftover CRM gift links.")',
-    );
-
-    expect(detail).toMatch(parentLinkCollectionRead);
-    expect(report).toMatch(parentLinkCollectionRead);
+  it("is named by no product code, only by the generated types", () => {
+    expect(["apps", "packages"].flatMap(filesNamingTheLinkTable)).toEqual([
+      GENERATED_TYPES,
+    ]);
   });
 
   it("removes the retired legacy finance approval helper and never queues Twenty CRM posts in staged-gifts", () => {

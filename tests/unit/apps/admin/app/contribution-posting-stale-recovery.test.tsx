@@ -136,14 +136,6 @@ function makeDetailPayload(
       twentyRecordId: null,
       updatedAt: overrides.updatedAt ?? PAGE_UPDATED_AT,
     },
-    crm: {
-      postStatus: null,
-      twentyRecordId: null,
-      parent: { status: null, twentyRecordId: null, lastError: null },
-      designationRecords: [],
-      failedScopes: [],
-      adapterLimitation: null,
-    },
     actionAvailability: [
       {
         actionType: "approve_staged_gift",

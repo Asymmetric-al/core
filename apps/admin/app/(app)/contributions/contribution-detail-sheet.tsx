@@ -14,7 +14,6 @@ import {
   receiptDeliveryLabel,
   receiptDeliveryMessage,
   resolveSharedDesignationLabel,
-  SHARED_CRM_POST_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
 import type { ReceiptDeliveryActionCopy } from "@asym/api/admin/contribution-shared";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -95,7 +94,6 @@ import { heldWriteTitle } from "./unknown-outcome-title";
 import type { Contribution, GiftWriteHold } from "./types";
 import type {
   ContributionActionAvailability,
-  ContributionCrmPostState,
   ContributionProviderProof,
   ContributionSourceSurface,
 } from "@asym/api/admin/contribution-operations";
@@ -103,7 +101,6 @@ import type {
   ContributionDesignationFundType,
   ContributionDesignationLine,
   ContributionDesignationSet,
-  SharedContributionCrmPostStatus,
 } from "@asym/database/types";
 import type { ReactNode } from "react";
 
@@ -113,40 +110,6 @@ import {
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
 import { runDetached } from "@/lib/detached";
-
-/* ------------------------------------------------------------------ */
-/*  CRM post state helpers (ADR-CD-012)                                 */
-/* ------------------------------------------------------------------ */
-
-function isCrmPostFailure(
-  status: SharedContributionCrmPostStatus | null,
-): boolean {
-  return status === "failed" || status === "blocked";
-}
-
-function crmPostStatusLabel(
-  status: SharedContributionCrmPostStatus | null,
-): string {
-  return status ? SHARED_CRM_POST_STATUS_LABELS[status] : "Not posted";
-}
-
-function crmPostStatusDotColor(
-  status: SharedContributionCrmPostStatus | null,
-): string {
-  if (status === "posted") {
-    return "bg-success";
-  }
-
-  if (isCrmPostFailure(status)) {
-    return "bg-destructive";
-  }
-
-  if (status === "queued") {
-    return "bg-warning";
-  }
-
-  return "bg-muted-foreground/40";
-}
 
 /* ------------------------------------------------------------------ */
 /*  Staged gift review labels                                          */
@@ -358,11 +321,6 @@ interface ContributionDetailSheetProps {
    * without provider access — the section then never renders.
    */
   providerProof?: ContributionProviderProof | null;
-  /**
-   * Historical CRM parent + child post state (ADR-CD-012). This is audit
-   * metadata, never payment truth or an executable posting workflow.
-   */
-  crmPostState?: ContributionCrmPostState | null;
   /** Recurring agreement context (ADR-CD-007). */
   recurring?: {
     isRecurring: boolean;
@@ -612,41 +570,6 @@ function DetailDisclosure({
   );
 }
 
-function RetiredCrmPostingNote({
-  limitation = null,
-}: {
-  /** A known limit of the historical record (e.g. no per-line records). */
-  limitation?: string | null;
-}) {
-  if (!limitation) {
-    return null;
-  }
-
-  return (
-    <div data-slot="crm-history-note">
-      <DetailDisclosure
-        framed
-        triggerClassName="gap-2 px-3 py-2 text-xs text-muted-foreground"
-        trigger={
-          <>
-            <Info aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1">
-              CRM posting is retired; posting state is shown for history only.
-            </span>
-          </>
-        }
-      >
-        <ul className="flex flex-col gap-3 border-t p-3">
-          <li className="flex flex-col gap-1 text-xs">
-            <p className="font-medium text-foreground">About this record</p>
-            <p className="text-muted-foreground">{limitation}</p>
-          </li>
-        </ul>
-      </DetailDisclosure>
-    </div>
-  );
-}
-
 function designationLineLabel(line: ContributionDesignationLine): string {
   return resolveSharedDesignationLabel({ ...line, lineCount: 1 });
 }
@@ -678,101 +601,6 @@ function hasMixedLineContext(lines: ContributionDesignationLine[]) {
   const withContext = lines.filter(designationLineHasContext).length;
 
   return withContext > 0 && withContext < lines.length;
-}
-
-function crmDesignationRecordLabel(
-  allocationId: string | null,
-  designations: ContributionDetailSheetProps["designations"],
-) {
-  const line = allocationId
-    ? designations?.lines.find((candidate) => candidate.id === allocationId)
-    : undefined;
-
-  if (line) {
-    return designationLineLabel(line);
-  }
-
-  return allocationId ? `Designation ${allocationId}` : "Designation line";
-}
-
-/**
- * Retired CRM record IDs are audit detail, not something staff act on: one
- * folded list (still reachable by find-in-page) with a copy button per ID.
- */
-function CrmRecordIdsDisclosure({
-  crmPostState,
-  designations,
-}: {
-  crmPostState: NonNullable<ContributionDetailSheetProps["crmPostState"]>;
-  designations: ContributionDetailSheetProps["designations"];
-}) {
-  const records = [
-    {
-      key: "parent",
-      label: "Parent gift record",
-      copyName: "parent gift",
-      recordId: crmPostState.parent.twentyRecordId,
-    },
-    ...crmPostState.designationRecords.map((record, index) => {
-      const label = crmDesignationRecordLabel(
-        record.allocationId,
-        designations,
-      );
-
-      return {
-        key: record.allocationId ?? `designation-record-${index}`,
-        label,
-        copyName: label,
-        recordId: record.twentyRecordId,
-      };
-    }),
-  ].filter(
-    (record): record is typeof record & { recordId: string } =>
-      typeof record.recordId === "string" && record.recordId.length > 0,
-  );
-
-  if (records.length === 0) {
-    return null;
-  }
-
-  const copyRecordId = async (recordId: string) => {
-    try {
-      await navigator.clipboard.writeText(recordId);
-      toast.success("Record ID copied");
-    } catch {
-      toast.error("Could not copy to clipboard");
-    }
-  };
-
-  return (
-    <DetailDisclosure
-      framed
-      triggerClassName="gap-2 px-3 py-2 text-xs text-muted-foreground"
-      trigger={<span className="min-w-0 flex-1">Historical record IDs</span>}
-    >
-      <dl className="flex flex-col gap-2 border-t p-3 text-xs">
-        {records.map((record) => (
-          <div key={record.key} className="flex flex-col gap-0.5">
-            <dt className="text-muted-foreground">{record.label}</dt>
-            <dd className="flex min-w-0 items-center gap-1">
-              <span className="truncate font-mono text-foreground">
-                {record.recordId}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Copy ${record.copyName} record ID`}
-                onClick={() => runDetached(copyRecordId(record.recordId))}
-              >
-                <Copy aria-hidden="true" />
-              </Button>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </DetailDisclosure>
-  );
 }
 
 function workflowActionTabIndex(
@@ -919,7 +747,6 @@ function ContributionDetailsGrid({
   formatDate,
   contribution,
   designations,
-  showScalarCrmStatus,
   receiptFileVisible,
   hasLegacyCorrectionReceipt,
   unconfirmed,
@@ -927,7 +754,6 @@ function ContributionDetailsGrid({
   formatDate: ReturnType<typeof useLocaleFormat>["formatDate"];
   contribution: Contribution;
   designations: ContributionDetailSheetProps["designations"];
-  showScalarCrmStatus: boolean;
   receiptFileVisible: boolean;
   hasLegacyCorrectionReceipt: boolean;
   receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
@@ -1013,13 +839,6 @@ function ContributionDetailsGrid({
                   contribution.stagedGiftStatus}
               </span>
             )}
-          </DetailField>
-        )}
-
-        {contribution.crmPostStatus && showScalarCrmStatus && (
-          <DetailField label="CRM post status">
-            {SHARED_CRM_POST_STATUS_LABELS[contribution.crmPostStatus] ??
-              contribution.crmPostStatus}
           </DetailField>
         )}
 
@@ -1132,86 +951,6 @@ function ContributionDesignationsSection({
             restriction.
           </p>
         ) : null}
-      </SheetSection>
-    )
-  );
-}
-
-function ContributionCrmPostingSection({
-  crmPostState,
-  crmPostStateHasSignal,
-  designations,
-}: {
-  crmPostState: ContributionDetailSheetProps["crmPostState"];
-  crmPostStateHasSignal: boolean;
-  designations: ContributionDetailSheetProps["designations"];
-}) {
-  return (
-    crmPostState &&
-    crmPostStateHasSignal && (
-      <SheetSection title="Historical CRM posting">
-        {/* One quiet note for the whole history: why posting is retired
-            and any limit of the old record, never a second callout. */}
-        <RetiredCrmPostingNote limitation={crmPostState.adapterLimitation} />
-        <ul className="flex flex-col divide-y rounded-lg border">
-          <li className="flex flex-col gap-2 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium text-foreground">
-                  Parent gift record
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
-                <StatusDot
-                  className={crmPostStatusDotColor(crmPostState.parent.status)}
-                />
-                {crmPostStatusLabel(crmPostState.parent.status)}
-              </span>
-            </div>
-            {isCrmPostFailure(crmPostState.parent.status) &&
-              crmPostState.parent.lastError && (
-                <p className="text-xs text-destructive">
-                  {crmPostState.parent.lastError}
-                </p>
-              )}
-          </li>
-          {crmPostState.designationRecords.map((record, index) => {
-            const allocationId = record.allocationId;
-
-            const lineLabel = crmDesignationRecordLabel(
-              allocationId,
-              designations,
-            );
-
-            return (
-              <li
-                key={allocationId ?? `designation-record-${index}`}
-                className="flex flex-col gap-2 px-3 py-2.5"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {lineLabel}
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2 text-xs font-medium text-foreground">
-                    <StatusDot
-                      className={crmPostStatusDotColor(record.status)}
-                    />
-                    {crmPostStatusLabel(record.status)}
-                  </span>
-                </div>
-                {isCrmPostFailure(record.status) && record.lastError && (
-                  <p className="text-xs text-destructive">{record.lastError}</p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        <CrmRecordIdsDisclosure
-          crmPostState={crmPostState}
-          designations={designations}
-        />
       </SheetSection>
     )
   );
@@ -1791,17 +1530,12 @@ function getContributionDetailWorkflow(
   contribution: Contribution,
   {
     actionAvailability,
-    crmPostState,
     onRefund,
     recurring,
     pendingAction,
   }: Pick<
     ContributionDetailSheetProps,
-    | "actionAvailability"
-    | "crmPostState"
-    | "onRefund"
-    | "recurring"
-    | "pendingAction"
+    "actionAvailability" | "onRefund" | "recurring" | "pendingAction"
   >,
 ) {
   const stagedGiftId = contribution.stagedGiftId;
@@ -1856,20 +1590,6 @@ function getContributionDetailWorkflow(
     ? Boolean(stagedGiftId && receiptEntry?.available)
     : !contribution.receiptSent;
 
-  /**
-   * Gifts outside the CRM post workflow carry an all-null post state; render
-   * the section only when there is something to report, matching the prior
-   * scalar-field behavior of hiding a null crmPostStatus.
-   */
-  const crmPostStateHasSignal = Boolean(
-    crmPostState &&
-    (crmPostState.parent.status ||
-      crmPostState.parent.twentyRecordId ||
-      crmPostState.designationRecords.length > 0 ||
-      crmPostState.failedScopes.length > 0 ||
-      crmPostState.adapterLimitation),
-  );
-
   const pendingActionMatches = (
     actionType: ContributionDetailPendingAction["actionType"],
   ) =>
@@ -1892,7 +1612,6 @@ function getContributionDetailWorkflow(
   );
 
   return {
-    crmPostStateHasSignal,
     missingStagedGiftWorkflow,
     canSendReceipt,
     receiptActionPending,
@@ -1921,7 +1640,6 @@ export function ContributionDetailSheet({
   actionAvailability,
   designations,
   providerProof,
-  crmPostState,
   recurring,
   postedChangeIntakeId,
   deductibilityIntakeId,
@@ -1984,7 +1702,6 @@ export function ContributionDetailSheet({
   const stagedGiftId = contribution.stagedGiftId;
 
   const {
-    crmPostStateHasSignal,
     missingStagedGiftWorkflow,
     canSendReceipt,
     receiptActionPending,
@@ -1997,7 +1714,6 @@ export function ContributionDetailSheet({
     isOneTimeGiftWithAgreement,
   } = getContributionDetailWorkflow(contribution, {
     actionAvailability,
-    crmPostState,
     onRefund,
     recurring,
     pendingAction,
@@ -2105,10 +1821,6 @@ export function ContributionDetailSheet({
           formatDate={formatDate}
           contribution={contribution}
           designations={designations}
-          showScalarCrmStatus={
-            !crmPostStateHasSignal &&
-            (!crmPostState || contribution.crmPostStatus !== "not_required")
-          }
           receiptFileVisible={receiptFileVisible}
           hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
           receiptAttempt={receiptAttempt}
@@ -2127,13 +1839,6 @@ export function ContributionDetailSheet({
           showRecurringSection={showRecurringSection}
           isOneTimeGiftWithAgreement={isOneTimeGiftWithAgreement}
           formatDate={formatDate}
-        />
-
-        {/* ---- Historical CRM post state (ADR-CD-012) ---- */}
-        <ContributionCrmPostingSection
-          crmPostState={crmPostState}
-          crmPostStateHasSignal={crmPostStateHasSignal}
-          designations={designations}
         />
 
         {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}

@@ -1,10 +1,6 @@
 import type { JsonObject } from "./json";
 
-export type CrmReportSlice =
-  | "funds"
-  | "missionaries"
-  | "donors"
-  | "sync-failures";
+export type CrmReportSlice = "funds" | "missionaries" | "donors";
 
 export type CrmReportFundKind = "organization";
 
@@ -35,7 +31,7 @@ export interface AdminCrmReportCompleteness {
   complete: boolean;
   /** Gifts read before settlement, refund and correction rules applied. */
   includedGiftCount: number;
-  /** The read bound, or null when the slice is not a giving report. */
+  /** The read bound, or null when the report has none. */
   donationLimit: number | null;
 }
 

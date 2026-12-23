@@ -88,6 +88,8 @@ const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
 
 const GROUPS = ["funds", "missionaries", "donors"] as const;
 
+const REMOVED_REPORT = "sync-failures";
+
 const FUNDS_SHOWN = ["all", "organization"] as const;
 
 type FundsShown = (typeof FUNDS_SHOWN)[number];
@@ -98,7 +100,10 @@ type FundsShown = (typeof FUNDS_SHOWN)[number];
  * the defaults leave the URL clean.
  */
 const reportSearchParams = {
-  group: parseAsStringEnum<CrmReportGroup>([...GROUPS]).withDefault("funds"),
+  group: parseAsStringEnum<CrmReportGroup | typeof REMOVED_REPORT>([
+    ...GROUPS,
+    REMOVED_REPORT,
+  ]).withDefault("funds"),
   period: parseAsStringEnum<CrmReportPeriodKey>([...PERIOD_KEYS]).withDefault(
     "all",
   ),
@@ -196,10 +201,12 @@ export function ReportsPageView({
   report,
   isUpdating = false,
   controls,
+  notice,
   givingTrend,
   shortcuts,
 }: {
   controls?: ReactNode;
+  notice?: ReactNode;
   shortcuts?: ReactNode;
   /** Net giving by month: its own fixed period, read on the server. */
   givingTrend?: ReactNode;
@@ -346,6 +353,7 @@ export function ReportsPageView({
       }
     >
       <div className="flex flex-col gap-6" aria-busy={isUpdating || undefined}>
+        {notice}
         {isUpdating ? (
           <p role="status" className="text-sm text-muted-foreground">
             Updating report… The figures below are from the previous selection.
@@ -403,8 +411,13 @@ export default function MissionControlReports({
 }: {
   givingTrend?: ReactNode;
 }) {
-  const [{ group, period: periodKey, funds: fundsShown }, setSelection] =
-    useQueryStates(reportSearchParams);
+  const [
+    { group: linkedGroup, period: periodKey, funds: fundsShown },
+    setSelection,
+  ] = useQueryStates(reportSearchParams);
+
+  const isRemovedReport = linkedGroup === REMOVED_REPORT;
+  const group: CrmReportGroup = isRemovedReport ? "funds" : linkedGroup;
 
   const range = useMemo(() => crmReportPeriodRange(periodKey), [periodKey]);
 
@@ -429,6 +442,13 @@ export default function MissionControlReports({
 
   return (
     <ReportsPageView
+      notice={
+        isRemovedReport ? (
+          <Alert role="note">
+            <AlertDescription>That report no longer exists.</AlertDescription>
+          </Alert>
+        ) : null
+      }
       givingTrend={givingTrend}
       shortcuts={
         <OrganizationFundShortcuts
