@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-22
 
+## Ultracite 8.4.1 and shadcn lint 0.2.5 — 2026-12-22
+
+Verified the seven [Ultracite skill files](skills/ultracite/references/upstream.md)
+against the 8.4.1 release tag (AL-3582). Only `SKILL.md` changed. It now
+lists the `playwright/js-plugins` preset, which Core uses. The rest of the
+change covers setup commands that Core does not run.
+
+A Core-local edit to `moai-library-shadcn`'s
+[design-system lint reference](skills/moai-library-shadcn/references/design-system-lint.md)
+records that upstream fixed the five defects Core had patched, and that Core
+now runs the official release without a patch.
+
 ## Ultracite 8.4.0 — 2026-12-22
 
 Verified all seven [skill files](skills/ultracite/references/upstream.md)
