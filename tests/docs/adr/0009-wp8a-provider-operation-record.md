@@ -428,7 +428,8 @@ writes a line-based intake, a provider request or a connected payment event.
     `ignored` with reason `mode_mismatch`, and receives 200 without a claim
     or task. The account in test mode supplies the organization for a matching
     event, which the handler stores, claims and applies or defers in its own
-    request. It is mounted and answers `503` while
+    request; for a paid subscription invoice it reads the invoice between
+    storing and claiming (decision 71). It is mounted and answers `503` while
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
 53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
     the signed event under its event and account lease. The money schedule
@@ -680,9 +681,10 @@ writes a line-based intake, a provider request or a connected payment event.
     - `abandon_unpaid_intake` closes the intake under its row lock: a late
       commit leaves it closed, so it is no longer due, and a second call
       answers `closed`.
-    - `claim_provider_event` holds a 120-second lease with an attempt
-      number: a claim whose answer was lost stays claimed until its lease
-      ends, and the event is then due again.
+    - `claim_provider_event` holds a 30-second lease (decision 71) with an
+      attempt number: a claim whose answer was lost stays claimed until its
+      lease ends, and the event is then due again. The slowest event of the
+      schedule takes 25 seconds: three database calls and one account read.
     - `apply_payment_outcome` and `apply_account_event` lock the event row,
       refuse a stale attempt or a lost lease (`55000`), and replay an
       attempt already processed: a late commit leaves the event processed,
@@ -778,6 +780,53 @@ writes a line-based intake, a provider request or a connected payment event.
     account with more than one connection is never compared, and the page
     says so.
 
+71. **The payment-event destination reads an invoice before it takes the
+    account lease (AL-2671 FR-54).** The lease of `claim_provider_event`
+    lets one event of an account through at a time. Held during a Stripe
+    read, it limited an account to about two paid renewals a second and
+    refused the rest, and Stripe sends the renewals of one hour together.
+    For a paid subscription invoice the destination now:
+    1. stores the event. An event already stored as final, leased or not
+       yet due is answered from its row, without Stripe;
+    2. reads the account's test-mode connections. It asks Stripe only if
+       there is at least one and none is disconnected;
+    3. reads the invoice, within 8 seconds in total. Only a `429` is
+       repeated, after a random wait that grows;
+    4. claims the event for 30 seconds. On `account_busy` it waits until the
+       account is free and claims again, for at most 5 seconds and never
+       past 10 seconds after the request began. Every event type waits the
+       same way. A busy answer uses no attempt;
+    5. applies the invoice, or records the failure, under that lease.
+
+    **The claim still authorizes the read.** It decides under its locks
+    whether every connection of the account is still connected. The read is
+    used only if the claim returns this same account; otherwise it is
+    discarded and the event records `invoice_read_unavailable`. A read that
+    failed is recorded under the claim too, as `invoice_fetch_failed`, so
+    the event keeps its attempt count and its next due time.
+
+    An invoice read earlier is as good as one read under the lease: a paid
+    invoice keeps its payment and lines, and the database orders the card it
+    names by Stripe's own times, so an older read cannot replace a newer
+    card.
+
+    **Thirty seconds are enough** because the lease covers database calls
+    only. Every function that applies, defers or fails an event locks the
+    event and the account, checks the lease and holds both locks until it
+    commits. One that starts after its lease ended is refused with `55000`.
+    A process that ends between the claim and the apply blocks its account
+    for 30 seconds instead of 120.
+
+    **Two readers keep the order "claim, then read":**
+    - the money schedule. It works through the database's functions only and
+      cannot check the connections before the claim, and a read of a
+      disconnected account is not allowed. It takes one event at a time, so
+      it holds an account for one read (10 seconds at most);
+    - an account event, in the schedule and in the Connect destination. Its
+      snapshot is the account's state at that moment, so an older one must
+      not be stored after a newer one. The Connect destination keeps its own
+      120-second lease.
+
 ## Pins moved (D-18), each with the reason in the edited title
 
 | Pin                                                                                                                   | Moves because                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -845,6 +894,7 @@ writes a line-based intake, a provider request or a connected payment event.
 | `packages/api/workflows/money-schedule.test.ts`, follow-up E's connected account (decision 70)                        | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `payment_list_failed 500` on the account whose listing fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `packages/api/workflows/money-schedule.test.ts`, follow-up E's ended binding (decision 70)                            | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `ended_payment_read_failed 500` on the binding whose read fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `packages/api/workflows/money-schedule.test.ts`, review 1(c)'s ordinary listing error (decision 70)                   | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `payment_list_failed no_answer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `packages/api/stripe/payment-events-webhook-recurring.test.ts`, a claim for another account (decision 71)             | The invoice is read before the claim (decision 71). The test asserts one discarded read, `invoice_read_unavailable` and no apply. An already disconnected account has its own test: Stripe is never asked                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Staff decisions on parked work
 
