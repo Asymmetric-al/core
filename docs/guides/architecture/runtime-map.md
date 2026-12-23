@@ -378,7 +378,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/playwright-ready`                                        | Node.js (no `runtime` segment export) | DB-independent Playwright readiness probe                               |
 | donor      | `/api/posts`                                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/posts/[postId]/comments`                                 | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
-| donor      | `/api/posts/[postId]/fire`                                     | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/posts/[postId]/like`                                     | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/posts/[postId]/prayer`                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/profile`                                                 | Node.js (no `runtime` segment export) | Service role; selected-assignment missionary RPCs                       |
@@ -413,7 +412,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/posts`                                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]`                                          | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]/comments`                                 | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
-| missionary | `/api/posts/[postId]/fire`                                     | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]/like`                                     | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]/prayer`                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]/withdraw`                                 | Node.js (no `runtime` segment export) | Request-scoped own-ministry withdrawal                                  |
