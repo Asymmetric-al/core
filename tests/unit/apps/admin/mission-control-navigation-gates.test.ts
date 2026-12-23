@@ -29,6 +29,7 @@ import { GET as organizationFunds } from "../../../../apps/admin/app/api/admin/o
 import { GET as paymentAccounts } from "../../../../apps/admin/app/api/admin/payment-accounts/route";
 import { GET as posts } from "../../../../apps/admin/app/api/admin/posts/route";
 import { GET as sites } from "../../../../apps/admin/app/api/admin/sites/route";
+import { GET as startingGuide } from "../../../../apps/admin/app/api/admin/starting-guide/route";
 import { GET as supportConversations } from "../../../../apps/admin/app/api/admin/support/conversations/route";
 import { GET as supportInboxSettings } from "../../../../apps/admin/app/api/admin/support/inbox-settings/route";
 import { GET as supportReports } from "../../../../apps/admin/app/api/admin/support/reports/route";
@@ -80,6 +81,7 @@ const PAGE_READS = {
   "/settings/payments": paymentAccounts,
   "/settings/funds": organizationFunds,
   "/settings/sites": sites,
+  "/settings/starting-guide": startingGuide,
 } satisfies Record<string, RouteRead>;
 
 const PAGES_WITHOUT_A_READ = ["/", "/feed/org-updates", "/mobilize", "/events"];

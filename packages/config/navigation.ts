@@ -367,6 +367,7 @@ export const navigation: NavItem[] = [
       "payments.manage_account",
       "contributions.manage_settings",
       "sites.manage",
+      "workspace_guide.manage",
     ],
     section: "system",
     keywords: ["settings", "access", "roles"],
