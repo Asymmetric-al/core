@@ -30,7 +30,10 @@ import {
 import {
   AUTHENTICATED_DEFINERS,
   KEPT_READS,
+  LOCKED_READ_COLUMNS,
   SAME_TENANT_KEY_EXCEPTIONS_PATH,
+  STAFF_ONLY_READS,
+  STAFF_OR_MISSIONARY_READS,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   ownMinistryCommandRows,
@@ -518,7 +521,24 @@ function runVerifier(
           writable: true,
         };
       }),
+      ...[...STAFF_ONLY_READS, ...STAFF_OR_MISSIONARY_READS].map((table) => ({
+        table,
+        policy: `${table} select`,
+        cmd: "SELECT",
+        roles: ["authenticated"],
+        permissive: true,
+        using:
+          "((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.staff_read() AS staff_read))",
+        check: null,
+        granted: true,
+        writable: false,
+      })),
     ],
+    locked_read_columns: LOCKED_READ_COLUMNS.map((column) => ({
+      column,
+      exists: true,
+      readable_by: [],
+    })),
     session_reader_callers: sessionReview
       .parse(
         JSON.parse(
