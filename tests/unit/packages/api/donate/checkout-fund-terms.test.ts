@@ -21,7 +21,7 @@ const ACTOR = {
   email_confirmed: true,
 };
 
-const WORDS = "Clean water\nWells in the north\nRestricted to this purpose";
+const WORDS = "Clean water\nWells in the north";
 
 const saved = (values: JsonObject = {}): JsonObject => ({
   fund_id: FUND,
@@ -57,6 +57,8 @@ const NEW_TERMS = {
   text: "Clean water and schools",
   digest: NEW_DIGEST,
 };
+
+const WORKER = "33333333-3333-4333-8333-333333333333";
 
 const contact = z.looseObject({ email: z.string() });
 
@@ -111,10 +113,10 @@ function config(terms: unknown, signedIn = false) {
     resolveActor: async () => ACTOR,
   });
 
-  const ask = async () => {
+  const ask = async (targets: JsonObject[] = [{ fundId: FUND }]) => {
     const response = await handler(
       post(signedIn ? CORE : GUEST_HOST, "/api/checkout/config", {
-        targets: [{ fundId: FUND }],
+        targets,
         surface: signedIn ? "donor_account" : "website",
       }),
     );
@@ -225,6 +227,48 @@ describe("AL-695: the words for each fund come with the checkout config", () => 
       expect(answer).not.toHaveProperty("fundTerms");
     },
   );
+});
+
+describe("AL-695: the second read of a guest's checkout", () => {
+  it("is not made for a gift to a worker, who has no fund words", async () => {
+    const t = config([saved()]);
+    const answer = await t.ask([{ missionaryId: WORKER }]);
+    expect(answer).toMatchObject({ connectedAccountId: "acct_alpha1" });
+    expect(answer).not.toHaveProperty("fundTerms");
+    expect(t.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "checkout_giving_config",
+    ]);
+  });
+
+  it("is made once when one of the targets is a fund", async () => {
+    const t = config([saved()]);
+    await expect(
+      t.ask([{ missionaryId: WORKER }, { fundId: FUND }]),
+    ).resolves.toMatchObject({ fundTerms: [shown] });
+    expect(t.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "checkout_giving_config",
+      "checkout_shown_terms",
+    ]);
+  });
+
+  it("opens the checkout without words when the read takes too long", async () => {
+    const t = config([saved()]);
+    vi.useFakeTimers();
+
+    try {
+      const real = t.rpc.getMockImplementation();
+      t.rpc.mockImplementation((...args) =>
+        args[0] === "checkout_shown_terms"
+          ? Promise.withResolvers<never>().promise
+          : (real?.(...args) ?? Promise.reject(new Error("no answer"))),
+      );
+      const asked = t.ask();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(asked).resolves.not.toHaveProperty("fundTerms");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe.each([

@@ -1,4 +1,5 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
+import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
@@ -201,16 +202,26 @@ async function askFundTerms(
     sourceSite: string | null;
   },
 ): Promise<FundTerms[]> {
+  if (!question.targets.some((target) => "fund_id" in target)) {
+    return [];
+  }
+
   try {
-    const answer = await open.call("checkout_shown_terms", {
-      p_host: question.host,
-      p_targets: [...question.targets],
-      p_source_site: question.sourceSite,
-    });
+    const answer = await withinPublicReadDeadline((signal) =>
+      open.call(
+        "checkout_shown_terms",
+        {
+          p_host: question.host,
+          p_targets: [...question.targets],
+          p_source_site: question.sourceSite,
+        },
+        signal,
+      ),
+    );
 
-    const terms = z.json().safeParse(answer.data);
+    const terms = z.json().safeParse(answer?.data);
 
-    return answer.error || !terms.success ? [] : fundTermsOf(terms.data);
+    return answer?.error || !terms.success ? [] : fundTermsOf(terms.data);
   } catch {
     return [];
   }
