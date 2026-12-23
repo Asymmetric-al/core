@@ -414,6 +414,27 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it("AL-696: lets staff change the fund's code until a monthly sign-up names the fund", () =>
+      inTx(db, async () => {
+        const { A, admin, fund, checkout } = await setup();
+
+        const setCode = (code: string) =>
+          asCaller(
+            db,
+            admin,
+            "SELECT public.set_organization_fund_code($1,$2,$3) AS r",
+            [A.tenant, fund, code],
+          );
+
+        await expect(setCode("relief")).resolves.toMatchObject({ ok: true });
+        outcomeOf(await checkout(db));
+        await expect(setCode("relief-2027")).resolves.toMatchObject({
+          ok: false,
+          code: "23514",
+          hint: "fund_code_fixed",
+        });
+      }));
+
     it("blocks active, past-due and stop-pending commitments until the subscription stop is confirmed", () =>
       inTx(db, async () => {
         const { A, admin, close, checkout, gift, state, recordStop } =

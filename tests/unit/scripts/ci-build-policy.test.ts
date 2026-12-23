@@ -313,9 +313,47 @@ describe("required CI gate", () => {
     integrity: "success",
     lint: "success",
     typecheck: "success",
+    affected: "skipped",
+    database: "success",
     unit: "success",
     acceptance: "success",
   };
+
+  it("accepts affected-tests beside the whole suites only when it was skipped or passed", () => {
+    const gate = (affected: string | undefined) =>
+      validateCiGate({
+        results: { ...results, build: "success", affected },
+        buildRequested: true,
+      });
+
+    expect(["skipped", "success"].map(gate)).toEqual([true, true]);
+    expect(["failure", "cancelled", "", undefined].map(gate)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("accepts a skipped affected-database only when the plan did not ask for it, and never a failed one", () => {
+    const gate = (databaseRequested: boolean | undefined) =>
+      Object.fromEntries(
+        ["success", "skipped", "failure", "cancelled", ""].map((database) => [
+          database,
+          validateCiGate({
+            results: { ...results, build: "success", database },
+            buildRequested: true,
+            databaseRequested,
+          }),
+        ]),
+      );
+
+    const refused = { failure: false, cancelled: false, "": false };
+
+    expect(gate(false)).toEqual({ success: true, skipped: true, ...refused });
+    expect(gate(true)).toEqual({ success: true, skipped: false, ...refused });
+    expect(gate(undefined)).toEqual(gate(true));
+  });
 
   it("accepts an intentional no-build result while keeping the gate present", () => {
     expect(
@@ -439,6 +477,8 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
     integrity: "success",
     lint: "success",
     typecheck: "success",
+    affected: "skipped",
+    database: "success",
     unit: "success",
     build: "success",
     acceptance: "success",

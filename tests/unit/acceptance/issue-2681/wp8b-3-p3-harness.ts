@@ -21,6 +21,7 @@ import type {
 } from "../../../../packages/api/src/email/gateway";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   readInteger,
   readRow,
@@ -1246,50 +1247,10 @@ export async function releaseMailPart(db: Client) {
 }
 
 export async function removeMailSides(db: Client, sides: MailSide[]) {
-  const tenants = sides.map((side) => side.tenant);
-  await db.query("BEGIN");
-
-  try {
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "communication_event_relations",
-      "communication_events",
-      "account_links",
-      "email_events",
-      "email_suppressions",
-      "email_suppression_groups",
-      "staged_gifts",
-      "email_send_logs",
-      "audit_logs",
-      "contribution_receipt_snapshots",
-      "contribution_adjustments",
-      "donations",
-      "donors",
-      "parties",
-    ]) {
-      await db.query(
-        `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-    }
-
-    await db.query(
-      "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
-      [tenants],
-    );
-    await db.query(
-      "DELETE FROM private.crm_donor_giving WHERE tenant_id = ANY($1::uuid[])",
-      [tenants],
-    );
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  await removeTenantsAndLogins(db, {
+    tenants: sides.map((side) => side.tenant),
+    users: [],
+  });
 }
 
 export const SENDER: MailSender = {

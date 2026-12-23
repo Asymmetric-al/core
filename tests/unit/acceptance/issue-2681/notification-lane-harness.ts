@@ -2,6 +2,7 @@ import { readFailure } from "./wp8a-rest1-harness";
 import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import { readInteger, readRow, readRows } from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -310,57 +311,8 @@ export async function laneAdmin(
 }
 
 export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
-  const tenants = orgs.map((org) => org.tenant);
-  const users = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
-  await db.query("BEGIN");
-
-  try {
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "communication_event_relations",
-      "communication_events",
-      "eve_notification_attempts",
-      "eve_notification_records",
-      "eve_notification_recipient_configs",
-      "eve_notification_channel_configs",
-      "eve_retention_holds",
-      "eve_retention_lifecycle_events",
-      "eve_session_ownership",
-      "eve_policy_decisions",
-      "eve_budget_usage_windows",
-      "eve_audit_events",
-      "email_send_logs",
-      "audit_logs",
-      "tenant_email_settings",
-    ]) {
-      await db.query(
-        `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-    }
-
-    await db.query(
-      "DELETE FROM authz.platform_operators WHERE user_id = ANY($1::uuid[])",
-      [users],
-    );
-    await db.query(
-      "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
-      [users],
-    );
-    await db.query(
-      "DELETE FROM public.profiles WHERE user_id = ANY($1::uuid[]) OR id = ANY($1::uuid[])",
-      [users],
-    );
-    await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
-      users,
-    ]);
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  await removeTenantsAndLogins(db, {
+    tenants: orgs.map((org) => org.tenant),
+    users: orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]),
+  });
 }

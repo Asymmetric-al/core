@@ -363,8 +363,12 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
-      await removeLaneOrgs(db, orgs).catch(() => undefined);
-      await db.end();
+
+      try {
+        await removeLaneOrgs(db, orgs);
+      } finally {
+        await db.end();
+      }
     });
 
     const mailsSent = () =>

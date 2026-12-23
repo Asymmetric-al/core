@@ -1310,7 +1310,12 @@ const realWorkflows = (): Workflows =>
         const at = `${WORKFLOW_DIR}/${file}`;
         const doc = loadWorkflowDocument(at);
 
-        return [at, at === CII ? { ...doc, jobs: loadWorkflowJobs(CII) } : doc];
+        return [
+          at,
+          at === CI || at === CII
+            ? { ...doc, jobs: loadWorkflowJobs(at) }
+            : doc,
+        ];
       }),
   );
 
