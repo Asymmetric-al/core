@@ -1,4 +1,4 @@
-import { fundTermsFrom } from "./checkout-fund-terms";
+import { fundTermsFrom, sameTerms } from "./checkout-fund-terms";
 import type { FundTerms } from "./checkout-fund-terms";
 
 export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
@@ -23,6 +23,7 @@ type StoredKey = {
   handedOut: boolean;
   known: boolean;
   sending?: boolean;
+  unpaid?: boolean;
   target: string | null;
   mode?: "guest" | "signed_in";
   owner?: string;
@@ -391,6 +392,10 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
     entry.sending = value.sending;
   }
 
+  if (value.unpaid === true) {
+    entry.unpaid = true;
+  }
+
   if (isMonthlyDate(value.anchorDate)) {
     entry.anchorDate = value.anchorDate;
   }
@@ -629,6 +634,15 @@ function dropKeptKey(tab: StorageLike | null, key: string) {
 
 const unsettled = (entry: StoredKey) =>
   entry.sending || (entry.handedOut && !entry.known);
+
+const neverSent = (entry: StoredKey) =>
+  !entry.handedOut && !entry.sending && !entry.known;
+
+function scopesOf(targets: readonly (string | null)[]): string[] {
+  return targets
+    .filter((scope): scope is string => Boolean(scope))
+    .flatMap((scope) => [scope, scope.slice(scope.lastIndexOf("|") + 1)]);
+}
 
 function warns(found: KeyRead, key: string): boolean {
   if (found.state !== "found" || found.entry.key !== key) {
@@ -953,6 +967,21 @@ export function createGiftBook(
           forgetPayment(tab);
         }
 
+        const storedWords = found.entry.fundTerms;
+
+        const newWords =
+          neverSent(found.entry) && tabPayment?.key !== found.entry.key
+            ? given.fundTerms
+            : undefined;
+
+        if (
+          newWords &&
+          !(storedWords && sameTerms(storedWords, newWords)) &&
+          !write(shared, name, { ...found.entry, fundTerms: newWords })
+        ) {
+          return refuse(false, null);
+        }
+
         unresolved.delete(name);
         dropKeptKey(tab, found.entry.key);
         claimed.key = found.entry.key;
@@ -966,7 +995,7 @@ export function createGiftBook(
           reused: true,
           digest,
           anchorDate: found.entry.anchorDate ?? tabPayment?.anchorDate,
-          fundTerms: found.entry.fundTerms ?? tabPayment?.fundTerms,
+          fundTerms: newWords ?? storedWords ?? tabPayment?.fundTerms,
         };
       }
 
@@ -1173,7 +1202,12 @@ export function createGiftBook(
         return false;
       }
 
-      if (found.entry.handedOut && !found.entry.sending && !found.entry.known) {
+      if (
+        found.entry.handedOut &&
+        !found.entry.sending &&
+        !found.entry.known &&
+        !found.entry.unpaid
+      ) {
         return true;
       }
 
@@ -1205,6 +1239,7 @@ export function createGiftBook(
         handedOut: true,
         sending: false,
         known: false,
+        unpaid: false,
       })
     ) {
       return false;
@@ -1329,7 +1364,11 @@ export function createGiftBook(
     );
   }
 
-  function markSending(shared: StorageLike | null, key: string): boolean {
+  function updateHeld(
+    shared: StorageLike | null,
+    key: string,
+    change: Partial<Pick<StoredKey, "sending" | "fundTerms" | "unpaid">>,
+  ): boolean {
     const held = byKey(key);
 
     if (!held || held.released) {
@@ -1342,7 +1381,11 @@ export function createGiftBook(
       return false;
     }
 
-    return write(shared, held.name, { ...found.entry, sending: true });
+    return write(shared, held.name, { ...found.entry, ...change });
+  }
+
+  function markSending(shared: StorageLike | null, key: string): boolean {
+    return updateHeld(shared, key, { sending: true });
   }
 
   async function beginSending(
@@ -1456,18 +1499,12 @@ export function createGiftBook(
     shared: StorageLike | null,
     key: string,
     fundTerms: FundTerms[],
-  ) {
-    const held = byKey(key);
+  ): boolean {
+    return updateHeld(shared, key, { fundTerms });
+  }
 
-    if (!held || held.released) {
-      return;
-    }
-
-    const found = readKey(shared, held.name);
-
-    if (found.state === "found" && found.entry.key === key) {
-      write(shared, held.name, { ...found.entry, fundTerms });
-    }
+  function markUnpaid(shared: StorageLike | null, key: string): boolean {
+    return updateHeld(shared, key, { unpaid: true });
   }
 
   function release(key: string) {
@@ -1529,9 +1566,7 @@ export function createGiftBook(
       rawTargets = [target];
     }
 
-    const scopes = rawTargets
-      .filter((scope): scope is string => Boolean(scope))
-      .flatMap((scope) => [scope, scope.slice(scope.lastIndexOf("|") + 1)]);
+    const scopes = scopesOf(rawTargets);
 
     if (scopes.length === 0) {
       return false;
@@ -1549,6 +1584,32 @@ export function createGiftBook(
         scopes.includes(entry.target) &&
         entry.key !== except &&
         unsettled(entry),
+    );
+  }
+
+  function mayBePaid(
+    shared: ListedStorage | null,
+    key: string,
+    targets: readonly (string | null)[],
+  ): boolean {
+    const listed = listKeys(shared);
+
+    if (
+      listed === null ||
+      listed.unreadable ||
+      !listed.entries.some(([, entry]) => entry.key === key)
+    ) {
+      return true;
+    }
+
+    const scopes = scopesOf(targets);
+
+    return listed.entries.some(
+      ([, entry]) =>
+        unsettled(entry) &&
+        !entry.unpaid &&
+        (entry.key === key ||
+          (entry.target !== null && scopes.includes(entry.target))),
     );
   }
 
@@ -1592,11 +1653,13 @@ export function createGiftBook(
     verifyOwner,
     markAnswered,
     markKnown,
+    markUnpaid,
     replaceTerms,
     release,
     mayHavePayment,
     paymentMayExistFor,
     unknownPaymentFor,
+    mayBePaid,
     forget,
     clear: () => {
       releaseAll();

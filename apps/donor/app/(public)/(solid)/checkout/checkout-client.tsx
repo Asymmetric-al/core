@@ -238,6 +238,23 @@ const say = (text: string, final = false): Outcome => ({
 const paymentOver = (status: string) =>
   FINAL_STATES.has(status) || status === "canceled";
 
+function termsOutcome(
+  terms: FundTerms[],
+  unconfirmed: CheckoutNotice | undefined,
+): Outcome {
+  const changed =
+    terms.length > 0 ? CHECKOUT_WORDS.termsChanged : CHECKOUT_WORDS.termsGone;
+
+  return {
+    notice: {
+      tone: "info",
+      text: unconfirmed ? `${changed} ${unconfirmed.text}` : changed,
+    },
+    final: false,
+    terms,
+  };
+}
+
 function outcomeOf(payment: HeldPayment): Outcome {
   return {
     notice: paymentStateNotice(payment),
@@ -816,6 +833,7 @@ function GiveForm(props: {
   onScheduleChanged: (date: string) => void;
   recipientName: string | null;
   fundTerms: FundTerms[];
+  currentTerms: FundTerms[];
   onTermsChanged: (terms: FundTerms[]) => void;
   earlierTerms: EarlierTerms | null;
   onEarlierTerms: (earlier: EarlierTerms | null) => void;
@@ -1055,6 +1073,7 @@ function GiveForm(props: {
     const { code, type, message } = confirmed.error;
 
     if (code === "payment_intent_authentication_failure") {
+      pageGifts.markUnpaid(safeStorage("local"), key);
       setOutcome(say(CHECKOUT_WORDS.cancelled));
 
       return;
@@ -1063,6 +1082,8 @@ function GiveForm(props: {
     if (type === "card_error") {
       if (signedIn && code === "card_declined") {
         await pageGifts.markKnown(safeStorage("local"), key);
+      } else {
+        pageGifts.markUnpaid(safeStorage("local"), key);
       }
 
       if (gone()) {
@@ -1194,6 +1215,7 @@ function GiveForm(props: {
     openRepeatKey.current = null;
     focusGive.current = true;
     setRepeat(null);
+    onEarlierTerms(null);
     Promise.resolve(
       forgetGiftKey(safeStorage("local"), repeat.key, safeStorage("session")),
     ).catch(() => undefined);
@@ -1327,7 +1349,7 @@ function GiveForm(props: {
       const claimed = await pageGifts
         .claim(giftInputs(), shared, {
           anchorDate: schedule?.todayDate,
-          fundTerms: props.fundTerms,
+          fundTerms: props.currentTerms,
           tab,
           target: props.scope,
           owner: sessionOwner,
@@ -1367,14 +1389,21 @@ function GiveForm(props: {
       }
 
       if (claimed.fundTerms && !sameTerms(claimed.fundTerms, props.fundTerms)) {
-        const unconfirmed: CheckoutNotice | undefined =
-          pageGifts.unknownPaymentFor(
-            shared,
-            [props.scope, props.oldScope],
-            key,
-          )
-            ? { tone: "error", text: CHECKOUT_WORDS.earlierUnconfirmed }
-            : undefined;
+        const unconfirmed: CheckoutNotice | undefined = pageGifts.mayBePaid(
+          shared,
+          key,
+          [props.scope, props.oldScope],
+        )
+          ? { tone: "error", text: CHECKOUT_WORDS.earlierUnconfirmed }
+          : undefined;
+
+        if (sameTerms(claimed.fundTerms, props.currentTerms)) {
+          pageGifts.release(key);
+          onEarlierTerms(null);
+          setOutcome(termsOutcome(claimed.fundTerms, unconfirmed));
+
+          return;
+        }
 
         const earlier =
           claimed.fundTerms.length > 0
@@ -1654,7 +1683,7 @@ function GiveForm(props: {
 
         if (
           !previouslyUnresolved &&
-          !(schedule && answer.error === "payment_unconfirmed") &&
+          answer.error !== "payment_unconfirmed" &&
           response.status < 500 &&
           isCheckoutString(answer.error)
         ) {
@@ -1668,33 +1697,33 @@ function GiveForm(props: {
         if (response.status === 409 && answer.error === "terms_changed") {
           const terms = fundTermsFrom(answer.fundTerms);
 
-          const earlierUnknown =
-            pageGifts.mayHavePayment(shared, key) ||
-            pageGifts.unknownPaymentFor(
-              shared,
-              [props.scope, props.oldScope],
-              key,
-            );
+          const unconfirmed: CheckoutNotice | undefined = pageGifts.mayBePaid(
+            shared,
+            key,
+            [props.scope, props.oldScope],
+          )
+            ? { tone: "error", text: CHECKOUT_WORDS.earlierUnconfirmed }
+            : undefined;
 
-          const changed =
-            terms.length > 0
-              ? CHECKOUT_WORDS.termsChanged
-              : CHECKOUT_WORDS.termsGone;
+          if (!pageGifts.replaceTerms(shared, key, terms)) {
+            if (pageGifts.mayHavePayment(shared, key)) {
+              pageGifts.release(key);
+              setOutcome(say(notStoredWords(true)));
 
-          pageGifts.replaceTerms(shared, key, terms);
+              return;
+            }
+
+            await forgetGiftKey(shared, key, tab);
+
+            if (gone()) {
+              return;
+            }
+          }
+
           pageGifts.release(key);
           onEarlierTerms(null);
           props.onTermsChanged(terms);
-          setOutcome({
-            notice: {
-              tone: "info",
-              text: earlierUnknown
-                ? `${changed} ${CHECKOUT_WORDS.earlierUnconfirmed}`
-                : changed,
-            },
-            final: false,
-            terms,
-          });
+          setOutcome(termsOutcome(terms, unconfirmed));
 
           return;
         }
@@ -2801,7 +2830,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     ) : null;
 
   const givenTerms = config.state === "ready" ? config.fundTerms : [];
-  const fundTerms = earlierTerms?.terms ?? updatedTerms ?? givenTerms;
+  const currentTerms = updatedTerms ?? givenTerms;
+  const fundTerms = earlierTerms?.terms ?? currentTerms;
   const givenName = config.state === "ready" ? config.recipientName : null;
 
   const currentName = updatedTerms
@@ -2988,6 +3018,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               onScheduleChanged={setUpdatedStart}
               recipientName={recipientName}
               fundTerms={fundTerms}
+              currentTerms={currentTerms}
               onTermsChanged={setUpdatedTerms}
               earlierTerms={earlierTerms}
               onEarlierTerms={setEarlierTerms}

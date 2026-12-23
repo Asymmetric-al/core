@@ -70,6 +70,8 @@ const WORDS = {
     "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.",
   toMissionary: "Your gift goes to a missionary of this ministry.",
   purpose: "What your gift is for",
+  earlierUnconfirmed:
+    "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
   earlierTerms:
     "You started this gift earlier, when the description of what it is for was different, so this attempt took no payment. Read the earlier description, then choose Give to continue.",
   termsChanged:
@@ -691,7 +693,9 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
   await waitForChallenge(page);
   await give.focus();
   await page.keyboard.press("Enter");
-  await expect(alert).toContainText(WORDS.earlierTerms);
+  await expect(alert).toContainText(
+    `${WORDS.earlierTerms} ${WORDS.earlierUnconfirmed}`,
+  );
   await expect(alert).toContainText(second);
   await expect(alert).toBeInViewport();
   await expect(purpose).toContainText(second);
