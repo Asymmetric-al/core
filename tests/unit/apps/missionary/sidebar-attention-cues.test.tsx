@@ -27,15 +27,6 @@ function Workspace({ children }: { children: React.ReactNode }) {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
 
-  const tasks = Array.from({ length: counts.overdue }, (_, index) => ({
-    id: `task-${index}`,
-    title: "Call partner",
-    priority: "none",
-    status: "not_started",
-    due_date: "2001-01-01",
-  }));
-
-  client.setQueryData(["missionary", "portal"], { tasks });
   client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, counts.followRequests);
 
   return (
@@ -47,6 +38,21 @@ function Workspace({ children }: { children: React.ReactNode }) {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string) => {
+    if (path.startsWith("/api/missionary/tasks/counts?")) {
+      return Response.json({
+        by_status: {
+          not_started: counts.overdue,
+          in_progress: 0,
+          waiting: 0,
+          completed: 0,
+          deferred: 0,
+        },
+        overdue: counts.overdue,
+        due_today: 0,
+        oldest_overdue: null,
+      });
+    }
+
     if (path !== "/api/auth/session?profile=1") {
       throw new Error(`Unexpected route ${path}`);
     }
@@ -134,10 +140,10 @@ describe("sidebar attention counts say what they count", () => {
     expect(within(link).getByText("1 request")).toBeTruthy();
   });
 
-  it("says overdue beside the Tasks count", () => {
+  it("says overdue beside the Tasks count", async () => {
     counts.overdue = 2;
     renderSidebar();
-    const link = screen.getByRole("link", { name: "Tasks, 2 overdue" });
+    const link = await screen.findByRole("link", { name: "Tasks, 2 overdue" });
     expect(within(link).getByText("2 overdue")).toBeTruthy();
   });
 

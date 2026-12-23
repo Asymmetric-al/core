@@ -93,9 +93,9 @@ beforeEach(() => {
       if (
         [
           "GET /api/auth/session?profile=1",
-          "GET /api/missionary/portal",
           "GET /api/follower-requests?status=pending",
-        ].includes(request)
+        ].includes(request) ||
+        request.startsWith("GET /api/missionary/tasks/counts?")
       ) {
         return await new Promise<Response>(() => {});
       }

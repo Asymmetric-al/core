@@ -65,11 +65,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
     if (
       init.method === "GET" &&
-      [
+      ([
         "/api/auth/session?profile=1",
-        "/api/missionary/portal",
         "/api/follower-requests?status=pending",
-      ].includes(path)
+      ].includes(path) ||
+        path.startsWith("/api/missionary/tasks/counts?"))
     ) {
       return new Promise<Response>(() => {});
     }

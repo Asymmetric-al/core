@@ -3,7 +3,6 @@
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -13,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
+import { answerTaskRead, renderWithQueries } from "../../task-server";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
 const hooks = { tasks: new Array<Task>() };
@@ -37,8 +37,10 @@ function offlineRequest(path: string, init?: RequestInit) {
     });
   }
 
-  if (request === "GET /api/missionary/tasks?") {
-    return Response.json({ tasks: hooks.tasks });
+  const read = answerTaskRead(path, init?.method, hooks.tasks);
+
+  if (read) {
+    return read;
   }
 
   unexpected.push(request);
@@ -152,7 +154,7 @@ function checkedChoiceNames(group: HTMLElement) {
 }
 
 test("offers task type and priority as one-of-many choices that start unfiltered", async () => {
-  render(<TasksPage />);
+  renderWithQueries(<TasksPage />);
   await waitFor(() =>
     expect(shownTaskIds()).toBe("call-high,email-low,meeting-none"),
   );
@@ -191,7 +193,7 @@ test.each([
 ] as const)(
   "filters by one %s choice and returns to every task from its all option",
   async (groupName, choice, allChoice, chip) => {
-    render(<TasksPage />);
+    renderWithQueries(<TasksPage />);
     await waitFor(() =>
       expect(shownTaskIds()).toBe("call-high,email-low,meeting-none"),
     );
@@ -220,7 +222,7 @@ test.each([
 
 // "None" is a real priority (no priority set), not the absence of a filter.
 test("filters to tasks without a priority from the None choice", async () => {
-  render(<TasksPage />);
+  renderWithQueries(<TasksPage />);
   await waitFor(() =>
     expect(shownTaskIds()).toBe("call-high,email-low,meeting-none"),
   );

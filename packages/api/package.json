@@ -159,6 +159,7 @@
     "./missionary-portal/donor": "./src/missionary-portal/donor.ts",
     "./missionary-portal/donors": "./src/missionary-portal/donors.ts",
     "./missionary-portal/redaction": "./src/missionary-portal/redaction.ts",
+    "./missionary-portal/task-counts": "./src/missionary-portal/task-counts.ts",
     "./missionary-portal/tasks": "./src/missionary-portal/tasks.ts",
     "./missionary-portal/task": "./src/missionary-portal/task.ts",
     "./reads/dashboard-stats": "./src/reads/dashboard-stats.ts",

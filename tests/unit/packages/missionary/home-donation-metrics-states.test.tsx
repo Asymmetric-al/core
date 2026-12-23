@@ -8,6 +8,10 @@ import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+} from "../../apps/missionary/task-server";
 import { MONEY_UNAVAILABLE } from "../../../../packages/missionary/components/money-units";
 
 const METRICS = "GET /api/missionaries/explicit-fixture/metrics?months=25";
@@ -75,7 +79,6 @@ const snapshot = {
   support: null,
   donorRelationships: [],
   recentGifts: [],
-  tasks: [],
   ministryUpdates: [],
 };
 
@@ -89,6 +92,10 @@ async function home(metrics: () => Response) {
 
     if (request === "GET /api/follower-requests?status=pending") {
       return Response.json({ requests: [] });
+    }
+
+    if (isTaskCountsRead(path, init?.method)) {
+      return taskCountsAnswer(path, []);
     }
 
     if (request === "GET /api/missionary/portal") {

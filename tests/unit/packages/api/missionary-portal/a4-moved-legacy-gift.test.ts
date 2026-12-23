@@ -186,13 +186,15 @@ function fakeClient(calls: string[], named = true) {
       );
     }
 
+    if (rpc && name === "missionary_task_page") {
+      return Response.json({ tasks: [], next: null });
+    }
+
     if (
       rpc &&
-      ![
-        "missionary_posted_effective_lines",
-        "crm_missionary_labels",
-        "missionary_own_tasks",
-      ].includes(name)
+      !["missionary_posted_effective_lines", "crm_missionary_labels"].includes(
+        name,
+      )
     ) {
       throw new Error(`Unexpected RPC ${name}`);
     }

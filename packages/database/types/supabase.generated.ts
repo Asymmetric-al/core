@@ -19594,6 +19594,38 @@ export type Database = {
         };
         Returns: Json;
       };
+      missionary_task_counts: {
+        Args: {
+          p_day_end: string | null;
+          p_day_start: string | null;
+          p_donor_id?: string | null;
+        };
+        Returns: Json;
+      };
+      missionary_task_page: {
+        Args: {
+          p_after?: Json | null;
+          p_day_end?: string | null;
+          p_day_start?: string | null;
+          p_donor_id?: string | null;
+          p_limit?: number | null;
+          p_priority?: string | null;
+          p_search?: string | null;
+          p_status?: string | null;
+          p_type?: string | null;
+          p_view?: string | null;
+        };
+        Returns: Json;
+      };
+      missionary_task_sort_key: {
+        Args: {
+          p_after_id?: string | null;
+          p_before_id?: string | null;
+          p_status: string | null;
+          p_task_id?: string | null;
+        };
+        Returns: number;
+      };
       missionary_task_write: {
         Args: {
           p_assignment_id: string | null;

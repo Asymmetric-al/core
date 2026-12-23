@@ -211,6 +211,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
+        if (fn === "missionary_task_page") {
+          return { data: { tasks: [], next: null }, error: null };
+        }
+
         if (fn === "missionary_own_partners") {
           return {
             data: [

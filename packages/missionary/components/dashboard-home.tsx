@@ -6,7 +6,12 @@ import {
   usePendingFollowRequestCount,
 } from "@asym/database/hooks";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
-import { useAuth, useDonationMetrics, useLocaleFormat } from "@asym/lib/hooks";
+import {
+  useAuth,
+  useDonationMetrics,
+  useLocaleFormat,
+  useTaskCounts,
+} from "@asym/lib/hooks";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -160,6 +165,7 @@ function DashboardHomeContent({
 }) {
   const portalQuery = useMissionaryPortalSnapshot();
   const followRequests = usePendingFollowRequestCount();
+  const tasks = useTaskCounts();
   const fetched = useDonationMetrics(missionaryId);
   const metrics = missionaryId ? fetched : { ...fetched, isLoading: true };
   const localeFormat = useLocaleFormat();
@@ -266,6 +272,7 @@ function DashboardHomeContent({
 
   const needsYou = buildNeedsYou({
     snapshot,
+    tasks,
     followRequestCount: followRequests.error
       ? null
       : (followRequests.data ?? 0),
@@ -276,7 +283,7 @@ function DashboardHomeContent({
 
   const needsYouCard = (
     <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-1">
-      <NeedsYouCard items={needsYou} />
+      <NeedsYouCard items={needsYou} checkingTasks={tasks === "loading"} />
     </div>
   );
 

@@ -40,6 +40,9 @@ import {
 import * as React from "react";
 import { toast } from "sonner";
 
+import { LoadMoreTasks } from "./load-more-tasks";
+
+import type { TaskPaging } from "./load-more-tasks";
 import type { Task, TaskStatus } from "../types";
 import type { Plugins } from "@dnd-kit/abstract";
 import type { SortableTransition } from "@dnd-kit/dom/sortable";
@@ -64,6 +67,10 @@ const DRAG_SENSORS = [
 ];
 
 type Columns = Record<TaskStatus, Task[]>;
+
+type ColumnPaging = Omit<TaskPaging, "tasks"> & { total: number | null };
+
+export type BoardPaging = Partial<Record<TaskStatus, ColumnPaging>>;
 
 type BoardAnnouncements = {
   dragstart: (event: DragStartEvent) => string | undefined;
@@ -97,16 +104,24 @@ function isStringDragId(id: DragItemId | undefined): id is string {
   return typeof id === "string";
 }
 
-const TASK_STATUSES: readonly TaskStatus[] = [
-  "not_started",
-  "in_progress",
-  "waiting",
-  "completed",
-  "deferred",
-];
+function columnTotal(
+  status: TaskStatus,
+  shown: Columns,
+  committed: Columns,
+  paging: BoardPaging,
+): number {
+  const total = paging[status]?.total ?? committed[status].length;
+
+  return total + shown[status].length - committed[status].length;
+}
 
 function boardAnnouncements(
-  view: () => { tasks: Task[]; committed: Columns; draft: Columns | null },
+  view: () => {
+    tasks: Task[];
+    committed: Columns;
+    draft: Columns | null;
+    paging: BoardPaging;
+  },
 ): BoardAnnouncements {
   const titleOf = (id: DragItemId | undefined) =>
     view().tasks.find((task) => task.id === id)?.title;
@@ -117,7 +132,10 @@ function boardAnnouncements(
       const index = list.findIndex((task) => task.id === id);
 
       if (index !== -1) {
-        return `${column.label}, position ${index + 1} of ${list.length}`;
+        const { committed, paging } = view();
+        const total = columnTotal(column.id, columns, committed, paging);
+
+        return `${column.label}, position ${index + 1} of ${total}`;
       }
     }
 
@@ -189,19 +207,25 @@ const boardPlugins =
       return plugin;
     });
 
-function createBoardDragSession(initialTasks: Task[], initialColumns: Columns) {
+function createBoardDragSession(
+  initialTasks: Task[],
+  initialColumns: Columns,
+  initialPaging: BoardPaging,
+) {
   let tasks = initialTasks;
   let committed = initialColumns;
+  let paging = initialPaging;
   let draft: Columns | null = null;
 
-  const read = () => ({ tasks, committed, draft });
+  const read = () => ({ tasks, committed, draft, paging });
 
   return {
     plugins: boardPlugins(boardAnnouncements(read)),
     read,
-    commit(nextTasks: Task[], nextColumns: Columns) {
+    commit(nextTasks: Task[], nextColumns: Columns, nextPaging: BoardPaging) {
       tasks = nextTasks;
       committed = nextColumns;
+      paging = nextPaging;
     },
     preview(next: Columns | null) {
       draft = next;
@@ -481,6 +505,10 @@ interface KanbanColumnProps {
   icon: React.ElementType;
   color: string;
   tasks: Task[];
+  total: number;
+  paging: TaskPaging;
+  onLoadMore: () => void;
+  focusTask: (task: Task) => void;
   transition: SortableTransition | null;
   registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
   registerCompleteButton: (
@@ -499,6 +527,10 @@ function KanbanColumn({
   icon: Icon,
   color,
   tasks,
+  total,
+  paging,
+  onLoadMore,
+  focusTask,
   transition,
   registerHandle,
   registerCompleteButton,
@@ -526,12 +558,12 @@ function KanbanColumn({
             <Icon className="size-4" />
           </div>
           <h3
-            aria-label={`${title} ${tasks.length}`}
+            aria-label={`${title} ${total}`}
             className="text-sm font-semibold text-foreground"
           >
             {title}
             <span className="ml-2 text-muted-foreground font-semibold">
-              {tasks.length}
+              {total}
             </span>
           </h3>
         </div>
@@ -568,13 +600,23 @@ function KanbanColumn({
             Drop tasks here
           </div>
         )}
+        <LoadMoreTasks
+          paging={paging}
+          onLoadMore={onLoadMore}
+          focusTask={focusTask}
+          label={title}
+        />
       </div>
     </section>
   );
 }
 
+const NO_PAGING: BoardPaging = {};
+
 interface TaskKanbanBoardProps {
   tasks: Task[];
+  paging?: BoardPaging;
+  onLoadMore?: (status: TaskStatus) => void;
   onMoveTask: (
     taskId: string,
     newStatus: TaskStatus,
@@ -596,6 +638,8 @@ function logTaskCompleteError(cause: unknown) {
 
 export function TaskKanbanBoard({
   tasks,
+  paging = NO_PAGING,
+  onLoadMore,
   onMoveTask,
   onEditTask,
   onCompleteTask,
@@ -667,20 +711,16 @@ export function TaskKanbanBoard({
       grouped[task.status]?.push(task);
     }
 
-    for (const status of TASK_STATUSES) {
-      grouped[status].sort((a, b) => a.sort_key - b.sort_key);
-    }
-
     return grouped;
   }, [tasks]);
 
   const [drag] = React.useState(() =>
-    createBoardDragSession(tasks, tasksByStatus),
+    createBoardDragSession(tasks, tasksByStatus, paging),
   );
 
   React.useLayoutEffect(() => {
-    drag.commit(tasks, tasksByStatus);
-  }, [drag, tasks, tasksByStatus]);
+    drag.commit(tasks, tasksByStatus, paging);
+  }, [drag, paging, tasks, tasksByStatus]);
 
   function showDraft(next: Columns | null) {
     drag.preview(next);
@@ -740,6 +780,10 @@ export function TaskKanbanBoard({
 
     dragHandles.current.get(pending.taskId)?.focus();
   }, [tasks]);
+
+  const focusHandle = React.useCallback((task: Task) => {
+    dragHandles.current.get(task.id)?.focus();
+  }, []);
 
   async function completeTask(task: Task) {
     completionFocus.current = { taskId: task.id, status: task.status };
@@ -906,6 +950,19 @@ export function TaskKanbanBoard({
             icon={column.icon}
             color={column.color}
             tasks={getTasksForStatus(column.id)}
+            total={columnTotal(
+              column.id,
+              draftTasks ?? tasksByStatus,
+              tasksByStatus,
+              paging,
+            )}
+            paging={{
+              tasks: tasksByStatus[column.id],
+              next: paging[column.id]?.next ?? null,
+              more: paging[column.id]?.more ?? "idle",
+            }}
+            onLoadMore={() => onLoadMore?.(column.id)}
+            focusTask={focusHandle}
             transition={transition}
             registerHandle={registerHandle}
             registerCompleteButton={registerCompleteButton}

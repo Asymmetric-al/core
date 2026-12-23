@@ -11,11 +11,17 @@ import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/
 type HomeFields = Pick<
   MissionaryPortalSnapshot,
   "donorRelationships" | "recentGifts"
-> & {
-  tasks: Pick<
-    NonNullable<MissionaryPortalSnapshot["tasks"]>[number],
-    "id" | "title" | "status" | "priority" | "due_date"
-  >[];
+>;
+
+const NONE_OVERDUE = { overdue: 0, oldest_overdue: null };
+
+const TWO_OVERDUE = {
+  overdue: 2,
+  oldest_overdue: {
+    id: "t1",
+    title: "Call Avery Lopez",
+    due_date: "2026-11-07T00:00:00.000Z",
+  },
 };
 
 const NOW = new Date(2026, 10, 10, 12);
@@ -109,54 +115,10 @@ function snapshot(
         type: "Recurring",
       },
     ],
-    tasks: [
-      {
-        id: "t1",
-        title: "Call Avery Lopez",
-        status: "not_started",
-        priority: "high",
-        due_date: "2026-11-07",
-      },
-      {
-        id: "t2",
-        title: "Email Grace",
-        status: "in_progress",
-        priority: "low",
-        due_date: "2026-11-09",
-      },
-      {
-        id: "t3",
-        title: "Later",
-        status: "not_started",
-        priority: "low",
-        due_date: "2026-11-20",
-      },
-      {
-        id: "t4",
-        title: "Done",
-        status: "completed",
-        priority: "low",
-        due_date: "2026-11-01",
-      },
-    ],
     ...overrides,
   };
 
-  return {
-    ...fields,
-    tasks: fields.tasks.map((task, sort_key) => ({
-      ...task,
-      sort_key,
-      donor_id: null,
-      description: null,
-      task_type: "other",
-      completed_at: null,
-      is_auto_generated: false,
-      created_at: null,
-      updated_at: null,
-      donor: null,
-    })),
-  };
+  return fields;
 }
 
 test("retains gift currency in home cards and thank-you prompts", () => {
@@ -182,6 +144,7 @@ test("retains gift currency in home cards and thank-you prompts", () => {
 
     const title = buildNeedsYou({
       snapshot: source,
+      tasks: NONE_OVERDUE,
       followRequestCount: 0,
       now: NOW,
     }).find((item) => item.kind === "thank")?.title;
@@ -195,6 +158,7 @@ describe("buildNeedsYou", () => {
   it("lists what needs action today, most urgent first, each with a way to act", () => {
     const items = buildNeedsYou({
       snapshot: snapshot(),
+      tasks: TWO_OVERDUE,
       followRequestCount: 2,
       now: NOW,
     });
@@ -273,6 +237,7 @@ describe("buildNeedsYou", () => {
           },
         ],
       }),
+      tasks: NONE_OVERDUE,
       followRequestCount: 0,
       now: NOW,
     });
@@ -286,6 +251,7 @@ describe("buildNeedsYou", () => {
   it("doesn’t call a recurring gift late when one arrived this cycle", () => {
     const items = buildNeedsYou({
       snapshot: snapshot(),
+      tasks: NONE_OVERDUE,
       followRequestCount: 0,
       now: NOW,
     });
@@ -296,17 +262,9 @@ describe("buildNeedsYou", () => {
   it("says one task, one person, and nothing at all when nothing needs doing", () => {
     const one = buildNeedsYou({
       snapshot: snapshot({
-        tasks: [
-          {
-            id: "t1",
-            title: "Call Avery Lopez",
-            status: "not_started",
-            priority: "high",
-            due_date: "2026-11-07",
-          },
-        ],
         donorRelationships: [],
       }),
+      tasks: { ...TWO_OVERDUE, overdue: 1 },
       followRequestCount: 1,
       now: NOW,
     });
@@ -317,7 +275,8 @@ describe("buildNeedsYou", () => {
     ]);
     expect(
       buildNeedsYou({
-        snapshot: snapshot({ tasks: [], donorRelationships: [] }),
+        snapshot: snapshot({ donorRelationships: [] }),
+        tasks: NONE_OVERDUE,
         followRequestCount: 0,
         now: NOW,
       }),
@@ -328,7 +287,8 @@ describe("buildNeedsYou", () => {
 describe("buildNeedsYou when follow requests couldn’t be checked", () => {
   it("says so instead of hiding them", () => {
     const items = buildNeedsYou({
-      snapshot: snapshot({ tasks: [], donorRelationships: [] }),
+      snapshot: snapshot({ donorRelationships: [] }),
+      tasks: NONE_OVERDUE,
       followRequestCount: null,
       now: NOW,
     });
@@ -340,6 +300,30 @@ describe("buildNeedsYou when follow requests couldn’t be checked", () => {
         href: "/feed",
       }),
     ]);
+  });
+});
+
+describe("buildNeedsYou and the task counts", () => {
+  const itemsWith = (tasks: Parameters<typeof buildNeedsYou>[0]["tasks"]) =>
+    buildNeedsYou({
+      snapshot: snapshot({ donorRelationships: [] }),
+      tasks,
+      followRequestCount: 0,
+      now: NOW,
+    });
+
+  it("says so when overdue tasks couldn’t be checked, instead of reading as none", () => {
+    expect(itemsWith("unavailable")).toEqual([
+      expect.objectContaining({
+        kind: "overdue-tasks",
+        title: "Couldn’t check for overdue tasks",
+        href: "/tasks",
+      }),
+    ]);
+  });
+
+  it("claims nothing about tasks while the counts are on their way", () => {
+    expect(itemsWith("loading")).toEqual([]);
   });
 });
 
@@ -406,6 +390,7 @@ describe("date-only gift dates west of UTC", () => {
         ],
         recentGifts: [],
       }),
+      tasks: NONE_OVERDUE,
       followRequestCount: 0,
       now,
     });
@@ -432,6 +417,7 @@ describe("date-only gift dates west of UTC", () => {
           },
         ],
       }),
+      tasks: NONE_OVERDUE,
       followRequestCount: 0,
       now,
     });

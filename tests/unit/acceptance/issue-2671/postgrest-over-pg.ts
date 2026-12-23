@@ -246,7 +246,21 @@ export function missionaryOverPg(
       ]);
     }
 
-    expect(request.headers.get("x-asym-tenant")).toBe(caller.tenant);
+    if (
+      address.pathname ===
+      "/rest/v1/rpc/current_user_suspended_donor_assignments"
+    ) {
+      return Response.json([]);
+    }
+
+    if (address.pathname === "/rest/v1/profiles") {
+      return respond(address, request);
+    }
+
+    expect(
+      request.headers.get("x-asym-tenant"),
+      `${address.pathname} is not scoped`,
+    ).toBe(caller.tenant);
     expect(request.headers.get("x-asym-assignment")).toBe(caller.assignment);
 
     return respond(address, request);

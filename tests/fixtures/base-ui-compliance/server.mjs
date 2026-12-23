@@ -132,6 +132,13 @@ await build({
         }
 
         if (
+          source === "@asym/lib/hooks" &&
+          workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx")
+        ) {
+          return fixturePath("donor-portal-stub.ts");
+        }
+
+        if (
           source === "@asym/database/hooks" &&
           (workspaceFile?.endsWith(
             "/donor/components/donor-portal-header.tsx",

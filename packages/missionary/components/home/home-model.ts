@@ -1,7 +1,7 @@
-import { buildMissionaryDashboardView } from "../dashboard-view";
 import { formatCents } from "../money-units";
 
 import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
+import type { TaskCounts } from "@asym/database/missionary-tasks";
 
 /** Something on the home page that needs the missionary, with how to act. */
 export type NeedsYouItem = {
@@ -108,11 +108,16 @@ export function recentGifts(
  */
 export function buildNeedsYou({
   snapshot,
+  tasks,
   followRequestCount,
   now = new Date(),
   formatDay = defaultFormatDay,
 }: {
   snapshot: MissionaryPortalSnapshot | undefined | null;
+  tasks:
+    | Pick<TaskCounts, "overdue" | "oldest_overdue">
+    | "loading"
+    | "unavailable";
   /** Null when the count couldn't be checked. */
   followRequestCount: number | null;
   now?: Date;
@@ -125,19 +130,25 @@ export function buildNeedsYou({
 
   const items: NeedsYouItem[] = [];
 
-  const overdue = buildMissionaryDashboardView(snapshot, now)
-    .pendingTasks.filter((task) => task.overdue)
-    .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
-
-  const oldestOverdue = overdue[0];
-
-  if (oldestOverdue) {
+  if (tasks === "unavailable") {
+    items.push({
+      id: "overdue-tasks",
+      kind: "overdue-tasks",
+      tone: "info",
+      title: "Couldn’t check for overdue tasks",
+      detail: "Open Tasks to see what’s due.",
+      href: "/tasks",
+      action: "Open tasks",
+    });
+  } else if (tasks !== "loading" && tasks.overdue > 0) {
     items.push({
       id: "overdue-tasks",
       kind: "overdue-tasks",
       tone: "urgent",
-      title: `${overdue.length} overdue ${overdue.length === 1 ? "task" : "tasks"}`,
-      detail: `Oldest: ${oldestOverdue.title}`,
+      title: `${tasks.overdue} overdue ${tasks.overdue === 1 ? "task" : "tasks"}`,
+      detail: tasks.oldest_overdue
+        ? `Oldest: ${tasks.oldest_overdue.title}`
+        : undefined,
       href: "/tasks",
       action: "Open tasks",
     });

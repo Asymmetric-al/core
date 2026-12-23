@@ -488,6 +488,10 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         return { data: [], error: null };
       }
 
+      if (fn === "missionary_task_page") {
+        return { data: { tasks: [], next: null }, error: null };
+      }
+
       throw new Error(`Unexpected session RPC ${fn}`);
     });
 

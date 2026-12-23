@@ -432,14 +432,11 @@ function createFakeClient(
           .neq("intake_format", "line_based");
       }
 
-      if (
-        fn === "missionary_own_tasks" ||
-        fn === "missionary_workspace_tasks"
-      ) {
-        return new FakeQuery(tables.missionary_tasks ?? []).eq(
-          "tenant_id",
-          TENANT,
-        );
+      if (fn === "missionary_task_page") {
+        return Promise.resolve({
+          data: { tasks: [], next: null },
+          error: null,
+        });
       }
 
       if (fn === "missionary_own_donor_activities") {
@@ -944,7 +941,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           },
         ],
         donor_pledges: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -1630,7 +1626,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         missionaries: [
           { id: WORKER_1, tenant_id: TENANT, profile_id: profileId },
         ],
-        missionary_tasks: [],
         donations: [
           {
             id: "legacy-m-1",
@@ -1781,7 +1776,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -1861,7 +1855,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
-        missionary_tasks: [],
         posts: [],
       },
       {

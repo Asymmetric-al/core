@@ -127,10 +127,6 @@ function createCappedClient(tables: Record<string, Row[]>) {
       return answer(name, []);
     }
 
-    if (name === "missionary_own_tasks") {
-      return strict.from("missionary_tasks");
-    }
-
     if (name === "missionary_own_legacy_adjustments") {
       return answer(name, tables.contribution_adjustments ?? []);
     }
@@ -145,6 +141,11 @@ function createCappedClient(tables: Record<string, Row[]>) {
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = pathname.replace("/rest/v1/", "");
+
+    if (name === "rpc/missionary_task_page") {
+      return Response.json({ tasks: [], next: null });
+    }
+
     const idFilter = searchParams.get("id");
     const after = idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
 
@@ -285,7 +286,6 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       donor_pledges: [],
       donations: [],
       posts: [],
-      missionary_tasks: [],
     });
 
     const page = await getMissionaryDonorRows({
