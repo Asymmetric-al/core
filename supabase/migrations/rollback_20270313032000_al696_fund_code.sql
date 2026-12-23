@@ -1,4 +1,4 @@
--- Rollback of 20270313010000_al696_fund_code.sql (AL-696).
+-- Rollback of 20270313032000_al696_fund_code.sql (AL-696).
 -- The command, the reader and their helpers are dropped, so no code can change.
 -- The column, its checks and the trigger that gives a new fund its code stay,
 -- so no code is lost and every new fund can still be saved. The field_policies
