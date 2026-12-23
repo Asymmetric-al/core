@@ -1474,7 +1474,6 @@ interface GiftSpec {
   notes?: string;
   errorCode?: string;
   errorMessage?: string;
-  crmLinkError?: string;
   campaign?: boolean;
 }
 
@@ -2070,8 +2069,6 @@ const HUB_GIFTS: GiftSpec[] = [
     source: "online",
     crm: "failed",
     staged: "ready_to_post",
-    crmLinkError:
-      "Posting rejected: designation mapping missing for Kenya School Build.",
     campaign: true,
   },
   {
@@ -2085,7 +2082,6 @@ const HUB_GIFTS: GiftSpec[] = [
     source: "phone",
     crm: "failed",
     staged: "ready_to_post",
-    crmLinkError: "Posting timed out after 3 attempts.",
   },
   {
     key: "joseph-1",
@@ -2535,16 +2531,6 @@ const AUDIT_EVENTS: Array<{
   reason: string | null;
   created_at: string;
 }> = [];
-const CRM_LINKS: Array<{
-  id: string;
-  donation_id: string;
-  scope: "parent";
-  allocation_id: null;
-  link_status: string;
-  twenty_record_id: null;
-  last_error: string | null;
-}> = [];
-
 function seedDonation(spec: GiftSpec, inHub: boolean) {
   const id = fixtureUuid(`donation:${spec.key}`);
   const status: RawStatus = spec.status ?? "completed";
@@ -2635,17 +2621,6 @@ function seedDonation(spec: GiftSpec, inHub: boolean) {
           ? missionaryId(allocation.missionary)
           : null,
         memo: allocation.memo ?? null,
-      });
-    }
-    if (spec.crmLinkError) {
-      CRM_LINKS.push({
-        id: fixtureUuid(`crm-link:${spec.key}`),
-        donation_id: id,
-        scope: "parent",
-        allocation_id: null,
-        link_status: "failed",
-        twenty_record_id: null,
-        last_error: spec.crmLinkError,
       });
     }
   }
