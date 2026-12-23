@@ -41,7 +41,7 @@ const workflow = (run: string, gate = "") =>
 
 const SPEC = "tests/e2e/checkout.spec.ts";
 const UNRUN = `${SPEC}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`;
-const PARTLY_RUN = `${SPEC}: CI runs only the tests with the tag its step asks for. Tag the others too, or list the file in ${manualTestsFile} and say how to run them`;
+const PARTLY_RUN = `${SPEC}: CI runs only some of these tests, because of the tags its steps ask for or leave out. Change the tags, or list the file in ${manualTestsFile} and say how to run them`;
 
 describe("every test file runs in CI or is a listed manual tool (AL-3537)", () => {
   it("holds for this repository", () => {
@@ -150,7 +150,7 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     expect(problemsOf(tree('test("@layout fits")'))).toEqual([]);
     expect(
       problemsOf(tree('test("@layout fits")\ntest("@layout @manual prints")')),
-    ).toEqual([]);
+    ).toEqual([PARTLY_RUN]);
 
     for (const spec of [
       'test("pays")',
@@ -240,16 +240,23 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     ).toEqual([]);
   });
 
-  it("does not count a file whose every test the CI step leaves out", () => {
-    const tree = (spec: string) => ({
-      ".github/workflows/ci.yml": workflow(
+  it("sees each test that every CI step leaves out, and none that another step runs", () => {
+    const tree = (spec: string, more = "") => ({
+      ".github/workflows/ci.yml": `${workflow(
         `node cli.js test ${SPEC} --grep-invert "@manual"`,
-      ),
+      )}${more}`,
       [SPEC]: spec,
     });
 
+    const both = 'test("@manual pays")\ntest("fits")';
+
     expect(problemsOf(tree('test("@manual pays")'))).toEqual([UNRUN]);
-    expect(problemsOf(tree('test("@manual pays")\ntest("fits")'))).toEqual([]);
+    expect(problemsOf(tree(both))).toEqual([PARTLY_RUN]);
+    expect(
+      problemsOf(
+        tree(both, `      - run: node cli.js test ${SPEC} --grep @manual\n`),
+      ),
+    ).toEqual([]);
   });
 
   it.each([

@@ -110,9 +110,9 @@ three days. It opens or reopens the issue and adds one comment that mentions
 the owner and lists those the bot has not listed there yet. Close the issue
 when `develop` is green. A listed run that someone reruns and that fails again
 is listed once more. GitHub also calls a run cancelled when a job reached its
-time limit. The alert lists such a run if it lasted 29 minutes or more and had
-a job, which covers `test-e2e` and the oracle jobs. It is silent about any other
-cancelled run, such as one that a newer run replaced while it waited.
+time limit, so the alert lists each cancelled run that had started a job, even
+one that a person stopped. It is silent about a run that a newer run replaced
+while it waited.
 
 `ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
 trigger, rather than jobs that skip there, because GitHub counts a skipped job

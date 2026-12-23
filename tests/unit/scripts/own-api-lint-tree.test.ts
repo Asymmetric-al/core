@@ -154,7 +154,11 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
     expect(named.length).toBeGreaterThan(100);
     expect(
       named.filter((file) =>
-        unread.some((pattern) => path.matchesGlob(file, pattern)),
+        unread.some((pattern) =>
+          [pattern, `${pattern}/**`].some((glob) =>
+            path.matchesGlob(file, glob),
+          ),
+        ),
       ),
       "a file the rule does not read names an own-API path",
     ).toEqual([]);

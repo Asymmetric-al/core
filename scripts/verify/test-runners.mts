@@ -226,16 +226,22 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
     reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
   );
 
-  const selected = (file: string, { tag, leftOut }: Filter) => {
-    if (tag === undefined && leftOut === undefined) {
+  const selected = (file: string, filters: readonly Filter[]) => {
+    if (filters.some(({ tag, leftOut }) => !(tag ?? leftOut))) {
       return "all";
     }
 
-    const cases = fullTitles(read(file).replaceAll(COMMENT_LINE, ""))
-      .map((title) => `${file} ${title}`)
-      .filter((title) => !(leftOut && new RegExp(leftOut).test(title)));
+    const cases = fullTitles(read(file).replaceAll(COMMENT_LINE, "")).map(
+      (title) => `${file} ${title}`,
+    );
 
-    const chosen = cases.filter((title) => new RegExp(tag ?? "").test(title));
+    const chosen = cases.filter((title) =>
+      filters.some(
+        ({ tag = "", leftOut }) =>
+          new RegExp(tag).test(title) &&
+          !(leftOut && new RegExp(leftOut).test(title)),
+      ),
+    );
 
     if (chosen.length === 0) {
       return "none";
@@ -257,26 +263,17 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
       return "all";
     }
 
-    const answers = new Set(
-      collectors
-        .filter(
-          ({ glob, project }) =>
-            path.matchesGlob(file, path.posix.join("**", glob)) &&
-            !(
-              DEFAULT_PROJECTS.has(project ?? "") &&
-              ignoredByDefault.some((ignored) =>
-                path.matchesGlob(file, ignored),
-              )
-            ),
-        )
-        .map((collector) => selected(file, collector)),
+    return selected(
+      file,
+      collectors.filter(
+        ({ glob, project }) =>
+          path.matchesGlob(file, path.posix.join("**", glob)) &&
+          !(
+            DEFAULT_PROJECTS.has(project ?? "") &&
+            ignoredByDefault.some((ignored) => path.matchesGlob(file, ignored))
+          ),
+      ),
     );
-
-    if (answers.has("all")) {
-      return "all";
-    }
-
-    return answers.has("some") ? "some" : "none";
   };
 
   const unlisted = tests.filter(
@@ -293,7 +290,7 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
 
       return [
         answer === "some"
-          ? `${file}: CI runs only the tests with the tag its step asks for. Tag the others too, or list the file in ${manualTestsFile} and say how to run them`
+          ? `${file}: CI runs only some of these tests, because of the tags its steps ask for or leave out. Change the tags, or list the file in ${manualTestsFile} and say how to run them`
           : `${file}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
       ];
     }),

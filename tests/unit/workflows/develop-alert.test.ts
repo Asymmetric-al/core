@@ -35,7 +35,8 @@ fields='{}'
 while [ $# -gt 0 ]; do
   case $1 in
     -X) method=$2; shift ;;
-    -f)
+    -f?*) set -- "$1" "${"$"}{1#-f}" "${"$"}{@:2}" ;;&
+    -f*)
       [ "$method" = GET ] && method=POST
       fields=$(jq --arg key "${"$"}{2%%=*}" --arg value "${"$"}{2#*=}" 'if $key | endswith("[]") then .[$key[:-2]] += [$value] else .[$key] = $value end' <<< "$fields")
       shift ;;
@@ -50,8 +51,8 @@ route=${"$"}{url#repos/${REPOSITORY}/}
 query=$(jq -n --arg url "$url" '$url | split("?")[1] // "" | split("&") | map(split("=") | { (.[0]): .[1] }) | add // {}')
 number=$(grep -oE '[0-9]+' <<< "${"$"}{route%%\?*}" || true)
 down=$(jq -r .down "$STATE")
-case "$method $down" in
-  "GET ${"$"}{route%%\?*}" | "GET ${"$"}{route%%\?*} $(jq -r .status <<< "$query")") echo 'HTTP 502' >&2; exit 1 ;;
+case "$down" in
+  "${"$"}{route%%\?*}" | "${"$"}{route%%\?*} $(jq -r .status <<< "$query")") echo 'HTTP 502' >&2; exit 1 ;;
 esac
 change() {
   jq --argjson fields "$fields" --argjson number "${"$"}{number:-0}" "$1 | .writes += 1" "$STATE" > "$STATE.new"
@@ -61,7 +62,10 @@ case "$method $route" in
   "GET actions/runs?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '{ workflow_runs: [.runs[]
     | select(.head_branch == $q.branch and ($q.status == null or .conclusion == $q.status))
     | select(.created_at >= ($q.created | ltrimstr("%3E%3D")))][:$page // 1000] }' "$STATE") ;;
-  "GET actions/runs/"*"/jobs") answer=$(jq --argjson number "$number" '{ jobs: [.runs[] | select(.id == $number) | .jobs[]] }' "$STATE") ;;
+  "POST graphql")
+    [ "$(jq '.suites | length' <<< "$fields")" -le 100 ] || { echo 'too many nodes' >&2; exit 1; }
+    answer=$(jq --argjson fields "$fields" '.runs as $runs | { data: { nodes: [$fields.suites[] as $id | $runs[]
+      | select(.check_suite_node_id == $id) | { id: $id, checkRuns: { totalCount: .jobs } }] } }' "$STATE") ;;
   "GET issues?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '[.issues[]
     | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == ($q.creator | sub("%5B"; "[") | sub("%5D"; "]"))))][:$page]' "$STATE") ;;
   "GET issues/"*"/comments?"*) answer=$(jq --argjson number "$number" --argjson page "$page" '[.issues[]
@@ -96,9 +100,8 @@ type Issue = z.infer<typeof issueSchema>;
 type WorkflowRun = {
   id: number;
   run_attempt: number;
-  run_started_at: string;
-  updated_at: string;
-  jobs: { conclusion: string }[];
+  check_suite_node_id: string;
+  jobs: number;
   name: string;
   event: string;
   head_branch: string;
@@ -110,19 +113,14 @@ type WorkflowRun = {
   head_repository: { full_name: string } | null;
 };
 
-const lasted = (minutes: number) => ({
-  run_started_at: "2026-12-23T10:00:00Z",
-  updated_at: `2026-12-23T10:${String(minutes).padStart(2, "0")}:30Z`,
-});
-
 const failedRun = (
   id: number,
   change: Partial<WorkflowRun> = {},
 ): WorkflowRun => ({
   id,
   run_attempt: 1,
-  ...lasted(20),
-  jobs: [{ conclusion: "failure" }],
+  check_suite_node_id: `CS_${id}`,
+  jobs: 1,
   name: "CI Integration",
   event: "push",
   head_branch: "develop",
@@ -203,7 +201,7 @@ function runAlert(state: {
 }
 
 describe("a failed run on develop reaches a person (AL-3537)", () => {
-  it("runs every hour, after every landing and one at a time, may read runs and write issues and nothing else, and runs no action or repository code", () => {
+  it("runs every hour, after every landing and one at a time, may read runs and their jobs, write issues and nothing else, and runs no action or repository code", () => {
     const { job, step } = alertJob();
     const document = loadWorkflowDocument(WORKFLOW);
     expect(workflowTriggers(WORKFLOW)).toEqual({
@@ -216,7 +214,11 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
       "cancel-in-progress": false,
     });
     expect(document.permissions).toEqual({});
-    expect(job.permissions).toEqual({ actions: "read", issues: "write" });
+    expect(job.permissions).toEqual({
+      actions: "read",
+      checks: "read",
+      issues: "write",
+    });
     expect(job.env).toEqual({
       GH_TOKEN: `\${{ github.token }}`,
       GH_REPO: `\${{ github.repository }}`,
@@ -313,6 +315,18 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     ).toMatchObject({ issues: [{ comments: [comment(1)] }] });
   });
 
+  it("finds the one run that a time limit stopped among hundreds that newer runs replaced", () => {
+    const replaced = Array.from({ length: 250 }, (_, index) =>
+      failedRun(index + 1000, { conclusion: "cancelled", jobs: 0 }),
+    );
+
+    const stopped = failedRun(1, { conclusion: "cancelled" });
+
+    expect(
+      runAlert({ runs: [...replaced, stopped], issues: [alertIssue()] }),
+    ).toMatchObject({ status: 0, issues: [{ comments: [comment(1)] }] });
+  });
+
   it("reports a listed run once more when someone reran it and it failed again", () => {
     const runs = [failedRun(1, { run_attempt: 2 }), failedRun(12)];
     const issue = alertIssue({ state: "closed", comments: [comment(12, 1)] });
@@ -351,11 +365,7 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     ["ran out of time", { conclusion: "timed_out" }],
     [
       "GitHub calls cancelled because a job reached its time limit",
-      {
-        conclusion: "cancelled",
-        ...lasted(45),
-        jobs: [{ conclusion: "cancelled" }],
-      },
+      { conclusion: "cancelled" },
     ],
     ["was scheduled", { event: "schedule" }],
     ["was started by hand", { event: "workflow_dispatch" }],
@@ -370,10 +380,9 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
   });
 
   it.each([
-    ["cancelled by a person", { conclusion: "cancelled" }],
     [
-      "replaced after a long wait, before any job started",
-      { conclusion: "cancelled", ...lasted(50), jobs: [] },
+      "replaced by a newer one before any job started",
+      { conclusion: "cancelled", jobs: 0 },
     ],
     ["green", { conclusion: "success" }],
     ["on a pull request from develop", { event: "pull_request" }],
@@ -404,13 +413,13 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     "actions/runs startup_failure",
     "actions/runs timed_out",
     "actions/runs cancelled",
-    "actions/runs/9/jobs",
+    "graphql",
     "issues",
     "issues/3900/comments",
   ])("fails and writes nothing when GitHub does not answer %s", (down) => {
     const issues = [alertIssue()];
-    const slow = failedRun(9, { conclusion: "cancelled", ...lasted(45) });
-    const result = runAlert({ runs: [failedRun(1), slow], issues, down });
+    const stopped = failedRun(9, { conclusion: "cancelled" });
+    const result = runAlert({ runs: [failedRun(1), stopped], issues, down });
 
     expect(result.status).not.toBe(0);
     expect(result).toMatchObject({ issues, writes: 0 });
