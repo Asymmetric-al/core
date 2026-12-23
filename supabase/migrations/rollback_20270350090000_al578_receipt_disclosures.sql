@@ -12,12 +12,6 @@
 -- applied again. A stored file with layout 3 or 4 is not offered or mailed. The
 -- Finance work for waiting receipts stays open and nothing closes it: the
 -- migration does that again after it is applied again.
---
--- Line amounts (this also holds for rollback_20270311047000, whose header does
--- not say it): a version written while the earlier migration is rolled back
--- carries each line's kept answer forward, but the amounts inside that answer
--- (deductible_amount, goods_services_fmv) stay those of the version before it.
--- Work a line out from its answer and its amount_cents, never from them.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
