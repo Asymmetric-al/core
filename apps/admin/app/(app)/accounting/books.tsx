@@ -141,7 +141,9 @@ function ChangeProblem({
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle>{lost ? unknown : refused}</AlertTitle>
+      <AlertTitle className="line-clamp-none">
+        {lost ? unknown : refused}
+      </AlertTitle>
       <AlertDescription>{error.message}</AlertDescription>
     </Alert>
   );
@@ -171,7 +173,9 @@ function Started({ books }: { books: AccountingBooks }) {
       {books.earlierActivity.includes("gifts") ? (
         <Alert role="note">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>Asym holds gifts for this legal entity</AlertTitle>
+          <AlertTitle className="line-clamp-none">
+            Asym holds gifts for this legal entity
+          </AlertTitle>
           <AlertDescription>
             The books opened at zero, so the opening includes none of them.
           </AlertDescription>
@@ -195,7 +199,9 @@ function NothingChosen({
       <div className="flex flex-col gap-6">
         <Alert role="note">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>Asym can’t start books for it</AlertTitle>
+          <AlertTitle className="line-clamp-none">
+            Asym can’t start books for this legal entity yet
+          </AlertTitle>
           <AlertDescription>{BOOKS_REFUSED[books.refusal]}</AlertDescription>
         </Alert>
         <EarlierRecords found={books.earlierActivity} />
@@ -390,7 +396,7 @@ export function Books({
       {answer.isError ? (
         <Alert variant={data ? "warning" : "destructive"}>
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>
+          <AlertTitle className="line-clamp-none">
             {data
               ? "This may be out of date"
               : "Where your books are kept couldn’t load"}

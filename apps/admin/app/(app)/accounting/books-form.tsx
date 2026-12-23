@@ -87,7 +87,7 @@ export function ProblemSummary({
       variant="destructive"
     >
       <AlertCircle aria-hidden="true" />
-      <AlertTitle>{title}</AlertTitle>
+      <AlertTitle className="line-clamp-none">{title}</AlertTitle>
       <AlertDescription>
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {problems.map(({ id, message }) => (
