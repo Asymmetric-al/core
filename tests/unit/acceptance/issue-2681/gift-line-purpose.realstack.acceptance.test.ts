@@ -29,7 +29,7 @@ import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 const MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
 const LATER_ROLLBACK =
-  "rollback_20270350040000_al695_monthly_signup_purpose.sql";
+  "rollback_20270326510000_al695_monthly_signup_purpose.sql";
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
